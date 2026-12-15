@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 027 T044 (SC-003, SC-004, probe P6) and T045 (SC-006, plan.md "Budgets") in the packaged app copy.
+// T044: 20 yields in one instance and 20 across two app copies. Each yield must start the user fetch within 5 s and give no BUSY.
+// After each yield the ref listing of the renderer must equal Git's own listing (SC-004).
+// T045: renderer long tasks, line latency, gate reads, yield median, and service memory of the schedule. A missed budget stays a failure.
+// The network facts budget (50 ms) has no exact observation point in the packaged app, so the case records an upper bound and asserts nothing for it.
+// The remote is the loopback HTTP server of tests/support/http-remote.ts. Its pause switch holds the background fetch, so a yield always finds it running.
+// Production has no clock seam: each attempt comes one interval (5 minutes) after the last fetch end. The two yield cases take about 2 hours each.
+
+import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createBackgroundSchedule } from "../../src/git-service/background-fetch";
+import { BACKGROUND_MINUTES_MIN } from "../../src/contracts/limits";
+import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
+import { fixtureGitPath, GIT } from "../git/git-binary";
+import { HTTP_PASSWORD, HTTP_USER, nativeEnv } from "../git/remote-fixtures";
+import { printOrigin } from "../origin";
+import { startHttpRemote, type HttpRemote } from "../support/http-remote";
+import { ACTION_WAIT_MS, appendGlobal, appGate, ATTEMPT_MS, backgroundFetchArgv, backgroundOn, commandLog, END_MS, inTree, isEnd, js, lineChanges, longTasks, recordArgv, START_MS, subcommandOf, tapped, useApps, waitEvent, type CommandRecord, type Session, type StartOptions } from "./autofetch-app";
+import { PROBE_TIMEOUT_MS, processRecords, type ProcessRecord } from "./installed-app";
+import { seen, startPoller } from "./process-poller";
+
+printOrigin("./autofetch-app.ts", import.meta.dir);
+printOrigin("../../src/git-service/background-fetch.ts", import.meta.dir);
+
+const TASK = "T044";
+const BUDGET = "T045";
+const YIELDS = 20;
+const PLAIN = 3;
+// plan.md "Budgets".
+const YIELD_HARD_MS = 5_000;
+const YIELD_MEDIAN_MS = 500;
+const LINE_MS = 100;
+const GATE_MS = 300;
+const LONG_TASK_MS = 50;
+const SCHEDULE_BYTES = 64 * 1024;
+const YIELD_MS = ATTEMPT_MS + 3 * ACTION_WAIT_MS;
+const gate = appGate(TASK);
+const kase = gate.reason === null ? test : test.skip;
+
+// FILETIME (100 ns since 1601-01-01) to Unix epoch milliseconds.
+const epochMs = (created: string) => Number(BigInt(created) / 10_000n) - 11_644_473_600_000;
+const median = (values: number[]) => {
+  const s = values.toSorted((a, b) => a - b);
+  return s.length % 2 === 1 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2;
+};
+const same = (a: ProcessRecord, b: ProcessRecord) => a.pid === b.pid && a.created === b.created;
+const FETCH_BUTTON = `document.querySelector('[data-sync-slot=fetch] button').click()`;
+
+// Contract §3 `RefEntry` kinds by the ref namespace of git-for-each-ref(1).
+function gitListing(repo: string): string[] {
+  const kinds: [string, string][] = [["refs/heads/", "branch"], ["refs/remotes/", "remote"], ["refs/tags/", "tag"]];
+  return fixtureGit(GIT!, repo, ["for-each-ref", "--format=%(refname)%00%(objectname)"])
+    .split("\n")
+    .filter((l) => l !== "")
+    .map((l) => {
+      const [ref, oid] = l.split("\0") as [string, string];
+      if (ref === "refs/stash") return `stash stash ${oid}`;
+      const kind = kinds.find(([prefix]) => ref.startsWith(prefix));
+      if (kind === undefined) throw new Error(`unexpected ref ${ref}`);
+      return `${kind[1]} ${ref.slice(kind[0].length)} ${oid}`;
+    })
+    .toSorted();
+}
+
+// One served bare repository, one seed that adds commits, and one clone that the app opens. The clone fetches over HTTP with the `store` helper.
+function remoteFixture(label: string) {
+  const project = fixtureDir(`${label}-served`);
+  const origin = join(project, "origin.git");
+  fixtureGit(GIT!, project, ["init", "-q", "--bare", "-b", "main", "origin.git"]);
+  const seed = fixtureDir(`${label}-seed`);
+  fixtureGit(GIT!, seed, ["init", "-q", "-b", "main"]);
+  let n = 0;
+  const advance = () => {
+    fixtureGit(GIT!, seed, ["commit", "-q", "--allow-empty", "-m", `c${++n}`]);
+    fixtureGit(GIT!, seed, ["push", "-q", origin, "main"]);
+  };
+  advance();
+  const repo = join(fixtureDir(label), "work");
+  fixtureGit(GIT!, fixtureDir(label), ["clone", "-q", origin, "work"]);
+  const server = startHttpRemote({ git: fixtureGitPath(GIT!), projectRoot: project, user: HTTP_USER, password: HTTP_PASSWORD, env: nativeEnv() });
+  fixtureGit(GIT!, repo, ["remote", "set-url", "origin", `${server.url}/origin.git`]);
+  // git-credential-store(1): `~/.git-credentials` under the owned HOME. gitcredentials(7): the empty value resets the helper list.
+  const prepare: StartOptions["prepare"] = (env) => {
+    appendGlobal(env, "[credential]\n\thelper =\n\thelper = store\n");
+    writeFileSync(join(env.set.HOME, ".git-credentials"), `http://${HTTP_USER}:${HTTP_PASSWORD}@${server.hostname}:${server.port}\n`);
+  };
+  return { repo, server, advance, prepare };
+}
+
+type Yield = { n: number; ms: number; code: string | null };
+
+// One yield: the background fetch of `holder` waits at the paused server, and the user selects Fetch in `actor`.
+// The start time is the CDP send time of the `sync` call. The end time is the CIM creation time of the user `git fetch` process.
+async function yieldOnce(n: number, holder: Session, actor: Session, server: HttpRemote, repo: string): Promise<Yield> {
+  server.pause();
+  const poller = await startPoller("git.exe", YIELD_MS, PROBE_TIMEOUT_MS);
+  try {
+    const from = (await tapped(holder.c)).length;
+    await waitEvent(holder.c, `yield ${n} running`, from, (e) => e.outcome === "running", ATTEMPT_MS);
+    const base = processRecords();
+    const backgroundProc = await poller.until((samples) => seen(samples, (r, s) => inTree(holder.app.pid, base, s.records, r) && backgroundFetchArgv(recordArgv(r)))[0] ?? null, ACTION_WAIT_MS);
+    const before = seen(poller.samples(), () => true);
+    const syncs = actor.ipc.calls().filter((c) => c.command === "sync").length;
+    const replies = actor.ipc.finished("sync").length;
+    const refsBefore = actor.ipc.finished("read_refs").length;
+    await actor.c.evaluate(FETCH_BUTTON);
+    const userProc = await poller.until(
+      (samples) => seen(samples, (r, s) => inTree(actor.app.pid, base, s.records, r) && !before.some((b) => same(b, r)) && subcommandOf(recordArgv(r)) === "fetch" && !backgroundFetchArgv(recordArgv(r)))[0] ?? null,
+      YIELD_HARD_MS + ACTION_WAIT_MS,
+    );
+    const call = actor.ipc.calls().filter((c) => c.command === "sync")[syncs];
+    if (call === undefined) throw new Error(`yield ${n}: the user Fetch sent no sync call`);
+    server.resume();
+    const [reply] = (await actor.ipc.wait("sync", replies + 1, ACTION_WAIT_MS)).slice(-1);
+    const body = await actor.ipc.body<{ state: string; code?: string }>(reply!);
+    const stopped = await waitEvent(holder.c, `yield ${n} end`, from, isEnd, ACTION_WAIT_MS);
+    const ms = epochMs(userProc.created!) - call.wall * 1000;
+    console.log(`OBSERVATION ${TASK} yield ${n} ${holder === actor ? "same" : "cross"}: ${Math.round(ms)} ms, sync ${body.state} ${body.code ?? ""}, background ${stopped.payload.outcome}, background PID ${backgroundProc.pid}`);
+    expect(body.code).not.toBe("BUSY");
+    expect(stopped.payload.outcome).toBe("stopped");
+    expect(ms).toBeLessThan(YIELD_HARD_MS);
+    // SC-004: the next ref listing of the renderer equals Git's own listing.
+    const [refsCall] = (await actor.ipc.wait("read_refs", refsBefore + 1, ACTION_WAIT_MS)).slice(-1);
+    const listed = await actor.ipc.body<{ state: string; result?: { refs: { kind: string; name: string; objectId: string }[] } }>(refsCall!);
+    expect(listed.state).toBe("succeeded");
+    expect(listed.result!.refs.map((r) => `${r.kind} ${r.name} ${r.objectId}`).toSorted()).toEqual(gitListing(repo));
+    return { n, ms, code: body.code ?? null };
+  } finally {
+    server.resume();
+    poller.stop();
+  }
+}
+
+function yieldSummary(kind: string, yields: Yield[]): void {
+  const within = yields.filter((y) => y.ms < YIELD_HARD_MS).length;
+  console.log(`OBSERVATION ${TASK} ${kind}: ${within} of ${yields.length} within ${YIELD_HARD_MS} ms, median ${Math.round(median(yields.map((y) => y.ms)))} ms, max ${Math.round(Math.max(...yields.map((y) => y.ms)))} ms`);
+  expect(within).toBe(YIELDS);
+  expect(median(yields.map((y) => y.ms))).toBeLessThanOrEqual(YIELD_MEDIAN_MS);
+}
+
+// The command log records of the last background attempt: the first gate read, the background fetch, and the fetch before it.
+function attemptRecords(log: CommandRecord[]) {
+  const i = log.findLastIndex((r) => r.policy === "background" && r.arguments.includes("fetch"));
+  if (i === -1) throw new Error(`no background fetch in the command log: ${js(log.slice(-10))}`);
+  const fetch = log[i]!;
+  const g = log.slice(0, i).findLastIndex((r) => r.arguments.includes("--show-scope"));
+  const previous = log.slice(0, g).findLast((r) => r.arguments.includes("fetch") && r.durationMs !== null);
+  return { fetch, gate: g === -1 ? null : log[g]!, previous: previous ?? null };
+}
+
+describe("SC-003, SC-004, SC-006: yields and budgets", () => {
+  const apps = useApps(TASK);
+  useFixtureRoot();
+
+  // Data-model §2: the schedule keeps one entry per window. The case measures the heap growth of 1,000 armed schedules.
+  test("service memory: one armed schedule takes at most 64 KiB", () => {
+    const COUNT = 1000;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const setTimer = (run: () => void, ms: number) => {
+      const t = setTimeout(run, ms);
+      timers.push(t);
+      return () => clearTimeout(t);
+    };
+    const make = () => {
+      const s = createBackgroundSchedule({ now: () => performance.now(), setTimer, attempt: async () => "done" as const });
+      s.configure({ enabled: true, minutes: BACKGROUND_MINUTES_MIN, remotes: "all", sshClient: "git" });
+      s.setTarget(crypto.randomUUID());
+      return s;
+    };
+    Bun.gc(true);
+    const before = process.memoryUsage().heapUsed;
+    const kept = Array.from({ length: COUNT }, make);
+    Bun.gc(true);
+    const per = (process.memoryUsage().heapUsed - before) / COUNT;
+    for (const t of timers) clearTimeout(t);
+    console.log(`OBSERVATION ${BUDGET} schedule memory: ${Math.round(per)} bytes per schedule over ${kept.length}`);
+    expect(per).toBeLessThanOrEqual(SCHEDULE_BYTES);
+  });
+
+  kase(
+    `SC-003 in one instance: ${YIELDS} yields; then ${PLAIN} plain attempts for the line, gate, long-task, and network-facts budgets`,
+    async () => {
+      const f = remoteFixture("t044-same");
+      try {
+        const s = await apps.start(gate.installed!, "t044-same", f.repo, { settings: backgroundOn(), prepare: f.prepare });
+        const yields: Yield[] = [];
+        for (let n = 1; n <= YIELDS; n++) yields.push(await yieldOnce(n, s, s, f.server, f.repo));
+        yieldSummary("same instance", yields);
+
+        const origin = await s.c.evaluate<number>("performance.timeOrigin");
+        for (let k = 1; k <= PLAIN; k++) {
+          f.advance();
+          const from = (await tapped(s.c)).length;
+          const running = await waitEvent(s.c, `plain ${k} running`, from, (e) => e.outcome === "running", ATTEMPT_MS);
+          const end = await waitEvent(s.c, `plain ${k} end`, from, isEnd, ACTION_WAIT_MS);
+          expect(end.payload.outcome).toBe("fetched");
+          const lines = await lineChanges(s.c);
+          const shown = lines.find((l) => l.t >= end.t && l.line?.outcome === "fetched");
+          if (shown === undefined) throw new Error(`plain ${k}: the line did not show the fetched outcome: ${js(lines.slice(-5))}`);
+          const { fetch, gate: first, previous } = attemptRecords(await commandLog(s.c));
+          const fetchEnd = fetch.startedAt + fetch.durationMs!;
+          const lineMs = origin + shown.t - fetchEnd;
+          const gateMs = first === null ? null : fetch.startedAt - first.startedAt;
+          // Recorded only, never asserted: the packaged service has no seam that marks the network facts call. This bound also holds the delay from the logged fetch end to the schedule's own end.
+          const factsMs = first === null || previous === null ? null : first.startedAt - (previous.startedAt + previous.durationMs! + BACKGROUND_MINUTES_MIN * 60_000);
+          const long = (await longTasks(s.c)).filter((t) => t.start >= running.t && t.start <= shown.t);
+          console.log(`OBSERVATION ${BUDGET} plain ${k}: line ${Math.round(lineMs)} ms, gate reads ${gateMs} ms, network facts upper bound ${factsMs} ms, long tasks ${js(long)}`);
+          expect(lineMs).toBeLessThanOrEqual(LINE_MS);
+          expect(gateMs).not.toBeNull();
+          expect(gateMs!).toBeLessThanOrEqual(GATE_MS);
+          expect(long.filter((t) => t.duration > LONG_TASK_MS)).toEqual([]);
+        }
+        await apps.end(s);
+      } finally {
+        await f.server.stop();
+      }
+    },
+    START_MS + YIELDS * YIELD_MS + PLAIN * ATTEMPT_MS + END_MS,
+  );
+
+  kase(
+    `SC-003 and probe P6 across two app copies: ${YIELDS} yields`,
+    async () => {
+      const f = remoteFixture("t044-cross");
+      try {
+        const holder = await apps.start(gate.installed!, "t044-holder", f.repo, { settings: backgroundOn(), prepare: f.prepare });
+        const actor = await apps.start(gate.installed!, "t044-actor", f.repo, { settings: { backgroundFetch: false }, prepare: f.prepare, second: true });
+        const yields: Yield[] = [];
+        for (let n = 1; n <= YIELDS; n++) yields.push(await yieldOnce(n, holder, actor, f.server, f.repo));
+        yieldSummary("P6 two instances", yields);
+        await apps.end(actor);
+        await apps.end(holder);
+      } finally {
+        await f.server.stop();
+      }
+    },
+    2 * START_MS + YIELDS * YIELD_MS + 2 * END_MS,
+  );
+});

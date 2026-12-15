@@ -166,6 +166,24 @@ describeGit("prune apply (T017)", () => {
     });
   }, TIMEOUT_MS);
 
+  // Control mutation: drop the `remote-prune` entry of FACT_REFUSALS. The run then gives STALE_REVIEW prune-stale.
+  caseTest("T017", "spec FR-013: a merge that starts after the review refuses the run with OPERATION_IN_PROGRESS; the refs stay", SHELL, async () => {
+    const f = fixture("t017-merge");
+    await withSync("t017-merge", async (service) => {
+      const r = await register(service, f.repo);
+      await approve(service, r);
+      const { prune } = await check(service, r);
+      const review = await service.request<{ workbenchToken: string }>("reviewWorkbench", { action: "remote-prune", planId: prune!.planId!, count: 2 }, { repositoryId: r.repositoryId, repositoryGeneration: await generation(service, r) });
+      expect(review.state).toBe("succeeded");
+      const head = gitOut(f.h, f.repo, ["rev-parse", "HEAD"]).trim();
+      f.h.write(`${f.repo}/.git/MERGE_HEAD`, `${head}\n`);
+      const before = refs(f);
+      const response = await service.response(service.send("runWorkbench", { workbenchToken: review.result!.workbenchToken, start: true }, { repositoryId: r.repositoryId }));
+      expect({ state: response.state, code: response.code }).toEqual({ state: "failed", code: "OPERATION_IN_PROGRESS" });
+      expect(refs(f)).toBe(before);
+    });
+  }, TIMEOUT_MS);
+
   caseTest("T017", "contract Δ3: a plan expires when its repository closes", SHELL, async () => {
     const f = fixture("t017-release");
     const linked = `${f.h.root}/linked`;

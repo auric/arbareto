@@ -674,15 +674,15 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
      */
     async review(target: { repositoryId: string; repositoryGeneration: number }, send: (target: { repositoryId: string; repositoryGeneration: number }) => Promise<BridgeResponse>): Promise<BridgeResponse> {
       const opened = epoch;
+      // Contract §8: a reset during either wait drops the review. `target` names a repository that no longer shows.
+      const dropped = (): BridgeResponse => ({ requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" });
       await reviewWait(reconciled);
-      // Contract §8: a reset during the wait drops the review. `target` names a repository that no longer shows.
-      if (opened !== epoch) return { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" };
+      if (opened !== epoch) return dropped();
       const named = () => (repository?.repositoryId === target.repositoryId ? { ...target, repositoryGeneration: generation } : target);
       const response = await send(named());
       if (response.code !== "REPOSITORY_CHANGED") return response;
-      const e = epoch;
       await reviewWait(readsSettled());
-      return e === epoch ? send(named()) : response;
+      return opened === epoch ? send(named()) : dropped();
     },
 
     /** Feature 024 plan.md D6: the Refresh of the bisect bar in the state `unknown`. */

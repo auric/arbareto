@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 // Type-only imports keep zod out of the renderer bundle.
 import type { z } from "zod";
 import type { ReadGitSettingsResult } from "../../../contracts/envelope";
@@ -85,6 +85,18 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     });
   }, [bridge, repositoryId]);
   useEffect(() => reload(), [reload, repositoryGeneration]);
+  // A switch drops the read, the message, the pending changes, and the Save state of the earlier repository. A reload of the same repository keeps them.
+  // Layout timing moves `owner` before any later reply of an earlier `save`.
+  const owner = useRef(repositoryId);
+  useLayoutEffect(() => {
+    if (owner.current === repositoryId) return;
+    owner.current = repositoryId;
+    setRead({ state: "loading" });
+    setPending({ local: {}, global: {} });
+    setMessage(null);
+    setSaving(false);
+    setEpoch((e) => e + 1);
+  }, [repositoryId]);
 
   function change(scope: Writable, value: ConfigValue, next: string | null) {
     const entry = own(value, scope);
@@ -110,7 +122,10 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     if (changes.length === 0) return;
     setSaving(true);
     setMessage(null);
+    // A reply that arrives after a repository switch belongs to the earlier repository, so it sets no state.
+    const moved = () => owner.current !== repositoryId;
     const review = await bridge.reviewWorkbench(target, { action: "config-save", scope, changes });
+    if (moved()) return;
     const reviewed = isObject(review.result) ? review.result : {};
     const token = review.state === "succeeded" && typeof reviewed.workbenchToken === "string" ? reviewed.workbenchToken : null;
     if (token === null) {
@@ -147,6 +162,7 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
       (op) => onOperation({ ...op, texts: TEXTS.run }),
     );
     onEnded(response);
+    if (moved()) return;
     setSaving(false);
     const result = isObject(response.result) ? response.result : {};
     const written = new Set(Array.isArray(result.written) ? (result.written as string[]) : []);

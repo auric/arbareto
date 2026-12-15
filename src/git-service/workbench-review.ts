@@ -202,7 +202,8 @@ const STALE_REASONS: Readonly<Record<string, string>> = {
 // It also keeps the run result in RunWorkbenchResult, which has no form for a review refusal value.
 const REVERT_FACTS: readonly ErrorCode[] = ["STALE_SELECTION", "WORKBENCH_UNAVAILABLE", "UNSUPPORTED_COMPARISON", "UNSUPPORTED_HUNK_PROFILE"];
 // Feature 013: `rename-file` and `stop-tracking` take the 008 review refusals, so LOCKED keeps its guidance at the run.
-const FACT_REFUSALS: Readonly<Record<string, readonly ErrorCode[]>> = { delete: ["STALE_SELECTION"], "ignore-save": ["STALE_REVIEW"], ...Object.fromEntries([...REVERT_ACTIONS, "rename-file", "stop-tracking"].map((a) => [a, REVERT_FACTS])) };
+// Feature 022 contract `RemoteChangeRun`: a run-time bound-token change gives `stale-remote`. The `remote-prune` plan refusals keep `prune-stale`. Spec FR-013: OPERATION_IN_PROGRESS passes through.
+const FACT_REFUSALS: Readonly<Record<string, readonly ErrorCode[]>> = { delete: ["STALE_SELECTION"], "ignore-save": ["STALE_REVIEW"], "remote-change": ["STALE_REVIEW", "WORKBENCH_UNAVAILABLE"], "remote-prune": ["UNKNOWN_TARGET", "INVALID_REQUEST"], ...Object.fromEntries([...REVERT_ACTIONS, "rename-file", "stop-tracking"].map((a) => [a, REVERT_FACTS])) };
 // Feature 015 contract Δ3 "Run input" (0.1.8): the field that a run of the action can carry, and the WORKBENCH_UNAVAILABLE reasons that this field alone can cause.
 // Any other action takes no field. `reserved-name` comes from the precheck, so it never reaches `staleOf`.
 type RunInput = { field: "message" | "name"; reasons: readonly string[] };

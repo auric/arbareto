@@ -952,6 +952,8 @@ Every open ends at the History-ready frame, because a repository always opens wi
 
 On unexpected service exit, show the native Git service stopped dialog with a Restart service action. A restart starts a new session and invalidates old identifiers. The shell then sends the page a `service-session` event, and the page calls `currentSession` (contract §2). The page does not reload, so drafts survive. It runs `restoreWorkspace` again and blocks every mutation until a `refresh: true` read in the new session (FR-023, contract §8). For each recovery marker, and for each request without a terminal response, show State unknown (contract §6). Never restart the service or reload the window automatically.
 
+Review wait across a reset (2026-12-15, default set by the main session 2026-12-15): a review that waits across any reset is dropped. This includes a new open of the same repository. The review gives `UNKNOWN_TARGET` and sends no further request (contract §8).
+
 wry does not handle WebView2 `ProcessFailed`. The shell subscribes to that event and shows the Component stopped state. The research.md R7 section cites the wry and Tauri source for this fact and for both handlers.
 
 ### WSL repositories

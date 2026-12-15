@@ -90,14 +90,14 @@ async function render(options: Options = {}) {
   let closed = 0;
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const target = options.target === undefined ? TARGET : options.target;
-  await act(async () =>
+  const spelling = createSpellingStore();
+  const draw = (target: typeof TARGET | null) =>
     root.render(
       <SettingsView
         bridge={double.bridge}
         target={target}
         wslDistro={options.wslDistro ?? null}
-        spelling={createSpellingStore()}
+        spelling={spelling}
         repository={target === null ? null : { worktreeKey: "a".repeat(64), proposals: [] }}
         operationRunning={false}
         onOperation={(op) => void operations.push(op)}
@@ -105,14 +105,19 @@ async function render(options: Options = {}) {
         page={options.page}
         onClose={() => void (closed += 1)}
       />,
-    ),
-  );
+    );
+  await act(async () => draw(options.target === undefined ? TARGET : options.target));
   roots.push(async () => {
     await act(async () => root.unmount());
     host.remove();
   });
   await settle();
-  return { double, operations, ended, closed: () => closed };
+  /** Renders the view again with another target, as a repository switch does. */
+  const retarget = async (target: typeof TARGET | null) => {
+    await act(async () => draw(target));
+    await settle();
+  };
+  return { double, operations, ended, closed: () => closed, retarget };
 }
 
 const view = () => document.querySelector<HTMLElement>('[data-view="settings"]')!;
@@ -541,6 +546,42 @@ describe("Save and Cancel (FR-064, FR-065)", () => {
     await answer(r.double.pending("reviewWorkbench"), reviewed("local", [{ key: "user.name", value: "Bob", earlier: { origin: `file:${LOCAL}`, value: "Eve" } }]));
     expect(r.double.of("runWorkbench").length).toBe(0);
     expect(text(content())).toContain("A setting changed after Arbareto read it. Arbareto read the values again. Check them, then save again.");
+  });
+
+  // Control mutation: remove the `[repositoryId]` layout effect that drops the repository state. The switch half turns red.
+  test("a refusal message and the pending change stay after the reload of the same repository and go away after a switch to another repository", async () => {
+    const r = await render();
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Bob");
+    await click(button("Save (Ctrl+S)"));
+    const reads = r.double.of("readGitSettings").length;
+    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "credentials-in-value" } });
+    expect(r.double.of("readGitSettings").length).toBe(reads + 1);
+    expect(text(view())).toContain("Save is unavailable: credentials-in-value");
+    expect(text(view())).toContain("1 change.");
+    await r.retarget({ repositoryId: fixtureId(2), repositoryGeneration: 1 });
+    expect(r.double.of("readGitSettings").at(-1)!.args).toEqual([{ repositoryId: fixtureId(2) }]);
+    expect(text(view())).not.toContain("Save is unavailable");
+    // With no pending change, the view shows no save row, so Save is not available.
+    expect(text(view())).not.toContain("1 change.");
+    expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+    expect(row("user.name").querySelector("input")!.value).toBe("");
+  });
+
+  // Control mutation: remove the `moved()` check after the review await in `save`. The late reply then sets its message in B.
+  test("a review reply of repository A that arrives after a switch to B sets no message and starts no run", async () => {
+    const r = await render();
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Bob");
+    await click(button("Save (Ctrl+S)"));
+    const held = r.double.pending("reviewWorkbench");
+    expect(held!.args[0]).toEqual(TARGET);
+    await r.retarget({ repositoryId: fixtureId(2), repositoryGeneration: 1 });
+    await answer(held, { requestId: fixtureId(20), state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(text(view())).not.toContain("Save is unavailable");
+    expect(r.double.of("runWorkbench")).toHaveLength(0);
+    await type(row("user.name").querySelector("input")!, "Eve");
+    expect(button("Save (Ctrl+S)").getAttribute("aria-disabled")).not.toBe("true");
   });
 });
 

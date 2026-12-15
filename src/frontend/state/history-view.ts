@@ -9,6 +9,7 @@ import type { DiffView } from "../../contracts/diff-view";
 import { DEFAULT_VIEW, isDefaultView } from "../../contracts/diff-view-values";
 import { FILTER_TEXT_BYTES, HISTORY_DATE_MAX_SECONDS, HISTORY_LOAD_MARGIN, HISTORY_RENDERER_CACHE_BYTES, HISTORY_ROWS_PER_REQUEST } from "../../contracts/limits";
 import type { BridgeResponse, createBridge } from "../bridge";
+import { bytesOf } from "./commit-tree";
 import * as nav from "./navigation";
 
 // Feature 002 plan.md D5 and D6, data-model §6 and §8, contract Δ3 and Δ8. The service holds the view. This store holds O(visible + cache) only.
@@ -1096,7 +1097,7 @@ export const BLAME_START: BlameOptions = { ignoreWhitespace: false, detectMoves:
 const TRUST_CODES = new Set(["TRUST_REQUIRED", "TRUST_CHANGED"]);
 const utf8 = new TextDecoder("utf-8");
 /** The display text of base64 bytes. Bytes that are not valid UTF-8 show as replacement characters. */
-export const textOf = (base64: string) => utf8.decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+export const textOf = (base64: string) => utf8.decode(bytesOf(base64));
 
 /** The group of the final line `line` (1-based). The groups cover the lines 1 to N in order (contract `Blame`). */
 export function groupAt(blame: Pick<Blame, "groups">, line: number): Blame["groups"][number] | undefined {

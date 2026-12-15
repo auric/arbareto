@@ -73,8 +73,8 @@ export function freePort(): number {
 
 export interface Cdp {
   url: string;
-  // `sessionId` names a flat session of an attached target (CDP `Target.setAutoAttach` with `flatten`).
-  send(method: string, params?: object, sessionId?: string): Promise<Record<string, unknown>>;
+  // `sessionId` names a flat session of an attached target (CDP `Target.setAutoAttach` with `flatten`). `ms` bounds the reply wait (default CALL_MS).
+  send(method: string, params?: object, sessionId?: string, ms?: number): Promise<Record<string, unknown>>;
   evaluate<T>(expression: string): Promise<T>;
   // The last value, whether `done` holds or the bound passes.
   poll<T>(expression: string, done: (value: T) => boolean, ms: number): Promise<T>;
@@ -177,8 +177,11 @@ export async function holdIpc(c: Cdp, ipc: IpcLog, command: string, ms: number, 
   return { release, paused, probes };
 }
 
-// Records the IPC calls of the page from now on. `onFinished` runs when the reply of a call has fully arrived.
-export async function watchIpc(c: Cdp, onFinished?: (call: IpcCall) => void): Promise<IpcLog> {
+// CDP `Network.enable` bounds of the inspector reply buffers. The page keeps these buffers in the renderer, so they count in its memory.
+export type NetworkBuffers = { maxTotalBufferSize?: number; maxResourceBufferSize?: number };
+
+// Records the IPC calls of the page from now on. `onFinished` runs when the reply of a call has fully arrived. Without `buffers`, the browser defaults apply.
+export async function watchIpc(c: Cdp, onFinished?: (call: IpcCall) => void, buffers: NetworkBuffers = {}): Promise<IpcLog> {
   const open = new Map<string, string>();
   const done: IpcCall[] = [];
   const timings: IpcTiming[] = [];
@@ -203,7 +206,7 @@ export async function watchIpc(c: Cdp, onFinished?: (call: IpcCall) => void): Pr
     done.push(call);
     onFinished?.(call);
   });
-  await c.send("Network.enable");
+  await c.send("Network.enable", buffers);
   const finished = (command: string) => done.filter((d) => d.command === command);
   return {
     calls: () => timings,
@@ -218,6 +221,44 @@ export async function watchIpc(c: Cdp, onFinished?: (call: IpcCall) => void): Pr
     },
     pending: (command) => [...open].filter(([, c]) => c === command).map(([id]) => id),
   };
+}
+
+export type HeapUsage = { usedSize: number; totalSize: number };
+// The V8 heap of the page after a forced full collection (CDP `HeapProfiler.collectGarbage`, then `Runtime.getHeapUsage`).
+export async function heapAfterGc(c: Cdp): Promise<HeapUsage> {
+  await c.send("HeapProfiler.collectGarbage");
+  const r = (await c.send("Runtime.getHeapUsage")) as HeapUsage;
+  return { usedSize: r.usedSize, totalSize: r.totalSize };
+}
+
+export type ConstructorSum = { name: string; count: number; selfSize: number };
+// One V8 heap snapshot of the page, summed by constructor: the node name of an `object` or `native` node, else `(<node type>)`.
+// The snapshot arrives as `HeapProfiler.addHeapSnapshotChunk` events before the `takeHeapSnapshot` reply. `ms` bounds that reply.
+export async function heapByConstructor(c: Cdp, ms: number): Promise<ConstructorSum[]> {
+  const chunks: string[] = [];
+  const off = c.on("HeapProfiler.addHeapSnapshotChunk", (p) => void chunks.push(p.chunk as string));
+  try {
+    await c.send("HeapProfiler.enable");
+    await c.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false }, undefined, ms);
+  } finally {
+    off();
+    await c.send("HeapProfiler.disable");
+  }
+  const { snapshot, nodes, strings } = JSON.parse(chunks.join("")) as { snapshot: { meta: { node_fields: string[]; node_types: [string[], ...unknown[]] } }; nodes: number[]; strings: string[] };
+  const fields = snapshot.meta.node_fields;
+  const [type, name, size] = ["type", "name", "self_size"].map((f) => fields.indexOf(f)) as [number, number, number];
+  if (type < 0 || name < 0 || size < 0) throw new Error(`the heap snapshot meta lacks a node field: ${JSON.stringify(fields)}`);
+  const types = snapshot.meta.node_types[0];
+  const sums = new Map<string, ConstructorSum>();
+  for (let i = 0; i < nodes.length; i += fields.length) {
+    const t = types[nodes[i + type]!]!;
+    const key = t === "object" || t === "native" ? strings[nodes[i + name]!]! : `(${t})`;
+    const sum = sums.get(key) ?? { name: key, count: 0, selfSize: 0 };
+    sum.count++;
+    sum.selfSize += nodes[i + size]!;
+    sums.set(key, sum);
+  }
+  return [...sums.values()].toSorted((a, b) => b.selfSize - a.selfSize);
 }
 
 export async function connectPage(port: number, ms: number): Promise<Cdp> {
@@ -254,7 +295,7 @@ export async function connectPage(port: number, ms: number): Promise<Cdp> {
     return () => void set.delete(listener);
   }
 
-  async function send(method: string, params: object = {}, sessionId?: string): Promise<Record<string, unknown>> {
+  async function send(method: string, params: object = {}, sessionId?: string, ms = CALL_MS): Promise<Record<string, unknown>> {
     const n = ++id;
     let timer: Timer | undefined;
     try {
@@ -263,7 +304,7 @@ export async function connectPage(port: number, ms: number): Promise<Cdp> {
           waiting.set(n, resolve);
           ws.send(JSON.stringify({ id: n, method, params, ...(sessionId === undefined ? {} : { sessionId }) }));
         }),
-        new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`CDP ${method} gave no reply within ${CALL_MS} ms`)), CALL_MS))),
+        new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`CDP ${method} gave no reply within ${ms} ms`)), ms))),
       ]);
       if (reply.error !== undefined) throw new Error(`CDP ${method} failed: ${JSON.stringify(reply.error)}`);
       return reply.result as Record<string, unknown>;

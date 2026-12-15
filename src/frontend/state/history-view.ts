@@ -1322,10 +1322,10 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
       if (f !== null && f.state !== "submodule") void selectFile(f.fileId, true);
     },
     previousOf,
-    /** Plan.md D15 "Blame view": the blame view opens with the options of spec FR-057 and FR-059. */
-    openBlame(request: BlameRequest) {
-      set({ blame: { request, options: BLAME_START, line: 1, ignoreList: null, run: { state: "running", operationId: null } } });
-      void runBlame(false);
+    /** Plan.md D15 "Blame view": the blame view opens with the options of spec FR-057 and FR-059. Feature 026 spec FR-022: a search match opens it at its line. */
+    openBlame(request: BlameRequest, line = 1) {
+      set({ blame: { request, options: BLAME_START, line, ignoreList: null, run: { state: "running", operationId: null } } });
+      void runBlame(true);
     },
     /** The commit of the selected line, or null without a result. */
     lineCommit(): string | null {

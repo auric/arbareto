@@ -18,6 +18,8 @@ const { HistoryList, MAX_LAYOUT_PX, scrollHeightOf, scrollTopOf, virtualTopOf, M
 const { createHistoryView } = await import("../../src/frontend/state/history-view");
 const { createShortcutHandler } = await import("../../src/frontend/keyboard/shortcuts");
 const { LIMIT_TEXT } = await import("../../src/frontend/history/HistoryView");
+const { parseHistoryRefs } = await import("../../src/git-service/refs-parser");
+const { HistoryViewRow } = await import("../../src/contracts/envelope");
 
 const HEIGHT = 800;
 let restore: () => void = () => {};
@@ -409,6 +411,34 @@ describe("graph, labels, and rows", () => {
     const detached = await mount({ total: 3, loaded: 3, head: { state: "detached", oid: oid(1) } });
     expect(item(detached.host, 3)!.getAttribute("aria-label")).toStartWith("HEAD, detached, Commit 1");
     expect(text(item(detached.host, 3)!.querySelector(".badge"))).toBe("HEAD, detached");
+  });
+});
+
+// Feature 024 spec FR-022, plan.md D5 and D10 "Labels", contract Δ4. The labels come from the service parser and the `history-view.ts` label map.
+describe("024 bisect labels", () => {
+  const record = (refname: string, objectId: string) => `${refname}\0${objectId}\0commit\0\0\0\0\0 \n`;
+  const refs = parseHistoryRefs(Buffer.from(record("refs/bisect/bad", oid(1)) + record(`refs/bisect/good-${oid(2)}`, oid(2)) + record(`refs/bisect/skip-${oid(2)}`, oid(2)), "latin1"), "sha1")!;
+  // `history-view.ts` "Feature 024 contract Δ4": each bisect record gives one label of its commit.
+  const bisectLabels = (i: number) => refs.bisect.filter((m) => m.commitId === oid(i)).map((m) => ({ kind: m.kind, name: m.name, invalidUtf8: false }));
+  const cell = { node: 0, color: 0, merge: false, limited: false, segments: [], marks: [] };
+
+  test("each mark shows its text and an icon, and the row name holds its accessible name", async () => {
+    for (const i of [1, 2]) expect(() => HistoryViewRow.parse({ index: i, oid: oid(i), parents: [oid(i + 1)], cell, labels: bisectLabels(i), checkout: false })).not.toThrow();
+    const { host } = await mount({ total: 4, loaded: 4, labels: bisectLabels });
+    const chips = (n: number) => [...item(host, n)!.querySelectorAll<HTMLElement>(".chip")].map((c) => [c.dataset.kind, text(c), c.querySelector("svg") !== null]);
+    expect(chips(3)).toEqual([["bisect-bad", "bad", true]]);
+    expect(chips(4)).toEqual([
+      ["bisect-good", "good", true],
+      ["bisect-skip", "skip", true],
+    ]);
+    expect(item(host, 3)!.getAttribute("aria-label")).toStartWith("Bisect mark: bad, Commit 1");
+    expect(item(host, 4)!.getAttribute("aria-label")).toStartWith("Bisect mark: good, Bisect mark: skipped, Commit 2");
+  });
+
+  test("a label kind that the renderer does not know shows its name and stops nothing", async () => {
+    const { host } = await mount({ total: 3, loaded: 3, labels: (i) => (i === 1 ? [{ kind: "later-kind" as "tag", name: "later", invalidUtf8: false }] : []) });
+    expect(options(host)).toHaveLength(5);
+    expect([...item(host, 3)!.querySelectorAll(".chip")].map((c) => text(c))).toEqual(["later"]);
   });
 });
 

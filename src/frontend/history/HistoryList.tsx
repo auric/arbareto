@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Archive01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark01Icon, Calendar03Icon, Cancel01Icon, CloudIcon, File01Icon, GitBranchIcon, GitMergeIcon, Search01Icon, Tag01Icon, UserIcon } from "@hugeicons/core-free-icons";
+import { Archive01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark01Icon, Calendar03Icon, Cancel01Icon, CloudIcon, File01Icon, GitBranchIcon, GitMergeIcon, NextIcon, Search01Icon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, UserIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
 import { HISTORY_FIND_PREFIX_UNITS, HISTORY_VIEW_COMMITS } from "../../contracts/limits";
@@ -21,6 +21,7 @@ import { GoToCommit } from "./GoToCommit";
 import { fieldRefusal, NAV } from "./nav-texts";
 import { BOUNDARY_TEXT, columnWidth, LANE_SPACING, ViewCell, WorkingLineCell } from "./AncestryCell";
 import { INVALID_UTF8_TEXT, LOCAL_DATE } from "./CommitDetails";
+import { LABEL as BISECT_LABEL, LABEL_NAME as BISECT_LABEL_NAME } from "./bisect-texts";
 import { CMP, COMMIT_ANNOUNCE } from "./commit-texts";
 import { countText, HistoryFilter } from "./HistoryFilter";
 import { branchName, INDEX_ROW, LIMIT_TEXT, specialParts, WORKING_ROW, type Counted } from "./HistoryView";
@@ -142,12 +143,27 @@ function noticeText(notice: NavNotice): string {
 const CAUSE_ACTION = { scope: NAV.showAllBranches, firstParent: NAV.showAllParents, filter: NAV.clearFilter } as const;
 
 // plan.md "History graph design": label kinds in this order. Feature 002 adds the stash (contract Δ3).
-const LABEL_KINDS: { kind: ViewRow["labels"][number]["kind"]; label: string; icon: typeof GitBranchIcon }[] = [
-  { kind: "branch", label: "Branches", icon: GitBranchIcon },
-  { kind: "remote", label: "remote-tracking", icon: CloudIcon },
-  { kind: "tag", label: "tags", icon: Tag01Icon },
-  { kind: "stash", label: "stash", icon: Archive01Icon },
+const LABEL_KINDS: { kind: ViewRow["labels"][number]["kind"]; label: string }[] = [
+  { kind: "branch", label: "Branches" },
+  { kind: "remote", label: "remote-tracking" },
+  { kind: "tag", label: "tags" },
+  { kind: "stash", label: "stash" },
 ];
+// Feature 024 plan.md D10 "Labels": the bisect marks use the icons of the bar buttons Bad, Good, and Skip.
+const LABEL_ICON: Record<ViewRow["labels"][number]["kind"], IconSvgElement> = {
+  branch: GitBranchIcon,
+  remote: CloudIcon,
+  tag: Tag01Icon,
+  stash: Archive01Icon,
+  "bisect-bad": ThumbsDownIcon,
+  "bisect-good": ThumbsUpIcon,
+  "bisect-skip": NextIcon,
+};
+const BISECT_KINDS = ["bisect-bad", "bisect-good", "bisect-skip"] as const;
+const isBisect = (kind: string): kind is (typeof BISECT_KINDS)[number] => (BISECT_KINDS as readonly string[]).includes(kind);
+/** A kind from a newer service has no icon here. Its label still shows its name. */
+const iconOf = (kind: string): IconSvgElement | undefined => (Object.hasOwn(LABEL_ICON, kind) ? LABEL_ICON[kind as keyof typeof LABEL_ICON] : undefined);
+const chipText = (label: { kind: string; name: string }) => (isBisect(label.kind) ? BISECT_LABEL[label.kind] : label.name);
 
 /** 001 plan.md "History graph design": how many labels fit in `room`, half of the subject cell. Without room for all, the shown labels leave room for the "+<n>" chip. `gap` separates two neighbor labels. */
 export function fitChips(widths: readonly number[], room: number, plus: number, gap = 0): number {
@@ -175,6 +191,7 @@ const hasMenu = (label: Label) => label.kind === "branch" || label.kind === "rem
 
 function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean }) {
   const count = countOf(label, tracking);
+  const icon = iconOf(label.kind);
   const menu =
     onMenu !== undefined && hasMenu(label)
       ? (event: { preventDefault(): void; stopPropagation(): void; currentTarget: HTMLElement }) => {
@@ -185,9 +202,9 @@ function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; 
       : undefined;
   return (
     <span data-kind={label.kind} data-label-active={active ? "" : undefined} className="chip flex shrink-0 items-center gap-1" onContextMenu={menu}>
-      <HugeiconsIcon icon={LABEL_KINDS.find((k) => k.kind === label.kind)!.icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />
+      {icon === undefined ? null : <HugeiconsIcon icon={icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />}
       <span data-chip-name className="max-w-[160px] truncate">
-        {label.name}
+        {chipText(label)}
       </span>
       {count === null ? null : <span className="num shrink-0">{count.text}</span>}
     </span>
@@ -234,7 +251,7 @@ function RowLabels({ labels, tracking, onMenu, active = null }: { labels: ViewRo
           return (
             <span key={`${l.kind}:${l.name}`} className="chip-measure flex items-center gap-1">
               <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-(--icon-size)" />
-              <span className="max-w-[160px] truncate">{l.name}</span>
+              <span className="max-w-[160px] truncate">{chipText(l)}</span>
               {count === null ? null : <span className="num">{count.text}</span>}
             </span>
           );
@@ -261,6 +278,8 @@ function labelParts(labels: ViewRow["labels"], tracking?: Tracking): string[] {
     const names = labels.filter((l) => l.kind === kind).map((l) => [l.name, countOf(l, tracking)?.label].filter(Boolean).join(" "));
     if (names.length > 0) parts.push(`${label}: ${names.join(", ")}`);
   }
+  // Feature 024 plan.md D10 "Labels": the accessible name of a bisect mark.
+  for (const kind of BISECT_KINDS) for (const l of labels) if (l.kind === kind) parts.push(BISECT_LABEL_NAME[kind]);
   return parts;
 }
 

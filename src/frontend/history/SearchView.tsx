@@ -5,11 +5,12 @@ import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import type { SearchResult } from "../../contracts/envelope";
-import { codeText, failureText, OutputTail } from "../app/RepositoryStates";
+import { codeText, failureText, OutputTail, useCopy } from "../app/RepositoryStates";
+import { ActionMenu, type ActionItem } from "../components/action-menu";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
-import { scopedAction } from "../keyboard/shortcuts";
+import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import type { FileSearch, FileSearchState, MatchRef, SearchScope, WorkingRead } from "../state/file-search";
 import { textOf } from "../state/history-view";
 import { shortId } from "./CommitDetails";
@@ -52,7 +53,16 @@ const T = {
   tooLarge: "This file is larger than 4 MiB. Arbareto shows no content.",
   tooManyLines: "This file has more than 100,000 lines. Arbareto shows no content.",
   path: "This path name is not supported.",
+  blameWorking: "Blame shows committed lines. Search a commit to blame this line.",
+  notChanged: "This commit does not change this file.",
+  noWorking: "This file has no working changes.",
+  showDiff: "Show diff",
+  blame: "Blame",
+  copyPath: "Copy path",
+  copyLine: "Copy line",
 } as const;
+/** Plan.md D7: the reasons of an unavailable match target that the Workbench decides. */
+export const TARGET_TEXT = { notChanged: T.notChanged, noWorking: T.noWorking, path: T.path } as const;
 
 const ROW_HEIGHT = 20;
 const VIRTUAL_MIN = 200;
@@ -71,12 +81,25 @@ export type SearchViewProps = {
   current: SearchScope | null;
   /** Back and Escape return to the History list (spec FR-001). */
   onBack(): void;
-  /** Plan.md D7a: B and D on a match row. The targets come with task T032 and T033. */
-  onOpen?(action: "blameMatch" | "showMatchDiff", match: MatchRef): void;
+  /** Plan.md D7a: B and D on a match row, and the row menu items. It runs only for an available target. */
+  onOpen?(action: MatchAction, match: MatchRef): void;
+  /** Plan.md D5: the reason that Show diff is unavailable for a path of `scope`, or null when the target can open. */
+  diffReason?(scope: SearchScope, pathBytes: string): string | null;
+  /** A key on an unavailable target shows its reason here. */
+  onStatus?(text: string): void;
 };
+export type MatchAction = "blameMatch" | "showMatchDiff";
+
+/** Plan.md D5 and D7: the reason that a target of a match is unavailable, or null. Data-model §2: a path that is not valid UTF-8 opens no target. */
+function reasonOf(action: MatchAction, result: SearchResult, ref: MatchRef, diffReason: SearchViewProps["diffReason"]): string | null {
+  const group = result.groups[ref.group]!;
+  if (group.pathText === null) return T.path;
+  if (action === "blameMatch") return result.scope.kind === "workingTree" ? T.blameWorking : null;
+  return diffReason?.(result.scope, group.pathBytes) ?? null;
+}
 
 /** The search view. It takes the place of the History list (plan.md D8). */
-export function SearchView({ search, current, onBack, onOpen }: SearchViewProps) {
+export function SearchView({ search, current, onBack, onOpen, diffReason, onStatus }: SearchViewProps) {
   const s = useSyncExternalStore(search.subscribe, search.getState, search.getState);
   const headingId = useId();
   const statusId = useId();
@@ -203,7 +226,7 @@ export function SearchView({ search, current, onBack, onOpen }: SearchViewProps)
         </label>
       </div>
       <Status s={s} id={statusId} />
-      {s.run.state === "done" && s.run.result.groups.length > 0 ? <Results key={s.run.result.searchId} search={search} result={s.run.result} selected={s.selected} onOpen={onOpen} /> : <div className="min-h-0 flex-1" />}
+      {s.run.state === "done" && s.run.result.groups.length > 0 ? <Results key={s.run.result.searchId} search={search} result={s.run.result} selected={s.selected} onOpen={onOpen} diffReason={diffReason} onStatus={onStatus} /> : <div className="min-h-0 flex-1" />}
     </section>
   );
 }
@@ -259,9 +282,11 @@ function Status({ s, id }: { s: FileSearchState; id: string }) {
 type Row = { group: number; match: number };
 
 /** The results tree: one Tab stop with roving focus (arbareto-ux "Keyboard first"). TanStack Virtual renders only the rows near the view (budget B6). */
-type ResultsProps = { search: FileSearch; result: SearchResult; selected: FileSearchState["selected"]; onOpen: SearchViewProps["onOpen"] };
+type ResultsProps = { search: FileSearch; result: SearchResult; selected: FileSearchState["selected"] } & Pick<SearchViewProps, "onOpen" | "diffReason" | "onStatus">;
 
-function Results({ search, result, selected, onOpen }: ResultsProps) {
+function Results({ search, result, selected, onOpen, diffReason, onStatus }: ResultsProps) {
+  const copy = useCopy();
+  const [menu, setMenu] = useState<{ row: Row; anchor: HTMLElement; byKey: boolean } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const focusWanted = useRef(false);
@@ -338,13 +363,41 @@ function Results({ search, result, selected, onOpen }: ResultsProps) {
     });
   }
 
+  function run(action: MatchAction, ref: MatchRef) {
+    const reason = reasonOf(action, result, ref, diffReason);
+    if (reason === null) onOpen?.(action, ref);
+    else onStatus?.(reason);
+  }
+  function openMenu(row: Row, anchor: HTMLElement, byKey: boolean) {
+    setActive(row);
+    void search.select({ group: row.group, match: row.match });
+    setMenu({ row, anchor, byKey });
+  }
+  /** Plan.md D7 "Row menu" and D8 board 8: Show diff, Blame, Copy path, and Copy line, with the reasons of unavailable items. */
+  function menuItems(row: Row): ActionItem[] {
+    const ref = { group: row.group, match: row.match };
+    const g = result.groups[row.group]!;
+    return [
+      { label: T.showDiff, keys: KEYS.showMatchDiff, reason: reasonOf("showMatchDiff", result, ref, diffReason), onSelect: () => onOpen?.("showMatchDiff", ref) },
+      { label: T.blame, keys: KEYS.blameMatch, reason: reasonOf("blameMatch", result, ref, diffReason), onSelect: () => onOpen?.("blameMatch", ref) },
+      { label: T.copyPath, reason: g.pathText === null ? T.path : null, onSelect: () => copy(g.pathText!) },
+      { label: T.copyLine, onSelect: () => copy(textOf(g.matches[row.match]!.lineBytes)) },
+    ];
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const row = rows[index]!;
     const action = scopedAction(event.nativeEvent, "fileSearchResults");
     if (action === "blameMatch" || action === "showMatchDiff") {
       event.preventDefault();
-      if (row.match >= 0 && !event.repeat) onOpen?.(action, { group: row.group, match: row.match });
+      if (row.match >= 0 && !event.repeat) run(action, { group: row.group, match: row.match });
       return;
+    }
+    if (row.match >= 0 && ((event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) || (event.key === "ContextMenu" && !event.shiftKey))) {
+      const element = elements.current.get(keyOf(row));
+      if (element === undefined) return;
+      event.preventDefault();
+      return openMenu(row, element, true);
     }
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
     const open = !collapsed.has(row.group);
@@ -373,75 +426,93 @@ function Results({ search, result, selected, onOpen }: ResultsProps) {
 
   const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, i) => ({ index: i, start: i * ROW_HEIGHT }));
   return (
-    <div ref={scroller} role="tree" aria-label="Search results" data-slot="file-search-results" className="relative min-h-0 flex-1 overflow-auto" onKeyDown={onKeyDown}>
-      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * ROW_HEIGHT }}>
-        {items.map((item) => {
-          const row = rows[item.index]!;
-          const g = result.groups[row.group]!;
-          const isActive = item.index === index;
-          const style = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${item.start}px)` } as const;
-          const ref = (element: HTMLElement | null) => void (element ? elements.current.set(keyOf(row), element) : elements.current.delete(keyOf(row)));
-          if (row.match === -1) {
-            const open = !collapsed.has(row.group);
-            const label = `${pathOf(g)} (${count.format(g.matches.length)})`;
-            return (
+    <>
+      <div ref={scroller} role="tree" aria-label="Search results" data-slot="file-search-results" className="relative min-h-0 flex-1 overflow-auto" onKeyDown={onKeyDown}>
+        <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * ROW_HEIGHT }}>
+          {items.map((item) => {
+            const row = rows[item.index]!;
+            const g = result.groups[row.group]!;
+            const isActive = item.index === index;
+            const style = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${item.start}px)` } as const;
+            const ref = (element: HTMLElement | null) => void (element ? elements.current.set(keyOf(row), element) : elements.current.delete(keyOf(row)));
+            if (row.match === -1) {
+              const open = !collapsed.has(row.group);
+              const label = `${pathOf(g)} (${count.format(g.matches.length)})`;
+              return (
+                <div
+                  key={keyOf(row)}
+                  ref={ref}
+                  role="treeitem"
+                  aria-level={1}
+                  aria-expanded={open}
+                  aria-label={label}
+                  tabIndex={isActive ? 0 : -1}
+                  className="list-row flex items-center gap-1 px-2 font-semibold"
+                  style={style}
+                  onClick={() => {
+                    setActive(row);
+                    toggle(row.group, !open);
+                  }}
+                >
+                  <span className="min-w-0 truncate">{pathOf(g)}</span>
+                  <span className="num shrink-0 text-muted-text">({count.format(g.matches.length)})</span>
+                </div>
+              );
+            }
+            const m = g.matches[row.match]!;
+            const line = textOf(m.lineBytes);
+            const isSelected = selected?.group === row.group && selected.match === row.match;
+            const content = (
               <div
                 key={keyOf(row)}
                 ref={ref}
                 role="treeitem"
-                aria-level={1}
-                aria-expanded={open}
-                aria-label={label}
+                aria-level={2}
+                aria-selected={isSelected}
+                aria-label={`${m.line}:${m.column} ${line}`}
+                aria-description={m.shortened ? T.shortened : undefined}
                 tabIndex={isActive ? 0 : -1}
-                className="list-row flex items-center gap-1 px-2 font-semibold"
+                data-match={`${row.group}:${row.match}`}
+                className="list-row flex items-center gap-2 pr-2 pl-6"
                 style={style}
                 onClick={() => {
                   setActive(row);
-                  toggle(row.group, !open);
+                  void search.select({ group: row.group, match: row.match });
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  openMenu(row, event.currentTarget, false);
                 }}
               >
-                <span className="min-w-0 truncate">{pathOf(g)}</span>
-                <span className="num shrink-0 text-muted-text">({count.format(g.matches.length)})</span>
+                <span aria-hidden="true" className="num shrink-0 text-muted-text">{`${m.line}:${m.column}`}</span>
+                <span aria-hidden="true" className="min-w-0 truncate font-mono whitespace-pre select-text">
+                  {line}
+                </span>
               </div>
             );
-          }
-          const m = g.matches[row.match]!;
-          const line = textOf(m.lineBytes);
-          const isSelected = selected?.group === row.group && selected.match === row.match;
-          const content = (
-            <div
-              key={keyOf(row)}
-              ref={ref}
-              role="treeitem"
-              aria-level={2}
-              aria-selected={isSelected}
-              aria-label={`${m.line}:${m.column} ${line}`}
-              aria-description={m.shortened ? T.shortened : undefined}
-              tabIndex={isActive ? 0 : -1}
-              data-match={`${row.group}:${row.match}`}
-              className="list-row flex items-center gap-2 pr-2 pl-6"
-              style={style}
-              onClick={() => {
-                setActive(row);
-                void search.select({ group: row.group, match: row.match });
-              }}
-            >
-              <span aria-hidden="true" className="num shrink-0 text-muted-text">{`${m.line}:${m.column}`}</span>
-              <span aria-hidden="true" className="min-w-0 truncate font-mono whitespace-pre select-text">
-                {line}
-              </span>
-            </div>
-          );
-          return m.shortened ? (
-            <TextTooltip key={keyOf(row)} text={[`${m.line}:${m.column} ${line}`, T.shortened]}>
-              {content}
-            </TextTooltip>
-          ) : (
-            content
-          );
-        })}
+            return m.shortened ? (
+              <TextTooltip key={keyOf(row)} text={[`${m.line}:${m.column} ${line}`, T.shortened]}>
+                {content}
+              </TextTooltip>
+            ) : (
+              content
+            );
+          })}
+        </div>
       </div>
-    </div>
+      {/* Outside the tree: React events of the portal menu would reach the tree key handler. */}
+      {menu === null ? null : (
+        <ActionMenu
+          label={pathOf(result.groups[menu.row.group]!)}
+          groups={[menuItems(menu.row)]}
+          open
+          anchor={menu.anchor}
+          byKey={menu.byKey}
+          onOpenChange={(open) => !open && setMenu(null)}
+          finalFocus={() => (menu.anchor.isConnected ? menu.anchor : (scroller.current ?? false))}
+        />
+      )}
+    </>
   );
 }
 

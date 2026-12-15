@@ -38,7 +38,7 @@ import {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "../components/ui/menubar";
-import { CommitChanges, HISTORY_PANES, type FileTools, type HistoryRevert, type PathTools } from "../history/CommitChanges";
+import { CommitChanges, HISTORY_PANES, type DiffTarget, type FileTools, type HistoryRevert, type PathTools } from "../history/CommitChanges";
 import { commitDifftoolReason } from "../history/file-menu";
 import { difftoolsOpen, difftoolText, FILE_TOOL_TEXT, openFileText, renameText, reviewRefusal as toolRefusal, saveText, saving, stopText } from "../history/file-tools-text";
 import { runningText, unavailableText } from "../history/history-revert-text";
@@ -69,7 +69,7 @@ import { Splitter } from "../layout/Splitter";
 import { ReferencesSidebar, type ReferencesSidebarProps } from "../refs/ReferencesSidebar";
 import type { RemoteAction } from "../settings/remote-texts";
 import { createHistoryView, createInspection, refsChanged, type CompareRequest, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
-import { createCommitTree } from "../state/commit-tree";
+import { bytesOf, createCommitTree, sameBytes } from "../state/commit-tree";
 import { browserClock, createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
 import { metrics as densityMetrics } from "../layout/profiles";
 import { appliedView, darkPaletteAttribute, DEFAULT_PREFERENCES, readHistoryOrder, readPreferences, storePanes, writeHistoryOrder, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
@@ -127,8 +127,8 @@ import { useTagActions } from "../tags/TagActions";
 import { useCommitActions } from "../history/CommitActions";
 import { CommitView } from "../views/CommitView";
 import { HistoryView as HistoryFrame, HistoryListSlot } from "../views/HistoryView";
-import { WorkingFilePane } from "../history/SearchView";
-import { createFileSearch, type SearchScope } from "../state/file-search";
+import { TARGET_TEXT, WorkingFilePane, type MatchAction } from "../history/SearchView";
+import { createFileSearch, type MatchRef, type SearchScope } from "../state/file-search";
 import { shortRef } from "../refs/ReferencesSidebar";
 
 // plan.md "Chosen layout: one view", "Chosen layout, sizes, and DPI", "Dock region", "Keyboard and focus", and "Required visible states".
@@ -975,6 +975,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (response.state === "canceled" && response.operationId !== undefined && response.operationId === canceledStart.current) setNotice(WSL_START_CANCELED_TEXT);
     return response;
   };
+  // Feature 026 plan.md D5: the File tree target of a selected commit match. The store calls it.
+  const commitMatch = useRef<(oid: string, ref: MatchRef) => void>(() => {});
   const [{ requests, historyView, store, inspection, stashInspections, ignore, commitTree, fileSearch }] = useState(() => {
     // The two stores refer to each other: the requests open the view, and the view's `openHistory` counts as a workspace read.
     let view: HistoryStore | null = null;
@@ -1070,6 +1072,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       () => requests.target()!,
       requests.readsSettled,
       () => view.getState().view?.viewId ?? null,
+      (oid, ref) => commitMatch.current(oid, ref),
     );
     return { requests, historyView: view, store, inspection, stashInspections, ignore, commitTree, fileSearch };
   });
@@ -1836,6 +1839,78 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   }
   const findSelected = useRef(() => {});
   findSelected.current = () => openFind(searchScope);
+
+  // Feature 026 plan.md D5: the targets of a search match.
+  const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
+  const diffSeq = useRef(0);
+  function matchOf(ref: MatchRef) {
+    const run = fileSearch.getState().run;
+    const group = run.state === "done" ? run.result.groups[ref.group] : undefined;
+    const match = group?.matches[ref.match];
+    return run.state !== "done" || group === undefined || match === undefined ? null : { scope: run.result.scope, group, line: match.line };
+  }
+  /** Shows the commit `oid` in the History details. It gives the History view that reads `oid`, or null when the shown list cannot select it. */
+  async function detailsOf(oid: string): Promise<string | null> {
+    if (historyView.readView(oid, false) === null && (await historyView.revealOid(oid)) !== "found") return null;
+    setDetailsTab("changes");
+    return historyView.readView(oid, false);
+  }
+  commitMatch.current = (oid, ref) =>
+    void (async () => {
+      const m = matchOf(ref);
+      if (m === null) return;
+      // Data-model §2: a path that is not valid UTF-8 opens no target.
+      if (m.group.pathText === null) return setPaneStatus(TARGET_TEXT.path);
+      const viewId = await detailsOf(oid);
+      if (viewId === null || fileSearch.getState().selected !== ref) return;
+      void commitTree.open(viewId, oid, bytesOf(m.group.pathBytes), { line: m.line });
+      commitTree.setTab("tree");
+    })();
+  /** The tree entry of `path` in `oid` is selected, so Blame has its `BlameTreeFile` source. */
+  const treeShows = (oid: string, path: Uint8Array) => {
+    const t = commitTree.getState();
+    return t.commit?.oid === oid && t.status === "loaded" && t.selection !== null && t.selection.kind !== "folder" && sameBytes(t.selection.pathBytes, path);
+  };
+  async function openMatch(action: MatchAction, ref: MatchRef) {
+    const m = matchOf(ref);
+    if (m === null || m.group.pathText === null) return;
+    if (m.scope.kind === "workingTree") {
+      // Plan.md D5: D opens the Commit view row of the path. The SearchView reasons refuse B first.
+      if (action !== "showMatchDiff") return;
+      const entry = requests.state().entries.find((e) => e.pathBytes === m.group.pathBytes);
+      if (entry === undefined) return;
+      requests.selectEntry(entry.entryId);
+      focusReturn.current = { pathBytes: entry.pathBytes, category: entry.category };
+      return store.setView(viewKey, "commit");
+    }
+    const oid = m.scope.oid;
+    const viewId = await detailsOf(oid);
+    if (viewId === null) return;
+    if (action === "showMatchDiff") {
+      commitTree.setTab("changed");
+      return setDiffTarget({ seq: ++diffSeq.current, oid, pathBytes: m.group.pathBytes, line: m.line, onAbsent: () => setPaneStatus(TARGET_TEXT.notChanged) });
+    }
+    const path = bytesOf(m.group.pathBytes);
+    if (!treeShows(oid, path)) {
+      await commitTree.open(viewId, oid, path, { line: m.line });
+      commitTree.setTab("tree");
+    }
+    if (!treeShows(oid, path)) return;
+    blameReturn.current = null;
+    commitTree.blame(inspection, m.line);
+  }
+  /** Plan.md D5: Show diff is unavailable when a complete listing or status read lacks the path. An unread listing decides when D runs. */
+  function diffReason(scope: SearchScope, pathBytes: string): string | null {
+    if (scope.kind === "workingTree") {
+      const w = requests.state().workspace;
+      if (w === null || w.completeness.state !== "complete") return null;
+      return requests.state().entries.some((e) => e.pathBytes === pathBytes) ? null : TARGET_TEXT.noWorking;
+    }
+    const c = inspection.getState().changes;
+    if (c?.state !== "loaded" || c.oid !== scope.oid || c.result.completeness.state !== "complete") return null;
+    return c.result.files.some((f) => f.pathBytes === pathBytes) ? null : TARGET_TEXT.notChanged;
+  }
+  const searchTargets = { onOpen: (action: MatchAction, ref: MatchRef) => void openMatch(action, ref), diffReason, onStatus: setPaneStatus };
   const searchField = () => sections.current?.querySelector<HTMLInputElement>('[data-slot="search-view"] input[aria-label="Text to find"]');
 
   // The History list slot moves focus in its own effect, so this parent effect runs after it.
@@ -2795,6 +2870,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 tools={historyTools}
                 paths={pathTools}
                 onFindInFiles={historyOpened === null ? undefined : () => openFind({ kind: "commit", viewId: historyOpened.viewId, oid: kept })}
+                diffTarget={diffTarget}
                 onBlame={(request) => {
                   blameReturn.current = null;
                   inspection.openBlame(request);
@@ -2912,7 +2988,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         {null}
         <div className="flex min-h-0 flex-1 flex-col">
           <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className="flex min-h-0 flex-col" style={changesOpen ? { flex: "0 0 auto", height: listFloor, maxHeight: `calc(100% - ${m.changesDockMin}px)`, minHeight: m.paneHeading + m.row } : { flex: "1 1 0", minHeight: detailsInDock ? listFloor : undefined }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
-            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope}>
+            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope} targets={searchTargets}>
               <HistoryBar value={bisectBar}>
                 <HistoryView {...pane} />
               </HistoryBar>
@@ -2941,7 +3017,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onKeyDown={onHistoryKey}
             onDoubleClick={onHistoryDoubleClick}
           >
-            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope}>
+            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope} targets={searchTargets}>
               <HistoryBar value={bisectBar}>
                 <HistoryView {...pane} />
               </HistoryBar>

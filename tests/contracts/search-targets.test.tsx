@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 026 T031: the targets of a search match through the Workbench (spec FR-020 to FR-025, SC-007; plan.md D5, D7, D7a, D8 board 8).
+// The working-file pane, its line mark, and the changed-line notice have their cases in `search-view.test.tsx`.
+
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { act, type ReactNode } from "react";
+import type { ChangeEntry } from "../../src/contracts/envelope";
+import { registerDom } from "../dom";
+import { printOrigin } from "../origin";
+import { stubLayout } from "./history-fake";
+import { PatchDouble } from "./revert-fake";
+
+printOrigin("../../src/frontend/history/SearchView.tsx", import.meta.dir);
+printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+printOrigin("../../src/frontend/history/CommitChanges.tsx", import.meta.dir);
+printOrigin("../../src/frontend/state/commit-tree.ts", import.meta.dir);
+
+mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children?: ReactNode }) => <>{children}</> }));
+mock.module("../../src/frontend/changes/PatchView", () => ({ default: PatchDouble }));
+registerDom();
+
+const { mountHistory, key, clickWith, menu, menuItems, statusBar, settle, succeeded, b64, snapshot, HEAD } = await import("./history-revert-fake");
+const { fixtureId } = await import("./bridge-contract");
+const { ReadBlameResult, ReadTreeFileResult, ReadTreeResult, SearchFilesResult } = await import("../../src/contracts/envelope");
+type Mounted = Awaited<ReturnType<typeof mountHistory>>;
+
+let restoreLayout: () => void = () => {};
+beforeAll(() => void (restoreLayout = stubLayout(800)));
+afterAll(() => restoreLayout());
+const mounts: Mounted[] = [];
+afterEach(async () => {
+  for (const m of mounts.splice(0)) await m.unmount();
+});
+
+// ---- Fixtures ----
+
+const NOT_UTF8 = Buffer.from([0x73, 0x72, 0x63, 0x2f, 0xff, 0x2e, 0x74, 0x78, 0x74]).toString("base64");
+const ROOT = fixtureId(0x6101);
+const SRC = fixtureId(0x6102);
+const TREE_ID = fixtureId(0x6103);
+/** A group: the path text (null for the non-UTF-8 path), its line, and the line text. */
+type G = [path: string | null, line: number, text: string];
+const A_MATCH: G = ["src/a.txt", 12, "y"];
+const B_MATCH: G = ["src/b.txt", 12, "y"];
+const KEEP_MATCH: G = ["src/keep.txt", 2, "keep y"];
+const BAD_MATCH: G = [null, 3, "y"];
+
+function result(scope: object, groups: G[]) {
+  const g = groups.map(([path, line, t]) => ({ pathBytes: path === null ? NOT_UTF8 : b64(path), pathText: path, matches: [{ line, column: t.indexOf("y") + 1, lineBytes: b64(t), shortened: false }] }));
+  return SearchFilesResult.parse({ searchId: fixtureId(0x5101), scope, groups: g, matchCount: g.length, fileCount: g.length, state: { kind: "complete" }, stderrText: null });
+}
+/** The `readTree` result of `src/<name>` revealed: the root, then `src` with a.txt, b.txt, and keep.txt. */
+function revealed(name: string) {
+  const names = ["a.txt", "b.txt", "keep.txt"];
+  return ReadTreeResult.parse({
+    treeId: TREE_ID,
+    oid: HEAD,
+    folders: [
+      { folderId: ROOT, pathBytes: "", entries: [{ record: 0, kind: "folder", nameBytes: b64("src") }], completeness: { state: "complete" } },
+      { folderId: SRC, pathBytes: b64("src"), entries: names.map((n, record) => ({ record, kind: "file", nameBytes: b64(n) })), completeness: { state: "complete" } },
+    ],
+    revealed: { folderId: SRC, record: names.indexOf(name) },
+  });
+}
+const LINES = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
+function blamed(path: string) {
+  return ReadBlameResult.parse({
+    blameId: fixtureId(0x9101),
+    commit: HEAD,
+    pathBytes: b64(path),
+    content: b64(LINES),
+    lines: 20,
+    ignoreList: "none",
+    groups: [{ commit: 0, origStart: 1, finalStart: 1, count: 20, ignored: false, unblamable: false }],
+    commits: [{ oid: HEAD, author: b64("Ann Lee"), authorMail: b64("<ann@example.invalid>"), authorTime: 1_700_000_000, authorTz: "+0000", summary: b64("summary"), previous: null, filenameBytes: b64(path), shallow: false }],
+  });
+}
+const unstaged = (path: string): ChangeEntry => ({ entryId: fixtureId(0xa101), category: "unstaged", path, pathBytes: b64(path), xy: ".M" }) as ChangeEntry;
+
+// ---- Helpers ----
+
+const results = () => document.querySelector<HTMLElement>('[data-slot="file-search-results"]');
+const matchRow = (group: number) => results()!.querySelector<HTMLElement>(`[data-match="${group}:0"]`)!;
+const tabSelected = (list: string) => document.querySelector(`[role="tablist"][aria-label="${list}"] [role="tab"][aria-selected="true"]`)?.textContent ?? null;
+const searchShown = () => {
+  const view = document.querySelector<HTMLElement>('[data-slot="search-view"]');
+  return view !== null && view.closest("[hidden]") === null;
+};
+
+/** Opens the search view on the History list, answers the probe, and shows the result of `groups` in the commit HEAD or the working tree. */
+async function searched(groups: G[], scope: "commit" | "working" = "commit", workspace?: ReturnType<typeof snapshot>) {
+  const m = await mountHistory(workspace === undefined ? {} : { workspace });
+  mounts.push(m);
+  const list = document.querySelector<HTMLElement>("[data-history-list]")!;
+  await act(async () => list.focus());
+  await key(list, "F", { ctrlKey: true, shiftKey: true });
+  await m.answer(m.pending("searchFiles"), succeeded({ installationId: fixtureId(0x77), fixed: "pass", regex: "pass" }));
+  if (scope === "working") {
+    const select = document.querySelector<HTMLSelectElement>('[data-slot="search-view"] select')!;
+    await act(async () => {
+      select.value = "workingTree";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  const field = document.querySelector<HTMLInputElement>('[data-slot="search-view"] input[aria-label="Text to find"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "y");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await key(field, "Enter");
+  const sent = m.pending("searchFiles")!;
+  const payload = sent.args[1] as { scope: object };
+  await m.answer(sent, succeeded(result(payload.scope, groups)));
+  return m;
+}
+/** Moves the focus to the group heading, then selects its match with Down. */
+async function select(group: number) {
+  const heading = results()!.querySelector<HTMLElement>(`[role="treeitem"][aria-level="1"][tabindex="0"]`)!;
+  await act(async () => heading.focus());
+  for (let i = 0; i <= group * 2; i++) await key(document.activeElement!, "ArrowDown");
+  expect(document.activeElement).toBe(matchRow(group));
+}
+async function rowMenu(group: number) {
+  await act(async () => void matchRow(group).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  await settle();
+  return menuItems().map((i) => [i.querySelector('[data-slot="menu-label"]')?.textContent ?? "", i.getAttribute("aria-disabled") === "true", i.textContent ?? ""] as const);
+}
+
+// ---- Commit matches ----
+
+describe("026 commit match targets (spec FR-020 to FR-022, FR-024; plan.md D5)", () => {
+  test("selecting a match reveals the file in the File tree and marks the match line; the focus stays in the results", async () => {
+    const m = await searched([A_MATCH]);
+    await select(0);
+    expect(m.pending("readTree")?.args[1]).toEqual({ viewId: expect.any(String), oid: HEAD, reveal: "src/a.txt" });
+    await m.answer(m.pending("readTree"), succeeded(revealed("a.txt")));
+    await m.answer(m.pending("readTreeFile"), succeeded(ReadTreeFileResult.parse({ commit: HEAD, pathBytes: b64("src/a.txt"), kind: "file", content: b64(LINES), lines: 20 })));
+    expect(tabSelected("Files of the commit")).toBe("File tree");
+    const marked = [...document.querySelectorAll<HTMLElement>('[data-slot="tree-content"] [data-marked]')].map((e) => e.dataset.line);
+    expect(marked).toEqual(["12"]);
+    expect(document.activeElement).toBe(matchRow(0));
+  });
+
+  test("B opens Blame of the revealed file at the match line; Escape returns to the search view with the match selected and focused", async () => {
+    const m = await searched([A_MATCH]);
+    await select(0);
+    await m.answer(m.pending("readTree"), succeeded(revealed("a.txt")));
+    await key(matchRow(0), "b");
+    const call = m.pending("readBlame")!;
+    expect((call.args[1] as { source: object }).source).toEqual({ treeId: TREE_ID, folderId: SRC, record: 0 });
+    await m.answer(call, succeeded(blamed("src/a.txt")));
+    const line = document.querySelector<HTMLElement>('[data-slot="blame-view"] [role="option"][aria-selected="true"]');
+    expect(line?.dataset.line).toBe("12");
+    await key(document.activeElement!, "Escape");
+    expect(document.querySelector('[data-slot="blame-view"]')).toBeNull();
+    expect(searchShown()).toBe(true);
+    expect(matchRow(0).getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(matchRow(0));
+  });
+
+  test("D selects the changed file in Changed files and scrolls the diff to the hunk that holds the new-side line", async () => {
+    const m = await searched([B_MATCH]);
+    await select(0);
+    await key(matchRow(0), "d");
+    await m.serve();
+    expect(tabSelected("Files of the commit")).toStartWith("Changed files");
+    const selected = document.querySelector('[data-slot="changed-files"] [role="treeitem"][aria-selected="true"]');
+    expect(selected?.getAttribute("aria-label")?.split(", ")[0]).toBe("b.txt");
+    // history-revert-fake PATCH: hunk 0 holds new lines 1 to 5, hunk 1 holds new lines 11 to 13.
+    expect(document.querySelector<HTMLElement>('[data-slot="patch-double"]')?.dataset.anchor).toBe("11");
+    expect(document.activeElement).toBe(matchRow(0));
+  });
+
+  test("D on a file that the commit does not change states the reason, and the row menu shows Show diff unavailable with it", async () => {
+    const m = await searched([KEEP_MATCH]);
+    await select(0);
+    await key(matchRow(0), "d");
+    await m.serve();
+    expect(statusBar()).toContain("This commit does not change this file.");
+    const items = await rowMenu(0);
+    expect(items.map(([label]) => label)).toEqual(["Show diff", "Blame", "Copy path", "Copy line"]);
+    expect(items[0]![1]).toBe(true);
+    expect(items[0]![2]).toContain("This commit does not change this file.");
+    expect(items.slice(1).map(([, off]) => off)).toEqual([false, false, false]);
+  });
+});
+
+// ---- Working-tree matches ----
+
+describe("026 working-tree match targets (spec FR-021, FR-023, FR-024; plan.md D5)", () => {
+  test("a selected match reads the working file and sends no tree read", async () => {
+    const m = await searched([A_MATCH], "working");
+    await select(0);
+    expect(m.pending("readWorkingFile")?.args[1]).toMatchObject({ pathBytes: b64("src/a.txt"), line: 12 });
+    expect(m.sent("readTree")).toEqual([]);
+  });
+
+  test("B is unavailable with its reason and sends no blame read", async () => {
+    const m = await searched([A_MATCH], "working");
+    await select(0);
+    await key(matchRow(0), "b");
+    expect(statusBar()).toContain("Blame shows committed lines. Search a commit to blame this line.");
+    expect(m.sent("readBlame")).toEqual([]);
+    const items = await rowMenu(0);
+    expect(items[1]![1]).toBe(true);
+    expect(items[1]![2]).toContain("Blame shows committed lines. Search a commit to blame this line.");
+  });
+
+  test("D opens the Commit view with the changed row selected", async () => {
+    await searched([A_MATCH], "working", snapshot({ entryCount: 1, entries: [unstaged("src/a.txt")] }));
+    await select(0);
+    await key(matchRow(0), "d");
+    expect(document.querySelector<HTMLElement>('[data-view="commit"]')?.hidden).toBe(false);
+    const row = document.querySelector('[data-view="commit"] [role="treeitem"][aria-selected="true"]');
+    expect(row?.getAttribute("aria-label")?.split(", ")[0]).toBe("src/a.txt");
+  });
+
+  test("D on a file with no working change states the reason, and the row menu shows it", async () => {
+    await searched([KEEP_MATCH], "working", snapshot({ entryCount: 1, entries: [unstaged("src/a.txt")] }));
+    await select(0);
+    await key(matchRow(0), "d");
+    expect(statusBar()).toContain("This file has no working changes.");
+    expect(document.querySelector<HTMLElement>('[data-view="commit"]')?.hidden).not.toBe(false);
+    const items = await rowMenu(0);
+    expect(items[0]![1]).toBe(true);
+    expect(items[0]![2]).toContain("This file has no working changes.");
+  });
+});
+
+// ---- Copy and the non-UTF-8 path ----
+
+describe("026 Copy path, Copy line, and a path that is not UTF-8 (spec FR-025; data-model §2)", () => {
+  const copied: string[] = [];
+  let restore: () => void = () => {};
+  beforeAll(() => {
+    const clipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (t: string) => (copied.push(t), Promise.resolve()) } });
+    restore = () => Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+  });
+  afterAll(() => restore());
+
+  test("Copy path and Copy line copy the path and the kept line as plain text", async () => {
+    await searched([KEEP_MATCH]);
+    await select(0);
+    copied.length = 0;
+    await rowMenu(0);
+    await clickWith(menuItems().find((i) => i.textContent?.startsWith("Copy path"))!);
+    await rowMenu(0);
+    await clickWith(menuItems().find((i) => i.textContent?.startsWith("Copy line"))!);
+    expect(copied).toEqual(["src/keep.txt", "keep y"]);
+    expect(menu()).toBeNull();
+  });
+
+  test("a commit match with a path that is not UTF-8 opens no target", async () => {
+    const m = await searched([BAD_MATCH]);
+    await select(0);
+    expect(m.sent("readTree")).toEqual([]);
+    expect(statusBar()).toContain("This path name is not supported.");
+    await key(matchRow(0), "b");
+    expect(m.sent("readBlame")).toEqual([]);
+    const items = await rowMenu(0);
+    expect(items.map(([label, off]) => [label, off])).toEqual([
+      ["Show diff", true],
+      ["Blame", true],
+      ["Copy path", true],
+      ["Copy line", false],
+    ]);
+    expect(items[0]![2]).toContain("This path name is not supported.");
+  });
+});

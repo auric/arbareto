@@ -61,12 +61,16 @@ const isResult = (r: unknown): r is SearchResult => {
 };
 const failureCode = (response: BridgeResponse) => (response.state === "succeeded" ? null : (response.code ?? response.state));
 
-/** The 026 search view state of one repository. `readsSettled` resolves when no workspace read is in flight (requests.ts). `viewId` gives the current History view. */
+/**
+ * The 026 search view state of one repository. `readsSettled` resolves when no workspace read is in flight (requests.ts). `viewId` gives the current History view.
+ * `onCommitMatch` opens the File tree target of a selected commit match (plan.md D5).
+ */
 export function createFileSearch(
   bridge: FileSearchBridge,
   target: () => { repositoryId: string; repositoryGeneration: number },
   readsSettled: () => Promise<void> = () => Promise.resolve(),
   viewId: () => string | null = () => null,
+  onCommitMatch: (oid: string, ref: MatchRef) => void = () => {},
 ) {
   let state: FileSearchState = START;
   let epoch = 0;
@@ -136,7 +140,7 @@ export function createFileSearch(
     set({ run: { state: "failed", code: failureCode(response), stderrText: typeof r?.stderrText === "string" ? r.stderrText : null } });
   }
 
-  /** Plan.md D5: a working-tree match reads the working file. A commit match opens its target in task T032. */
+  /** Plan.md D5: a working-tree match reads the working file. A commit match opens its File tree target. */
   async function select(ref: MatchRef | null) {
     if (state.run.state !== "done" || ref === null) {
       workingRead.drop();
@@ -147,7 +151,10 @@ export function createFileSearch(
     const match = group?.matches[ref.match];
     if (group === undefined || match === undefined) return;
     if (state.selected?.group === ref.group && state.selected.match === ref.match && state.working?.state !== "failed") return;
-    if (result.scope.kind !== "workingTree") return set({ selected: ref });
+    if (result.scope.kind !== "workingTree") {
+      set({ selected: ref });
+      return onCommitMatch(result.scope.oid, ref);
+    }
     // Data-model §2: a path that is not valid UTF-8 cannot open a target (001 path reason).
     if (group.pathText === null) {
       workingRead.drop();

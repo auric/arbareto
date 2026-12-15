@@ -40,6 +40,8 @@ export type CommitTreeState = {
   file: TreeFileRead | null;
   /** Data-model §8 `changesTab`. It stays when the selected commit changes. */
   tab: "changed" | "tree";
+  /** Feature 026 plan.md D5: the line that the content marks for a search match, by entry key. A user selection ends it. */
+  mark: { key: string; line: number } | null;
 };
 
 const SLASH = 0x2f;
@@ -62,7 +64,7 @@ const join = (folder: Uint8Array, name: Uint8Array) => {
   out.set(name, folder.length + 1);
   return out;
 };
-const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+export const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** The text of bytes, or null when they are no valid UTF-8 (feature 014 spec FR-005). */
 export function strictText(bytes: Uint8Array): string | null {
@@ -95,7 +97,7 @@ const folderOf = (f: WireFolder): TreeFolder => ({
   limited: f.completeness.state === "limited",
 });
 
-const INITIAL: CommitTreeState = { commit: null, tree: null, status: "idle", failure: null, folders: new Map(), children: new Map(), expanded: new Set(), folderFailures: new Map(), selection: null, focus: null, notice: null, file: null, tab: "changed" };
+const INITIAL: CommitTreeState = { commit: null, tree: null, status: "idle", failure: null, folders: new Map(), children: new Map(), expanded: new Set(), folderFailures: new Map(), selection: null, focus: null, notice: null, file: null, tab: "changed", mark: null };
 
 /** The File tree of the selected commit of one repository. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
 export function createCommitTree(bridge: TreeBridge, target: () => { repositoryId: string; repositoryGeneration: number }, readsSettled: () => Promise<void> = () => Promise.resolve()) {
@@ -129,7 +131,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
    * Plan.md D5: a new `readTree {viewId, oid}`. `path` undefined reveals the current path. Null reveals nothing.
    * `focus`: only T moves the focus to the revealed entry (plan.md D5). A commit change and a reload keep the focus where it is.
    */
-  async function open(viewId: string, oid: string, path: Uint8Array | null = currentPath(), { reloaded = false, focus = false }: { reloaded?: boolean; focus?: boolean } = {}) {
+  async function open(viewId: string, oid: string, path: Uint8Array | null = currentPath(), { reloaded = false, focus = false, line }: { reloaded?: boolean; focus?: boolean; line?: number } = {}) {
     const mine = ++loadSeq;
     tabClosed = false;
     loadingPath = path;
@@ -168,6 +170,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     }
     if ((response.state !== "succeeded" && response.state !== "limited") || !isTree(result)) return set({ status: "failed", failure: failureOf(response) });
     install(result, unsent ?? (reloaded ? { kind: "reloaded", path: "" } : null), reveal, focus);
+    const shown = state.selection;
+    if (line !== undefined && shown !== null && shown.kind !== "folder" && path !== null && sameBytes(shown.pathBytes, path)) set({ mark: { key: shown.key, line } });
   }
 
   /** Adds the listed folders. The first folder is the parent of the second, and so on, as a reveal lists them (data-model §5). */
@@ -291,13 +295,13 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   const pending = new Set<string>();
 
   /** Spec FR-027: Blame of the selected entry with the `BlameTreeFile` source. A refusal of this run stays until the user selects the entry again. */
-  function blame(inspection: Pick<Inspection, "openBlame" | "subscribe" | "getState">) {
+  function blame(inspection: Pick<Inspection, "openBlame" | "subscribe" | "getState">, line?: number) {
     const selection = state.selection;
     const tree = state.tree;
     const commit = state.commit;
     if (selection === null || tree === null || commit === null || selection.kind === "folder") return;
     const request: BlameRequest = { source: { treeId: tree.treeId, folderId: selection.folderId, record: selection.record }, path: selection.display, oid: commit.oid };
-    inspection.openBlame(request);
+    inspection.openBlame(request, line);
     const stop = inspection.subscribe(() => {
       const run = inspection.getState().blame;
       if (run?.request !== request) return stop();
@@ -318,6 +322,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     /** A user selection of a tree entry. Its path becomes the reveal target (tasks.md T074). */
     select(key: string) {
       tabClosed = false;
+      set({ mark: null });
       choose(key);
       if (state.selection?.key === key) tPath = state.selection.pathBytes;
     },

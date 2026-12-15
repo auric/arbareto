@@ -399,6 +399,19 @@
     border-color: var(--accent-role);
     color: var(--accent-role);
   }
+  /* Feature 024 plan.md D5 (user decision 2026-12-11): the color is a cue next to the text and the icon. Forced colors keep the dashed border. */
+  .chip[data-kind="bisect-bad"] {
+    border-color: var(--removed);
+    color: var(--removed);
+  }
+  .chip[data-kind="bisect-good"] {
+    border-color: var(--added);
+    color: var(--added);
+  }
+  .chip[data-kind="bisect-skip"] {
+    border-style: dashed;
+    border-color: var(--muted-text);
+  }
 
   .boundary-stub {
     stroke-width: var(--boundary-width);

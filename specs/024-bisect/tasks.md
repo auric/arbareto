@@ -138,10 +138,12 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 - [ ] T063 [US1] Extend `src/frontend/history/CommitActions.tsx` with the Bisect group, the start confirmation, and the Stop dialog. Depends on T061, T062.
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
-- [ ] T064 [US2] Extend `src/frontend/history/HistoryList.tsx` with the three labels (scope `bisect` dropped 2026-12-11, see below). Depends on T051, T062.
+- [x] T064 [US2] Extend `src/frontend/history/HistoryList.tsx` with the three labels (scope `bisect` dropped 2026-12-11, see below). Depends on T051, T062.
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
   - Dropped part (user decision 2026-12-11): scope `bisect` (spec FR-021). The labels get the colors of plan.md D5.
+  - Done (2026-12-15): the chips show "bad", "good", and "skip", and the row name holds "Bisect mark: bad", "Bisect mark: good", and "Bisect mark: skipped". The colors follow plan.md D5. A label kind that the renderer does not know shows its name without an icon. Before this fix, a bisect label blanked the window in the packaged app (`TypeError` in `LabelChip`). `tests/contracts/history-list.test.tsx` "024 bisect labels" fails before the fix.
+  - Plan gap: plan.md names no icon. The chips use the icons of the bar buttons Bad, Good, and Skip (`BisectBar.tsx`).
 - [ ] T065 [US1] Wire the bisect bar into History (main-session decision 2026-12-11). Add `readBisect` to `src/frontend/bridge.ts` and the shell command list. Read `snapshot.bisect` in `src/frontend/state/requests.ts` and run `readBisect` per plan.md D3. Show `BisectBar` above the History list per plan.md D6, with the bar actions of T063. Write DOM tests through the Workbench in `tests/contracts/bisect-wiring.test.tsx`. Control mutation: run `readBisect` for every fact; the "fact none" case must turn red. Depends on T062, T063.
 
 ## Phase 8: WP6 — packaged tests (Local: Windows, package)

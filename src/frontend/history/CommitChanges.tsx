@@ -245,7 +245,12 @@ export type CommitChangesProps = {
   paths?: PathTools;
   /** Feature 026 spec FR-002: "Find in files…" in the row menu opens the search view for this commit. */
   onFindInFiles?(): void;
+  /** Feature 026 plan.md D5: Show diff of a search match. A new `seq` selects the file of `pathBytes`. Without that file in a complete listing, `onAbsent` runs. */
+  diffTarget?: DiffTarget | null;
 };
+export type DiffTarget = { seq: number; oid: string; pathBytes: string; line: number; onAbsent(): void };
+/** Feature 026 plan.md D5: the diff scrolls to the first hunk whose new-side range holds `line`. */
+export type DiffLine = { seq: number; fileId: number; line: number };
 /** Feature 013 data-model §1. The renderer sends listing IDs, never a path. `path` gives only the result texts. */
 export type FileTools = {
   /** Spec FR-062: a stash entry part. The menu has no variants, no keys, and read-only Rename and Stop tracking. */
@@ -350,8 +355,20 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
 export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
 
 /** The Changed files and diff regions of the selected commit (spec FR-005). Wide and narrow: side by side with a splitter. Constrained: the list above the diff. */
-export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths, onFindInFiles }: CommitChangesProps) {
+export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths, onFindInFiles, diffTarget = null }: CommitChangesProps) {
   const model = useCommitChanges(inspection, view, oid, submodules, paths?.filterPaths);
+  const [diffLine, setDiffLine] = useState<DiffLine | null>(null);
+  const targetSeq = useRef(0);
+  useEffect(() => {
+    const { result, sorted } = model;
+    if (diffTarget === null || diffTarget.seq === targetSeq.current || diffTarget.oid !== oid || result === null) return;
+    targetSeq.current = diffTarget.seq;
+    const entry = sorted.find((e) => e.pathBytes === diffTarget.pathBytes);
+    // A limited listing does not prove that the commit leaves the file unchanged.
+    if (entry === undefined) return void (result.completeness.state === "complete" ? diffTarget.onAbsent() : undefined);
+    setDiffLine({ seq: diffTarget.seq, fileId: entry.fileId, line: diffTarget.line });
+    if (model.file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
+  }, [diffTarget, model.result, oid]);
   const tree = paths?.tree;
   const tab = useSyncExternalStore(tree?.subscribe ?? noSubscribe, () => tree?.getState().tab ?? "changed", () => tree?.getState().tab ?? "changed");
   const { viewId } = model;
@@ -369,7 +386,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     if (response?.state === "succeeded") chosen.done?.();
   }
   const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} onBlame={onBlame} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} tools={tools} paths={paths} onFindInFiles={onFindInFiles} />;
-  const diff = tree !== undefined && tab === "tree" ? <TreeFileView tree={tree} inspection={inspection} /> : <ChangesDiff model={model} onBlame={onBlame} revert={revert} tools={tools} />;
+  const diff = tree !== undefined && tab === "tree" ? <TreeFileView tree={tree} inspection={inspection} /> : <ChangesDiff model={model} onBlame={onBlame} revert={revert} tools={tools} line={diffLine} />;
   // A run can replace the anchor row. The focus then goes to the tree's Tab stop, never to the body.
   const treeStop = () => {
     const tree = listRef.current?.querySelector<HTMLElement>('[role="tree"]') ?? null;
@@ -820,10 +837,10 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   );
 }
 
-export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "revert" | "tools"> & { model: CommitChangesModel };
+export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "revert" | "tools"> & { model: CommitChangesModel; line?: DiffLine | null };
 
 /** Feature 015 plan.md D5: the diff region of the selected file. Without `revert`, the diff has no hunk action and no line selection. */
-export function ChangesDiff({ model, onBlame, revert, tools }: ChangesDiffProps) {
+export function ChangesDiff({ model, onBlame, revert, tools, line = null }: ChangesDiffProps) {
   const { result, file, selected, listing, reviewing, setConfirm, change, submodules, index } = model;
   // Feature 013 plan.md D11: F3 in the diff body opens Parent → this commit for the shown file. A stash part has no keys.
   const onDifftool =
@@ -861,6 +878,7 @@ export function ChangesDiff({ model, onBlame, revert, tools }: ChangesDiffProps)
       submodules={submodules}
       lineActions={revert === undefined || selected === null ? undefined : { reason: revert.reason, quiet: revert.quiet, onStatus: revert.onStatus, start: (action, request) => void startLines(action, request) }}
       onDifftool={onDifftool}
+      line={line}
       onBlame={() => {
         if (selected === null || result === null) return;
         // Plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
@@ -1258,7 +1276,7 @@ function touchedHunks(rows: Patch, range: LineRange): ReadonlySet<number> {
  * The diff of the selected file: the 32 px header, the fact rows, and `PatchView`. Feature 012 adds the hunk actions and the line selection (spec FR-029, FR-030).
  * Without `onBlame`, the header has no Blame button (feature 016 spec FR-036).
  */
-export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(): void; lineActions?: LineActions; onDifftool?(): void }) {
+export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool, line = null }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(): void; lineActions?: LineActions; onDifftool?(): void; line?: DiffLine | null }) {
   const copy = useCopy();
   const result = file?.state === "loaded" ? file.result : null;
   // Contract Δ2: the `words` form sends the porcelain word diff as `patch`, so the line view gets none.
@@ -1282,6 +1300,14 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
     setHunks({ patch, list });
   }, [patch]);
   const total = patch === null || hunks?.patch !== patch ? 0 : hunks.list.length;
+  // Feature 026 plan.md D5: the hunk header range `+start,count` holds the new-side line. Without such a hunk, the diff does not move.
+  const lineSeq = useRef(0);
+  useEffect(() => {
+    if (line === null || line.seq === lineSeq.current || entry?.fileId !== line.fileId || patch === null || hunks?.patch !== patch) return;
+    lineSeq.current = line.seq;
+    const index = hunks.list.findIndex((h) => line.line >= h.additionStart && line.line < h.additionStart + h.additionCount);
+    if (index >= 0) setStep({ patch, index });
+  }, [line, entry, patch, hunks]);
   const move = (direction: 1 | -1) => total > 0 && setStep({ patch, index: Math.min(total - 1, Math.max(0, (at ?? (direction === 1 ? -1 : total)) + direction)) });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const action = scopedAction(event.nativeEvent, "diff");

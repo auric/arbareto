@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { BlameView } from "../blame/BlameView";
-import { SearchView } from "../history/SearchView";
+import { SearchView, type SearchViewProps } from "../history/SearchView";
 import { isEditable, scopedAction, type KeyScope } from "../keyboard/shortcuts";
 import type { FileSearch, SearchScope } from "../state/file-search";
 import type { Inspection } from "../state/history-view";
@@ -64,12 +64,14 @@ export type HistoryListSlotProps = {
   /** Feature 026 plan.md D8: the search view, and the scope of the selected History row. */
   fileSearch?: FileSearch;
   current?: SearchScope | null;
+  /** Feature 026 plan.md D5: the match targets of the search view. */
+  targets?: Pick<SearchViewProps, "onOpen" | "diffReason" | "onStatus">;
   /** The History list. */
   children: ReactNode;
 };
 
 /** Feature 005 plan.md D15 "Blame view": the blame view takes the place of the History list. The list stays mounted and keeps its scroll and selection. */
-export function HistoryListSlot({ inspection, onSelectCommit, onBack, now, fileSearch, current = null, children }: HistoryListSlotProps) {
+export function HistoryListSlot({ inspection, onSelectCommit, onBack, now, fileSearch, current = null, targets, children }: HistoryListSlotProps) {
   const blameOpen = useSyncExternalStore(inspection.subscribe, () => inspection.getState().blame !== null, () => inspection.getState().blame !== null);
   const searchOpen = useSyncExternalStore(fileSearch?.subscribe ?? noStore, () => fileSearch?.getState().open === true, () => fileSearch?.getState().open === true);
   const open = blameOpen || searchOpen;
@@ -80,6 +82,13 @@ export function HistoryListSlot({ inspection, onSelectCommit, onBack, now, fileS
     if (wasOpen.current && !open) list.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
     wasOpen.current = open;
   }, [open]);
+  // Feature 026 spec FR-022: Back from a blame view over the search view returns to the selected match row.
+  const results = useRef<HTMLDivElement>(null);
+  const wasBlame = useRef(blameOpen);
+  useEffect(() => {
+    if (wasBlame.current && !blameOpen && searchOpen) results.current?.querySelector<HTMLElement>('[data-slot="file-search-results"] [role="treeitem"][tabindex="0"]')?.focus();
+    wasBlame.current = blameOpen;
+  }, [blameOpen, searchOpen]);
   return (
     <>
       <div ref={list} hidden={open} className="flex min-h-0 flex-1 flex-col">
@@ -87,8 +96,9 @@ export function HistoryListSlot({ inspection, onSelectCommit, onBack, now, fileS
       </div>
       {/* Feature 026 plan.md D5: the search view stays mounted under the blame view, so it keeps its result and selection. */}
       {searchOpen && fileSearch !== undefined ? (
-        <div hidden={blameOpen} className="flex min-h-0 flex-1 flex-col">
+        <div ref={results} hidden={blameOpen} className="flex min-h-0 flex-1 flex-col">
           <SearchView
+            {...targets}
             search={fileSearch}
             current={current}
             onBack={() => {

@@ -168,12 +168,15 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 
 **Agent**: frontend-implementer. Depends on T029.
 
-- [ ] T031 [P] [US3] Write failing tests in `tests/contracts/search-targets.test.tsx` and `tests/git/search-targets.test.ts` (spec FR-020 to FR-025, SC-007): a commit match reveals the file in the File tree and marks the line; B opens blame at the line and Back returns with the match selected; D selects the changed file and scrolls to the hunk with the new-side line; D unavailable reasons; a working-tree match shows the "Working file" pane; the changed-line notice; Blame unavailable for the working tree; D opens the Commit view row; Copy path and Copy line; a non-UTF-8 path cannot open.
+- [x] T031 [P] [US3] Write failing tests in `tests/contracts/search-targets.test.tsx` and `tests/git/search-targets.test.ts` (spec FR-020 to FR-025, SC-007): a commit match reveals the file in the File tree and marks the line; B opens blame at the line and Back returns with the match selected; D selects the changed file and scrolls to the hunk with the new-side line; D unavailable reasons; a working-tree match shows the "Working file" pane; the changed-line notice; Blame unavailable for the working tree; D opens the Commit view row; Copy path and Copy line; a non-UTF-8 path cannot open.
   - Open 2026-12-11: waits for T029. No test exists.
-- [ ] T032 Implement the commit targets (plan.md D5) in `SearchView.tsx`, `CommitChanges.tsx`, and `BlameView` (scroll to `line`). Depends on T031.
+  - Done (2026-12-15): `tests/contracts/search-targets.test.tsx` (10 cases) and `tests/git/search-targets.test.ts` (1 case). Before T032 and T033, 9 of the 10 DOM cases fail. The working-file read case and the git case pass, because T022 and the service reads exist. The working-file pane and the changed-line notice keep their cases in `tests/contracts/search-view.test.tsx`.
+- [x] T032 Implement the commit targets (plan.md D5) in `SearchView.tsx`, `CommitChanges.tsx`, and `BlameView` (scroll to `line`). Depends on T031.
   - Open 2026-12-11: waits for T031.
+  - Done (2026-12-15): a selected commit match opens the File tree with a `reveal` and marks the line. B blames the revealed tree entry at the line, and Back focuses the match. D selects the file in Changed files and anchors the hunk whose `+start,count` range holds the line. The row menu has Show diff, Blame, Copy path, and Copy line. The D7 reasons show in the menu and in the status bar. A commit outside the shown History list opens no target and shows no reason (no D7 text exists).
 - [ ] T033 Implement the working-tree targets (plan.md D5). Depends on T031, T022.
   - Open 2026-12-11: waits for T031.
+  - Partly done (2026-12-15): B shows "Blame shows committed lines. Search a commit to blame this line.". D selects the first status row of the path and opens the Commit view. Without that row in a complete status read, D shows "This file has no working changes.". An incomplete status read gives no reason. Open part: plan.md D5 note asks T033 to replace the stand-in `WorkingFilePane` with the 014 content renderer. 014 is merged, but the stand-in stays, so T033 stays open.
 - [ ] T034 Control mutation: compare the line bytes always as `same` in the renderer path, then restore. T031 must turn red. Depends on T032, T033.
   - Open 2026-12-11: waits for T032 and T033.
 

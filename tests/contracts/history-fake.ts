@@ -51,6 +51,8 @@ export type FakeOptions = {
   missingRefs?: (refs: readonly string[]) => string[];
   /** Feature 019 contract Δ5: hold each `findHistoryRow` response after one `running` event, until `release` or a cancel. */
   holdFind?: boolean;
+  /** The labels of row i. The default is the branch label "main" on row 0. */
+  labels?: (i: number) => ViewRow["labels"];
 };
 
 export function createFake(options: FakeOptions) {
@@ -122,7 +124,7 @@ export function createFake(options: FakeOptions) {
       parents: i === total - 1 ? [] : [oid(i + 1)],
       cell: cellOf(i),
       ...(filter ? reducedFields(reducedOf(i)) : {}),
-      labels: i === 0 ? [{ kind: "branch", name: "main", invalidUtf8: false }] : [],
+      labels: options.labels?.(i) ?? (i === 0 ? [{ kind: "branch", name: "main", invalidUtf8: false }] : []),
       checkout: head.state !== "unborn" && oid(i) === head.oid,
       ...(search ? { match: searchDone || i < loaded ? isMatch(i) : null } : {}),
     };

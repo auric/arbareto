@@ -350,7 +350,8 @@ export function createWorkbench(o: WorkbenchOptions) {
     const capture = () => settled(ctx.signal, captureHead(ctx.runner, ctx));
     const markers = () => settled(ctx.signal, ctx.reader.operationState(ctx, false));
     // Feature 015 T121: each result of the wave decides only at its own step below, and a deadline decides first (`readWave`).
-    const wave = handler.alone ? await readWave([capture(), markers(), handler.observe(ctx, payload)]) : null;
+    // A rejection of the observation decides at its own step too. A HEAD, state, or deadline result comes first.
+    const wave = handler.alone ? await readWave([capture(), markers(), handler.observe(ctx, payload).catch((rejected: unknown) => ({ rejected }))]) : null;
     if (wave !== null && isStop(wave)) return wave;
     const head = wave === null ? await capture() : wave[0];
     if (isStop(head) || "code" in head) return head;
@@ -363,6 +364,7 @@ export function createWorkbench(o: WorkbenchOptions) {
     if (state !== "normal" && !IN_PROGRESS_ALLOWED.has(payload.action)) return { refused: "OPERATION_IN_PROGRESS" };
     const common: Common = { head, operationState: state, listing: listed.listing };
     const observed = handler.alone ? wave![2] : await handler.observe(ctx, payload, common);
+    if ("rejected" in observed) throw observed.rejected;
     return "bound" in observed ? { common, bound: observed.bound, plan: observed.plan, ...(observed.token === false ? { token: false as const } : {}) } : observed;
   }
 

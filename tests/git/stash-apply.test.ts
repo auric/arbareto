@@ -8,10 +8,11 @@ import { describe, expect } from "bun:test";
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { registerWorkbenchAction } from "../../src/git-service/workbench-review";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { git, gitPathOf, gitText, readOk, until, withService } from "./hunk-harness";
-import { caseTest, once, type Capability, type RegistrationResult } from "./service-harness";
+import { caseTest, once, siblingDeadline, type Capability, type RegistrationResult } from "./service-harness";
 import { approved, blob, committed, copyOf, dropArgs, expectMissing, NON_ZERO, outcome, partialClones, push, refusal, removedItem, review, reviewed, run, stashed, stashOids, stateOf, steps, storeEntry, SUCCEEDED, unavailable, WITH_EFFECTS } from "./stash-harness";
 
 for (const module of ["stash", "workbench-review", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -1190,6 +1191,8 @@ describe("stash apply read waves (T103)", () => {
 const DROP = (stash: string) => ({ action: "stash-drop", stash });
 // Contract Δ3 HEAD capture (`headTargetArgs`).
 const isHeadTarget = (c: Call) => has(c, "symbolic-ref", "-q", "HEAD");
+// Contract Δ3 HEAD capture (`headOidArgs`).
+const isHeadOid = (c: Call) => has(c, "rev-parse", "--verify", "-q", "HEAD");
 const ENTRY = { selector: "stash@{0}", message: "On main: entry" };
 
 describe("stash review overlap (T121)", () => {
@@ -1216,6 +1219,40 @@ describe("stash review overlap (T121)", () => {
       for (const payload of [APPLY(w), POP(w)]) {
         const response = await requestedWhileHeld(service, r, payload, isApplyStatus, (requested) => requested.some(isL1), `${payload.action}: diff-tree H W while the status exit waits`);
         expect({ action: payload.action, ...outcome(response), plan: response.result?.plan }).toEqual({ action: payload.action, ...SUCCEEDED, plan: { ...ENTRY, localChanges: false } });
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D4: a deadline decides first. The HEAD capture decides before the observation (handler double).
+  // A thrown review also gives GIT_FAILED, so the HEAD capture gets a non-ref name and gives MALFORMED_GIT_OUTPUT.
+  caseTest("T121", "B3: a rejected observation of an alone handler gives the HEAD capture MALFORMED_GIT_OUTPUT, and with a HEAD capture deadline gives DEADLINE; the review does not throw", SHELL, () =>
+    withService({ name: "t121-rejected" }, async (service) => {
+      const repo = stashed("t121-rejected", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      let observed = 0;
+      const restore = registerWorkbenchAction<"stash-apply", Record<string, never>>("stash-apply", {
+        alone: true,
+        observe: async () => {
+          observed += 1;
+          throw new Error("observation double");
+        },
+        started: () => "stash-apply",
+        run: async () => {
+          throw new Error("no run expected");
+        },
+      });
+      try {
+        service.runner.inject.stdout = (call) => (isHeadTarget(call) ? Buffer.from("not a ref\n") : undefined);
+        const failed = await review(service, r, APPLY(w));
+        service.runner.inject.stdout = undefined;
+        const release = siblingDeadline(service, isHeadTarget, isHeadOid);
+        const expired = await review(service, r, APPLY(w)).finally(release);
+        expect({ failed: outcome(failed), expired: outcome(expired), observed }).toEqual({ failed: { state: "failed", code: "MALFORMED_GIT_OUTPUT" }, expired: { state: "failed", code: "DEADLINE" }, observed: 2 });
+      } finally {
+        service.runner.inject.stdout = undefined;
+        restore();
       }
     }),
     TIMEOUT_MS,

@@ -117,6 +117,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover the approved form and refusal texts of plan.md "Visible texts". Open: five texts have no approved wording: the Rename progress and cancelled texts, the Prune applying state, the Prune check failure, and the cancelled Prune check (plan.md "Wording open").
   - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). The tests assert the five approved texts. No wording blocker stays.
+  - Fixed 2026-12-15 (commit 7b208a7d, merged as dd25b103): a fast second action showed the raw code, not the stale text. Now the review waits for the reconcile read of the last action and names the newest generation. A REPOSITORY_CHANGED answer sends the review once more after the workspace reads end (001 contracts/operations.md §9, 003 plan.md D12). `remote-change` gives `stale-remote` on a generation change, so the page shows the stale text. Evidence: the T010 generation case in `tests/git/remotes.test.ts`, and `tests/contracts/remotes-sidebar-workbench.test.tsx`.
 - [x] T022 [WP5, frontend-implementer] Implement the forms and confirmations. Depends on T011, T013, T018, T020, T021.
   - Open (2026-12-11): needs T002.
   - Note (2026-12-11): T002 is done. Open: T011, T013, T018, T020, and T021, and the five texts of T021 without approved wording (plan.md "Wording open").
@@ -143,7 +144,7 @@ description: "Task list for the Remotes Management feature"
   - Note (2026-12-13): T025 also records B11 for the sidebar `listRemotes` read on fixture M.
 - [ ] T026 [WP6, scout, Local: package] Packaged UIA and CDP run in `tests/windows/remotes-packaged.test.ts`: keyboard-only flows, Cancel first focus for Remove and Prune, visible focus, forced colors, contrast, and comfortable density. Control mutation: focus the confirm button first. FR-026, SC-007.
   - Open (2026-12-11): needs a packaged run.
-  - Evidence 2026-12-15 (commit 7055450a, app copy built from 4220ea08): the smoke file `tests/windows/remotes-packaged.test.ts` passes. Its control build ("Use as default push remote" sends `value: false`) fails at its own step. The named control of this task (focus the confirm button first) did not run. Workaround: the suite waits for a fresh workspace read between actions. Cause: a fast second action goes out with an old repository generation, gets `STALE_REVIEW` or `REPOSITORY_CHANGED`, and the Remotes page shows the raw code (fix pending on a separate branch). Open: the fix and a run without the wait, the named control, forced colors, and contrast.
+  - Evidence 2026-12-15 (commit 7055450a, app copy built from 4220ea08): the smoke file `tests/windows/remotes-packaged.test.ts` passes. Its control build ("Use as default push remote" sends `value: false`) fails at its own step. The named control of this task (focus the confirm button first) did not run. Update 2026-12-15: commit 7b208a7d (merged as dd25b103) fixes the old generation of a fast second action. Commit 341aa483 removes the wait from the suite. On an app copy built from 7b208a7d, the suite without the wait gives 1 of 1 pass. On a control copy with the five fixed files reverted, the suite fails with "The action did not start: STALE_REVIEW.". Not yet run on a build of the merged trunk. Open: the named control, forced colors, and contrast.
 - [ ] T027 [WP6, scout, Local: package] Packaged redaction run: after list, Add refusal, Change URL, and a failed Prune check against `https://user:secret@example.invalid/r.git`, search the WebView2 accessible tree, the service log, and the diagnostics bundle for `secret`. Expect no hit. Control mutation: log the raw argument array. FR-003, SC-002.
   - Open (2026-12-11): needs a packaged run.
 - [ ] T028 [WP6, scout, Local: package] Packaged Prune check under "PuTTY (plink)" with the 003 plink harness: the plink environment applies, and Pageant starts with the remote key file. A missing plink gives the 003 FR-037 refusal. FR-018, FR-024.
@@ -181,6 +182,8 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs T033.
 - [ ] T041 [WP8, orchestrator] Run `/speckit-converge`.
   - Open (2026-12-11): needs the converge run.
+- [ ] T042 Give `remote-prune` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).
+- [ ] T043 Resolve a spec inconsistency. Spec FR-009 refuses with `stale-remote` when the token differs. `contracts/operations.md` "Run result" gives `stale-remote` for any change after the review. Moved to 0.1.9 (release lead 2026-12-15).
 
 ## Dependencies
 

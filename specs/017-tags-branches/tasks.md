@@ -146,6 +146,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
 - [ ] T033 [US5] Implement src/frontend/branches/UpstreamPanel.tsx and the G30 menu item in src/frontend/branches/BranchActions.tsx, with texts G50 to G55. Depends on T002.
   - Open 2026-12-11: frontend work is not built. It needs T002.
   - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
+  - Fixed 2026-12-15 (commit 7b208a7d, merged as dd25b103): a fast second action got `STALE_REVIEW` or `REPOSITORY_CHANGED`. Now the review waits for the reconcile read of the last action and names the newest generation. A REPOSITORY_CHANGED answer sends the review once more after the workspace reads end (001 contracts/operations.md §9, 003 plan.md D12). Evidence: the REPOSITORY_CHANGED case in `tests/contracts/workbench-branches.test.tsx` and two cases in `tests/contracts/renderer-freshness.test.ts`.
 
 ## Phase 8: User Story 6 - Cherry-pick several commits (Priority: P2)
 
@@ -195,7 +196,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Open 2026-12-11: needs the packaged perf harness.
 - [ ] T045 Write tests/windows/tags-branches-packaged.test.ts: menus by right-click, Shift+F10, and Menu key; Del on a tag row; dialog focus; forced colors; both themes; both densities; 150% and 225% text; the CDP IME record for the multi-select keys (constitution VI). Set `ARBARETO_PROFILE_ROOT` to a scratch folder. Check that the dry-run ORIGIN names the `ARBARETO_APP_DIR` copy.
   - Open 2026-12-11: needs a packaged build (`tests/windows`).
-  - Evidence 2026-12-15 (commit 7055450a, app copy built from 4220ea08): the smoke file `tests/windows/tags-branches-packaged.test.ts` passes. Its control build (`SYNC_ACTIONS` swaps "push-tag" and "delete-remote-tag") fails at its own step. Workaround: the suite waits for a fresh workspace read between actions. Cause: a fast second action goes out with an old repository generation and gets `STALE_REVIEW` or `REPOSITORY_CHANGED` (fix pending on a separate branch). Open: the fix and a run without the wait, forced colors, both themes, both densities, 150% and 225% text, and the IME record.
+  - Evidence 2026-12-15 (commit 7055450a, app copy built from 4220ea08): the smoke file `tests/windows/tags-branches-packaged.test.ts` passes. Its control build (`SYNC_ACTIONS` swaps "push-tag" and "delete-remote-tag") fails at its own step. Update 2026-12-15: commit 7b208a7d (merged as dd25b103) fixes the old generation of a fast second action. Commit 341aa483 removes the wait from the suite. On an app copy built from 7b208a7d, the suite without the wait gives 2 of 2 pass. On a control copy with the five fixed files reverted, the suite stays green, so 017 has no packaged red proof. Its proof is the DOM test under T033 and its control. Not yet run on a build of the merged trunk. Open: forced colors, both themes, both densities, 150% and 225% text, and the IME record.
 - [ ] T046 Write tests/windows/tags-branches-perf.test.ts for SC-008a to SC-008f. Run alone on a packaged build. Run no measurement before the user approves the budgets (PQ-5, T002). Record results in specs/017-tags-branches/research.md.
   - Open 2026-12-11: needs a packaged build.
   - Decided 2026-12-11: the user approved the budgets SC-008a to SC-008f as stated (PQ-5). The packaged build is still needed.
@@ -209,6 +210,8 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Open 2026-12-11: needs the independent review.
 - [ ] T051 Run /speckit-converge.
   - Open 2026-12-11: needs the other tasks.
+- [ ] T053 Give `delete-tag` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).
+- [ ] T054 Add a text for a second REPOSITORY_CHANGED after the one resend of a review. Today the code form shows, for example in the Upstream panel. 017 has no text for it. Moved to 0.1.9 (release lead 2026-12-15).
 
 ## Dependencies and order
 

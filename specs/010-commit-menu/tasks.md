@@ -205,3 +205,4 @@ Batch 4:  after the two merges: T020 → T021.
 ## Phase 10: Convergence
 
 - [ ] T024 After v0.1.0 (user decision 2026-11-06): the skip is accepted for v0.1.0. Run the T017 cases "SC-009 at text size 150%" and "225%" on the packaged build with the OS text size set to each value. Record the result in research.md R7. On `22cdcac9` both cases skip, because the OS text size is 100%. Agent: scout. `Local: package`. per SC-009, FR-014 (partial)
+- [ ] T025 Give a stale review a feature text in BranchActions, CommitActions, WorktreeActions, and IntegratePanel. Today they show the 001 code form. plan.md D11 "Cherry-pick and Revert" names "the existing 004 stale text" for `STALE_REVIEW`, but no such text exists. Moved to 0.1.9 (release lead 2026-12-15).

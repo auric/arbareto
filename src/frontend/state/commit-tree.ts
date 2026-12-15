@@ -107,6 +107,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   let loadingPath: Uint8Array | null = null;
   // Spec FR-025 (tasks.md T074): the path the user chose last, by T or by a tree selection. It stays the reveal target after an `absent` reveal. A closed File tree tab, a "Reveal limit" result, and `reset` end it.
   let tPath: Uint8Array | null = null;
+  // Tasks.md T074: true from a closed File tree tab until the next `open` or `select`. No path is the reveal target then, also not the selection.
+  let tabClosed = false;
   // Each `readTree {viewId, oid}` gets a new number. Only the newest one is current (plan.md D5).
   let loadSeq = 0;
   let loadOperation: string | null = null;
@@ -115,8 +117,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   let reloadedTree = false;
   const cancel = (operationId: string | null) => void (operationId === null ? undefined : bridge.cancel({ operationId }));
 
-  /** The path of the current selection, as bytes. While a load is pending or after it failed, the path that load reveals. Else the path of the last T request, or null. */
-  const currentPath = () => state.selection?.pathBytes ?? loadingPath ?? tPath;
+  /** The path of the current selection, as bytes. While a load is pending or after it failed, the path that load reveals. Else the path of the last T request, or null. Null after a closed File tree tab. */
+  const currentPath = () => (tabClosed ? null : (state.selection?.pathBytes ?? loadingPath ?? tPath));
 
   /**
    * Plan.md D5: a new `readTree {viewId, oid}`. `path` undefined reveals the current path. Null reveals nothing.
@@ -124,6 +126,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
    */
   async function open(viewId: string, oid: string, path: Uint8Array | null = currentPath(), { reloaded = false, focus = false }: { reloaded?: boolean; focus?: boolean } = {}) {
     const mine = ++loadSeq;
+    tabClosed = false;
     loadingPath = path;
     if (focus) tPath = path;
     reloadedTree = reloaded;
@@ -309,11 +312,15 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     toggle,
     /** A user selection of a tree entry. Its path becomes the reveal target (tasks.md T074). */
     select(key: string) {
+      tabClosed = false;
       choose(key);
       if (state.selection?.key === key) tPath = state.selection.pathBytes;
     },
     setTab(tab: CommitTreeState["tab"]) {
-      if (tab !== "tree") tPath = null;
+      if (tab !== "tree") {
+        tPath = null;
+        tabClosed = true;
+      }
       set({ tab });
     },
     /** True once for each `focus.seq`. The caller then moves the focus. */

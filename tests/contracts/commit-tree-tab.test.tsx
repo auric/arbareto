@@ -385,6 +385,25 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     expect(m.host.querySelector('[role="treeitem"][aria-selected="true"]')?.getAttribute("aria-label")).toBe("README.md");
   });
 
+  test("a closed File tree tab ends a target from the tree selection: the tab that opens again on the next commit reveals nothing (tasks.md T074)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    const readme = [...m.host.querySelectorAll<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')].find((e) => e.getAttribute("aria-label") === "README.md")!;
+    await act(async () => readme.click());
+    await settle();
+    await key(tabs(m.host)[1]!, "Home");
+    expect(m.tree.getState().tab).toBe("changed");
+    await m.select(fakeOid(3));
+    await listed(m, fakeOid(3));
+    const reads = m.d.of("readTree").length;
+    await key(tabs(m.host)[0]!, "End");
+    expect(m.d.of("readTree").length).toBe(reads + 1);
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(3) });
+  });
+
   test("a Reveal limit result ends the reveal target: the next commit step sends no reveal (tasks.md T074)", async () => {
     const m = await mount();
     await listed(m);

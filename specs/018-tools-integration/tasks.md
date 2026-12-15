@@ -112,6 +112,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Note 2026-12-11 (texts T1 and T2, approved 2026-12-12): add cases for a cut result (T2 with `{n}` from plan.md D4) and for a text above 8 MiB UTF-8 bytes (T1, no `saveTextFile` call). The bridge double then answers `cut`.
 - [x] T022 [US1] Implement `src/frontend/tools/CommandLogPanel.tsx` and the View menu item with `components/docked-panel.tsx`. Depends on T005, T018, T020, T021.
   - Evidence 2026-12-15: `src/frontend/tools/CommandLogPanel.tsx` and the View menu item in `src/frontend/app/Workbench.tsx` exist. The T021 DOM tests passed. The T055 smoke suite passed on the local scratch app copy. T019 and T020 stay open.
+  - Evidence 2026-12-15 (Clear focus): Clear moves the focus to the list before it disables (plan.md D4 note 2026-12-15). `command-log-panel` 25 pass, `tools-contracts` 57 pass, `portable-imports` 29 pass, and typecheck passed. The control turned the new DOM case red. The T055 packaged step waits for a trunk build.
   - Note 2026-12-11 (late batch): the user approved the "Unknown" end text (plan.md "Texts"). No user decision blocks T022. T018, T020, and T021 are open.
   - Note 2026-12-11 (approved 2026-12-12): the panel shows T2 for `cut: true` and checks the exact UTF-8 byte count before Save as… (plan.md D4). The user approved texts T1 and T2 on 2026-12-12.
 

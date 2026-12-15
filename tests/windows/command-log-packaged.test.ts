@@ -170,10 +170,11 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       expect(copied).toEqual([(await c.evaluate<string[]>(cells(row(commit!.sequence)))).join("\t")]);
       console.log(`OBSERVATION ${TASK}: Ctrl+C went to a CDP spy on navigator.clipboard.writeText. The OS clipboard was not read or changed.`);
 
-      // Escape closes the panel, and the focus returns to the History list.
-      await press(c, "Escape");
+      // Close returns the focus to the History list.
+      await focusOn(c, panelButton(CLOSE), CLOSE);
+      await press(c, "Enter");
       await until<boolean>(c, "the closed panel", `!(${PANEL})`, (v) => v);
-      await until<boolean>(c, "the focus on the History list after Escape", ON_HISTORY_LIST, (v) => v);
+      await until<boolean>(c, "the focus on the History list after Close", ON_HISTORY_LIST, (v) => v);
 
       // Clear: no row and no `readCommandLog` record at or below the last sequence before Clear. Background reads can add newer records.
       await openPanel();
@@ -182,15 +183,15 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       await focusOn(c, panelButton(CLEAR), CLEAR);
       await press(c, "Enter");
       await until<number[]>(c, "the cleared rows", SHOWN_SEQUENCES, (v) => v.every((n) => n > lastBeforeClear));
-      console.log(`OBSERVATION ${TASK}: focus after Clear ${js(await c.evaluate<unknown>(`(() => { const a = document.activeElement; return a === document.body ? 'body' : (a?.getAttribute('aria-label') ?? (a?.tagName + ' ' + (a?.textContent ?? '').trim().slice(0, 40))); })()`))}`);
       const after = await commandLog(c);
       expect(after.filter((r) => r.sequence <= lastBeforeClear).map((r) => r.sequence)).toEqual([]);
+      // 018 plan.md D4 note 2026-12-15: Clear moves the focus to the list.
+      await until<boolean>(c, "the focus on the list after Clear", `document.activeElement === (${LIST})`, (v) => v, KEY_WAIT_MS);
 
-      // Close returns the focus to the History list.
-      await focusOn(c, panelButton(CLOSE), CLOSE);
-      await press(c, "Enter");
+      // Escape closes the panel, and the focus returns to the History list.
+      await press(c, "Escape");
       await until<boolean>(c, "the closed panel", `!(${PANEL})`, (v) => v);
-      await until<boolean>(c, "the focus on the History list after Close", ON_HISTORY_LIST, (v) => v);
+      await until<boolean>(c, "the focus on the History list after Escape", ON_HISTORY_LIST, (v) => v);
 
       expect(sha256(readFileSync(s.env.set.GIT_CONFIG_GLOBAL))).toBe(globalBefore);
     },

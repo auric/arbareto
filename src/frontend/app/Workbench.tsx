@@ -207,6 +207,8 @@ export type WorkbenchBridge = RequestBridge &
     | "readCommandLog"
     | "clearCommandLog"
     | "saveTextFile"
+    | "setBackgroundTarget"
+    | "setBackgroundFetch"
   >;
 /** The hunk and file staging facts that the workbench gives the changes pane and the comparison view (T145, T202). */
 export type Staging = {
@@ -327,6 +329,8 @@ export type WorkbenchProps = {
   spelling?: Spelling;
   /** The timers of the change poll. The default uses the browser timers. */
   clock?: Clock;
+  /** Feature 027 data-model §4: the latest `background-fetch` event of the bridge, or null. */
+  backgroundFetch?: unknown;
 };
 
 // plan.md "Required visible states", No file-action decision.
@@ -955,7 +959,7 @@ class AboutBoundary extends Component<{ onClose(): void; children: ReactNode }, 
   }
 }
 
-export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, environment: given = null, restored, restoreProgress, session = 0, onSelectGit, onEnvironment, textScale = 1, drafts: givenDrafts, spelling: givenSpelling, clock }: WorkbenchProps) {
+export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, environment: given = null, restored, restoreProgress, session = 0, onSelectGit, onEnvironment, textScale = 1, drafts: givenDrafts, spelling: givenSpelling, clock, backgroundFetch = null }: WorkbenchProps) {
   // plan.md "Required visible states", Recovery statement: the statement stays until the next `refresh: true` read or another repository.
   const [recovery, setRecovery] = useState<{ repositoryId: string; statement: RecoveryStatement } | null>(null);
   // Contract §11 "Distro start": a registration, restore, or marker dismissal in phase `wsl-starting`, until its response. No event marks the probe end.
@@ -1524,6 +1528,28 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     approvalRead.current?.(false);
     approvalRead.current = null;
   }, [repositoryId]);
+
+  // Feature 027 contract Δ1: one `setBackgroundTarget` for each change of the active repository. A service session clears the repository first.
+  const backgroundTarget = useRef<string | null>(null);
+  useEffect(() => {
+    if (backgroundTarget.current === repositoryId) return;
+    backgroundTarget.current = repositoryId;
+    void bridge.setBackgroundTarget({ repositoryId });
+  }, [bridge, repositoryId]);
+  // Feature 027 data-model §4: the status line shows only a result of the open repository.
+  const background = repositoryId !== null && isObject(backgroundFetch) && backgroundFetch.repositoryId === repositoryId ? backgroundFetch : null;
+  // Feature 027 FR-026: a `backgroundFetch` event that changed references runs the reads of a user Fetch end (003 contract Δ8).
+  // Orchestrator default 2026-12-14: every `failed` end runs them too, because another remote of the attempt can have updated references.
+  // The full workspace read sends `readRefs`, which the References sidebar needs.
+  // The effect runs once per event, so a return to a repository does not repeat the reads of its old event.
+  useEffect(() => {
+    if (!isObject(backgroundFetch) || backgroundFetch.repositoryId !== backgroundTarget.current) return;
+    const changed = backgroundFetch.outcome === "fetched" && typeof backgroundFetch.changed === "number" && backgroundFetch.changed > 0;
+    if (!changed && backgroundFetch.outcome !== "failed") return;
+    void historyView.refresh();
+    requests.backgroundFetched();
+    readTracking();
+  }, [backgroundFetch]);
 
   // Feature 003 plan.md D8: one `readTracking`. Only the newest response counts.
   function readTracking() {
@@ -3282,6 +3308,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             declinedFocus={submoduleOpener}
             areaMaxHeight={statusAreaMax}
             notice={statusText}
+            background={background}
           >
             {trust === null || state.repository === null || !showsChip(trust.report) ? null : (
               <TrustChip report={trust.report} running={running} onTrust={() => void approveTrust("repository")} onStop={(trustId) => void stopTrusting(trustId)} />

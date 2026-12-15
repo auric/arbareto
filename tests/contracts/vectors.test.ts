@@ -284,6 +284,14 @@ describe("golden vectors", () => {
       expect(texts(kind, "event").length).toBeGreaterThan(0);
       expect(texts(kind, "sync-settings-result").some((t) => "backgroundFetch" in t)).toBe(true);
     }
+    // G7 (user decision 2026-12-14): a failed event with its list, and an empty list.
+    expect(texts("valid", "event").some((t) => Array.isArray(t.failures) && t.failures.length > 1)).toBe(true);
+    expect(texts("invalid", "event").some((t) => Array.isArray(t.failures) && t.failures.length === 0)).toBe(true);
+    // G8 (user decision 2026-12-14): a `fetched` and a `skipped` end event with the list, and an empty list.
+    for (const outcome of ["fetched", "failed", "skipped"]) expect(texts("valid", "event").some((t) => t.outcome === outcome && Array.isArray(t.skipped))).toBe(true);
+    expect(texts("invalid", "event").some((t) => Array.isArray(t.skipped) && t.skipped.length === 0)).toBe(true);
+    // Orchestrator default 2026-12-14: a `helper` entry of the list carries its `value`.
+    expect(texts("valid", "event").some((t) => Array.isArray(t.skipped) && t.skipped.some((s: Record<string, unknown>) => s.reason === "helper" && typeof s.value === "string"))).toBe(true);
   });
 
   const faulted = vectors.filter(({ kind, vector }) => kind === "invalid" && FAULT_SCHEMAS.includes(vector.schema));

@@ -490,7 +490,7 @@ describe("contract Δ3 results", () => {
   });
 
   const zero = Object.fromEntries(FLAGS.map((flag) => [flag, 0]));
-  const remote = (over: Record<string, unknown> = {}) => ({ name: "origin", state: "succeeded", updates: [{ flag: "+", oldObjectId: OID, newObjectId: OID2, ref: "refs/remotes/origin/main" }], counts: { ...zero, "+": 1 }, outputTail: "", ...over });
+  const remote = (over: Record<string, unknown> = {}) => ({ name: "origin", state: "succeeded", updates: [{ flag: "+", oldObjectId: OID, newObjectId: OID2, ref: "refs/remotes/origin/main" }], counts: { ...zero, "+": 1 }, outputTail: "", exitCode: 0, ...over });
   const pushed = { status: "pushed", oldObjectId: OID, newObjectId: OID2, reasonText: null, lease: false, upstreamWritten: false, upstreamNotSet: false, outputTail: "" };
 
   test("the fetch result of data-model §4", () => {
@@ -505,6 +505,9 @@ describe("contract Δ3 results", () => {
     expect(ok(R, { action: "fetch", fetch: { remotes: [remote({ state: "skipped" })], observed: [] } })).toBe(false);
     expect(ok(R, { action: "fetch", fetch: { remotes: [remote({ counts: { "+": 1 } })], observed: [] } })).toBe(false);
     expect(ok(R, { action: "fetch", fetch: { remotes: [remote({ url: "https://example.test" })], observed: [] } })).toBe(false);
+    // Feature 027 G4: Git's exit code, or null when no exit code exists.
+    for (const exitCode of [null, 1, 128, limits.PROCESS_EXIT_CODE_MAX]) expect(ok(R, { action: "fetch", fetch: { remotes: [remote({ state: "failed", exitCode })], observed: [] } })).toBe(true);
+    for (const exitCode of [undefined, -1, 1.5, "1", limits.PROCESS_EXIT_CODE_MAX + 1]) expect({ exitCode, valid: ok(R, { action: "fetch", fetch: { remotes: [remote({ exitCode })], observed: [] } }) }).toEqual({ exitCode, valid: false });
   });
 
   test("the push result of data-model §5", () => {

@@ -59,7 +59,7 @@ import { createSubmoduleUpdater, type SubmoduleUpdaterOptions } from "./submodul
 import { createWorkspaceReader, type ReadOutcome, type WorkspaceReaderOptions } from "./status";
 import { createSyncer } from "./sync";
 import { createSyncReviewer, readOut } from "./sync-review";
-import { createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, type AttemptEnd, type BackgroundResult, type BackgroundSettings, type NetworkFacts } from "./background-fetch";
+import { boundFailures, createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, type AttemptEnd, type BackgroundResult, type BackgroundSettings, type NetworkFacts, type SkipReason } from "./background-fetch";
 import { sharedListing } from "./history";
 import { remoteUrlArgs } from "./sync-commands";
 import { createTrackingReader } from "./tracking";
@@ -1018,7 +1018,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       internal.set(requestId, { done, ...(preflight === undefined ? {} : { preflight }) });
       start(requestId);
     });
-  type Gate = { skip: BackgroundResult["reason"]; value?: string | null } | { none: true } | { remotes: { remote: string; skip: BackgroundResult["reason"] | null }[]; token?: string };
+  type Gate = { skip: BackgroundResult["reason"]; value?: string } | { none: true } | { remotes: { remote: string; skip: BackgroundResult["reason"] | null }[]; token?: string };
   // shortcut: the 003 clone URL bound plus its line feed caps a remote URL; a longer URL skips with `review`. Upgrade with a contract URL bound.
   const URL_READ_BYTES = CLONE_URL_BYTES + 1;
   // Plan.md D3: one read slot for the listing, the helper rule, the review, and the URL of each remote. A failed read gives `review`.
@@ -1034,7 +1034,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
           if (!listed.ok) return gate({ skip: "review" });
           const entries = listed.listing.entries;
           const helper = helperOutside(entries);
-          if (helper !== null) return gate({ skip: "helper", value: helper.value });
+          if (helper !== null) return gate({ skip: "helper", ...(helper.value === null ? {} : { value: helper.value }) });
           const review = await syncReviews.reviewSync(target, payload);
           if (review.result !== "succeeded") {
             if (review.result === "failed" && (review.code === "TRUST_REQUIRED" || review.code === "TRUST_CHANGED")) return gate({ skip: "trust" });
@@ -1073,18 +1073,16 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   };
 
   // Data-model §4: the result of one `sync` run.
-  const fetchResult = (response: Response, remote: string): Omit<BackgroundResult, "repositoryId" | "at"> => {
-    const result = response.result as { fetch?: { remotes: { state: string; updates: { flag: string; ref: string }[]; outputTail: string }[] } } | undefined;
+  // `changed`: the FR-026 count that the run reported over all its porcelain lines.
+  const fetchResult = (response: Response, remote: string, changed: number): Omit<BackgroundResult, "repositoryId" | "at"> => {
+    const result = response.result as { fetch?: { remotes: { state: string; outputTail: string; exitCode: number | null }[] } } | undefined;
     const ran = result?.fetch?.remotes.find((r) => r.state !== "not-started");
     if (ran?.state === "canceled" || response.state === "canceled") return { outcome: "stopped", remote };
-    if (response.state === "succeeded" || response.state === "completed-with-effects") {
-      // FR-026: the remote-tracking refs that the porcelain lines name with a flag other than `=` (up to date) and `!` (rejected).
-      const changed = (result?.fetch?.remotes ?? []).flatMap((r) => r.updates).filter((u) => u.flag !== "=" && u.flag !== "!" && u.ref.startsWith("refs/remotes/")).length;
-      return { outcome: "fetched", remote, changed };
-    }
+    if (response.state === "succeeded" || response.state === "completed-with-effects") return { outcome: "fetched", remote, changed };
     if (response.code === "TRUST_REQUIRED" || response.code === "TRUST_CHANGED") return { outcome: "skipped", remote, reason: "trust" };
     if (ran === undefined) return { outcome: "skipped", remote, reason: "review" };
-    return { outcome: "failed", remote, output: ran.outputTail };
+    // Default 2026-12-14: no exit code, no `exitCode`.
+    return { outcome: "failed", remote, output: ran.outputTail, ...(ran.exitCode === null ? {} : { exitCode: ran.exitCode }) };
   };
 
   // Plan.md D2: one attempt for the active repository.
@@ -1113,42 +1111,82 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       emit({ outcome: "skipped", reason: gate.skip, ...(gate.value === undefined ? {} : { value: gate.value }) });
       return "done";
     }
+    // User decision 2026-12-14 (All remotes): one result event per attempt, at its end. A failed remote makes it a failure, else the counts add up.
+    // Skip lines go out per remote (FR-013 to FR-015). A yield sends only its `stopped` line (plan.md D4).
+    const { end, ends } = await fetchEach(repositoryId, s, w, installation, gate, emit);
+    if (end === "stopped") return "done";
+    // G8 (user decision 2026-12-14): the end event lists the skipped remotes. Orchestrator default 2026-12-14: a `helper` entry keeps its `value`.
+    const skips = ends.filter((e) => e.outcome === "skipped");
+    const skipped = skips.length === 0 ? {} : { skipped: skips.map((e) => ({ remote: e.remote!, reason: e.reason as SkipReason, ...(e.value === undefined ? {} : { value: e.value }) })) };
+    const ran = ends.filter((e) => e.outcome !== "skipped");
+    const failed = ran.filter((e) => e.outcome === "failed");
+    if (failed.length > 0) {
+      // G7 (user decision 2026-12-14): Details list each failed remote. The top-level fields repeat the first entry.
+      const failures = boundFailures(failed.map((e) => ({ remote: e.remote!, output: e.output!, ...(e.exitCode === undefined ? {} : { exitCode: e.exitCode }) })));
+      emit({ ...failures[0]!, outcome: "failed", failures, ...skipped });
+    } else if (ran.length > 0) emit({ outcome: "fetched", ...(ran.length === 1 ? { remote: ran[0]!.remote } : {}), changed: ran.reduce((n, e) => n + e.changed!, 0), ...skipped });
+    // G8: a single skip keeps its own line only.
+    else if (skips.length >= 2) emit({ ...skips[0]!, ...skipped });
+    return end;
+  };
+
+  // The review and the run of each remote of one attempt. `ends` holds each `fetched`, `failed`, and `skipped` result; each skip line also goes out at once.
+  const fetchEach = async (
+    repositoryId: string,
+    s: BackgroundSettings,
+    w: Workspace,
+    installation: ReadInstallation,
+    gate: Extract<Gate, { remotes: unknown }>,
+    emit: (r: Omit<BackgroundResult, "repositoryId" | "at">) => void,
+  ): Promise<{ end: AttemptEnd | "stopped"; ends: Omit<BackgroundResult, "repositoryId" | "at">[] }> => {
+    const ends: Omit<BackgroundResult, "repositoryId" | "at">[] = [];
+    const skipLine = (r: Omit<BackgroundResult, "repositoryId" | "at">) => {
+      emit(r);
+      ends.push(r);
+    };
     for (const { remote, skip } of gate.remotes) {
       if (skip !== null) {
-        emit({ outcome: "skipped", remote, reason: skip });
+        skipLine({ outcome: "skipped", remote, reason: skip });
         continue;
       }
-      if (!registrations.has(repositoryId)) return "done";
+      if (!registrations.has(repositoryId)) return { end: "done", ends };
       let token = gate.token;
       if (s.remotes === "all") {
         // FR-005: each remote gets its own review.
         const own = await gateRead(w, installation, s, { action: "fetch", remote });
         if ("skip" in own) {
-          emit({ outcome: "skipped", remote, reason: own.skip, ...(own.value === undefined ? {} : { value: own.value }) });
+          skipLine({ outcome: "skipped", remote, reason: own.skip, ...(own.value === undefined ? {} : { value: own.value }) });
           continue;
         }
         if ("none" in own) continue;
         const skipped = own.remotes[0]?.skip;
         if (skipped !== null && skipped !== undefined) {
-          emit({ outcome: "skipped", remote, reason: skipped });
+          skipLine({ outcome: "skipped", remote, reason: skipped });
           continue;
         }
         token = own.token;
       }
-      if (token === undefined) return "done";
+      if (token === undefined) return { end: "done", ends };
       // Data-model §4: `running` goes out only after the run entered the exclusion.
+      let changed = 0;
       const response = await internalRequest(
-        (requestId) => syncs.sync({ requestId, operation: "sync", sessionId: sessionId!, repositoryId, payload: { syncReviewToken: token, start: true } } as Extract<ServiceRequest, { operation: "sync" }>, w, installation, true),
+        (requestId) =>
+          syncs.sync({ requestId, operation: "sync", sessionId: sessionId!, repositoryId, payload: { syncReviewToken: token, start: true } } as Extract<ServiceRequest, { operation: "sync" }>, w, installation, {
+            changed: (count) => void (changed = count),
+          }),
         () => emit({ outcome: "running", remote }),
       );
       // FR-007: a slot of this service waits for `slotFreed`. A cross-instance BUSY has a remedy and no free signal (contract gap G1), so the next interval counts.
-      if (response.code === "BUSY") return (response.result as { remedy?: unknown } | undefined)?.remedy === undefined ? "silent" : "done";
-      const end = fetchResult(response, remote);
-      emit(end);
-      // Plan.md D4: a yield ends the whole attempt.
-      if (end.outcome === "stopped") return "done";
+      if (response.code === "BUSY") return { end: (response.result as { remedy?: unknown } | undefined)?.remedy === undefined ? "silent" : "done", ends };
+      const end = fetchResult(response, remote, changed);
+      if (end.outcome === "stopped") {
+        emit(end);
+        return { end: "stopped", ends };
+      }
+      if (end.outcome === "skipped") skipLine(end);
+      else ends.push(end);
     }
-    return "done";
+    return { end: "done", ends };
   };
   const schedule = background === undefined ? undefined : createBackgroundSchedule({ now: background.now, setTimer: background.setTimer, attempt });
 

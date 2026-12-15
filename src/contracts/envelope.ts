@@ -1994,6 +1994,8 @@ const FetchRemote = z
     updates: z.array(z.strictObject({ flag: FetchFlag, oldObjectId: ObjectId, newObjectId: ObjectId, ref: Text.min(1) }).meta({ title: "FetchUpdate" })).max(SYNC_FETCH_LISTED_REFS),
     counts: z.record(FetchFlag, Count),
     outputTail: OutputTail,
+    // Feature 027 contract gap G4: Git's exit code. Null: no exit code exists, as after a deadline or a cancel.
+    exitCode: z.int().min(0).max(limits.PROCESS_EXIT_CODE_MAX).nullable(),
   })
   .meta({ title: "FetchRemote" });
 // `observed`: the ref changes of the before and after listings that no line names. Null: the ref is absent on that side.
@@ -2164,7 +2166,33 @@ export const ServiceEvent = z
     output: OutputTail.optional(),
     reason: z.enum([...BACKGROUND_SKIP_REASONS, ...BACKGROUND_PAUSE_REASONS]).optional(),
     value: Text.optional(),
+    // User decisions 2026-12-14 (All remotes, G7): each failed remote of the attempt in fetch order. Only `failed` carries it.
+    // All outputs together keep the bound of one `output`. `remote`, `exitCode`, and `output` equal the first entry.
+    failures: z
+      .array(z.strictObject({ remote: RemoteName, exitCode: z.int().optional(), output: OutputTail }).meta({ title: "BackgroundFailure" }))
+      .min(1)
+      .max(SYNC_REMOTES)
+      .refine((list) => new TextEncoder().encode(list.map((f) => f.output).join("")).length <= limits.COMMIT_OUTPUT_TAIL_BYTES && list.reduce((n, f) => n + tailLines(f.output), 0) <= limits.COMMIT_OUTPUT_TAIL_LINES)
+      .optional(),
+    // User decision 2026-12-14 (G8): each remote that the attempt skipped, in fetch order. Only the end-of-attempt event carries it.
+    // A `skipped` end event comes only when 2 or more remotes were skipped, and its top-level `remote`, `reason`, and `value` equal the first entry.
+    // Orchestrator default 2026-12-14: `value` follows the top-level rule. It is the redacted helper, never null, and absent when Git gives no value.
+    skipped: z
+      .array(
+        z
+          .strictObject({ remote: RemoteName, reason: z.enum(BACKGROUND_SKIP_REASONS), value: Text.optional() })
+          .refine((s) => s.value === undefined || s.reason === "helper")
+          .meta({ title: "BackgroundSkip" }),
+      )
+      .min(1)
+      .max(SYNC_REMOTES)
+      .optional(),
   })
+  // Zod runs these checks also after a failed field check, so each reads the lists defensively.
+  .refine((e) => (e.outcome === "failed") === (e.failures !== undefined))
+  .refine((e) => e.failures?.[0] === undefined || (e.remote === e.failures[0].remote && e.exitCode === e.failures[0].exitCode && e.output === e.failures[0].output))
+  .refine((e) => e.skipped === undefined || e.outcome === "fetched" || e.outcome === "failed" || e.outcome === "skipped")
+  .refine((e) => e.outcome !== "skipped" || e.skipped === undefined || (e.skipped.length >= 2 && e.remote === e.skipped[0]!.remote && e.reason === e.skipped[0]!.reason && e.value === e.skipped[0]!.value))
   .meta({ title: "ServiceEvent" });
 
 // ---- Feature 004 results (contract Δ3 and Δ10, data-model §2 to §7) ----

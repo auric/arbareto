@@ -195,7 +195,7 @@ describe("scopes and sources (FR-058, FR-059)", () => {
   test("without a repository, Settings shows the app pages, and the Git pages need an open repository", async () => {
     const r = await render({ target: null });
     expect(r.double.of("readGitSettings").length).toBe(0);
-    expect(pageNames()).toEqual(["User", "Editor and tools", "Line endings", "Pull and push", "Fetch", "Merge and rebase", "Credentials", "Advanced", "Remotes", "SSH", "Clone", "Branch switch", "Spelling"]);
+    expect(pageNames()).toEqual(["User", "Editor and tools", "Line endings", "Pull and push", "Fetch", "Merge and rebase", "Credentials", "Advanced", "Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling"]);
     expect(text(content())).toContain("SSH client");
     await page("User");
     expect(text(content())).toContain("Git settings need an open repository.");
@@ -369,7 +369,8 @@ describe("Find a setting (plan D15)", () => {
     expect(pageNames()).toEqual([]);
     expect(text(content())).toContain("No setting matches the filter.");
     await type(find(), "");
-    expect(pageNames().length).toBe(13);
+    // Feature 027 plan.md adds the app page "Background fetch".
+    expect(pageNames().length).toBe(14);
   });
 
   test("the filter takes the text literally", async () => {

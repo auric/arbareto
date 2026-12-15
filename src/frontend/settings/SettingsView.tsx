@@ -19,18 +19,20 @@ import { TEXTS, type Scope } from "./git/texts";
 import type { SpellingStore } from "../spelling/store";
 import { CloneFolderSettings, KeyFileSettings, SshClientSettings, syncSettingsOf, type Change, type KeyProposal, type SettingsBridge, type SyncSettings } from "./SettingsDialog";
 import { SpellingPage, type SpellingBridge } from "./SpellingPage";
+import { BACKGROUND_PAGE, BackgroundFetchPage, type BackgroundFetchBridge } from "./BackgroundFetchPage";
 import { RemotesPage, type RemotesBridge, type RemotesPageProps } from "./RemotesPage";
 import type { RemoteStart } from "./remote-texts";
 
 // Feature 004 plan.md D15 "Views", "Settings", and the F6 order, O-7. Spec FR-058 to FR-068. Contract Δ3 `readGitSettings`, `config-save`, `setSwitchChoice`, Δ14.
 // Feature 006 plan.md D15: "Spelling" follows "Branch switch".
 
-const APP_PAGES = ["SSH", "Clone", "Branch switch", "Spelling"];
+// Feature 027 plan.md D7: "Background fetch" follows "SSH".
+const APP_PAGES = ["SSH", BACKGROUND_PAGE, "Clone", "Branch switch", "Spelling"];
 // Feature 022 plan.md D2: "Remotes" follows the Git pages.
 const PAGES = [...GIT_PAGES.map((p) => p.name), "Remotes", ...APP_PAGES];
 
 export type SettingsViewProps = {
-  bridge: SettingsBridge & GitBridge & SpellingBridge & RemotesBridge & Pick<ReturnType<typeof createBridge>, "setDefaultPullAction" | "setSwitchChoice">;
+  bridge: SettingsBridge & GitBridge & SpellingBridge & RemotesBridge & BackgroundFetchBridge & Pick<ReturnType<typeof createBridge>, "setDefaultPullAction" | "setSwitchChoice">;
   /** The open repository and its generation, or null. Without it, the Git pages need an open repository (plan D15). */
   target: { repositoryId: string; repositoryGeneration: number } | null;
   /** The distro of a WSL workspace (`location.distro`), else null. The editor and tool presets are Windows commands (004 plan D15). On WSL, Global follows Git's `--global` rule (006 plan D13). */
@@ -163,6 +165,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
           <KeyFileSettings settings={settings} change={change} bridge={bridge} repository={repository} />
         </>
       ));
+    if (name === BACKGROUND_PAGE) return app((settings) => <BackgroundFetchPage settings={settings} change={change} bridge={bridge} />);
     if (name === "Clone") return app((settings) => <CloneFolderSettings settings={settings} change={change} bridge={bridge} />);
     if (name === "Branch switch")
       return app((settings) => (

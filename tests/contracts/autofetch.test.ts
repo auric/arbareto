@@ -9,9 +9,9 @@ import policyFile from "../../src/contracts/git-environment.json";
 import wslProcess from "../../src/contracts/wsl-process.json";
 import { EnvironmentPolicy, MutationReply, ProcessReply, ProcessRequest, ShellSignal, StartedCall } from "../../src/contracts/channel";
 import { BACKGROUND_PAUSE_REASONS, BACKGROUND_SKIP_REASONS, NativeFirstEnvelope, ServiceEvent, SyncSettingsResult, validateRequest } from "../../src/contracts/envelope";
-import { BACKGROUND_MINUTES_DEFAULT, BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, BACKGROUND_YIELD_MS } from "../../src/contracts/limits";
+import { BACKGROUND_MINUTES_DEFAULT, BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, BACKGROUND_YIELD_MS, COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, SYNC_REMOTES } from "../../src/contracts/limits";
 import { OPERATIONS, SHELL_ONLY } from "../../src/contracts/operations";
-import { createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, urlClass, validMinutes, type BackgroundResult, type BackgroundSettings, type NetworkFacts } from "../../src/git-service/background-fetch";
+import { backgroundSeams, boundFailures, createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, urlClass, validMinutes, type BackgroundResult, type BackgroundSettings, type NetworkFacts } from "../../src/git-service/background-fetch";
 import { backgroundFetchArgs, fetchArgs, remoteUrlArgs } from "../../src/git-service/sync-commands";
 import type { ConfigEntry } from "../../src/git-service/trust";
 import { printOrigin } from "../origin";
@@ -287,6 +287,26 @@ describe("data-model §2 schedule", () => {
     expect(hidden.runs).toEqual([15 * MIN, 75 * MIN]);
   });
 
+  test("a `windowShown` during an attempt that ends `hidden` runs the entry again at once", async () => {
+    const clock = fakeClock();
+    const ends: ("hidden" | "done")[] = [];
+    const s: ReturnType<typeof createBackgroundSchedule> = createBackgroundSchedule({
+      now: clock.now,
+      setTimer: clock.setTimer,
+      attempt: async () => {
+        // The window comes back while the first facts read waits.
+        if (ends.length === 0) s.windowShown();
+        ends.push(ends.length === 0 ? "hidden" : "done");
+        return ends.at(-1)!;
+      },
+    });
+    s.configure(on);
+    s.setTarget("r1");
+    await clock.advance(15 * MIN);
+    await Bun.sleep(0);
+    expect([ends, s.entry?.waitVisible, s.entry?.due]).toEqual([["hidden", "done"], false, 30 * MIN]);
+  });
+
   test("a new target during a running attempt gets its timer when the attempt ends", async () => {
     const clock = fakeClock();
     const runs: string[] = [];
@@ -425,7 +445,7 @@ describe("Δ1 to Δ4 frames and operations", () => {
     const event = { type: "backgroundFetch", repositoryId: rid, at, outcome: "skipped", remote: "origin", reason: "helper", value: "manager" };
     expect(ServiceEvent.safeParse(event).success).toBe(true);
     expect(ServiceEvent.safeParse({ type: "backgroundFetch", repositoryId: rid, at, outcome: "fetched", remote: "origin", changed: 2, exitCode: 0, output: "x\n" }).success).toBe(true);
-    for (const outcome of ["running", "fetched", "failed", "stopped", "skipped", "paused"]) expect(ServiceEvent.safeParse({ type: "backgroundFetch", repositoryId: rid, at, outcome }).success).toBe(true);
+    for (const outcome of ["running", "fetched", "stopped", "skipped", "paused"]) expect(ServiceEvent.safeParse({ type: "backgroundFetch", repositoryId: rid, at, outcome }).success).toBe(true);
     for (const wrong of [
       { ...event, type: "progress" },
       { ...event, outcome: "silent" },
@@ -440,5 +460,101 @@ describe("Δ1 to Δ4 frames and operations", () => {
     // Each service result reason is a contract reason.
     const reasons: BackgroundResult["reason"][] = [...BACKGROUND_SKIP_REASONS, ...BACKGROUND_PAUSE_REASONS];
     expect(reasons.length).toBe(13);
+  });
+
+  test("G7 (user decision 2026-12-14): a failed event lists 1 to SYNC_REMOTES failures; the top-level fields equal the first", () => {
+    const first = { remote: "a", exitCode: 128, output: "fatal: x\n" };
+    const failed = { type: "backgroundFetch", repositoryId: rid, at: "2026-12-14T10:00:00.000Z", outcome: "failed", ...first };
+    const ok = (event: object) => ServiceEvent.safeParse(event).success;
+    expect(ok({ ...failed, failures: [first, { remote: "b", output: "" }] })).toBe(true);
+    // Default 2026-12-14: no exit code, no `exitCode`, also at the top level.
+    const { exitCode: _code, ...noCode } = failed;
+    expect(ok({ ...noCode, failures: [{ remote: "a", output: "fatal: x\n" }] })).toBe(true);
+    const lines60 = "x\n".repeat(60);
+    const wrong: object[] = [
+      { ...failed },
+      { ...failed, failures: [] },
+      { ...failed, failures: [{ ...first, remote: "" }] },
+      { ...failed, failures: [{ ...first, exitCode: null }] },
+      { ...failed, failures: [{ ...first, extra: 1 }] },
+      { ...failed, failures: Array.from({ length: SYNC_REMOTES + 1 }, (_, i) => ({ ...first, remote: i === 0 ? "a" : `r${i}` })) },
+      { ...failed, failures: [{ ...first, remote: "b" }] },
+      { ...failed, failures: [{ ...first, exitCode: 1 }] },
+      { ...failed, failures: [{ ...first, output: "other\n" }] },
+      { ...failed, output: lines60, failures: [{ ...first, output: lines60 }, { remote: "b", output: lines60 }] },
+      { type: "backgroundFetch", repositoryId: rid, at: failed.at, outcome: "fetched", changed: 0, failures: [first] },
+    ];
+    for (const event of wrong) expect({ event, valid: ok(event) }).toEqual({ event, valid: false });
+  });
+
+  test("G8 (user decision 2026-12-14): an end event lists 1 to SYNC_REMOTES skipped remotes; a skipped end event needs 2 or more and repeats the first", () => {
+    const at = "2026-12-14T10:00:00.000Z";
+    const ok = (event: object) => ServiceEvent.safeParse(event).success;
+    const one = { remote: "ftp", reason: "scheme" };
+    const two = [one, { remote: "ssh", reason: "putty" }];
+    const fetched = { type: "backgroundFetch", repositoryId: rid, at, outcome: "fetched", changed: 1, remote: "origin" };
+    const failure = { remote: "bad", output: "fatal: x\n" };
+    const failed = { type: "backgroundFetch", repositoryId: rid, at, outcome: "failed", ...failure, failures: [failure] };
+    const allSkipped = { type: "backgroundFetch", repositoryId: rid, at, outcome: "skipped", ...one, skipped: two };
+    // Orchestrator default 2026-12-14: a `helper` entry carries the redacted helper as `value`; an entry of another reason carries none.
+    const helper = { remote: "origin", reason: "helper", value: "wincred" };
+    for (const event of [{ ...fetched, skipped: [one] }, { ...fetched, skipped: [helper] }, { ...allSkipped, ...helper, skipped: [helper, one] }, { ...failed, skipped: two }, allSkipped, { ...fetched, skipped: Array.from({ length: SYNC_REMOTES }, (_, i) => ({ remote: `r${i}`, reason: "scheme" })) }])
+      expect({ event, valid: ok(event) }).toEqual({ event, valid: true });
+    const wrong: object[] = [
+      { ...fetched, skipped: [] },
+      { ...fetched, skipped: Array.from({ length: SYNC_REMOTES + 1 }, (_, i) => ({ remote: `r${i}`, reason: "scheme" })) },
+      { ...fetched, skipped: [{ ...one, remote: "" }] },
+      { ...fetched, skipped: [{ ...one, reason: "metered" }] },
+      { ...fetched, skipped: [{ ...one, value: "x" }] },
+      { ...allSkipped, skipped: [one] },
+      { ...allSkipped, remote: "ssh" },
+      { ...allSkipped, reason: "putty" },
+      { ...allSkipped, reason: "helper", remote: "origin", skipped: [helper, one] },
+      { ...fetched, skipped: [{ ...helper, value: null }] },
+      { type: "backgroundFetch", repositoryId: rid, at, outcome: "paused", reason: "metered", skipped: [one] },
+      { type: "backgroundFetch", repositoryId: rid, at, outcome: "running", remote: "origin", skipped: [one] },
+    ];
+    for (const event of wrong) expect({ event, valid: ok(event) }).toEqual({ event, valid: false });
+  });
+
+  test("G7: the outputs of all failures share the bound of one output, and the cut keeps the end of the list", () => {
+    const line = `${"y".repeat(199)}\n`;
+    const out = (n: number) => line.repeat(n);
+    // 120 lines and 24,000 bytes in all. The last entry stays whole, and the first keeps its last whole lines.
+    const bounded = boundFailures([
+      { remote: "a", exitCode: 128, output: out(60) },
+      { remote: "b", output: out(60) },
+    ]);
+    const keptLines = Math.floor((COMMIT_OUTPUT_TAIL_BYTES - 60 * 200) / 200);
+    expect(bounded).toEqual([
+      { remote: "a", exitCode: 128, output: out(keptLines) },
+      { remote: "b", output: out(60) },
+    ]);
+    const lines = (n: number) => "z\n".repeat(n);
+    expect(boundFailures([{ remote: "a", output: lines(80) }, { remote: "b", output: lines(80) }, { remote: "c", output: lines(30) }])).toEqual([
+      { remote: "a", output: "" },
+      { remote: "b", output: lines(COMMIT_OUTPUT_TAIL_LINES - 30) },
+      { remote: "c", output: lines(30) },
+    ]);
+    const alone = [{ remote: "a", output: lines(COMMIT_OUTPUT_TAIL_LINES) }];
+    expect(boundFailures(alone)).toEqual(alone);
+  });
+
+  test("T052: the production seams write a public event that ServiceEvent accepts", async () => {
+    const frames: unknown[] = [];
+    const facts: NetworkFacts = { unsupported: true };
+    const seams = backgroundSeams({ networkFacts: async () => facts }, { write: (frame) => void frames.push(frame) });
+    expect(await seams.networkFacts()).toBe(facts);
+    const result: BackgroundResult = { repositoryId: rid, at: "2026-12-14T10:00:00.000Z", outcome: "failed", remote: "origin", exitCode: 128, output: "fatal: x\n", failures: [{ remote: "origin", exitCode: 128, output: "fatal: x\n" }] };
+    seams.emit(result);
+    expect(frames).toEqual([{ kind: "public", event: { type: "backgroundFetch", ...result } }]);
+    expect(ServiceEvent.safeParse((frames[0] as { event: unknown }).event).success).toBe(true);
+    let runs = 0;
+    seams.setTimer(() => runs++, 1)();
+    seams.setTimer(() => runs++, 1);
+    await Bun.sleep(50);
+    expect(runs).toBe(1);
+    const before = seams.now();
+    expect(seams.now()).toBeGreaterThanOrEqual(before);
   });
 });

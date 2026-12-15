@@ -86,12 +86,18 @@ export interface FetchRemote {
   updates: FetchUpdate[];
   counts: Record<FetchFlag, number>;
   outputTail: string;
+  exitCode: number | null;
+}
+
+// Feature 027 contract Δ4: a service-internal background run. `changed` gets the FR-026 count of all porcelain lines.
+export interface BackgroundRun {
+  changed(count: number): void;
 }
 
 const noCounts = () => Object.fromEntries(FETCH_FLAGS.map((flag) => [flag, 0])) as Record<FetchFlag, number>;
 // A reconciliation read that ended at its deadline: a `Stop`, a listing stop, or the operation-state result `deadline`.
 const isReadDeadline = (read: unknown) => isDeadlineStop(read) || read === "deadline";
-export const notStarted = (name: string): FetchRemote => ({ name, state: "not-started", updates: [], counts: noCounts(), outputTail: "" });
+export const notStarted = (name: string): FetchRemote => ({ name, state: "not-started", updates: [], counts: noCounts(), outputTail: "", exitCode: null });
 
 // The facts of one remote fetch step of fetch, fetch-all, and pull. `end` is null when no fetch process started.
 // `stop`: contract Δ3 `sync` step 6, so no later step starts.
@@ -209,7 +215,7 @@ export function createSyncer(o: SyncerOptions) {
   const owners = new Map<string, string>();
   const connectTargets = new Map<string, ConnectTarget>();
 
-  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, approval: SyncReview, background: boolean): Promise<void> {
+  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, approval: SyncReview, background: BackgroundRun | undefined): Promise<void> {
     const b = approval.binding;
     const context: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId, signal, workspace: w, installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
     const yielding = background ? { background: { cancel: () => void registry.cancel(operationId) } } : {};
@@ -221,7 +227,7 @@ export function createSyncer(o: SyncerOptions) {
   }
 
   // Feature 027 contract Δ4: a `background` run has no `pageant` step, no stall notice, the `background` policy, and the Δ5 argv.
-  async function steps({ ctx, q, refuse, resolved }: Marked<SyncContext>, w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, b: SyncBinding, background: boolean): Promise<void> {
+  async function steps({ ctx, q, refuse, resolved }: Marked<SyncContext>, w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, b: SyncBinding, background: BackgroundRun | undefined): Promise<void> {
     let lastDescendants = 0;
     // The `pageant` replies of this operation. A reply other than `git` keeps a connect target for a failure (data-model §11).
     const replies: PageantReply["result"][] = [];
@@ -352,6 +358,7 @@ export function createSyncer(o: SyncerOptions) {
         ? await networkStep(backgroundFetchArgs(remote.name), "sync-fetch", counters, fetchRemedy(entries, remote.name), out, "background")
         : await networkStep(fetchArgs(remote.name), "sync-fetch", counters, fetchRemedy(entries, remote.name), out);
       remote.outputTail = end.outputTail;
+      remote.exitCode = end.exit?.exitCode ?? null;
       const lines = end.exit === null || out.limited ? null : fetchLines(out.take(), w.objectFormat);
       if (lines !== null) {
         remote.updates = lines.updates;
@@ -388,6 +395,8 @@ export function createSyncer(o: SyncerOptions) {
         limit ??= step.limit;
         if (step.stop) break;
       }
+      // Feature 027 FR-026: the remote-tracking refs of all lines with a flag other than `=` (up to date) and `!` (rejected).
+      background?.changed(all.filter((u) => u.flag !== "=" && u.flag !== "!" && u.ref.startsWith("refs/remotes/")).length);
       if (ends.length === 0 && remotes.length > 0) {
         if (putty !== null) return refuse({ code: "PUTTY_UNAVAILABLE", result: { reason: putty.reason, program: putty.program, path: putty.path } });
         if (refusedCode !== null) return refuse({ code: refusedCode });
@@ -755,7 +764,7 @@ export function createSyncer(o: SyncerOptions) {
 
   // Contract Δ3 `sync`. `installation` is the Git of the workspace.
   // Feature 027 contract Δ4: only the service starts a `background` run, and only for one-remote `fetch`.
-  function sync(request: SyncRequest, w: Workspace, installation: ReadInstallation, background = false): void {
+  function sync(request: SyncRequest, w: Workspace, installation: ReadInstallation, background?: BackgroundRun): void {
     const key: ApprovalKey = { kind: "sync", reviewToken: request.payload.syncReviewToken };
     // Contract §2: a consumed token answers a repeat with its operation, without an accepted event or a process.
     const peek = approvals.accept(key);

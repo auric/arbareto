@@ -288,14 +288,14 @@ const ESCAPE_SEQUENCE = /\u001b[ -/]*[0-~]/g;
 const CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
 
 // Keeps the end of `text` within the byte bound. Redaction and U+FFFD can lengthen the text after the raw cut.
-function boundBytes(text: string): string {
-  if (utf8Bytes(text) <= COMMIT_OUTPUT_TAIL_BYTES) return text;
+function boundBytes(text: string, max = COMMIT_OUTPUT_TAIL_BYTES): string {
+  if (utf8Bytes(text) <= max) return text;
   // Walk back by code point to the earliest start that fits.
   let size = 0;
   let start = text.length;
   for (const char of Array.from(text).reverse()) {
     const next = size + utf8Bytes(char);
-    if (next > COMMIT_OUTPUT_TAIL_BYTES) break;
+    if (next > max) break;
     size = next;
     start -= char.length;
   }
@@ -339,10 +339,16 @@ export function buildSubmoduleOutputTail(retained: Uint8Array, droppedBefore: bo
               .at(-1) ?? "",
           )
           .join("\n");
-  const lines = redactUrlUserInfo(collapsed).split("\n");
-  const trailing = lines.at(-1) === "";
-  const body = trailing ? lines.slice(0, -1) : lines;
-  return boundBytes(body.slice(-COMMIT_OUTPUT_TAIL_LINES).join("\n") + (trailing && body.length > 0 ? "\n" : ""));
+  return tailWithin(redactUrlUserInfo(collapsed), COMMIT_OUTPUT_TAIL_LINES, COMMIT_OUTPUT_TAIL_BYTES);
+}
+
+// The line and byte cut of §9 "Commit failure output": the last `lines` lines, then the end that fits in `bytes`.
+export function tailWithin(text: string, lines: number, bytes: number): string {
+  if (lines <= 0) return "";
+  const all = text.split("\n");
+  const trailing = all.at(-1) === "";
+  const body = trailing ? all.slice(0, -1) : all;
+  return boundBytes(body.slice(-lines).join("\n") + (trailing && body.length > 0 ? "\n" : ""), bytes);
 }
 
 // Contract §12 "Remedies": the text of each step and of the update command.

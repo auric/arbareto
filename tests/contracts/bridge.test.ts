@@ -179,6 +179,7 @@ interface Options {
   listen?: (event: string) => Promise<unknown>;
   onSessionChange?: () => void;
   onTextScale?: (value: unknown) => void;
+  onBackgroundFetch?: (event: unknown) => void;
 }
 
 // `mockIPC` answers each command. A spy on the mocked internals records the event subscriptions of the bridge.
@@ -220,7 +221,7 @@ function harness(options: Options = {}) {
     return mocked(command, args, invokeOptions);
   };
 
-  const bridge = createBridge(options.onSessionChange, options.onTextScale);
+  const bridge = createBridge(options.onSessionChange, options.onTextScale, options.onBackgroundFetch);
   return {
     bridge,
     calls,
@@ -407,7 +408,7 @@ describe("frontend bridge", () => {
     await h.bridge.getEnvironment();
     h.emit("service-session");
     await h.bridge.getEnvironment();
-    expect(h.listens.toSorted()).toEqual(["operation-progress", "service-session", "service-stopped", "text-scale"]);
+    expect(h.listens.toSorted()).toEqual(["background-fetch", "operation-progress", "service-session", "service-stopped", "text-scale"]);
     expect(h.unlistens()).toBe(0);
   });
 
@@ -420,10 +421,23 @@ describe("frontend bridge", () => {
     expect(values).toEqual([1.5, 2.25]);
   });
 
+  // Feature 027 tasks.md T058: the bridge passes each `background-fetch` event on.
+  test("each background-fetch event reaches the onBackgroundFetch handler with its payload", async () => {
+    const events: unknown[] = [];
+    const h = harness({ onBackgroundFetch: (event) => events.push(event) });
+    await h.bridge.getEnvironment();
+    const running = { type: "backgroundFetch", repositoryId: id(), at: "2026-12-11T14:32:05Z", outcome: "running", remote: "origin" };
+    const fetched = { ...running, outcome: "fetched", changed: 2 };
+    h.emit("background-fetch", running);
+    h.emit("background-fetch", fetched);
+    await settle();
+    expect(events).toEqual([running, fetched]);
+  });
+
   test("the bridge subscribes to each shell event before the first currentSession call", async () => {
     const h = harness({ listen: () => new Promise(() => {}) });
-    expect(h.timeline.slice(0, 4).toSorted()).toEqual(["listen operation-progress", "listen service-session", "listen service-stopped", "listen text-scale"]);
-    expect(h.timeline.slice(4)).toEqual(["invoke current_session"]);
+    expect(h.timeline.slice(0, 5).toSorted()).toEqual(["listen background-fetch", "listen operation-progress", "listen service-session", "listen service-stopped", "listen text-scale"]);
+    expect(h.timeline.slice(5)).toEqual(["invoke current_session"]);
     expect(((await h.bridge.getEnvironment()) as { state: string }).state).toBe("succeeded");
   });
 
@@ -435,7 +449,7 @@ describe("frontend bridge", () => {
       const h = harness({ listen: () => Promise.reject(new Error("listen denied")) });
       await settle();
       await settle();
-      expect(h.listens.toSorted()).toEqual(["operation-progress", "service-session", "service-stopped", "text-scale"]);
+      expect(h.listens.toSorted()).toEqual(["background-fetch", "operation-progress", "service-session", "service-stopped", "text-scale"]);
       expect(h.calls.map((c) => c.command)).toEqual(["current_session"]);
       expect(((await h.bridge.getEnvironment()) as { state: string }).state).toBe("succeeded");
       await settle();

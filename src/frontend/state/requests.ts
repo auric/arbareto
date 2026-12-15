@@ -191,6 +191,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   // The newest comparison request. It is pending while its selectionId is `latestSelectionId` and not that of `shown`.
   let latest: ComparisonRequest | null = null;
   let reconciling: object | null = null;
+  // Feature 027 FR-026: a `backgroundFetch` end event during a reconcile read. One full read follows that read.
+  let backgroundDue = false;
   let historyInFlight = 0;
   let latestRefs: object | null = null;
   let latestStashes: object | null = null;
@@ -255,6 +257,10 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       if (own && poll === own) poll = null;
       // Data-model "WSL start and poll transitions": a poll that the renderer canceled ends without a shown result.
       if (!(own?.cancel && response.state === "canceled")) onWorkspace(response, refresh, token, own !== null, seq);
+      if (backgroundDue && reconciling === null) {
+        backgroundDue = false;
+        readWorkspace(false, "full");
+      }
       // `onWorkspace` can start a follow-up read, and `readEnded` can start a poll. So the count is checked between them.
       if (pendingReads === 0) for (const resolve of settled.splice(0)) resolve();
       if (own) armPoll();
@@ -539,6 +545,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     paging = null;
     shown = null;
     reconciling = null;
+    backgroundDue = false;
     latestRefs = null;
     latestStashes = null;
     latestBisect = null;
@@ -639,6 +646,12 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     /** Feature 024 plan.md D6: the Refresh of the bisect bar in the state `unknown`. */
     refreshBisect() {
       requestBisect();
+    },
+
+    /** Feature 027 FR-026: the full workspace read after a `backgroundFetch` end event. It never replaces the `reconciling` handle. During a reconcile read, it runs once after that read ends. */
+    backgroundFetched() {
+      if (reconciling === null) readWorkspace(false, "full");
+      else backgroundDue = true;
     },
 
     /** The read after a trust approval is a full read (contract §3). */

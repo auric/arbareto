@@ -8,6 +8,7 @@ import type { SYNC_ACTIONS } from "../../contracts/channel";
 import type { WorkspaceSnapshot } from "../../contracts/envelope";
 import type { SubmoduleRowResult } from "../../contracts/submodules";
 import { WarningIcon } from "../app/NoticeBand";
+import { BackgroundDetails, backgroundLine, BackgroundStatusLine, type BackgroundLine } from "./BackgroundFetchStatus";
 import { CopyButton } from "../app/RepositoryStates";
 import { puttyKeyText } from "../settings/ConnectTerminal";
 import { TextTooltip } from "../components/text-tooltip";
@@ -83,6 +84,10 @@ export type OperationStatusProps = {
   areaMaxHeight?: number;
   /** A workbench status text in its own live element before the operation text: "No repository open", "Refreshing…", "State unknown", a WSL start, or a notice. An outcome never hides it. */
   notice?: ReactNode;
+  /** Feature 027 data-model §4: the latest `backgroundFetch` event of the open repository, or null. Without it, the bar has no background area. */
+  background?: unknown;
+  /** Feature 027 plan.md "Texts": the format of `{time}`. */
+  backgroundTime?: Intl.DateTimeFormat;
   /** The end of the status bar, outside every live region: the Git segment. */
   children?: ReactNode;
   ref?: Ref<StatusRegionHandle>;
@@ -501,7 +506,12 @@ type Stall = { requestId: string; remedy: StallRemedy | null; ending: boolean };
 /** A Cancel press of one operation. `sent` is true after the one `cancel` request. */
 type CancelGuard = { requestId: string; sent: boolean };
 
-export function OperationStatus({ bridge, operation: op, worktreeRoot, head, trusted, panel, commitPanel, modalOpen, refusal, onFocusMessageField, onClearMessage, onRefresh, declinedFocus, areaMaxHeight, notice: workbenchNotice, children, ref }: OperationStatusProps) {
+export function OperationStatus({ bridge, operation: op, worktreeRoot, head, trusted, panel, commitPanel, modalOpen, refusal, onFocusMessageField, onClearMessage, onRefresh, declinedFocus, areaMaxHeight, notice: workbenchNotice, background, backgroundTime, children, ref }: OperationStatusProps) {
+  const backgroundResult = backgroundLine(background ?? null, backgroundTime);
+  // Orchestrator default 2026-12-14: open Details keep the line that they opened for. A new event changes only the status line.
+  const [backgroundOpen, setBackgroundOpen] = useState<BackgroundLine | null>(null);
+  const backgroundId = useId();
+  const backgroundButton = useRef<HTMLButtonElement>(null);
   const [area, setArea] = useState<Area | null>(null);
   const [stall, setStall] = useState<Stall | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -821,6 +831,15 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
           </Button>
         </section>
       ) : null}
+      {backgroundOpen === null ? null : (
+        <BackgroundDetails
+          id={backgroundId}
+          line={backgroundOpen}
+          maxHeight={areaMaxHeight}
+          onHide={() => setBackgroundOpen(null)}
+          returnFocus={() => ((backgroundResult?.details.length ?? 0) > 0 ? backgroundButton.current : null) ?? footerRef.current?.querySelector<HTMLElement>('[data-slot="background-line"] [role="status"]') ?? null}
+        />
+      )}
       <footer ref={footerRef} className="flex items-center gap-2 border-t border-divider px-2" style={{ minHeight: "var(--h-status-bar)" }}>
         {workbenchNotice === undefined ? null : (
           <span role="status" className="min-w-0 shrink truncate">
@@ -859,6 +878,8 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
             Cancel
           </Button>
         ) : null}
+        {/* Feature 027 plan.md D7: the background line has its own area to the right of the operation line, and no Cancel. */}
+        {background === undefined ? null : <BackgroundStatusLine line={backgroundResult} open={backgroundOpen !== null} detailsId={backgroundId} buttonRef={backgroundButton} onToggle={() => setBackgroundOpen(backgroundOpen === null ? backgroundResult : null)} />}
         {children}
       </footer>
     </div>

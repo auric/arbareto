@@ -23,8 +23,9 @@ One entry for the active repository of the application window: `repositoryId`, `
 | A 022 prune-check (`fetch --prune --dry-run`) ends | No change. A prune-check is no fetch end (plan.md D2, user decision 2026-12-14). |
 | Skip, or pause `offline`, `cost-unknown`, `metered` | `due = now + interval` |
 | Slot held in this instance (`silent`) | `waitSlot = true`; the attempt runs when the slot becomes free |
-| Slot held by another instance (cross-instance `BUSY`) | `due = now + interval`; no line (contract gap G1) |
-| Pause `hidden` | `waitVisible = true`; the attempt runs when the window is visible and not minimized |
+| Slot held by another instance (cross-instance `BUSY`) | `due = now + interval`, counted from the attempt end; no line (contract gap G1, user decision 2026-12-14) |
+| Pause `hidden` | `waitVisible = true`; the attempt runs at the next `windowShown` signal (contracts/operations.md Δ3, orchestrator default 2026-12-14) |
+| `windowShown` arrives while an attempt runs | The service remembers it. When that attempt ends with pause `hidden`, the schedule arms at once and `waitVisible` stays false (rule 2026-12-14, from the shell work) |
 
 Order: a fetch end counts only when the fetch entered the exclusion. The fetch end is recorded before its slot frees. So a waiting attempt sees `waitSlot = false` and keeps `due = end + interval`. A run refused with `BUSY` before any process is no fetch end.
 
@@ -50,9 +51,29 @@ Order: a fetch end counts only when the fetch entered the exclusion. The fetch e
 
 A `skip` with `remote` skips that remote only. Without `remote` it skips the repository. A line repeats at each attempt with the same text; it replaces the earlier line.
 
+Orchestrator default 2026-12-14 (Q6 of 2026-12-14): the service does not reach the reason `unsupported` in a shipped build, so it needs no status text. The shell sends `enabled` as `enabled && NETWORK_FACTS`, so the service gets `enabled: false` on a build without network facts.
+
 ## 4 Background result (service → renderer event, FR-024 to FR-026)
 
 `{ repositoryId, at (wall-clock ISO time), outcome: "running" | "fetched" | "failed" | "stopped" | "skipped" | "paused", remote?, changed? (count), exitCode?, output? (003 FR-006 bounded), reason?, value? (the redacted helper of reason `helper`) }`. The renderer keeps the latest one. It is never written to disk. `running` goes out only when the run reaches the phase `preflight`, after it entered the exclusion.
+
+Rules (2026-12-14):
+- User decision 2026-12-14 (Q2 of 2026-12-14): the service sends one result event per attempt, at the attempt end. `changed` is the sum over all remotes of the attempt, counted over every porcelain line. A failed remote makes the outcome `failed`, and Details name each failed remote.
+- Wire form (orchestrator decision on the user decision 2026-12-14, contract gap G7 closed): a `failed` event always carries `failures: [{ remote, exitCode?, output }]`. It holds 1 to `SYNC_REMOTES` entries, one per failed remote, in fetch order. The top-level `remote`, `exitCode`, and `output` equal `failures[0]`. The outputs of all entries together stay within the existing event output bound (`OutputTail`). An event with another outcome has no `failures`.
+- `exitCode` of an entry comes from `FetchRemote.exitCode` of the 003 `sync` result: an integer, or null when no exit code exists. A null value gives an entry without `exitCode`.
+  - Orchestrator default 2026-12-14: the output bound keeps the newest outputs whole. The service fills it from the last entry backwards, so an early entry can have an empty `output`. The top-level `output` equals that of the first entry, so it can be empty too.
+  - Orchestrator default 2026-12-14: a remote whose fetch exited with 0 but whose result read failed has the `sync` state `unknown`. It counts as failed. Its entry carries the real exit code 0, and Details show it.
+- User decision 2026-12-14: one failed remote shows the Failed line of plan.md "Texts"; 2 or more show "Background fetch of {n} remotes failed at {time}.". `{n}` is the length of `failures`. Text corrected 2026-12-14 (user decision 2026-12-14).
+- Skipped remotes (user decision 2026-12-14, contract gap G8 closed): the end-of-attempt event carries `skipped: [{ remote, reason }]`, with 1 to `SYNC_REMOTES` entries, one per skipped remote, in fetch order. `reason` takes the §3 skip reason values. The field is left out when no remote was skipped (wire form: orchestrator default 2026-12-14). The end line adds "{k} remotes skipped.", or "1 remote skipped." for one (orchestrator default 2026-12-14). `{k}` is the length of `skipped`. Details list each entry with its skip line of plan.md "Texts".
+- All remotes skipped (orchestrator default 2026-12-14): an "All remotes" attempt that skips every remote has no fetched or failed result. The end event then has outcome `skipped`, and its `remote` and `reason` equal `skipped[0]`. Its line is the skip line of that remote, plus "{k} remotes skipped." when k is 2 or more. Details are the same.
+  - Orchestrator default 2026-12-14: a single skipped remote sends no end event. Its per-remote skip line stays the line. An end event with outcome `skipped` needs 2 or more `skipped` entries.
+  - Orchestrator default 2026-12-14: a `skipped` entry carries `value` under the rule of the top-level `value`. It is the redacted helper of reason `helper`, never null, and absent when Git gives no value. An entry of another reason has no `value`. The top-level `value` of an all-skipped end event equals `skipped[0].value`.
+  - Orchestrator default 2026-12-14: in Details, each `skipped` entry starts with the heading "Background fetch of {remote}", then its skip line. This holds for every skip reason, so two entries never look the same.
+  - Orchestrator default 2026-12-14: open Details keep the event that they opened for until the user selects Hide details or presses Escape. A new event changes only the status line.
+  - Orchestrator default 2026-12-14: each `failed` end event runs the reads of a user Fetch end (003 contract Δ8), as a `fetched` event with changed references does. A failed attempt can have updated the references of another remote.
+- The per-remote skip lines still show while the attempt runs (FR-013 to FR-015).
+- Orchestrator default 2026-12-14 (Q3 of 2026-12-14): a deadline or a cancel has no Git exit code. The event then has no `exitCode`.
+- Orchestrator default 2026-12-14 (Q5 of 2026-12-14): a `helper` skip whose helper value Git does not give has no `value` field. The service never sends `value: null`. User decision 2026-12-14: its line is "Background fetch skipped: a credential.helper setting has no value."
 
 ## 5 Network facts (shell → service reply, FR-021, FR-022)
 
@@ -61,4 +82,5 @@ A `skip` with `remote` skips that remote only. Without `remote` it skips the rep
 Rules (2026-12-11):
 - Without an internet connection profile, the shell sends `profile: false`, `costType: "unknown"`, and `roaming`, `overDataLimit`, and `backgroundRestricted` as `false`. The service reads `profile` first.
 - The shell sends facts only. The service decides the reason of §3.
+- Finish plan design 2026-12-14: an unknown `NetworkCostType` value and every call error other than the null profile give `{ failed: true }`. No window handle reads as `visible: false`.
 - The service bounds the call with `READ_DEADLINE_MS` of `src/contracts/limits.ts`. A call without a reply in that time reads as `{ failed: true }`.

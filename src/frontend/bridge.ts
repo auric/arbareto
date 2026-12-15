@@ -26,7 +26,8 @@ const encoder = new TextEncoder();
 
 // `onSessionChange` runs after a `service-session` event, when the bridge holds the new session.
 // `onTextScale` gets the payload of each `text-scale` event.
-export function createBridge(onSessionChange?: () => void, onTextScale?: (value: unknown) => void) {
+// `onBackgroundFetch` gets the payload of each `background-fetch` event. The shell checked it against `event.schema.json` (feature 027 contract Δ1).
+export function createBridge(onSessionChange?: () => void, onTextScale?: (value: unknown) => void, onBackgroundFetch?: (event: unknown) => void) {
   const pending = new Map<string, { resolve: (response: BridgeResponse) => void; onProgress?: OnProgress; operationId?: string }>();
 
   function send(operation: OperationName, envelope: Record<string, unknown>, onProgress?: OnProgress): Promise<BridgeResponse> {
@@ -78,6 +79,8 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     }),
     // Contract §2: the Windows text scale factor after each `TextScaleFactorChanged` event.
     listen<unknown>("text-scale", ({ payload }) => onTextScale?.(payload)),
+    // Feature 027 contract Δ1: the data-model §4 `backgroundFetch` event.
+    listen<unknown>("background-fetch", ({ payload }) => onBackgroundFetch?.(payload)),
   ];
   for (const subscription of subscriptions) subscription.catch(() => {});
   let session = readSession();

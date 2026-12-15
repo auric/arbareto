@@ -9,12 +9,16 @@ import type { Subprocess } from "bun";
 import { printOrigin } from "../origin";
 import { ERROR_CODES_BY_CATEGORY } from "../../src/contracts/errors";
 import { isWindows } from "../../src/contracts/native-path";
+import { backgroundSeams } from "../../src/git-service/background-fetch";
+import { createNativeRunner } from "../../src/git-service/native-runner";
 import { createSession, type SessionOptions } from "../../src/git-service/session";
 
 const SERVICE_PATH = printOrigin("../../src/git-service/main.ts", import.meta.dir);
 printOrigin("../../src/contracts/errors.ts", import.meta.dir);
 printOrigin("../../src/contracts/native-path.ts", import.meta.dir);
 printOrigin("../../src/git-service/session.ts", import.meta.dir);
+printOrigin("../../src/git-service/background-fetch.ts", import.meta.dir);
+printOrigin("../../src/git-service/native-runner.ts", import.meta.dir);
 
 const READ_TIMEOUT_MS = 5_000;
 const QUIET_MS = 500;
@@ -589,6 +593,42 @@ describe("service boundary", () => {
     expect(send(id(1))?.state).toBe("succeeded");
     // Recording the first requestId again dropped the second, so the set holds 65,536.
     expect(send(id(2))?.state).toBe("succeeded");
+  });
+
+  test(
+    "T052: setBackgroundTarget null succeeds in the production service",
+    async () => {
+      const service = start();
+      const sessionId = await service.handshake();
+      const frame = request(sessionId, "setBackgroundTarget", { repositoryId: null });
+      service.sendJson(frame);
+      const response = await service.responseFor(frame.request.requestId as string);
+      expect([response.state, response.code]).toEqual(["succeeded", undefined]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test("T052: backgroundSettings off with a target starts no process request", async () => {
+    // The production seams with the native runner. No schedule entry means no timer, so no attempt and no `networkFacts` request.
+    const frames: Frame[] = [];
+    const writer = { write: (frame: Record<string, unknown>) => void frames.push(frame as Frame), flush: async () => {} };
+    const runner = createNativeRunner(writer as Parameters<typeof createNativeRunner>[0]);
+    const session = createSession({ writer: writer as SessionOptions["writer"], runner, fail: () => {}, background: backgroundSeams(runner, writer as SessionOptions["writer"]) });
+    const send = (value: unknown) => session.receive({ type: "frame", body: encoder.encode(JSON.stringify(value)) });
+    send(HANDSHAKE);
+    frames.length = 0;
+    // FR-001: no setting yet reads as off.
+    session.background!.setTarget(crypto.randomUUID());
+    await Bun.sleep(10);
+    expect([session.background!.entry, frames]).toEqual([null, []]);
+    send({ kind: "signal", signal: { type: "backgroundSettings", enabled: false, minutes: 5, remotes: "default", sshClient: "git" } });
+    await Bun.sleep(10);
+    expect([session.background!.entry, frames]).toEqual([null, []]);
+    // The same session with the setting on arms the entry, so the case above is not vacuous.
+    send({ kind: "signal", signal: { type: "backgroundSettings", enabled: true, minutes: 5, remotes: "default", sshClient: "git" } });
+    expect(session.background!.entry).not.toBeNull();
+    send({ kind: "signal", signal: { type: "backgroundSettings", enabled: false, minutes: 5, remotes: "default", sshClient: "git" } });
+    expect(session.background!.entry).toBeNull();
   });
 
   test(

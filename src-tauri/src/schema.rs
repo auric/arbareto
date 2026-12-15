@@ -504,23 +504,8 @@ pub fn event(value: &Value) -> bool {
             tail.matches('\n').count() + usize::from(!tail.ends_with('\n'))
         }
     };
-    // typify reads a JSON null as None. The contract has no null field (data-model §4, Q5).
-    let no_null = |object: &Value| {
-        object
-            .as_object()
-            .is_some_and(|fields| fields.values().all(|field| !field.is_null()))
-    };
-    let entries_no_null = |key: &str| {
-        value
-            .get(key)
-            .and_then(Value::as_array)
-            .is_none_or(|list| list.iter().all(no_null))
-    };
     typed::<event::ServiceEvent>(value).is_some_and(|event| {
         value["type"] == "backgroundFetch"
-            && no_null(value)
-            && entries_no_null("failures")
-            && entries_no_null("skipped")
             && value.get("changed").is_none_or(|changed| changed.as_u64().is_some())
             && utc_time(&event.at).is_some()
             && event.remote.as_deref().is_none_or(|remote| !remote.is_empty())

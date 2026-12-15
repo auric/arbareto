@@ -191,7 +191,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   // The newest comparison request. It is pending while its selectionId is `latestSelectionId` and not that of `shown`.
   let latest: ComparisonRequest | null = null;
   let reconciling: object | null = null;
-  // Feature 027 FR-026: a background fetch end during a reconcile read. One full read follows that read.
+  // Feature 027 FR-026: a `backgroundFetch` end event during a reconcile read. One full read follows that read.
   let backgroundDue = false;
   let historyInFlight = 0;
   let latestRefs: object | null = null;
@@ -648,7 +648,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       requestBisect();
     },
 
-    /** Feature 027 FR-026: the full workspace read after a background fetch. It never replaces the `reconciling` handle. During a reconcile read, it runs once after that read ends. */
+    /** Feature 027 FR-026: the full workspace read after a `backgroundFetch` end event. It never replaces the `reconciling` handle. During a reconcile read, it runs once after that read ends. */
     backgroundFetched() {
       if (reconciling === null) readWorkspace(false, "full");
       else backgroundDue = true;

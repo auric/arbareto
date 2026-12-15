@@ -79,7 +79,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     }),
     // Contract §2: the Windows text scale factor after each `TextScaleFactorChanged` event.
     listen<unknown>("text-scale", ({ payload }) => onTextScale?.(payload)),
-    // Feature 027 contract Δ1: the data-model §4 result of the background fetch.
+    // Feature 027 contract Δ1: the data-model §4 `backgroundFetch` event.
     listen<unknown>("background-fetch", ({ payload }) => onBackgroundFetch?.(payload)),
   ];
   for (const subscription of subscriptions) subscription.catch(() => {});

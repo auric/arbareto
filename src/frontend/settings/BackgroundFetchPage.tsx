@@ -8,7 +8,7 @@ import type { createBridge } from "../bridge";
 import { TEXTS } from "./git/texts";
 import type { BackgroundFetchSetting, Change, SyncSettings } from "./SettingsDialog";
 
-// Feature 027 spec FR-001 to FR-005 and FR-023, plan.md D7 and "Texts" (Settings > Background fetch), data-model §1, contract Δ2 `setBackgroundFetch`.
+// Feature 027 spec FR-001 to FR-005 and FR-023, plan.md D7 and "Texts" (the app page `BACKGROUND_PAGE`), data-model §1, contract Δ2 `setBackgroundFetch`.
 
 export const BACKGROUND_PAGE = "Background fetch";
 const T = {

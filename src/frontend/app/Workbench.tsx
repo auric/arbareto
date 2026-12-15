@@ -1538,7 +1538,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   }, [bridge, repositoryId]);
   // Feature 027 data-model §4: the status line shows only a result of the open repository.
   const background = repositoryId !== null && isObject(backgroundFetch) && backgroundFetch.repositoryId === repositoryId ? backgroundFetch : null;
-  // Feature 027 FR-026: a background fetch that changed references runs the reads of a user Fetch end (003 contract Δ8).
+  // Feature 027 FR-026: a `backgroundFetch` event that changed references runs the reads of a user Fetch end (003 contract Δ8).
   // Orchestrator default 2026-12-14: every `failed` end runs them too, because another remote of the attempt can have updated references.
   // The full workspace read sends `readRefs`, which the References sidebar needs.
   // The effect runs once per event, so a return to a repository does not repeat the reads of its old event.

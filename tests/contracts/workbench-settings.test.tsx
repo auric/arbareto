@@ -369,7 +369,8 @@ describe("Find a setting (plan D15)", () => {
     expect(pageNames()).toEqual([]);
     expect(text(content())).toContain("No setting matches the filter.");
     await type(find(), "");
-    expect(pageNames().length).toBe(13);
+    // Feature 027 plan.md adds the app page "Background fetch".
+    expect(pageNames().length).toBe(14);
   });
 
   test("the filter takes the text literally", async () => {

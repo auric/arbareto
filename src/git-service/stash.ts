@@ -284,6 +284,7 @@ async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: str
 }
 
 registerWorkbenchAction<"stash-drop", { oid: string }>("stash-drop", {
+  alone: true,
   async observe(ctx, p) {
     const locked = await lockRefusal(ctx);
     if (locked !== null) return locked;
@@ -534,33 +535,42 @@ async function listings(ctx: ObserveContext, wave: readonly (string[] | null)[])
   return firstEnd(reads.map((x) => (x === null || "value" in x ? null : x)), isDeadlineStop) ?? { value: reads.map(bytesOf) };
 }
 
-// Plan.md D6 steps 1 to 5, 7, and 8. Create branch takes steps 1 to 5 and 7 (plan.md D7). Wave A runs first, then wave B when steps 1 and 2 pass.
+// Plan.md D6 steps 1 to 5, 7, and 8. Create branch takes steps 1 to 5 and 7 (plan.md D7). Wave A starts every read at once.
+// Wave B starts when steps 1 and 2 pass (T121). Its listings also wait for step 4, and its checkout check for step 7. Every read of both waves ends before the checks.
 // A read result decides only at its own step, and a deadline decides first (plan.md D4). The checks keep this order: LOCKED, name, step 1, step 2, trees, walk, step 4, listings, parse, blob check, status failure, step 5, step 8.
 // `way` is the Create branch checkout in-the-way result. Its caller checks it after `local-changes`, so it runs only without a tracked record.
 async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): Promise<Fact<{ entry: StashRecord; digest: string; records: StatusRecord[]; way: Fact<{ ignored: number }> | Refused | null }> | Refused> {
-  const first = await readWave([lockRefusal(ctx), step.name === null ? null : newName(ctx, step.name), stashList(ctx), conflicted(ctx), applyStatus(ctx)]);
+  const [listed, indexed, statused] = [stashList(ctx), conflicted(ctx), applyStatus(ctx)];
+  const of = ctx.workspace.objectFormat;
+  const create = step.base !== null;
+  const waveB = async () => {
+    const list = await listed;
+    if (!("value" in list)) return list;
+    const entry = entryOf(list.value, oid);
+    if (!("value" in entry)) return entry;
+    const e = entry.value;
+    // Plan.md D3 "Parts": Git's `assert_stash_like` needs parents 1 and 2. Git ignores parents beyond 3.
+    if (e.parents.length < 2) return unavailable("not-stash-like");
+    const parts = [e.oid, ...e.parents.slice(0, 3)];
+    const [w, h, i, u] = parts as [string, string, string, string | undefined];
+    const checkout = step.base === null ? null : changedPathsArgs(step.base, h, of, true);
+    // `--raw` gives a `U` record for an unmerged path, so the listings start only without an unmerged entry.
+    // The last read gives the index tags of step 5 (`ls-files -v`, as `inTheWayCheck`). It lists every index entry, so only the byte bound applies.
+    const wave = [changedPathsArgs(h, w, of, true), create ? null : stashIndexArgs(h, of), step.index ? stashIndexCommitArgs(i, of) : null, checkout, u === undefined ? null : stashUntrackedArgs(u, of), u === undefined ? null : assumedArgs()];
+    const second = await readWave([
+      objectsCheck(ctx, parts),
+      indexed.then((index) => listings(ctx, "value" in index ? wave : [])),
+      checkout === null ? null : statused.then((status) => ("value" in status && !tracked(status.value.records) ? inTheWayCheck(ctx, [checkout]) : null)),
+    ]);
+    return isStop(second) ? second : { e, i, second };
+  };
+  const first = await readWave([lockRefusal(ctx), step.name === null ? null : newName(ctx, step.name), indexed, statused, waveB()]);
   if (isStop(first)) return first;
-  const [locked, fresh, list, index, status] = first;
+  const [locked, fresh, index, status, later] = first;
   if (locked !== null) return locked;
   if (fresh !== null && !("value" in fresh)) return fresh;
-  if (!("value" in list)) return list;
-  const entry = entryOf(list.value, oid);
-  if (!("value" in entry)) return entry;
-  const e = entry.value;
-  // Plan.md D3 "Parts": Git's `assert_stash_like` needs parents 1 and 2. Git ignores parents beyond 3.
-  if (e.parents.length < 2) return unavailable("not-stash-like");
-  const parts = [e.oid, ...e.parents.slice(0, 3)];
-  const of = ctx.workspace.objectFormat;
-  const [w, h, i, u] = parts as [string, string, string, string | undefined];
-  const create = step.base !== null;
-  const checkout = step.base === null ? null : changedPathsArgs(step.base, h, of, true);
-  // `--raw` gives a `U` record for an unmerged path, so the listings start only without an unmerged entry.
-  // The last read gives the index tags of step 5 (`ls-files -v`, as `inTheWayCheck`). It lists every index entry, so only the byte bound applies.
-  const wave = "value" in index ? [changedPathsArgs(h, w, of, true), create ? null : stashIndexArgs(h, of), step.index ? stashIndexCommitArgs(i, of) : null, checkout, u === undefined ? null : stashUntrackedArgs(u, of), u === undefined ? null : assumedArgs()] : [];
-  const checking = checkout !== null && "value" in status && !tracked(status.value.records);
-  const second = await readWave([objectsCheck(ctx, parts), listings(ctx, wave), checking ? inTheWayCheck(ctx, [checkout]) : null]);
-  if (isStop(second)) return second;
-  const [objects, reads, way] = second;
+  if (!("second" in later)) return later;
+  const { e, i, second: [objects, reads, way] } = later;
   if (!("value" in objects)) return objects;
   if (!("value" in index)) return index;
   if (!("value" in reads)) return reads;
@@ -690,7 +700,7 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
 }
 
 for (const action of ["stash-apply", "stash-pop"] as const) {
-  registerWorkbenchAction<ApplyAction, ApplyBound>(action, { observe: (ctx, p) => applyObserve(ctx, p), started: () => action, run: applyRun });
+  registerWorkbenchAction<ApplyAction, ApplyBound>(action, { alone: true, observe: (ctx, p) => applyObserve(ctx, p), started: () => action, run: applyRun });
 }
 
 registerWorkbenchAction<"stash-branch", BranchBound>("stash-branch", {

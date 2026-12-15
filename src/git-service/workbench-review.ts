@@ -29,7 +29,7 @@ import { stepStderr } from "./submodule-update";
 import { runMarked, STEP_REMEDY_TEXT } from "./sync";
 import { observe, type Observed } from "./sync-integrate";
 import { heldElsewhere, readWorktrees, refTarget, revCount, unavailable, unresolvedRefusal, type Refused } from "./ref-facts";
-import type { ReviewOutcome } from "./sync-review";
+import { readWave, type ReviewOutcome } from "./sync-review";
 import type { ListingOutcome, Trust, TrustListing } from "./trust";
 import { processEnd } from "./wsl-files";
 
@@ -120,10 +120,13 @@ export interface WorkbenchRun {
   keyFiles(request: KeyFilesRequest): Promise<KeyFilesResult>;
 }
 
-export interface WorkbenchHandler<A extends WorkbenchAction, B> {
+// Feature 015 T121: an `alone` handler reads no `Common` fact. Its `observe` starts with the HEAD capture and the operation-state read.
+export type WorkbenchHandler<A extends WorkbenchAction, B> = HandlerSteps<A, B> &
+  ({ alone?: false; observe(ctx: WorkbenchContext, payload: PayloadOf<A>, common: Common): Promise<Observation<B>> } | { alone: true; observe(ctx: WorkbenchContext, payload: PayloadOf<A>): Promise<Observation<B>> });
+
+interface HandlerSteps<A extends WorkbenchAction, B> {
   // Contract Δ3 refusals from the payload and the retained comparisons alone. They come before any Git process.
   precheck?(payload: PayloadOf<A>, w: Workspace, sources: Pick<WorkbenchContext, "comparisons" | "commits">): Refused | null;
-  observe(ctx: WorkbenchContext, payload: PayloadOf<A>, common: Common): Promise<Observation<B>>;
   // Contract Δ6: the `action` of the `started` frame.
   started(payload: PayloadOf<A>): NonNullable<MutationStarted["action"]>;
   // False: the frame skips the `before` read after the run observation, and the run reads no `before`. The run observation of contract Δ3 `runWorkbench` step 2 stays.
@@ -344,17 +347,22 @@ export function createWorkbench(o: WorkbenchOptions) {
     const gate = cls === null ? null : ctx.trust.gate(ctx.workspace, listed.listing, ctx.installation, cls);
     // Plan.md O-20: a trust refusal names its gate. `worktrees.ts` gives the gate `target`.
     if (gate !== null) return { refused: gate, result: { ...REPOSITORY_GATE } };
-    const head = await settled(ctx.signal, captureHead(ctx.runner, ctx));
+    const capture = () => settled(ctx.signal, captureHead(ctx.runner, ctx));
+    const markers = () => settled(ctx.signal, ctx.reader.operationState(ctx, false));
+    // Feature 015 T121: each result of the wave decides only at its own step below, and a deadline decides first (`readWave`).
+    const wave = handler.alone ? await readWave([capture(), markers(), handler.observe(ctx, payload)]) : null;
+    if (wave !== null && isStop(wave)) return wave;
+    const head = wave === null ? await capture() : wave[0];
     if (isStop(head) || "code" in head) return head;
     if ("failed" in head) return { code: head.failed };
-    const state = await settled(ctx.signal, ctx.reader.operationState(ctx, false));
+    const state = wave === null ? await markers() : wave[1];
     if (typeof state === "object") return "refused" in state ? { code: state.refused } : state;
     if (state === "canceled" || state === "deadline") return { stop: state };
     // Feature 003 plan.md D7: `unknown` is an unreadable marker or `rebase-apply/applying`, so no operation kind is known.
     if (state === "unknown" && !IN_PROGRESS_ALLOWED.has(payload.action)) return unavailable("unknown-operation");
     if (state !== "normal" && !IN_PROGRESS_ALLOWED.has(payload.action)) return { refused: "OPERATION_IN_PROGRESS" };
     const common: Common = { head, operationState: state, listing: listed.listing };
-    const observed = await handler.observe(ctx, payload, common);
+    const observed = handler.alone ? wave![2] : await handler.observe(ctx, payload, common);
     return "bound" in observed ? { common, bound: observed.bound, plan: observed.plan, ...(observed.token === false ? { token: false as const } : {}) } : observed;
   }
 

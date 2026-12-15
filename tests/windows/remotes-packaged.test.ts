@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { connectPage, freePort, keyEvents, MOD, type Cdp } from "./cdp";
 import { appEnv, findInstalledApp, HISTORY_VIEW, SETTLED, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
 import { close, ControlType, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
@@ -100,15 +100,7 @@ async function confirm(c: Cdp, dialog: string, button: string): Promise<void> {
 }
 // A row action makes the row actions unavailable until it ends (RemotesPage.tsx `actionsOf`).
 const available = (c: Cdp, label: string) => until<boolean>(c, `${label} available`, `!!(${tool(label)}) && (${tool(label)}).getAttribute('aria-disabled') !== 'true'`, (v) => v, ACTION_WAIT_MS);
-// Contract §2: each review carries the generation of the newest workspace read. A review of the old generation makes the run refuse with STALE_REVIEW.
-// So the next action waits for a `read_workspace` that the page sent after the reply of run number `runs`.
-async function afterRun(ipc: IpcLog, runs: number): Promise<void> {
-  const run = (await ipc.wait("run_workbench", runs, ACTION_WAIT_MS))[runs - 1]!;
-  const end = ipc.calls().find((t) => t.requestId === run.requestId)!.end!;
-  for (const stop = performance.now() + ACTION_WAIT_MS; !ipc.calls().some((t) => t.command === "read_workspace" && t.sent >= end && t.end !== null); await Bun.sleep(100)) {
-    if (performance.now() >= stop) throw new Error(`no read_workspace reply after run ${runs} within ${ACTION_WAIT_MS} ms`);
-  }
-}
+// Each action starts right after the previous outcome. The app waits for the reconcile read before the next review (003 plan.md D12).
 // A toolbar button acts on the selected row. Enter on the focused button opens its inline form.
 async function toolForm(c: Cdp, label: string, field: string): Promise<void> {
   await until<boolean>(c, "the settled workbench", SETTLED, (v) => v, ACTION_WAIT_MS);
@@ -226,7 +218,6 @@ describe.skipIf(process.platform !== "win32")("022 T026 packaged remotes managem
       expect(tracking()).toBe("refs/remotes/origin/HEAD\nrefs/remotes/origin/gone\nrefs/remotes/origin/main\n");
 
       const { c } = await session("remotes", repo);
-      const ipc = await watchIpc(c);
 
       // The sidebar remote menu: Shift+F10 on the origin node, then Pruneâ€¦. The page opens and checks origin.
       const group = treeRow("Remotes, ");
@@ -240,7 +231,6 @@ describe.skipIf(process.platform !== "win32")("022 T026 packaged remotes managem
       await confirm(c, titled(T.pruneTitle(1, "origin")), T.pruneButton);
       await until<boolean>(c, "the prune notice", `[...((${PAGE})?.querySelectorAll('[role=status] p') ?? [])].some((p) => p.textContent === ${js(T.pruned(1, "origin"))})`, (v) => v, ACTION_WAIT_MS);
       expect(tracking()).toBe("refs/remotes/origin/HEAD\nrefs/remotes/origin/main\n");
-      await afterRun(ipc, 1);
 
       // Add remote: the Name field has the first focus.
       await toolForm(c, T.add, T.name);
@@ -251,28 +241,24 @@ describe.skipIf(process.platform !== "win32")("022 T026 packaged remotes managem
       await press(c, "Enter");
       await gitUntil(c, "remote.upstream.url", () => config(repo, "remote.upstream.url"), `${other}\n`);
       await until<string | null>(c, "upstream selected", selectedRemote, (v) => v === "upstream", ACTION_WAIT_MS);
-      await afterRun(ipc, 2);
 
       // Rename: New name has the first focus.
       await toolForm(c, T.rename, T.newName);
       await typeSubmit(c, "backup");
       await gitUntil(c, "remote.backup.url after the rename", () => `${config(repo, "remote.upstream.url")}|${config(repo, "remote.backup.url")}`, `|${other}\n`);
       await until<string | null>(c, "backup selected", selectedRemote, (v) => v === "backup", ACTION_WAIT_MS);
-      await afterRun(ipc, 3);
 
       // Change URL: the URL field holds the old URL.
       await toolForm(c, T.changeUrl, T.url);
       await typeSubmit(c, moved);
       await gitUntil(c, "remote.backup.url after Change URL", () => config(repo, "remote.backup.url"), `${moved}\n`);
       await until<boolean>(c, "the new URL in the backup row", `((${LIST})?.querySelector('[data-remote="backup"]')?.textContent ?? '').includes(${js(`Fetch: ${moved}`)})`, (v) => v, ACTION_WAIT_MS);
-      await afterRun(ipc, 4);
 
       // Set push URL.
       await toolForm(c, T.setPushUrl, T.pushUrl);
       await typeSubmit(c, pushed);
       await gitUntil(c, "remote.backup.pushurl", () => config(repo, "remote.backup.pushurl"), `${pushed}\n`);
       await until<boolean>(c, "the push URL in the backup row", `((${LIST})?.querySelector('[data-remote="backup"]')?.textContent ?? '').includes(${js(`Push: ${pushed}`)})`, (v) => v, ACTION_WAIT_MS);
-      await afterRun(ipc, 5);
 
       // Use as default push remote: Shift+F10 on the list opens the row menu.
       await available(c, T.remove);
@@ -281,7 +267,6 @@ describe.skipIf(process.platform !== "win32")("022 T026 packaged remotes managem
       await menuSelect(c, "backup", T.usePushDefault);
       await gitUntil(c, "remote.pushDefault", () => config(repo, "remote.pushDefault"), "backup\n");
       await until<string | null>(c, "the default push remote mark", `(${LIST})?.querySelector('[data-remote="backup"] [data-slot=push-default]')?.textContent ?? null`, (v) => v === T.pushDefault, ACTION_WAIT_MS);
-      await afterRun(ipc, 6);
 
       // Remove: the alert dialog has Cancel first. Git removes the remote and the default push remote setting.
       await available(c, T.remove);

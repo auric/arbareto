@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { connectPage, freePort, keyEvents, MOD, type Cdp } from "./cdp";
 import { appEnv, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
 import { close, ControlType, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
@@ -79,15 +79,7 @@ async function focusOn(c: Cdp, expression: string, what: string): Promise<void> 
 async function enabled(c: Cdp, expression: string, what: string): Promise<void> {
   await until<boolean>(c, `${what} enabled`, `!!(${expression}) && (${expression}).getAttribute('aria-disabled') !== 'true' && !(${expression}).disabled`, (v) => v, ACTION_WAIT_MS);
 }
-// Contract §2: each review carries the generation of the newest workspace read. A review of the old generation gets REPOSITORY_CHANGED.
-// So the next action waits for a `read_workspace` that the page sent after the reply of run number `runs`.
-async function afterRun(ipc: IpcLog, runs: number): Promise<void> {
-  const run = (await ipc.wait("run_workbench", runs, ACTION_WAIT_MS))[runs - 1]!;
-  const end = ipc.calls().find((t) => t.requestId === run.requestId)!.end!;
-  for (const stop = performance.now() + ACTION_WAIT_MS; !ipc.calls().some((t) => t.command === "read_workspace" && t.sent >= end && t.end !== null); await Bun.sleep(100)) {
-    if (performance.now() >= stop) throw new Error(`no read_workspace reply after run ${runs} within ${ACTION_WAIT_MS} ms`);
-  }
-}
+// Each action starts right after the previous outcome. The app waits for the reconcile read before the next review (003 plan.md D12).
 // Shift+F10 opens the row menu. Down moves to `label`, and Enter selects it.
 async function rowItem(c: Cdp, row: string, menu: string, label: string): Promise<void> {
   await focusOn(c, row, `the row of ${menu}`);
@@ -245,7 +237,6 @@ describe.skipIf(process.platform !== "win32")("017 T045 packaged tags and branch
       const { repo } = build("branches");
       const feature = refs(repo, "refs/heads/feature");
       const { c } = await session("branches", repo);
-      const ipc = await watchIpc(c);
 
       // Delete branches merged into main: the panel lists done, checked. Ctrl+Enter opens the alert dialog.
       await rowItem(c, branchRow("main"), BRANCH_MENU("main"), MERGED.item("main"));
@@ -260,7 +251,6 @@ describe.skipIf(process.platform !== "win32")("017 T045 packaged tags and branch
       expect(refs(repo, "refs/heads/done")).toBe("");
       await press(c, "Escape");
       await until<boolean>(c, "the closed merged panel", `!(${merged})`, (v) => v);
-      await afterRun(ipc, 1);
 
       // Set upstream: the filter has the first focus (plan.md D6). The filter selects origin/feature, and Ctrl+Enter sets it.
       await rowItem(c, branchRow("feature"), BRANCH_MENU("feature"), UPSTREAM.item);
@@ -274,7 +264,6 @@ describe.skipIf(process.platform !== "win32")("017 T045 packaged tags and branch
       await press(c, "Enter", MOD.Ctrl);
       await outcome(c, UPSTREAM.tracks("feature", `${REMOTE}/feature`));
       await until<boolean>(c, "the closed upstream panel", `!(${up})`, (v) => v, ACTION_WAIT_MS);
-      await afterRun(ipc, 2);
       expect(refs(repo, "refs/heads/feature")).toBe(feature.replace(/ \n$/, " refs/remotes/origin/feature\n"));
 
       // Remove upstream: the second action of the panel.

@@ -92,6 +92,8 @@ async function rowItem(c: Cdp, path: string, label: string): Promise<void> {
   await until<string | null>(c, `the ${path} menu`, `(${MENU})?.getAttribute('aria-label') ?? null`, (v) => v === ROW_MENU(path));
   for (let i = 0; i < WALK && !(await c.evaluate<boolean>(`document.activeElement === (${menuItem(label)})`)); i++) await press(c, "ArrowDown");
   await until<boolean>(c, `the focus on ${label}`, `document.activeElement === (${menuItem(label)})`, (v) => v);
+  // 003 plan.md D12: during the status read after a run, the item is unavailable and names the reconcile reason. A user waits for it, so the press waits too.
+  await until<boolean>(c, `${label} available`, `(${menuItem(label)})?.getAttribute('aria-disabled') !== 'true'`, (v) => v, ACTION_WAIT_MS);
   await press(c, "Enter");
 }
 // The confirmation opens with Cancel focused (plan.md D4 to D6). Tab moves to the confirm button, and Enter runs it.
@@ -209,7 +211,7 @@ describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add a
       g(repo, ["submodule", "--quiet", "deinit", "-f", "--", "lib"]);
       expect(config(repo, "^submodule\\.")).toBe("");
 
-      let { app, c } = await session("submodules", repo);
+      const { app, c } = await session("submodules", repo);
       await toGroup(c, app.pid);
       await until<boolean>(c, "the lib row", `!!(${row("lib")})`, (v) => v, ACTION_WAIT_MS);
 
@@ -227,6 +229,9 @@ describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add a
       const gitlink = g(join(root, "sub-seed"), ["rev-parse", "HEAD"]).trim();
       expect(g(repo, ["ls-files", "--stage", "--", "sub"])).toBe(`160000 ${gitlink} 0\tsub\n`);
       expect(config(repo, "^submodule\\.sub\\.", ".gitmodules")).toBe(`submodule.sub.path sub\nsubmodule.sub.url ${subUrl}\n`);
+      // Spec FR-006: the reconcile read after the add lists the rows again, without F5 and without an app restart.
+      await toGroup(c, app.pid);
+      await until<boolean>(c, "the sub row after Add", `!!(${row("sub")})`, (v) => v, ACTION_WAIT_MS);
 
       // Commit: Ctrl+Enter in the message editor.
       await toCommitView(c, app.pid);
@@ -240,22 +245,6 @@ describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add a
       expect(g(repo, ["ls-tree", "HEAD", "--", "sub"])).toBe(`160000 commit ${gitlink}\tsub\n`);
 
       await toGroup(c, app.pid);
-      // Finding 2026-12-15: the group kept its old rows after Add, the commit, and F5. A new app start reads the list again.
-      if (!(await c.poll<boolean>(`!!(${row("sub")})`, (v) => v, KEY_WAIT_MS))) {
-        console.log(`OBSERVATION ${TASK}: no sub row ${KEY_WAIT_MS} ms after Add and the commit: ${js(await c.evaluate<unknown>(FACTS))}`);
-        await c.evaluate(`(document.activeElement?.blur?.(), true)`);
-        await press(c, "F5");
-        if (!(await c.poll<boolean>(`!!(${row("sub")})`, (v) => v, ACTION_WAIT_MS))) {
-          console.log(`OBSERVATION ${TASK}: no sub row ${ACTION_WAIT_MS} ms after F5. The case starts the app again.`);
-          c.close();
-          sockets.delete(c);
-          app.stop();
-          owned.delete(app);
-          expect(await waitExit(app)).not.toBeNull();
-          ({ app, c } = await session("submodules-again", repo));
-          await toGroup(c, app.pid);
-        }
-      }
       await until<boolean>(c, "the sub row", `!!(${row("sub")})`, (v) => v, ACTION_WAIT_MS);
       // Synchronize URL: an outside change of the settings URL; Synchronize writes the .gitmodules URL back.
       g(repo, ["config", "submodule.sub.url", url(join(root, "elsewhere.git"))]);

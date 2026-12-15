@@ -117,6 +117,7 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
   const latest = useRef(log);
   latest.current = log;
   // A Clear makes earlier reads stale. `busy` keeps one read in flight.
@@ -201,6 +202,9 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
       .then((response) => {
         if (response.state !== "succeeded") return;
         s.generation++;
+        // 018 plan.md D4 note 2026-12-15: the empty panel disables Clear and drops every row. Chromium then moves the focus to `body`, out of reach of Escape.
+        const focus = document.activeElement;
+        if (focus !== null && (focus === clearRef.current || listRef.current?.contains(focus))) listRef.current?.focus();
         // The ring is empty, and the counter stays: the next record gets `last + 1`.
         const last = latest.current?.last ?? 0;
         const next: Log = { rows: [], first: last + 1, last, cut: false };
@@ -222,7 +226,7 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
       <Button variant="outline" size="sm" disabled={nothing || saving} onClick={save}>
         {TEXTS.saveAs}
       </Button>
-      <Button variant="outline" size="sm" disabled={nothing} onClick={clear}>
+      <Button ref={clearRef} variant="outline" size="sm" disabled={nothing} onClick={clear}>
         {TEXTS.clear}
       </Button>
     </>
@@ -238,7 +242,7 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
       {log !== null && nothing ? <p className="shrink-0">{TEXTS.empty}</p> : null}
       {/* The rows scroll here, so the save outcome and the note below stay visible. */}
       <div className="min-h-0 flex-1 overflow-auto">
-        <div ref={listRef} role="listbox" aria-label={TEXTS.title} aria-describedby={cutLine === null ? undefined : cutId} onKeyDown={onKeyDown}>
+        <div ref={listRef} role="listbox" tabIndex={-1} aria-label={TEXTS.title} aria-describedby={cutLine === null ? undefined : cutId} onKeyDown={onKeyDown}>
           {rows.map((r) => (
             <Row key={r.sequence} record={r} selected={r.sequence === shown?.sequence} tabStop={r.sequence === focusSequence} onPick={setActive} />
           ))}

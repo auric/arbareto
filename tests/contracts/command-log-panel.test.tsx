@@ -10,6 +10,7 @@
 // Control mutation (for T022): keep the poll interval after Close. The "only while open" case turns red.
 // Control mutation (T1): count `text.length` in place of the UTF-8 bytes. The 8 MiB case sends and turns red.
 // Control mutation (T2): show the cut line only for the read that has `cut: true`. The "stays after an uncut read" case turns red.
+// Control mutation (Clear focus): remove the focus move in `clear`. The "focus to the empty list" case turns red.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { act } from "react";
@@ -18,7 +19,7 @@ import type { Clock } from "../../src/frontend/state/requests";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { button, click, createWorld, itemLabel, mountWorkbench, press, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { button, click, createWorld, expectChromiumFocus, itemLabel, mountWorkbench, press, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/tools/CommandLogPanel.tsx", import.meta.dir);
@@ -358,6 +359,22 @@ describe("T021 keyboard, Copy, Copy all, Save as…, Clear, and Close (FR-005, F
     expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull();
     expect(rows()).toHaveLength(0);
     expect(text(panel()!)).toContain("No Git commands ran in this session.");
+  });
+
+  test("Clear with the focus on Clear moves the focus to the empty list, and Escape then closes the panel (plan.md D4 note 2026-12-15)", async () => {
+    records = [record(1, ["status"])];
+    await mount();
+    await openPanel();
+    const clear = button("Clear", panel()!);
+    await act(async () => clear.focus());
+    await click(clear);
+    expect(clear.hasAttribute("disabled") || clear.getAttribute("aria-disabled") === "true").toBe(true);
+    expect(rows()).toHaveLength(0);
+    expect(document.activeElement).toBe(list());
+    expectChromiumFocus(document.activeElement);
+    expect(list().tabIndex).toBe(-1);
+    await press(document.activeElement!, "Escape");
+    expect(panel()).toBeNull();
   });
 
   test("Close removes the panel and Escape closes it too", async () => {

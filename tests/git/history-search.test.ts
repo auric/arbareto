@@ -12,7 +12,7 @@ import { HistoryTopology } from "../../src/git-service/history-topology";
 import { printOrigin } from "../origin";
 import { FIXTURE_ROOT, fixtureDir, fixturePath, useFixtureRoot } from "./fixture-root";
 import { fiCommit } from "./fixtures";
-import { buildSmallFixtures, H200K, largeCase, LONG_BODY_WORD, MARKER_WORD, repositoryDigest, shallowCommits, type SmallName } from "./history-fixtures";
+import { buildSmallFixtures, H200K, largeCase, LONG_BODY_WORD, MARKER_WORD, repositoryDigest, rng, shallowCommits, type SmallName } from "./history-fixtures";
 import {
   allFilterRows,
   commitGraphFiles,
@@ -600,5 +600,62 @@ describe("SearchMerge (contract Δ3 \"Merge into the view\")", () => {
     merge.advance(2);
     merge.endStream(2);
     expect({ count: merge.count, waiting: merge.waiting, final: merge.final, broken: merge.broken }).toEqual({ count: 2, waiting: 0, final: true, broken: false });
+  });
+
+  // Feature 014 B2: `cells` lays out only the requested settled matches. The oracle is a second merge that lays out every settled match after each step, as trunk 35879245 did.
+  test("on-demand layout: random page requests give the cells of the eager layout, and lanes never shrink and reach the eager maximum", () => {
+    const oid = (n: number) => n.toString(16).padStart(40, "0");
+    let pages = 0;
+    for (let seed = 1; seed <= 24; seed++) {
+      const r = rng(seed);
+      const rows = 150 + Math.floor(r() * 350);
+      const lines: string[] = [];
+      for (let row = 0; row < rows; row++) {
+        const count = row === rows - 1 || r() < 0.03 ? 0 : r() < 0.2 ? 2 + Math.floor(r() * 3) : 1;
+        const parents = Array.from({ length: count }, () => oid(1 + Math.min(rows - 1, row + 1 + Math.floor(r() * r() * 30))));
+        lines.push([oid(1 + row), ...new Set(parents)].join(" "));
+      }
+      const topology = new HistoryTopology("sha1");
+      topology.beginStep();
+      expect(topology.push(new TextEncoder().encode(lines.join("\n") + "\n"))).toBeNull();
+      const unordered = seed % 2 === 0;
+      const lazy = new SearchMerge(topology, () => false, rows, unordered);
+      const eager = new SearchMerge(topology, () => false, rows, unordered);
+      const density = 0.05 + r() * 0.6;
+      let lanes = 1;
+      const request = () => {
+        const count = lazy.count;
+        if (count === 0) return;
+        const size = 1 + Math.floor(r() * 50);
+        const starts = [0, Math.max(0, count - size), Math.floor(r() * count), Math.floor(count / 2), Math.floor(r() * count)];
+        for (const start of starts) {
+          const end = Math.min(count, start + size);
+          expect(lazy.cells(start, end)).toEqual(eager.cells(start, end));
+          expect(lazy.layout.lanes).toBeGreaterThanOrEqual(lanes);
+          expect(lazy.layout.lanes).toBeLessThanOrEqual(eager.layout.lanes);
+          lanes = lazy.layout.lanes;
+          pages++;
+        }
+      };
+      let next = 0;
+      for (let row = 0; row < rows; row++) {
+        if (r() < density) {
+          lazy.add(oid(1 + row), rows);
+          eager.add(oid(1 + row), rows);
+        }
+        if (row % 97 === 96 || row === rows - 1) {
+          for (const merge of [lazy, eager]) merge[row === rows - 1 ? "endStream" : "advance"](rows);
+          eager.cells(0, eager.count);
+          if (row >= next) request(), (next = row + Math.floor(r() * 200));
+        }
+      }
+      request();
+      expect(lazy.final).toBe(true);
+      expect(lazy.settled).toBe(lazy.count);
+      if (lazy.count === 0) continue;
+      expect(lazy.cells(lazy.count - 1, lazy.count)).toEqual(eager.cells(eager.count - 1, eager.count));
+      expect(lazy.layout.lanes).toBe(eager.layout.lanes);
+    }
+    expect(pages).toBeGreaterThan(200);
   });
 });

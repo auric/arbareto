@@ -194,6 +194,9 @@ const open = () => ({
     EnumWindows: { args: [P, i64], returns: i32 },
     GetWindowThreadProcessId: { args: [P, P], returns: u32 },
     IsWindowVisible: { args: [P], returns: i32 },
+    IsIconic: { args: [P], returns: i32 },
+    ShowWindowAsync: { args: [P, i32], returns: i32 },
+    GetWindowLongPtrW: { args: [P, i32], returns: i64 },
   }).symbols,
   shell32: dlopen("shell32.dll", { CommandLineToArgvW: { args: [P, P], returns: P } }).symbols,
   kernel32: dlopen("kernel32.dll", { LocalFree: { args: [P], returns: P }, lstrlenW: { args: [P], returns: i32 } }).symbols,
@@ -263,7 +266,10 @@ export function jobMembers(poller: Poller, app: OwnedProcess): { stop(): Process
 
 // ---- Top-level windows (EnumWindows, GetWindowThreadProcessId, IsWindowVisible) ----
 
-export type TopWindow = { hwnd: string; pid: number; visible: boolean };
+// `tool`: WS_EX_TOOLWINDOW (winuser.h 0x80) in GWL_EXSTYLE. tao gives its hidden-purpose "Tao Thread Event Target" window this style.
+export type TopWindow = { hwnd: string; pid: number; visible: boolean; tool: boolean };
+const GWL_EXSTYLE = -20;
+const WS_EX_TOOLWINDOW = 0x80n;
 export function topWindows(): TopWindow[] {
   const { user32 } = win();
   const found: TopWindow[] = [];
@@ -271,7 +277,7 @@ export function topWindows(): TopWindow[] {
   const callback = new JSCallback(
     (hwnd: Pointer) => {
       user32.GetWindowThreadProcessId(hwnd, ptr(pid));
-      found.push({ hwnd: String(hwnd), pid: pid[0]!, visible: user32.IsWindowVisible(hwnd) !== 0 });
+      found.push({ hwnd: String(hwnd), pid: pid[0]!, visible: user32.IsWindowVisible(hwnd) !== 0, tool: (BigInt(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)) & WS_EX_TOOLWINDOW) !== 0n });
       return 1;
     },
     { args: [P, i64], returns: i32 },
@@ -282,6 +288,18 @@ export function topWindows(): TopWindow[] {
     callback.close();
   }
   return found;
+}
+
+// winuser.h `ShowWindow` commands. ShowWindowAsync posts the command, so a window of another process gets no cross-thread wait.
+export const SW_MINIMIZE = 6;
+export const SW_RESTORE = 9;
+export function showWindow(hwnd: string, command: number): void {
+  if (win().user32.ShowWindowAsync(Number(hwnd) as unknown as Pointer, command) === 0) throw new Error(`ShowWindowAsync(${hwnd}, ${command}) failed`);
+}
+// The OS window state that src-tauri/src/network.rs `window` reads: IsWindowVisible and IsIconic.
+export function windowState(hwnd: string): { visible: boolean; minimized: boolean } {
+  const h = Number(hwnd) as unknown as Pointer;
+  return { visible: win().user32.IsWindowVisible(h) !== 0, minimized: win().user32.IsIconic(h) !== 0 };
 }
 
 const WINDOW_POLL_MS = 100;

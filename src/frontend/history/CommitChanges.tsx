@@ -245,10 +245,10 @@ export type CommitChangesProps = {
   paths?: PathTools;
   /** Feature 026 spec FR-002: "Find in files…" in the row menu opens the search view for this commit. */
   onFindInFiles?(): void;
-  /** Feature 026 plan.md D5: Show diff of a search match. A new `seq` selects the file of `pathBytes`. Without that file in a complete listing, `onAbsent` runs. */
+  /** Feature 026 plan.md D5: Show diff of a search match. A new `seq` selects the file of `pathBytes`. Without that file in the listing, `onAbsent` runs with the listing completeness. */
   diffTarget?: DiffTarget | null;
 };
-export type DiffTarget = { seq: number; oid: string; pathBytes: string; line: number; onAbsent(): void };
+export type DiffTarget = { seq: number; oid: string; pathBytes: string; line: number; onAbsent(complete: boolean): void };
 /** Feature 026 plan.md D5: the diff scrolls to the first hunk whose new-side range holds `line`. */
 export type DiffLine = { seq: number; fileId: number; line: number };
 /** Feature 013 data-model §1. The renderer sends listing IDs, never a path. `path` gives only the result texts. */
@@ -365,7 +365,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     targetSeq.current = diffTarget.seq;
     const entry = sorted.find((e) => e.pathBytes === diffTarget.pathBytes);
     // A limited listing does not prove that the commit leaves the file unchanged.
-    if (entry === undefined) return void (result.completeness.state === "complete" ? diffTarget.onAbsent() : undefined);
+    if (entry === undefined) return void diffTarget.onAbsent(result.completeness.state === "complete");
     setDiffLine({ seq: diffTarget.seq, fileId: entry.fileId, line: diffTarget.line });
     if (model.file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
   }, [diffTarget, model.result, oid]);

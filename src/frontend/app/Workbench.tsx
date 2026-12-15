@@ -1851,7 +1851,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   }
   /** Shows the commit `oid` in the History details. It gives the History view that reads `oid`, or null when the shown list cannot select it. */
   async function detailsOf(oid: string): Promise<string | null> {
-    if (historyView.readView(oid, false) === null && (await historyView.revealOid(oid)) !== "found") return null;
+    // Feature 019 FR-014: a commit that the shown list does not hold gets the Go to commit notice.
+    if (historyView.readView(oid, false) === null && (await historyView.goToOid(oid)) !== "found") return null;
     setDetailsTab("changes");
     return historyView.readView(oid, false);
   }
@@ -1878,7 +1879,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       // Plan.md D5: D opens the Commit view row of the path. The SearchView reasons refuse B first.
       if (action !== "showMatchDiff") return;
       const entry = requests.state().entries.find((e) => e.pathBytes === m.group.pathBytes);
-      if (entry === undefined) return;
+      // A status read that is absent or not complete cannot hold the path.
+      if (entry === undefined) return setPaneStatus(diffReason(m.scope, m.group.pathBytes) ?? TARGET_TEXT.incomplete);
       requests.selectEntry(entry.entryId);
       focusReturn.current = { pathBytes: entry.pathBytes, category: entry.category };
       return store.setView(viewKey, "commit");
@@ -1888,7 +1890,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (viewId === null) return;
     if (action === "showMatchDiff") {
       commitTree.setTab("changed");
-      return setDiffTarget({ seq: ++diffSeq.current, oid, pathBytes: m.group.pathBytes, line: m.line, onAbsent: () => setPaneStatus(TARGET_TEXT.notChanged) });
+      return setDiffTarget({ seq: ++diffSeq.current, oid, pathBytes: m.group.pathBytes, line: m.line, onAbsent: (complete) => setPaneStatus(complete ? TARGET_TEXT.notChanged : TARGET_TEXT.limited) });
     }
     const path = bytesOf(m.group.pathBytes);
     if (!treeShows(oid, path)) {
@@ -1899,18 +1901,18 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     blameReturn.current = null;
     commitTree.blame(inspection, m.line);
   }
-  /** Plan.md D5: Show diff is unavailable when a complete listing or status read lacks the path. An unread listing decides when D runs. */
+  /** Plan.md D5 and D7: Show diff is unavailable when a listing or status read lacks the path. A limited one gives its own reason. An unread listing decides when D runs. */
   function diffReason(scope: SearchScope, pathBytes: string): string | null {
     if (scope.kind === "workingTree") {
       const w = requests.state().workspace;
-      if (w === null || w.completeness.state !== "complete") return null;
-      return requests.state().entries.some((e) => e.pathBytes === pathBytes) ? null : TARGET_TEXT.noWorking;
+      if (w === null || requests.state().entries.some((e) => e.pathBytes === pathBytes)) return null;
+      return w.completeness.state === "complete" ? TARGET_TEXT.noWorking : TARGET_TEXT.incomplete;
     }
     const c = inspection.getState().changes;
-    if (c?.state !== "loaded" || c.oid !== scope.oid || c.result.completeness.state !== "complete") return null;
-    return c.result.files.some((f) => f.pathBytes === pathBytes) ? null : TARGET_TEXT.notChanged;
+    if (c?.state !== "loaded" || c.oid !== scope.oid || c.result.files.some((f) => f.pathBytes === pathBytes)) return null;
+    return c.result.completeness.state === "complete" ? TARGET_TEXT.notChanged : TARGET_TEXT.limited;
   }
-  const searchTargets = { onOpen: (action: MatchAction, ref: MatchRef) => void openMatch(action, ref), diffReason, onStatus: setPaneStatus };
+  const searchTargets = { onOpen: (action: MatchAction, ref: MatchRef) => void openMatch(action, ref), diffReason, onStatus: setPaneStatus, history: historyView };
   const searchField = () => sections.current?.querySelector<HTMLInputElement>('[data-slot="search-view"] input[aria-label="Text to find"]');
 
   // The History list slot moves focus in its own effect, so this parent effect runs after it.

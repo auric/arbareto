@@ -75,6 +75,9 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
   );
 }
 
+/** Feature 026 plan.md D7: the screen-reader name of a marked match line. */
+export const MATCH_LINE = "Match line";
+
 /** Plain, selectable lines of the stored bytes (spec FR-026, FR-034). TanStack Virtual renders only the lines near the view. Feature 026 plan.md D5: `mark` is no text selection. */
 function Lines({ result, mark }: { result: TreeFile; mark: number | null }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -98,12 +101,14 @@ function Lines({ result, mark }: { result: TreeFile; mark: number | null }) {
             key={index}
             data-line={index + 1}
             data-marked={index + 1 === mark ? "" : undefined}
+            aria-current={index + 1 === mark ? "true" : undefined}
             className="absolute left-0 flex min-w-full"
             style={{ top: 0, height: LINE_HEIGHT, transform: `translateY(${start}px)`, background: index + 1 === mark ? "var(--selected-row)" : undefined }}
           >
             <span aria-hidden="true" className="num shrink-0 pr-2 text-right text-muted-text select-none" style={{ width: `${digits + 2}ch` }}>
               {index + 1}
             </span>
+            {index + 1 === mark ? <span className="sr-only select-none">{MATCH_LINE}</span> : null}
             <span className="whitespace-pre select-text">{text[index] ?? ""}</span>
           </div>
         ))}

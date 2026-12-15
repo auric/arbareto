@@ -55,7 +55,7 @@ export function snapshot(fields: Partial<WorkspaceSnapshot> = {}): WorkspaceSnap
   };
 }
 
-export type MountOptions = { files?: FileSpec[]; patch?: string; fileFields?: (fileId: number, payload: Record<string, unknown>) => Record<string, unknown>; parents?: string[]; workspace?: WorkspaceSnapshot | "hold" };
+export type MountOptions = { files?: FileSpec[]; patch?: string; fileFields?: (fileId: number, payload: Record<string, unknown>) => Record<string, unknown>; parents?: string[]; workspace?: WorkspaceSnapshot | "hold"; changesCompleteness?: Record<string, unknown> };
 
 /** Mounts the Workbench, opens History, and selects HEAD. Without `workspace: "hold"`, the first status read gives `workspace` or an empty snapshot. */
 export async function mountHistory(options: MountOptions = {}) {
@@ -111,7 +111,7 @@ export async function mountHistory(options: MountOptions = {}) {
             // A root commit compares with the empty tree (contract `EmptyTreeBase`).
             base: parents.length === 0 ? { kind: "empty-tree", oid: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" } : { kind: "parent", index: payload.parent, oid: parents[payload.parent as number] },
             files: files.map((f, fileId) => ({ fileId, status: f.status ?? "modified", pathBytes: f.bytes === undefined ? b64(f.path) : Buffer.from(f.bytes).toString("base64"), kind: f.kind ?? "file", ...(f.oldPath === undefined ? {} : { oldPathBytes: b64(f.oldPath) }) })),
-            completeness: { state: "complete" },
+            completeness: options.changesCompleteness ?? { state: "complete" },
           };
         } else if (call.operation === "readCommitFile") {
           const fileId = payload.fileId as number;

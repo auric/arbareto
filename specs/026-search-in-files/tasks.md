@@ -177,7 +177,9 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 - [ ] T033 Implement the working-tree targets (plan.md D5). Depends on T031, T022.
   - Open 2026-12-11: waits for T031.
   - Partly done (2026-12-15): B shows "Blame shows committed lines. Search a commit to blame this line.". D selects the first status row of the path and opens the Commit view. Without that row in a complete status read, D shows "This file has no working changes.". An incomplete status read gives no reason. Open part: plan.md D5 note asks T033 to replace the stand-in `WorkingFilePane` with the 014 content renderer. 014 is merged, but the stand-in stays, so T033 stays open.
-  - Open 2026-12-15: three cases open no target and show no reason, because plan.md D7 has no text for them: the commit is not in the shown History list, the commit's file listing is limited, and the status read is incomplete. Texts pending user decision.
+  - Closed 2026-12-15: the user approved the three D7 texts. A commit that the shown History list does not hold shows the 019 notice with its actions in the search view (`goToOid`). A limited listing gives "This commit lists too many files. Arbareto cannot open this match.". An incomplete or absent status read gives "The list of changed files is not complete. Arbareto cannot show this diff.". Evidence: `tests/contracts/search-targets.test.tsx`, one case per reason, red before the change and green after it. A control that removes the status reason turns its case red.
+- [x] T046 Mark the match line for assistive technology and forced colors (plan.md D5 note 2026-12-15, D7 "Match line") in `TreeFileView.tsx`, `SearchView.tsx`, and `index.css`.
+  - Done (2026-12-15): the marked line has `aria-current="true"`, a visually hidden "Match line" name, and a left bar that forced colors draw in `Highlight`. Evidence: two cases in `tests/contracts/search-targets.test.tsx` (File tree content and Working file pane), red before the change and green after it.
 - [ ] T034 Control mutation: compare the line bytes always as `same` in the renderer path, then restore. T031 must turn red. Depends on T032, T033.
   - Open 2026-12-11: waits for T032 and T033.
 
@@ -244,7 +246,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 | FR-014 | T018, T020 |
 | FR-015, FR-016 | T011, T019, T020 |
 | FR-017 to FR-019 | T018, T025, T026, T027 |
-| FR-020 to FR-025 | T021, T022, T031 to T034 |
+| FR-020 to FR-025 | T021, T022, T031 to T034, T046 |
 | FR-026 | T014, T022, T040, T043 |
 | FR-027 | T039 |
 | FR-028 | T019 (log check), T041 |

@@ -137,6 +137,8 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 - Working-tree match, D: when the 004 status rows hold the path, the window switches to the Commit view with that row selected. Else D7 "No working changes".
 - Working-tree match, B: unavailable, D7 "Blame working tree".
 - The search view keeps its result when the user goes to Blame or the Commit view and comes back. A new search replaces it.
+- Added 2026-12-15 (approved by the user): the marked line has `aria-current="true"` and the visually hidden D7 "Match line" name. A left bar of `--marker-width` in `--accent-role` marks it. Forced colors draw the bar in `Highlight`. This applies to the File tree content and the "Working file" pane.
+- Added 2026-12-15 (approved by the user): a commit that the shown History list does not hold, a limited listing, and an incomplete status read each state their D7 reason. The status bar and the row menu show the listing and status reasons.
 - Note 2026-12-11: the 014 File tree and its content renderer are not on this branch. Until 014 merges, the "Working file" pane uses a stand-in line view in `SearchView.tsx` (`WorkingFilePane`). After the 014 merge, task T033 replaces it with the 014 content renderer.
 
 ### D6 Rust shell
@@ -185,6 +187,10 @@ The user approved every text below with the T004 mockup on 2026-12-11 (late batc
 | Blame working tree | Blame shows committed lines. Search a commit to blame this line. (approved 2026-12-11) |
 | Not changed (commit) | This commit does not change this file. (approved 2026-12-11) |
 | No working changes | This file has no working changes. (approved 2026-12-11) |
+| Commit not in the shown History list (select, D, and B) | The 019 notice "Commit <short ID> is not in the shown history." with its actions, in the search view. Its Clear filter also clears the 014 path filter. (approved by the user 2026-12-15) |
+| Listing limited (D, the path is not in a limited listing of the commit) | This commit lists too many files. Arbareto cannot open this match. (approved by the user 2026-12-15) |
+| Status incomplete (working-tree D, the path is not in a status read that is not complete) | The list of changed files is not complete. Arbareto cannot show this diff. (approved by the user 2026-12-15) |
+| Match line, screen-reader name of the marked line | Match line (approved by the user 2026-12-15) |
 | Row menu | Show diff (D) / Blame (B) / Copy path / Copy line (approved 2026-12-11) |
 | Group heading | <path> (<n>) (approved 2026-12-11) |
 | Match row | <line>:<column> <line text> (approved 2026-12-11) |

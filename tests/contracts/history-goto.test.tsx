@@ -142,6 +142,8 @@ describe("FR-014 and FR-024: the notice and its actions", () => {
     await goTo("c");
     expect(selected(view)).toBe(oid(2));
     expect(notes(host)).toContain(`Commit ${oid(12).slice(0, 12)} is not in the shown history.`);
+    // Without `live`, the visible text is the accessible copy.
+    expect(host.querySelector('[data-slot="nav-notice"] span[aria-hidden]')).toBeNull();
     expect(noticeButton(host, "Show all parents")).toBeNull();
     expect(noticeButton(host, "Clear filter")).toBeNull();
     const opens = fake.of("openHistory").length;

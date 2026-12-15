@@ -49,7 +49,7 @@ Error codes (data-model §5): the 12 `REMOTE_REASONS` are `WORKBENCH_UNAVAILABLE
   - push-default: `L config set --local -- remote.pushDefault <remote>` or `L config unset --local -- remote.pushDefault`
   - name check: `L check-ref-format refs/remotes/<name>/test`
 - Review result: the plan `RemoteChangePlan` (data-model §3).
-- Run result: `RemoteChangeRun { action, view: RemotesView, reason?: "remote-missing" | "remote-exists" | "stale-remote", outputTail? }`. `view` always comes from a fresh read (spec FR-010). A documented Git exit code gives `STALE_REVIEW` with its `reason`. A change after the review gives `STALE_REVIEW` with `stale-remote` and no view.
+- Run result: `RemoteChangeRun { action, view: RemotesView, reason?: "remote-missing" | "remote-exists" | "stale-remote", outputTail? }`. `view` always comes from a fresh read (spec FR-010). A documented Git exit code gives `STALE_REVIEW` with its `reason`. A change of the bound config or refs token after the review gives `STALE_REVIEW` with `stale-remote` and no view.
 - Note (main session, 2026-12-11): the run result also holds `keyFiles?: "save-failed" | ErrorCode` (spec FR-024). It is set only after a Rename or Remove with Git exit 0 and a re-read that shows the new state, when the key file entries stay. `save-failed`: the shell reply was `failed`. An error code: the worktree read or the `keyFiles` frame failed. The outcome is then `completed-with-effects`.
 
 ### `reviewSync` and `sync` action `prune-check`

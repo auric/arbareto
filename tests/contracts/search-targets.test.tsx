@@ -214,6 +214,10 @@ describe("026 commit match targets (spec FR-020 to FR-022, FR-024; plan.md D5)",
     const notice = document.querySelector<HTMLElement>('[data-slot="search-view"] [data-slot="nav-notice"]');
     expect(notice?.closest("[hidden]")).toBeNull();
     expect(notice?.textContent).toContain(`Commit ${HEAD.slice(0, 12)} is not in the shown history.`);
+    // The status is the one accessible copy of the text, so browse mode reads it once.
+    const shown = `Commit ${HEAD.slice(0, 12)} is not in the shown history.`;
+    expect([...notice!.querySelectorAll("span")].filter((s) => s.textContent?.includes(shown)).map((s) => s.getAttribute("aria-hidden"))).toEqual(["true"]);
+    expect([...document.querySelectorAll('[data-slot="search-view"] [role="status"]')].filter((s) => s.textContent?.includes(shown))).toHaveLength(1);
     const clear = [...notice!.querySelectorAll("button")].filter((b) => b.textContent === "Clear filter");
     expect(clear).toHaveLength(1);
     // D and B on the same match show the same notice and open nothing.

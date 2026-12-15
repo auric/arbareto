@@ -153,7 +153,8 @@ export function NavNoticeNote({ view, bindButton, live = false }: { view: Histor
     notice === null ? null : (
       <p data-slot="nav-notice" className="flex flex-wrap items-center gap-2">
         <WarningIcon />
-        <span>{text}</span>
+        {/* With `live`, the status below is the one accessible copy of the text. */}
+        <span aria-hidden={live || undefined}>{text}</span>
         {notice.kind === "missing"
           ? notice.causes.map((cause) => (
               <Button key={cause} ref={bindButton} variant="outline" size="sm" onClick={() => void view.applyNotice(cause)}>

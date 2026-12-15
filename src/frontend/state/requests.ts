@@ -673,7 +673,10 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
      * Contract §9: REPOSITORY_CHANGED sends one new request with the current generation, after the workspace reads end.
      */
     async review(target: { repositoryId: string; repositoryGeneration: number }, send: (target: { repositoryId: string; repositoryGeneration: number }) => Promise<BridgeResponse>): Promise<BridgeResponse> {
+      const opened = epoch;
       await reviewWait(reconciled);
+      // Contract §8: a reset during the wait drops the review. `target` names a repository that no longer shows.
+      if (opened !== epoch) return { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" };
       const named = () => (repository?.repositoryId === target.repositoryId ? { ...target, repositoryGeneration: generation } : target);
       const response = await send(named());
       if (response.code !== "REPOSITORY_CHANGED") return response;

@@ -117,7 +117,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover the approved form and refusal texts of plan.md "Visible texts". Open: five texts have no approved wording: the Rename progress and cancelled texts, the Prune applying state, the Prune check failure, and the cancelled Prune check (plan.md "Wording open").
   - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). The tests assert the five approved texts. No wording blocker stays.
-  - Fixed 2026-12-15 (commit 7b208a7d, merged as dd25b103): a fast second action showed the raw code, not the stale text. Now the review waits for the reconcile read of the last action and names the newest generation. A REPOSITORY_CHANGED answer sends the review once more after the workspace reads end (001 contracts/operations.md §9, 003 plan.md D12). `remote-change` gives `stale-remote` on a generation change, so the page shows the stale text. Evidence: the T010 generation case in `tests/git/remotes.test.ts`, and `tests/contracts/remotes-sidebar-workbench.test.tsx`.
+  - Fixed 2026-12-15 (commit 7b208a7d, merged as dd25b103): a fast second action showed the raw code, not the stale text. Now the review waits for the reconcile read of the last action and names the newest generation. A REPOSITORY_CHANGED answer sends the review once more after the workspace reads end (001 contracts/operations.md §9, 003 plan.md D12). `remote-change` gives `stale-remote` only on a change of a bound config or refs token (spec FR-009), so the page shows the stale text. A generation change alone does not stop the run. Evidence: the T010 token and generation cases in `tests/git/remotes.test.ts`, and `tests/contracts/remotes-sidebar-workbench.test.tsx`.
 - [x] T022 [WP5, frontend-implementer] Implement the forms and confirmations. Depends on T011, T013, T018, T020, T021.
   - Open (2026-12-11): needs T002.
   - Note (2026-12-11): T002 is done. Open: T011, T013, T018, T020, and T021, and the five texts of T021 without approved wording (plan.md "Wording open").
@@ -183,7 +183,8 @@ description: "Task list for the Remotes Management feature"
 - [ ] T041 [WP8, orchestrator] Run `/speckit-converge`.
   - Open (2026-12-11): needs the converge run.
 - [ ] T042 Give `remote-prune` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).
-- [ ] T043 Resolve a spec inconsistency. Spec FR-009 refuses with `stale-remote` when the token differs. `contracts/operations.md` "Run result" gives `stale-remote` for any change after the review. Moved to 0.1.9 (release lead 2026-12-15).
+- [x] T043 Resolve a spec inconsistency. Spec FR-009 refuses with `stale-remote` when the token differs. `contracts/operations.md` "Run result" gives `stale-remote` for any change after the review. Moved to 0.1.9 (release lead 2026-12-15).
+  - Resolved 2026-12-15: the spec FR-009 rule holds. `contracts/operations.md` "Run result" now gives `stale-remote` only for a change of the bound config or refs token. The run compares no generation and no HEAD for `remote-change`. Evidence: the T010 cases in `tests/git/remotes.test.ts`.
 
 ## Dependencies
 

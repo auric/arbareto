@@ -348,10 +348,12 @@ describeGit("remote-change: external changes (T010)", () => {
     });
   }, TIMEOUT_MS);
 
-  // Contract operations.md "Run result": a change after the review gives STALE_REVIEW with stale-remote and no view. A new workspace generation is such a change.
-  caseTest("T010", "a workspace generation change after the review gives STALE_REVIEW stale-remote without a view; bytes stay", SHELL, async () => {
+  // Spec FR-009: only a bound token difference gives stale-remote. A working-file change gives a new workspace generation but no token difference.
+  caseTest("T010", "spec FR-009: a working-file change after the review lets the run succeed, and the config equals Git's own command on a copy", SHELL, async () => {
     const f = fixture("t010-generation");
     git(f, ["remote", "add", "--", "origin", "https://example.invalid/o.git"]);
+    const c = copyOf(f);
+    gitRun(c.h, c.repo, ["remote", "set-url", "--push", "--", "origin", "https://example.invalid/p.git"]);
     await withSync("t010-generation", async (service) => {
       const r = await register(service, f.repo);
       const token = rowOf(await list(service, r), "origin").token;
@@ -360,11 +362,9 @@ describeGit("remote-change: external changes (T010)", () => {
       const bound = await generation(service, r);
       f.h.write(`${f.repo}/new.txt`, "new\n");
       expect(await generation(service, r)).toBe(bound + 1);
-      const kept = state(f);
       const response = await run(service, r, reviewed.result!.workbenchToken);
-      expect(refusal(response)).toEqual({ state: "failed", code: "STALE_REVIEW", reason: "stale-remote" });
-      expect(response.result?.view).toBeUndefined();
-      expect(state(f)).toEqual(kept);
+      expect(refusal(response)).toEqual({ state: "succeeded", code: undefined, reason: undefined });
+      expect(config(f)).toBe(config(c));
     });
   }, TIMEOUT_MS);
 

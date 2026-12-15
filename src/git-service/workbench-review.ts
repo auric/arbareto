@@ -392,12 +392,12 @@ export function createWorkbench(o: WorkbenchOptions) {
     }
     if ((e.trust.required || required(payload, again.common.listing)) && again.common.listing.fingerprint !== e.trust.fingerprint) return { code: "TRUST_CHANGED", result: REPOSITORY_GATE };
     // Feature 015 plan.md D2: each stash bound holds its exact facts, and a concurrent stash push rewrites the index. So a stash run compares no generation.
-    const same = (STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true);
+    // Feature 022 spec FR-009: `remote-change` refuses only when a bound token differs. So it compares no generation and no HEAD.
+    const same = action === "remote-change" || ((STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true));
     // Feature 008 contract Δ3 `runWorkbench`: any difference of the frame's observation gives `revert-changed`. The 005 contract names no reason for a HEAD change.
     // Feature 015 contract Δ8: a HEAD or operation-state change of a stash action gives `stash-changed`.
     // Feature 023 plan.md D4: a HEAD change changes the range, so it gives `range-changed`.
-    // Feature 022 contract `remote-change` run result: any change after the review gives `stale-remote`.
-    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) || BISECT_ACTIONS.includes(action) || manage || action === "interactive-rebase" || action === "remote-change" ? factsChanged : { code: "STALE_REVIEW" };
+    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) || BISECT_ACTIONS.includes(action) || manage || action === "interactive-rebase" ? factsChanged : { code: "STALE_REVIEW" };
     return Bun.deepEquals(e.bound, again.bound, true) ? null : factsChanged;
   }
 

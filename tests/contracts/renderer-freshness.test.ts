@@ -409,19 +409,20 @@ describe("approvals", () => {
 describe("service session", () => {
   // 003 plan.md D12: a review waits for the reconcile read, and a REPOSITORY_CHANGED review waits for the pending reads (contract §9). A new service session can leave those reads without a reply.
   const refusal = (code: string) => ({ requestId: crypto.randomUUID(), state: "rejected", code }) as BridgeResponse;
-  test("a review that waits for a held reconcile read settles after a service-session event", async () => {
+  // Contract §8: mutations stay blocked until a `refresh: true` read succeeds, so the old review never goes out.
+  test("a review that waits for a held reconcile read settles after a service-session event with UNKNOWN_TARGET and no request", async () => {
     const o = await opened();
     void o.requests.mutationEnded("runWorkbench", { requestId: crypto.randomUUID(), state: "succeeded", repositoryGeneration: 1 });
     await flush();
     const sent: unknown[] = [];
-    let settled = false;
-    void o.requests.review({ repositoryId: REPOSITORY, repositoryGeneration: 1 }, async (t) => (sent.push(t), refusal("UNKNOWN_TARGET"))).then(() => (settled = true));
+    let answer = null as BridgeResponse | null;
+    void o.requests.review({ repositoryId: REPOSITORY, repositoryGeneration: 1 }, async (t) => (sent.push(t), refusal("REPOSITORY_CHANGED"))).then((r) => (answer = r));
     await flush();
     expect(sent).toEqual([]);
     o.requests.serviceSession();
     await flush();
-    expect(settled).toBe(true);
-    expect(sent).toEqual([{ repositoryId: REPOSITORY, repositoryGeneration: 1 }]);
+    expect({ state: answer?.state, code: answer?.code }).toEqual({ state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(sent).toEqual([]);
     o.requests.dispose();
   });
 

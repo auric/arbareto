@@ -45,7 +45,12 @@ export type CommitTreeState = {
 const SLASH = 0x2f;
 const strict = new TextDecoder("utf-8", { fatal: true });
 const lossy = new TextDecoder("utf-8");
-export const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+export function bytesOf(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
 export const displayOf = (bytes: Uint8Array) => lossy.decode(bytes);
 export const entryKey = (folderId: string, record: number) => `${folderId}:${record}`;
 export const noteKey = (folderId: string) => `note:${folderId}`;

@@ -13,10 +13,10 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, FIXED_TIMESTAMPS, fixtureEnv, ownedPath, useFixtureRoot } from "../git/fixture-root";
 import { fixtureGitPath, GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { connectPage, freePort, heapAfterGc, heapByConstructor, keyEvents, MOD, watchIpc, type Cdp, type HeapUsage, type IpcLog, type KeyEvent } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, powershellJson, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
-import { KINDS, median, mib, type Sample } from "./perf-memory";
+import { KINDS, median, mib, splitText, type Kind, type Sample } from "./perf-memory";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./event-timing.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts"]) printOrigin(helper, import.meta.dir);
@@ -37,6 +37,15 @@ const SAMPLE_MS = 100;
 // SC-007 memory windows of perf-memory.ts `WINDOW_MS`.
 export const WINDOW_MS = 5_000;
 const SAMPLE_WAIT_MS = 60_000;
+// T069: the untimed memory runs after each timed series, with the held value of each run and one heap snapshot for each case. 0 skips them. T071 sets 30.
+export const MEMORY_RUNS = (() => {
+  const text = process.env.ARBARETO_T069_MEMORY_RUNS ?? "0";
+  if (!/^(0|[1-9][0-9]{0,2})$/.test(text)) throw new Error(`ARBARETO_T069_MEMORY_RUNS must be an integer from 0 to 999: ${JSON.stringify(text)}`);
+  return Number(text);
+})();
+const SNAPSHOT_MS = 300_000;
+// The constructor rows of one snapshot record. The record also prints the total of all rows.
+const SNAPSHOT_ROWS = 40;
 
 export const js = (value: unknown) => JSON.stringify(value);
 export const r1 = (x: number) => Math.round(x * 10) / 10;
@@ -201,25 +210,57 @@ async function sampleAfter(s: Sampler, timeMs: number): Promise<void> {
   for (const end = performance.now() + SAMPLE_WAIT_MS; performance.now() < end; await Bun.sleep(SAMPLE_MS)) if (s.samples.some((x) => x.timeMs > timeMs)) return;
   throw new Error(`no memory sample after ${timeMs} within ${SAMPLE_WAIT_MS} ms`);
 }
-// The median Arbareto bytes of the WINDOW_MS window that ends at `endMs`. It waits for the first sample after `endMs`.
-export async function windowMedian(s: Sampler, endMs: number): Promise<number> {
+// The medians of the WINDOW_MS window that ends at `endMs`: the Arbareto bytes, and each process kind apart (the split).
+export type Window = { bytes: number; kinds: Record<Kind, number> };
+async function windowAt(s: Sampler, endMs: number): Promise<Window> {
   await sampleAfter(s, endMs);
   if (!s.samples.some((x) => x.timeMs <= endMs - WINDOW_MS)) throw new Error(`less than ${WINDOW_MS} ms of memory samples before ${endMs}`);
-  return median(s.samples.filter((x) => x.timeMs > endMs - WINDOW_MS && x.timeMs <= endMs).map(arbareto));
+  const inside = s.samples.filter((x) => x.timeMs > endMs - WINDOW_MS && x.timeMs <= endMs);
+  return { bytes: median(inside.map(arbareto)), kinds: Object.fromEntries(KINDS.map((k) => [k, median(inside.map((x) => x[k]))])) as Record<Kind, number> };
 }
-// A base: the median of a full WINDOW_MS window that ends at least WINDOW_MS from now. The sampler can start late.
-export async function baseWindow(s: Sampler): Promise<number> {
+// The median Arbareto bytes of the WINDOW_MS window that ends at `endMs`. It waits for the first sample after `endMs`.
+export async function windowMedian(s: Sampler, endMs: number): Promise<number> {
+  return (await windowAt(s, endMs)).bytes;
+}
+// A base: the medians of a full WINDOW_MS window that ends at least WINDOW_MS from now. The sampler can start late.
+export async function baseWindow(s: Sampler): Promise<Window> {
   await sampleAfter(s, 0);
   await sampleAfter(s, Math.max(s.samples[0]!.timeMs, Date.now()) + WINDOW_MS);
-  return windowMedian(s, s.samples.at(-1)!.timeMs);
+  return windowAt(s, s.samples.at(-1)!.timeMs);
 }
-// The peak Arbareto sample from `fromMs` to the first sample after `toMs`, with its Git bytes apart.
-export async function peak(s: Sampler, fromMs: number, toMs: number): Promise<{ bytes: number; git: number; split: string }> {
+// The peak Arbareto sample from `fromMs` to the first sample after `toMs`, with its Git bytes apart. `service` and `shell` are the peaks of each kind alone.
+export async function peak(s: Sampler, fromMs: number, toMs: number): Promise<{ bytes: number; git: number; service: number; shell: number; split: string }> {
   await sampleAfter(s, toMs);
   const last = s.samples.find((x) => x.timeMs > toMs)!.timeMs;
   const inside = s.samples.filter((x) => x.timeMs >= fromMs && x.timeMs <= last);
   const top = inside.reduce((a, b) => (arbareto(b) > arbareto(a) ? b : a));
-  return { bytes: arbareto(top), git: Math.max(...inside.map((x) => x.git)), split: KINDS.map((k) => `${k} ${mib(top[k])}`).join(", ") };
+  const most = (k: Kind) => Math.max(...inside.map((x) => x[k]));
+  return { bytes: arbareto(top), git: most("git"), service: most("service"), shell: most("shell"), split: splitText(top) };
+}
+// Plan.md "Budget rules" (user decision 2026-12-14): the held value after a forced garbage collection applies to the renderer only.
+// Only the renderer has a forced collection in the packaged build (CDP). The window starts after the collection.
+export type Held = { window: Window; heap: HeapUsage };
+export async function held(c: Cdp, s: Sampler, label: string): Promise<Held> {
+  const heap = await heapAfterGc(c);
+  const window = await windowAt(s, Date.now() + WINDOW_MS);
+  console.log(`OBSERVATION ${TASK}: held ${label}: after a forced garbage collection, renderer ${mib(window.kinds.wvRenderer)} MiB (median of ${WINDOW_MS / 1000} s), V8 heap used ${mib(heap.usedSize)} MiB of ${mib(heap.totalSize)} MiB; Arbareto ${mib(window.bytes)} MiB; split MiB: ${splitText(window.kinds)}`);
+  return { window, heap };
+}
+// The held renderer values of the MEMORY_RUNS untimed runs. A plateau shows as equal values in the late runs. The record gives no verdict.
+export function plateau(label: string, runs: Held[]): void {
+  console.log(`OBSERVATION ${TASK}: plateau ${label}: ${runs.length} memory runs, held renderer MiB ${js(runs.map((h) => Number(mib(h.window.kinds.wvRenderer))))}, V8 heap used MiB ${js(runs.map((h) => Number(mib(h.heap.usedSize))))}`);
+}
+// One heap snapshot of the page, summed by constructor (cdp.ts `heapByConstructor`).
+export async function snapshot(c: Cdp, label: string): Promise<void> {
+  const sums = await heapByConstructor(c, SNAPSHOT_MS);
+  const total = sums.reduce((a, x) => a + x.selfSize, 0);
+  const rows = sums.slice(0, SNAPSHOT_ROWS).map((x) => `${x.name} ${x.count} ${mib(x.selfSize)}`);
+  console.log(`OBSERVATION ${TASK}: heap snapshot ${label}: self size ${mib(total)} MiB in ${sums.length} constructors; the largest ${rows.length} (name, count, MiB): ${js(rows)}`);
+}
+// The IPC calls are quiet when no call that `watchIpc` saw waits for its reply.
+export async function ipcQuiet(ipc: IpcLog, what: string): Promise<void> {
+  const busy = () => [...new Set(ipc.calls().map((x) => x.command))].flatMap((command) => ipc.pending(command).map(() => command));
+  for (const end = performance.now() + STEP_LIMIT_MS; busy().length > 0; await Bun.sleep(SAMPLE_MS)) if (performance.now() >= end) throw new Error(`${what}: IPC calls without a reply after ${STEP_LIMIT_MS} ms: ${js(busy())}`);
 }
 
 // ---- CPU: TotalProcessorTime of each process of the app tree ----
@@ -260,8 +301,13 @@ export function gitRun(repo: string, args: string[], input?: Uint8Array): { ms: 
 
 // ---- The packaged app ----
 
-export type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog };
-// CDP `Network` keeps reply bodies in the browser process. Small buffers keep the tree and content replies out of the memory record. The cases read only small bodies.
+// `ipc` is null when the session runs without the CDP `Network` domain.
+export type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog | null };
+export function ipcOf(s: Session): IpcLog {
+  if (s.ipc === null) throw new Error("the session runs without the CDP Network domain");
+  return s.ipc;
+}
+// T069 instrument control: one `Network.enable` with these bounds, and no `Network` domain in a case that reads no IPC call. The cases read only small bodies.
 const NETWORK_BUFFERS = { maxTotalBufferSize: 16 * MIB, maxResourceBufferSize: 2 * MIB };
 
 // The describe-level hooks, the skip reason, and the session steps (history-revert-perf.test.ts).
@@ -306,8 +352,8 @@ export function packaged() {
     }
   };
   let starts = 0;
-  // Opens `repo` in History and waits for the row of `first`, the newest commit.
-  async function session(label: string, repo: string, top: string, first: string): Promise<Session> {
+  // Opens `repo` in History and waits for the row of `first`, the newest commit. `network` false starts no CDP `Network` domain.
+  async function session(label: string, repo: string, top: string, first: string, network = true): Promise<Session> {
     if (!isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${repo}`);
     const left = processRecords().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
     if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
@@ -320,8 +366,8 @@ export function packaged() {
     await uia(app.pid, "Select Git", ControlType.Button, invoke);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
-    const ipc = await watchIpc(c);
-    await c.send("Network.enable", NETWORK_BUFFERS);
+    const ipc = network ? await watchIpc(c, undefined, NETWORK_BUFFERS) : null;
+    console.log(`OBSERVATION ${TASK}: ${label}: the CDP Network domain is ${network ? `on, buffers ${js(NETWORK_BUFFERS)}` : "off"}`);
     await uia(app.pid, "Use this Git", undefined, invoke);
     await uia(app.pid, "Open folder… (Ctrl+O)", undefined, invoke);
     await uia(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));

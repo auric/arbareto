@@ -17,8 +17,8 @@ import { blameNumstatArgs, blobArgs, blobSizeArgs, emptyTreeArgs } from "../../s
 import { fixturePath, FIXTURE_ROOT, ownedGit } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { median, mib } from "./perf-memory";
-import { baseWindow, caseTimeout, cpuRecord, focusOn, gitRun, historyList, js, MIB, packaged, peak, press, probing, r1, record, RUNS, startSampler, TASK, timed, until, windowMedian, WINDOW_MS, type Sampler, type Session } from "./path-tree-perf";
+import { median, mib, splitText } from "./perf-memory";
+import { baseWindow, caseTimeout, cpuRecord, focusOn, gitRun, held, historyList, ipcOf, js, MEMORY_RUNS, MIB, packaged, peak, plateau, press, probing, r1, record, RUNS, snapshot, startSampler, TASK, timed, until, WINDOW_MS, type Held, type Sampler, type Session } from "./path-tree-perf";
 
 for (const source of ["../../src/git-service/commands.ts", "../../src/frontend/history/TreeBrowser.tsx", "../../src/frontend/history/TreeFileView.tsx", "../../src/frontend/state/commit-tree.ts"]) printOrigin(source, import.meta.dir);
 
@@ -27,8 +27,14 @@ for (const source of ["../../src/git-service/commands.ts", "../../src/frontend/h
 const B5_MS = 300;
 const B6_MS = 1_000;
 const B8_EXTRA_MS = 150;
-// B10, and "Memory within B10" of B5, B6, and B8.
+// B10, and "Memory within B10" of B5, B6, and B8. B10 counts the renderer held after a forced garbage collection (plan.md "Budget rules", user decision 2026-12-14).
 const B10_BYTES = 64 * MIB;
+// T069 instrument control: B5 reads no IPC call, so it runs without the CDP Network domain. "on" runs it with the domain, for the comparison of both modes.
+const B5_NETWORK = (() => {
+  const text = process.env.ARBARETO_T069_NETWORK ?? "off";
+  if (text !== "on" && text !== "off") throw new Error(`ARBARETO_T069_NETWORK must be "on" or "off": ${JSON.stringify(text)}`);
+  return text === "on";
+})();
 
 // ---- The fixture ----
 
@@ -113,8 +119,8 @@ describe.skipIf(process.platform !== "win32")("T040 packaged File tree budgets",
   async function base(s: Session, sampler: Sampler, oid: string, label: string): Promise<number> {
     await toCommit(s, oid);
     await until<boolean>(s.c, "the Changed files tab with its rows", changedShown, (v) => v);
-    const bytes = await baseWindow(sampler);
-    console.log(`OBSERVATION ${TASK}: ${label} memory base (Changed files tab): Arbareto ${mib(bytes)} MiB, median of ${WINDOW_MS / 1000} s`);
+    const { bytes, kinds } = await baseWindow(sampler);
+    console.log(`OBSERVATION ${TASK}: ${label} memory base (Changed files tab): Arbareto ${mib(bytes)} MiB, median of ${WINDOW_MS / 1000} s; split MiB: ${splitText(kinds)}`);
     return bytes;
   }
   // One measured step: the CPU record, the page time, and the memory peak against the base.
@@ -139,7 +145,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged File tree budgets",
     `B5, B9: on a root of 1,000 entries and its folder of 1,000 entries the File tree shows the rows within 300 ms, cold and warm (median of ${RUNS}); the File tree adds at most 64 MiB; the SC-005 input targets hold`,
     async () => {
       const w = world();
-      const s = await session("b5", w.repo, w.top, w.B);
+      const s = await session("b5", w.repo, w.top, w.B, B5_NETWORK);
       const sampler = startSampler(s.app.pid);
       const failures: string[] = [];
       try {
@@ -193,6 +199,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged File tree budgets",
       const failures: string[] = [];
       try {
         const baseBytes = await base(s, sampler, w.B, "B6");
+        const baseHeld = await held(s.c, sampler, "B10 base (Changed files tab)");
         const from = Date.now();
         await focusOn(s.c, tab("File tree"), "the File tree tab");
         const coldRoot = await measure(s, sampler, baseBytes, "B6 cold root of B", rootShown("d", 100_000), () => press(s.c, "Enter"));
@@ -201,18 +208,18 @@ describe.skipIf(process.platform !== "win32")("T040 packaged File tree budgets",
         await focusOn(s.c, row(1, 3), "the row after the 4 MiB file");
         const coldContent = await measure(s, sampler, baseBytes, "B8 cold content", bigShown, () => press(s.c, "ArrowUp"));
         timeOk(failures, "B8 cold content", coldContent.ms, git.cold + B8_EXTRA_MS);
-        // B10: 100,000 retained records and one 4 MiB content read.
-        const shown = Date.now();
-        const top = await peak(sampler, from, shown);
-        await Bun.sleep(WINDOW_MS + 500);
-        const retained = (await windowMedian(sampler, shown + WINDOW_MS)) - baseBytes;
-        console.log(`OBSERVATION ${TASK}: B10: the File tree added at most ${mib(top.bytes - baseBytes)} MiB, budget ${mib(B10_BYTES)} MiB; ${WINDOW_MS / 1000} s window median after the content ${mib(retained)} MiB (record)`);
-        memoryOk(failures, "B10", top.bytes - baseBytes);
+        // B10: 100,000 retained records and one 4 MiB content read. The service and the shell count by their private-bytes peak, recorded apart.
+        const top = await peak(sampler, from, Date.now());
+        const after = await held(s.c, sampler, "B10 after the root and the 4 MiB content");
+        const renderer = after.window.kinds.wvRenderer - baseHeld.window.kinds.wvRenderer;
+        console.log(`OBSERVATION ${TASK}: B10: the renderer held ${mib(renderer)} MiB more after a forced garbage collection, budget ${mib(B10_BYTES)} MiB; V8 heap used ${mib(after.heap.usedSize - baseHeld.heap.usedSize)} MiB more`);
+        console.log(`OBSERVATION ${TASK}: B10 apart: service peak ${mib(top.service - baseHeld.window.kinds.service)} MiB, shell peak ${mib(top.shell - baseHeld.window.kinds.shell)} MiB over the held base; record only: the Arbareto peak minus the base ${mib(top.bytes - baseBytes)} MiB, the Arbareto held window minus the held base ${mib(after.window.bytes - baseHeld.window.bytes)} MiB`);
+        memoryOk(failures, "B10 renderer held", renderer);
         const contents: number[] = [];
         for (let run = 0; run <= RUNS + 1; run++) {
-          const reads = s.ipc.finished("read_tree_file").length;
+          const reads = ipcOf(s).finished("read_tree_file").length;
           await press(s.c, "ArrowDown");
-          await s.ipc.wait("read_tree_file", reads + 1, 60_000);
+          await ipcOf(s).wait("read_tree_file", reads + 1, 60_000);
           await until<boolean>(s.c, "the empty file content", `!(${bigShown})`, (v) => v);
           if (run === RUNS + 1) {
             const p = await probing(s.c, "B8 content", () => press(s.c, "ArrowUp"), () => until<boolean>(s.c, "the content", bigShown, (v) => v));
@@ -240,6 +247,20 @@ describe.skipIf(process.platform !== "win32")("T040 packaged File tree budgets",
           if (run > 0) roots.push(m.ms);
         }
         if (record("B6 warm root", roots, B6_MS) > B6_MS) failures.push("B6 warm root median");
+        // T069: the untimed memory runs, apart from the timed series, because a forced garbage collection changes timing.
+        const runs: Held[] = [];
+        for (let run = 1; run <= MEMORY_RUNS; run++) {
+          const [key, first] = run % 2 === 1 ? ["ArrowDown", BIG] : ["ArrowUp", "d"];
+          await focusOn(s.c, historyList, "the History list");
+          await press(s.c, key);
+          await until<boolean>(s.c, "the root", rootShown(first, 100_000), (v) => v);
+          await until<boolean>(s.c, "the revealed 4 MiB content", bigShown, (v) => v);
+          runs.push(await held(s.c, sampler, `B10 memory run ${run}`));
+        }
+        if (runs.length > 0) {
+          plateau("B10", runs);
+          await snapshot(s.c, "B10, the root of 100,000 entries and the 4 MiB content");
+        }
         expect(failures).toEqual([]);
       } finally {
         await sampler.stop();

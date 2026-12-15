@@ -6,7 +6,8 @@
 // The cached repositories stay untouched: each case opens a copy below the fixture root.
 // Git's own time is the wall time of the service argv (`historySearchArgs`) with the view start points on stdin. The final count must equal its output.
 // "Cold" is the first search of a new app session, and the first Git run on a new copy. A cold run after a reboot (002 SC-006) is unverified.
-// The B1 to B3 memory base is a session on a one-commit repository with the same working files (002 SC-002).
+// The B1 to B3 memory base is the loaded History of the same session before the first search (plan.md "Budget rules", user decision 2026-12-11).
+// The one-commit base of 002 SC-002 (a session on a one-commit repository with the same working files) stays as a record only.
 // The shared steps, the CPU record, and the memory sampler are in path-tree-perf.ts.
 
 import { describe, expect, test } from "bun:test";
@@ -20,9 +21,9 @@ import { H1MP, H200KP, pathFixture } from "../git/history-path-fixtures";
 import { printOrigin } from "../origin";
 import { MOD } from "./cdp";
 import { descendants, processRecords, SETTLED } from "./installed-app";
-import { median, mib } from "./perf-memory";
+import { median, mib, splitText } from "./perf-memory";
 import { hasCommitGraph } from "./perf-fixtures";
-import { baseWindow, caseTimeout, cpuRecord, focusOn, gitRun, historyList, js, MIB, packaged, peak, press, probing, r1, record, RUNS, startSampler, STEP_LIMIT_MS, TASK, timed, until, windowMedian, WINDOW_MS, type Session } from "./path-tree-perf";
+import { baseWindow, caseTimeout, cpuRecord, focusOn, gitRun, held, historyList, ipcOf, ipcQuiet, js, MEMORY_RUNS, MIB, packaged, peak, plateau, press, probing, r1, record, RUNS, snapshot, startSampler, STEP_LIMIT_MS, TASK, timed, until, WINDOW_MS, type Held, type Session } from "./path-tree-perf";
 
 for (const source of ["../../src/git-service/commands.ts", "../../src/frontend/history/HistoryList.tsx", "../../src/frontend/history/HistoryFilter.tsx", "../../src/frontend/state/history-view.ts"]) printOrigin(source, import.meta.dir);
 
@@ -105,7 +106,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
     return { count, cold: runs[0]!.ms, warm };
   }
 
-  // The 002 SC-002 base: the Arbareto bytes of a session on the same working files with a one-commit history.
+  // The 002 SC-002 one-commit base, a record only: the Arbareto bytes of a session on the same working files with a one-commit history.
   const bases = new Map<string, number>();
   async function base(spec: LargeSpec, w: World): Promise<number> {
     const known = bases.get(spec.name);
@@ -118,8 +119,8 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
     const s = await session(`${spec.name}-base`, repo, g(repo, ["rev-parse", "--show-toplevel"]).trim(), g(repo, ["rev-parse", "HEAD"]).trim());
     const sampler = startSampler(s.app.pid);
     try {
-      const bytes = await baseWindow(sampler);
-      console.log(`OBSERVATION ${TASK}: ${spec.name} memory base (one-commit repository): Arbareto ${mib(bytes)} MiB, median of ${WINDOW_MS / 1000} s`);
+      const { bytes, kinds } = await baseWindow(sampler);
+      console.log(`OBSERVATION ${TASK}: ${spec.name} memory base (one-commit repository, record only): Arbareto ${mib(bytes)} MiB, median of ${WINDOW_MS / 1000} s; split MiB: ${splitText(kinds)}`);
       bases.set(spec.name, bytes);
       return bytes;
     } finally {
@@ -137,7 +138,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
     await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v);
   }
   type Reply = { state: string; code?: string; result?: { matches?: number; startCount?: number } };
-  const reply = async (s: Session, command: string, n: number) => s.ipc.body<Reply>((await s.ipc.wait(command, n, STEP_LIMIT_MS))[n - 1]!);
+  const reply = async (s: Session, command: string, n: number) => ipcOf(s).body<Reply>((await ipcOf(s).wait(command, n, STEP_LIMIT_MS))[n - 1]!);
 
   // ---- B1, B2, B3, B9 ----
 
@@ -158,7 +159,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
             ...(spec === H1MP ? [{ label: `B3 F on the folder ${folder}`, key: "f", row: treeItem(`${folder}, 1`), path: folder, timeBudget: false }] : []),
           ];
           const git = new Map([...new Set(targets.map((t) => t.path))].map((path) => [path, oracle(w, path, `${tag}, ${path}`)]));
-          const baseBytes = await base(spec, w);
+          const oneCommit = await base(spec, w);
           const s = await session(`${spec.name}-${graph}`, w.repo, w.top, w.first);
           const sampler = startSampler(s.app.pid);
           const failures: string[] = [];
@@ -166,6 +167,11 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
             const open = await reply(s, "open_history", 1);
             expect({ state: open.state, startCount: open.result?.startCount }).toEqual({ state: "succeeded", startCount: w.input.split("\n").length - 1 });
             await toFile(s, w);
+            // The same-session base: the loaded History with the target file row, before the first search, once each IPC call has its reply.
+            await ipcQuiet(ipcOf(s), "the loaded History");
+            const sent = ipcOf(s).calls().length;
+            const { bytes: baseBytes, kinds } = await baseWindow(sampler);
+            console.log(`OBSERVATION ${TASK}: ${tag} memory base (the loaded History before the first search): Arbareto ${mib(baseBytes)} MiB, median of ${WINDOW_MS / 1000} s; ${ipcOf(s).calls().length - sent} IPC calls in the window; split MiB: ${splitText(kinds)}`);
             let cold = true;
             for (const t of targets) {
               const o = git.get(t.path)!;
@@ -175,7 +181,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
               for (let run = 0; run <= RUNS + 1; run++) {
                 const probe = run === RUNS + 1;
                 await focusOn(s.c, t.row, `the row of ${t.path}`);
-                const searches = s.ipc.finished("search_history").length;
+                const searches = ipcOf(s).finished("search_history").length;
                 const cpu = cpuRecord(s.app.pid);
                 const from = Date.now();
                 let ms = 0;
@@ -189,7 +195,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
                 cpu(`${tag}, ${t.label}, run ${run}`);
                 const p = await peak(sampler, from, to);
                 grown = Math.max(grown, p.bytes - baseBytes);
-                console.log(`OBSERVATION ${TASK}: memory ${tag}, ${t.label}, run ${run}: peak Arbareto ${mib(p.bytes)} MiB, minus the base ${mib(p.bytes - baseBytes)} MiB; Git apart, peak ${mib(p.git)} MiB; split MiB: ${p.split}`);
+                console.log(`OBSERVATION ${TASK}: memory ${tag}, ${t.label}, run ${run}: peak Arbareto ${mib(p.bytes)} MiB, minus the same-session base ${mib(p.bytes - baseBytes)} MiB, minus the one-commit base ${mib(p.bytes - oneCommit)} MiB (record only); Git apart, peak ${mib(p.git)} MiB; split MiB: ${p.split}`);
                 if (!probe && run === 0 && cold && t.timeBudget) {
                   cold = false;
                   console.log(`OBSERVATION ${TASK}: ${tag}, ${t.label}: cold (the first search of the session) ${r1(ms)} ms, budget ${r1(b1(o.cold))} ms (Git run 0 ${r1(o.cold)} ms)`);
@@ -202,7 +208,22 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
               if (t.timeBudget && m > b1(o.warm)) failures.push(`${tag}, ${t.label}: warm median ${r1(m)} ms`);
               console.log(`OBSERVATION ${TASK}: ${tag}, ${t.label}: the most the view added ${mib(grown)} MiB, budget ${mib(SEARCH_BYTES)} MiB`);
               if (grown > SEARCH_BYTES) failures.push(`${tag}, ${t.label}: memory ${mib(grown)} MiB`);
+              // T069: the untimed memory runs, apart from the timed series, because a forced garbage collection changes timing.
+              const runs: Held[] = [];
+              for (let run = 1; run <= MEMORY_RUNS; run++) {
+                await focusOn(s.c, t.row, `the row of ${t.path}`);
+                const searches = ipcOf(s).finished("search_history").length;
+                await press(s.c, t.key);
+                await until<string | null>(s.c, "the final count", COUNT, (v) => v === finalText(o.count), SEARCH_LIMIT_MS);
+                const r = await reply(s, "search_history", searches + 1);
+                if (r.state !== "succeeded" || r.result?.matches !== o.count) throw new Error(`${t.label} memory run ${run}: the search gave ${js(r)}, Git lists ${o.count} commits`);
+                runs.push(await held(s.c, sampler, `${tag}, ${t.label}, memory run ${run}`));
+                await press(s.c, "h", MOD.Ctrl | MOD.Shift);
+                await until<boolean>(s.c, "the cleared path filter", `${CHIP} === null && ${COUNT} === null && ${SETTLED}`, (v) => v);
+              }
+              if (runs.length > 0) plateau(`${tag}, ${t.label}`, runs);
             }
+            if (MEMORY_RUNS > 0) await snapshot(s.c, `${tag}, after the searches`);
             expect(failures).toEqual([]);
           } finally {
             await sampler.stop();
@@ -227,14 +248,14 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
         const row = treeItem(`${basename(w.path)}, ${w.status}`);
         for (let run = 0; run < CANCEL_RUNS; run++) {
           await focusOn(s.c, row, "the file row");
-          const searches = s.ipc.finished("search_history").length;
+          const searches = ipcOf(s).finished("search_history").length;
           await press(s.c, "f");
           await focusOn(s.c, CANCEL, "the path search Cancel button");
           const during = descendants(s.app.pid).filter((r) => /^git/i.test(r.name));
           // The stop is the arrival of the search reply, read on the test clock: an upper bound.
           const sent = performance.now();
           const [shown] = await timed(s.c, `cancel-${run}`, [`!(${PATH_PROGRESS}) && ${CHIP} === null`], () => press(s.c, "Enter"));
-          await s.ipc.wait("search_history", searches + 1, STEP_LIMIT_MS);
+          await ipcOf(s).wait("search_history", searches + 1, STEP_LIMIT_MS);
           const stopped = performance.now() - sent;
           const r = await reply(s, "search_history", searches + 1);
           // A search that finished before Cancel is no valid run.

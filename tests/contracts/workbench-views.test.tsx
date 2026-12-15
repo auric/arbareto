@@ -90,7 +90,7 @@ async function closeMenus() {
 
 describe("views (FR-033, FR-068, data-model §14)", () => {
   test("the store keeps one view per worktree, and Settings returns to the earlier view", () => {
-    const store = createWorkbench({ bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise(() => {}) }), target: () => null, mutationEnded: async () => {}, refreshHistory: () => {} });
+    const store = createWorkbench({ bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise(() => {}) }), target: () => null, mutationEnded: async () => null, refreshHistory: () => {} });
     expect(store.view("a")).toBe("history");
     store.setView("a", "commit");
     expect(store.view("a")).toBe("commit");
@@ -736,7 +736,7 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     const store = createWorkbench({
       bridge: contractChecked({ readBranches: () => new Promise((resolve) => pending.push(resolve as never)) as never, listRemotes: () => new Promise(() => {}) }),
       target: () => target,
-      mutationEnded: async () => {},
+      mutationEnded: async () => null,
       refreshHistory: () => {},
     });
     const entry = (name: string) => ({ ref: `refs/heads/${name}`, kind: "local", name, invalidUtf8: false, oid: oid(1), upstream: null, tracking: null, heldBy: null, current: false, localName: null });
@@ -765,7 +765,7 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     const store = createWorkbench({
       bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise((resolve) => pending.push(resolve as never)) as never }),
       target: () => target,
-      mutationEnded: async () => {},
+      mutationEnded: async () => null,
       refreshHistory: () => {},
     });
     const remotesView = (name: string) => ({ rows: [{ name, fetchUrls: [], pushUrls: [], trackingCount: 0, tracking: { prefix: `refs/remotes/${name}/` }, pushDefault: [], editable: true, renameBlocked: null, token: "f".repeat(64) }], overBound: null, rewriteRules: 0, pushDefaultMultiple: [], legacyNames: [] });
@@ -811,7 +811,7 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     const store = createWorkbench({
       bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise((resolve) => pending.push(resolve as never)) as never }),
       target: () => target,
-      mutationEnded: async () => {},
+      mutationEnded: async () => null,
       refreshHistory: () => {},
     });
     const remotesView = (name: string) => ({ rows: [{ name, fetchUrls: [], pushUrls: [], trackingCount: 0, tracking: { prefix: `refs/remotes/${name}/` }, pushDefault: [], editable: true, renameBlocked: null, token: "f".repeat(64) }], overBound: null, rewriteRules: 0, pushDefaultMultiple: [], legacyNames: [] });
@@ -852,7 +852,7 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     const store = createWorkbench({
       bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise((resolve) => pending.push(resolve as never)) as never }),
       target: () => target,
-      mutationEnded: async () => {},
+      mutationEnded: async () => null,
       refreshHistory: () => {},
     });
     const remotesView = (name: string) => ({ rows: [{ name, fetchUrls: [], pushUrls: [], trackingCount: 0, tracking: { prefix: `refs/remotes/${name}/` }, pushDefault: [], editable: true, renameBlocked: null, token: "f".repeat(64) }], overBound: null, rewriteRules: 0, pushDefaultMultiple: [], legacyNames: [] });
@@ -872,7 +872,7 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
 
   // Feature 022 plan.md D16: a sidebar item opens Settings "Remotes" with a start. Each item gives a new round, also while Settings shows.
   test("setView keeps the start of a Settings open until the next setView or clearSettingsStart", () => {
-    const store = createWorkbench({ bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise(() => {}) }), target: () => null, mutationEnded: async () => {}, refreshHistory: () => {} });
+    const store = createWorkbench({ bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise(() => {}) }), target: () => null, mutationEnded: async () => null, refreshHistory: () => {} });
     const prune = { action: "prune" as const, remote: "origin" };
     const rename = { action: "rename" as const, remote: "upstream" };
     expect(store.settingsStart("a")).toBeNull();

@@ -407,6 +407,41 @@ describe("approvals", () => {
 });
 
 describe("service session", () => {
+  // 003 plan.md D12: a review waits for the reconcile read, and a REPOSITORY_CHANGED review waits for the pending reads (contract §9). A new service session can leave those reads without a reply.
+  const refusal = (code: string) => ({ requestId: crypto.randomUUID(), state: "rejected", code }) as BridgeResponse;
+  test("a review that waits for a held reconcile read settles after a service-session event", async () => {
+    const o = await opened();
+    void o.requests.mutationEnded("runWorkbench", { requestId: crypto.randomUUID(), state: "succeeded", repositoryGeneration: 1 });
+    await flush();
+    const sent: unknown[] = [];
+    let settled = false;
+    void o.requests.review({ repositoryId: REPOSITORY, repositoryGeneration: 1 }, async (t) => (sent.push(t), refusal("UNKNOWN_TARGET"))).then(() => (settled = true));
+    await flush();
+    expect(sent).toEqual([]);
+    o.requests.serviceSession();
+    await flush();
+    expect(settled).toBe(true);
+    expect(sent).toEqual([{ repositoryId: REPOSITORY, repositoryGeneration: 1 }]);
+    o.requests.dispose();
+  });
+
+  test("a REPOSITORY_CHANGED review that waits for a held read settles after a service-session event with its refusal and no second request", async () => {
+    const o = await opened();
+    o.requests.refresh();
+    await flush();
+    const sent: unknown[] = [];
+    let answer = null as BridgeResponse | null;
+    void o.requests.review({ repositoryId: REPOSITORY, repositoryGeneration: 1 }, async (t) => (sent.push(t), refusal("REPOSITORY_CHANGED"))).then((r) => (answer = r));
+    await flush();
+    expect(sent).toHaveLength(1);
+    expect(answer).toBeNull();
+    o.requests.serviceSession();
+    await flush();
+    expect(answer!.code).toBe("REPOSITORY_CHANGED");
+    expect(sent).toHaveLength(1);
+    o.requests.dispose();
+  });
+
   test("a service-session event sends one restoreWorkspace and blocks mutations until a refresh: true read succeeds", async () => {
     const o = await shown();
     o.requests.serviceSession();

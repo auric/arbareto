@@ -88,7 +88,7 @@ export type CommitTrayProps = {
   trustReason?: string | null;
   onOperation?(op: StatusOperation): void;
   /** A terminal `commit` response, or a refused `reviewCommit`. The read after it reconciles the view (contract §3). It can resolve when that read ends. */
-  onEnded?(response: BridgeResponse): void | Promise<void>;
+  onEnded?(response: BridgeResponse): void | Promise<unknown>;
   fieldRef?: Ref<HTMLTextAreaElement>;
   /** Feature 003 FR-038: Commit and push runs this after a `succeeded` commit. Without it, the tray shows no Commit and push. */
   onPush?(): void;

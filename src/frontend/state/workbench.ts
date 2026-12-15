@@ -45,7 +45,7 @@ export type WorkbenchDeps = {
   /** The repository and its newest generation, or null. */
   target(): Target | null;
   /** The 001 reconcile read after a mutation outcome (`Requests.mutationEnded`). It also starts `readRefs`. */
-  mutationEnded(operation: string, response: BridgeResponse): Promise<void>;
+  mutationEnded(operation: string, response: BridgeResponse): Promise<string | null>;
   /** Opens a new 002 view. The view keeps the selected commit by its OID. */
   refreshHistory(): void;
 };
@@ -153,11 +153,12 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     setCommitView(key: string, patch: Partial<CommitViewState>) {
       set({ commit: { ...state.commit, [key]: { ...(state.commit[key] ?? COMMIT_VIEW), ...patch } } });
     },
-    /** Contract Δ8: the reads after a `runWorkbench` or `applyFiles` outcome. The new view shows no refs-changed notice (002 FR-005 change). `action` is the reviewed workbench action, when the caller knows it. */
-    ended(operation: "runWorkbench" | "applyFiles", response: BridgeResponse, action?: string) {
+    /** Contract Δ8: the reads after a `runWorkbench` or `applyFiles` outcome. The new view shows no refs-changed notice (002 FR-005 change). `action` is the reviewed workbench action, when the caller knows it. Resolves with the snapshot ID of the reconcile read, or null. */
+    ended(operation: "runWorkbench" | "applyFiles", response: BridgeResponse, action?: string): Promise<string | null> {
       if (action === undefined || !KEEPS_HISTORY.has(action)) refreshHistory();
-      void mutationEnded(operation, response);
+      const reconciled = mutationEnded(operation, response);
       readBranches();
+      return reconciled;
     },
   };
 }

@@ -17,6 +17,7 @@ import { caseTest, type RegistrationResult, type Service } from "./service-harne
 import { hostFor, register, TIMEOUT_MS, until, withSync } from "./sync-harness";
 
 printOrigin("../../src/git-service/remotes.ts", import.meta.dir);
+printOrigin("../../src/git-service/workbench-review.ts", import.meta.dir);
 useFixtureRoot();
 
 const SHELL = ["shell-double"] as const;
@@ -344,6 +345,26 @@ describeGit("remote-change: external changes (T010)", () => {
       expect(refusal(response)).toEqual({ state: "failed", code: "STALE_REVIEW", reason: "stale-remote" });
       expect(state(f)).toEqual(outside);
       expect(after.config).not.toEqual(outside.config);
+    });
+  }, TIMEOUT_MS);
+
+  // Contract operations.md "Run result": a change after the review gives STALE_REVIEW with stale-remote and no view. A new workspace generation is such a change.
+  caseTest("T010", "a workspace generation change after the review gives STALE_REVIEW stale-remote without a view; bytes stay", SHELL, async () => {
+    const f = fixture("t010-generation");
+    git(f, ["remote", "add", "--", "origin", "https://example.invalid/o.git"]);
+    await withSync("t010-generation", async (service) => {
+      const r = await register(service, f.repo);
+      const token = rowOf(await list(service, r), "origin").token;
+      const reviewed = await review(service, r, { action: "remote-change", remote: "origin", token, change: { kind: "set-push-url", url: "https://example.invalid/p.git" } });
+      expect(refusal(reviewed)).toEqual({ state: "succeeded", code: undefined, reason: undefined });
+      const bound = await generation(service, r);
+      f.h.write(`${f.repo}/new.txt`, "new\n");
+      expect(await generation(service, r)).toBe(bound + 1);
+      const kept = state(f);
+      const response = await run(service, r, reviewed.result!.workbenchToken);
+      expect(refusal(response)).toEqual({ state: "failed", code: "STALE_REVIEW", reason: "stale-remote" });
+      expect(response.result?.view).toBeUndefined();
+      expect(state(f)).toEqual(kept);
     });
   }, TIMEOUT_MS);
 

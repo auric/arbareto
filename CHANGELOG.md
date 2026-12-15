@@ -2,6 +2,60 @@
 
 Each section lists the changes that a user of Arbareto sees in that release.
 
+## [0.1.8] - UNRELEASED
+
+A preview release for Windows 11 x64.
+
+### Added
+
+- The diff toolbar has "Diff view options". The Whitespace menu has "Ignore whitespace changes", "Ignore all whitespace", "Ignore whitespace at line end", and "Show all whitespace".
+- "More context lines" and "Fewer context lines" change the number of lines around each change. "Show entire file" shows the full file with the changes marked.
+- "Word diff" shows the changed words in each line.
+- With other view options, the hunk and line actions are not available. "Default view" sets the default view again.
+- In History, the commit menu has "Mark for comparison". On a second commit, "Compare with marked commit" shows the changed files and the diff between the two commits.
+- "Compare with working tree" shows how the files on disk differ from a commit. The branch menu has "Compare with current branch".
+- The tag menu has "Delete tag…". Git deletes the local tag, and the remote keeps its copy.
+- "Push tag…" pushes only the selected tag to a remote. "Delete tag on remote…" deletes the remote tag only when it points to the same object as the local tag.
+- The branch menu has "Delete branches merged into <branch>…". A panel lists the merged local branches. Check the branches, then delete them in one step.
+- "Set upstream…" opens a panel with the remote-tracking branches. Select one, then select Set upstream. Remove upstream removes the upstream.
+- View ▸ "Git command log" shows the Git commands that Arbareto ran, with their exit codes and durations. You can save the log to a file.
+- "Go to commit" (Ctrl+Shift+G) selects a commit by its ID or by a reference.
+- Back (Alt+Left) and Forward (Alt+Right) go through the commits that you looked at.
+- "Filter options" filters History by author, committer, and commit date.
+- View ▸ "First parent only" shows only the first-parent history.
+- The branch and tag menus have "Show only this branch's history", "Add to shown history", and "Remove from shown history".
+- In the History list, type text to select the next loaded row whose subject starts with that text. Alt+Down and Alt+Up go to the next and the previous match.
+- In the Commit view, "Earlier messages" lists your recent commit messages. Select one to put it into the message box.
+- "Commit options" has "Add Signed-off-by", "Set author…", and "Start from template".
+- Settings ▸ Remotes lists each remote with its fetch URLs, its push URLs, and the default push remote. Credentials in a URL do not show.
+- On the Remotes page, you can add a remote, rename it, remove it, change its URL, and set a push URL. "Use as default push remote" sets the default push remote.
+- "Prune…" on a remote lists the remote-tracking branches whose remote branches no longer exist. After your confirmation, Git deletes them.
+- The References sidebar has a menu for each remote with "Manage remotes…", "Rename…", "Remove…", and "Prune…".
+- Bisect finds the commit that caused a bug. In History, the commit menu has "Start bisect: mark as bad…" and "Start bisect: mark as good…".
+- The bisect bar has Good, Bad, and Skip. History shows the bisect marks. At the end, Arbareto shows the first bad commit.
+- "Stop bisect…" ends the bisect. You can return to the start or stay at the current commit.
+- The Repository menu has "Add submodule…". Type the URL, the path, and an optional branch. Arbareto stages the new submodule. Commit the change to finish.
+- "Remove submodule…" removes a submodule. First, Arbareto makes sure that the submodule has no local changes and no unpushed commits.
+- "Synchronize submodule URLs…" writes the URLs of .gitmodules into the repository settings. "Initialize…" activates a submodule that is not active.
+- "Find in files…" (Ctrl+Shift+F) finds text in the files of a commit or in the working tree. The commit menu and the file menu have this item.
+- The search has "Match case", "Regular expression", and "Include untracked files". Select a match to see the file at that line. B opens Blame at the line, and D opens the diff.
+- Background fetch fetches the remotes on a schedule. It is off by default. Turn it on in Settings ▸ Background fetch.
+- Set the interval from 5 to 1,440 minutes, and fetch all remotes or only the default remote.
+- Background fetch shows no prompt and no window. It stops when you start another Git action.
+- Background fetch pauses on a metered connection and while the window is hidden or minimized. The status line shows the result of the last fetch.
+
+### Changed
+
+- "Save N files…" shows its progress in the status bar, with Cancel. Other Git actions wait until the save ends.
+- When you step through commits with the arrow keys, the focus stays in History. Only T moves the focus into the File tree.
+- After a commit that does not have the chosen file, the File tree shows that file again at the next commit that has it.
+
+### Fixed
+
+- The History list now keeps the selected row in view when the list height changes.
+- The Settings page list, the History filter, and the author column now follow the Windows text size.
+- Submodule reviews now ignore include.path settings in .gitmodules, as Git does. Before, a review could show a URL that Git does not use.
+
 ## [0.1.7] - 2026-12-13
 
 A preview release for Windows 11 x64.

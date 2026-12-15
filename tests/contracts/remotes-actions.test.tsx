@@ -166,6 +166,19 @@ describe("URL forms (FR-007, FR-009 to FR-011)", () => {
     expect(text(page())).toContain("This remote no longer exists.");
   });
 
+  // Spec FR-013: a merge that starts after the review refuses the run. Control mutation: drop the OPERATION_IN_PROGRESS line of `runNotice`.
+  test("a run refused with OPERATION_IN_PROGRESS shows the in-progress text, not the code", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Change URL…"));
+    await type(field("URL"), "https://git.example.invalid/n.git");
+    await click(button("Change URL", page()));
+    await answer(double.pending("reviewWorkbench"), reviewed(plan("set-url", "origin")));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "OPERATION_IN_PROGRESS" });
+    expect(text(page())).toContain("Wait for the merge, rebase, cherry-pick, or revert to end.");
+    expect(text(page())).not.toContain("OPERATION_IN_PROGRESS");
+  });
+
   test("the form, the running state, and the result sit under the row (mockup board Remotes-Forms)", async () => {
     const double = createRemotesDouble(THREE());
     await mountPage(RemotesPage, double);

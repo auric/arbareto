@@ -430,6 +430,23 @@ describeGit("remote-change: external changes (T010)", () => {
       expect({ state: response.state, code: response.code }).toEqual({ state: "failed", code: "OPERATION_IN_PROGRESS" });
     });
   }, TIMEOUT_MS);
+
+  // Control mutation: drop the `remote-change` entry of FACT_REFUSALS. The run then gives STALE_REVIEW stale-remote.
+  caseTest("T010", "spec FR-013: a merge that starts after the review refuses the run with OPERATION_IN_PROGRESS; the config stays", SHELL, async () => {
+    const f = fixture("t010-merge-run");
+    git(f, ["remote", "add", "--", "origin", "https://example.invalid/o.git"]);
+    await withSync("t010-merge-run", async (service) => {
+      const r = await register(service, f.repo);
+      const token = rowOf(await list(service, r), "origin").token;
+      const reviewed = await review(service, r, { action: "remote-change", remote: "origin", token, change: { kind: "set-url", url: "https://example.invalid/n.git" } });
+      expect(reviewed.state).toBe("succeeded");
+      const before = config(f);
+      f.h.write(`${f.repo}/.git/MERGE_HEAD`, `${head(f)}\n`);
+      const response = await run(service, r, reviewed.result!.workbenchToken);
+      expect({ state: response.state, code: response.code }).toEqual({ state: "failed", code: "OPERATION_IN_PROGRESS" });
+      expect(config(f)).toBe(before);
+    });
+  }, TIMEOUT_MS);
 });
 
 describeGit("remote-change: Rename and Remove (T012)", () => {

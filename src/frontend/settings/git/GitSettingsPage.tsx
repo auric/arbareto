@@ -85,6 +85,8 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     });
   }, [bridge, repositoryId]);
   useEffect(() => reload(), [reload, repositoryGeneration]);
+  // A message of another repository never shows. A reload of the same repository keeps the message that led to it.
+  useEffect(() => setMessage(null), [repositoryId]);
 
   function change(scope: Writable, value: ConfigValue, next: string | null) {
     const entry = own(value, scope);

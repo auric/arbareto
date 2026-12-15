@@ -426,22 +426,28 @@ describe("service session", () => {
     o.requests.dispose();
   });
 
-  test("a REPOSITORY_CHANGED review that waits for a held read settles after a service-session event with its refusal and no second request", async () => {
-    const o = await opened();
-    o.requests.refresh();
-    await flush();
-    const sent: unknown[] = [];
-    let answer = null as BridgeResponse | null;
-    void o.requests.review({ repositoryId: REPOSITORY, repositoryGeneration: 1 }, async (t) => (sent.push(t), refusal("REPOSITORY_CHANGED"))).then((r) => (answer = r));
-    await flush();
-    expect(sent).toHaveLength(1);
-    expect(answer).toBeNull();
-    o.requests.serviceSession();
-    await flush();
-    expect(answer!.code).toBe("REPOSITORY_CHANGED");
-    expect(sent).toHaveLength(1);
-    o.requests.dispose();
-  });
+  // Control mutation: return the first REPOSITORY_CHANGED response after a reset in the second wait. Both cases below turn red.
+  for (const [name, reset] of [
+    ["a service-session event", (o: Awaited<ReturnType<typeof opened>>) => o.requests.serviceSession()],
+    ["a new open of the same repository", (o: Awaited<ReturnType<typeof opened>>) => o.requests.open({ repositoryId: REPOSITORY, generation: 1, worktreeKey: WORKTREE_KEY })],
+  ] as const) {
+    test(`a REPOSITORY_CHANGED review that waits for a held read settles after ${name} with UNKNOWN_TARGET and no second request`, async () => {
+      const o = await opened();
+      o.requests.refresh();
+      await flush();
+      const sent: unknown[] = [];
+      let answer = null as BridgeResponse | null;
+      void o.requests.review({ repositoryId: REPOSITORY, repositoryGeneration: 1 }, async (t) => (sent.push(t), refusal("REPOSITORY_CHANGED"))).then((r) => (answer = r));
+      await flush();
+      expect(sent).toHaveLength(1);
+      expect(answer).toBeNull();
+      reset(o);
+      await flush();
+      expect({ state: answer?.state, code: answer?.code }).toEqual({ state: "rejected", code: "UNKNOWN_TARGET" });
+      expect(sent).toHaveLength(1);
+      o.requests.dispose();
+    });
+  }
 
   test("a service-session event sends one restoreWorkspace and blocks mutations until a refresh: true read succeeds", async () => {
     const o = await shown();

@@ -117,7 +117,7 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
-  const clearRef = useRef<HTMLButtonElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const latest = useRef(log);
   latest.current = log;
   // A Clear makes earlier reads stale. `busy` keeps one read in flight.
@@ -163,6 +163,14 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
     const index = rows.findIndex((r) => r.sequence === focusSequence);
     if (index < 0) return;
     const plain = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+    // The listbox itself holds the focus only after Clear. No row is selected, so a move key enters the first row and no key copies.
+    if (event.target === listRef.current) {
+      if (plain && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+        event.preventDefault();
+        focusRow(rows[0]!.sequence);
+      }
+      return;
+    }
     const step = (to: number) => {
       event.preventDefault();
       focusRow(rows[Math.max(0, Math.min(rows.length - 1, to))]!.sequence);
@@ -204,7 +212,7 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
         s.generation++;
         // 018 plan.md D4 note 2026-12-15: the empty panel disables Clear and drops every row. Chromium then moves the focus to `body`, out of reach of Escape.
         const focus = document.activeElement;
-        if (focus !== null && (focus === clearRef.current || listRef.current?.contains(focus))) listRef.current?.focus();
+        if (focus !== null && (actionsRef.current?.contains(focus) || listRef.current?.contains(focus))) listRef.current?.focus();
         // The ring is empty, and the counter stays: the next record gets `last + 1`.
         const last = latest.current?.last ?? 0;
         const next: Log = { rows: [], first: last + 1, last, cut: false };
@@ -216,7 +224,7 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
   };
 
   const actions = (
-    <>
+    <div ref={actionsRef} className="contents">
       <Button variant="outline" size="sm" disabled={shown === null} onClick={() => shown !== null && copy(rowText(shown))}>
         {TEXTS.copy}
       </Button>
@@ -226,10 +234,10 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
       <Button variant="outline" size="sm" disabled={nothing || saving} onClick={save}>
         {TEXTS.saveAs}
       </Button>
-      <Button ref={clearRef} variant="outline" size="sm" disabled={nothing} onClick={clear}>
+      <Button variant="outline" size="sm" disabled={nothing} onClick={clear}>
         {TEXTS.clear}
       </Button>
-    </>
+    </div>
   );
 
   return (

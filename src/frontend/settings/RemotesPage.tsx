@@ -283,6 +283,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   function runNotice(response: BridgeResponse, remote: string | null): Notice | null {
     if (response.state === "succeeded" || response.state === "canceled") return null;
     const reason = reasonOf(response);
+    if (response.code === "OPERATION_IN_PROGRESS") return { remote, text: T.inProgress };
     if (reason === "remote-missing") return { remote, text: T.missing };
     if (reason === "remote-exists") return { remote, text: T.exists };
     if (reason === "stale-remote") return { remote, text: T.stale };

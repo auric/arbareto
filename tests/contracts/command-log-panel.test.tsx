@@ -11,6 +11,8 @@
 // Control mutation (T1): count `text.length` in place of the UTF-8 bytes. The 8 MiB case sends and turns red.
 // Control mutation (T2): show the cut line only for the read that has `cut: true`. The "stays after an uncut read" case turns red.
 // Control mutation (Clear focus): remove the focus move in `clear`. The "focus to the empty list" case turns red.
+// Control mutation (Clear focus on an action): test only Clear and the list in `clear`. The Copy, Copy all, and Save as… cases turn red.
+// Control mutation (focused listbox): remove the listbox branch of `onKeyDown`. The "ArrowDown on the focused list" case turns red.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { act } from "react";
@@ -375,6 +377,45 @@ describe("T021 keyboard, Copy, Copy all, Save as…, Clear, and Close (FR-005, F
     expect(list().tabIndex).toBe(-1);
     await press(document.activeElement!, "Escape");
     expect(panel()).toBeNull();
+  });
+
+  for (const label of ["Copy", "Copy all", "Save as…"]) {
+    test(`Clear with the focus on ${label} moves the focus to the empty list, and Escape then closes the panel`, async () => {
+      records = [record(1, ["status"])];
+      await mount();
+      await openPanel();
+      await click(rowOf(1)!);
+      const action = button(label, panel()!);
+      await act(async () => action.focus());
+      expect(document.activeElement).toBe(action);
+      await act(async () => button("Clear", panel()!).click());
+      await settle();
+      expect(rows()).toHaveLength(0);
+      expect(document.activeElement).toBe(list());
+      await press(document.activeElement!, "Escape");
+      expect(panel()).toBeNull();
+    });
+  }
+
+  test("after Clear, ArrowDown on the focused list with new rows focuses and selects the first row, and Ctrl+C on the list copies nothing", async () => {
+    records = [record(1, ["status"])];
+    const { time } = await mount();
+    await openPanel();
+    const clear = button("Clear", panel()!);
+    await act(async () => clear.focus());
+    await click(clear);
+    expect(document.activeElement).toBe(list());
+    records = [record(2, ["log"]), record(3, ["fetch"])];
+    await time.fire(1000);
+    expect(rows()).toHaveLength(2);
+    expect(document.activeElement).toBe(list());
+    await press(list(), "c", { ctrlKey: true });
+    await press(list(), "Enter");
+    expect(copied).toEqual([]);
+    await press(list(), "ArrowDown");
+    expect(active()?.dataset.sequence).toBe("3");
+    expect(selected().map((r) => r.dataset.sequence)).toEqual(["3"]);
+    expect([list(), ...rows()].filter((e) => e.tabIndex >= 0)).toEqual([rowOf(3)!]);
   });
 
   test("Close removes the panel and Escape closes it too", async () => {

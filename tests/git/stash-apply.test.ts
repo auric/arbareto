@@ -614,6 +614,43 @@ describe("stash apply and pop (T041)", () => {
       },
     );
   }, TIMEOUT_MS);
+
+  // The seam is the exit reply of the apply step: the process ended, and the service has not seen the exit yet.
+  caseTest("T121", "plan.md D8 step 1 and data-model §9 (e): another writer drops the reviewed entry after the Pop apply step exits; the list read before the drop starts after the apply, so no drop step starts; the run gives differing effects with kept-stash-changed and the applied changes, as Git's own steps on a copy", SHELL, () =>
+    withService({ name: "t121-pop-list" }, async (service) => {
+      const repo = stashed("t121-pop-list", ["reviewed"]);
+      const [target] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, POP(target));
+      const c = copy(repo);
+      oracleApply(c, target, true);
+      git(c, ["stash", "drop", "--quiet", "refs/stash@{0}"]);
+      const apply = applyArgs(target, true).join("\0");
+      let writes = 0;
+      const release = service.runner.holdExit((call) => {
+        if (writes === 0 && call.arguments.join("\0") === apply) {
+          writes++;
+          git(repo, ["stash", "drop", "--quiet", "refs/stash@{0}"]);
+        }
+        return false;
+      });
+      try {
+        const from = service.runner.calls.length;
+        const response = await runApply(service, r, rv.workbenchToken);
+        expect(writes).toBe(1);
+        expect({ ...outcome(response), result: response.result }).toEqual({
+          ...DIFFERING,
+          result: { action: "stash-pop", stash: { oid: target, state: "kept-stash-changed" }, changed: listed(["f.txt"]), conflicted: NONE, retryWithoutIndex: false, removed: [] },
+        });
+        expect(steps(service, from)).toEqual([applyArgs(target, true)]);
+        expect(state(repo)).toEqual(state(c));
+        expect(stashOids(repo)).toEqual([]);
+      } finally {
+        release();
+      }
+    }),
+    TIMEOUT_MS,
+  );
 });
 
 // ---- Feature 015 fix pass, test-first (T083, research.md R18) ----

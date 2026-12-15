@@ -1214,7 +1214,8 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
   }
   // User decision 2026-12-15 (T121): B8 waits for idle after the outside change. The 1 s change poll (requests.ts `tick`) ran into a measured open.
   // Unfocused, requests.ts sends no poll. Focused, the change read is the first `read_workspace` sent after `from` that ended.
-  // requests.ts `onWorkspace`: a `full` reply sends `read_refs`. `onRefs` then sends `read_stashes`, because a stash is or was listed in each B8 state.
+  // requests.ts `onWorkspace`: a `full` reply sends `read_refs`. `onRefs` sends `read_stashes` only when the page list holds an entry or the refs reply holds a `stash` ref.
+  // After the outside drop of the last entry, neither holds, so the chain ends at `read_refs`.
   // Unverified: the start of the `read_submodule_work` page cycle after the change read. The wait checks only that no page read is in flight.
   const QUIET = [...IDLE, "read_submodule_work"];
   async function pollQuiet(s: Session, from: number, label: string): Promise<void> {
@@ -1227,7 +1228,8 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
       const change = ended("read_workspace", -Infinity);
       if (change !== null && full === null) full = (await s.ipc.body<{ result?: { readKind?: string } }>(change)).result?.readKind === "full";
       const refs = change !== null && full === true ? ended("read_refs", change.end!) : null;
-      const chainEnded = change !== null && (full === false || (refs !== null && ended("read_stashes", refs.end!) !== null));
+      const silent = refs !== null && !(await s.ipc.body<{ result?: { refs?: { kind?: string }[] } }>(refs)).result?.refs?.some((ref) => ref.kind === "stash") && (await s.c.evaluate<boolean>(groupShows([])));
+      const chainEnded = change !== null && (full === false || (refs !== null && (silent || ended("read_stashes", refs.end!) !== null)));
       if (quiet && (!focused || chainEnded)) return;
       if (performance.now() >= end) throw new Error(`${label}: the change poll chain did not end within ${STEP_LIMIT_MS} ms: focus ${focused}, change read ${change !== null}, full ${full}, read_refs ${refs !== null}, ${QUIET.map((command) => `${command}=${s.ipc.pending(command).length}`).join(", ")}`);
     }

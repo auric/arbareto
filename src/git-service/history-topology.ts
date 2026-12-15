@@ -192,8 +192,16 @@ export class HistoryTopology {
     return this.parentIds.subarray(this.parentStart[row]!, this.graphEnd(row));
   }
 
-  // The end of the graph parents of row `row` in the CSR.
-  private graphEnd(row: number): number {
+  /** The CSR of the parent IDs. The graph parents of row r are at `graphStart(r)` to `graphEnd(r)`. The table stays valid until the next `push`. */
+  parentTable(): Int32Array {
+    return this.parentIds;
+  }
+
+  graphStart(row: number): number {
+    return this.parentStart[row]!;
+  }
+
+  graphEnd(row: number): number {
     const end = this.parentStart[row + 1]!;
     return this.firstParent ? Math.min(end, this.parentStart[row]! + 1) : end;
   }

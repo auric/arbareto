@@ -219,3 +219,112 @@ test("noEarlier refuses a match that is not settled", () => {
   expect(graph.settled()).toBe(1);
   expect(graph.noEarlier(0)).toBe(true);
 });
+
+// The `step` and `union` of trunk 86c94756, before the parent range and the early return. They are the oracle for the test below.
+// The copy records an edge as a tuple, and `hasParents` replaces the flag bits.
+class TrunkReducedGraph {
+  private readonly pending = new Map<number, Uint32Array>();
+  private readonly childOf = new Map<number, number[]>();
+  readonly edges: [number, number, boolean][] = [];
+  readonly hasParents: boolean[] = [];
+  matches = 0;
+
+  step(commit: number, parents: ArrayLike<number>, match: boolean): void {
+    const s = this.pending.get(commit) ?? new Uint32Array(0);
+    this.pending.delete(commit);
+    let t = s;
+    if (match) {
+      const q = this.matches++;
+      this.hasParents[q] = parents.length > 0;
+      const direct = this.childOf.get(commit);
+      for (const m of s) this.edges.push([m, q, direct?.includes(m) ?? false]);
+      t = Uint32Array.of(q);
+    }
+    this.childOf.delete(commit);
+    if (t.length === 0) return;
+    for (let k = 0; k < parents.length; k++) {
+      const p = parents[k]!;
+      const held = this.pending.get(p);
+      this.pending.set(p, held === undefined ? t : trunkUnion(held, t));
+      if (match) {
+        const children = this.childOf.get(p);
+        if (children === undefined) this.childOf.set(p, [t[0]!]);
+        else children.push(t[0]!);
+      }
+    }
+  }
+
+  settled(): number {
+    let low = this.matches;
+    for (const a of this.pending.values()) if (a[0]! < low) low = a[0]!;
+    return low;
+  }
+}
+
+function trunkUnion(a: Uint32Array, b: Uint32Array): Uint32Array {
+  const out = new Uint32Array(a.length + b.length);
+  let i = 0;
+  let j = 0;
+  let n = 0;
+  while (i < a.length && j < b.length) {
+    const x = a[i]!;
+    const y = b[j]!;
+    out[n++] = x <= y ? x : y;
+    if (x <= y) i++;
+    if (y <= x) j++;
+  }
+  while (i < a.length) out[n++] = a[i++]!;
+  while (j < b.length) out[n++] = b[j++]!;
+  if (n === a.length) return a;
+  if (n === b.length) return b;
+  return out.slice(0, n);
+}
+
+// history-search.ts passes the topology CSR with a parent range. A first-parent view passes a range of one parent.
+test("random merge graphs: the CSR parent range gives the edges, the settled prefix, and noEarlier of the trunk step", () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const r = rng(seed);
+    const rows = 200 + Math.floor(r() * 400);
+    // Row IDs are not row numbers, as in the topology table. IDs at or above `rows` are parents that never stream.
+    const ids = Array.from({ length: rows + 20 }, (_, i) => i);
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(r() * (i + 1));
+      [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    }
+    const table: number[] = [];
+    const start: number[] = [];
+    const end: number[] = [];
+    const firstParent = seed % 4 === 0;
+    const density = r();
+    const trunk = new TrunkReducedGraph();
+    const graph = new ReducedGraph();
+    for (let row = 0; row < rows; row++) {
+      const count = r() < 0.05 ? 0 : r() < 0.25 ? 2 + Math.floor(r() * 3) : 1;
+      const parents = Array.from({ length: count }, () => ids[Math.min(rows + 19, row + 1 + Math.floor(r() * r() * 40))]!);
+      if (r() < 0.05 && count > 0) parents.push(parents[0]!);
+      // Filler IDs around the range must not reach the graph.
+      table.push(ids[Math.floor(r() * rows)]!);
+      start.push(table.length);
+      table.push(...parents);
+      end.push(firstParent ? Math.min(start[row]! + 1, table.length) : table.length);
+    }
+    const csr = Int32Array.from(table);
+    let processed = 0;
+    while (processed < rows) {
+      const stop = Math.min(rows, processed + 1 + Math.floor(r() * 50));
+      for (; processed < stop; processed++) {
+        const match = r() < density;
+        trunk.step(ids[processed]!, table.slice(start[processed]!, end[processed]!), match);
+        graph.step(ids[processed]!, csr, match, start[processed]!, end[processed]!);
+      }
+      expect(graph.matches).toBe(trunk.matches);
+      expect(graph.settled()).toBe(trunk.settled());
+      expect(Array.from({ length: graph.edges }, (_, i) => graph.edgeAt(i))).toEqual(trunk.edges.map(([from, to, direct]) => ({ from, to, direct })));
+    }
+    const settled = graph.settled();
+    for (let q = 0; q < settled; q++) expect(graph.noEarlier(q)).toBe(trunk.hasParents[q]! && !trunk.edges.some(([from]) => from === q));
+    checked += trunk.edges.length;
+  }
+  expect(checked).toBeGreaterThan(1000);
+});

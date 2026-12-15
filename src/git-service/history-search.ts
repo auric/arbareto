@@ -178,11 +178,12 @@ export class SearchMerge {
         break;
       }
     }
+    const parents = this.topology.parentTable();
     for (const known = this.known; this.processed < known; this.processed++) {
       const row = this.processed;
       const q = this.reduced.matches;
       const edges = this.reduced.edges;
-      this.reduced.step(this.topology.idOf(row), this.topology.parentIdsOf(row), q < this.count && this.matchRows[q] === row);
+      this.reduced.step(this.topology.idOf(row), parents, q < this.count && this.matchRows[q] === row, this.topology.graphStart(row), this.topology.graphEnd(row));
       for (let e = edges; e < this.reduced.edges; e++) this.link(e);
     }
     this.layout.extend(this.reduced.settled());

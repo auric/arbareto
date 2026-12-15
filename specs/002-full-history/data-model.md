@@ -20,7 +20,7 @@ One per service session (contract Δ5).
 | `complete` | boolean | True when Git exits 0 before the stop row of a load (contract Δ3). |
 | `load` | null or `{operationId, stop}` | `stop` is a row count, `open` for an `{oid}` need before the commit streams, or `end`. One load per view. |
 | `limited` | boolean | True after the load reached `HISTORY_VIEW_COMMITS`. The rows stay, and the view states the limit. |
-| `lanes` | integer, 1 to 24 | The most lanes so far. It never shrinks (spec FR-016). |
+| `lanes` | integer, 1 to 24 | The most lanes so far. It never shrinks (spec FR-016). In filter mode (feature 014), it is the most lanes over the matches laid out so far. The layout grows with each page request, so the graph column can widen while the user scrolls. |
 | `stale` | null or `{code, reason}` | Contract Δ8 lists the conditions. |
 | `operations` | at most 3 | The load, the search, and the text read. Each has its own Job. |
 

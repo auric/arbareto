@@ -87,7 +87,7 @@ export class SearchMerge {
   // The reduced edges of each match as a list: `first[q]` is the newest edge from match q, and `next[e]` is the edge before edge e. -1 ends a list.
   private first = new Int32Array(64).fill(-1);
   private next = new Int32Array(64);
-  /** The filter-mode layout over the settled matches (plan.md D4). */
+  /** The filter-mode layout over the settled matches that `cells` requested (plan.md D4). */
   readonly layout: HistoryLayout;
 
   constructor(
@@ -178,14 +178,14 @@ export class SearchMerge {
         break;
       }
     }
+    const parents = this.topology.parentTable();
     for (const known = this.known; this.processed < known; this.processed++) {
       const row = this.processed;
       const q = this.reduced.matches;
       const edges = this.reduced.edges;
-      this.reduced.step(this.topology.idOf(row), this.topology.parentIdsOf(row), q < this.count && this.matchRows[q] === row);
+      this.reduced.step(this.topology.idOf(row), parents, q < this.count && this.matchRows[q] === row, this.topology.graphStart(row), this.topology.graphEnd(row));
       for (let e = edges; e < this.reduced.edges; e++) this.link(e);
     }
-    this.layout.extend(this.reduced.settled());
   }
 
   /** The search stream ended with exit 0. Every match OID arrived. */
@@ -222,6 +222,8 @@ export class SearchMerge {
 
   /** The filter-mode cells of matches `start` to `end - 1`. A match that is not settled has no cell yet. */
   cells(start: number, end: number): (Cell | null)[] {
+    // Feature 014 B2: the layout covers only the requested settled rows, so `layout.lanes` counts the rows laid out so far.
+    this.layout.extend(Math.min(end, this.reduced.settled()));
     const built = Math.min(end, this.layout.rows);
     const cells: (Cell | null)[] = start < built ? this.layout.cellsOf({ start, end: built }).map((cell, i) => this.filterCell(start + i, cell)) : [];
     while (cells.length < end - start) cells.push(null);

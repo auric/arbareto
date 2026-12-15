@@ -83,8 +83,8 @@ export type SubmoduleUpdate = Omit<GroupState, "repositoryId" | "hosts"> & {
   /** Update anyway: the same token with `confirmHosts`. */
   confirmHosts(): void;
   dismissHosts(): void;
-  /** A Refresh: the next read lists the rows again. */
-  refreshed(): void;
+  /** A Refresh or a run. `read` gives the snapshot ID of its workspace read: a shown ID lists the rows at once. Otherwise, or without `read`, the next read with a new snapshot ID lists them. */
+  refreshed(read?: Promise<string | null>): void;
   /** The group moved focus to the line that waits. */
   attended(): void;
 };
@@ -265,7 +265,17 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
       const now = latest.current.current();
       if (now !== null) guarded(() => review(now.target, now.snapshotId, scope ?? null, false));
     },
-    refreshed: () => void (listAfter.current = latest.current.current()?.snapshotId ?? null),
+    refreshed: (read) => {
+      const arm = () => void (listAfter.current = latest.current.current()?.snapshotId ?? null);
+      if (read === undefined) return arm();
+      // An equal full read keeps the snapshot ID (contract §8), so the end of the read itself starts the list. A paged read shows its snapshot after the last page.
+      const id = latest.current.repositoryId;
+      void read.then((snapshotId) => {
+        if (latest.current.repositoryId !== id) return;
+        if (snapshotId !== null && latest.current.current()?.snapshotId === snapshotId) list();
+        else arm();
+      });
+    },
     attended: () => setState((s) => (s.attention ? { ...s, attention: false } : s)),
     confirmHosts: () => {
       const wait = shown.hosts;

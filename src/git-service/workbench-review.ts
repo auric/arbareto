@@ -396,7 +396,8 @@ export function createWorkbench(o: WorkbenchOptions) {
     // Feature 008 contract Δ3 `runWorkbench`: any difference of the frame's observation gives `revert-changed`. The 005 contract names no reason for a HEAD change.
     // Feature 015 contract Δ8: a HEAD or operation-state change of a stash action gives `stash-changed`.
     // Feature 023 plan.md D4: a HEAD change changes the range, so it gives `range-changed`.
-    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) || BISECT_ACTIONS.includes(action) || manage || action === "interactive-rebase" ? factsChanged : { code: "STALE_REVIEW" };
+    // Feature 022 contract `remote-change` run result: any change after the review gives `stale-remote`.
+    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) || BISECT_ACTIONS.includes(action) || manage || action === "interactive-rebase" || action === "remote-change" ? factsChanged : { code: "STALE_REVIEW" };
     return Bun.deepEquals(e.bound, again.bound, true) ? null : factsChanged;
   }
 

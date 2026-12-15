@@ -9,7 +9,7 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, menuItem, mountWorkbench, oid, press, refList, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, menuItem, mountWorkbench, oid, press, refList, settle, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/workbench.ts", import.meta.dir);
@@ -148,6 +148,36 @@ describe("sidebar items open the page Remotes (plan.md D16)", () => {
     expect(fake.field("New name")).toBeDefined();
     expect(fake.option("upstream").getAttribute("aria-selected")).toBe("true");
     expect(double.count("reviewSync")).toBe(1);
+  });
+});
+
+// Feature 003 plan.md D12: the read after a run gives the generation that the next review names. The service records the new generation with the reconcile read.
+describe("a review after a run names the generation of the reconcile read (003 plan.md D12)", () => {
+  test("a second change waits for the reconcile read of the first run and names its generation", async () => {
+    const world = remotesWorld({ answers: { listRemotes: () => succeeded(view([ORIGIN, UPSTREAM])) } });
+    const double = await mountWorkbench(workbench, world);
+    await item("upstream", "Rename…");
+    await until(() => page()?.querySelector('[aria-selected="true"]') != null);
+    await fake.type(fake.field("New name"), "company");
+    await click(button("Rename", page()!));
+    await answer(double.pending("reviewWorkbench"), fake.reviewed(fake.plan("rename", "upstream", { name: "company" })));
+    world.answers.readWorkspace = undefined;
+    await answer(double.pending("runWorkbench"), succeeded({ action: "remote-change", view: view([ORIGIN, remote("company")]) }));
+    const reconcile = double.pending("readWorkspace");
+    expect(reconcile).toBeDefined();
+    await click(fake.option("origin"));
+    await click(button("Change URL…", fake.toolbar()!));
+    await fake.type(fake.field("URL"), "https://git.example.invalid/n.git");
+    await click(button("Change URL", page()!));
+    console.log("reviews before the reconcile reply:", double.calls.filter((c) => c.operation === "reviewWorkbench").map((c) => JSON.stringify(c.args[0])).join(" "));
+    expect(double.count("reviewWorkbench")).toBe(1);
+    delete world.answers.readWorkspace;
+    await answer(reconcile, succeeded({ ...snapshot(world), generation: 2 }, { repositoryGeneration: 2 }));
+    await until(() => double.count("reviewWorkbench") === 2);
+    expect(double.calls.filter((c) => c.operation === "reviewWorkbench").map((c) => c.args)).toEqual([
+      [fake.TARGET, { action: "remote-change", remote: "upstream", token: UPSTREAM.token, change: { kind: "rename", name: "company" } }],
+      [{ ...fake.TARGET, repositoryGeneration: 2 }, { action: "remote-change", remote: "origin", token: ORIGIN.token, change: { kind: "set-url", url: "https://git.example.invalid/n.git" } }],
+    ]);
   });
 });
 

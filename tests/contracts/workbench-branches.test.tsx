@@ -7,7 +7,7 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, hoverTooltip, itemLabel, keyboardFocus, mountWorkbench, oid, press, refList, settings, settle, sizeSwitcherList, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, hoverTooltip, itemLabel, keyboardFocus, mountWorkbench, oid, press, refList, settings, settle, sizeSwitcherList, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 import { fixtureId } from "./bridge-contract";
 import { tagWorld } from "./tag-fake";
 
@@ -1268,6 +1268,32 @@ describe("017 branch panels (T029, T033)", () => {
     expect(text(panel.querySelector("h2")!)).toBe("Branches merged into origin/main");
     expect(panel.contains(document.activeElement)).toBe(true);
     expect(text(panel)).toContain("No branch is merged into origin/main.");
+  });
+
+  // Feature 001 contract §9: REPOSITORY_CHANGED sends one new request with the current generation.
+  test("an open review that gets REPOSITORY_CHANGED during a workspace read sends one new review with the generation of that read", async () => {
+    let refused = 0;
+    const changed = { requestId: fixtureId(0x7c1), state: "rejected", code: "REPOSITORY_CHANGED", repositoryGeneration: 2 };
+    const world = branchWorld((p) => (p.action === "set-upstream" && ++refused === 1 ? changed : answers(p)));
+    const double = await mountWorkbench(workbench, world);
+    world.answers.readWorkspace = undefined;
+    await click(button("Refresh"));
+    const read = double.pending("readWorkspace");
+    expect(read).toBeDefined();
+    await contextMenu(await sidebarRow("login-form"));
+    await click(openMenuItems().find((i) => itemLabel(i) === "Set upstream…")!);
+    delete world.answers.readWorkspace;
+    await answer(read, succeeded({ ...snapshot(world), generation: 2 }, { repositoryGeneration: 2 }));
+    await settle();
+    const sent = double.calls.filter((c) => c.operation === "reviewWorkbench").map((c) => c.args[0]);
+    console.log("open reviews:", JSON.stringify(sent));
+    expect(sent).toEqual([
+      { repositoryId: fixtureId(1), repositoryGeneration: 1 },
+      { repositoryId: fixtureId(1), repositoryGeneration: 2 },
+    ]);
+    const panel = section("upstream-panel")!;
+    expect(text(panel)).not.toContain("REPOSITORY_CHANGED");
+    expect([...panel.querySelectorAll('[role="option"]')].map((o) => text(o.firstElementChild!))).toEqual(["origin/login-page", "origin/main"]);
   });
 });
 

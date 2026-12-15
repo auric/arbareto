@@ -191,6 +191,10 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   // The newest comparison request. It is pending while its selectionId is `latestSelectionId` and not that of `shown`.
   let latest: ComparisonRequest | null = null;
   let reconciling: object | null = null;
+  // The end of the newest reconcile read. `reset` replaces it: a new service session can leave the old read without a reply.
+  let reconciled: Promise<unknown> = Promise.resolve();
+  // The waits of `review` for the workspace reads. `reset` ends them, so an interrupted review settles.
+  let reviewWaits: (() => void)[] = [];
   // Feature 027 FR-026: a `backgroundFetch` end event during a reconcile read. One full read follows that read.
   let backgroundDue = false;
   let historyInFlight = 0;
@@ -229,9 +233,9 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     set({ ...patch, blocked: blocked(next.workspace), sessionBlocked, capability: capability(next), reconciling: reconciling !== null });
   };
 
-  /** `onEnd` runs once when this read ends with any result, also after a newer open drops it. */
-  function readWorkspace(refresh: boolean, check: Check, isPoll = false, onEnd?: () => void) {
-    if (!repository) return void onEnd?.();
+  /** `onEnd` runs once when this read ends with any result, also after a newer open drops it. It gets the snapshot ID of the reply, or null. */
+  function readWorkspace(refresh: boolean, check: Check, isPoll = false, onEnd?: (snapshotId: string | null) => void) {
+    if (!repository) return void onEnd?.(null);
     if (!isPoll) userRead();
     const e = epoch;
     const token = {};
@@ -250,7 +254,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
         }
       : undefined;
     void bridge.readWorkspace({ repositoryId: repository.repositoryId }, { refresh, check }, onProgress).then((response) => {
-      if (e !== epoch) return void onEnd?.();
+      if (e !== epoch) return void onEnd?.(null);
       pendingReads--;
       if (refresh) userReads--;
       if (refresh && userReads === 0) set({ refreshing: false });
@@ -265,7 +269,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       if (pendingReads === 0) for (const resolve of settled.splice(0)) resolve();
       if (own) armPoll();
       readEnded();
-      onEnd?.();
+      onEnd?.(isSnapshot(response.result) ? response.result.snapshotId : null);
     });
     return token;
   }
@@ -536,11 +540,27 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     if (openView) history?.open();
   }
 
+  /** Resolves when no workspace read is in flight. Only a workspace read reply and `start` move the generation of `target`. */
+  const readsSettled = (): Promise<void> => (pendingReads === 0 ? Promise.resolve() : new Promise((resolve) => void settled.push(resolve)));
+
+  /** A wait of `review` for `read`. `reset` also ends it. */
+  const reviewWait = (read: Promise<unknown>) =>
+    new Promise<void>((resolve) => {
+      const end = () => {
+        reviewWaits = reviewWaits.filter((w) => w !== end);
+        resolve();
+      };
+      reviewWaits.push(end);
+      void read.then(end);
+    });
+
   function reset() {
     epoch++;
     repository = null;
     pendingReads = 0;
     settled = [];
+    reconciled = Promise.resolve();
+    for (const end of reviewWaits.splice(0)) end();
     userReads = 0;
     paging = null;
     shown = null;
@@ -564,8 +584,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     /** The repository and the newest generation of the open workspace (contract §2), or null. */
     target: () => (repository === null ? null : { repositoryId: repository.repositoryId, repositoryGeneration: generation }),
     track,
-    /** Resolves when no workspace read is in flight. Only a workspace read reply and `start` move the generation of `target`. */
-    readsSettled: (): Promise<void> => (pendingReads === 0 ? Promise.resolve() : new Promise((resolve) => void settled.push(resolve))),
+    readsSettled,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -581,13 +600,14 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       start(registration, true);
     },
 
-    /** The user Refresh action: F5, the header Refresh button, or the State unknown Refresh. */
-    refresh() {
-      if (!repository) return;
+    /** The user Refresh action: F5, the header Refresh button, or the State unknown Refresh. Resolves with the snapshot ID of its workspace read, or null. */
+    refresh(): Promise<string | null> {
+      if (!repository) return Promise.resolve(null);
       // plan.md Refresh row: F5 requests `readWorkspace` with `refresh: true` and a new history view together.
-      readWorkspace(true, "full");
+      const read = new Promise<string | null>((resolve) => void readWorkspace(true, "full", false, resolve));
       history?.refresh();
       set({ historyEpoch: state.historyEpoch + 1 });
+      return read;
     },
 
     selectEntry(entryId: string) {
@@ -632,15 +652,34 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       };
     },
 
-    /** Reads the workspace in full to reconcile after a mutation (contract §3). Resolves when the reconcile read ends. The caller shows the completion notice. */
-    mutationEnded(operation: string, response: BridgeResponse): Promise<void> {
+    /** Reads the workspace in full to reconcile after a mutation (contract §3). Resolves with the snapshot ID of the reconcile read, or null. The caller shows the completion notice. */
+    mutationEnded(operation: string, response: BridgeResponse): Promise<string | null> {
       if (APPROVAL_OPERATIONS.has(operation) && response.code !== undefined && APPROVAL_ENDED.has(response.code) && state.selection) requestComparison(state.selection.entryId);
       // Contract §9: an expired submodule token starts no Git process. The Submodules group answers it with a new `reviewSubmodules`, which a read would race.
-      if (operation === "updateSubmodules" && response.state === "rejected" && response.code === "APPROVAL_EXPIRED") return Promise.resolve(update({}));
-      return new Promise((resolve) => {
+      if (operation === "updateSubmodules" && response.state === "rejected" && response.code === "APPROVAL_EXPIRED") {
+        update({});
+        return Promise.resolve(null);
+      }
+      const read = new Promise<string | null>((resolve) => {
         reconciling = readWorkspace(false, "full", false, resolve) ?? null;
         update({});
       });
+      reconciled = read;
+      return read;
+    },
+
+    /**
+     * A repository review (003 plan.md D12): it waits for the reconcile read of the last mutation and names the newest generation.
+     * Contract §9: REPOSITORY_CHANGED sends one new request with the current generation, after the workspace reads end.
+     */
+    async review(target: { repositoryId: string; repositoryGeneration: number }, send: (target: { repositoryId: string; repositoryGeneration: number }) => Promise<BridgeResponse>): Promise<BridgeResponse> {
+      await reviewWait(reconciled);
+      const named = () => (repository?.repositoryId === target.repositoryId ? { ...target, repositoryGeneration: generation } : target);
+      const response = await send(named());
+      if (response.code !== "REPOSITORY_CHANGED") return response;
+      const e = epoch;
+      await reviewWait(readsSettled());
+      return e === epoch ? send(named()) : response;
     },
 
     /** Feature 024 plan.md D6: the Refresh of the bisect bar in the state `unknown`. */
@@ -656,7 +695,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
 
     /** The read after a trust approval is a full read (contract §3). */
     trustApproved(): Promise<void> {
-      return new Promise((resolve) => void readWorkspace(false, "full", false, resolve));
+      return new Promise((resolve) => void readWorkspace(false, "full", false, () => resolve()));
     },
 
     /** Contract §8 "Service restart": run `restoreWorkspace` again and block mutations until a `refresh: true` read succeeds. */

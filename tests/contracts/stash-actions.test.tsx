@@ -114,7 +114,7 @@ function actions(fields: Partial<Options> = {}, hold = false) {
         if (op.outcome !== undefined) state.outcomes.push(op.outcome);
       },
       onNotice: (node) => void (node === null ? undefined : state.notices.push(node)),
-      workbench: { ended: () => {} },
+      workbench: { ended: () => Promise.resolve(null) },
       ...fields,
     });
     return (

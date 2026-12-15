@@ -977,7 +977,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   };
   // Feature 026 plan.md D5: the File tree target of a selected commit match. The store calls it.
   const commitMatch = useRef<(oid: string, ref: MatchRef) => void>(() => {});
-  const [{ requests, historyView, store, inspection, stashInspections, ignore, commitTree, fileSearch }] = useState(() => {
+  const [{ requests, historyView, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge }] = useState(() => {
     // The two stores refer to each other: the requests open the view, and the view's `openHistory` counts as a workspace read.
     let view: HistoryStore | null = null;
     const requests = createRequests({
@@ -1074,7 +1074,13 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       () => view.getState().view?.viewId ?? null,
       (oid, ref) => commitMatch.current(oid, ref),
     );
-    return { requests, historyView: view, store, inspection, stashInspections, ignore, commitTree, fileSearch };
+    // The repository-level action surfaces get this bridge. Its reviews go through `Requests.review` (003 plan.md D12, contract §9).
+    // A prototype keeps every other method, also of a Proxy bridge, where a spread copies none.
+    const actionBridge: WorkbenchBridge = Object.assign(Object.create(bridge) as WorkbenchBridge, {
+      reviewWorkbench: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewWorkbench(t, payload, onProgress))) as WorkbenchBridge["reviewWorkbench"],
+      reviewSync: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewSync(t, payload, onProgress))) as WorkbenchBridge["reviewSync"],
+    });
+    return { requests, historyView: view, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge };
   });
   const reportOperation = useRef<(op: StatusOperation) => void>(() => {});
   // The latest environment: the given one, or a later read after a dismissal or a `service-session` event.
@@ -1288,7 +1294,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [connect, setConnect] = useState<{ repositoryId: string; operationId: string; name: string } | null>(null);
   // Feature 003 FR-004, FR-013, FR-040, and contract Δ8: the reads after each `sync` outcome. A new view keeps the selected commit and shows no refs-changed notice.
   const sync = useSync({
-    bridge,
+    bridge: actionBridge,
     askTrust,
     target: requests.target,
     repositoryId: state.repository?.repositoryId ?? null,
@@ -1425,8 +1431,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const stashEntry = stashShown !== null && stashShown.repository === state.repository && state.stashes !== null ? (state.stashes.entries[rowOf(state.stashes.entries, stashShown)] ?? null) : null;
   // A Refresh also lists the submodule rows again after its read (spec FR-077).
   const refresh = useLatest(() => {
-    submoduleUpdate.refreshed();
-    requests.refresh();
+    submoduleUpdate.refreshed(requests.refresh());
     store.readRemotes();
   });
   const selectCommit = useLatest((oid: string) => historyView.selectOid(oid));
@@ -2194,7 +2199,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const shownRefs = historyScope === "selected" ? historyRefs : null;
   const shownHistory = useMemo(() => ({ selected: shownRefs, setRefs: (refs: readonly string[]) => void historyView.setRefs(refs) }), [shownRefs, historyView]);
   const branches = useBranchActions({
-    bridge,
+    bridge: actionBridge,
     askTrust,
     target: requests.target,
     repositoryId,
@@ -2225,11 +2230,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onCompare: openComparison,
   });
   // Feature 017 plan.md D1 to D4: the tag menu of a sidebar tag row and its actions. Spec FR-017: only a running mutation blocks them.
-  const tagActions = useTagActions({ bridge, askTrust, target: requests.target, repositoryId, running: waiting, onOperation: setOperation, onNotice: setNotice, workbench: store, sync, shownHistory });
+  const tagActions = useTagActions({ bridge: actionBridge, askTrust, target: requests.target, repositoryId, running: waiting, onOperation: setOperation, onNotice: setNotice, workbench: store, sync, shownHistory });
   const onTagAction = useLatest(tagActions.onTag);
   // Feature 015 plan.md D10: the stash row menu, the popovers, the Drop dialog, and the outcomes.
   const stashActions = useStashActions({
-    bridge,
+    bridge: actionBridge,
     askTrust,
     target: requests.target,
     repositoryId,
@@ -2245,7 +2250,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const operationState = workspace?.operationState ?? "normal";
   // Feature 010 plan.md D1 and D13: the History commit menu. It blocks with the reason of the 004 actions.
   const commitMenu = useCommitActions({
-    bridge,
+    bridge: actionBridge,
     askTrust,
     target: requests.target,
     repositoryId,
@@ -2283,7 +2288,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     );
   // Feature 004 WP21 (spec FR-049 to FR-057): the worktree button, the sidebar Worktrees group, and the Add worktree panel.
   const worktrees = useWorktreeActions({
-    bridge,
+    bridge: actionBridge,
     askTrust,
     target: requests.target,
     repositoryId,
@@ -2308,14 +2313,15 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   });
   // Feature 025 plan.md D1 to D6: Add submodule, Synchronize submodule URLs, Initialize submodule, and Remove submodule.
   const submoduleManage = useSubmoduleManage({
-    bridge,
+    bridge: actionBridge,
     askTrust,
     target: requests.target,
     repositoryId,
     blockedReason: mutationReason,
     running: waiting,
     onOperation: setOperation,
-    onEnded: (response) => store.ended("runWorkbench", response),
+    // Feature 025 spec FR-006: the reconcile read after each run lists the submodule rows again.
+    onEnded: (response) => submoduleUpdate.refreshed(store.ended("runWorkbench", response)),
     onDock: () => {
       setIntegrate(null);
       setStash(null);
@@ -2762,7 +2768,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           <StashPanel
             key={stash.opened}
             askTrust={askTrust}
-            bridge={bridge}
+            bridge={actionBridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
             blockedReason={mutationReason}
             operationRunning={waiting}
@@ -2778,7 +2784,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             askTrust={askTrust}
             request={integrate.request}
             current={pushBranch}
-            bridge={bridge}
+            bridge={actionBridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
             blockedReason={mutationReason}
             operationRunning={waiting}
@@ -3315,7 +3321,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           {mainPanel === null && view === "settings" ? (
             <Suspense fallback={null}>
               <SettingsView
-                bridge={bridge}
+                bridge={actionBridge}
                 target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
                 wslDistro={workspace?.location.kind === "wsl" ? workspace.location.distro : null}
                 spelling={spelling.store}

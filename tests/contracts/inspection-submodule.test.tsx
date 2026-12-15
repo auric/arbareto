@@ -8,7 +8,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { b64, contextMenu, describedBy, entry, item, menuItem, menuLabels, openCommitView, pressKey, statusBar } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, click, createWorld, mountWorkbench, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, mountWorkbench, settle, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 // tasks.md T050 (feature 005, WP7). Story US6. Spec FR-044, FR-047 to FR-052, FR-067. Plan D11, D15 ("Submodules", "Parent button"), data-model §9, contract Δ3 `openSubmodule`, Δ12.
 
@@ -166,6 +166,66 @@ describe("availability (SubmoduleOpen board, FR-048, US6-3)", () => {
     await click(menuItem("Open submodule"));
     await settle();
     expect(double.pending("openSubmodule")!.args[0]).toEqual({ repositoryId: fixtureId(1), path: "lib" });
+  });
+});
+
+// Feature 025 spec FR-006: the group shows the new state after a run. Feature 004 plan.md D15 "Rows at rest": the first read after a run or a Refresh lists the rows.
+describe("the list after an Add run and after Refresh (025 FR-006, 004 plan.md D15)", () => {
+  const group = () => document.querySelector<HTMLElement>('[data-slot="submodules-group"]')!;
+  const field = (label: string) => document.getElementById([...document.querySelectorAll("label")].find((l) => text(l) === label)!.htmlFor) as HTMLInputElement;
+  async function typeInto(input: HTMLInputElement, value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+  }
+  const ADDED = [{ path: "lib" }, { path: "vendor/ui" }];
+
+  test("a done Add lists the rows after its reconcile read, and the new row shows", async () => {
+    const { world, double } = await setup([{ path: "lib" }]);
+    world.answers.reviewWorkbench = () => succeeded({ action: "submodule-add", plan: { path: "vendor/ui", relativeUrl: false, storedRepository: ".git/modules/vendor/ui", recordedAbsent: [] }, workbenchToken: fixtureId(0x9e3) });
+    world.answers.runWorkbench = () => succeeded({ action: "submodule-add", added: true, parts: { storedRepository: true, folder: true, modulesSection: true, indexEntry: true, settingsSection: true }, nested: false });
+    world.answers.reviewSubmodules = listed(ADDED);
+    const lists = double.count("reviewSubmodules");
+    await click(button("Add submodule", group()));
+    await typeInto(field("URL"), "https://example.invalid/ui.git");
+    await typeInto(field("Path"), "vendor/ui");
+    await click(button("Add (Ctrl+Enter)"));
+    await settle();
+    expect(double.count("runWorkbench")).toBe(1);
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+    expect(groupRow("vendor/ui")).not.toBeNull();
+  });
+
+  test("Refresh lists the rows again when its read keeps the snapshot ID", async () => {
+    const kept = snapshot(createWorld());
+    const { world, double } = await setup([{ path: "lib" }], { answers: { readWorkspace: () => succeeded(kept) } });
+    world.answers.reviewSubmodules = listed(ADDED);
+    const lists = double.count("reviewSubmodules");
+    const reads = double.count("readWorkspace");
+    await click(button("Refresh"));
+    await settle();
+    expect(double.count("readWorkspace")).toBeGreaterThan(reads);
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+    expect(groupRow("vendor/ui")).not.toBeNull();
+  });
+
+  // Contract §3: a read with a cursor shows its snapshot after the last `readEntries` page. Contract §12: the list names the shown snapshot.
+  test("a paged Refresh read lists the rows after its last page, with the snapshot ID of that read", async () => {
+    const { world, double } = await setup([{ path: "lib" }], { entries: [entry("unstaged", "a.txt")] });
+    const paged = { ...snapshot(world), entryCount: 2, cursor: fixtureId(0x99) };
+    world.answers.readWorkspace = () => succeeded(paged);
+    world.answers.readEntries = undefined;
+    world.answers.reviewSubmodules = listed(ADDED);
+    const lists = double.count("reviewSubmodules");
+    await click(button("Refresh"));
+    await settle();
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    await answer(double.pending("readEntries"), succeeded({ entries: [entry("unstaged", "b.txt")], cursor: null }));
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+    expect(double.calls.findLast((c) => c.operation === "reviewSubmodules")!.args[1]).toEqual({ snapshotId: paged.snapshotId });
+    expect(groupRow("vendor/ui")).not.toBeNull();
   });
 });
 

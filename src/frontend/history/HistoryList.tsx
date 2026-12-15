@@ -142,6 +142,38 @@ function noticeText(notice: NavNotice): string {
 }
 const CAUSE_ACTION = { scope: NAV.showAllBranches, firstParent: NAV.showAllParents, filter: NAV.clearFilter } as const;
 
+/**
+ * Feature 019 FR-014 and FR-024: the notice and its actions. It shows until the next selection.
+ * With `live`, it has its own live region, because the search view hides the History list (feature 026 plan.md D8).
+ */
+export function NavNoticeNote({ view, bindButton, live = false }: { view: HistoryView; bindButton?: (element: HTMLElement | null) => () => void; live?: boolean }) {
+  const notice = useSyncExternalStore(view.subscribe, () => view.getState().notice);
+  const text = notice === null ? null : noticeText(notice);
+  const note =
+    notice === null ? null : (
+      <p data-slot="nav-notice" className="flex flex-wrap items-center gap-2">
+        <WarningIcon />
+        <span>{text}</span>
+        {notice.kind === "missing"
+          ? notice.causes.map((cause) => (
+              <Button key={cause} ref={bindButton} variant="outline" size="sm" onClick={() => void view.applyNotice(cause)}>
+                {CAUSE_ACTION[cause]}
+              </Button>
+            ))
+          : null}
+      </p>
+    );
+  if (!live) return note;
+  return (
+    <>
+      {note === null ? null : <div className="shrink-0 px-2 py-1">{note}</div>}
+      <p role="status" className="sr-only">
+        {text}
+      </p>
+    </>
+  );
+}
+
 // plan.md "History graph design": label kinds in this order. Feature 002 adds the stash (contract Δ3).
 const LABEL_KINDS: { kind: ViewRow["labels"][number]["kind"]; label: string }[] = [
   { kind: "branch", label: "Branches" },
@@ -864,21 +896,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         </Button>
       </p>,
     );
-  // Feature 019 FR-014 and FR-024: the notice shows in the notes area until the next selection.
-  if (state.notice !== null && notice !== null)
-    notes.push(
-      <p key="nav-notice" data-slot="nav-notice" className="flex flex-wrap items-center gap-2">
-        <WarningIcon />
-        <span>{notice}</span>
-        {state.notice.kind === "missing"
-          ? state.notice.causes.map((cause) => (
-              <Button key={cause} ref={bindLeaving} variant="outline" size="sm" onClick={() => void view.applyNotice(cause)}>
-                {CAUSE_ACTION[cause]}
-              </Button>
-            ))
-          : null}
-      </p>,
-    );
+  if (state.notice !== null) notes.push(<NavNoticeNote key="nav-notice" view={view} bindButton={bindLeaving} />);
   if (state.openFailure !== null)
     notes.push(
       <p key="open" className="flex items-center gap-2">

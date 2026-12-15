@@ -65,7 +65,7 @@ export type HistoryListSlotProps = {
   fileSearch?: FileSearch;
   current?: SearchScope | null;
   /** Feature 026 plan.md D5: the match targets of the search view. */
-  targets?: Pick<SearchViewProps, "onOpen" | "diffReason" | "onStatus">;
+  targets?: Pick<SearchViewProps, "onOpen" | "diffReason" | "onStatus" | "history">;
   /** The History list. */
   children: ReactNode;
 };

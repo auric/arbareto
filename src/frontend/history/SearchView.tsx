@@ -12,9 +12,10 @@ import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import type { FileSearch, FileSearchState, MatchRef, SearchScope, WorkingRead } from "../state/file-search";
-import { textOf } from "../state/history-view";
+import { textOf, type HistoryView } from "../state/history-view";
 import { shortId } from "./CommitDetails";
-import { refusedText } from "./HistoryList";
+import { NavNoticeNote, refusedText } from "./HistoryList";
+import { MATCH_LINE } from "./TreeFileView";
 
 // Feature 026 plan.md D7 texts, D7a keys, D8 states. Spec FR-001 to FR-019. The view takes the place of the History list, as the 005 blame view does.
 
@@ -56,13 +57,16 @@ const T = {
   blameWorking: "Blame shows committed lines. Search a commit to blame this line.",
   notChanged: "This commit does not change this file.",
   noWorking: "This file has no working changes.",
+  // Approved by the user 2026-12-15.
+  limited: "This commit lists too many files. Arbareto cannot open this match.",
+  incomplete: "The list of changed files is not complete. Arbareto cannot show this diff.",
   showDiff: "Show diff",
   blame: "Blame",
   copyPath: "Copy path",
   copyLine: "Copy line",
 } as const;
 /** Plan.md D7: the reasons of an unavailable match target that the Workbench decides. */
-export const TARGET_TEXT = { notChanged: T.notChanged, noWorking: T.noWorking, path: T.path } as const;
+export const TARGET_TEXT = { notChanged: T.notChanged, noWorking: T.noWorking, path: T.path, limited: T.limited, incomplete: T.incomplete } as const;
 
 const ROW_HEIGHT = 20;
 const VIRTUAL_MIN = 200;
@@ -87,6 +91,8 @@ export type SearchViewProps = {
   diffReason?(scope: SearchScope, pathBytes: string): string | null;
   /** A key on an unavailable target shows its reason here. */
   onStatus?(text: string): void;
+  /** Feature 019 FR-014: the History view whose notice states a match commit that the shown list does not hold. */
+  history?: HistoryView;
 };
 export type MatchAction = "blameMatch" | "showMatchDiff";
 
@@ -99,7 +105,12 @@ function reasonOf(action: MatchAction, result: SearchResult, ref: MatchRef, diff
 }
 
 /** The search view. It takes the place of the History list (plan.md D8). */
-export function SearchView({ search, current, onBack, onOpen, diffReason, onStatus }: SearchViewProps) {
+// The Clear filter button of the notice leaves with focus. The focus moves to the results tree.
+const toResults = (element: HTMLElement | null) => () => {
+  if (element !== null && document.activeElement === element) element.closest('[data-slot="search-view"]')?.querySelector<HTMLElement>('[data-slot="file-search-results"] [role="treeitem"][tabindex="0"]')?.focus();
+};
+
+export function SearchView({ search, current, onBack, onOpen, diffReason, onStatus, history }: SearchViewProps) {
   const s = useSyncExternalStore(search.subscribe, search.getState, search.getState);
   const headingId = useId();
   const statusId = useId();
@@ -226,6 +237,7 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
         </label>
       </div>
       <Status s={s} id={statusId} />
+      {history === undefined ? null : <NavNoticeNote view={history} bindButton={toResults} live />}
       {s.run.state === "done" && s.run.result.groups.length > 0 ? <Results key={s.run.result.searchId} search={search} result={s.run.result} selected={s.selected} onOpen={onOpen} diffReason={diffReason} onStatus={onStatus} /> : <div className="min-h-0 flex-1" />}
     </section>
   );
@@ -581,12 +593,14 @@ function FileLines({ content, line, headingId }: { content: string; line: number
               key={n}
               data-line={n}
               data-marked={n === line ? "" : undefined}
+              aria-current={n === line ? "true" : undefined}
               className="flex"
               style={{ position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${item.start}px)`, background: n === line ? "var(--selected-row)" : undefined }}
             >
               <span aria-hidden="true" className="num w-14 shrink-0 pr-2 text-right text-muted-text">
                 {n}
               </span>
+              {n === line ? <span className="sr-only select-none">{MATCH_LINE}</span> : null}
               <span className="min-w-0 whitespace-pre select-text">{lines[item.index]}</span>
             </div>
           );

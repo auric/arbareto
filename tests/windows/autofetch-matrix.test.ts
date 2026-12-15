@@ -130,7 +130,7 @@ describe("SC-002: no window and no prompt in a background attempt", () => {
       const cert = loopbackCertificate(openssl!, fixtureDir("t043-tls"));
       const server = http401(repo, cert);
       return {
-        options: { settings: backgroundOn(), prepare: (env) => appendGlobal(env, `[credential]\n\thelper =\n\thelper = manager\n[http]\n\tsslCAInfo = ${cert.cert.replaceAll("\\", "/")}\n`) },
+        options: { settings: backgroundOn(), prepare: (env) => appendGlobal(env, `[credential]\n\thelper =\n\thelper = manager\n[http]\n\tschannelUseSSLCAInfo = true\n\tsslCAInfo = ${cert.cert.replaceAll("\\", "/")}\n`) },
         stop: () => server.stop(),
       };
     },
@@ -154,7 +154,8 @@ describe("SC-002: no window and no prompt in a background attempt", () => {
     },
     (e) => {
       expect([e.outcome, e.reason]).toEqual(["skipped", "helper"]);
-      expect(e.value).toStartWith("!f()");
+      // Feature 003 contract Δ7 (src/git-service/trust.ts `SHELL_COMMAND`): a `!` helper shows only this placeholder, because the snippet can hold a secret.
+      expect(e.value).toBe("<shell command>");
     },
   );
 
@@ -186,9 +187,15 @@ describe("SC-002: no window and no prompt in a background attempt", () => {
       const { keys, served } = sshKeys("t043-program", "");
       const server = await sshServer(keys, served, "program");
       fixtureGit(GIT!, repo, ["remote", "add", "origin", server.url("r.git")]);
-      fixtureGit(GIT!, repo, ["config", "core.sshCommand", "ssh"]);
       return {
-        options: { settings: backgroundOn(), prepare: homeSsh(keys, `${server.knownHostsLine()}\n`) },
+        // A repository-local `core.sshCommand` needs a trust approval first, and the review gives `trust` before the URL rule. The user file holds no such value.
+        options: {
+          settings: backgroundOn(),
+          prepare: (env) => {
+            homeSsh(keys, `${server.knownHostsLine()}\n`)(env);
+            appendGlobal(env, "[core]\n\tsshCommand = ssh\n");
+          },
+        },
         stop: async () => {
           expect(server.connections()).toBe(0);
           await server.stop();

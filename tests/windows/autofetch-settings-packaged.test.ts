@@ -15,7 +15,7 @@ import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { startHttp401 } from "../git/http-401";
 import { printOrigin } from "../origin";
-import { keyEvents, type Cdp, type KeyEvent } from "./cdp";
+import { keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { ACTION_WAIT_MS, appGate, ATTEMPT_MS, backgroundOn, END_MS, isEnd, js, LINE, START_MS, STEP_MS, tapped, uia, until, useApps, waitEvent, type Session } from "./autofetch-app";
 import { contrastThemeOn, ControlType, expand, invoke } from "./uia";
@@ -94,7 +94,11 @@ async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Pr
 // Tab walks forward from `first` and every stop shows a visible focus indicator, until the focus reaches `last`.
 const WALK = 12;
 async function keyboardWalk(c: Cdp, first: string, last: string, what: string): Promise<void> {
+  // A script focus sets no keyboard modality, so :focus-visible needs a Tab step. Tab, then Shift+Tab, puts the focus back on `first` by keyboard.
   await c.evaluate(`(${first}).focus(); true`);
+  await press(c, "Tab");
+  await press(c, "Tab", MOD.Shift);
+  expect(await c.evaluate<boolean>(`document.activeElement === (${first})`)).toBe(true);
   for (let i = 0; i <= WALK; i++) {
     const style = await c.evaluate<FocusStyle>(FOCUS_STYLE);
     const label = await c.evaluate<string>(`document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.closest('label')?.textContent?.trim() ?? document.activeElement?.tagName ?? ''`);
@@ -126,6 +130,9 @@ async function openPage(s: Session): Promise<void> {
   await until<boolean>(s.c, "the Background fetch tab", `!!(${tab})`, (v) => v, ACTION_WAIT_MS);
   await s.c.evaluate(`(${tab}).click(); true`);
   await until<boolean>(s.c, "the Background fetch page", `!!(${PAGE})`, (v) => v);
+  // The View menu returns the focus to its trigger when it unmounts, so no step may focus a field before that.
+  await until<boolean>(s.c, "the unmounted View menu", "document.querySelector('[role=menu]') === null", (v) => v);
+  await settle(s.c);
 }
 
 const settingsFile = (s: Session) => join(s.env.set.ARBARETO_PROFILE_ROOT, "config", "settings.json");
@@ -175,6 +182,8 @@ async function b2(s: Session, scheme: Exclude<Scheme, "windows-contrast">, state
   await until<boolean>(s.c, "the Details view", `!!(${DETAILS})`, (v) => v);
   expect({ state, scheme, unnamed: await unnamed(s.c, DETAILS) }).toEqual({ state, scheme, unnamed: [] });
   await contrast(s.c, scheme, [[`${state} details`, DETAILS]]);
+  // BackgroundFetchStatus.tsx: the Details section handles Escape, and opening it keeps the focus on the button.
+  await s.c.evaluate(`(${DETAILS}).querySelector('[tabindex="0"]').focus(); true`);
   await press(s.c, "Escape");
   await until<boolean>(s.c, "the closed Details view", `(${DETAILS}) === null`, (v) => v);
   await until<boolean>(s.c, "the focus back on Details", `document.activeElement === (${DETAILS_BUTTON})`, (v) => v);
@@ -190,7 +199,7 @@ describe("feature 027 settings page and status line", () => {
       const { repo } = smallRepo("t041");
       const s = await apps.start(gate.installed!, "t041", repo, { settings: backgroundOn() });
       await openPage(s);
-      await s.c.evaluate(`(() => { window.__t041 = []; for (const type of ['keydown', 'compositionstart', 'compositionend', 'input']) window.addEventListener(type, (e) => window.__t041.push({ type: e.type, key: e.key ?? null, isComposing: e.isComposing ?? null }), true); return true; })()`);
+      await s.c.evaluate(`(() => { window.__t041 = []; for (const type of ['keydown', 'compositionstart', 'compositionend', 'input', 'focusout']) window.addEventListener(type, (e) => window.__t041.push({ type: e.type, key: e.key ?? null, isComposing: e.isComposing ?? null, target: e.target?.tagName ?? null, value: e.target?.value ?? null }), true); return true; })()`);
       await s.c.evaluate(`(${FIELD}).focus(); (${FIELD}).select(); true`);
       const before = { file: readFileSync(settingsFile(s), "utf8"), calls: setCalls(s) };
       await s.c.send("Input.imeSetComposition", { text: "30", selectionStart: 2, selectionEnd: 2 });
@@ -198,7 +207,7 @@ describe("feature 027 settings page and status line", () => {
       await settle(s.c);
       const events = await s.c.evaluate<{ type: string; key: string | null; isComposing: boolean | null }[]>("window.__t041");
       const enter = events.find((e) => e.type === "keydown" && e.key === "Enter");
-      console.log(`OBSERVATION ${IME}: events during the composition ${js(events)}`);
+      console.log(`OBSERVATION ${IME}: events during the composition ${js(events)}; focus on ${await s.c.evaluate<string>(`(() => { const e = document.activeElement; return e === null ? "null" : e.tagName + " " + (e.getAttribute("aria-label") ?? e.getAttribute("data-slot") ?? e.textContent.trim().slice(0, 40)); })()`)}; IPC ${js(s.ipc.calls().slice(-4).map((c) => c.command))}`);
       expect(events.some((e) => e.type === "compositionstart")).toBe(true);
       expect(enter?.isComposing).toBe(true);
       expect([setCalls(s), readFileSync(settingsFile(s), "utf8"), await s.c.evaluate<boolean>(`!!(${ALERT})`)]).toEqual([before.calls, before.file, false]);

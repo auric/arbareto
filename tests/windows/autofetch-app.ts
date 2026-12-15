@@ -15,6 +15,7 @@ import { fixtureDir } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { connectPage, freePort, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess, type ProcessRecord } from "./installed-app";
+import type { Poller } from "./process-poller";
 import { withProbe } from "./probe-window";
 import { appCopy } from "./stash-app";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
@@ -231,6 +232,34 @@ export const recordArgv = (r: ProcessRecord) => (r.commandLine === null ? [] : a
 
 // A process of the app tree. `base` holds the records before the samples, so a short Git process still finds its service parent.
 export const inTree = (rootPid: number, base: ProcessRecord[], more: ProcessRecord[], r: ProcessRecord) => descendants(rootPid, [...base, ...more]).some((d) => d.pid === r.pid && d.created === r.created);
+
+// The processes of `poller` that the owned Job held when the test read their sample. A sample holds no ancestor chain of other images, so the Job is the tree oracle.
+// shortcut: a process that ends before the read is missed, so the list is a lower bound; a Job completion port would give every member.
+export function jobMembers(poller: Poller, app: OwnedProcess): { stop(): ProcessRecord[]; seen(): number } {
+  const found: ProcessRecord[] = [];
+  const all: ProcessRecord[] = [];
+  let read = 0;
+  const same = (a: ProcessRecord, b: ProcessRecord) => a.pid === b.pid && a.created === b.created;
+  const check = () => {
+    const samples = poller.samples();
+    for (; read < samples.length; read++) {
+      for (const r of samples[read]!.records) {
+        if (all.some((a) => same(a, r))) continue;
+        all.push(r);
+        if (app.holds(r.pid)) found.push(r);
+      }
+    }
+  };
+  const timer = setInterval(check, 10);
+  return {
+    stop() {
+      clearInterval(timer);
+      check();
+      return found;
+    },
+    seen: () => all.length,
+  };
+}
 
 // ---- Top-level windows (EnumWindows, GetWindowThreadProcessId, IsWindowVisible) ----
 

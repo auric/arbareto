@@ -10,9 +10,9 @@ import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { gitOpenssl, loopbackCertificate, startHttp401 } from "../git/http-401";
 import { printOrigin } from "../origin";
-import { appendGlobal, appGate, ATTEMPT_MS, backgroundOn, END_MS, gcmPath, inTree, isEnd, prompts, START_MS, useApps, waitEvent, watchWindows, windowCheckControl } from "./autofetch-app";
-import { PROBE_TIMEOUT_MS, processRecords } from "./installed-app";
-import { seen, startPoller } from "./process-poller";
+import { appendGlobal, appGate, ATTEMPT_MS, backgroundOn, END_MS, gcmPath, isEnd, jobMembers, prompts, START_MS, useApps, waitEvent, watchWindows, windowCheckControl } from "./autofetch-app";
+import { PROBE_TIMEOUT_MS } from "./installed-app";
+import { startPoller } from "./process-poller";
 
 printOrigin("./autofetch-app.ts", import.meta.dir);
 
@@ -46,15 +46,15 @@ describe("probe P2: GCM in a background fetch", () => {
         try {
           const s = await apps.start(gate.installed!, "t007", repo, {
             settings: backgroundOn(),
-            // gitcredentials(7): an empty value resets the helper list. The CA file makes the TLS step pass, so the 401 reaches GCM.
-            prepare: (env) => appendGlobal(env, `[credential]\n\thelper =\n\thelper = manager\n[http]\n\tsslCAInfo = ${cert.cert.replaceAll("\\", "/")}\n`),
+            // gitcredentials(7): an empty value resets the helper list. git-config(1): the system file of Git for Windows sets `http.sslBackend=schannel`, which ignores `http.sslCAInfo` without `http.schannelUseSSLCAInfo`.
+            prepare: (env) => appendGlobal(env, `[credential]\n\thelper =\n\thelper = manager\n[http]\n\tschannelUseSSLCAInfo = true\n\tsslCAInfo = ${cert.cert.replaceAll("\\", "/")}\n`),
           });
-          const base = processRecords();
+          const members = jobMembers(poller, s.app);
           const watch = watchWindows((pid) => s.app.holds(pid));
           const end = await waitEvent(s.c, "P2 attempt", 0, isEnd, ATTEMPT_MS);
           const windows = watch.stop();
-          const helpers = seen(poller.samples(), (r, sample) => inTree(s.app.pid, base, sample.records, r));
-          console.log(`OBSERVATION ${TASK} P2: server requests ${server.requests()}, GCM processes in the app tree ${helpers.length}, new windows ${JSON.stringify(windows)}, prompts ${JSON.stringify(prompts(s.marker))}`);
+          const helpers = members.stop();
+          console.log(`OBSERVATION ${TASK} P2: server requests ${server.requests()}, GCM processes in the app Job ${helpers.length} of ${members.seen()} seen, new windows ${JSON.stringify(windows)}, prompts ${JSON.stringify(prompts(s.marker))}`);
           console.log(`OBSERVATION ${TASK} P2: attempt ${JSON.stringify(end.payload)}`);
           expect(helpers.length).toBeGreaterThan(0);
           expect(server.requests()).toBeGreaterThan(0);

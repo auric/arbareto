@@ -76,7 +76,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Open 2026-12-11: the Δ1, Δ4, and Δ6 tests of `tools-contracts.test.ts` passed in run r1, and control c6 (leading zero) turned red. Gap: no Δ2 or Δ3 schema test and no 8 MiB `saveTextFile` case.
   - Note 2026-12-11 (result bound, contract Δ1): new tests for the required `cut` field, and a session case with 1,000 records of 4 × 1,024 U+0001 (`succeeded`, `cut: true`, inside the pipe frame). Control: return the whole result; the session case turns red. Open: no run yet.
 - [ ] T012 Implement the schemas in `src/contracts/command-log.ts`, `src/contracts/pull-request.ts`, `src/contracts/update-check.ts`, and `src/contracts/schemas/`, and regenerate the envelopes. Depends on T011.
-  - Open 2026-12-11: `src/contracts/pull-request.ts` does not exist.
+  - Open 2026-12-15: `src/contracts/command-log.ts` and `src/contracts/update-check.ts` exist, and `bun run export:schemas --check` passes. `src/contracts/pull-request.ts` does not exist.
   - Note 2026-12-11 (result bound): `ReadCommandLogResult` has the field `cut`, and `COMMAND_LOG_RESULT_BYTES` (8 MiB) is in `src/contracts/command-log.ts`. The schemas and the result vectors are regenerated. `export:schemas --check` passes.
 
 ## Phase 4: User Story 1 — Git command log (P1)
@@ -91,27 +91,27 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r1: exit 0, 152 pass, 0 fail. The "T015 the runner hook" and "commandSource" tests passed. ORIGIN lines name files in the worktree under test. Control c3 (no `notStarted` end) turned red. Controls c7, c8, and c9 also turned red.
   - Note 2026-12-11 (late batch): the user approved the `unknown` end (spec.md Q10). The test "end unknown" in `tests/git/command-log.test.ts` covers it. The task text above does not list that end.
 - [ ] T016 [P] [US1] Failing timing test: record append at most 0.1 ms at the 95th percentile over 10,000 appends, and heap growth at most 2 MiB for 1,000 typical records (plan.md "Budgets").
-  - Open 2026-12-11: the timing test does not exist.
+  - Open 2026-12-15: the timing test does not exist. `tests/git/command-log.test.ts` has no append timing case and no heap case.
 
 ### Implementation
 
 - [ ] T017 [US1] Implement `src/git-service/command-log.ts` (plan.md D2). Depends on T012, T013, T014, T016.
-  - Open 2026-12-11: the T016 timing test does not exist. The T013 and T014 tests passed in run r1.
+  - Open 2026-12-15: `src/git-service/command-log.ts` holds the ring, the read result bound, and the runner hook. `tests/git/command-log.test.ts` passed: 30 pass, 0 fail. The ORIGIN lines name the worktree under test. Open: the T016 timing test does not exist, so the plan.md "Budgets" values are not measured.
   - Note 2026-12-11 (result bound): `read()` keeps the newest records within `COMMAND_LOG_RESULT_BYTES` and sets `cut` (plan.md D2). Tests in `tests/git/command-log.test.ts`: exactly the bound, 1 byte more, the `"cut":true` window, a 9 MiB record, and the full ring. Controls: return the whole result; measure the fixed fields with `"cut":false`; keep the oldest records. Open: no run yet.
-- [ ] T018 [US1] Hook `begin` and `end` into `src/git-service/git-runner.ts`, and add the `readCommandLog` and `clearCommandLog` operations. Depends on T015, T017.
-  - Open 2026-12-11: the runner hook passed in run r1 (T015). Gap: no `readCommandLog` or `clearCommandLog` operation is registered in the service.
+- [x] T018 [US1] Hook `begin` and `end` into `src/git-service/git-runner.ts`, and add the `readCommandLog` and `clearCommandLog` operations. Depends on T015, T017.
+  - Evidence 2026-12-15: `recordCalls` in `src/git-service/command-log.ts` wraps the runner, and `src/git-service/session.ts` applies it. `git-runner.ts` does not change. `session.ts` registers `readCommandLog` and `clearCommandLog`. `tests/contracts/tools-contracts.test.ts` and `tests/git/command-log.test.ts` passed. The ORIGIN lines name the worktree under test.
 - [ ] T019 [P] [US1] Failing Rust tests for `saveTextFile` with an injected dialog: saved, canceled, failed, and the size bound. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Note 2026-12-11 (save request bound): add a case for a `saveTextFile` body above 2 MiB and at most `SAVE_TEXT_REQUEST_BYTES` (50 MiB) that reaches the dialog, and a body of 50 MiB plus 1 byte that gives `FRAME_LIMIT` (contract Δ3).
 - [ ] T020 [US1] Implement `saveTextFile` in `src-tauri/src/` with the native save dialog of `dialogs.rs`. Depends on T019. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Note 2026-12-11 (save request bound): the shell checks a `saveTextFile` body against `SAVE_TEXT_REQUEST_BYTES`, not `PUBLIC_REQUEST_BYTES` (contract Δ3). Done 2026-12-12 in commit fd5daf66.
-- [ ] T021 [P] [US1] Failing DOM tests for the panel: View menu item, rows and display rule of plan.md D3, empty text, 1 s poll only while open, focus and selection stay on new records, Copy, Copy all, Save as…, Clear, Close, one Tab stop with roving focus (FR-004 to FR-007).
-  - Open 2026-12-11: the DOM test file does not exist.
+- [x] T021 [P] [US1] Failing DOM tests for the panel: View menu item, rows and display rule of plan.md D3, empty text, 1 s poll only while open, focus and selection stay on new records, Copy, Copy all, Save as…, Clear, Close, one Tab stop with roving focus (FR-004 to FR-007).
+  - Evidence 2026-12-15: `tests/contracts/command-log-panel.test.tsx` has 24 cases for each item above and for T1 and T2. `bun test --isolate` of this file and `tools-contracts.test.ts`: 81 pass, 0 fail. The ORIGIN lines name the worktree under test.
   - Note 2026-12-11 (main session): `tests/contracts/command-log-panel.test.tsx` now exists and is in the `parallel` group of `tests/groups.json`. The group check needs each test file in one group.
   - Note 2026-12-11 (texts T1 and T2, approved 2026-12-12): add cases for a cut result (T2 with `{n}` from plan.md D4) and for a text above 8 MiB UTF-8 bytes (T1, no `saveTextFile` call). The bridge double then answers `cut`.
-- [ ] T022 [US1] Implement `src/frontend/tools/CommandLogPanel.tsx` and the View menu item with `components/docked-panel.tsx`. Depends on T005, T018, T020, T021.
-  - Open 2026-12-11: frontend work is not built.
+- [x] T022 [US1] Implement `src/frontend/tools/CommandLogPanel.tsx` and the View menu item with `components/docked-panel.tsx`. Depends on T005, T018, T020, T021.
+  - Evidence 2026-12-15: `src/frontend/tools/CommandLogPanel.tsx` and the View menu item in `src/frontend/app/Workbench.tsx` exist. The T021 DOM tests passed. The T055 smoke suite passed on the local scratch app copy. T019 and T020 stay open.
   - Note 2026-12-11 (late batch): the user approved the "Unknown" end text (plan.md "Texts"). No user decision blocks T022. T018, T020, and T021 are open.
   - Note 2026-12-11 (approved 2026-12-12): the panel shows T2 for `cut: true` and checks the exact UTF-8 byte count before Save as… (plan.md D4). The user approved texts T1 and T2 on 2026-12-12.
 
@@ -208,6 +208,7 @@ Run `bun test ./tests/windows/tools-packaged.test.ts` with `ARBARETO_APP_DIR` se
 - [ ] T055 [US1] Packaged command log case: panel with 1,000 records, first paint budget, status refresh at the 001 SC-005 targets with the panel open, Save as… to a scratch path, and no new file in the profile folder (SC-002, SC-003). Depends on T022.
   - Open 2026-12-11: needs a packaged run.
   - Note 2026-12-11 (save size): add a packaged Save as… of a 2 to 8 MiB text. Compare the saved file bytes with the sent UTF-8 bytes, and measure the time from Save to the done text. Depends on the T020 request bound.
+  - Note 2026-12-15 (smoke part, not the full task): `tests/windows/command-log-packaged.test.ts` opens the panel with F10 and View, finds the commit row with the service argv, and checks one Tab stop with roving focus, Ctrl+C, Escape, Clear, and Close. Run on the local scratch app copy: 1 pass, 0 fail. Control (Clear does not send `clearCommandLog`): 0 pass, 1 fail at the `readCommandLog` step after Clear. Open: the 1,000-record panel, the first paint budget, the status refresh, and Save as….
 - [ ] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
   - Open 2026-12-11: needs a packaged run.
 - [ ] T057 Packaged accessibility run for every new control: keyboard, names, contrast, forced colors, both densities, both themes (SC-009). Depends on T022, T030, T034, T037, T044, T050.

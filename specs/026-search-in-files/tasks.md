@@ -177,6 +177,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 - [ ] T033 Implement the working-tree targets (plan.md D5). Depends on T031, T022.
   - Open 2026-12-11: waits for T031.
   - Partly done (2026-12-15): B shows "Blame shows committed lines. Search a commit to blame this line.". D selects the first status row of the path and opens the Commit view. Without that row in a complete status read, D shows "This file has no working changes.". An incomplete status read gives no reason. Open part: plan.md D5 note asks T033 to replace the stand-in `WorkingFilePane` with the 014 content renderer. 014 is merged, but the stand-in stays, so T033 stays open.
+  - Open 2026-12-15: three cases open no target and show no reason, because plan.md D7 has no text for them: the commit is not in the shown History list, the commit's file listing is limited, and the status read is incomplete. Texts pending user decision.
 - [ ] T034 Control mutation: compare the line bytes always as `same` in the renderer path, then restore. T031 must turn red. Depends on T032, T033.
   - Open 2026-12-11: waits for T032 and T033.
 
@@ -188,6 +189,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 
 - [ ] T035 [P] [US1] [US3] [US4] Write `tests/windows/file-search-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: Ctrl+Shift+F delivery to the page (`keydown`, `ctrlKey`, `shiftKey`, `repeat` false) on each focus scope of plan.md D7a; the IME record of constitution 4.1.0 VI for Ctrl+Shift+F on each D7a scope, and for B, D, F3, and Shift+F3 on the results list (`Input.imeSetComposition` starts no composition, keys arrive with `isComposing` false, the engine source cited); the menu items by right click, Shift+F10, and the Menu key; the search, Cancel, and targets on a fixture.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
+  - Evidence 2026-12-15: the smoke part `tests/windows/file-search-packaged.test.ts` (commit 8cd8150c) gives 2 pass on the app copy built from be6378bd. On the app copy from 4220ea08 the B and D case failed: the results list opened nothing (fixed by T031, T032). Open: the IME records, the menu by right click, Shift+F10, and the Menu key, each D7a scope, and a packaged control run.
 - [ ] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution 4.1.0 VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
 - [ ] T037 Check the T035 record against constitution 4.1.0 VI. Record "OBSERVATION T037: IME record meets VI 4.1.0" in research.md R7, or name the missing part and stop. Depends on T035.

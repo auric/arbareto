@@ -150,6 +150,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 
 - [ ] T070 [US1] Write `tests/windows/bisect-packaged.test.ts` through CDP and UIA on the app copy: US1 to US4 by keyboard only, accessible names, visible focus, contrast in both themes and a contrast theme, forced colors, both densities, 150% and 225% text scale (SC-009). Control mutation: remove the bar region name.
   - Open (2026-12-11): needs a packaged run.
+  - Evidence 2026-12-15: the smoke part `tests/windows/bisect-packaged.test.ts` (commit 8cd8150c) gives 1 pass on the app copy built from be6378bd. On the app copy from 4220ea08 it failed on a renderer crash at bisect start; be6378bd fixes that (T064). Open: US4, both themes and a contrast theme, forced colors, both densities, 150% and 225% text, the D5 label color cue, and a packaged control run.
   - Added (analyze 2026-12-11), spec FR-022 and plan.md D5: check the label color cue next to the text and the icon in both themes. In forced colors, check `CanvasText` on `Canvas` and the dashed `bisect-skip` border.
 - [ ] T071 Write `tests/windows/bisect-perf.test.ts` for SC-007 on fixture M. Record the medians. A miss stays a failure. Control mutation: add a 2 s delay to `readBisect` on the app copy; the run must fail SC-007.
   - Open (2026-12-11): needs a packaged run.

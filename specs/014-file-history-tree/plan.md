@@ -294,6 +294,8 @@ Release 0.1.7 (user decision of 2026-12-13): three more T040 misses on app copy 
 - The same H1MP cases also miss B3: the folder filter on d17 added 373.4 MiB without and 448.8 MiB with a commit-graph, against 128 MiB. The user waived this miss on 2026-12-13 (about 12:20). The fix moves to 0.1.8.
 - B9 passed in every H1MP case: input p95 at most 16 ms.
 
+Release 0.1.8 (user decision of 2026-12-15): the B2 filter lays out its rows on demand (commits 35879245 and 130da9db; tasks.md T054). The remaining B2 time miss on H1MP is waived to 0.1.9. This is a waiver for the release, not a changed target. The budgets above stay unchanged, and T054 stays open.
+
 Budget rules (User decision 2026-12-11; the values do not change):
 - B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart.
 - The B1 to B3 memory is measured within the same session. The base is the loaded History before the first search, not a one-commit session.

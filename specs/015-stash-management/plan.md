@@ -519,6 +519,8 @@ Release 0.1.7 (user decision of 2026-12-13): the B3 miss of P4 Apply and P4 Pop 
 
 Release 0.1.8, F6 (user decision D-1 (a) of 2026-12-11): B3 of Create branch still ends at the popover with the focused name field. The nameless open review that the popover sends at open is not part of B3. B4 Stash and B4 Create branch start at the press and the confirm, as before; each now holds one `runWorkbench` and no `reviewWorkbench` (T119). The budgets above stay unchanged. The B4 effect is a projection until T066 measures a new app copy (local scratch `v018-f6-plan.md` section 7).
 
+Release 0.1.8 (user decision of 2026-12-15): the 0.1.7 B3 waiver of P4 Apply and P4 Pop is closed. The packaged trunk build gives B3 Apply medians 286.9 ms and 290.8 ms, and B3 Pop medians 284.9 ms to 289.5 ms (commit 2c19caa9). Two misses on app copy trunk 164e4629 are waived to 0.1.9. B4 Pop gives medians 1517.1 ms to 1572.2 ms in 7 runs against 1500 ms; the 0.1.7 c4 build gives 1593.4 ms and 1611.5 ms on the same day (T122). P7 M B8 gives max 169.5 ms to 195.6 ms against 100 ms, and one median of 50.7 ms against 40 ms (T123). This is a waiver for the release, not a changed target (constitution VII). The budgets above stay unchanged, and T066 stays open.
+
 ## User decisions (decided 2026-12-04)
 
 The user reviewed the T004 mockup (local scratch `stash-mockup`, `review.html` version 3) and replied "do recommendations" on 2026-12-04. So each recommended answer below is the decision. spec.md Clarifications "Session 2026-12-04 (review)" records the same answers.

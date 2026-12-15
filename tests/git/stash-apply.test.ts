@@ -10,8 +10,8 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { git, gitPathOf, gitText, readOk, withService } from "./hunk-harness";
-import { caseTest, type Capability, type RegistrationResult } from "./service-harness";
+import { git, gitPathOf, gitText, readOk, until, withService } from "./hunk-harness";
+import { caseTest, once, type Capability, type RegistrationResult } from "./service-harness";
 import { approved, blob, committed, copyOf, dropArgs, expectMissing, NON_ZERO, outcome, partialClones, push, refusal, removedItem, review, reviewed, run, stashed, stashOids, stateOf, steps, storeEntry, SUCCEEDED, unavailable, WITH_EFFECTS } from "./stash-harness";
 
 for (const module of ["stash", "workbench-review", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -1101,6 +1101,21 @@ function atExitOf(service: Parameters<typeof run>[0], at: (c: Call) => boolean, 
   });
 }
 
+// Holds the exit of the first review call that `held` accepts until `ready` accepts the requested calls. An `until` timeout throws, so the case fails as a harness error.
+async function requestedWhileHeld(service: Parameters<typeof run>[0], r: RegistrationResult, payload: object, held: (c: Call) => boolean, ready: (requested: Call[]) => boolean, what: string) {
+  const from = service.runner.calls.length;
+  const release = service.runner.holdExit(once(held));
+  const pending = review(service, r, payload);
+  // After an `until` timeout, the service dispose rejects `pending`. The handler keeps the `until` error as the reported failure.
+  pending.catch(() => {});
+  try {
+    await until(() => ready(service.runner.calls.slice(from)), what);
+  } finally {
+    release();
+  }
+  return pending;
+}
+
 describe("stash apply read waves (T103)", () => {
   caseTest("T103", "plan.md D6 wave A: the step 7 status read and the step 4 index read exist at the exit of the log -g read; the plan equals today's plan", SHELL, () =>
     withService({ name: "t103-wave-a" }, async (service) => {
@@ -1115,18 +1130,17 @@ describe("stash apply read waves (T103)", () => {
     TIMEOUT_MS,
   );
 
-  caseTest("T103", "plan.md D6 wave B: the walk and the L1 listing exist at the exit of the step 3 tree read; the plan equals today's plan", SHELL, () =>
+  // T121: the listings wait for the step 4 index read, and the tree read only for the log -g read. So the case holds the tree read exit.
+  caseTest("T103", "plan.md D6 wave B: the walk and the L1 listing are requested while the exit of the step 3 tree read waits; the plan equals today's plan", SHELL, () =>
     withService({ name: "t103-wave-b" }, async (service) => {
       const repo = stashed("t103-wave-b", ["entry"]);
       const [w] = stashOids(repo) as [string];
       const h = gitText(repo, ["rev-parse", "HEAD"]).trim();
       const r = await approved(service, repo);
-      const atExit: { walk: boolean; l1: boolean }[] = [];
-      let trees = 0;
+      const isL1 = (c: Call) => has(c, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", h, w);
       // The first `cat-file` read of the review is the tree read. The blob check comes after the listings.
-      const release = atExitOf(service, (c) => isTreeRead(c) && ++trees === 1, (requested) => atExit.push({ walk: requested.some(isWalk), l1: requested.some((c) => has(c, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", h, w)) }));
-      const rv = await reviewed(service, r, APPLY(w)).finally(release);
-      expect({ atExit, plan: rv.plan }).toEqual({ atExit: [{ walk: true, l1: true }], plan: { selector: "stash@{0}", message: "On main: entry", localChanges: false } });
+      const response = await requestedWhileHeld(service, r, APPLY(w), isTreeRead, (requested) => requested.some(isWalk) && requested.some(isL1), "the walk and the L1 listing while the tree read exit waits");
+      expect({ ...outcome(response), plan: response.result?.plan }).toEqual({ ...SUCCEEDED, plan: { selector: "stash@{0}", message: "On main: entry", localChanges: false } });
     }),
     TIMEOUT_MS,
   );
@@ -1166,6 +1180,43 @@ describe("stash apply read waves (T103)", () => {
         expect({ action: payload.action, trees: calls.filter(isTreeRead).length, walk: calls.filter(isWalk).length, listings: calls.filter(isListing).length, steps: steps(service, from) }).toEqual({ action: payload.action, trees: 1, walk: 1, listings: 0, steps: [] });
       }
       expect(state(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// ---- T121: the B3 review runs the HEAD capture with the action reads, and wave B with the step 7 status read ----
+
+const DROP = (stash: string) => ({ action: "stash-drop", stash });
+// Contract Δ3 HEAD capture (`headTargetArgs`).
+const isHeadTarget = (c: Call) => has(c, "symbolic-ref", "-q", "HEAD");
+const ENTRY = { selector: "stash@{0}", message: "On main: entry" };
+
+describe("stash review overlap (T121)", () => {
+  caseTest("T121", "B3: the log -g read of Apply, Pop, and Drop is requested while the exit of the HEAD capture symbolic-ref waits; the plan equals today's plan", SHELL, () =>
+    withService({ name: "t121-head" }, async (service) => {
+      const repo = stashed("t121-head", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      for (const [payload, plan] of [[APPLY(w), { ...ENTRY, localChanges: false }], [POP(w), { ...ENTRY, localChanges: false }], [DROP(w), ENTRY]] as const) {
+        const response = await requestedWhileHeld(service, r, payload, isHeadTarget, (requested) => requested.some(isListRead), `${payload.action}: log -g while the symbolic-ref exit waits`);
+        expect({ action: payload.action, ...outcome(response), plan: response.result?.plan }).toEqual({ action: payload.action, ...SUCCEEDED, plan });
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T121", "B3: the wave B diff-tree H W of Apply and Pop is requested while the exit of the step 7 status read waits; the plan equals today's plan", SHELL, () =>
+    withService({ name: "t121-wave-b" }, async (service) => {
+      const repo = stashed("t121-wave-b", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const h = gitText(repo, ["rev-parse", "HEAD"]).trim();
+      const r = await approved(service, repo);
+      const isL1 = (c: Call) => has(c, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", h, w);
+      for (const payload of [APPLY(w), POP(w)]) {
+        const response = await requestedWhileHeld(service, r, payload, isApplyStatus, (requested) => requested.some(isL1), `${payload.action}: diff-tree H W while the status exit waits`);
+        expect({ action: payload.action, ...outcome(response), plan: response.result?.plan }).toEqual({ action: payload.action, ...SUCCEEDED, plan: { ...ENTRY, localChanges: false } });
+      }
     }),
     TIMEOUT_MS,
   );

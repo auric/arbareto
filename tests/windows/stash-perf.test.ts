@@ -1212,6 +1212,26 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     console.log(`READS ${TASK}: ${label}: ${await reads(s, step.start)}`);
     return { ms: painted - at, workspace: reply === null ? null : painted - reply, step };
   }
+  // User decision 2026-12-15 (T121): B8 waits for idle after the outside change. The 1 s change poll (requests.ts `tick`) ran into a measured open.
+  // Unfocused, requests.ts sends no poll. Focused, the change read is the first `read_workspace` sent after `from` that ended.
+  // requests.ts `onWorkspace`: a `full` reply sends `read_refs`. `onRefs` then sends `read_stashes`, because a stash is or was listed in each B8 state.
+  // Unverified: the start of the `read_submodule_work` page cycle after the change read. The wait checks only that no page read is in flight.
+  const QUIET = [...IDLE, "read_submodule_work"];
+  async function pollQuiet(s: Session, from: number, label: string): Promise<void> {
+    const end = performance.now() + STEP_LIMIT_MS;
+    const ended = (command: string, after: number) => s.ipc.calls().slice(from).find((t) => t.command === command && t.sent >= after && t.end !== null) ?? null;
+    let full: boolean | null = null;
+    for (;; await Bun.sleep(IDLE_POLL_MS)) {
+      const quiet = QUIET.every((command) => s.ipc.pending(command).length === 0);
+      const focused = await s.c.evaluate<boolean>("document.hasFocus()");
+      const change = ended("read_workspace", -Infinity);
+      if (change !== null && full === null) full = (await s.ipc.body<{ result?: { readKind?: string } }>(change)).result?.readKind === "full";
+      const refs = change !== null && full === true ? ended("read_refs", change.end!) : null;
+      const chainEnded = change !== null && (full === false || (refs !== null && ended("read_stashes", refs.end!) !== null));
+      if (quiet && (!focused || chainEnded)) return;
+      if (performance.now() >= end) throw new Error(`${label}: the change poll chain did not end within ${STEP_LIMIT_MS} ms: focus ${focused}, change read ${change !== null}, full ${full}, read_refs ${refs !== null}, ${QUIET.map((command) => `${command}=${s.ipc.pending(command).length}`).join(", ")}`);
+    }
+  }
   async function b8(label: string, repo: string, e: DatedEntry, enforce: boolean): Promise<string[]> {
     const git = windowsRun(repo);
     const name = `B8 ${label}`;
@@ -1226,8 +1246,10 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     try {
       for (let run = 0; run <= RUNS; run++) {
         git(["stash", "drop", "-q"]);
+        await pollQuiet(s, s.ipc.calls().length, `${name} A ${tagOf(run)}`);
         const a = await warmOpen(s, [], `${name} A ${tagOf(run)}`);
         git(["stash", "store", "-q", "-m", e.message, e.w]);
+        await pollQuiet(s, s.ipc.calls().length, `${name} B ${tagOf(run)}`);
         const b = await warmOpen(s, stashRows(repo), `${name} B ${tagOf(run)}`);
         console.log(`OBSERVATION ${TASK}: ${name} ${tagOf(run)} pair: A ${r1(a.ms)} ms, B ${r1(b.ms)} ms; read_workspace reply to the mark: A ${a.workspace === null ? "none" : r1(a.workspace)} ms, B ${b.workspace === null ? "none" : r1(b.workspace)} ms`);
         add(recs, name, run, sampleOf(b.step, b.ms - a.ms));

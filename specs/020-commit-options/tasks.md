@@ -28,6 +28,14 @@
 
 ---
 
+Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
+
+- These tasks are User Story 4 (fixup and squash commits). They stay open. 0.1.8 does not ship US4.
+- At HEAD 603c16b3, `readFixupTarget` has no renderer caller, and no caller passes the CommitTray `fixup` prop.
+- Moved in part: T003 (the 010 note for the two History items), T016 (the `readFixupTarget` entries), T038 (the T031 test file), T039 (the T029 cases), T040 (the History items and the squash text). The other parts of these tasks stay in 0.1.8.
+
+---
+
 ## Phase 1: Setup — documents, doc notes, mockup, user review
 
 - [x] T001 Write `specs/020-commit-options/spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/operations.md`, `quickstart.md`, and `checklists/requirements.md`.

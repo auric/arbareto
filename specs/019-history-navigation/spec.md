@@ -171,6 +171,8 @@ A developer has the History list focused. She types "upd". The selection moves t
 
 ### User Story 7 - Use the features in a WSL repository (Priority: P3)
 
+Scope note 2026-12-15 (user decision): the WSL header and date probes move to 0.1.9 (task T022). In 0.1.8, an author, committer, or date search in a WSL repository refuses with `SEARCH_UNSUPPORTED` or `DATE_FILTER_UNSUPPORTED`. The other US1 to US6 features work in WSL. Windows repositories are not affected. The requirements stay.
+
 A developer opens a repository inside `Ubuntu-26.04`. Every feature of US1 to US6 works through the distro's Git with the same results.
 
 **Why this priority**: 006 requires WSL parity for History.
@@ -317,6 +319,8 @@ This feature changes these requirements for builds that include it. Task T003 ap
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
+
+Scope note 2026-12-15 (user decision): in 0.1.8, SC-011 excludes the SC-003 author and committer cases and the SC-004 date cases in WSL. These cases move to 0.1.9.
 
 These outcomes are qualification targets, not measured results. SC-008 values are proposed and need the user's approval (plan.md "Budgets" B1 to B5). The user approved them as stated on 2026-12-11.
 

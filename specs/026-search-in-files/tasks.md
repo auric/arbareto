@@ -38,6 +38,14 @@ description: "Task list for the Search in Files feature"
 
 ---
 
+Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
+
+- These tasks are User Story 5 (search in a WSL repository). They stay open. On a WSL repository, a search refuses with `SEARCH_UNSUPPORTED`. Windows repositories are not affected.
+- T024: only the `grepProbe` shell script moves. At HEAD 603c16b3, the `searchFiles` and `readWorkingFile` command wrappers exist.
+- Moved in part: T043 (the T040 file). The 002, 005, and 014 WSL suites stay in 0.1.8.
+
+---
+
 ## Phase 1: WP0 — plan documents, doc notes, mockup, and budgets
 
 **Agent**: orchestrator-dispatched implementer (T001 to T003); frontend-implementer with the `arbareto-ux` skill, no code (T004); the main session presents the budgets and the user fixes them (T005).

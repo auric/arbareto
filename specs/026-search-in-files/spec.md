@@ -138,6 +138,8 @@ A developer turns on "Match case" or "Regular expression" before a search.
 
 ### User Story 5 - Search in a WSL repository (Priority: P3)
 
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9 (tasks T024 and T040). In 0.1.8, a search in a WSL repository refuses with `SEARCH_UNSUPPORTED`. Windows repositories are not affected. The requirements of this story stay.
+
 A developer works in a repository inside a WSL distribution. The search works as in a Windows repository.
 
 **Why this priority**: Feature 001 supports WSL repositories. The new view must not break that support.
@@ -267,6 +269,8 @@ This feature changes these texts for builds that include it. Each earlier line g
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
+
+Scope note 2026-12-15 (user decision): SC-008 moves to 0.1.9 with User Story 5. 0.1.8 does not claim it.
 
 - **SC-001**: In every search fixture, each match (path bytes, line, column, line bytes up to 1,024) equals Git's own `git grep -z -n --column -I` record for the same scope, text, and options. The fixtures cover a commit, the working tree with and without untracked files, special path names, CRLF lines, long lines, binary files, and a hostile configuration.
 - **SC-002**: The case fixture agrees with FR-007 on Windows and on `Ubuntu-26.04`: "Виправлення" in lower and upper case, the pairs є/Є, і/І, ї/Ї, ґ/Ґ, and ß against ẞ and "SS". Characters outside the probe stay unverified.

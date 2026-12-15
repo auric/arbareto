@@ -161,6 +161,8 @@ A developer selects "Set upstream…" on a local branch. A docked panel lists th
 
 ### User Story 6 - Cherry-pick several commits (Priority: P2)
 
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9. 0.1.8 does not ship it. The requirements of this story stay.
+
 A developer selects several commits in History with Ctrl or Shift and opens the commit menu. "Cherry-pick 3 commits…" opens a popover. The developer optionally checks "Add a 'cherry picked from' line" and confirms. Git applies the commits oldest first.
 
 **Why this priority**: Backports take several commits. Git Extensions offers it.
@@ -325,6 +327,8 @@ The same actions work with the WSL Git selection with the same results (006).
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
+
+Scope note 2026-12-15 (user decision): SC-006 and SC-008e move to 0.1.9 with User Story 6. 0.1.8 does not claim them. SC-007 covers stories 1 to 5 in 0.1.8.
 
 - **SC-001**: Each tag delete, tag push, and remote tag delete fixture matches the same Git command on a copy. The check compares local refs, remote refs, and configuration bytes.
 - **SC-002**: In every moved-target fixture (tag, remote tag, batch branch, upstream), no ref and no configuration key changes.

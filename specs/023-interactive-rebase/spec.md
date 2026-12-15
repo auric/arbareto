@@ -8,6 +8,8 @@
 
 **Status**: Draft
 
+Scope note 2026-12-15 (user decision): the whole feature moves to 0.1.9. 0.1.8 does not ship interactive rebase. The Integrate panel keeps its "Interactive" option with the reason "Not in this version". The requirements stay.
+
 **Input**: User description (2026-12-10, Git Extensions parity decision): "Interactive rebase from a History commit. An in-app todo editor with pick, reword, edit, squash, fixup, and drop, and reorder by keyboard and drag. Then run `git rebase -i` with `GIT_SEQUENCE_EDITOR` set to an app-owned program that writes the prepared todo, never a user shell string. Reword through a `GIT_EDITOR` that the app controls. Autosquash support. The stop states: conflict (reuse the 004 conflict guidance), `edit` stop, and failed `exec` (out of scope: no exec lines), with Continue, Skip, and Abort. State detection comes only from authoritative facts. Refuse a range with merges unless the user selects Rebase merges. Rewrite published commits only after an explicit confirmation. Read Git state again after any interruption."
 
 ## Clarifications
@@ -265,6 +267,8 @@ This feature changes these requirements for builds that include it. The earlier 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
+
+Scope note 2026-12-15 (user decision): SC-001 to SC-011 move to 0.1.9 with the feature. 0.1.8 does not claim them.
 
 - **SC-001**: In every fixture of the oracle set (plan.md D15), the branch commits after the rebase (trees, messages, authors, parents) equal Git's own `git rebase -i` with the same todo and a test editor that writes the same messages.
 - **SC-002**: In every autosquash fixture (at least 12 cases), the editor order and actions equal the todo of Git's own `git rebase -i --autosquash`.

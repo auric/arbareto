@@ -15,6 +15,11 @@ description: "Task list for feature 017 tags and branch commands"
 
 ## Format: `[ID] [P?] [Story] Description`
 
+Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T040, T041, T042.
+
+- These tasks are User Story 6 (cherry-pick of several commits). They stay open. 0.1.8 does not ship US6.
+- Moved in part: T005 (`PICK_COMMITS`), T006 (`merge-in-selection`), T007 (the Δ3 widened `cherry-pick`), T008 (the widened `cherry-pick` vectors), T043 (the story 6 cases), T045 (the multi-select keys), T046 (SC-008e). The other parts of these tasks stay in 0.1.8.
+
 ## Phase 1: Setup
 
 - [x] T001 Build the static HTML mockup boards B1 to B4 of plan D13 with sample data marked as sample, in local scratch. Use the arbareto-ux skill and the plan D12 texts. Change no plan.md and no code.

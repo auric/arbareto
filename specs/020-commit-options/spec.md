@@ -105,6 +105,8 @@ A developer commits a change that another person wrote, for example a patch from
 
 ### User Story 4 - Create a fixup or squash commit for a History commit (Priority: P2)
 
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9. 0.1.8 does not ship it. The requirements of this story stay.
+
 A developer finds a small mistake in an earlier commit of the branch. The developer stages the fix, selects that commit in History, and creates a fixup commit. A later rebase with Autosquash folds it into the earlier commit.
 
 **Why this priority**: It is the safe first half of a history clean-up. It rewrites nothing. The autosquash rebase already exists (004 FR-025).
@@ -280,6 +282,8 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
+
+Scope note 2026-12-15 (user decision): SC-005 moves to 0.1.9 with User Story 4. 0.1.8 does not claim it. In 0.1.8, SC-008 and SC-009 exclude the fixup and squash parts.
 
 - **SC-001**: In each picker fixture, the list equals the expected list from the stated rules over a `git log` read of the same 500 commits, in order and in text, with zero extra and zero missing entries.
 - **SC-002**: On the moderate fixture, the Earlier messages list shows within 300 ms after the button press at the 95th percentile on the packaged build.

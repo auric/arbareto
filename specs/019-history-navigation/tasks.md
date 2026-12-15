@@ -36,6 +36,13 @@ description: "Task list for the History Navigation feature"
 
 ---
 
+Moved to 0.1.9 (user decision 2026-12-15): T022.
+
+- T022 holds the WSL header and date probes. It stays open. On a WSL repository, an author, committer, or date search refuses with `SEARCH_UNSUPPORTED` or `DATE_FILTER_UNSUPPORTED`. Windows repositories are not affected.
+- Moved in part: T044 and T045 (the header and date cases and the `dateProbe` script). The other WSL cases stay in 0.1.8.
+
+---
+
 ## Phase 1: WP0 — documents, notes, budgets, mockup
 
 **Agent**: implementer (T001 to T003); main session with the user (T004, T005); frontend-implementer with the `arbareto-ux` skill, no code (T006).
@@ -98,7 +105,7 @@ description: "Task list for the History Navigation feature"
   - Run 2026-12-11, tree 72395639: r1 2427 pass, 2 fail (knownRed T013); r3 (`history.test.ts`, the 002 argv tests) 37 pass, 0 fail. Controls c2 and c7 turned red.
 - [x] T017 [P] [US4] Write failing tests in `tests/git/history-first-parent.test.ts`: a first-parent load of a history with merges ends without `MALFORMED_GIT_OUTPUT` (no pending second parent); the rows equal `git rev-list --first-parent --date-order` for all, current, and selected scopes; layout edges equal first parents; the reduced graph of a search joins along first parents; the details keep all parents; the 015 stash fixture shows no index or untracked commit; a history of only merges. Depends on T014.
   - Evidence 2026-12-11: run r1 of the batch test queue (local scratch), tree 72395639: exit 1, 2427 pass, 2 fail (the knownRed `bridge.test.ts` build.rs checks of T013). All `history-first-parent.test.ts` tests passed. ORIGIN lines name files in the worktree under test. Control c3 turned red (reused log).
-- [x] T018 [P] [US5] Write failing tests in `tests/git/history-selected.test.ts`: the rows equal `git rev-list --date-order` over the selected commits; labels of all FR-047 refs show; `missingRefs` for a deleted ref; all refs missing gives `startCount` 0; a tag that ends at a tree gives no start point. Depends on T014.
+- [x] T018 [P] [US5] Write failing tests in `tests/git/history-selected.test.ts`: the rows equal `git rev-list --date-order` over the selected commits; labels of all 002 FR-047 refs show; `missingRefs` for a deleted ref; all refs missing gives `startCount` 0; a tag that ends at a tree gives no start point. Depends on T014.
   - Evidence 2026-12-11: run r1 of the batch test queue (local scratch), tree 72395639: exit 1, 2427 pass, 2 fail (the knownRed `bridge.test.ts` build.rs checks of T013). All `history-selected.test.ts` tests passed. ORIGIN lines name files in the worktree under test. Control c4 turned red (reused log).
 - [x] T019 [P] [US6] Write failing tests in `tests/git/history-find.test.ts`: `findHistoryRow` equals the reference function on a 10,000-row fixture for down, up, wrap, no match, filter mode, and an incomplete view; invalid UTF-8 subjects; "ẞ" against "ß" and "SS"; Cancel within one second; a newer call cancels the older one. Depends on T014.
   - Evidence 2026-12-11: run r2 of the batch test queue (local scratch), tree 72395639: exit 0, 3 pass, 0 fail. All `history-find.test.ts` tests passed. ORIGIN lines name files in the worktree under test. Control c5 turned red (reused log).

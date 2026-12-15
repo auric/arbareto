@@ -35,6 +35,14 @@ description: "Task list for the Tools and Integration feature"
 
 ---
 
+Moved to 0.1.9 (user decision 2026-12-15): T006, T007, T008, T009, T010, T023, T024, T025, T026, T027, T028, T029, T030, T031, T032, T033, T034, T037, T038, T039, T040, T041, T042, T043, T044, T046, T047, T048, T049, T050, T051, T052, T053, T054, T056.
+
+- These tasks are User Story 2 (Open terminal, Open in Explorer), User Story 3 (font settings), User Story 5 (Create pull request), User Story 6 (update check), and the User Story 4 page row. They stay open.
+- 0.1.8 ships User Story 1 (Git command log). The service accepts the `http.proxy` key (T035, T036 done), but page Advanced does not list it (T037 moves).
+- Moved in part: T002 (the test files of the moved stories), T003 (the 003 FR-041 and 007 FR-005 notes), T011 (the Δ2 tests and the Δ3 tests other than `saveTextFile`), T012 (`pull-request.ts` and `update-check.ts`), T057 (the controls of the moved stories), T058 (the budgets of T052 to T054 and T056), T059 (the terminal and pull request cases). The other parts of these tasks stay in 0.1.8.
+
+---
+
 ## Phase 1: WP0 — documents, notes, mockup, and user review
 
 - [ ] T001 Check that `.specify/feature.json` selects `specs/018-tools-integration` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, bounds, and texts. Fix differences in these files only.
@@ -262,4 +270,4 @@ Run `bun test ./tests/windows/tools-packaged.test.ts` with `ARBARETO_APP_DIR` se
 
 ## Implementation strategy
 
-MVP: Phases 1 to 5 (command log, terminal, Explorer). Then fonts, pull request, update check, and the proxy key in any order. Packaged and WSL runs close the feature.
+MVP: Phases 1 to 5 (command log, terminal, Explorer). Note 2026-12-15 (user decision): 0.1.8 ships the command log only. Terminal and Explorer move to 0.1.9. Then fonts, pull request, update check, and the proxy key in any order. Packaged and WSL runs close the feature.

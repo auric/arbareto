@@ -56,6 +56,8 @@ A user wants to see which Git commands Arbareto ran, with their exit codes and d
 
 ### User Story 2 - Open terminal and Open in Explorer (Priority: P1)
 
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9. 0.1.8 does not ship it. The requirements of this story stay.
+
 A user wants to open a terminal or File Explorer in the folder of the open repository with one command.
 
 **Why this priority**: Git Extensions has these commands in its toolbar and Repository menu. Arbareto has only the connect terminal of 003 FR-034 and Show in Explorer for single paths (005).
@@ -74,6 +76,8 @@ A user wants to open a terminal or File Explorer in the folder of the open repos
 
 ### User Story 3 - Font settings (Priority: P2)
 
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9. 0.1.8 does not ship it. The requirements of this story stay.
+
 A user wants larger or smaller text, or another code font.
 
 **Why this priority**: Git Extensions offers font settings. Arbareto has only the two densities and the Windows text size.
@@ -91,6 +95,8 @@ A user wants larger or smaller text, or another code font.
 
 ### User Story 4 - Proxy key in Git settings (Priority: P3)
 
+Scope note 2026-12-15 (user decision): the service part ships in 0.1.8. The service reads, redacts, and refuses `http.proxy` values. Page Advanced does not list the key, so a user cannot see or set it in 0.1.8. The page row moves to 0.1.9. The requirements of this story stay.
+
 A user behind a proxy wants to set `http.proxy` in Arbareto's Git settings.
 
 **Why this priority**: Small value, and the 004 settings view already holds the editing frame.
@@ -106,6 +112,8 @@ A user behind a proxy wants to set `http.proxy` in Arbareto's Git settings.
 ---
 
 ### User Story 5 - Create pull request (Priority: P2)
+
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9. 0.1.8 does not ship it. The requirements of this story stay.
 
 A user pushed a branch and wants to open the pull request page of the host in the browser.
 
@@ -123,6 +131,8 @@ A user pushed a branch and wants to open the pull request page of the host in th
 ---
 
 ### User Story 6 - Update check (Priority: P2)
+
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9. 0.1.8 does not ship it. The requirements of this story stay.
 
 A user wants to know when a newer Arbareto version exists, without an automatic download.
 
@@ -227,6 +237,8 @@ A user wants to know when a newer Arbareto version exists, without an automatic 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
+
+Scope note 2026-12-15 (user decision): SC-004, SC-005, SC-007, and SC-008 move to 0.1.9 with User Stories 2, 3, 5, and 6. 0.1.8 does not claim them. In 0.1.8, SC-006 holds for the service only. SC-009 covers the command log controls. SC-010 covers the command log only.
 
 - **SC-001**: In the service test fixtures, every Git process that the runner starts gives exactly one record with arguments equal to the runner call, and the 1,001st record drops the first.
 - **SC-002**: A planted URL password in clone, `ls-remote`, and remote URL arguments never appears in the records, the panel, Copy, Copy all, or the saved file. The profile folder holds no new file after a session with the panel open.

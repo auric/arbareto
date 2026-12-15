@@ -51,6 +51,13 @@ description: "Task list for the Interactive Rebase feature"
 
 ---
 
+Moved to 0.1.9 (user decision 2026-12-15): T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020, T021, T022, T023, T024, T025, T026, T027, T029, T030, T031, T032, T033, T034, T035, T036, T037, T038, T039, T040, T041, T042, T043, T044, T045, T046, T047, T048, T049, T050, T051, T052, T053, T054, T055, T056, T058.
+
+- The whole feature moves. These tasks stay open. 0.1.8 does not ship interactive rebase.
+- The native runner refuses `rebasePlan` (T056 with T012, T013). No editor exists (T015, T020). The Integrate panel keeps its "Interactive" option with the reason "Not in this version".
+
+---
+
 ## Phase 1: Setup — probes (WP0) — batch 0
 
 **Agent**: scout runs T001 and T002 in local scratch folders. implementer runs T003. The orchestrator runs `/speckit-analyze` at the end of T003.

@@ -100,6 +100,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): T015 is open.
 - [ ] T017 [US5] [WP4, implementer-xhigh] Write failing tests for the apply step: one candidate moved after the check deletes none (SC-005); a symbolic `HEAD` candidate deletes only that ref (`no-deref`); a plan works once; a wrong count refuses; refs and reflogs equal `update-ref` on a copy. Control mutation: omit the old object ID. FR-021, FR-022, SC-005.
   - Open (2026-12-11): no case prunes a symbolic `HEAD` candidate. Only an input vector checks `no-deref`. The other cases pass in run r1, and controls c7 (omit the old object ID), c12, and c13 turned red.
+  - Evidence 2026-12-15 (FR-013 at the prune run): a merge that starts after the review now refuses the run with `OPERATION_IN_PROGRESS`, not `prune-stale`, and the refs stay. The page shows the approved in-progress text for a prune review or run refusal. `tests/git/remotes.test.ts` with `remotes-prune.test.ts` 38 pass, and the `remotes-*` DOM tests 108 pass. Both controls turned the new cases red.
 - [ ] T018 [US5] [WP4, implementer-xhigh] Implement `remote-prune` with one `update-ref --stdin -z` transaction, the re-read, and the 003 FR-013 refresh. Depends on T016, T017.
   - Open (2026-12-11): T017 is open.
 

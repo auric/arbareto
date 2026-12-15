@@ -357,6 +357,23 @@ describe("Prune (FR-018 to FR-022)", () => {
     await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "STALE_REVIEW", result: { action: "remote-prune", deleted: 0, view: THREE(), reason: "prune-stale" } });
     expect(text(page())).toContain("The remote-tracking branches changed since the check. Nothing was deleted. Select Prune… again.");
   });
+
+  // Spec FR-013. Control mutation: drop the OPERATION_IN_PROGRESS branch of the prune review notice. The review half turns red.
+  test("a prune review or run refused with OPERATION_IN_PROGRESS shows the in-progress text, not the code", async () => {
+    const IN_PROGRESS = "Wait for the merge, rebase, cherry-pick, or revert to end.";
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(button("Prune branches", await ready(double)));
+    await answer(double.pending("reviewWorkbench"), { requestId: "r", state: "rejected", code: "OPERATION_IN_PROGRESS" });
+    expect(text(page())).toContain(IN_PROGRESS);
+    expect(text(page())).not.toContain("OPERATION_IN_PROGRESS");
+    await click(button("Prune branches", await ready(double)));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-prune", plan: { remote: "origin", count: 3 }, workbenchToken: fixtureId(0x78) }));
+    expect(text(page())).not.toContain(IN_PROGRESS);
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "OPERATION_IN_PROGRESS" });
+    expect(text(page())).toContain(IN_PROGRESS);
+    expect(text(page())).not.toContain("OPERATION_IN_PROGRESS");
+  });
 });
 
 describe("default push remote and Clear push URL (FR-007, FR-023)", () => {

@@ -516,6 +516,10 @@ Statistic (the 008 method, 008 spec.md SC-007; main-session decision of 2026-11-
 
 Release 0.1.7 (user decision of 2026-12-11): the T069 misses move to 0.1.8. On packaged app copy c4 (2026-12-12), `tests/windows/file-tools-perf.test.ts` gave 3 pass, 5 fail, 2 skip. B1 median misses: Shift+Alt+F3 126.7 ms, Ctrl+F3 on 1 MiB 136.4 ms, Ctrl+F3 on 512 MiB 4282.4 ms, Ctrl+S on 1,000 files 600 ms, Stop tracking 157.9 ms. B6: Ctrl+S on 1,000 files 53721 ms against 20 s. B8: the 512 MiB copy raised the service memory by up to 82.6 MiB (86609920 bytes, run 0) against 64 MiB; the median was 73.5 MiB. This is a waiver for the release, not a changed target (constitution VII). The budgets above stay unchanged. The two skips are `test.skip` in the file: B2 and B3 on WSL, and B4 for Edit and Open with.
 
+Release 0.1.8 (user decision of 2026-12-16): two T069 misses are waived to 0.1.9. This is a waiver for the release, not a changed target (constitution VII). The budgets above stay unchanged.
+- B6: Ctrl+S on 1,000 files took 55.5 s against 20 s (v0.1.7 on the same day: 55.2 s). Git reads are 71.3% of it, and the hand-off takes 15.4 s (commit fa5038d3). So the T104 gate holds on the trunk package, and the user decided on that basis. The read-ahead (T109) and the shell sink (T111) move to 0.1.9.
+- B8: the service memory rise during Ctrl+F3 on 512 MiB has a median of 77.1 MiB against 64 MiB (v0.1.7 80.8 MiB). It is a transient peak that returns to the base. Fix: 014 T061 or T111.
+
 Busy state and dialog time (values unchanged):
 - The busy state of B1 is the spec FR-063 busy line (D12 "Busy line", tasks.md T114).
 - User decision 2026-12-11: the Save as dialog time is a record, not a budget. Tasks.md T103 records it apart. The 0.1.8 plan reads 661 to 1,183 ms from the T069 logs.
@@ -531,7 +535,7 @@ Added 2026-12-11 for tasks.md Phase 12. The source is the 0.1.8 speed and memory
 - 3b keeps these safety rules: one trust gate before any process; path validation before any frame; `saveOpen` refuses `exists` before any write; the shell writes in item order with create-new and flushes each file; each read stops at its byte cap, and the total cap stays; each end but `done` sends `saveClose cancel`; the pool returns only after each started process ends, as `firstOf` does (`multi-publish.ts`). Save as changes no Git state, so no re-read applies.
 - 3b risks: 8 Git processes at once need free cores, so a 4-core PC gains less. Unverified: the shell accepts 8 concurrent `read` runs of one operation.
 - 3c, shell sink (T111, conditional): only if B6 still misses after 3b, or B8 still misses after 014 plan.md "0.1.8 speed and memory" 2c. `run` gets `stdoutFile` (a path below the session revisions folder, create-new, with a byte cap), `exit` gets `stdoutBytes`, and `saveWrite` gets a `spool` form. No content byte then crosses the pipe. This changes contract Δ4. Constitution II (note of 2026-12-11, not from the scratch plan): the `Plan` step of T111 records the platform need of this shell code before any code.
-- "0.1.8 WP<n>" names a work package of the plan of 2026-12-11: WP0 spec text (T114); WP1 measurement helpers (T103); WP3 baseline run (T104); WP4 busy line (T105 to T107); WP9 Save as (T108, T109); WP10 package, runs, and review (T110).
+- "0.1.8 WP<n>" names a work package of the plan of 2026-12-11: WP0 spec text (T114); WP1 measurement helpers (T103); WP3 baseline run (T104); WP4 busy line (T105 to T107); WP9 Save as (T108; T109 moved to 0.1.9, user decision 2026-12-16); WP10 package, runs, and review (T110).
 
 ## Open items and reviewer defaults
 

@@ -51,9 +51,9 @@ export const js = (value: unknown) => JSON.stringify(value);
 export const r1 = (x: number) => Math.round(x * 10) / 10;
 export const step = (name: string) => console.log(`STEP ${TASK} ${name} ${new Date().toISOString()}`);
 
-// ---- Keys (cdp.ts has no H, T, or x key; winuser.h VK_H 0x48, VK_T 0x54, VK_X 0x58) ----
+// ---- Keys (cdp.ts has no H, T, x, or End key; winuser.h VK_H 0x48, VK_T 0x54, VK_X 0x58, VK_END 0x23) ----
 
-const LOCAL_KEYS: Record<string, { key: string; code: string; vk: number; text?: string }> = { h: { key: "h", code: "KeyH", vk: 0x48 }, t: { key: "t", code: "KeyT", vk: 0x54 }, x: { key: "x", code: "KeyX", vk: 0x58, text: "x" } };
+const LOCAL_KEYS: Record<string, { key: string; code: string; vk: number; text?: string }> = { h: { key: "h", code: "KeyH", vk: 0x48 }, t: { key: "t", code: "KeyT", vk: 0x54 }, x: { key: "x", code: "KeyX", vk: 0x58, text: "x" }, End: { key: "End", code: "End", vk: 0x23 } };
 const HELD = [
   { bit: MOD.Ctrl, key: "Control", code: "ControlLeft", vk: 0x11 },
   { bit: MOD.Shift, key: "Shift", code: "ShiftLeft", vk: 0x10 },

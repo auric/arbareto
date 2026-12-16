@@ -156,6 +156,7 @@ Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `
 - F7: each 64 KiB Git stdout chunk costs the service about four allocations of 64 to 87 KiB (`transport.ts`, `session.ts`, `native-runner.ts`). T061 targets this garbage. Its gain is an estimate, unverified before T063.
 - User decision 2026-12-11: B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart.
 - User decision 2026-12-11: the History memory of B1 to B3 is measured within the same session, before the first search.
+  - User decision 2026-12-16: the B1 to B3 memory base is the complete History in the same session.
 - Open: C6, the windowed folder (plan U4). The user decides after T065.
 - DECISION (main session, 2026-12-11, delegated): the B10 held-after-GC rule applies to the renderer only. The service and the shell are counted by the existing 002 private-bytes peak and recorded apart. Neither can force a garbage collection in the packaged build: `src-tauri/src/env_sanitize.rs` removes `BUN_INSPECT` and `BUN_JSC_*` (plan.md "Budget rules").
 - DECISION (main session, 2026-12-11, delegated): the sampler commit d0405b81 gets a review and merges before T069. Its CDP buffer bounds (32 MiB and 16 MiB, commit subject) are the instrument control. FACT: its 001 task line uses T426, and 001 tasks.md on this branch already has another T426, so the merge needs a new ID.

@@ -39,6 +39,7 @@ const B4_GONE_MS = 5_000;
 const CANCEL_RUNS = 5;
 // A bound of the test step, not a budget.
 const SEARCH_LIMIT_MS = 15 * 60_000;
+const FULL_LOAD_LIMIT_MS = 10 * 60_000;
 
 // ---- Page expressions (HistoryList.tsx, HistoryFilter.tsx `countText`) ----
 
@@ -160,19 +161,54 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
           ];
           const git = new Map([...new Set(targets.map((t) => t.path))].map((path) => [path, oracle(w, path, `${tag}, ${path}`)]));
           const oneCommit = await base(spec, w);
+          const failures: string[] = [];
+          // The cold time: the first search of a session on the demand-loaded History (plan.md D6). This search also completes the History load.
+          const coldTarget = targets.find((t) => t.timeBudget)!;
+          const coldSession = await session(`${spec.name}-${graph}-cold`, w.repo, w.top, w.first);
+          try {
+            const open = await reply(coldSession, "open_history", 1);
+            expect({ state: open.state, startCount: open.result?.startCount }).toEqual({ state: "succeeded", startCount: w.input.split("\n").length - 1 });
+            await toFile(coldSession, w);
+            await ipcQuiet(ipcOf(coldSession), "the loaded History");
+            const o = git.get(coldTarget.path)!;
+            await focusOn(coldSession.c, coldTarget.row, `the row of ${coldTarget.path}`);
+            const cpu = cpuRecord(coldSession.app.pid);
+            const [ms] = await timed(coldSession.c, `${coldTarget.key}-cold`, [`${COUNT} === ${js(finalText(o.count))}`], () => press(coldSession.c, coldTarget.key), SEARCH_LIMIT_MS);
+            const r = await reply(coldSession, "search_history", 1);
+            if (r.state !== "succeeded" || r.result?.matches !== o.count) throw new Error(`${coldTarget.label} cold: the search gave ${js(r)}, Git lists ${o.count} commits`);
+            cpu(`${tag}, ${coldTarget.label}, cold`);
+            console.log(`OBSERVATION ${TASK}: ${tag}, ${coldTarget.label}: cold (the first search of the session) ${r1(ms!)} ms, budget ${r1(b1(o.cold))} ms (Git run 0 ${r1(o.cold)} ms)`);
+            if (ms! > b1(o.cold)) failures.push(`${tag}, ${coldTarget.label}: cold ${r1(ms!)} ms`);
+          } finally {
+            await end(coldSession);
+          }
           const s = await session(`${spec.name}-${graph}`, w.repo, w.top, w.first);
           const sampler = startSampler(s.app.pid);
-          const failures: string[] = [];
           try {
             const open = await reply(s, "open_history", 1);
             expect({ state: open.state, startCount: open.result?.startCount }).toEqual({ state: "succeeded", startCount: w.input.split("\n").length - 1 });
             await toFile(s, w);
-            // The same-session base: the loaded History with the target file row, before the first search, once each IPC call has its reply.
             await ipcQuiet(ipcOf(s), "the loaded History");
+            const { bytes: demandBytes, kinds: demandKinds } = await baseWindow(sampler);
+            console.log(`OBSERVATION ${TASK}: ${tag} memory of the demand-loaded History before the first search (record only): Arbareto ${mib(demandBytes)} MiB, median of ${WINDOW_MS / 1000} s; split MiB: ${splitText(demandKinds)}`);
+            // User decision 2026-12-16 (plan.md "Budgets"): the B1 to B3 memory base is the complete History in the same session.
+            await focusOn(s.c, historyList, "the History list");
+            const loads = ipcOf(s).finished("load_history").length;
+            const from = performance.now();
+            await press(s.c, "End");
+            for (let n = loads + 1; ; n++) {
+              const left = FULL_LOAD_LIMIT_MS - (performance.now() - from);
+              if (left <= 0) throw new Error(`${tag}: the History did not complete within ${FULL_LOAD_LIMIT_MS} ms of End`);
+              const r = await ipcOf(s).body<{ state: string; result?: { complete?: boolean; rows?: number } }>((await ipcOf(s).wait("load_history", n, left))[n - 1]!);
+              if (r.state !== "succeeded") throw new Error(`${tag}: load_history reply ${n} after End: ${js(r)}`);
+              if (r.result?.complete === true) break;
+            }
+            await toFile(s, w);
+            await ipcQuiet(ipcOf(s), "the complete History");
             const sent = ipcOf(s).calls().length;
             const { bytes: baseBytes, kinds } = await baseWindow(sampler);
-            console.log(`OBSERVATION ${TASK}: ${tag} memory base (the loaded History before the first search): Arbareto ${mib(baseBytes)} MiB, median of ${WINDOW_MS / 1000} s; ${ipcOf(s).calls().length - sent} IPC calls in the window; split MiB: ${splitText(kinds)}`);
-            let cold = true;
+            console.log(`OBSERVATION ${TASK}: ${tag} memory base (the complete History before the first search): Arbareto ${mib(baseBytes)} MiB, median of ${WINDOW_MS / 1000} s; ${ipcOf(s).calls().length - sent} IPC calls in the window; split MiB: ${splitText(kinds)}`);
+            console.log(`RECORD ${TASK}: ${tag}: the full History load (End to the complete list) added ${mib(baseBytes - demandBytes)} MiB to Arbareto (no budget); service ${mib(kinds.service - demandKinds.service)} MiB, renderer ${mib(kinds.wvRenderer - demandKinds.wvRenderer)} MiB`);
             for (const t of targets) {
               const o = git.get(t.path)!;
               const done = `${COUNT} === ${js(finalText(o.count))}`;
@@ -196,11 +232,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
                 const p = await peak(sampler, from, to);
                 grown = Math.max(grown, p.bytes - baseBytes);
                 console.log(`OBSERVATION ${TASK}: memory ${tag}, ${t.label}, run ${run}: peak Arbareto ${mib(p.bytes)} MiB, minus the same-session base ${mib(p.bytes - baseBytes)} MiB, minus the one-commit base ${mib(p.bytes - oneCommit)} MiB (record only); Git apart, peak ${mib(p.git)} MiB; split MiB: ${p.split}`);
-                if (!probe && run === 0 && cold && t.timeBudget) {
-                  cold = false;
-                  console.log(`OBSERVATION ${TASK}: ${tag}, ${t.label}: cold (the first search of the session) ${r1(ms)} ms, budget ${r1(b1(o.cold))} ms (Git run 0 ${r1(o.cold)} ms)`);
-                  if (ms > b1(o.cold)) failures.push(`${tag}, ${t.label}: cold ${r1(ms)} ms`);
-                } else if (!probe && run > 0) series.push(ms);
+                if (!probe && run > 0) series.push(ms);
                 await press(s.c, "h", MOD.Ctrl | MOD.Shift);
                 await until<boolean>(s.c, "the cleared path filter", `${CHIP} === null && ${COUNT} === null && ${SETTLED}`, (v) => v);
               }

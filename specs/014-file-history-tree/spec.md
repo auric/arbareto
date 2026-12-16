@@ -41,7 +41,7 @@ The main session made these decisions on 2026-11-25. They are not user answers. 
 ### Session 2026-12-11
 
 - User decision 2026-12-11: B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart (plan.md "Budgets").
-- User decision 2026-12-11: the History memory of B1 to B3 is measured within the same session. The base is the loaded History in that session before the first search (plan.md "Budgets").
+- User decision 2026-12-11: the History memory of B1 to B3 is measured within the same session. The base is the loaded History in that session before the first search (plan.md "Budgets"). User decision 2026-12-16: that base is the complete History.
 - No budget value changes. Tasks.md T065 gives the measured values to the user. C6, the windowed folder, stays open (plan.md "Open items").
 
 ### Session 2026-12-14

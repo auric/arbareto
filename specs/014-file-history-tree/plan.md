@@ -270,6 +270,7 @@ The 002 rule for CPU and memory (002 plan.md:61 N-3 and :264; 002 spec.md:254 SC
 - CPU: the CPU time of each process in the tree, from the WPR CPU trace of each workload run. Git processes are recorded apart. The budgets set no CPU bound, as 002 sets none. The user approved this in T047.
 - Memory: private bytes over the complete process tree, sampled every 100 ms. The budget sums only the Arbareto processes: the shell, the service, and the WebView2 processes. Git processes are recorded apart and have no bound. The base is the same worktree with a one-commit history.
   - User decision 2026-12-11: for the B1 to B3 memory, the base is the loaded History in the same session before the first search ("Budget rules" below). B10 keeps its own base.
+  - User decision 2026-12-16: that loaded History is the complete History ("Budget rules" below).
 
 Fixture gap: the 002 large fixtures touch a file only in commit 1 (`tests/git/history-fixtures.ts:466`). WP2 adds H200KP and H1MP: each commit changes one file in a two-level tree, plus a "hot" file every 200th commit. H1MP has 1,000,000 commits and is built on demand. H200K and H1M stay.
 
@@ -296,9 +297,16 @@ Release 0.1.7 (user decision of 2026-12-13): three more T040 misses on app copy 
 
 Release 0.1.8 (user decision of 2026-12-15): the B2 filter lays out its rows on demand (commits 35879245 and 130da9db; tasks.md T054). The remaining B2 time miss on H1MP is waived to 0.1.9. This is a waiver for the release, not a changed target. The budgets above stay unchanged, and T054 stays open.
 
+Release 0.1.8 (user decision of 2026-12-16): the T040 misses below are waived to 0.1.9. Each line gives the value of 2026-12-16, the v0.1.7 value of the same day, and the fix plan. This is a waiver for the release, not a changed target (constitution VII). The budgets above stay unchanged.
+- B8 content time on the 100,000-entry root: warm 396.2 ms against 319.2 ms (v0.1.7 670.7 ms); cold 469.2 ms against 331.4 ms (v0.1.7 721.9 ms). Fix: plan 2b (T059, T060) and plan 2c (T061).
+- B1 cold time on H200KP without a commit-graph: 2256.6 ms against 2114.5 ms, rerun 2247.4 ms against 2109.6 ms (v0.1.7 2435.6 ms). With a commit-graph: 1393.4 ms against 1390.6 ms, rerun 1429.6 ms against 1372.3 ms (v0.1.7 1425.9 ms). Cause: the first search also completes the History load (D6). Fix: a background History load, decided in 0.1.9 (T075).
+- B5, B6, and B8 peak memory of all Arbareto processes: B5 78.0 MiB; B6 399 MiB to 760 MiB; B8 228 MiB to 309 MiB; the B10 bound is 64 MiB. These are peaks. The held B10 rule ("Budget rules") is separate. Fix: T061 and plan C5 (T064).
+- The service peak of +249.9 MiB is a record only. It is working set and Bun garbage, not retained memory.
+
 Budget rules (User decision 2026-12-11; the values do not change):
 - B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart.
 - The B1 to B3 memory is measured within the same session. The base is the loaded History before the first search, not a one-commit session.
+- User decision 2026-12-16: the B1 to B3 memory base is the complete History in the same session. The History loads rows on demand (D6), and the first path search loads all rows. The test presses End in the History list and waits for the `load_history` reply with `complete: true`. Then it takes the base. The cost of the full load is a RECORD line with no budget. The cold B1 and B2 time stays the first search of a separate session, which includes the full load. Tasks.md T065 holds the evidence.
 - Tasks.md T065 re-derives B10 and the B1 to B3 bound with these rules. A miss stays a failure until the user sets a new value.
 - User decision 2026-12-14: approved (main-session decision of 2026-12-11). The held-after-GC rule of B10 applies to the renderer only. The service and the shell are counted by the existing 002 private-bytes peak and recorded apart. Neither can force a garbage collection in the packaged build, because `src-tauri/src/env_sanitize.rs` removes `BUN_INSPECT` and `BUN_JSC_*`.
 

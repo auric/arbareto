@@ -22,7 +22,7 @@ test("B7 start: warm run 1 starts at the read_refs reply before the painted read
     ["read_stashes", 7815.8, 7972.6, NEW, 0.1],
   ];
   const paint = 7587.2;
-  const r = b7Start(ipc, paint, NEW);
+  const r = b7Start(ipc, paint, NEW, 0);
   expect(r.stashes).toEqual(ipc[1]!);
   expect(r.refs).toEqual(ipc[0]!);
   expect(r.start).toBe(7316.4);
@@ -38,7 +38,7 @@ test("B7 start: the cold run as logged has no read_refs reply before the painted
     ["read_refs", 4497.6, 4596.4],
     ["read_stashes", 4614.3, 4755.3, NEW, 0.1],
   ];
-  expect(() => b7Start(ipc, 3995.7, NEW)).toThrow("B7: no read_refs reply in the step before the send of the painted read_stashes at 3614.6");
+  expect(() => b7Start(ipc, 3995.7, NEW, 0)).toThrow("B7: no read_refs reply in the step before the send of the painted read_stashes at 3614.6");
 });
 
 test("B7 start: the cold run with a poll-chain read_refs after the mark starts at that reply", () => {
@@ -51,14 +51,14 @@ test("B7 start: the cold run with a poll-chain read_refs after the mark starts a
     ["read_refs", 4497.6, 4596.4],
     ["read_stashes", 4614.3, 4755.3, NEW, 0.1],
   ];
-  const r = b7Start(ipc, 3995.7, NEW);
+  const r = b7Start(ipc, 3995.7, NEW, 0);
   expect(r.stashes).toEqual(ipc[1]!);
   expect(r.refs).toEqual(ipc[0]!);
   expect(r.start).toBe(3600);
 });
 
 test("B7 start: a read_stashes without a reply before the paint refuses", () => {
-  expect(() => b7Start([["read_refs", 10, 20], ["read_stashes", 30, null, null, null]], 50, NEW)).toThrow("no applied read_stashes reply before the paint at 50 carries the expected list");
+  expect(() => b7Start([["read_refs", 10, 20], ["read_stashes", 30, null, null, null]], 50, NEW, 0)).toThrow("no applied read_stashes reply before the paint at 50 carries the expected list");
 });
 
 // The cases below are constructed. Their times are not measured. requests.ts drops a reply when a later call of the same command was sent first.
@@ -70,7 +70,7 @@ test("B7 start: (a) a second read_stashes sent after the first reply and answere
     ["read_refs", 230, 305],
     ["read_stashes", 310, 420, NEW, 0.1],
   ];
-  const r = b7Start(ipc, 320, NEW);
+  const r = b7Start(ipc, 320, NEW, 0);
   expect(r.stashes).toEqual(ipc[1]!);
   expect(r.refs).toEqual(ipc[0]!);
   expect(r.start).toBe(170);
@@ -83,7 +83,7 @@ test("B7 start: (a) twin: a second read_stashes sent before the first reply supe
     ["read_refs", 200, 245],
     ["read_stashes", 250, 420, NEW, 0.1],
   ];
-  expect(() => b7Start(ipc, 320, NEW)).toThrow("no applied read_stashes reply before the paint at 320 carries the expected list");
+  expect(() => b7Start(ipc, 320, NEW, 0)).toThrow("no applied read_stashes reply before the paint at 320 carries the expected list");
 });
 
 test("B7 start: (b) an older read_refs answered after the newer one is dropped, so the newer reply is the start", () => {
@@ -92,7 +92,7 @@ test("B7 start: (b) an older read_refs answered after the newer one is dropped, 
     ["read_refs", 150, 230],
     ["read_stashes", 240, 380, NEW, 0.1],
   ];
-  const r = b7Start(ipc, 400, NEW);
+  const r = b7Start(ipc, 400, NEW, 0);
   expect(r.refs).toEqual(ipc[1]!);
   expect(r.start).toBe(230);
 });
@@ -104,7 +104,7 @@ test("B7 start: (c) a superseded read_stashes answered after the newer one and b
     ["read_stashes", 100, 260, NEW, 0.1],
     ["read_stashes", 150, 250, NEW, 0.1],
   ];
-  const r = b7Start(ipc, 280, NEW);
+  const r = b7Start(ipc, 280, NEW, 0);
   expect(r.stashes).toEqual(ipc[3]!);
   expect(r.refs).toEqual(ipc[1]!);
   expect(r.start).toBe(140);
@@ -117,7 +117,7 @@ test("B7 start: two applied replies, the first with the old list: the second one
     ["read_refs", 320, 390],
     ["read_stashes", 400, 520, NEW, 0.1],
   ];
-  const r = b7Start(ipc, 540, NEW);
+  const r = b7Start(ipc, 540, NEW, 0);
   expect(r.stashes).toEqual(ipc[3]!);
   expect(r.refs).toEqual(ipc[2]!);
   expect(r.start).toBe(390);
@@ -130,7 +130,7 @@ test("B7 start: two applied replies, the first with the expected list: the first
     ["read_refs", 320, 390],
     ["read_stashes", 400, 520, NEW, 0.1],
   ];
-  const r = b7Start(ipc, 540, NEW);
+  const r = b7Start(ipc, 540, NEW, 0);
   expect(r.stashes).toEqual(ipc[1]!);
   expect(r.start).toBe(170);
 });
@@ -140,7 +140,7 @@ test("B7 start: an applied reply that is no list result does not count", () => {
     ["read_refs", 100, 170],
     ["read_stashes", 180, 300, "none", 0.1],
   ];
-  expect(() => b7Start(ipc, 320, NEW)).toThrow("carries the expected list");
+  expect(() => b7Start(ipc, 320, NEW, 0)).toThrow("carries the expected list");
 });
 
 test("B7 start: an applied reply before the match without a parsed list refuses", () => {
@@ -150,7 +150,7 @@ test("B7 start: an applied reply before the match without a parsed list refuses"
     ["read_refs", 320, 390],
     ["read_stashes", 400, 520, NEW, 0.1],
   ];
-  expect(() => b7Start(ipc, 540, NEW)).toThrow("has no recorded list");
+  expect(() => b7Start(ipc, 540, NEW, 0)).toThrow("has no recorded list");
 });
 
 test("B7 start: a superseded last read_refs reply before the painted send refuses", () => {
@@ -159,5 +159,35 @@ test("B7 start: a superseded last read_refs reply before the painted send refuse
     ["read_refs", 160, 400],
     ["read_stashes", 180, 300, NEW, 0.1],
   ];
-  expect(() => b7Start(ipc, 320, NEW)).toThrow("is superseded");
+  expect(() => b7Start(ipc, 320, NEW, 0)).toThrow("is superseded");
+});
+
+test("B7 start: g1 run 4: the poll-chain read_refs sent before the mark starts B7", () => {
+  // The send and reply times come from the g1 run 4 log. The read_refs reply time 11949 is constructed: the log has no reply time for it.
+  const list = Array.from({ length: 200 }, (_, i) => i.toString(16).padStart(40, "0"));
+  const ipc: IpcRecord[] = [
+    ["read_workspace", 11696.8, 11849.1],
+    ["read_refs", 11862, 11949],
+    ["read_submodule_work", 11862.6, 11950],
+    ["read_stashes", 11949.9, 12046.7, list, 0.2],
+    ["read_workspace", 12021.7, null],
+    ["open_history", 12022.3, null],
+  ];
+  const r = b7Start(ipc, 12060, list, 11900);
+  expect(r.stashes).toEqual(ipc[3]!);
+  expect(r.refs).toEqual(ipc[1]!);
+  expect(r.start).toBe(11949);
+});
+
+test("B7 start: a reply with the expected list before the mark does not count", () => {
+  // Constructed: the reply at 300 is from two steps earlier and carries the same list.
+  const ipc: IpcRecord[] = [
+    ["read_refs", 100, 170],
+    ["read_stashes", 180, 300, NEW, 0.1],
+    ["read_refs", 320, 390],
+    ["read_stashes", 400, 520, NEW, 0.1],
+  ];
+  const r = b7Start(ipc, 540, NEW, 310);
+  expect(r.stashes).toEqual(ipc[3]!);
+  expect(r.start).toBe(390);
 });

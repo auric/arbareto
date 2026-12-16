@@ -808,6 +808,8 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     await until<boolean>(s.c, `the reviewed ${a.name}`, a.ready, (v) => v, ACTION_WAIT_MS);
     if (a.key === "branch") await fillBranch(s);
     await focusOn(s.c, a.confirm, `the ${a.name} button`);
+    // The SC-009e probe must not start inside the frame that the focus change renders.
+    await s.c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
     const runs = sent(s, "run_workbench");
     const b4 = await timed(s, `${a.name} run ${tag}`, [a.outcome(e)], () => press(s.c, "Enter"), { probe: probes !== null });
     add(recs, "B4", run, sampleOf(b4, b4.done[0]! - b4.start));
@@ -962,6 +964,8 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     let top = listed()[0]!;
     for (let run = -1; run <= RUNS; run++) {
       const drop = (run + 1) % 2 === 0;
+      // A poll chain in flight at the outside change can paint the new list before the F5 arm.
+      await pollQuiet(s, s.ipc.calls().length, `${name} quiet ${tagOf(run)}`);
       const from: Mark = { page: await s.c.evaluate<number>("performance.now()"), job: s.app.accounting(), at: performance.now() };
       if (drop) {
         top = listed()[0]!;
@@ -972,7 +976,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
       const step = await timed(s, `${name} ${drop ? "drop" : "store"} ${tagOf(run)}`, [groupShows(rows)], () => press(s.c, "F5"), { from });
       let b7: ReturnType<typeof b7Start>;
       try {
-        b7 = b7Start(step.ipc, step.done[0]!, rows.map((row) => row.oid));
+        b7 = b7Start(await s.c.evaluate<IpcRecord[]>(`window.__t064Ipc.filter((e) => e[1] <= ${step.done[0]!})`), step.done[0]!, rows.map((row) => row.oid), from.page!);
       } catch (error) {
         throw new Error(`${name} ${tagOf(run)}: ${(error as Error).message}`);
       }

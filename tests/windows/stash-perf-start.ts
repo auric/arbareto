@@ -12,10 +12,12 @@ export type IpcRecord = [command: string, sent: number, reply: number | null, oi
 const superseded = (ipc: readonly IpcRecord[], r: IpcRecord) => ipc.some((o) => o[0] === r[0] && o[1] > r[1] && r[2] !== null && o[1] <= r[2]);
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-// The painted `read_stashes` is the earliest applied reply at or before `paint` whose OIDs equal `expected` (the Git oracle after the outside change).
+// The painted `read_stashes` is the earliest applied reply in [`since`, `paint`] whose OIDs equal `expected` (the Git oracle after the outside change).
+// `ipc` is the full page record up to the paint. Drop and store alternate, so a reply before `since` can carry the expected list of an earlier step.
 // In a step, the renderer sends `readStashes` only from `onRefs` (requests.ts). B7 starts at the reply of the last `read_refs` sent and answered before that send. That reply must be the applied one.
-export function b7Start(ipc: readonly IpcRecord[], paint: number, expected: readonly string[]): { stashes: IpcRecord; refs: IpcRecord; start: number } {
-  const applied = ipc.filter((r) => r[0] === "read_stashes" && r[2] !== null && r[2] <= paint && !superseded(ipc, r)).sort((a, b) => a[2]! - b[2]!);
+// That `read_refs` can come from the poll chain and can be sent before `since` (plan.md "Budgets" B7).
+export function b7Start(ipc: readonly IpcRecord[], paint: number, expected: readonly string[], since: number): { stashes: IpcRecord; refs: IpcRecord; start: number } {
+  const applied = ipc.filter((r) => r[0] === "read_stashes" && r[2] !== null && r[2] >= since && r[2] <= paint && !superseded(ipc, r)).sort((a, b) => a[2]! - b[2]!);
   let stashes: IpcRecord | undefined;
   for (const r of applied) {
     if (r[3] === null || r[3] === undefined) throw new Error(`B7: the read_stashes sent at ${r[1]} has no recorded list: ${JSON.stringify(ipc)}`);

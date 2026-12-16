@@ -105,6 +105,7 @@ describe("FR-030 to FR-033: the Filter options popover", () => {
     await click(button(popup()!, "Apply")!);
     expect(popup()).not.toBeNull();
     expect(text(document.getElementById(input("Committed on or before").getAttribute("aria-describedby")!))).toBe("Filter options are not available for WSL repositories yet.");
+    for (const label of ["Author", "Committer", "Committed on or after"]) expect(text(document.getElementById(input(label).getAttribute("aria-describedby") ?? "")!)).toBe("Filter options are not available for WSL repositories yet.");
     expect(text(host)).toContain("Filter options are not available for WSL repositories yet.");
     expect(text(host)).not.toContain("Search is not available here.");
   });

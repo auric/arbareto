@@ -100,11 +100,25 @@ export class ReducedGraph {
 }
 
 // ponytail: k branches that join one base cost O(k²) union work, and the `direct?.includes` checks in `step` cost O(k²) too. A mergeable heap per frontier commit and a set of direct children are the upgrade path (plan.md D4).
-function union(a: Uint32Array, b: Uint32Array): Uint32Array {
-  const out = new Uint32Array(a.length + b.length);
+export function union(a: Uint32Array, b: Uint32Array): Uint32Array {
   let i = 0;
   let j = 0;
   let n = 0;
+  while (i < a.length && j < b.length) {
+    const x = a[i]!;
+    const y = b[j]!;
+    if (x <= y) i++;
+    if (y <= x) j++;
+    n++;
+  }
+  n += a.length - i + b.length - j;
+  // An input that holds the whole union stays shared and allocates nothing.
+  if (n === a.length) return a;
+  if (n === b.length) return b;
+  const out = new Uint32Array(n);
+  i = 0;
+  j = 0;
+  n = 0;
   while (i < a.length && j < b.length) {
     const x = a[i]!;
     const y = b[j]!;
@@ -114,8 +128,5 @@ function union(a: Uint32Array, b: Uint32Array): Uint32Array {
   }
   while (i < a.length) out[n++] = a[i++]!;
   while (j < b.length) out[n++] = b[j++]!;
-  // An input that holds the whole union stays shared.
-  if (n === a.length) return a;
-  if (n === b.length) return b;
-  return out.slice(0, n);
+  return out;
 }

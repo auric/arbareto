@@ -4,7 +4,7 @@
 // T013: the filter-mode reduced graph against a brute-force BFS oracle (plan.md P1 and D4, data-model.md §7, spec FR-033, FR-034, SC-008).
 
 import { expect, test } from "bun:test";
-import { ReducedGraph } from "../../src/git-service/history-reduced";
+import { ReducedGraph, union } from "../../src/git-service/history-reduced";
 import { printOrigin } from "../origin";
 import { PERF_CACHE_ROOT } from "../windows/perf-fixtures";
 import { FIXTURE_ROOT, ownedGit, useFixtureRoot } from "./fixture-root";
@@ -218,6 +218,22 @@ test("noEarlier refuses a match that is not settled", () => {
   graph.step(1, [], false);
   expect(graph.settled()).toBe(1);
   expect(graph.noEarlier(0)).toBe(true);
+});
+
+test("union returns the input that holds the whole union, else the exact merge", () => {
+  const u = (a: number[], b: number[]) => union(Uint32Array.from(a), Uint32Array.from(b));
+  const big = Uint32Array.of(1, 3, 5, 7);
+  expect(union(big, Uint32Array.of(3, 7))).toBe(big);
+  expect(union(Uint32Array.of(1, 5), big)).toBe(big);
+  expect(union(big, Uint32Array.of(1, 3, 5, 7))).toBe(big);
+  const empty = new Uint32Array(0);
+  expect(union(big, empty)).toBe(big);
+  expect(union(empty, big)).toBe(big);
+  expect(union(empty, empty)).toBe(empty);
+  expect(Array.from(u([1, 4], [2, 3, 9]))).toEqual([1, 2, 3, 4, 9]);
+  expect(Array.from(u([1, 3, 5], [2, 3, 6]))).toEqual([1, 2, 3, 5, 6]);
+  expect(Array.from(u([8, 9], [1, 2]))).toEqual([1, 2, 8, 9]);
+  expect(u([1, 3, 5], [2, 3, 6]).length).toBe(5);
 });
 
 // The `step` and `union` of trunk 86c94756, before the parent range and the early return. They are the oracle for the test below.

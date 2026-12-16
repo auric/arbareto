@@ -83,8 +83,11 @@ export type SubmoduleUpdate = Omit<GroupState, "repositoryId" | "hosts"> & {
   /** Update anyway: the same token with `confirmHosts`. */
   confirmHosts(): void;
   dismissHosts(): void;
-  /** A Refresh or a run. `read` gives the snapshot ID of its workspace read: a shown ID lists the rows at once. Otherwise, or without `read`, the next read with a new snapshot ID lists them. */
-  refreshed(read?: Promise<string | null>): void;
+  /**
+   * A Refresh or a run. `read` gives the snapshot ID of its workspace read: a shown ID lists the rows at once. Otherwise, or without `read`, the next read with a new snapshot ID lists them.
+   * The list waits for `followed`. A new snapshot ID before `followed` also lists the rows then.
+   */
+  refreshed(read?: Promise<string | null>, followed?: Promise<void>): void;
   /** The group moved focus to the line that waits. */
   attended(): void;
 };
@@ -265,15 +268,19 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
       const now = latest.current.current();
       if (now !== null) guarded(() => review(now.target, now.snapshotId, scope ?? null, false));
     },
-    refreshed: (read) => {
-      const arm = () => void (listAfter.current = latest.current.current()?.snapshotId ?? null);
-      if (read === undefined) return arm();
+    refreshed: (read, followed = Promise.resolve()) => {
+      const shownId = () => latest.current.current()?.snapshotId ?? null;
+      if (read === undefined) return void (listAfter.current = shownId());
       // An equal full read keeps the snapshot ID (contract §8), so the end of the read itself starts the list. A paged read shows its snapshot after the last page.
       const id = latest.current.repositoryId;
       void read.then((snapshotId) => {
         if (latest.current.repositoryId !== id) return;
-        if (snapshotId !== null && latest.current.current()?.snapshotId === snapshotId) list();
-        else arm();
+        const before = shownId();
+        void followed.then(() => {
+          if (latest.current.repositoryId !== id) return;
+          if ((snapshotId !== null && before === snapshotId) || shownId() !== before) list();
+          else listAfter.current = before;
+        });
       });
     },
     attended: () => setState((s) => (s.attention ? { ...s, attention: false } : s)),

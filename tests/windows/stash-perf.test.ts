@@ -445,8 +445,6 @@ type Act = {
   busy: string;
   reviewed: string;
   ready: string;
-  // Create branch reviews at the confirm press, not at the open (StashActions.tsx `confirmBranch`).
-  reviewAtConfirm: boolean;
   confirm: string;
   outcome(e: DatedEntry): string;
 };
@@ -462,7 +460,6 @@ const ACTS: Act[] = [
     busy: `!!(${STASH_BUTTON})`,
     reviewed: `!!(${STASH_BUTTON}) && ${PANEL_REASON} !== ${js(T.pending)}`,
     ready: enabled(STASH_BUTTON),
-    reviewAtConfirm: false,
     confirm: STASH_BUTTON,
     outcome: () => outcomeMatches(STASHED),
   },
@@ -476,7 +473,6 @@ const ACTS: Act[] = [
       busy: popoverIs((key === "apply" ? T.applyTitle : T.popTitle)("stash@{0}")),
       reviewed: `${popoverIs((key === "apply" ? T.applyTitle : T.popTitle)("stash@{0}"))} && (${enabled(POPOVER_CONFIRM)} || !!(${POPOVER})?.querySelector('[role=alert]'))`,
       ready: `${popoverIs((key === "apply" ? T.applyTitle : T.popTitle)("stash@{0}"))} && ${enabled(POPOVER_CONFIRM)}`,
-      reviewAtConfirm: false,
       confirm: POPOVER_CONFIRM,
       // stash.ts `changedPaths`: from a clean tree, each changed path of W gets a new status record.
       outcome: () => outcomeIs((key === "apply" ? T.applied : T.popped)("stash@{0}", CHANGES)),
@@ -492,7 +488,6 @@ const ACTS: Act[] = [
     busy: `${NOTICE} === ${js(T.pending)} || ${dropIs}`,
     reviewed: dropIs,
     ready: `${dropIs} && ${enabled(DROP_BUTTON)}`,
-    reviewAtConfirm: false,
     confirm: DROP_BUTTON,
     outcome: (e) => outcomeIs(T.dropped("stash@{0}", short(e.w))),
   },
@@ -502,11 +497,10 @@ const ACTS: Act[] = [
     state: "entry",
     hook: "index",
     item: T.branch,
-    // Plan.md does not settle B3 for Create branch: its review starts at the confirm press. B1 and B3 end at the popover.
+    // T118: the review starts at the open. Confirm stays disabled until the review and a name exist, so B1 and B3 end at the popover.
     busy: popoverIs(T.branchTitle("stash@{0}")),
     reviewed: popoverIs(T.branchTitle("stash@{0}")),
     ready: `${popoverIs(T.branchTitle("stash@{0}"))} && document.activeElement === (${POPOVER_FIELD})`,
-    reviewAtConfirm: true,
     confirm: POPOVER_CONFIRM,
     outcome: (e) => outcomeIs(T.branched(PERF_BRANCH, short(e.h), "stash@{0}")),
   },
@@ -797,9 +791,11 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     await until<string | null>(s.c, `the focus on ${a.item}`, FOCUSED_ITEM, (v) => v === a.item);
   }
   const inputKey = (a: Act) => (a.key === "drop" ? "Delete" : "Enter");
+  // T118: Enter does nothing while Confirm is disabled, so the fill waits for the review token.
   async function fillBranch(s: Session): Promise<void> {
     await s.c.send("Input.insertText", { text: PERF_BRANCH });
     await until<string | null>(s.c, "the branch name", `(${POPOVER_FIELD})?.value ?? null`, (v) => v === PERF_BRANCH);
+    await until<boolean>(s.c, "the enabled Create branch button", enabled(POPOVER_CONFIRM), (v) => v, ACTION_WAIT_MS);
   }
 
   // One B1, B3, and B4 run of `a` (the K5 form: the focus on the action button, then Enter). `probe` adds the SC-009e inputs to B4.
@@ -1130,14 +1126,13 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
             await startAct(s, a);
             await press(s.c, inputKey(a));
             // FR-029: hooks run only after trust. The first review of a session asks once (src/frontend/trust/ask.ts `reviewWithTrust`).
-            if (run === -1 && !a.reviewAtConfirm) await approveTrust(s);
+            if (run === -1) await approveTrust(s);
             await until<boolean>(s.c, `the reviewed ${a.name}`, a.ready, (v) => v, ACTION_WAIT_MS);
             if (a.key === "branch") await fillBranch(s);
             await focusOn(s.c, a.confirm, `the ${a.name} button`);
             const runs = await s.c.evaluate<number>("window.__t064Ipc.filter((e) => e[0] === 'run_workbench').length");
             hooks.arm(a.hook);
             await press(s.c, "Enter");
-            if (run === -1 && a.reviewAtConfirm) await approveTrust(s);
             // The Cancel starts when the hook PID file exists, a file fact. The page sends the run before Git starts the hook.
             let pid: number | null = null;
             for (const end = performance.now() + ACTION_WAIT_MS; (pid = hooks.pid()) === null; await Bun.sleep(IDLE_POLL_MS)) {

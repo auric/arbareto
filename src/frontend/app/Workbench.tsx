@@ -1430,9 +1430,14 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // An entry that left the current list shows no details.
   const stashEntry = stashShown !== null && stashShown.repository === state.repository && state.stashes !== null ? (state.stashes.entries[rowOf(state.stashes.entries, stashShown)] ?? null) : null;
   // A Refresh also lists the submodule rows again after its read (spec FR-077).
+  // Feature 015 plan.md budget B7: the remotes read and the submodule list go out after the stash read of the Refresh.
   const refresh = useLatest(() => {
-    submoduleUpdate.refreshed(requests.refresh());
-    store.readRemotes();
+    const id = state.repository?.repositoryId;
+    const { read, followed } = requests.refresh();
+    submoduleUpdate.refreshed(read, followed);
+    void followed.then(() => {
+      if (requests.state().repository?.repositoryId === id) store.readRemotes();
+    });
   });
   const selectCommit = useLatest((oid: string) => historyView.selectOid(oid));
   const showBranchHistory = useLatest(() => void historyView.setScope("current"));

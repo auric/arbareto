@@ -17,6 +17,7 @@ printOrigin("../../src/frontend/app/ParentButton.tsx", import.meta.dir);
 printOrigin("../../src/frontend/changes/ChangesPane.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/workbench.ts", import.meta.dir);
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+printOrigin("../../src/frontend/state/requests.ts", import.meta.dir);
 
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children?: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
@@ -70,6 +71,8 @@ function rows(list: Row[]) {
 const listed = (list: Row[]) => () => succeeded({ generation: 1, rows: rows(list), branches: [], programs: [], refusals: [], hosts: [], submoduleReviewToken: fixtureId(0x9e1) });
 const recent = (current: boolean) => () => succeeded({ entries: [{ entryId: PARENT_ENTRY, path: "C:\\repo", location: { kind: "native" }, openedAt: "2026-10-23T10:00:00Z", current }] });
 const rejected = (code: string, result?: unknown) => ({ requestId: fixtureId(0x9e2), state: "rejected", code, ...(result === undefined ? {} : { result }) });
+const STASH = { oid: "5".repeat(40), position: 0, selector: "stash@{0}", message: "On main: sample", invalidUtf8: false, time: 1_700_000_000, parents: ["1".repeat(40), "6".repeat(40)], author: { name: "A", email: "a@example.invalid" } };
+const stashes = (entries: (typeof STASH)[]) => () => succeeded({ entries, complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } });
 const groupRow = (path: string) => document.querySelector<HTMLElement>(`[data-slot="submodules-group"] [role="treeitem"][data-path="${path}"]`)!;
 const parentButton = () => document.querySelector<HTMLElement>('header button[data-slot="parent-button"]');
 
@@ -77,6 +80,7 @@ async function setup(list: Row[], fields: Partial<World> = {}, current = true) {
   const world = createWorld(fields);
   world.answers.reviewSubmodules = listed(list);
   world.answers.listRecentRepositories = recent(current);
+  world.answers.readStashes ??= stashes([]);
   const double = await mountWorkbench(workbench, world);
   await settle();
   return { world, double };
@@ -226,6 +230,37 @@ describe("the list after an Add run and after Refresh (025 FR-006, 004 plan.md D
     expect(double.count("reviewSubmodules")).toBe(lists + 1);
     expect(double.calls.findLast((c) => c.operation === "reviewSubmodules")!.args[1]).toEqual({ snapshotId: paged.snapshotId });
     expect(groupRow("vendor/ui")).not.toBeNull();
+  });
+
+  // Feature 015 plan.md budget B7: the service runs 2 reads per workspace in arrival order, so the Refresh stash read goes out first.
+  for (const reply of ["a list", "a refusal"] as const) {
+    test(`Refresh sends listRemotes and reviewSubmodules after the readStashes reply, also after ${reply}`, async () => {
+      const kept = snapshot(createWorld());
+      const { world, double } = await setup([{ path: "lib" }], { answers: { readWorkspace: () => succeeded(kept), readStashes: stashes([STASH]) } });
+      world.answers.readStashes = undefined;
+      const remotes = double.count("listRemotes");
+      const lists = double.count("reviewSubmodules");
+      const reads = double.count("readStashes");
+      await click(button("Refresh"));
+      await settle();
+      expect({ reads: double.count("readStashes"), remotes: double.count("listRemotes"), lists: double.count("reviewSubmodules") }).toEqual({ reads: reads + 1, remotes, lists });
+      const stash = double.pending("readStashes")!;
+      await answer(stash, reply === "a list" ? stashes([STASH])() : rejected("REPOSITORY_UNAVAILABLE"));
+      expect({ remotes: double.count("listRemotes"), lists: double.count("reviewSubmodules") }).toEqual({ remotes: remotes + 1, lists: lists + 1 });
+      const at = double.calls.indexOf(stash);
+      expect(double.calls.findLastIndex((c) => c.operation === "listRemotes")).toBeGreaterThan(at);
+      expect(double.calls.findLastIndex((c) => c.operation === "reviewSubmodules")).toBeGreaterThan(at);
+    });
+  }
+
+  test("Refresh without stash entries sends no readStashes, and listRemotes and reviewSubmodules once each", async () => {
+    const kept = snapshot(createWorld());
+    const { double } = await setup([{ path: "lib" }], { answers: { readWorkspace: () => succeeded(kept) } });
+    const counts = () => ({ reads: double.count("readStashes"), remotes: double.count("listRemotes"), lists: double.count("reviewSubmodules") });
+    const before = counts();
+    await click(button("Refresh"));
+    await settle();
+    expect(counts()).toEqual({ reads: before.reads, remotes: before.remotes + 1, lists: before.lists + 1 });
   });
 });
 

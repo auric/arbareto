@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bu
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
+import { fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, createWorld, menuItem, mountWorkbench, oid, press, refList, settle, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
@@ -91,7 +92,8 @@ describe("sidebar listRemotes read (plan.md D14)", () => {
   });
 
   test("Refresh reads once more; a new list with the same remote ref names adds no read, and changed names add one", async () => {
-    const world = remotesWorld({ answers: { listRemotes: () => succeeded(view([ORIGIN, UPSTREAM])) } });
+    // Feature 015 plan.md budget B7: the Refresh remotes read waits for the `readStashes` reply.
+    const world = remotesWorld({ answers: { listRemotes: () => succeeded(view([ORIGIN, UPSTREAM])), readStashes: () => succeeded({ entries: [], complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } }) } });
     const double = await mountWorkbench(workbench, world);
     expect(double.count("listRemotes")).toBe(1);
     const refs = double.count("readRefs");

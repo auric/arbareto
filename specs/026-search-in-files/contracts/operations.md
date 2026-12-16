@@ -48,5 +48,5 @@ This file lists only deltas. The shapes are in [data-model.md](../data-model.md)
 - No Git signal reports PCRE2 (research R3).
 - Exit 1 for "no match" comes from `builtin/grep.c`, not from the documentation (research R4).
 - Read problems during a search show only as stderr text (research R4).
-- A WSL search refuses until the `grepProbe` shell script exists (Δ3, task T024).
+- A WSL search refuses with `WSL_UNSUPPORTED` until the `grepProbe` shell script exists (Δ3, task T024).
 - The facts give no digest above 1 MiB. A working file from 1 MiB to 4 MiB gets the size check only (Δ2).

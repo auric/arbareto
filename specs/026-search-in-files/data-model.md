@@ -61,6 +61,8 @@ Bound order for one search: (1) `SEARCH_OUTPUT_BYTES`, (2) `SEARCH_MATCHES`, (3)
 
 `{installationId, fixed: "pass" | "fail", regex: "pass" | "fail"}`. One per Git installation per service session. `fixed: "fail"` refuses every search with `SEARCH_UNSUPPORTED` reason `matching`, as 002 does.
 
+A WSL repository runs no probe yet. The probe and every search give `WSL_UNSUPPORTED` without a result value (contract Δ3, task T024).
+
 ## §6 WorkingFileRequest and result
 
 - Request: `{repositoryId, pathBytes, line, expectedLineBytes, shortened}`. The path passes the 014 `repoPathRefusal` check.

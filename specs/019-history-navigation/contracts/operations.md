@@ -51,7 +51,7 @@ This file states the changes to the 001 and 002 operation contracts. Rules that 
 ## Δ6 Codes and limits
 
 - New codes: `REVISION_NOT_RESOLVED`, `INVALID_REVISION_TEXT`, `DATE_FILTER_UNSUPPORTED`.
-- New code 2026-12-16: `WSL_UNSUPPORTED`, without a result value. A WSL repository gives it for an operation that has no WSL probe script yet (Δ2, Δ4). Feature 026 uses the same code.
+- New code 2026-12-16: `WSL_UNSUPPORTED`, with the empty result value `{}`, as `DATE_FILTER_UNSUPPORTED`. A WSL repository gives it for an operation that has no WSL probe script yet (Δ2, Δ4). Feature 026 uses the same code without a result value.
 - New progress phase: `history-find`, counter `searched` (Δ5).
 - New `UNSUPPORTED_FILTER_TEXT` reason: `date-range`. New refusal field: `field`.
 - Decision 2026-12-11: the renderer reason `date-bounds` marks a date outside 1970-01-01 to 9999-12-31. The renderer refuses before any request, so the service never sends it, and the schema enum does not hold it. Its text is the plan.md "Texts" line "The date must lie between 1970-01-01 and 9999-12-31.".

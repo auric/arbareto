@@ -18,6 +18,7 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { processCreationTime, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
+import { FILE_TOOL_TEXT, saving } from "../../src/frontend/history/file-tools-text";
 import { blobFilterProofArgs } from "../../src/git-service/commands";
 import { appRequest } from "./autofetch-app";
 import { connectPage, freePort, heapAfterGc, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog } from "./cdp";
@@ -115,7 +116,8 @@ const footer = `document.querySelector('[data-slot=status-region] footer')`;
 const statusTexts = `[...((${footer})?.querySelectorAll('[role=status]') ?? [])].map((e) => e.textContent.trim())`;
 // A status cell that renders after `arm`, so a text equal to the one of the run before still needs a new render (the 010 T018 method).
 const statusShown = (text: string) => `[...((${footer})?.querySelectorAll('[role=status]') ?? [])].some((e) => e.textContent.trim() === ${js(text)} && window.__t069.changed.has(e))`;
-const anyStatusChange = `[...((${footer})?.querySelectorAll('[role=status]') ?? [])].some((e) => e.textContent.trim() !== '' && window.__t069.changed.has(e))`;
+// Tasks.md T107: B1 holds only on the exact busy text of the action (spec FR-063). The first match goes to `matched`.
+const busyShown = (text: string) => `(() => { const e = [...((${footer})?.querySelectorAll('[role=status]') ?? [])].find((e) => e.textContent.trim() === ${js(text)} && window.__t069.changed.has(e)); if (e === undefined) return false; window.__t069.matched ??= e.textContent.trim(); return true; })()`;
 const CLOSE_TOOLS = `[...((${footer})?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Close') ?? null`;
 const toolsOpen = `(${CLOSE_TOOLS})?.parentElement?.querySelector('span')?.textContent ?? null`;
 const historyList = `document.querySelector('[data-history-list]')`;
@@ -164,6 +166,7 @@ const PAGE = `(() => {
       const onInput = (e) => { if (start === null) start = e.timeStamp; };
       addEventListener('keydown', onInput, { capture: true });
       this.changed = new Set();
+      this.matched = null;
       this.observer?.disconnect();
       const region = document.querySelector('[data-slot=status-region]');
       this.observer = new MutationObserver((records) => { const add = (e) => { if (e) this.changed.add(e); }; for (const r of records) { add((r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest('[role=status]')); for (const n of r.addedNodes) { if (n.nodeType !== 1) continue; add(n.closest('[role=status]')); n.querySelectorAll('[role=status]').forEach(add); } } });
@@ -200,6 +203,9 @@ async function armed(c: Cdp, limit = STEP_LIMIT_MS): Promise<number[]> {
   const r = (await until<{ ok: boolean; why: string | null; times: (number | null)[] } | null>(c, "the timed step", "window.__t069.value", (v) => v !== null, limit + 5_000))!;
   if (!r.ok) throw new Error(`a timed step is not valid: ${js(r)} ${js(await c.evaluate<unknown>(FACTS))}`);
   return r.times as number[];
+}
+async function busyRecord(c: Cdp, action: string, run: number, ms: number): Promise<void> {
+  console.log(`OBSERVATION ${TASK}: ${action} run ${run}: B1 ${r1(ms)} ms on the busy text ${js(await c.evaluate<string | null>("window.__t069.matched"))}`);
 }
 
 // ---- 001 SC-005 inputs (W3C Event Timing, event-timing.ts) ----
@@ -532,7 +538,7 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
           { name: "B1 key to busy (ms)", budget: B1_BUSY_MS, every: true },
           { name: "B2 key to Git start (ms, upper bound)", budget: B2_TOOL_START_MS, every: false },
           { name: "B8 Close to every process gone (ms, upper bound)", budget: B8_GONE_MS, every: true },
-        ], async (_run, probe) => {
+        ], async (run, probe) => {
           await toFile(s, "a.txt");
           await until<string | null>(s.c, "no open tool", toolsOpen, (v) => v === null);
           let keyWall = 0;
@@ -540,11 +546,11 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
           let busy = 0;
           if (probe) inputs = await probing(s.c, "F3", () => press(s.c, "F3"), () => until<string | null>(s.c, "the open tool count", toolsOpen, (v) => v === ONE_TOOL, ACTION_WAIT_MS));
           else {
-            // Tasks.md T107: the first status render of the run (the plan.md D12 busy line), or the tool count when it renders in the same frame.
-            await arm(s.c, [`${anyStatusChange} || (${toolsOpen}) === ${js(ONE_TOOL)}`]);
+            await arm(s.c, [busyShown(FILE_TOOL_TEXT.openingDifftool)]);
             keyWall = Date.now();
             await press(s.c, "F3");
             [busy] = await armed(s.c);
+            await busyRecord(s.c, "F3 difftool", run, busy);
           }
           // The stub record. MSYS `sh` forks new Windows processes, so the Windows parent of the stub can be gone, and no parent walk reaches the app.
           let stub: number | undefined;
@@ -602,17 +608,18 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
         const failures = await series("Shift+Alt+F3 equality", s.app.pid, [
           { name: "B1 key to busy (ms)", budget: B1_BUSY_MS, every: true },
           { name: "B3 key to the equal text (ms)", budget: B3_EQUALITY_MS, every: false },
-        ], async (_run, probe) => {
+        ], async (run, probe) => {
           await toFile(s, "mid.txt", "added");
           const n = s.ipc.finished("open_difftool").length + 1;
           const shown = statusShown(NO_DIFFERENCE);
           let r: RunResult | Inputs;
-          // Tasks.md T107: check 0 is the busy line (or the equal text in the same frame), check 1 the equal text.
-          await arm(s.c, [`${anyStatusChange} || ${shown}`, shown]);
+          // Check 0 is the busy line, check 1 the equal text.
+          await arm(s.c, [busyShown(FILE_TOOL_TEXT.openingDifftool), shown]);
           if (probe) r = await probing(s.c, "Shift+Alt+F3", () => press(s.c, "F3", MOD.Shift | MOD.Alt), () => until<boolean>(s.c, "the equal text", "window.__t069.value !== null", (v) => v, ACTION_WAIT_MS));
           else {
             await press(s.c, "F3", MOD.Shift | MOD.Alt);
             const [busy, t] = await armed(s.c);
+            await busyRecord(s.c, "Shift+Alt+F3 equality", run, busy!);
             r = { "B1 key to busy (ms)": busy!, "B3 key to the equal text (ms)": t! };
           }
           const reply = await replyOf(s, "open_difftool", n);
@@ -639,16 +646,17 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
         const failures = await series("Shift+F4 open", s.app.pid, [
           { name: "B1 key to busy (ms)", budget: B1_BUSY_MS, every: true },
           { name: "B4 key to the shell refusal text (ms, upper bound)", budget: B4_SHELL_MS, every: false },
-        ], async (_run, probe) => {
+        ], async (run, probe) => {
           await toFile(s, "run.bat");
           const n = s.ipc.finished("open_file").length + 1;
-          // Tasks.md T107: check 0 is the busy line (or the refusal in the same frame), check 1 the refusal.
-          await arm(s.c, [`${anyStatusChange} || ${statusShown(DANGEROUS_WORKING)}`, statusShown(DANGEROUS_WORKING)]);
+          // Check 0 is the busy line, check 1 the refusal.
+          await arm(s.c, [busyShown(FILE_TOOL_TEXT.openingFile), statusShown(DANGEROUS_WORKING)]);
           let r: RunResult | Inputs;
           if (probe) r = await probing(s.c, "Shift+F4", () => press(s.c, "F4", MOD.Shift), () => until<boolean>(s.c, "the dangerous text", "window.__t069.value !== null", (v) => v, ACTION_WAIT_MS));
           else {
             await press(s.c, "F4", MOD.Shift);
             const [busy, t] = await armed(s.c);
+            await busyRecord(s.c, "Shift+F4 open", run, busy!);
             r = { "B1 key to busy (ms)": busy!, "B4 key to the shell refusal text (ms, upper bound)": t! };
           }
           const reply = await replyOf(s, "open_file", n);
@@ -689,14 +697,15 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
           const failures = await series(`Ctrl+F3 ${mib(size)} MiB`, s.app.pid, measures, async (run, probe) => {
             await toFile(s, name, "added");
             const n = s.ipc.finished("open_file").length + 1;
-            // Tasks.md T107: check 0 is the busy line (or the refusal in the same frame), check 1 the refusal.
-            await arm(s.c, [`${anyStatusChange} || ${statusShown(DANGEROUS_VERSION)}`, statusShown(DANGEROUS_VERSION)], ACTION_WAIT_MS);
+            // Check 0 is the busy line, check 1 the refusal.
+            await arm(s.c, [busyShown(FILE_TOOL_TEXT.copyingVersion), statusShown(DANGEROUS_VERSION)], ACTION_WAIT_MS);
             const from = Date.now();
             let r: RunResult | Inputs;
             if (probe) r = await probing(s.c, `Ctrl+F3 ${mib(size)} MiB`, () => press(s.c, "F3", MOD.Ctrl), () => until<boolean>(s.c, "the dangerous version text", "window.__t069.value !== null", (v) => v, ACTION_WAIT_MS));
             else {
               await press(s.c, "F3", MOD.Ctrl);
               const [busy, t] = await armed(s.c, ACTION_WAIT_MS);
+              await busyRecord(s.c, `Ctrl+F3 ${mib(size)} MiB`, run, busy!);
               r = { "B1 key to busy (ms)": busy!, "B5 key to the version refusal text (ms, upper bound)": t! };
             }
             const to = Date.now();
@@ -745,13 +754,14 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
           const n = s.ipc.finished("save_files").length + 1;
           const folder = fixtureDir(`save-run-${run}`);
           // Tasks.md T107: B1 is the busy line, which shows before the dialog opens (plan.md D12 "Busy line").
-          await arm(s.c, [anyStatusChange]);
+          await arm(s.c, [busyShown(saving(SAVE_FILES))]);
           const keyWall = Date.now();
           await press(s.c, "s", MOD.Ctrl);
           const button = await find(s.app.pid, "Select Folder", MAX_WAIT_MS, ControlType.Button);
           const dialog = Date.now() - keyWall;
           button.release();
           const [busy] = await armed(s.c);
+          await busyRecord(s.c, "Save as", run, busy!);
           // User decision 2026-12-11 (plan.md "Budgets"): the dialog time is a record, not a budget. It holds the UIA search.
           console.log(`RECORD ${TASK}: Save as run ${run}: key to the UIA "Select Folder" button ${dialog} ms (upper bound; no budget)`);
           await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, folder));
@@ -891,20 +901,21 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
         const failures = await series("Stop tracking", s.app.pid, [
           { name: "B1 menu item to busy (ms)", budget: B1_BUSY_MS, every: true },
           { name: "B7 menu item to the refreshed Changes (ms)", budget: B7_REFRESH_MS, every: false },
-        ], async (_run, probe) => {
+        ], async (run, probe) => {
           await toFile(s, "a.txt");
           await press(s.c, "F10", MOD.Shift);
           await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
           for (let i = 0; i < 30 && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== STOP_ITEM; i++) await press(s.c, "ArrowDown");
           await until<string | null>(s.c, `the focus on ${STOP_ITEM}`, FOCUSED_ITEM, (v) => v === STOP_ITEM);
           const refreshed = `(${working}) === ${js(after)}`;
-          // The first status render of the run, or the result when it renders in the same frame.
-          await arm(s.c, [`${anyStatusChange} || ${refreshed}`, refreshed]);
+          // Check 0 is the busy line, which holds the menu label (Workbench.tsx `fileMutation`). Check 1 is the result.
+          await arm(s.c, [busyShown(STOP_ITEM), refreshed]);
           let r: RunResult | Inputs;
           if (probe) r = await probing(s.c, "Stop tracking", () => press(s.c, "Enter"), () => until<boolean>(s.c, "the refreshed Changes", "window.__t069.value !== null", (v) => v, ACTION_WAIT_MS));
           else {
             await press(s.c, "Enter");
             const [busy, t] = await armed(s.c);
+            await busyRecord(s.c, "Stop tracking", run, busy!);
             r = { "B1 menu item to busy (ms)": busy!, "B7 menu item to the refreshed Changes (ms)": t! };
           }
           await armed(s.c);

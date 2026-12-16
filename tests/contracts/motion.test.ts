@@ -3,7 +3,7 @@
 
 // plan.md "Motion": the animated parts, and the reduced-motion rule that nothing moves or fades.
 
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -11,6 +11,11 @@ import { printOrigin } from "../origin";
 // tests/dom.ts: Base UI must first evaluate with a DOM, so the button module comes after registerDom().
 registerDom();
 const { buttonVariants } = await import("../../src/frontend/components/ui/button");
+const { act, createElement } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { ActionMenu } = await import("../../src/frontend/components/action-menu");
+const { TooltipProvider } = await import("../../src/frontend/components/ui/tooltip");
+printOrigin("../../src/frontend/components/action-menu.tsx", import.meta.dir);
 
 const CSS_PATH = printOrigin("../../src/frontend/index.css", import.meta.dir);
 const TABS_PATH = printOrigin("../../src/frontend/components/ui/tabs.tsx", import.meta.dir);
@@ -52,5 +57,71 @@ describe("motion", () => {
     const animated = [...outside.matchAll(/\[data-slot="([^"]+)"\]\s*\{[^{}]*(?:transition|animation):(?!\s*none)/g)].map((m) => m[1]!);
     expect(animated).toContain("status-area");
     for (const slot of [...animated, "button", "tabs-trigger"]) expect(slots).toContain(slot);
+  });
+});
+
+// Tailwind utilities sit in a cascade layer. An unlayered rule outranks every layered rule, so `[data-instant]` beats `data-open:animate-in`.
+function instantRuleDepth(): number {
+  const at = css.indexOf("[data-instant] {\r\n  animation: none;\r\n}");
+  expect(at).toBeGreaterThan(-1);
+  const before = css.slice(0, at);
+  return before.split("{").length - before.split("}").length;
+}
+
+describe("a row menu that the keyboard opens shows at once (plan.md \"Motion\")", () => {
+  const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+  const roots: { unmount(): void }[] = [];
+  const popup = () => document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]');
+  async function mount(props: { byKey?: boolean; trigger?: boolean }) {
+    const anchor = document.body.appendChild(document.createElement("button"));
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    roots.push(root);
+    let open = props.trigger !== true;
+    const render = () =>
+      root.render(
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(ActionMenu, {
+            label: "row",
+            groups: [[{ label: "Copy", onSelect: () => {} }]],
+            open,
+            onOpenChange: (next: boolean) => ((open = next), render()),
+            ...(props.trigger === true ? { trigger: createElement("button", { type: "button" }, "More") } : { anchor, byKey: props.byKey }),
+          }),
+        ),
+      );
+    await act(async () => render());
+    await settle();
+  }
+  afterEach(async () => {
+    for (const root of roots.splice(0)) await act(async () => root.unmount());
+    document.body.innerHTML = "";
+  });
+
+  test("the instant rule removes the animation outside every layer and media block", () => {
+    expect(instantRuleDepth()).toBe(0);
+  });
+
+  test("Shift+F10 or the Menu key: the popup has data-instant, so the instant rule removes its enter animation", async () => {
+    await mount({ byKey: true });
+    expect(popup()!.hasAttribute("data-instant")).toBe(true);
+    expect(popup()!.className).toContain("data-open:animate-in");
+  });
+
+  test("a right-click: the popup has no data-instant and keeps its enter animation", async () => {
+    await mount({ byKey: false });
+    expect(popup()).not.toBeNull();
+    expect(popup()!.hasAttribute("data-instant")).toBe(false);
+    expect(popup()!.className).toContain("data-open:animate-in");
+  });
+
+  test("Enter on a menu button keeps the Base UI data-instant value", async () => {
+    await mount({ trigger: true });
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent === "More")!;
+    await act(async () => void button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 })));
+    await settle();
+    expect(popup()!.getAttribute("data-instant")).toBe("click");
   });
 });

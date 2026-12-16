@@ -101,7 +101,8 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
     <DropdownMenu open={open} onOpenChange={(next) => onOpenChange(next)}>
       {trigger === undefined ? null : <DropdownMenuTrigger render={trigger} />}
       {/* D16 "Geometry": a row menu opens beside its row, so the row stays visible. */}
-      <DropdownMenuContent aria-label={label} anchor={anchor ?? undefined} side={at} collisionAvoidance={at === "inline-end" ? BESIDE : undefined} sideOffset={2} ref={focusFirst} finalFocus={finalFocus} className="w-auto max-w-[calc(100vw-32px)] min-w-[220px]" style={width === undefined ? undefined : { width }}>
+      {/* plan.md "Motion": Base UI sets no data-instant for an open without a trigger event. An undefined value would erase the Base UI value, so the prop is spread. */}
+      <DropdownMenuContent {...(byKey ? { "data-instant": "" } : {})} aria-label={label} anchor={anchor ?? undefined} side={at} collisionAvoidance={at === "inline-end" ? BESIDE : undefined} sideOffset={2} ref={focusFirst} finalFocus={finalFocus} className="w-auto max-w-[calc(100vw-32px)] min-w-[220px]" style={width === undefined ? undefined : { width }}>
         {groups.map((group, index) => (
           <Fragment key={index}>
             {index === 0 ? null : <DropdownMenuSeparator />}

@@ -719,9 +719,9 @@ export function createHistoryViews({
   const navProbe = (commits: typeof HEADER_PROBE_COMMITS, runs: readonly NavProbeRun[]) => runs.map((run) => ({ ...run, oids: probeMatches(commits, run) }));
 
   // Plan.md D6: the header cases run once per `gitInstallationId`, as the 002 matching probe does.
-  // Contract gap: the WSL shell has no header probe script yet, so a WSL header search refuses and runs no probe.
+  // Contract Δ2: the WSL shell has no header probe script yet, so a WSL header search gives WSL_UNSUPPORTED and runs no probe.
   async function headerProbe(view: View, s: Search, t: ProcessTarget): Promise<ViewOutcome | null> {
-    if (view.workspace.wsl !== undefined) return failed("SEARCH_UNSUPPORTED", { reason: "matching" });
+    if (view.workspace.wsl !== undefined) return failed("WSL_UNSUPPORTED");
     const key = `${view.installation.gitInstallationId}\0header`;
     const result =
       probes.get(key) ??
@@ -732,9 +732,9 @@ export function createHistoryViews({
   }
 
   // Contract Δ4: the date probe runs before the first date search of each view. The view stays fresh on DATE_FILTER_UNSUPPORTED.
-  // Contract gap: the WSL shell has no `dateProbe` script yet, so a WSL date search refuses and runs no probe.
+  // Contract Δ4: the WSL shell has no `dateProbe` script yet, so a WSL date search gives WSL_UNSUPPORTED and runs no probe.
   async function dateProbe(view: View, s: Search, t: ProcessTarget): Promise<ViewOutcome | null> {
-    if (view.workspace.wsl !== undefined) return failed("DATE_FILTER_UNSUPPORTED");
+    if (view.workspace.wsl !== undefined) return failed("WSL_UNSUPPORTED");
     const result = view.dateProbe ?? (await probeFields(runner, t, { stream: DATE_PROBE_STREAM, tip: DATE_PROBE_TIP, runs: navProbe(DATE_PROBE_COMMITS, dateRuns) }, () => (s.cause = "probe-folder-remove")));
     if (isStop(result)) return probeStop(view, result);
     view.dateProbe = result;

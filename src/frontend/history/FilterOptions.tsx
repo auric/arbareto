@@ -22,10 +22,12 @@ const FIELDS: { key: Field; label: string; type: "text" | "date" }[] = [
 ];
 
 /** Plan.md D12: the field under which a refusal of `search` shows, or null. `refused` gives its text. */
-function refusalField(search: SearchState | null): Field | "dates" | null {
+function refusalField(search: SearchState | null): Field | "dates" | "all" | null {
   if (search?.state !== "refused") return null;
   if (search.field !== undefined) return search.field;
   if (search.code === "UNSUPPORTED_FILTER_TEXT" && (search.reason === "date-range" || search.reason === "date-bounds")) return "from";
+  // WSL_UNSUPPORTED applies to all fields: the note below the fields describes each field.
+  if (search.code === "WSL_UNSUPPORTED") return "all";
   return search.code === "DATE_FILTER_UNSUPPORTED" ? "dates" : null;
 }
 
@@ -72,7 +74,7 @@ export function FilterOptions({ search, unavailable, refusal, onApply }: FilterO
     onApply(fields);
   }
 
-  const note = (key: Field | "dates") =>
+  const note = (key: Field | "dates" | "all") =>
     at === key ? (
       <p className="flex items-start gap-2">
         <WarningIcon />
@@ -104,7 +106,7 @@ export function FilterOptions({ search, unavailable, refusal, onApply }: FilterO
                   spellCheck={false}
                   autoComplete="off"
                   aria-invalid={at === key || undefined}
-                  aria-describedby={at === key ? `${ids.refusal}-${key}` : at === "dates" && type === "date" ? `${ids.refusal}-dates` : undefined}
+                  aria-describedby={at === key ? `${ids.refusal}-${key}` : at === "all" || (at === "dates" && type === "date") ? `${ids.refusal}-${at}` : undefined}
                   className="h-(--h-button) rounded-sm border border-control-border bg-surface px-2"
                   value={fields[key] ?? ""}
                   onChange={(event) => setFields((f) => ({ ...f, [key]: event.target.value }))}
@@ -131,6 +133,7 @@ export function FilterOptions({ search, unavailable, refusal, onApply }: FilterO
               );
             })}
             {note("dates")}
+            {note("all")}
             <div className="flex items-center justify-end gap-2">
               <Button variant="outline" onClick={() => setFields({})}>
                 {NAV.clear}

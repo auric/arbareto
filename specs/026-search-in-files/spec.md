@@ -138,7 +138,7 @@ A developer turns on "Match case" or "Regular expression" before a search.
 
 ### User Story 5 - Search in a WSL repository (Priority: P3)
 
-Scope note 2026-12-15 (user decision): this story moves to 0.1.9 (tasks T024 and T040). In 0.1.8, a search in a WSL repository refuses with `SEARCH_UNSUPPORTED`. Windows repositories are not affected. The requirements of this story stay.
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9 (tasks T024 and T040). In 0.1.8, a search in a WSL repository refuses with `WSL_UNSUPPORTED` and shows "Find in files is not available for WSL repositories yet." (user decision 2026-12-16). Windows repositories are not affected. The requirements of this story stay.
 
 A developer works in a repository inside a WSL distribution. The search works as in a Windows repository.
 

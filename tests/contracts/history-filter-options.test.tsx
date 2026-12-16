@@ -95,6 +95,21 @@ describe("FR-030 to FR-033: the Filter options popover", () => {
     expect(text(document.getElementById(input("Committed on or before").getAttribute("aria-describedby")!))).toBe("Git on this computer does not give exact date filters. Arbareto cannot filter by date.");
   });
 
+  test.each([
+    ["Author", "a"],
+    ["Committed on or before", "2026-01-01"],
+  ])("WSL_UNSUPPORTED after a %s search states the WSL text in the popover and in the list notes", async (field, value) => {
+    const { host } = await mountNav({ ...BASE, searchResponse: () => ({ requestId: "r", state: "failed", code: "WSL_UNSUPPORTED" }) });
+    await click(button(host, "Filter options")!);
+    await type(input(field), value);
+    await click(button(popup()!, "Apply")!);
+    expect(popup()).not.toBeNull();
+    expect(text(document.getElementById(input("Committed on or before").getAttribute("aria-describedby")!))).toBe("Filter options are not available for WSL repositories yet.");
+    for (const label of ["Author", "Committer", "Committed on or after"]) expect(text(document.getElementById(input(label).getAttribute("aria-describedby") ?? "")!)).toBe("Filter options are not available for WSL repositories yet.");
+    expect(text(host)).toContain("Filter options are not available for WSL repositories yet.");
+    expect(text(host)).not.toContain("Search is not available here.");
+  });
+
   test("the end of 9999-12-31 clamps to the contract bound in a zone west of UTC", () => {
     // Bun applies a changed TZ at once. The restore sets the zone of the process start, because a removed TZ may keep the last zone.
     const zone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;

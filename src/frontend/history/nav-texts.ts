@@ -32,6 +32,7 @@ export const NAV = {
   dateOrder: "The start date is after the end date.",
   dateBounds: "The date must lie between 1970-01-01 and 9999-12-31.",
   dateUnsupported: "Git on this computer does not give exact date filters. Arbareto cannot filter by date.",
+  wslUnsupported: "Filter options are not available for WSL repositories yet.",
   authorChip: (text: string) => `Author: ${text}`,
   committerChip: (text: string) => `Committer: ${text}`,
   dateChip: (from?: string, to?: string) => (from !== undefined && to !== undefined ? `Committed: ${from} to ${to}` : from !== undefined ? `Committed: on or after ${from}` : `Committed: on or before ${to}`),

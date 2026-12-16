@@ -616,7 +616,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     }
     if (response.state === "canceled") return endSearch({ ...search, state: "stopped" });
     if (stale(response)) return endSearch({ ...search, state: "stopped" });
-    const refused = response.code === "UNSUPPORTED_FILTER_TEXT" || response.code === "SEARCH_UNSUPPORTED" || response.code === "OUTPUT_LIMIT" || response.code === "DATE_FILTER_UNSUPPORTED";
+    const refused = response.code === "UNSUPPORTED_FILTER_TEXT" || response.code === "SEARCH_UNSUPPORTED" || response.code === "OUTPUT_LIMIT" || response.code === "DATE_FILTER_UNSUPPORTED" || response.code === "WSL_UNSUPPORTED";
     await endSearch({ ...search, state: refused ? "refused" : "failed", code: response.state === "succeeded" ? undefined : (response.code ?? response.state), reason: result?.reason, remedy: result?.remedy, ...(result?.field === undefined ? {} : { field: result.field }) });
   }
 

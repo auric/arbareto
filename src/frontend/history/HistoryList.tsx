@@ -114,6 +114,7 @@ export function refusedText(search: Pick<SearchState, "code" | "reason" | "found
   if (search.code === "UNSUPPORTED_FILTER_TEXT" && search.reason === "date-range") return NAV.dateOrder;
   if (search.code === "UNSUPPORTED_FILTER_TEXT" && search.reason === "date-bounds") return NAV.dateBounds;
   if (search.code === "DATE_FILTER_UNSUPPORTED") return NAV.dateUnsupported;
+  if (search.code === "WSL_UNSUPPORTED") return NAV.wslUnsupported;
   if (search.code === "UNSUPPORTED_FILTER_TEXT") {
     // `filter-text.ts`: reason `length` with a found character is text that is not well-formed. Without one, it is the byte bound.
     const what =

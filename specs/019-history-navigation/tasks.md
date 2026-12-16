@@ -39,6 +39,7 @@ description: "Task list for the History Navigation feature"
 Moved to 0.1.9 (user decision 2026-12-15): T022.
 
 - T022 holds the WSL header and date probes. It stays open. On a WSL repository, an author, committer, or date search refuses with `SEARCH_UNSUPPORTED` or `DATE_FILTER_UNSUPPORTED`. Windows repositories are not affected.
+- Note 2026-12-16: this note replaces the codes above. 0.1.8 refuses a WSL author, committer, or date search with `WSL_UNSUPPORTED` and the approved text "Filter options are not available for WSL repositories yet." (user decision 2026-12-16).
 - Moved in part: T044 and T045 (the header and date cases and the `dateProbe` script). The other WSL cases stay in 0.1.8.
 
 ---
@@ -118,7 +119,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 - [ ] T021 [US3] Implement the contract Δ2 argv in `historySearchArgs` and the field checks (plan.md D5). Depends on T016.
   - Open 2026-12-11: its test task T016 is open. The Cancel case at `tests/git/history-filter-fields.test.ts:263` passes when the search completes.
   - Run 2026-12-11, tree 72395639: r1 2427 pass, 2 fail (knownRed T013). Controls c2 and c7 turned red.
-- [ ] T022 [US3] Extend the matching probe with the header cases (plan.md D6) and add the date probe (plan.md D7, contract Δ4), with the WSL `dateProbe` script and the header runs of the WSL `matchingProbe` script in `src-tauri/src/wsl.rs` (`Local: Rust`). Until the shell has both scripts, the WSL route refuses a header or date search with `SEARCH_UNSUPPORTED` or `DATE_FILTER_UNSUPPORTED` and runs no probe. Depends on T016 and T021.
+- [ ] T022 [US3] Extend the matching probe with the header cases (plan.md D6) and add the date probe (plan.md D7, contract Δ4), with the WSL `dateProbe` script and the header runs of the WSL `matchingProbe` script in `src-tauri/src/wsl.rs` (`Local: Rust`). Until the shell has both scripts, the WSL route refuses a header or date search with `WSL_UNSUPPORTED` (decision 2026-12-16) and runs no probe. Depends on T016 and T021.
   - Open 2026-12-11: needs the Rust shell (`src-tauri/src/wsl.rs`, `Local: Rust`).
 - [x] T023 [US4] Implement `firstParent` in `openHistory`, `historyLoadArgs`, `history-layout.ts`, and `history-reduced.ts` (plan.md D8). Depends on T017.
   - Evidence 2026-12-11: the T017 tests passed in run r1 (exit 1, 2427 pass, 2 fail; the knownRed `bridge.test.ts` build.rs checks of T013). Run r3 (`history.test.ts`): exit 0, 37 pass. Run r4 (`external-changes.test.ts`): exit 0, 58 pass. Batch test queue (local scratch), tree 72395639. ORIGIN lines name files in the worktree under test. Control c3 turned red (reused log).
@@ -184,12 +185,14 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
   - Open 2026-12-11: needs a packaged build (`tests/windows`).
   - Evidence 2026-12-15 (commit 8cd8150c, app copy built from 4220ea08): the smoke part `tests/windows/history-nav-packaged.test.ts` gives 3 pass: Go to of `v1.0` with Back and Forward by keys and buttons, the author filter and First parent only against `git rev-list`, and find by typing. Its control build (`onNavigate?.("back")`) fails at the mutated step. Open: the date filters, the sidebar scope, and the SC-012 byte-identical check.
   - Note 2026-12-15: `tests/groups.json` has no `tests/windows` roots by design (001 tasks.md rule: the groups hold `tests/contracts`, `tests/git`, and `tests/wsl`). The groups.json part of this task does not apply.
+  - Update 2026-12-16: the smoke part `tests/windows/history-nav-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The IME record of T041 moved to 0.1.9 (user decision 2026-12-16). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The date filters, the sidebar scope, and the SC-012 check stay open.
 - [ ] T039 Run T038 on a packaged build (`bun run build:service`, `bun run package`, app-folder copy). Record the results in research.md "Observations". Depends on T038.
   - Open 2026-12-11: needs a packaged run.
 - [ ] T040 Probe on the 014 T049 pattern, before WP4; it needs no 019 code: on a packaged build of this branch (app-folder copy), attach a `keydown` and `mousedown` listener through CDP. Record whether WebView2 delivers Ctrl+Shift+G, Alt+Left, Alt+Right, Alt+Up, Alt+Down, and mouse buttons 3 and 4 to the page, and whether a default navigation happens after `preventDefault`. Print `OBSERVATION T040:` with the app, WebView2, and Windows versions. When a key does not arrive, stop and report; spec FR-023 then needs a user decision. End the app by PID with a timeout. Depends on T002. Blocks T035.
   - Open 2026-12-11: needs a packaged build.
 - [ ] T041 IME record (constitution VI): through CDP, `Input.imeSetComposition` with focus in the History list starts no composition, and the find keys arrive with `isComposing` false. Cite the engine source that disables the IME on a non-editable focus. Depends on T037.
   - Open 2026-12-11: needs a packaged build.
+  - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
 - [ ] T042 Measure B1 to B5 in the packaged app (cold and warm, 001 rules): B1 to B4 on the 200,000-commit fixture, the B5 memory bounds on the 1,000,000-commit fixture, with CPU time and complete process-tree memory in every record, and the 001 SC-005 targets of SC-010. Record every value in research.md. A miss is a failure. Depends on T005 and T039.
   - Open 2026-12-11: needs a packaged run and the T005 budgets.
 - [ ] T043 Responsiveness under slow Git: a delayed `rev-parse` and a slow find search keep the window responsive, and Cancel responds within the 001 targets. Depends on T039.

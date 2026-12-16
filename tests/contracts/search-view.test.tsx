@@ -364,6 +364,20 @@ describe("026 search view: refusals and unavailable states (plan.md D8 state 6)"
     await done(m, failed("SEARCH_UNSUPPORTED", { reason: "regex" }));
     expect(status(m.host)).toBe("This Git cannot search with regular expressions.");
   });
+
+  test("a WSL_UNSUPPORTED probe shows the WSL text and blocks the search", async () => {
+    const m = await mount(COMMIT, COMMIT, failed("WSL_UNSUPPORTED"));
+    expect(status(m.host)).toBe("Find in files is not available for WSL repositories yet.");
+    expect(m.field.getAttribute("aria-disabled")).toBe("true");
+    await key(m.field, "Enter");
+    expect(m.d.searches()).toHaveLength(0);
+  });
+
+  test("a WSL_UNSUPPORTED search shows the WSL text", async () => {
+    const m = await mount();
+    await done(m, failed("WSL_UNSUPPORTED"));
+    expect(status(m.host)).toBe("Find in files is not available for WSL repositories yet.");
+  });
 });
 
 describe("026 search view: the results tree (arbareto-ux one Tab stop with roving focus)", () => {

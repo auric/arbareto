@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GREP_PROBE_COMMIT, GREP_PROBE_LINES, GREP_PROBE_PATH, GREP_PROBE_RUNS, GREP_PROBE_STREAM } from "../../src/contracts/grep-probe";
 import { grepProbeArgs } from "../../src/git-service/commands";
+import { createFileSearch } from "../../src/git-service/file-search";
+import type { GitCall, GitRunner } from "../../src/git-service/git-runner";
 import { printOrigin } from "../origin";
 import { FIXTURE_ROOT, useFixtureRoot } from "./fixture-root";
 import { makeRepo, search, SHELL, viewOf, withService } from "./file-search-harness";
@@ -92,3 +94,24 @@ caseTest(TASK, "a failed -P run gives regex fail: a regex search refuses with re
   }),
   TIMEOUT_MS,
 );
+
+// The WSL route of the workspace decides before the probe folder and before any Git process. The native route runs the probe.
+test("a WSL workspace gives WSL_UNSUPPORTED for probeOnly and for a search, and starts no Git process", async () => {
+  const calls: GitCall[] = [];
+  const runner = { run: async (call: GitCall) => (calls.push(call), { exitCode: 1, activeDescendants: 0 }) } as unknown as GitRunner;
+  const files = createFileSearch({ runner, trust: {} as never });
+  const target = (wsl: object | undefined) => ({
+    operationId: crypto.randomUUID(),
+    signal: new AbortController().signal,
+    workspace: { repositoryId: crypto.randomUUID(), gitInstallationId: crypto.randomUUID(), ...(wsl === undefined ? {} : { wsl }) },
+    installation: {},
+  }) as never;
+  const wsl = target({ distro: "Ubuntu-26.04", path: "/usr/bin/git" });
+  const request = { scope: { kind: "workingTree" }, text: "x", mode: "fixed", matchCase: false, includeUntracked: false } as const;
+  expect(await files.probeOnly(wsl)).toEqual({ result: "failed", code: "WSL_UNSUPPORTED" });
+  expect(await files.search(wsl, request)).toEqual({ result: "failed", code: "WSL_UNSUPPORTED" });
+  expect(calls.length).toBe(0);
+  // Control: the same runner with a native workspace starts the probe, and its failed init step gives GIT_FAILED.
+  expect(await files.probeOnly(target(undefined))).toEqual({ result: "failed", code: "GIT_FAILED" });
+  expect(calls.length).toBe(1);
+});

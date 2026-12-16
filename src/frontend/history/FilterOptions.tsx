@@ -26,7 +26,8 @@ function refusalField(search: SearchState | null): Field | "dates" | null {
   if (search?.state !== "refused") return null;
   if (search.field !== undefined) return search.field;
   if (search.code === "UNSUPPORTED_FILTER_TEXT" && (search.reason === "date-range" || search.reason === "date-bounds")) return "from";
-  return search.code === "DATE_FILTER_UNSUPPORTED" ? "dates" : null;
+  // WSL_UNSUPPORTED applies to all fields, so it uses the note below the fields.
+  return search.code === "DATE_FILTER_UNSUPPORTED" || search.code === "WSL_UNSUPPORTED" ? "dates" : null;
 }
 
 export type FilterOptionsProps = {

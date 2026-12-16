@@ -253,6 +253,7 @@ All texts are ASD-STE100. Placeholders are in angle brackets.
 - Tooltip of Author and Committer: "Matches the name and the email address."
 - "The start date is after the end date."
 - "Git on this computer does not give exact date filters. Arbareto cannot filter by date."
+- WSL_UNSUPPORTED of an author, committer, or date search: "Filter options are not available for WSL repositories yet." (approved by the user 2026-12-16)
 - Chips: "Author: <text> ✕", "Committer: <text> ✕", "Committed: <from> to <to> ✕", "Committed: on or after <from> ✕", "Committed: on or before <to> ✕", "First parent only ✕", "Branches: <name> ✕", "Branches: <n> ✕".
 - "No commit matches the filter."
 - "First parent only" (View menu).

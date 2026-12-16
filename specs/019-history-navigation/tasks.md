@@ -39,6 +39,7 @@ description: "Task list for the History Navigation feature"
 Moved to 0.1.9 (user decision 2026-12-15): T022.
 
 - T022 holds the WSL header and date probes. It stays open. On a WSL repository, an author, committer, or date search refuses with `SEARCH_UNSUPPORTED` or `DATE_FILTER_UNSUPPORTED`. Windows repositories are not affected.
+- Note 2026-12-16: this note replaces the codes above. 0.1.8 refuses a WSL author, committer, or date search with `WSL_UNSUPPORTED` and the approved text "Filter options are not available for WSL repositories yet." (user decision 2026-12-16).
 - Moved in part: T044 and T045 (the header and date cases and the `dateProbe` script). The other WSL cases stay in 0.1.8.
 
 ---

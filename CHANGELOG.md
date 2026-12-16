@@ -39,7 +39,7 @@ A preview release for Windows 11 x64.
 - "Synchronize submodule URLs…" writes the URLs of .gitmodules into the repository settings. "Initialize…" activates a submodule that is not active.
 - "Find in files…" (Ctrl+Shift+F) finds text in the files of a commit or in the working tree. The commit menu and the file menu have this item.
 - The search has "Match case", "Regular expression", and "Include untracked files". Select a match to see the file at that line. B opens Blame at the line, and D opens the diff.
-- For a WSL repository, "Filter options" (author, committer, date) and "Find in files…" are not available yet. A search there stops with a "not available" message.
+- For a WSL repository, "Filter options" (author, committer, date) and "Find in files…" are not available yet. Arbareto shows the reason.
 - Background fetch fetches the remotes on a schedule. It is off by default. Turn it on in Settings ▸ Background fetch.
 - Set the interval from 5 to 1,440 minutes, and fetch all remotes or only the default remote.
 - Background fetch shows no prompt and no window. It stops when you start another Git action.

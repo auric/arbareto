@@ -221,7 +221,8 @@
                   "UNAVAILABLE_LOCAL_BUILD",
                   "AMEND_PUSH_REFUSED",
                   "FIXUP_NOT_CONTAINED",
-                  "IDENTITY_MISSING"
+                  "IDENTITY_MISSING",
+                  "WSL_UNSUPPORTED"
                 ]
               }
             },

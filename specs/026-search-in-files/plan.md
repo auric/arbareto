@@ -125,7 +125,7 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 
 - `src/contracts/grep-probe.ts` holds the fast-import stream (one commit, one file) and the expected records, as `matching-probe.ts` does. The service runs the probe in a session folder, then removes it (002 R4 `fs.rm`).
 - Fixed fail: every search refuses with `SEARCH_UNSUPPORTED` reason `matching`. Regex fail: the regex toggle is unavailable. A regex request refuses with `SEARCH_UNSUPPORTED` reason `regex`.
-- WSL: the probe runs through a `grepProbe` shell script, as the 002 `matchingProbe` script does (T024). Until that script exists, a WSL search refuses with `SEARCH_UNSUPPORTED` reason `matching`.
+- WSL: the probe runs through a `grepProbe` shell script, as the 002 `matchingProbe` script does (T024). Until that script exists, a WSL search refuses with `WSL_UNSUPPORTED` (decision 2026-12-16).
 - The view asks for the probe result when it opens, through `searchFiles` with `probeOnly: true` (contract Δ3). The answer is data-model §5.
 
 ### D5 Targets (spec FR-020 to FR-025)
@@ -180,6 +180,7 @@ The user approved every text below with the T004 mockup on 2026-12-11 (late batc
 | Git failed | Git cannot run this search. (GIT_FAILED) (approved 2026-12-11) |
 | Regex unavailable | This Git cannot search with regular expressions. (approved 2026-12-11) |
 | Matching unavailable | This Git cannot search text with the required case rules. Search is not available. (approved 2026-12-11) |
+| WSL unavailable (`WSL_UNSUPPORTED`) | Find in files is not available for WSL repositories yet. (approved by the user 2026-12-16) |
 | Text refusals | the 002 FR-026 and FR-028 texts (approved 2026-12-11) |
 | Shortened line | Line shortened to 1,024 bytes. (approved 2026-12-11) |
 | Working-file pane heading | Working file (approved 2026-12-11) |
@@ -217,7 +218,7 @@ The search view shows these states. Each is one board of the T004 mockup. The us
 3. Results: groups expanded, one match selected, the right region with the File tree content and the marked line.
 4. Working-tree result with "Include untracked files" and the "Working file" pane, with the "Line changed" notice.
 5. No matches, canceled, limited, stderr notice, Git failed with the Git text.
-6. Text refusal in the field (002 texts) and the regex toggle unavailable. Added 2026-12-11 (approved): the matching-unavailable state, D7 "Matching unavailable", after a failed fixed probe or in a WSL repository before the `grepProbe` script exists (D4).
+6. Text refusal in the field (002 texts) and the regex toggle unavailable. Added 2026-12-11 (approved): the matching-unavailable state, D7 "Matching unavailable", after a failed fixed probe. Changed 2026-12-16 (approved): a WSL repository before the `grepProbe` script exists (D4) shows D7 "WSL unavailable" instead.
 7. Constrained window profile.
 8. Row menu with D, B, Copy path, Copy line, and their unavailable reasons.
 

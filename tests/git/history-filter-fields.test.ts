@@ -6,14 +6,21 @@
 
 import { describe, expect, test } from "bun:test";
 import { DATE_PROBE_COMMITS, DATE_PROBE_RUNS, DATE_PROBE_STREAM, HEADER_PROBE_COMMITS, HEADER_PROBE_RUNS, HEADER_PROBE_STREAM } from "../../src/contracts/nav-probes";
-import { FILTER_TEXT_BYTES } from "../../src/contracts/limits";
+import { FILTER_TEXT_BYTES, HISTORY_VIEW_COMMITS } from "../../src/contracts/limits";
 import { historySearchArgs } from "../../src/git-service/commands";
+import { probeGit } from "../../src/git-service/git-installation";
+import { createHistoryViews } from "../../src/git-service/history-view";
+import { createSessionLog } from "../../src/git-service/log";
+import { createOperationRegistry } from "../../src/git-service/operations";
+import { createRegistrations } from "../../src/git-service/registration";
+import { createWorkspaceReader } from "../../src/git-service/status";
+import { createTrust } from "../../src/git-service/trust";
 import { printOrigin } from "../origin";
-import { fixtureDir, useFixtureRoot } from "./fixture-root";
+import { fixtureDir, serviceEnv, useFixtureRoot } from "./fixture-root";
 import { pathStream, ORDER_BREAK } from "./history-path-facts";
 import { HEADER_COMMITS, type NavCommit } from "./history-nav-facts";
 import { buildRepo, filterAll, loadAll, navRepo, openNav, repoBytes, revList, searchNav, withService } from "./history-nav-harness";
-import { filterRows, git, gitText, isProbe, waitFor } from "./history-view-harness";
+import { filterRows, git, gitPath, gitText, isProbe, waitFor } from "./history-view-harness";
 import type { Service } from "./service-harness";
 
 printOrigin("../../src/git-service/history-view.ts", import.meta.dir);
@@ -220,6 +227,56 @@ describe("probes (plan.md D6, D7, contract Δ4)", () => {
         const second = await openNav(service, repositoryId, generation, { scope: "all" });
         await searchNav(service, repositoryId, { viewId: second.result!.viewId, author: "b", until: 5 });
         expect(probeRuns()).toBe(runs + DATE_PROBE_RUNS.length);
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  // The view holds the registered workspace, so the case sets the WSL route after a native open. No distro starts.
+  test(
+    "a WSL route gives WSL_UNSUPPORTED for an author, committer, or date search and runs no header or date probe",
+    async () => {
+      const r = navRepo("probe-wsl", HEADER_COMMITS);
+      await withService("probe-wsl", async (service) => {
+        const signal = new AbortController().signal;
+        const probed = await probeGit(service.runner, { bootstrapId: service.runner.addContext("gitProbe", gitPath()), executablePath: gitPath() });
+        if (!("installation" in probed)) throw new Error(`probe failed: ${JSON.stringify(probed)}`);
+        const registrations = createRegistrations({ runner: service.runner, unfinishedMutation: () => false });
+        const registered = await registrations.register({ operationId: crypto.randomUUID(), bootstrapId: service.runner.addContext("repositoryDiscovery", r.repo), installation: probed.installation, signal });
+        if (!registered.ok || !("repositoryId" in registered.result)) throw new Error(`registration failed: ${JSON.stringify(registered)}`);
+        const workspace = registrations.get(registered.result.repositoryId)!;
+        const trust = createTrust({ runner: service.runner, environment: serviceEnv() });
+        const reader = createWorkspaceReader({ runner: service.runner, trust });
+        const responses = new Map<string, { state: string; code?: string; result?: unknown }>();
+        const registry = createOperationRegistry((response) => void (response.requestId !== null && responses.set(response.requestId, response as never)), () => {}, createSessionLog(), service.runner);
+        const views = createHistoryViews({
+          runner: service.runner,
+          trust,
+          listingTuple: reader.listingTuple,
+          markUnavailable: () => {},
+          registry,
+          viewCommits: HISTORY_VIEW_COMMITS,
+          reject: (requestId, code) => void responses.set(requestId, { state: "rejected", code }),
+        });
+        const opened = await views.open({ operationId: crypto.randomUUID(), signal, installation: probed.installation, workspace, generation: workspace.generation }, { scope: "all" });
+        expect(opened.result).toBe("succeeded");
+        const { viewId } = opened.value as { viewId: string };
+        const send = async (payload: Record<string, unknown>) => {
+          const requestId = crypto.randomUUID();
+          views.search({ requestId, repositoryId: workspace.repositoryId, payload: { viewId, ...payload } } as never);
+          await waitFor(`response ${requestId}`, () => responses.has(requestId));
+          return responses.get(requestId)!;
+        };
+        // The 002 matching probe runs before the header probe. A native text search keeps its answer for the Git installation.
+        expect((await send({ text: "fix" })).state).toBe("succeeded");
+        (workspace as { wsl?: unknown }).wsl = { distro: "Ubuntu-26.04", path: "/usr/bin/git" };
+        const probeRuns = () => service.runner.calls.filter((c) => isProbe(c) && c.arguments.includes("rev-list")).length;
+        const before = probeRuns();
+        for (const payload of [{ author: "a" }, { committer: "c" }, { since: 5 }, { until: 5 }, { author: "a", since: 5 }]) {
+          const response = await send(payload);
+          expect({ payload, state: response.state, code: response.code, result: response.result }).toEqual({ payload, state: "failed", code: "WSL_UNSUPPORTED", result: {} });
+        }
+        expect(probeRuns()).toBe(before);
       });
     },
     TIMEOUT_MS,

@@ -100,8 +100,8 @@ export function createFileSearch({ runner, trust }: { runner: GitRunner; trust: 
   async function probe(t: InspectionTarget): Promise<Answer | Outcome> {
     const known = answers.get(t.workspace.gitInstallationId);
     if (known !== undefined) return known;
-    // Plan.md D4: the WSL probe needs the `grepProbe` shell script (task T024). Until then a WSL search refuses.
-    if (t.workspace.wsl !== undefined) return failed("SEARCH_UNSUPPORTED", { reason: "matching" });
+    // Plan.md D4: the WSL probe needs the `grepProbe` shell script (task T024). Until then a WSL search gives WSL_UNSUPPORTED.
+    if (t.workspace.wsl !== undefined) return failed("WSL_UNSUPPORTED");
     let dir: string;
     try {
       dir = await mkdtemp(NATIVE.path.join(tmpdir(), "arbareto-probe-"));

@@ -16,7 +16,7 @@ This file lists only deltas. The shapes are in [data-model.md](../data-model.md)
   5. Parse each record (research R2). Keep records under the bounds of data-model §4.
   6. Decide the outcome by research R4.
 - Response: `SearchResult` (data-model §3).
-- Errors: `INVALID_REQUEST`, `REPOSITORY_CHANGED`, `UNKNOWN_TARGET`, `UNSUPPORTED_FILTER_TEXT`, `SEARCH_UNSUPPORTED` (reason `matching` or `regex`), `GIT_FAILED`, `MALFORMED_GIT_OUTPUT`, `CANCELED`, and the 001 trust and WSL errors.
+- Errors: `INVALID_REQUEST`, `REPOSITORY_CHANGED`, `UNKNOWN_TARGET`, `UNSUPPORTED_FILTER_TEXT`, `SEARCH_UNSUPPORTED` (reason `matching` or `regex`), `WSL_UNSUPPORTED` (Δ3), `GIT_FAILED`, `MALFORMED_GIT_OUTPUT`, `CANCELED`, and the 001 trust and WSL errors.
 
 ## Δ2 New operation `readWorkingFile`
 
@@ -33,7 +33,7 @@ This file lists only deltas. The shapes are in [data-model.md](../data-model.md)
 - Regex run: `-P -i -e 'вИпр.вл'` must give the record of the line "Виправлення".
 - `searchFiles` with the payload `{probeOnly: true}` runs only steps 1 and 2 of Δ1 and returns data-model §5. The view sends it when it opens.
 - Result: data-model §5. A mismatch, or any exit other than research R4 allows, gives `fail` for that part.
-- WSL has no probe route until the `grepProbe` shell script exists (plan D4, task T024). Until then, a WSL search refuses with `SEARCH_UNSUPPORTED` and the reason `matching`.
+- WSL has no probe route until the `grepProbe` shell script exists (plan D4, task T024). Until then, a WSL search and a WSL `probeOnly` request refuse with `WSL_UNSUPPORTED`, without a result value (decision 2026-12-16). Feature 019 defines the code.
 
 ## Δ4 `readTree` and the content view
 

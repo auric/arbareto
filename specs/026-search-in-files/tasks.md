@@ -43,6 +43,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 - These tasks are User Story 5 (search in a WSL repository). They stay open. On a WSL repository, a search refuses with `SEARCH_UNSUPPORTED`. Windows repositories are not affected.
 - T024: only the `grepProbe` shell script moves. At HEAD 603c16b3, the `searchFiles` and `readWorkingFile` command wrappers exist.
 - Moved in part: T043 (the T040 file). The 002, 005, and 014 WSL suites stay in 0.1.8.
+- Note 2026-12-16: this note replaces the codes above. 0.1.8 refuses a WSL search with `WSL_UNSUPPORTED` and the approved text "Find in files is not available for WSL repositories yet." (user decision 2026-12-16).
 
 ---
 

@@ -47,6 +47,8 @@ const T = {
   gitFailed: "Git cannot run this search. (GIT_FAILED)",
   regexUnavailable: "This Git cannot search with regular expressions.",
   matchingUnavailable: "This Git cannot search text with the required case rules. Search is not available.",
+  // Approved by the user 2026-12-16.
+  wslUnavailable: "Find in files is not available for WSL repositories yet.",
   shortened: "Line shortened to 1,024 bytes.",
   working: "Working file",
   lineChanged: "This line changed after the search. Search again.",
@@ -250,12 +252,12 @@ function Status({ s, id }: { s: FileSearchState; id: string }) {
   let stderr: string | null = null;
   let failure = null;
   if (s.probe?.state === "running") lines.push(T.probing);
-  else if (s.probe?.state === "unsupported" || (s.probe?.state === "done" && s.probe.fixed === "fail")) lines.push(T.matchingUnavailable);
+  else if (s.probe?.state === "unsupported" || (s.probe?.state === "done" && s.probe.fixed === "fail")) lines.push(s.probe.state === "unsupported" && s.probe.reason === "wsl" ? T.wslUnavailable : T.matchingUnavailable);
   else if (s.probe?.state === "failed" && run.state === "idle") failure = s.probe.code === null ? failureText("Search", { state: "succeeded" }) : codeText("Search did not complete: ", s.probe.code);
   if (run.state === "running") lines.push(T.running);
   else if (run.state === "canceled") lines.push(T.canceled);
   else if (run.state === "refused") lines.push(refusedText({ code: "UNSUPPORTED_FILTER_TEXT", reason: run.reason, found: run.found }));
-  else if (run.state === "unsupported") lines.push(run.reason === "regex" ? T.regexUnavailable : T.matchingUnavailable);
+  else if (run.state === "unsupported") lines.push(run.reason === "regex" ? T.regexUnavailable : run.reason === "wsl" ? T.wslUnavailable : T.matchingUnavailable);
   else if (run.state === "failed") {
     if (run.code === "GIT_FAILED") lines.push(T.gitFailed);
     else failure = run.code === null ? failureText("Search", { state: "succeeded" }) : codeText("Search did not complete: ", run.code);

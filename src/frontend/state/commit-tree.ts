@@ -12,8 +12,8 @@ import type { BlameRequest, Inspection } from "./history-view";
 export type TreeBridge = Pick<ReturnType<typeof createBridge>, "readTree" | "readTreeFile" | "cancel">;
 type WireFolder = FileTree["folders"][number];
 export type TreeKind = WireFolder["entries"][number]["kind"];
-/** `display`: the name decoded once, for the rows. */
-export type TreeEntry = { record: number; kind: TreeKind; name: Uint8Array; display: string };
+/** The wire entry. Plan.md C3: only shown rows and the selection decode `nameBytes` (`nameOf`, `displayOf`). */
+export type TreeEntry = WireFolder["entries"][number];
 export type TreeFolder = { folderId: string; pathBytes: Uint8Array; entries: readonly TreeEntry[]; limited: boolean };
 /** `code` null: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
 export type TreeFailure = { code: string | null; remedy?: { text: string } };
@@ -54,6 +54,8 @@ export function bytesOf(base64: string): Uint8Array {
   return bytes;
 }
 export const displayOf = (bytes: Uint8Array) => lossy.decode(bytes);
+/** The shown text of an entry name. */
+export const nameOf = (entry: TreeEntry) => displayOf(bytesOf(entry.nameBytes));
 export const entryKey = (folderId: string, record: number) => `${folderId}:${record}`;
 export const noteKey = (folderId: string) => `note:${folderId}`;
 const join = (folder: Uint8Array, name: Uint8Array) => {
@@ -90,10 +92,7 @@ const failureOf = (response: BridgeResponse): TreeFailure => {
 const folderOf = (f: WireFolder): TreeFolder => ({
   folderId: f.folderId,
   pathBytes: bytesOf(f.pathBytes),
-  entries: f.entries.map((e) => {
-    const name = bytesOf(e.nameBytes);
-    return { record: e.record, kind: e.kind, name, display: displayOf(name) };
-  }),
+  entries: f.entries,
   limited: f.completeness.state === "limited",
 });
 
@@ -179,7 +178,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     let parent: TreeFolder | null = null;
     for (const folder of listed) {
       folders.set(folder.folderId, folder);
-      const entry = parent?.entries.find((e) => e.kind === "folder" && sameBytes(join(parent!.pathBytes, e.name), folder.pathBytes));
+      const entry = parent?.entries.find((e) => e.kind === "folder" && sameBytes(join(parent!.pathBytes, bytesOf(e.nameBytes)), folder.pathBytes));
       const key = parent !== null && entry !== undefined ? entryKey(parent.folderId, entry.record) : parentKey;
       if (key !== null) children.set(key, folder.folderId);
       parent = folder;
@@ -223,7 +222,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     const found = entryAt(key);
     if (found === null) return;
     const { folder, entry } = found;
-    const pathBytes = join(folder.pathBytes, entry.name);
+    const pathBytes = join(folder.pathBytes, bytesOf(entry.nameBytes));
     set({ selection: { key, folderId: folder.folderId, record: entry.record, kind: entry.kind, pathBytes, display: displayOf(pathBytes), blameReason: null }, ...(focus ? { focus: { key, seq: ++focusSeq } } : {}) });
     if (entry.kind === "folder") {
       cancel(fileOperation);

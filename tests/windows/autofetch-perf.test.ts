@@ -191,7 +191,6 @@ describe("SC-003, SC-004, SC-006: yields and budgets", () => {
         for (let n = 1; n <= YIELDS; n++) yields.push(await yieldOnce(n, s, s, f.server, f.repo));
         yieldSummary("same instance", yields);
 
-        const origin = await s.c.evaluate<number>("performance.timeOrigin");
         for (let k = 1; k <= PLAIN; k++) {
           f.advance();
           const from = (await tapped(s.c)).length;
@@ -203,12 +202,14 @@ describe("SC-003, SC-004, SC-006: yields and budgets", () => {
           if (shown === undefined) throw new Error(`plain ${k}: the line did not show the fetched outcome: ${js(lines.slice(-5))}`);
           const { fetch, gate: first, previous } = attemptRecords(await commandLog(s.c));
           const fetchEnd = fetch.startedAt + fetch.durationMs!;
-          const lineMs = origin + shown.t - fetchEnd;
+          // The page performance clock drifts from the system clock. Each span uses one clock only.
+          const lineMs = end.wall - fetchEnd + (shown.t - end.t);
+          const rereadMs = Date.parse(end.payload.at) - fetchEnd;
           const gateMs = first === null ? null : fetch.startedAt - first.startedAt;
           // Recorded only, never asserted: the packaged service has no seam that marks the network facts call. This bound also holds the delay from the logged fetch end to the schedule's own end.
           const factsMs = first === null || previous === null ? null : first.startedAt - (previous.startedAt + previous.durationMs! + BACKGROUND_MINUTES_MIN * 60_000);
           const long = (await longTasks(s.c)).filter((t) => t.start >= running.t && t.start <= shown.t);
-          console.log(`OBSERVATION ${BUDGET} plain ${k}: line ${Math.round(lineMs)} ms, gate reads ${gateMs} ms, network facts upper bound ${factsMs} ms, long tasks ${js(long)}`);
+          console.log(`OBSERVATION ${BUDGET} plain ${k}: line ${Math.round(lineMs)} ms, re-read ${rereadMs} ms, gate reads ${gateMs} ms, network facts upper bound ${factsMs} ms, long tasks ${js(long)}`);
           expect(lineMs).toBeLessThanOrEqual(LINE_MS);
           expect(gateMs).not.toBeNull();
           expect(gateMs!).toBeLessThanOrEqual(GATE_MS);

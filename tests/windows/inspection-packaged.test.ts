@@ -530,7 +530,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           await focusOn(c, list, "the History list");
           await press(c, "Home");
           const homeRow = `${list}.querySelector('[role=option][data-item="0"]')?.dataset.rowId ?? null`;
-          let at = await until<string | null>(c, "the active Working tree row after Home", `(() => { const a = ${activeRow}; return a !== null && a === ${homeRow} ? a : null; })()`, (v) => v !== null);
+          let at = await until<string | null>(c, "the active Working tree row after Home", `(() => { const a = ${activeRow}; return a !== null && a === (${homeRow}) ? a : null; })()`, (v) => v !== null);
           for (let i = 0; i < 8 && at !== oid; i++) {
             const before = at;
             await press(c, "ArrowDown");

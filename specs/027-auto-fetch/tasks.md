@@ -63,6 +63,7 @@ description: "Task list for the Auto-fetch feature"
   - Evidence 2026-12-11: queue run r2 on committed tree 611970f4: 1 pass, 0 fail; 15 `OBSERVATION T009` lines, each class equals the Git trace; ORIGIN in the feature worktree. research.md R4 holds the result. Probe task: no control.
 - [ ] T010 `Local: Windows` Probe P5 in `tests/windows/autofetch-yield-probe.test.ts`: 200 yields at random times against a slow local remote. Record the lock-file count in R6 and update plan.md P7. Depends on T031.
   - Open 2026-12-11: needs a Windows host run of `tests/windows` and T031.
+  - Run 2026-12-17: the 0.1.8 release gate G1 (freeze 6660f454, app copy 229d62ca) ran the probe: 1 pass on the first run. 200 of 200 yields stopped a running fetch, and 115 of 200 left reference lock files. research.md R6 and plan.md P7 hold the counts. Open: T031 is not ticked, so the dependency is not closed.
 
 ## Phase 3: Contracts (contracts/operations.md)
 
@@ -203,6 +204,7 @@ description: "Task list for the Auto-fetch feature"
   - Moved to 0.1.9 (user decision 2026-12-16): the IME evidence for the minutes field. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
 - [ ] T051 `Local: package` Probe P7 (null profile) and probe P8 (Pageant window) of research.md. Record results in R8 and R5.
   - Open 2026-12-11: needs packaged runs.
+  - Runbook note 2026-12-17: in `autofetch-facts.test.ts`, the control "the window watch sees a new window" skips under the same condition as P8. A skip never counts as a pass.
 - [x] T042 `Local: package` SC-001: 60 minutes with the setting off, CIM process records of the app tree. Zero `git fetch` and zero `ls-remote` processes.
   - Open 2026-12-11: needs packaged runs.
   - Evidence 2026-12-15 (commit 75853196, app copy built from 4220ea08 plus tests): `tests/windows/autofetch-idle.test.ts` gives 1 pass in 3610 s with `backgroundFetch: false`. The CIM records show no `git fetch` and no `git ls-remote` process in the app tree during the idle time. Control first: a user Fetch ran before the idle time, and the poller saw its `fetch` process.
@@ -257,7 +259,7 @@ description: "Task list for the Auto-fetch feature"
 | FR-016, FR-017 | T020, T029 |
 | FR-018 to FR-020a | T010, T029 to T033, T044 |
 | FR-021 to FR-023 | T034, T035, T037, T038, T051, T054, T055, T056, T060 |
-| FR-024 to FR-026 | T036, T039, T045, T057, T058 |
+| FR-024 to FR-026 | T036, T039, T045, T057, T058, T061 |
 | FR-027 | T025, T052 |
 | FR-028 | T047 |
 | SC-001 to SC-008 | T042, T043, T044, T029, T040, T045, T028, T047 |
@@ -271,3 +273,4 @@ Ship US1 and US2 together: a schedule without the gate breaks the no-prompt deci
 - [x] T060 MEDIUM `Local: package` Prove the shell window path of T055 and T037 in a packaged app copy. Minimize the window while an attempt is due: the attempt pauses `hidden`, shows no line, and starts no Git process. Restore the window: one `windowShown` reaches the service, and the attempt runs. Control mutation: send `windowShown` on every `Resized`; the case turns red. Gap 2026-12-15: the unit tests inject the window state, and no `tests/windows` file of branch 027-packaged minimizes the window. T051 (probe P7) and T045 cover the real network facts read. Depends on T037, T055. Per FR-022 (partial)
   - Evidence 2026-12-15 (commit 75853196, app copy built from 4220ea08 plus tests): `tests/windows/autofetch-window.test.ts` gives 1 pass. The minimize came 298 s before the due time. At due+60 s there was no `background-fetch` event, no line change, and no fetch process. After the restore, `running` arrived 232 ms later, and the attempt ended `fetched`. Open: the packaged case proves at least one `windowShown`, not exactly one; a second frame changes no observable state. The shell unit test `a_restore_sends_one_window_shown_and_a_minimize_sends_none` covers "exactly one", and the named control turns that test red (T055). No control build ran for the packaged case. The case shows no event during the pause, so it does not read the `hidden` value.
   - Done 2026-12-16 (user decision 2026-12-16): T060 closes on two proofs. Real app: `tests/windows/autofetch-window.test.ts` (commit 75853196) passed again on the trunk app 92ee1f40 on 2026-12-15. Unit: the `hidden` cases of `pauseOf` in `tests/contracts/autofetch.test.ts` and the three T035 `hidden` cases in `tests/git/autofetch-gate.test.ts` read the reason. Run 2026-12-16 on trunk 0b7778dd, ORIGIN in the records worktree: 73 pass, 0 fail, and 30 pass, 0 fail. Control (remove the `hidden` line of `pauseOf` in `src/git-service/background-fetch.ts`): 71 pass, 2 fail, and 27 pass, 3 fail. The `hidden` cases turn red. The file is restored and equal (`cmp`). The named packaged control (send on every `Resized`) did not run. The T055 unit test and its control cover "exactly one".
+- [ ] T061 0.1.9 Lock-file hint for a failed background fetch (plan.md P7, research.md R6 probe P5). The failure details of a background fetch add one fixed line. The line tells the user to close other Git programs and to remove the lock file that Git names. The line is not keyed on Git message text. The exact text needs user approval before any code change. After approval, add the line to spec.md FR-025 and plan.md "Texts". Moved to 0.1.9 (user decision 2026-12-17). Per FR-025

@@ -145,6 +145,8 @@ Set before testing (constitution VII). Approved by the user 2026-12-11. Packaged
 | Service memory for the schedule | ≤ 64 KiB per window |
 | Network facts request, shell | ≤ 50 ms |
 
+T045 measure (commit 9678c961): the status line span starts at the Git fetch end in the command log. Each part of the span uses one clock, because the page performance clock drifts from the system clock. The re-read time from the fetch end to the result event is recorded, not asserted.
+
 ## Product questions
 
 Each has a recommended answer. The orchestrator used it as the default. The user approved each recommended answer on 2026-12-11.

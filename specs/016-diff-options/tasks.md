@@ -166,6 +166,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: needs a packaged build (`tests/windows`).
   - Evidence 2026-12-15 (commit 8cd8150c, app copy built from 4220ea08): the smoke part `tests/windows/diff-options-packaged.test.ts` gives 1 pass. Its control build (`DiffToolbar.tsx` `step` drops `+ by`) fails at the mutated step. Open: the other parts of this task (pointer, S/U/R, the commit menu keys, the branch item, the comparison pane, text sizes, contrast, forced colors, the uninstall entry and SHA-256 check).
   - Update 2026-12-16: the smoke part `tests/windows/diff-options-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. Text sizes 150% and 225%, contrast, and forced colors moved to 0.1.9 (user decision 2026-12-16). The Windows contrast theme record needs the user. The other open parts stay open.
+  - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. The other open parts stay open.
 - [ ] T032 [P] Write `tests/windows/diff-options-perf.test.ts` with the T003 budgets B1 to B7, cold and warm (B7 next to Git Extensions 7.2.1 under the 001 SC-015 conditions); for B1 to B5, CPU and complete process-tree memory by the 002 rule; for B6, input latency and UI stalls. Record the results in research.md R7. Depends on T030.
   - Open 2026-12-11: needs a packaged build and the T003 budgets.
   - Decided 2026-12-11: the user approved budgets B1 to B7 as stated. The packaged build is still needed.

@@ -179,6 +179,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Open (2026-12-11): needs a packaged run.
   - Evidence 2026-12-15 (commit 7055450a, app copy built from 4220ea08): the smoke file `tests/windows/commit-options-packaged.test.ts` passes the main flow by keyboard. Its control build (Add Signed-off-by selects nothing) fails at its own step. The named control of this task (remove the focus return after the picker) did not run. Open: fixup and squash (moved to 0.1.9), the IME evidence, the VI CDP record, and the message editor font record.
   - Update 2026-12-16: the smoke file `tests/windows/commit-options-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The IME evidence and the VI CDP record moved to 0.1.9 (user decision 2026-12-16). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The named control and the message editor font record stay open.
+  - Gate (2026-12-16/17): the smoke file passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. The other open parts stay open.
 - [ ] T041 Write and run `tests/windows/commit-options-perf.test.ts` for B1 to B3 on the moderate fixture, packaged, p95 over 20 runs, with CPU seconds and private bytes. A missed budget stays a failure unless the user approves a trade-off. Local: package. Depends on T040.
   - Open (2026-12-11): needs a packaged run.
 

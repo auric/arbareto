@@ -57,8 +57,10 @@ description: "Task list for the Auto-fetch feature"
   - Evidence 2026-12-15: trunk full run on merge 4220ea08 (`bun run test:all` exit 0, 502 of 502 files; ORIGIN in the trunk run worktree): `tests/git/autofetch-probes.test.ts` 1 pass, 0 fail, 0 skip. Git 2.56.0.windows.2. The background argv gives exit 128 and no askpass call; the user argv calls the askpass. research.md R3 holds the `OBSERVATION` lines. Probe task: no control.
 - [ ] T007 [P] `Local: package` Probe P2 in `tests/windows/autofetch-gcm.test.ts`: real GCM of the selected Git, local HTTPS server, `GCM_INTERACTIVE=never`, window enumeration of the process tree. Skip with a capability reason when GCM is absent. Record in R3.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
+  - Gate (2026-12-16/17): the 0.1.8 release gate G1 (freeze 6660f454, app copy 229d62ca) ran `autofetch-gcm.test.ts`: 2 pass, 0 fail, 0 skip. Open: research.md R3 still says "not run yet".
 - [ ] T008 [P] `Local: Windows` Probe P3 in `tests/windows/autofetch-ssh.test.ts`: local OpenSSH server, unknown host key and passphrase key, `SSH_ASKPASS_REQUIRE=never`, marker askpass, window enumeration. Record `ssh -V` and results in R5.
   - Open 2026-12-11: needs a Windows host run of `tests/windows`. The test queue did not run it.
+  - Gate (2026-12-16/17): G1 (freeze 6660f454, app copy 229d62ca) ran `autofetch-ssh.test.ts`: 2 pass, 0 fail, 0 skip. Open: research.md R5 still says "not run yet".
 - [x] T009 [P] Probe P4 in `tests/git/autofetch-url.test.ts`: the R4 vectors with real local remotes and `GIT_TRACE=1`. Record in R4.
   - Evidence 2026-12-11: queue run r2 on committed tree 611970f4: 1 pass, 0 fail; 15 `OBSERVATION T009` lines, each class equals the Git trace; ORIGIN in the feature worktree. research.md R4 holds the result. Probe task: no control.
 - [ ] T010 `Local: Windows` Probe P5 in `tests/windows/autofetch-yield-probe.test.ts`: 200 yields at random times against a slow local remote. Record the lock-file count in R6 and update plan.md P7. Depends on T031.
@@ -208,15 +210,23 @@ description: "Task list for the Auto-fetch feature"
 - [x] T042 `Local: package` SC-001: 60 minutes with the setting off, CIM process records of the app tree. Zero `git fetch` and zero `ls-remote` processes.
   - Open 2026-12-11: needs packaged runs.
   - Evidence 2026-12-15 (commit 75853196, app copy built from 4220ea08 plus tests): `tests/windows/autofetch-idle.test.ts` gives 1 pass in 3610 s with `backgroundFetch: false`. The CIM records show no `git fetch` and no `git ls-remote` process in the app tree during the idle time. Control first: a user Fetch ran before the idle time, and the poller saw its `fetch` process.
+  - Gate (2026-12-17): on the 0.1.8 release gate app copy 229d62ca (freeze 6660f454), `autofetch-idle.test.ts` gave 1 pass, 0 fail, 0 skip in 60.2 min. ORIGIN names the gate app copy.
 - [ ] T043 `Local: package` SC-002: the US2 matrix with window enumeration of every process in the fetch tree. Depends on T007, T008, T028.
   - Open 2026-12-11: needs packaged runs.
+  - Gate (2026-12-16/17): G1 (freeze 6660f454, app copy 229d62ca) ran `autofetch-matrix.test.ts`: 6 pass, 0 fail, 1 skip (PuTTY). Open: T007, T008, and T028 are not ticked, and the skip never counts as a pass.
 - [ ] T044 `Local: package` SC-003 and probe P6: 20 yields in one instance and 20 across two app copies. Record in research.md R6. Depends on T033.
   - Open 2026-12-11: needs packaged runs.
+  - Gate (2026-12-17): on the 0.1.8 release gate app copy 229d62ca (freeze 6660f454), `autofetch-perf.test.ts` gave 20 of 20 yields within 5000 ms in one instance (median 263 ms, max 298 ms) and 20 of 20 across two app copies (median 291 ms, max 332 ms). The T045 rerun gave 20 of 20 in one instance again (median 261 ms, max 297 ms). Open: T033 is not ticked, and research.md R6 still says P6 is "not run yet".
 - [ ] T045 `Local: package` SC-006 and plan.md "Budgets": renderer long tasks, line latency, gate reads, yield median, network facts time, and service memory for the schedule (≤ 64 KiB per window). A missed budget stays a failure.
   - Open 2026-12-11: needs packaged runs.
+  - Gate (2026-12-17): the first gate run on app copy 229d62ca (freeze 6660f454) failed plain attempt 1: line 247.8 ms against 100 ms. Gate reads 167 ms, no long task. The schedule memory case passed: 1138 bytes per schedule against 64 KiB.
+  - Cause (2026-12-17): a split run showed that the old test added a page performance clock span to a system clock span. The page clock drifts from the system clock. Commit 9678c961 measures each part of the span on one clock (plan.md "Budgets").
+  - Rerun (2026-12-17) of the case "SC-003 in one instance" with 9678c961 on the gate app copy: 1 pass. Line 74, 71, and 77 ms (budget 100 ms). Re-read 64, 59, and 64 ms (record only). Gate reads 164, 159, and 162 ms (budget 300 ms). No long task. Yields 20 of 20 within 5000 ms, median 261 ms, max 297 ms. ORIGIN names the gate app copy. Control: a page block of 150 ms in the run gives line 249 ms and a long task of 166 ms; the case is red.
+  - Open: the network facts budget (50 ms, shell) has no exact observation point in the packaged app. The test records an upper bound of 211 to 222 ms and asserts nothing (`tests/windows/autofetch-perf.test.ts` header). A missed or unmeasured budget is not a pass.
 - [ ] T046 `Local: package` Accessibility: keyboard, names, contrast, forced colors, both densities on B1 and B2 states.
   - Open 2026-12-11: needs packaged runs.
   - Update 2026-12-16: contrast, forced colors, and both densities moved to 0.1.9 (user decision 2026-12-16), and so did the IME evidence of T041. The Windows contrast theme case of `tests/windows/autofetch-settings-packaged.test.ts` needs the user. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. Smoke runs 2026-12-15 on the trunk app copy app-trunk-164e4629 (`arbareto.exe` SHA-256 92ee1f40…), each file on the first run: `autofetch-settings-packaged.test.ts` 2 pass, 0 fail, 1 skip (no Windows contrast theme is on, T046); `autofetch-window.test.ts` 1 pass; `autofetch-gcm.test.ts` 2 pass; `autofetch-ssh.test.ts` 2 pass; `autofetch-matrix.test.ts` 6 pass, 1 skip (PuTTY, T043); `autofetch-facts.test.ts` 0 pass, 3 skip (no offline host for T051 P7, no Windows Sandbox for T051 P8). Keyboard and names stay open.
+  - Gate (2026-12-16/17): G1 (freeze 6660f454, app copy 229d62ca) gave the same counts: `autofetch-settings-packaged.test.ts` 2 pass, 1 skip (contrast theme); `autofetch-window.test.ts` 1 pass; `autofetch-facts.test.ts` 3 skip. Keyboard and names stay open.
 
 ## Phase 9: WSL (`Local: WSL`)
 

@@ -519,6 +519,7 @@ Release 0.1.7 (user decision of 2026-12-11): the T069 misses move to 0.1.8. On p
 Release 0.1.8 (user decision of 2026-12-16): two T069 misses are waived to 0.1.9. This is a waiver for the release, not a changed target (constitution VII). The budgets above stay unchanged.
 - B6: Ctrl+S on 1,000 files took 55.5 s against 20 s (v0.1.7 on the same day: 55.2 s). Git reads are 71.3% of it, and the hand-off takes 15.4 s (commit fa5038d3). So the T104 gate holds on the trunk package, and the user decided on that basis. The read-ahead (T109) and the shell sink (T111) move to 0.1.9.
 - B8: the service memory rise during Ctrl+F3 on 512 MiB has a median of 77.1 MiB against 64 MiB (v0.1.7 80.8 MiB). It is a transient peak that returns to the base. Fix: 014 T061 or T111.
+- Gate values (0.1.8 release gate G1, freeze 6660f454, app copy 229d62ca, 2026-12-16/17): B6 median 55659.3 ms (cold 58282 ms) and B8 median 80.0 MiB (cold 81.2 MiB). Only these two waived measures miss. B1 medians are 9.5 ms to 16.9 ms, cold 9.8 ms to 22.2 ms (budget 100 ms). B5 gives 153.2 ms for 1 MiB and 5422.5 ms for 512 MiB.
 
 Busy state and dialog time (values unchanged):
 - The busy state of B1 is the spec FR-063 busy line (D12 "Busy line", tasks.md T114).

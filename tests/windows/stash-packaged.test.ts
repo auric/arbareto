@@ -929,9 +929,13 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
         const before = stateOf(repo);
         await type(s.c, "main");
         await until<string | null>(s.c, "the name main", `(${POPOVER_FIELD})?.value ?? null`, (v) => v === "main");
+        // StashActions.tsx BranchPopover: Ctrl+Enter does nothing until the open review returns.
+        await until<boolean>(s.c, "the enabled Create branch button", enabled(popoverButton(ctrlEnter(T.branchButton))), (v) => v, ACTION_WAIT_MS);
         await press(s.c, "Enter", MOD.Ctrl);
+        // Plan.md D10 0.1.8 flow: the run gives the name-exists refusal.
         await until<unknown>(s.c, "the name-exists refusal", `({ alert: (${POPOVER})?.querySelector('[role=alert]')?.textContent ?? null, invalid: (${POPOVER_FIELD})?.getAttribute('aria-invalid') ?? null })`, (v) => js(v) === js({ alert: T.nameExists("main"), invalid: "true" }), ACTION_WAIT_MS);
-        expect({ runs: sent(s.ipc, "run_workbench"), state: stateOf(repo) }).toEqual({ runs: 0, state: before });
+        const reviews = sent(s.ipc, "review_workbench");
+        expect({ runs: sent(s.ipc, "run_workbench"), state: stateOf(repo) }).toEqual({ runs: 1, state: before });
         await press(s.c, "a", MOD.Ctrl);
         await type(s.c, "rescue");
         await until<string | null>(s.c, "the name rescue", `(${POPOVER_FIELD})?.value ?? null`, (v) => v === "rescue");
@@ -939,7 +943,9 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
         gitText(copy, ["stash", "branch", "rescue", "stash@{0}"]);
         const expected = stateOf(copy);
         await press(s.c, "Enter", MOD.Ctrl);
-        expect((await runReply(s.ipc, 1)).state).toBe("succeeded");
+        expect((await runReply(s.ipc, 2)).state).toBe("succeeded");
+        // Contract Δ3 "Run input" rule 6: the rescue uses the unused token, so no review goes out.
+        expect(sent(s.ipc, "review_workbench")).toBe(reviews);
         expect(stateOf(repo)).toEqual(expected);
         await outcome(s, T.branched("rescue", short(h), "stash@{0}"));
       } finally {
@@ -1118,6 +1124,7 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
         const copy = copyRepo(repo);
         gitText(copy, ["stash", "branch", "rescue", "stash@{0}"]);
         const expected = stateOf(copy);
+        await until<boolean>(s.c, "the enabled Create branch button", enabled(popoverButton(ctrlEnter(T.branchButton))), (v) => v, ACTION_WAIT_MS);
         await press(s.c, "Enter", MOD.Ctrl);
         expect((await runReply(s.ipc, 1)).state).toBe("succeeded");
         expect(stateOf(repo)).toEqual(expected);

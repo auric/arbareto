@@ -813,3 +813,11 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - RECORD T103 dialog time (no budget, user decision 2026-12-11): key to the UIA "Select Folder" button 597 to 645 ms. It holds the Windows dialog start and the UIA search.
 - The split meets the T104 gate rule (read sum above half of the B6 warm median). This run used the trunk package, not the 0.1.7 package of T104, so T104 stays open.
 - RECORD T107 (same app copy): B1 arms on the first status render after the key, which is the busy line. Warm medians: F3 10.0 ms (cold 28.7), Shift+Alt+F3 13.7 ms (cold 31.9), Shift+F4 11.8 ms (cold 12.5), Ctrl+F3 1 MiB 11.8 ms (cold 11.9), Ctrl+F3 512 MiB 12.5 ms (cold 14.1), Ctrl+S 15.9 ms (cold 18.2). Every run is below 100 ms.
+
+### 2026-12-16 and 2026-12-17: 0.1.8 release gate G1 (T068, T102)
+
+- Build: freeze #3 6660f454, app copy `arbareto.exe` SHA-256 229d62ca… The gate results give only this prefix and no WebView2 or Git version. G1 found no `ORIGIN` mismatch.
+- `tests/windows/file-tools-packaged.test.ts`: 11 pass, 0 fail, 5 skip (text scale 150% and 225%, T067 Sandbox, P11 OneDrive fixture, real OS input), 1.9 min.
+- `tests/windows/file-tools-facts.test.ts`: 8 pass, 1 skip (P6 `SHOpenWithDialog` Cancel, dropped case), 0.2 min.
+- OBSERVATION T102 (`tests/windows/file-tools-perf.test.ts`, 6 pass, 2 fail, 2 skip for the two `test.skip` cases, 26.6 min): B1 median / cold (budget 100 ms): F3 9.5 / 9.8 ms; Shift+Alt+F3 12.6 / 10.8 ms; Shift+F4 11.5 / 10.7 ms; Ctrl+F3 1 MiB 11.1 / 12.1 ms; Ctrl+F3 512 MiB 11.6 / 14 ms; Ctrl+S 16.9 / 22.2 ms. B5 median 153.2 ms for 1 MiB (budget 1000 ms) and 5422.5 ms for 512 MiB (budget 30000 ms). The two fails are the waived measures: Ctrl+S on 1000 files B6 median 55659.3 ms against 20000 ms (cold 58282 ms); Ctrl+F3 512 MiB B8 service rise median 80.0 MiB against 64 MiB (cold 81.2 MiB).
+- Gate status: freeze #3 (6660f454) gate found no new 013 red; freeze #4 (31bb570b) runs the full gate again.

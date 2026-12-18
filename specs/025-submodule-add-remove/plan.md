@@ -236,6 +236,11 @@ Notes 2026-12-12 (user approval, text pack 3):
 - `treeMenuHint` is the row-menu sentence of the Submodules key hints.
 - `inactiveUpdate` replaces the 004 service text of the Update refusal `inactive` (004 contracts/operations.md Δ12).
 
+Notes 2026-12-18 (user approval, shorter `treeMenuHint`):
+- The 2026-12-12 text listed every row-menu item. It made the 004 key-hint panel take the noRoom form at 1280×800, comfortable density, 240 DIPs: P_open 561.6 against the limit 544.2 (004 tasks.md T164).
+- The user approved the shorter text on 2026-12-18. Commit e0bb7500 changed the row above. On the test app, the open panel is 461.6 DIPs, and `submodule-tree-packaged.test.ts` gives 15 pass, 1 skip.
+- Gate status: freeze #3 (6660f454) gate found the noRoom form; freeze #4 (31bb570b) runs the full gate again.
+
 ## Mockup boards (approved by the user 2026-12-11, late batch)
 
 The user approved boards M1 to M7 as recommended (local scratch mockup). Each board shows light, dark, compact and comfortable density, 225% text, and simulated forced colors.

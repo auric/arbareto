@@ -225,6 +225,13 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 - [ ] T049 Final check: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:fast`, `bun run test:contracts`, and the history files of `bun run test:git`, with `ORIGIN` lines. Depends on T048.
   - Open 2026-12-11: needs T048.
 
+## Phase 10: 0.1.9 follow-ups
+
+Gate status: freeze #3 (6660f454) gate found no 019 red (`history-nav-packaged.test.ts` 3 pass); freeze #4 (31bb570b) runs the full gate again.
+
+- [ ] T050 0.1.9 History End key: a later selection key wins. `end()` in `src/frontend/state/history-view.ts` (about lines 484 to 501) waits for its reads and then selects the last row. A selection key that comes during these reads loses, because End selects after it. User decision 2026-12-17: the later key wins, so a later selection key cancels the pending End select. A fix comes with a failing test first and a control mutation. Moved to 0.1.9 (user decision 2026-12-17).
+- [ ] T051 0.1.9 History: F5 and then ArrowDown within about 160 ms moves the selection to the Index row. While F5 opens the view again, the view has 0 rows, and `go()` in `src/frontend/history/HistoryList.tsx` clamps the step to `lastItem`. With 0 rows, `lastItem` is the last special row. v0.1.7 has the same defect. Fix idea, not decided: ignore move keys while the view is null. A fix comes with a failing test first and a control mutation. Source: the 012 T093 test race (012 tasks.md T093 note, commit 31bb570b). 0.1.9 (main-session default 2026-12-18).
+
 ## Dependencies
 
 - WP0 → WPR → WP1 → WP2 → WP3 → WP4 (also after T006) → WP5. WP6 needs only WP2. WP7 needs WP5 and WP6.

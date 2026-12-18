@@ -134,6 +134,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Added 2026-12-11 (approved mockup): TOOLBAR_NAME; DEFAULT_VIEW_ON when the view is already the default; VIEW_BLOCK_S and VIEW_BLOCK_U after S and U; Fewer or More with Entire file on turns it off and steps the stored count by 1.
 - [ ] T025 [US1] [US2] [US3] Implement `Preferences.diffView` in `src/frontend/state/preferences.ts`, the new `src/frontend/changes/DiffToolbar.tsx` in `PatchView.tsx`, the block in `src/frontend/changes/HunkControls.tsx` and the History hunk group in `src/frontend/history/CommitChanges.tsx`, and the word rows in `src/frontend/changes/WordRows.tsx`. Use the D9 texts only. Depends on T024.
   - Open 2026-12-11: WP4 is not built.
+  - Gate (2026-12-17/18): on freeze #3 (6660f454), the toolbar row above the diff cost History diff lines at 720 DIPs wide (012 tasks.md T090). Commit e0bb7500 puts the toolbar in the diff header (plan.md D4, user decision 2026-12-17) and adds cases to `tests/contracts/diff-toolbar-dom.test.tsx`. On the test app, the 012 T088 floors and `diff-options-packaged.test.ts` pass. Gate status: freeze #3 (6660f454) gate found the toolbar row line loss; freeze #4 (31bb570b) runs the full gate again.
 - [ ] T026 WP4 verification: `bun run typecheck`, `bun run test:fast`. Control mutation 7 of plan.md D8 turns its DOM case red; restore and rerun green. Depends on T025.
   - Open 2026-12-11: WP4 is not built.
 

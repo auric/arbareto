@@ -113,6 +113,15 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `OBSERVATION` lines with the date and the versions.
 
+### 2026-12-16 and 2026-12-17: 0.1.8 release gate G1 (T039, T040, T065)
+
+- Build: freeze #3 6660f454, app copy `arbareto.exe` SHA-256 229d62ca… The gate results give only this prefix and no WebView2 or Git version. G1 found no `ORIGIN` mismatch.
+- T039 `tests/windows/history-path-packaged.test.ts`: 8 pass, 2 skip (text scale 150% and 225%), 1.1 min. `tests/windows/file-tree-packaged.test.ts`: 7 pass, 2 skip (text scale 150% and 225%), 0.9 min. `h200kp-build`: 1 pass.
+- OBSERVATION T040 (`file-tree-perf.test.ts`, 1 pass, 1 fail): 1k root: B5 cold root 76.5 ms, folder 64.4 ms; warm medians 111.0 ms and 61.9 ms (budget 300 ms); peak memory +4.5 MiB (budget 64 MiB). 100k root, waived measures: B8 content cold 419.4 ms (budget 318.2 ms), warm median 381.4 ms (budget 312.1 ms); B8 peak memory 161.8 MiB to 228.5 MiB; B6 peak memory 339.1 MiB to 555.0 MiB (budget 64 MiB). 100k root, must be green: B6 time cold 591.6 ms, warm median 628.2 ms (budget 1000 ms); B10 held +29.4 MiB (budget 64 MiB).
+- OBSERVATION T040 (`history-path-perf-paths`, 1 pass for B4 Cancel, 4 fail): H200KP without a commit-graph: waived B1 cold 2152 ms against 2097.2 ms; warm medians F 1849.6 ms, H 1882.2 ms (budget 2093.8 ms); view added F 72.1 MiB, H 114.0 MiB (budget 128 MiB). H200KP with a commit-graph: B1 cold 1317.2 ms (budget 1368.6 ms); warm medians F 1086.4 ms, H 1096.1 ms (budget 1378.3 ms); F memory 92.0 MiB; B1 H view added 131.5 MiB against 128 MiB (new red). H1MP without a commit-graph, waived B2: cold F 10840.3 ms against 9895.6 ms; warm F 10161.5 ms, H 10150.9 ms against 9926.2 ms; memory F 48.6 MiB, H 48.0 MiB, B3 61.9 MiB. H1MP with a commit-graph, waived B2: cold F 6855.1 ms against 5738.6 ms; warm F 6042.2 ms, H 6105.1 ms against 5804.1 ms; memory F 75.8 MiB, H 111.1 MiB, B3 70.6 MiB.
+- The H200KP memory red: tasks.md T065 holds the cause and the fix (commit cbca410f, a base per target). On the gate app copy with that commit, the view added 23.2 MiB to 83.5 MiB for all 10 targets (budget 128 MiB).
+- Gate status: freeze #3 (6660f454) gate found the H200KP B1 H memory red (fixed in cbca410f); freeze #4 (31bb570b) runs the full gate again.
+
 ### 2026-12-12: packaged records on app copy c4 (T039, T040, T050)
 
 - Build: app copy c4, `arbareto.exe` SHA-256 c35a6c7677c32bf7e75d20401a00c0333acdde574caf7308bdc021afe13a5e75, built from 14cd41d6. WebView2 `Edg/158.0.4370.61`, Bun 1.4.5. Windows 11 Pro 10.0.26300 x64, text scale 100%. Logs: the 0.1.7 gate G1 in local scratch.

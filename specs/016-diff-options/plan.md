@@ -129,6 +129,10 @@ tests/wsl/            diff-options-wsl.test.ts
 - Mockup answer 2 (approved 2026-12-11): Fewer or More while Entire file is on turns Entire file off, and the stored count steps by 1.
 - Mockup answer 5 (approved 2026-12-11): "Default view" is unavailable with DEFAULT_VIEW_ON when the view is already the default.
 - Accepted default (user decision 2026-12-14): the Whitespace menu stays open after a choice, as the Pull menu "Set default action" radio group does (`PullSplitButton.tsx`). Both use radio items of the Base UI menu, which keep the menu open by default (`closeOnClick` false).
+- Placement (user decision 2026-12-17): the toolbar sits in the diff header, not in a row of its own. On freeze #3 (6660f454), a separate toolbar row cost History diff lines at 720 DIPs wide (012 tasks.md T090 note). Commit e0bb7500 moves the toolbar into the header.
+- Default (main session, 2026-12-18): the History diff header wraps its controls only when they do not fit. The path shrinks first.
+- Default (main session, 2026-12-18): in the Commit view diff header, the reason line goes last. The toolbar joins the heading line from about 950 DIPs wide.
+- Measurement (test app, 2026-12-18): at 1280x800, the History header is 70.8 px high when it wraps. No control overflows in 16 cases.
 
 ### D5 Block of hunk and line actions (spec FR-020, FR-021)
 

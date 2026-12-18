@@ -1435,12 +1435,13 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   return (
     <section aria-label="Diff of the selected file" data-slot="history-diff" data-section="historyDiff" data-file-tools={onDifftool === undefined ? undefined : ""} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       {path === null ? null : (
-        <div data-slot="diff-header" className="flex shrink-0 items-center gap-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
+        // The zero basis of the path keeps it out of the wrap decision. Only the controls wrap, and only when they do not fit.
+        <div data-slot="diff-header" className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
           <TextTooltip text={path}>
-            <span className="min-w-0 truncate font-mono font-semibold">{path}</span>
+            <span className="min-w-0 flex-1 basis-0 truncate font-mono font-semibold">{path}</span>
           </TextTooltip>
           {total > 0 ? <span className="num shrink-0 text-muted-text">{`${total} ${total === 1 ? "hunk" : "hunks"}`}</span> : null}
-          <span className="ml-auto flex shrink-0 items-center gap-1">
+          <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
             <IconButton icon={Copy01Icon} label="Copy path" onClick={() => copy(path)} />
             {total > 0 ? (
               <>
@@ -1453,12 +1454,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
                 Blame
               </Button>
             )}
+            {/* Plan.md D4: the toolbar sits in the diff header. Mockup board M3: the options do not apply to a binary file. */}
+            {result?.binary === true ? null : <DiffToolbar />}
           </span>
         </div>
-      )}
-      {/* Mockup board M3: the options do not apply to a binary file. A submodule row returns above. */}
-      {path === null || result?.binary === true ? null : (
-        <DiffToolbar />
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         {pool ? (

@@ -57,7 +57,7 @@ const toolbar = `document.querySelector(${js(`[data-section=historyDiff] [role=t
 const item = (i: number) => `(${toolbar})?.querySelectorAll('[data-toolbar-item]')[${i}]`;
 const ACTIVE_NAME = `(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim() ?? null)`;
 const COUNT_TEXT = `((${toolbar})?.querySelector('[data-slot=context-count]')?.textContent ?? null)`;
-const HUNK_TEXT = `(document.querySelector('[data-section=historyDiff] [data-slot=diff-header] span.num')?.textContent ?? null)`;
+const HUNK_TEXT = `(document.querySelector('[data-section=historyDiff] [data-slot=diff-header] > span.num')?.textContent ?? null)`;
 const MENU = `${open("[role=menu]")}[0]`;
 // The rows that Pierre renders: one code cell per row carries `data-line` and `data-line-type`, its gutter cell carries `data-column-number`.
 const ROWS = `(() => {

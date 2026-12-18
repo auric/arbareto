@@ -20,7 +20,7 @@ const HINT_ENDS = "Go to the first or the last row.";
 const HINT_ENTER_KEYS = "Enter";
 const HINT_ENTER = "Open the submodule. On a folder row, open or close the folder.";
 const HINT_MENU_KEYS = "Shift+F10, Menu key";
-const HINT_MENU = "Open the row menu: Open submodule, Update, Synchronize URL…, Copy path, Remove submodule…. An inactive row adds Initialize…. A failed row adds Retry, and Show output when it has output. A row with open steps adds Copy command. Folder rows have no menu.";
+const HINT_MENU = "Open the row menu. A failed row adds Retry, and Show output when it has output. Folder rows have no menu.";
 const HINTS_NO_ROOM = "Make the sidebar wider or the window taller to show the keys.";
 
 const HINTS: readonly (readonly [string, string])[] = [

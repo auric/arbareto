@@ -115,6 +115,22 @@ describe("the toolbar of the Commit view diff (FR-010 to FR-016)", () => {
     expect(describedBy(item(tb, DEFAULT_VIEW))).toBe(DEFAULT_VIEW_ON);
   });
 
+  test("plan D4: the toolbar sits in the diff header; no toolbar row sits between the header and the diff", async () => {
+    const { tb } = await commitDiff();
+    expect(tb.parentElement!.querySelector("h2")).not.toBeNull();
+    expect(commitView().querySelectorAll('[data-slot="diff-toolbar"]')).toHaveLength(1);
+  });
+
+  test("plan D4, History: the toolbar sits in the diff header; no toolbar row sits between the header and the diff", async () => {
+    const m = await H.mountHistory({});
+    mounts.push(m);
+    const history = toolbar(H.historyDiff())!;
+    const header = history.closest<HTMLElement>('[data-slot="diff-header"]');
+    expect(header).not.toBeNull();
+    expect(H.historyDiff().querySelectorAll('[data-slot="diff-toolbar"]')).toHaveLength(1);
+    expect(header!.nextElementSibling!.matches('[data-slot="diff-toolbar"]')).toBe(false);
+  });
+
   test("one Tab stop with roving focus: Right, Left, Home, and End move it", async () => {
     const { tb } = await commitDiff();
     expect(items(tb).filter((b) => b.tabIndex === 0)).toHaveLength(1);

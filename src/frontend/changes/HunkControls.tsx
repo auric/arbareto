@@ -184,7 +184,7 @@ export function ReasonLine({ parts }: { parts: readonly ReasonPart[] }) {
     );
   });
   return (
-    <p data-slot="reason-line" className="flex basis-full items-center gap-1 truncate text-muted-text" style={{ height: "var(--h-reason-line)", lineHeight: "var(--h-reason-line)" }}>
+    <p data-slot="reason-line" className="order-last flex basis-full items-center gap-1 truncate text-muted-text" style={{ height: "var(--h-reason-line)", lineHeight: "var(--h-reason-line)" }}>
       {shown.size === 0 ? null : <WarningIcon />}
       <span className="truncate">
         {nodes}

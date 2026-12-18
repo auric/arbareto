@@ -460,12 +460,15 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           const body = section?.querySelector('[data-slot=diff-body]');
           const code = [...(body?.querySelectorAll('*') ?? [])].map((e) => e.shadowRoot?.querySelector('[data-code]')).find((e) => e) ?? null;
           if (!section || !body || !code) return null;
-          const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, cw: e.clientWidth, sw: e.scrollWidth, ch: e.clientHeight, sh: e.scrollHeight }; };
+          const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, cw: e.clientWidth, sw: e.scrollWidth, ch: e.clientHeight, sh: e.scrollHeight, st: e.scrollTop }; };
           const scrollers = [...section.querySelectorAll('*')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX + getComputedStyle(e).overflowY)).map(box);
-          return { pane: box(section), code: { ...box(code), overflowX: getComputedStyle(code).overflowX }, scrollers };
+          const lines = [...code.querySelectorAll('[data-line]:not([data-column-number])')].map((e) => Number(e.getAttribute('data-line'))).filter(Number.isInteger);
+          const rows = lines.length ? [Math.min(...lines), Math.max(...lines)] : null;
+          return { pane: box(section), code: { ...box(code), overflowX: getComputedStyle(code).overflowX }, scrollers, rows };
         })()`;
-        type Box = { top: number; bottom: number; cw: number; sw: number; ch: number; sh: number };
-        const m = await until<{ pane: Box; code: Box & { overflowX: string }; scrollers: Box[] } | null>(s.c, "the rendered long line", probe, (v) => v !== null && v.code.sw > 0, ACTION_WAIT_MS);
+        type Box = { top: number; bottom: number; cw: number; sw: number; ch: number; sh: number; st: number };
+        // Fixture line 5 is the long line. The wait ends when its row is rendered.
+        const m = await until<{ pane: Box; code: Box & { overflowX: string }; scrollers: Box[]; rows: [number, number] | null } | null>(s.c, "the rendered long line", probe, (v) => v !== null && v.rows !== null && v.rows[0] <= 5 && v.rows[1] >= 5, ACTION_WAIT_MS);
         console.log(`DIFF_SCROLL T105: ${js(m)}`);
         // Pierre's code grid scrolls nothing, and exactly one element scrolls in both directions inside the pane bounds.
         expect(m!.code.overflowX).toBe("clip");

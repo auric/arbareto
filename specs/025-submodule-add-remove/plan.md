@@ -204,7 +204,7 @@ All texts follow ASD-STE100. `<…>` marks a value.
 | initActive | This submodule is active. Select Update to check it out. (approved 2026-12-12) |
 | initInactive | This submodule is not active. Select Initialize, then Update. (approved 2026-12-12) |
 | copyCommand / showOutput | Copy command / Show output (approved 2026-12-12) |
-| treeMenuHint | Open the row menu: Open submodule, Update, Synchronize URL…, Copy path, Remove submodule…. An inactive row adds Initialize…. A failed row adds Retry, and Show output when it has output. A row with open steps adds Copy command. Folder rows have no menu. (approved 2026-12-12) |
+| treeMenuHint | Open the row menu. A failed row adds Retry, and Show output when it has output. Folder rows have no menu. (approved 2026-12-18) |
 | inactiveUpdate | Submodule <path> is not active. Select Initialize, then Update. (approved 2026-12-12) |
 
 Notes 2026-12-11 (late batch): `folderNotEmpty` stays for the Remove reason `folder-not-empty`; Add uses `folderExists`. `programsRemove` and `programsSync` follow the 004 FR-080 sentence form and the 004 "Run the programs of these submodules?" instruction; `<n> programs` uses "program" for one, as 004 does. `syncChange` names a submodule remote value as "<path>, remote <name>: <old> → <new>" (board M6). `checking` also stays in "UI states".

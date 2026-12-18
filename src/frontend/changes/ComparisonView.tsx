@@ -39,7 +39,7 @@ export function fitComparisonHeading({ width, copyPath, folder, file, sides, sco
 
 const PARTS = ["folder", "file", "scope", "sides"] as const;
 
-/** The sticky comparison heading. Its height is the pane heading height. `controls` are the T145 hunk controls after Copy path. */
+/** The sticky comparison heading. Its height is the pane heading height. `controls` are the T145 hunk controls and the plan.md D4 toolbar after Copy path. */
 export function ComparisonHeading({ path, scope, sides, controls }: { path: string; scope: string; sides: string | null; controls?: ReactNode }) {
   const [folder, file] = splitPath(path, GIT_SEPARATORS);
   const text = { folder, file, scope, sides: sides ?? "" };
@@ -280,12 +280,14 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
         path={entry.path}
         scope={SCOPE[entry.category]}
         sides={scope}
-        controls={result !== null && "comparisonId" in result ? controls?.(result, patch !== null && (mapped === null || !mapped.mapping.ok), lineState) : undefined}
+        controls={
+          <>
+            {result !== null && "comparisonId" in result ? controls?.(result, patch !== null && (mapped === null || !mapped.mapping.ok), lineState) : null}
+            {/* Plan.md D4: the toolbar sits in the diff header. Mockup board M3: the options do not apply to a conflict view or to a binary or submodule limitation. */}
+            {entry.category === "conflicted" || (result !== null && "support" in result && result.support !== null && result.support !== "supported") ? null : <DiffToolbar />}
+          </>
+        }
       />
-      {/* Mockup board M3: the options do not apply to a conflict view or to a binary or submodule limitation. */}
-      {entry.category === "conflicted" || (result !== null && "support" in result && result.support !== null && result.support !== "supported") ? null : (
-        <DiffToolbar />
-      )}
       {notice}
       {response === null ? (
         <Loading hasContent={false} refreshing={false} />

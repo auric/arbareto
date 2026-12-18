@@ -667,7 +667,7 @@ Spec User Story 12, FR-077, FR-086, FR-107 to FR-117, SC-018 to SC-021. User dec
 | `HINT_ENTER_KEYS` | "Enter" |
 | `HINT_ENTER` | "Open the submodule. On a folder row, open or close the folder." |
 | `HINT_MENU_KEYS` | "Shift+F10, Menu key" |
-| `HINT_MENU` | "Open the row menu: Open submodule, Update, Copy path. A failed row adds Retry, and Show output when it has output. Folder rows have no menu." |
+| `HINT_MENU` | "Open the row menu. A failed row adds Retry, and Show output when it has output. Folder rows have no menu." |
 
 Reason text of the noRoom form, not one of the 13 panel texts:
 

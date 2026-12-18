@@ -136,7 +136,7 @@ export function DiffToolbar() {
     items[move(at, items.length)]?.focus();
   };
   return (
-    <div role="toolbar" aria-label={VIEW_TEXT.toolbar} data-slot="diff-toolbar" className="flex shrink-0 items-center gap-1 border-b border-divider px-2" onKeyDown={onKeyDown}>
+    <div role="toolbar" aria-label={VIEW_TEXT.toolbar} data-slot="diff-toolbar" className="flex min-w-0 flex-wrap items-center gap-1" onKeyDown={onKeyDown}>
       <DropdownMenu>
         <Tooltip>
           <TooltipTrigger

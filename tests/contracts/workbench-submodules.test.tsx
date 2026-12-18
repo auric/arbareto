@@ -1276,7 +1276,7 @@ describe("keys in the tree", () => {
     "Enter",
     "Open the submodule. On a folder row, open or close the folder.",
     "Shift+F10, Menu key",
-    "Open the row menu: Open submodule, Update, Synchronize URL…, Copy path, Remove submodule…. An inactive row adds Initialize…. A failed row adds Retry, and Show output when it has output. A row with open steps adds Copy command. Folder rows have no menu.",
+    "Open the row menu. A failed row adds Retry, and Show output when it has output. Folder rows have no menu.",
   ];
   const NO_ROOM = "Make the sidebar wider or the window taller to show the keys.";
   // D20 "Desk heights" at 1280×800 and 100% text, 240 DIPs: H, P_open, and the button height (P_closed − 21).

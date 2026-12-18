@@ -646,9 +646,12 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         // 012 T093: one notice row at the native minimum. An index gitlink without a `.git` entry at its path gives the submodule row (status.ts `submoduleNotice`).
         git(repo, ["update-index", "--add", "--cacheinfo", `160000,${tip},t093-sub`]);
         await focusOn(c, list, "the History list");
+        // The Refresh opens a new History view. Its `arbareto:history-painted` mark comes after the visible rows of that view have their text (Workbench.tsx, history-view.ts).
+        const painted = await c.evaluate<number>(`performance.getEntriesByName('arbareto:history-painted').length`);
         await press(c, "F5");
         const band = `document.querySelector('[data-slot="notice-band"]')`;
         await until<boolean>(c, "the submodule notice row", `!!${band}?.querySelector('[data-slot=submodule-notice]')`, (v) => v, ACTION_WAIT_MS);
+        await until<boolean>(c, "the History view of the Refresh", `performance.getEntriesByName('arbareto:history-painted').length > ${painted}`, (v) => v, ACTION_WAIT_MS);
         await select(tip, "M-R");
         const notice: Record<string, boolean> = {};
         for (const expanded of [false, true]) {

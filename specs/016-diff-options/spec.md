@@ -286,7 +286,7 @@ This feature changes these texts for builds that include it. Each earlier rule g
 - **SC-007**: The budgets of plan.md "Budgets" hold on the packaged build on the reference PC, after the user fixed them. The user approved the plan.md values on 2026-12-11. User decision 2026-12-11 (late batch): B5 is ≤ 2.5 s for 2,000 stat-dirty files with the C2-diff method, re-measured on a quiet PC; clean repositories keep the existing B5 budget. Main-session decision 2026-12-11 (T003): the clean B5 fixture is `PERF_L` (fixture "L": 50,000 files, 100,000 commits, 256 refs) of `tests/windows/perf-fixtures.ts`.
   - Scope note 2026-12-20: not verified in 0.1.8. No 016 perf test exists, and B1 to B7 were never measured (T032). Target 0.1.9 (user decision 2026-12-20).
 - **SC-008**: Every new control passes keyboard access, visible focus, 4.5:1 text contrast, and the forced-colors check. Word-diff marks stay distinct without color.
-  - Scope note 2026-12-20: the 4.5:1 contrast, forced-colors, and 150 % and 225 % text checks moved to 0.1.9 (user decision 2026-12-17). 0.1.8 does not claim them (T031).
+  - Scope note 2026-12-20: the 4.5:1 contrast, forced-colors, and 150 % and 225 % text checks moved to 0.1.9 (user decision 2026-12-16, commit 8a773c2d). 0.1.8 does not claim them (T031).
 - **SC-009**: The User Story 1 to 5 fixtures give the same results in `Ubuntu-26.04` as the distro Git oracle.
   - Scope note 2026-12-20: not verified in 0.1.8 (T033, T036). Target 0.1.9 (user decision 2026-12-20).
 

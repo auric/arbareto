@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: User Stories 1, 2, 3, 5, and 6 shipped in 0.1.8; User Story 4 in 0.1.9 (status updated 2026-12-20)
+**Status**: User Stories 1, 2, 3, and 5 shipped in 0.1.8. User Story 6 shipped without the FR-031 refusal (T036). User Story 4 in 0.1.9 (status updated 2026-12-20)
 
 **Input**: User description (2026-12-10, Git Extensions parity, feature 020): commit options in the commit workspace. Pick a message from the user's own earlier commit messages of the current repository, with a bound. Add a Signed-off-by trailer through Git's own sign-off. Set the author for one commit with a validated "Name <email>" value. Start the message from the `commit.template` file that Git configuration names, read with a size bound. Add Commit and push only if features 003 and 004 lack it, and define the state of the Commit and push button. Check and extend 001 (commit), 003 (push), 004 (commit workspace, amend), and 006 (spell check in the message editor). Keep the decision of 2026-11-07: the message editor uses the code font. Scope correction of 2026-12-10 by the orchestrator: drop Skip commit hooks (`--no-verify`), because constitution principle I forbids a hook bypass; add a fixup or squash commit for a selected History commit (`git commit --fixup=<oid>`, `--squash=<oid>`); the autosquash rebase already ships (004 FR-025). Inputs: the Git Extensions gap scan of 2026-12-10 (local scratch), and `docs/project-brief.md` row "Commit" (message composition, author identity).
 
@@ -215,6 +215,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 
 - **FR-001**: The commit workspace MUST offer a Commit options menu button next to Amend last commit. The menu MUST hold Add Signed-off-by, Set author, and Start from template. The options MUST apply to Commit, Commit and push, Amend last commit, fixup, and squash in the same way.
 - **FR-002**: The author override MUST hold for each worktree in the window session. It MUST reset after each commit that Git started, whatever its result. A refusal before Git starts MUST keep it.
+  - Known defects in 0.1.8 (2026-12-20): a valid author that the user typed but did not apply is dropped with no notice (T048). The author override and the template guard are lost when the Commit view closes, so the untouched template can be committed (T049). Both are 0.1.9 first items.
 - **FR-003**: Add Signed-off-by MUST be off by default. Arbareto MUST keep its state for each worktree in the application profile. Arbareto MUST NOT write Git configuration for any option.
 - **FR-004**: The commit workspace MUST show each active option next to the message editor: the trailer line for sign-off, the author for the override, and the target for a fixup or squash. User decision 2026-12-11 (late batch): the option line sits directly below the message editor, in the left column. The Commit options button shows no "options active" mark.
 
@@ -262,6 +263,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 
 - **FR-030**: The options MUST apply only to the commit step of Commit and push. The push MUST stay as feature 003 defines.
 - **FR-031**: Commit and push with Amend last commit MUST refuse before the commit when the amend review reports that the upstream holds HEAD's commit, or that Arbareto cannot tell. The refusal MUST create no commit and MUST name the two steps: Commit, then Force push with lease.
+  - Scope note 2026-12-20 (orchestrator default 2026-12-20): 0.1.8 does not build this refusal. The renderer sends no `push`, so the refusal never runs. Git rejects the plain push, so the remote stays safe. T036 fixes it as a 0.1.9 first item.
 
 #### Common rules
 

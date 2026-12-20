@@ -756,7 +756,7 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 ### 2026-12-11: M7 and D8 defaults, U1 and D11 keys
 
 - DECISION (main session, 2026-12-11, delegated-decision rule): the proposed defaults are accepted. M7: a `.git` or protectNTFS target gives `GIT_FAILED` with the cause `verification` and no `outputTail` (DECISION F1). D8: an absent target below a parent folder whose disk name differs in letter case is not refused (OPEN T003 above, plan.md D8). This is the built behavior; the 2026-11-29 records name no other proposal.
-- OPEN: U1 (the window check, T071) and the real-key check of the D11 keys (T068). Both need the user's packaged session on app copy c3 (0.1.7 release item U4, not the U4 row above). T071: Deferred to 0.1.8 by the user on 2026-12-11.
+- OPEN: U1 (the window check, T071) and the real-key check of the D11 keys (T068). Both need the user's packaged session on app copy c3 (0.1.7 release item U4, not the U4 row above). T071: Deferred to 0.1.8 by the user on 2026-12-11. Not run in 0.1.8 (Target 0.1.9).
 
 ### 2026-12-11: T074 review round
 
@@ -814,7 +814,7 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - The split meets the T104 gate rule (read sum above half of the B6 warm median). This run used the trunk package, not the 0.1.7 package of T104, so T104 stays open.
 - RECORD T107 (same app copy): B1 arms on the first status render after the key, which is the busy line. Warm medians: F3 10.0 ms (cold 28.7), Shift+Alt+F3 13.7 ms (cold 31.9), Shift+F4 11.8 ms (cold 12.5), Ctrl+F3 1 MiB 11.8 ms (cold 11.9), Ctrl+F3 512 MiB 12.5 ms (cold 14.1), Ctrl+S 15.9 ms (cold 18.2). Every run is below 100 ms.
 
-### 2026-12-16 and 2026-12-17: 0.1.8 release gate G1 (T068, T102)
+### 2026-12-16 and 2026-12-17: freeze #3 gate G1 (T068, T102)
 
 - Build: freeze #3 6660f454, app copy `arbareto.exe` SHA-256 229d62ca… The gate results give only this prefix and no WebView2 or Git version. G1 found no `ORIGIN` mismatch.
 - `tests/windows/file-tools-packaged.test.ts`: 11 pass, 0 fail, 5 skip (text scale 150% and 225%, T067 Sandbox, P11 OneDrive fixture, real OS input), 1.9 min.

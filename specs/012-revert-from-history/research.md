@@ -2007,10 +2007,11 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 
 ### Post-release review (2026-12-20)
 
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
 - Rule: orchestrator default 2026-12-20, rule 6. Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. The late commit e0bb7500 names 012 T088: the diff toolbar moves into the diff header, so the constrained History Changes tab keeps its diff lines (016 plan.md D4).
 - Verdict: SHIP. Counts of the whole report: must-fix 0, should-fix 1, nit 0, suspicions 2. No finding and no suspicion is in a 012 path.
 - Verify-fixed of the early 2026-12-10 review: none for 012. The early review 026.md covers feature 026 only. Report in local scratch review-0118/026-late.md.
-- Not read by any post-release review: 15fcefe4 (`src/frontend/history/HistoryList.tsx`, the T088 and T090 fix). T105 stays open.
+- Not read by any post-release review: 15fcefe4 (`src/frontend/history/HistoryList.tsx`, the T088 and T090 fix). T105 stays open (superseded by the follow-up review below).
 
 ### Follow-up review (2026-12-20)
 
@@ -2018,6 +2019,15 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - Verdict: correct. 012 counts: must-fix 0, should-fix 0, nit 0, suspicions 0.
 - With e0bb7500, every 012 change of v0.1.7..v0.1.8 in `src` and `src-tauri` is now read. f589b00c and 31bb570b change only `tests/windows/inspection-packaged.test.ts`. T105 is done.
 - Report in local scratch review-0118/followup-A.md.
+
+### Follow-up review E (2026-12-20)
+
+- Rule: orchestrator default 2026-12-20, rule 6. Scope: two commits of other features in 012 files. e0359834 (016) adds the non-default-view refusal of the line revert at `src/git-service/history-revert.ts:527`. 5cb95e70 (017) adds the `unavailable` prop of `AlertConfirm` in `src/frontend/changes/RevertConfirm.tsx`. Static review, no runs.
+- The 016 post-release review read `history-revert.ts` (local scratch review-0118/016-019-020.md). Follow-up review E read the whole diff of both files.
+- Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is in `BranchActions.tsx` (017 owns it). No 012 finding. Only line actions use the shown patch, and a non-default view refuses with the typed reason `view-options`. Without `unavailable`, the 012 dialogs stay unchanged.
+- Verify-fixed of the early 2026-12-10 review: none for 012.
+- With this review, every 012 change of v0.1.7..v0.1.8 in `src` and `src-tauri` is read: e0bb7500, 15fcefe4, e0359834, and 5cb95e70. T105 stays done.
+- Report in local scratch review-0118/followup-E.md.
 
 ## R8 Windows path names (005 research R19)
 

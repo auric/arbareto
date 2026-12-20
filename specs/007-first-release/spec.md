@@ -6,7 +6,7 @@
 
 **Created**: 2026-10-24
 
-**Status**: Draft
+**Status**: Released (v0.1.0 to v0.1.8; open tasks in tasks.md; status updated 2026-12-20)
 
 **Input**: User description: "Feature 007 first release: a GitHub pre-release 'preview v0.1.0' after features 005 and 006 merge into main, and before feature 008 (Linux). A tag-triggered GitHub Actions workflow on a Windows runner builds the NSIS installer and attaches the installer, SHA-256 checksums, the third-party notices, and an archive of the exact Hunspell sources. Apply to SignPath Foundation; ship unsigned with checksums if the approval is not in; plan signing so it can be switched on later without redesign. Manual updates only. Release notes list only user-visible changes. The repository must be public before the release." Inputs: the user decisions of 2026-10-24, constitution 4.0.0, 001 plan.md B-RELEASE and research.md R7 and R10, and 006 plan.md D18 and research.md F16.
 

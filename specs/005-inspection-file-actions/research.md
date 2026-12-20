@@ -724,6 +724,8 @@ WP6 (T043 to T046), review of 205a70b (diff fef5c75..205a70b), fixes in f72b3b7,
 - G4 (2026-12-18 and 2026-12-19): `inspection-perf.test.ts` gave 9 pass, 1 fail, 1 skip, as at the 0.1.7 gate. Q32 failed only at "SC-009 the permanent Delete of 1,000 files": p95 272 ms against 100 ms, max 312 ms against 500 ms. 001 T425 (WebView2 158) waives this miss.
 - The Q32 case threw at that window. So the 100,000-row sort step after it did not run. That step is the Untracked-section open, one input of 004 SC-007. SC-009 for the sort step is unverified on 0.1.8. The waiver covers the Delete window only.
 
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+
 **Post-release review, 2026-12-20.** orchestrator default 2026-12-20, rule 6. Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. The 005 part is the late commit e0bb7500: `PatchView.tsx` `PoolReady` (T105) and `CommitChanges.tsx`. Verdict: SHIP. Counts of the whole report: must-fix 0, should-fix 1, nit 0, suspicions 2.
 
 - One suspicion is in a 005 path: `PoolReady` can call `pool.initialize()` while the Pierre provider starts its own initialize. T139 holds it.

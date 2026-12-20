@@ -131,7 +131,7 @@ Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `
 - Not checked: the rendered layout at 225% text (no app run). Still not read: the WP7 and WP8 test files (T042). T063 waits for the T069 and T070 heap cases and T059 to T061.
 - Report in local scratch review-0118/followup-C.md.
 
-### 2026-12-16 and 2026-12-17: 0.1.8 release gate G1 (T039, T040, T065)
+### 2026-12-16 and 2026-12-17: 0.1.8 gates G1 (freeze #3 and freeze #4) (T039, T040, T065)
 
 - Build: freeze #3 6660f454, app copy `arbareto.exe` SHA-256 229d62ca… The gate results give only this prefix and no WebView2 or Git version. G1 found no `ORIGIN` mismatch.
 - T039 `tests/windows/history-path-packaged.test.ts`: 8 pass, 2 skip (text scale 150% and 225%), 1.1 min. `tests/windows/file-tree-packaged.test.ts`: 7 pass, 2 skip (text scale 150% and 225%), 0.9 min. `h200kp-build`: 1 pass.

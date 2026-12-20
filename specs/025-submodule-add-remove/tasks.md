@@ -156,7 +156,7 @@
 - [ ] T025 [P] [US2] Write failing tests in `tests/git/submodule-remove-stale.test.ts`: between the confirmation and each step, create an untracked file in the submodule, commit in the submodule, move its HEAD, edit `.gitmodules`, stage the gitlink, or add an ignored file. Each refuses `STALE_SELECTION` before that step, deletes no file, and the result names the finished steps (SC-003). Register the file in `tests/groups.json`.
   - Open 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Control c4 (the T027 control b) red. Gap: the cases cover a change before step 1 and before step 2, not before step 3.
   - Status (2026-12-20): 0.1.8 ships Remove without a stale case before step 3. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [x] T026 [P] [US2] Write failing tests in `tests/git/submodule-remove-programs.test.ts`: a submodule `core.fsmonitor` command refuses `programs` before any read inside the submodule (FR-025; the `programs` refusal is a default that awaits the user, spec.md FR-025); a submodule program that the deinit step can start (for example `filter.<x>.smudge`) appears in the plan; a declined confirmation starts nothing; a program that changes after the confirmation stops the run before step 1 (001 FR-050); a parent clean filter of `.gitmodules` without trust refuses before step 1 (FR-007). Register the file in `tests/groups.json`.
+- [x] T026 [P] [US2] Write failing tests in `tests/git/submodule-remove-programs.test.ts`: a submodule `core.fsmonitor` command refuses `programs` before any read inside the submodule (FR-025; the `programs` refusal was approved 2026-12-11, spec.md FR-025); a submodule program that the deinit step can start (for example `filter.<x>.smudge`) appears in the plan; a declined confirmation starts nothing; a program that changes after the confirmation stops the run before step 1 (001 FR-050); a parent clean filter of `.gitmodules` without trust refuses before step 1 (FR-007). Register the file in `tests/groups.json`.
   - Evidence 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Controls c9 (`programs` refusal), c10 (declined confirmation), and c20 red.
   - Decided 2026-12-11 (late batch): the user approved the `programs` refusal (spec.md FR-025). The test needs no change.
 
@@ -218,7 +218,7 @@
 
 - [ ] T038 [P] [US5] Write `tests/wsl/submodule-manage-wsl.test.ts` on Ubuntu-26.04: the success facts of Add, Remove, Sync, and Initialize; one refusal per action; Remove leftovers deletes inside the distro and the confirmation carries the WSL line; the POSIX path rule. Follow `tests/wsl/submodules.test.ts` for the distro setup. Never set `ORDER_DISTROS`. Depends on T022, T029, T033, T037.
   - Open 2026-12-11: needs a WSL run. The test queue does not run WSL tests.
-  - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/submodule-manage.ts` has only the POSIX path rule for WSL. So Add, Remove, Synchronize, and Initialize run on WSL repositories untested in 0.1.8 (FR-060, SC-006). Target: 0.1.9 (user decision 2026-12-20).
+  - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/submodule-manage.ts` has only the POSIX path rule for WSL. So Add, Remove, Synchronize, and Initialize run on WSL repositories untested in 0.1.8 (FR-060, SC-006). README.md "Known issues" names all four actions (commit 241d07d7, 2026-12-20; local scratch analyze-0118b/025-submodule-add-remove.md, M1). Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T039 [US5] Run T038 alone (no other WSL or full run at the same time). Record the distro and Git versions. Control mutation: skip the `local-changes` check in the WSL path; the WSL Remove refusal case turns red. Depends on T038.
   - Open 2026-12-11: needs a WSL run.
   - Status (2026-12-20): no run (see T038). Target: 0.1.9 (user decision 2026-12-20).
@@ -301,11 +301,11 @@ T023, T024, T025, T026 (separate test files) in parallel → T027 → T028 → T
 | Requirement | Tasks |
 |---|---|
 | FR-001, FR-002 | T021, T022, T028, T029, T032, T033, T036, T037, T052 |
-| FR-003, FR-006 | T016, T023, T024, T043, T054 |
+| FR-003, FR-006 | T016, T023, T024, T043, T049, T054 |
 | FR-007 | T005, T006, T018, T026, T030, T034, T047 |
 | FR-004 | T004 to T007, T016, T024, T030 |
 | FR-005, FR-027 | T016, T025, T030, T034 |
-| FR-010 to FR-018 | T015, T016, T018, T019, T021, T022, T053 |
+| FR-010 to FR-018 | T015, T016, T018, T019, T021, T022, T051, T053 |
 | FR-019 | T011, T017, T020, T021, T038 (not in 0.1.8; Target 0.1.9, note 2026-12-20) |
 | FR-020 to FR-026 | T023, T026, T027, T028, T029, T050 |
 | FR-030 to FR-033 | T023, T024, T027, T029, T050 |

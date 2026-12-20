@@ -41,6 +41,8 @@ Constitution 4.1.0.
 | V. Untrusted Repositories | Pass. `rev-parse` and `rev-list` run no repository program. The 001 trust gate `reads` applies. Subjects and ref names are text, not markup. |
 | VI. Platform-Specific Evidence | Not verified (v0.1.8): T038 open parts, T039, T040, T041, T044, T045. Packaged Windows tests for the keys, the pointer buttons, and the IME record of the History list (constitution VI non-editable rule, T041). WSL runs in `Ubuntu-26.04`. |
 | VII. Accessible and Measured Interface | Not verified (v0.1.8): T042, T043 (B1 to B5 not measured). Keyboard access, live regions, non-color merge mark, budgets B1 to B5 fixed by the user before measurement (T005). |
+| VIII. Locked Dependencies and Qualified Shell Selection | Pass. 019 adds no dependency. `git log --no-merges v0.1.7..v0.1.8` over `package.json`, `bun.lock`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock` names three commits: the 0.1.8 release version (7394b784), a 027 `windows` crate feature (c3c8ce8d), and a 016 test script (151dc071). None is a 019 commit. |
+| IX. One Upstream Planning Process | Pass. 019 uses the Spec Kit artifacts only (spec, plan, tasks, research, data model, contracts, quickstart, checklists). Rows VIII and IX added 2026-12-20 (local scratch analyze-0118b/019-history-navigation.md, N2). |
 
 ## Project Structure
 

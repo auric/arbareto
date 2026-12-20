@@ -52,7 +52,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md` version 
 | III. Validated boundaries | Four typed payloads with zod schemas and explicit Rust checks (contract Δ3). The tag name passes a contract rule and `check-ref-format` (D3). Every list has a bound (contract Δ5). | Pass |
 | IV. Real Git verification | Every story test runs in a real disposable repository and compares with Git's own command on a copy (D14). | Pass |
 | V. Untrusted repositories | No repository program runs before trust approval (spec FR-004). Paths and Git output show as plain text. | Pass |
-| VI. Platform evidence | Packaged Windows tests for the menu, the keys, the Hard dialog focus, forced colors, text scale, and the budgets (WP7). WSL tests on Ubuntu-26.04 (WP6). | Pass, except text scale 150% and 225%: Not verified (v0.1.8). The cases skip at 100% text. Open: T024, Target 0.1.9. |
+| VI. Platform evidence | Packaged Windows tests for the menu, the keys, the Hard dialog focus, forced colors, text scale, and the budgets (WP7). WSL tests on Ubuntu-26.04 (WP6). | Pass, except text scale 150% and 225%: Not verified (v0.1.0 to v0.1.8). The cases skip at 100% text. Open: T024, Target 0.1.9. |
 | VII. Accessible and measured | Every item has a label, an icon, an accessible name, and a stated reason when unavailable (D1). Reset has its own group, and only the Hard option has the danger color. The budgets were fixed before measurement (D9). | Pass |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/010-commit-menu`. The contract lists only deltas. The earlier specs change only in WP8 (D12). | Pass |

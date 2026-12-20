@@ -2193,6 +2193,7 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - `build`: 11:28:40Z to 11:37:51Z, 9 min 11 s. The SC-006 limit is 90 min.
 - The user `auric` approved the `publish` job. The record does not give the approval time. `publish` waited for the approval from 11:37:51Z and ran from 15:17:55Z to 15:18:26Z.
 - Release "Arbareto Preview v0.1.8": published 2026-12-20T15:18:22Z, `isDraft` false, `isPrerelease` true, `isImmutable` true. The release was published 27 s after the publish job start. The approval time is not recorded, so the record gives no approval-to-published bound for SC-006.
+- Approval time (read 2026-12-20, read-only `gh api`, the source of the v0.1.4 to v0.1.7 records): deployment 8703823523 (environment `release`, ref `v0.1.8`, sha f5b0aec5) has these statuses: `waiting` at 11:37:53Z (two), `queued` at 15:17:52Z, `in_progress` at 15:17:55Z, `success` at 15:18:27Z. The change from `waiting` to `queued` at 15:17:52Z is the approval time. SC-006: approval to published is 30 s (limit 15 min). This supersedes the line above.
 - `releases/latest` gives HTTP 404. So no release is latest.
 - The publish log has no `RELEASE_CHECK` refusal. `GH_TOKEN` occurs only in the step "Publish the release".
 - The release body holds the SmartScreen note (body line 79) and the attestation command with `--signer-workflow` (body line 97).
@@ -2209,7 +2210,7 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - The About URLs give HTTP 200: `tree/f5b0aec5…` and `releases/download/v0.1.8/arbareto-0.1.8-hunspell-source.tar.gz`.
 - The release installer hash differs from the dry-run hash (292ef0fb…). The two are separate builds.
 - T026 did not run for 0.1.8, as for 0.1.6 and 0.1.7. The dry-run Actions build is the build evidence (pre-tag record).
-- `OBSERVATION v0.1.8 release: v0.1.8 at f5b0aec5 (tag object 1c00c4e8), prerelease, immutable, not latest, four files; build 9 min 11 s; publish approved by the user, published 27 s after the publish start, approval time not recorded; downloads equal the API digests; sha256sum and sums verify OK; attestation exit 0 on four files with the release.yml signer, tamper and wrong-signer controls exit 1`
+- `OBSERVATION v0.1.8 release: v0.1.8 at f5b0aec5 (tag object 1c00c4e8), prerelease, immutable, not latest, four files; build 9 min 11 s; publish approved by the user, published 27 s after the publish start, approval time not recorded (added 2026-12-20: approval 15:17:52Z from the deployment statuses, 30 s to published); downloads equal the API digests; sha256sum and sums verify OK; attestation exit 0 on four files with the release.yml signer, tamper and wrong-signer controls exit 1`
 
 ### v0.1.8 Sandbox runs (2026-12-20, reference host)
 
@@ -2220,6 +2221,6 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
   - `DisplayVersion=0.1.8`. About: `Build: 0.1.8 f5b0aec5db0e5fc4562c84f8687a877cc3875f9e`.
 - T039 on the release installer: 34 of 34 checks pass, 0 fail, 0 skip, driver exit 0.
 - The upgrade and uninstall kit ran only on the dry-run installer (32 of 32, pre-tag record), as in v0.1.7.
-- Kit gap of T042: before each run, the runner stopped the `WindowsSandboxServer` that appeared after its own `wsb list` call, and recorded its PID. The runner does not stop a server after the run.
+- Kit gap of T042: before each run, the runner stopped the `WindowsSandboxServer` that appeared after its own `wsb list` call, and recorded its PID. The runner does not stop a server after the run. Runner file: local scratch `run-kit.ps1`, SHA-256 32cfc083b55088c346373d8f27a46f5039d5bf13930aa36737ae83b6c0333512.
 - `OBSERVATION T030 v0.1.8: release installer 75ed1bd4…, 14 of 14 checks; About Build: 0.1.8 f5b0aec5; DisplayVersion 0.1.8; driver exit 0`
 - `OBSERVATION T039 v0.1.8: 75ed1bd4904529000e47b6e09a2a69f43b8ad6d265424626b3685748f8daa9e5; 34 of 34; driver exit 0`

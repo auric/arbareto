@@ -10,7 +10,7 @@
 
 **Base**: HEAD c669d6df (014 with 013 and 015, main v0.1.6). Every file:line citation in this plan is for c669d6df.
 
-**Scope note 2026-12-15 (user decision)**: the whole feature moves to 0.1.9. 0.1.8 does not ship interactive rebase. Note (2026-12-20): the 0.1.8 tree holds T001, T028, T057, and T059. The 0.1.8 service allows staging at an Edit stop (T028), and the 0.1.8 renderer blocks it (spec.md scope note).
+**Scope note 2026-12-15 (user decision)**: the whole feature moves to 0.1.9. 0.1.8 does not ship interactive rebase. Note (2026-12-20): the 0.1.8 tree holds T001, T028, T057, and T059. The 0.1.8 service allows staging at an Edit stop (T028), and the 0.1.8 renderer blocks it (spec.md scope note). Also in the 0.1.8 tree: 06f91ca7 (contracts, the run-plan service, `readRebaseRange`, the autosquash port) and the T027 part of 73592107 (`rebase-state.ts`, the `sync-review.ts` D9 plan-marker read). Users cannot start the run-plan service in 0.1.8. One 06f91ca7 part is reachable: the FR-044 Continue pre-check runs for every rebase (follow-up review F 2026-12-20, must-fix T061).
 
 ## Summary
 

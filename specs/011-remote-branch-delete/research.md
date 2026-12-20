@@ -315,6 +315,15 @@ Build: code `9fef4a7c` on branch `v0.1.3`. It holds `b2006241` (`git merge-base 
 - G3: `remote-delete-packaged.test.ts` 7 pass, 0 fail, 2 skip. The skips are the SC-008 cases at 150% and 225% text (T025).
 - G4: `remote-delete-perf.test.ts` 7 pass, 0 fail, 15.7 min, as in the 0.1.7 gate.
 
+### Post-release review (2026-12-20)
+
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+- Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. Files of the 011 plan changed through features 016 to 027: `src/frontend/branches/BranchActions.tsx`, `src/frontend/branches/texts.ts`, `src/git-service/sync.ts`, `src/git-service/ref-facts.ts`, and `src/frontend/trust/ask.ts`.
+- Feature reviews that read 011 parts (local scratch review-0118): 017-022.md (`sync.ts` `runPruneCheck` and `runTag`, `ref-facts.ts` `localSectionKeys`, `ask.ts`), 018-027.md (the `sync.ts` background-fetch parts), followup-F.md (the 06f91ca7 parts of `sync.ts` and `ask.ts`, as +/- lines only), 024-025.md and followup-D.md (`ask.ts`), and followup-B.md (`branches/texts.ts`, af2dd3bc). None of them names a 011 finding.
+- Follow-up review E (2026-12-20) read the whole `BranchActions.tsx` diff. Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is the stale comment at `BranchActions.tsx:514` (017 tasks.md owns it). The 017 G20 item after X1 on a remote-tracking branch is an explicit 017 amendment of 011 plan D1. Report in local scratch review-0118/followup-E.md.
+- Verify-fixed of the early 2026-12-10 review: none for 011.
+- Not proven read: the whole diffs of `sync.ts`, `ref-facts.ts`, `ask.ts`, and the 8f8d11f8 part of `branches/texts.ts` (tasks.md T032). T032 stays open, Target 0.1.9.
+
 ## R8 Lease gap of remote helpers and dumb HTTP (T027, user decision 2026-11-13)
 
 Git source, tag `v2.55.0`. This batch read remote-curl.c on 2026-11-13. The transport-helper.c and transport.c lines come from the T027 finding of 2026-11-10 and from 003 contract Δ7.

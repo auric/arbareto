@@ -188,7 +188,7 @@ description: "Task list for the Remotes Management feature"
 
 - [ ] T031 [WP7, scout, Local: WSL] Repeat the research.md R2 to R4 probes on Ubuntu-26.04 with Git 2.55 and record the results in research.md. Run `tests/wsl/remotes-wsl.test.ts` for list, change, rename, remove, and prune through the distro's Git. Control mutation: run the Windows Git for one step. FR-002 to FR-022.
   - Open (2026-12-11): needs a WSL run.
-  - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/remotes.ts` and `remotes-prune.ts` do not refuse a WSL repository. So the list, the changes, Rename, Remove, and Prune run on WSL repositories untested in 0.1.8. Target: 0.1.9 (user decision 2026-12-20).
+  - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/remotes.ts` and `remotes-prune.ts` do not refuse a WSL repository. So the list, the changes, Rename, Remove, and Prune run on WSL repositories untested in 0.1.8. README.md "Known issues" records it (user decision 2026-12-20). Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T032 [WP7, scout, Local: WSL, Local: package] Packaged WSL run: the page hides the key file, and every Git process runs in the distro. FR-024.
   - Open (2026-12-11): needs a packaged WSL run.
   - Status (2026-12-20): no run. The Remotes page runs on WSL repositories untested in 0.1.8 (see T031). Target: 0.1.9 (user decision 2026-12-20).
@@ -201,7 +201,7 @@ description: "Task list for the Remotes Management feature"
   - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md) read the whole v0.1.7..v0.1.8 diff of `ReferencesSidebar.tsx`, `remote-texts.ts`, `SettingsView.tsx`, and `SettingsDialog.tsx`. It read the 022 hunks of `Workbench.tsx`, `state/workbench.ts`, `requests.ts`, `GitSettingsPage.tsx`, and `bridge.ts`. It read the 022 commit diffs of `close.rs`, `lib.rs`, `build.rs`, `capabilities/main.json`, `ipc.rs`, `schema.rs`, `service.rs`, `channel.ts`, `git-runner.ts`, `native-runner.ts`, and `worktrees.ts` (research.md R10). Still not read: the generated schema JSON files, and the d8fa0bdc hunks in `envelope.ts`, `errors.ts`, `limits.ts`, `operations.ts`, `sync-review.ts`, `OperationStatus.tsx`, and `trust/ask.ts`. The early nit 11 (row tracking count) is still not checked against the spec text. The task stays open. Target: 0.1.9.
 - [ ] T034 [WP8, implementer] Fix the T033 findings with their own failing tests first.
   - Open (2026-12-11): needs T033.
-  - Note (2026-12-20): the 2026-12-20 review findings are the open tasks T044 to T047. Target: 0.1.9.
+  - Note (2026-12-20): the 2026-12-20 review findings are the open tasks T044 to T048. Target: 0.1.9.
 - [ ] T035 [WP8, scout] Run typecheck, schema check, and the groups test after the last merge from `main`.
   - Open (2026-12-11): the batch test queue ran no typecheck, schema check, or groups test.
   - Status (2026-12-20): the 0.1.8 release gate ran on the release tree that holds 022 (007 research.md "v0.1.8 pre-tag verification": G2 `test:all`, T3 R3 groups 1 pass). That record names no typecheck and no schema check for this feature. The tick needs a recorded run of all three. Target: 0.1.9.
@@ -233,7 +233,7 @@ Source: the post-release review 2026-12-20 (research.md R9, report in local scra
 - [ ] T045 [WP4, implementer-xhigh] FR-021, FR-022. Review suspicion, not verified: the prune result (`remotes.ts`, near line 575) assumes zero deletions after any nonzero `update-ref --stdin` exit. A failure in the commit phase (packed-refs rewrite) can be partial, and the result then says 0 deleted. Probe it first. Smallest fix: count the deletions from the re-read in all cases.
 - [ ] T046 [WP3, implementer] FR-010, FR-014. Review suspicion, not verified: Rename `a` to `a/b` passes the overlap check (`remotes.ts`, `overlaps` with `except`). If `a` has a branch `b`, `refs/remotes/a/b` and `refs/remotes/a/b/*` conflict during the Git rename. The outcome can be failed-with-effects. The report gives no fix. Probe it first, then fix or record the outcome.
 - [ ] T047 [WP3, implementer] FR-024. Review suspicion, not verified: key file entries of a remote that a user removes outside the app stay in settings. A later Add with that name, or a Rename to that name from a source without an entry (`settings.rs` keeps it), applies the old key. The app cannot see the outside removal. The report gives no fix ("report only"). Decide a fix, or record the limit in FR-024.
-- [ ] T048 [WP5, frontend-implementer] Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md), nit 1: a remote node in `src/frontend/refs/ReferencesSidebar.tsx:465` announces as "origin, folder, 3". It is a remote with a menu (`aria-haspopup`), not a folder. The report proposes the name `${node.label}, remote, ${node.count}` when `node.remote !== undefined`. Gate: the user must approve the new text word for word before any code change. After the approval, add the text to plan.md. Target: 0.1.9.
+- [ ] T048 [WP5, frontend-implementer] FR-025. Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md), nit 1: a remote node in `src/frontend/refs/ReferencesSidebar.tsx:465` announces as "origin, folder, 3". It is a remote with a menu (`aria-haspopup`), not a folder. The report proposes the name `${node.label}, remote, ${node.count}` when `node.remote !== undefined`. Gate: the user must approve the new text word for word before any code change. After the approval, add the text to plan.md. Target: 0.1.9.
 
 ## Dependencies
 
@@ -244,8 +244,8 @@ Source: the post-release review 2026-12-20 (research.md R9, report in local scra
 - Note (2026-12-11): plan.md "Budgets" is fixed before T025 runs.
 - Note (2026-12-11): T004 depends on T003.
 - T040 waits for T033.
-- Note (2026-12-20): T022, T023, and T024 are ticked while T011, T013, T018, T020, and T021 are open. The ticks rest on the full `test:contracts` run on the tree of a74f05d2 (7,921 pass, 0 fail, `ORIGIN` lines, local scratch), which ran the code and tests of those open tasks. The open tasks wait only for their own test gaps and named controls.
-- Note (2026-12-20): T044 to T047 wait for no other task. T034 closes when T044 to T047 close.
+- Note (2026-12-20): T022, T023, and T024 are ticked while T011, T013, T018, T020, and T021 are open. The ticks rest on the full `test:contracts` run on the tree of a74f05d2 (7,921 pass, 0 fail, `ORIGIN` lines, local scratch): the DOM and contract tests. `test:contracts` runs only `tests/contracts` (package.json), so it did not run the `tests/git` cases of T011, T013, and T018. Those cases ran in the 0.1.8 gate G2 `test:all` at 2c5d2eae (007 research.md R7 "v0.1.8 pre-tag verification"). The open tasks wait only for their own test gaps and named controls.
+- Note (2026-12-20): T044 to T048 wait for no other task. T034 closes when T044 to T048 close.
 - Note (2026-12-20): T048 (follow-up review, 0.1.9) waits only for the user text approval.
 
 ## Parallel examples

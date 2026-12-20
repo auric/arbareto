@@ -59,7 +59,7 @@ pub fn sanitize(environment: Vec<(OsString, OsString)>) -> Vec<(OsString, OsStri
         .collect()
 }
 
-/// Matches an ASCII name without ASCII letter case. Bun 1.4.5 uses this rule on Windows (research R7).
+/// Matches an ASCII name without ASCII letter case. Bun 1.5.0 uses this rule on Windows: `bun_core/util.rs` `getenv_z` calls `getenv_z_any_case` (research R7).
 pub(crate) fn name_is(name: &OsStr, ascii: &str) -> bool {
     name.len() == ascii.len() && name_starts_with(name, ascii)
 }

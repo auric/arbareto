@@ -601,7 +601,7 @@ describe("remedy command (contract §4 \"Quoting rule\", §9)", () => {
       const runIt = () => Bun.spawnSync([shell, "-NoProfile", "-Command", command], { cwd: fixtureDir("t098-remedy-run-cwd"), env: fixtureEnv(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
       const rejected = runIt();
       const output = `${rejected.stdout.toString()}${rejected.stderr.toString()}`;
-      expect({ exit: rejected.exitCode !== 0, configured: output.includes("t098-configured-output"), traditional: output.includes(`rejected https://u:${F11_HOOK_TOKEN}@host.example/`) }).toEqual({ exit: true, configured: true, traditional: true });
+      expect({ exit: (rejected.exitCode ?? 0) > 0, configured: output.includes("t098-configured-output"), traditional: output.includes(`rejected https://u:${F11_HOOK_TOKEN}@host.example/`) }).toEqual({ exit: true, configured: true, traditional: true });
       expect(state()).toEqual(before);
       putHook(repo, "pre-commit", "exit 0\n");
       expect(runIt().exitCode).toBe(0);

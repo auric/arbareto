@@ -220,7 +220,7 @@ describe("Git's own update (contract §12 \"Scope\", research.md R14 S20)", () =
         name: "the first fetch from the missing origin fails, the fallback fetch reaches the target, the row states moved, and the outcome is succeeded",
         check: ({ b, service, sup, response, from }) => {
           const first = callsSince(service, from).find((c) => at(sup, c.arguments) === "solo" && cmd(c) === FETCH.join(" "))!;
-          expect(first.exit?.exitCode).not.toBe(0);
+          expect(first.exit?.exitCode).toBeGreaterThan(0);
           const row = resultOf(response, "solo");
           expect({ outcome: outcome(response), state: row.state, newCommit: row.newCommit, fetched: row.fetched, connected: row.connected }).toEqual({
             outcome: { state: "succeeded", code: undefined },
@@ -1417,7 +1417,7 @@ describe("quoting (contract §4 \"Quoting rule\", §12 \"Remedies\")", () => {
     miniGit(w, sub, ["config", "remote.origin.url", w.solo.url]);
     const noFile = put(w.root, "no-file.gitconfig", readFileSync(FIXTURE_GLOBAL_CONFIG, "utf8"));
     const own = Bun.spawnSync([fixtureGitPath(gitPath()), "--no-lazy-fetch", "-C", sub, "fetch", "--no-recurse-submodules"], { env: fixtureEnv({ GIT_CONFIG_GLOBAL: noFile, GIT_PROTOCOL_FROM_USER: "0" }), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    expect(own.exitCode).not.toBe(0);
+    expect(own.exitCode).toBeGreaterThan(0);
     const b: Built = { id: "mini", variant: "fetch-remedy", root: w.root, facts: { repos: {}, canaries: {}, disarm: [], notes: { globalConfig: "global.gitconfig", globalNoFile: "no-file.gitconfig" } } };
     return withFixture(
       b,

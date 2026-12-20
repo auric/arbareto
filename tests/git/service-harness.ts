@@ -74,7 +74,7 @@ function gitForWindows(): boolean {
 // The owned root does not exist at load, so the check runs in its parent.
 function noEnclosingRepository(): boolean {
   const result = probe(["-c", "safe.directory=*", "rev-parse", "--is-inside-work-tree"], dirname(FIXTURE_ROOT));
-  return result !== null && result.exitCode !== 0;
+  return result !== null && typeof result.exitCode === "number" && result.exitCode !== 0;
 }
 
 // A case that denies the service a file read. A process with CAP_DAC_OVERRIDE, such as root, opens a file without read permission.

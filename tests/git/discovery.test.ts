@@ -887,7 +887,7 @@ describe("registration effects", () => {
           expect(registered.repositoryId).toMatch(UUID);
           expect(registered.repositoryId).not.toBe(registered.worktreeKey);
           const resolves = Bun.spawnSync([git, "rev-parse", "--verify", "-q", registered.repositoryId], { cwd: main, env: fixtureEnv(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-          expect(resolves.exitCode).not.toBe(0);
+          expect(resolves.exitCode).toBeGreaterThan(0);
         }
         expect(new Set(ids).size).toBe(ids.length);
         expect({ worktrees: worktrees(), configs: configDigests(git, common) }).toEqual(before);

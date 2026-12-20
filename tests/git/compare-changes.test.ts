@@ -691,7 +691,7 @@ describe("readCompareChanges with the working tree (contract Δ3 C2-diff, spec F
       const result = await listed(service, o, { kind: "commit", oid: head }, { kind: "working-tree" });
       expect(pathsOfEntries(result.entries)).toEqual(["ch.txt", "p.txt"]);
       const lone = callsSince(service, before).filter((c) => isStep2(c) && pathArgs(c).length === 1 && pathArgs(c)[0] === "p.txt");
-      expect(lone.map((c) => c.exit?.exitCode !== 0)).toEqual([true]);
+      expect(lone.map((c) => (c.exit?.exitCode ?? 0) > 0)).toEqual([true]);
     }),
     TIMEOUT_MS,
   );

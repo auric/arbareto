@@ -228,7 +228,7 @@ caseTest(TASK, "decision 2026-12-14: with All remotes, a failed remote makes the
     async ({ results, service }) => {
       const runs = service.runner.calls.filter((x) => x.environmentPolicy === "background");
       const exits = new Map(runs.map((x) => [x.arguments.at(-1)!, x.exit?.exitCode ?? null]));
-      const failed = runs.map((x) => x.arguments.at(-1)!).filter((name) => exits.get(name) !== 0);
+      const failed = runs.map((x) => x.arguments.at(-1)!).filter((name) => (exits.get(name) ?? 0) > 0);
       expect([...exits.keys()].sort()).toEqual(["bad1", "bad2", "origin"]);
       expect(failed.sort()).toEqual(["bad1", "bad2"]);
       const ends = results.filter((x) => x.outcome !== "running");

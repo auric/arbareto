@@ -43,7 +43,7 @@ describe("T005 research.md R3: deinit refusals and deletions", () => {
       const before = bytesBelow(w.root);
       const r = probeGit(w, w.sup.dir, ["submodule", "deinit", "--", CORE]);
       observe(`deinit with a ${kind} file: exit, bytes unchanged`, [r.code, Bun.deepEquals(bytesBelow(w.root), before)]);
-      expect(r.code).not.toBe(0);
+      expect(r.code).toBeGreaterThan(0);
       expect(bytesBelow(w.root)).toEqual(before);
     }, TIMEOUT_MS);
   }
@@ -114,7 +114,7 @@ describe("T005 research.md R4: the remove steps", () => {
     writeFileSync(join(edited.sup.dir, ".gitmodules"), "# edit\n", { flag: "a" });
     const b = probeGit(edited, edited.sup.dir, ["rm", "-q", "--", CORE]).code;
     observe("git rm exit for an added gitlink and for an unstaged .gitmodules edit", [a, b]);
-    expect([a !== 0, b !== 0]).toEqual([true, true]);
+    expect([typeof a === "number" && a !== 0, typeof b === "number" && b !== 0]).toEqual([true, true]);
     expect(bytesBelow(added.sup.dir)).toEqual(before);
   }, TIMEOUT_MS);
 

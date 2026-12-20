@@ -126,7 +126,7 @@ describeGit("rebase editor program", (git) => {
   test("a HEAD that differs from `expect` gives stale, exit 3, and no change", () => {
     const r = repo("stale");
     const p = plan(r, { expect: `refs/heads/main\n${r.base}\n${r.c[2]}\n`, todo: `drop ${r.c[0]}\npick ${r.c[1]}\npick ${r.c[2]}\npick ${r.c[3]}\n` });
-    expect(rebase(r, p).code).not.toBe(0);
+    expect(rebase(r, p).code).toBeGreaterThan(0);
     expect(p.read("code")).toBe("3\n");
     expect(p.read("result")).toBe("stale\n");
     unchanged(r);
@@ -135,7 +135,7 @@ describeGit("rebase editor program", (git) => {
   test("a missing plan file gives unreadable, exit 5, and no change", () => {
     const r = repo("unreadable");
     const p = plan(r, { id: "", todo: `drop ${r.c[0]}\npick ${r.c[1]}\npick ${r.c[2]}\npick ${r.c[3]}\n` });
-    expect(rebase(r, p).code).not.toBe(0);
+    expect(rebase(r, p).code).toBeGreaterThan(0);
     expect(p.read("code")).toBe("5\n");
     expect(p.read("result")).toBe("unreadable\n");
     unchanged(r);
@@ -144,7 +144,7 @@ describeGit("rebase editor program", (git) => {
   test("a plan without `todo` and without `commands` gives unreadable", () => {
     const r = repo("no-source");
     const p = plan(r, {});
-    expect(rebase(r, p).code).not.toBe(0);
+    expect(rebase(r, p).code).toBeGreaterThan(0);
     expect(p.read("result")).toBe("unreadable\n");
     unchanged(r);
   });
@@ -152,7 +152,7 @@ describeGit("rebase editor program", (git) => {
   test("a failed marker write gives unwritten, exit 6, and no change", () => {
     const r = repo("unwritten");
     const p = plan(r, { "pre-dir": `${rebaseDir(r.dir)}/arbareto-plan\n`, todo: `drop ${r.c[0]}\npick ${r.c[1]}\npick ${r.c[2]}\npick ${r.c[3]}\n` });
-    expect(rebase(r, p).code).not.toBe(0);
+    expect(rebase(r, p).code).toBeGreaterThan(0);
     expect(p.read("code")).toBe("6\n");
     expect(p.read("result")).toBe("unwritten\n");
     unchanged(r);
@@ -221,7 +221,7 @@ describeGit("rebase editor program", (git) => {
   test("a `commands` file without its pick line gives mismatch, exit 4, and no change", () => {
     const r = repo("mismatch");
     const p = plan(r, { [`commands/${r.c[1]}`]: "drop\n", [`commands/${r.base}`]: "drop\n" });
-    expect(rebase(r, p, { merges: true }).code).not.toBe(0);
+    expect(rebase(r, p, { merges: true }).code).toBeGreaterThan(0);
     expect(p.read("code")).toBe("4\n");
     expect(p.read("result")).toBe("mismatch\n");
     unchanged(r);

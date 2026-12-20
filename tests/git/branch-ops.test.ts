@@ -237,7 +237,7 @@ caseTest(TASK, "FR-019 and SC-004: a branch that moved after the review is never
     // The fresh reads see the external move as an effect, and `update-ref` exited nonzero, so the delete failed.
     expect(outcome(response)).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS" });
     expect(response.result!.refs).toEqual([{ ref: "refs/heads/unmerged" }]);
-    expect(service.runner.calls.find((c) => c.arguments[1] === "update-ref")!.exit!.exitCode).not.toBe(0);
+    expect(service.runner.calls.find((c) => c.arguments[1] === "update-ref")!.exit!.exitCode).toBeGreaterThan(0);
     expect(steps(service).map((a) => a[1])).toEqual(["update-ref"]);
     expect(stateOf(g)).toEqual(before);
     expect(oid(g, "refs/heads/unmerged")).toBe(g.oids.tagged!);

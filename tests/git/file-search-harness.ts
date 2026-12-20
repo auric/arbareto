@@ -108,6 +108,8 @@ export const rows = (found: Found): Row[] => found.groups.flatMap((g) => g.match
 export function oracle(repo: string, oid: string | null, searchText: string, o: Options = {}): { rows: Row[]; exitCode: number | null; stderr: string } {
   const args = ["grep", "-z", "-n", "--column", "-I", ...(o.matchCase === true ? [] : ["-i"]), o.mode === "regex" ? "-P" : "-F", "-e", searchText, ...(oid === null ? (o.includeUntracked === true ? ["--untracked"] : []) : [oid]), "--"];
   const r = gitExit(gitPath(), FIXTURE_ROOT, repo, args, { LC_ALL: "C.UTF-8" });
+  // Research R4: `builtin/grep.c` sets `ret = !hit`, so Git exits 0 or 1. Any other end is a failed oracle.
+  if (r.exitCode !== 0 && r.exitCode !== 1) throw new Error(`git grep in ${repo} ended with ${r.exitCode}: ${r.stderr.toString()}`);
   const out = r.stdout;
   const found: Row[] = [];
   const prefix = oid === null ? 0 : Buffer.byteLength(`${oid}:`);

@@ -148,7 +148,7 @@ describe("readStashes equals git stash list (SC-005, plan.md D3)", () => {
       const views = [list.views.working, list.views.staged, list.views.untracked];
       expect({ ids: views.every(isIdentifier), distinct: new Set(views).size }).toEqual({ ids: true, distinct: 3 });
       const calls = service.runner.calls.slice(from);
-      expect({ checks: calls.filter((c) => isStashCheck(c.arguments)).map((c) => c.exit?.exitCode), failedLogs: calls.filter((c) => isReflogRead(c.arguments)).map((c) => c.exit?.exitCode !== 0) }).toEqual({ checks: [2], failedLogs: [true] });
+      expect({ checks: calls.filter((c) => isStashCheck(c.arguments)).map((c) => c.exit?.exitCode), failedLogs: calls.filter((c) => isReflogRead(c.arguments)).map((c) => (c.exit?.exitCode ?? 0) > 0) }).toEqual({ checks: [2], failedLogs: [true] });
     }),
     TIMEOUT_MS,
   );

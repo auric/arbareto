@@ -1,12 +1,12 @@
 <!--
 Sync Impact Report
-- Version change: 4.0.1 -> 4.1.0 (MINOR). Maintainer decision of 2026-11-28 (feature 012): "Amend VI for list rows". VI gets a scoped IME evidence rule for shortcuts on a non-editable focus and a new duty to take the record again on a WebView2 major version change. MINOR, not PATCH, because the required evidence changes and a new duty is added. Not MAJOR, because evidence that met the old rule still meets the new rule.
-- Modified principles: VI. Platform-Specific Evidence (title unchanged). Three bullets follow the packaged-evidence bullet.
+- Version change: 4.2.0 -> 4.2.1 (PATCH). Maintainer decision of 2026-12-14: correct the reason sentence of the trust-gate scope bullet in V. The old sentence said that a clone cannot carry a local push-target URL. That is false in two cases. A user's global `protocol.file.allow=always` lets a cloned `.gitmodules` name a local submodule URL. A copied repository folder can keep a local remote in its `.git/config`. The behaviour does not change. The new sentences state which Git configuration can name such a URL.
+- Modified principles: V. Untrusted Repositories and Credential Protection (title unchanged). Wording only, in the trust-gate scope bullet.
 - Added sections: none.
 - Removed sections: none.
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md, and checklist-template.md cite no principle text or version. They stay unchanged (upstream).
-- Dependent artifacts: specs/012-revert-from-history plan.md, tasks.md, research.md, and spec.md change to the amended VI. specs/013-file-menu-tools and specs/014-file-history-tree cite the old IME rule. They change on their own branches after the next merge. Earlier feature plans cite earlier versions; their rows stay correct.
-- Follow-up TODOs: CLAUDE.md says "Version 4.0.1 is ratified". Fix it to 4.1.0 through claude-md-improver.
+- Dependent artifacts: specs/003-remote-sync FR-009, specs/011-remote-branch-delete FR-014 and SC-007, and specs/017-tags-branches FR-015 now cite 4.2.1 with the corrected premise. Earlier feature plans cite earlier versions; their rows stay correct.
+- Follow-up TODOs: CLAUDE.md says "Version 4.1.0 is ratified". Fix it to 4.2.1 through claude-md-improver.
 -->
 # Arbareto Constitution
 
@@ -48,6 +48,7 @@ Sync Impact Report
 
 - Repository content and configuration MUST be treated as untrusted input, not instructions or trusted markup.
 - Repository-controlled hooks, filters, previews, and tools MUST require explicit trust approval before execution. Missing trust MUST block unsafe operations, not silently bypass required hooks.
+- The trust gate covers the hooks, filters, previews, and tools of the repository that the application opens and operates on. A push to a local path or a `file://` URL starts `git-receive-pack` on this PC. It runs the hooks of the push target: `pre-receive`, `update`, and `post-receive`. These hooks belong to the remote, and the trust gate does not ask for them. Only Git configuration can name such a URL. A clone sets `remote.origin.url` to the URL that the user gives. A submodule clone copies the `.gitmodules` URL into the submodule's `origin`. Git refuses a local URL there unless the user's configuration sets `protocol.file.allow`. The application never sets that key.
 - Logs and diagnostics MUST NOT contain credentials.
 - The compiled Bun service MUST disable unintended runtime configuration autoload and sanitize runtime-control environment variables. It MUST launch from an application-owned directory, not a checked-out repository.
 
@@ -116,4 +117,4 @@ Sync Impact Report
 - Plans and reviews MUST identify compliance evidence or unresolved blockers for each applicable principle.
 - Unresolved violations MUST block affected merges or releases. Conflicting changes MUST wait for an approved constitutional amendment.
 
-**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28
+**Version**: 4.2.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-12-14

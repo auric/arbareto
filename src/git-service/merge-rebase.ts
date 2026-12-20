@@ -4,7 +4,7 @@
 // Feature 004 contract Δ3 `reviewWorkbench` and `runWorkbench` for `merge` and `rebase`, data-model §2 and §5, and plan.md D5 and D6.
 // The dispatcher of `workbench-review.ts` holds the token, the common reads, and the run lifecycle. Each outcome comes from fresh reads after the step.
 
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MERGE_MESSAGE_BYTES, STATUS_LISTING_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MERGE_MESSAGE_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { batchCommandArgs, EMPTY_TREE, isObjectId, isRefName } from "./commands";
 import { createCollector, stepUnits } from "./git-runner";
 import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
@@ -15,10 +15,10 @@ import { changedRefs } from "./sync";
 import { pushRecordArgs } from "./sync-commands";
 import { count, mergePreview, observe, parentsOf, previewItem, type Observed } from "./sync-integrate";
 import { decidePushDestination, invalidRemoteValue, parseAheadBehind, parsePushRecord } from "./sync-parsers";
-import { indexState, listRefs, readOut, refKey, refText, remoteList } from "./sync-review";
-import { parseMaybeBool, type ConfigEntry } from "./trust";
-import { forceNoteCountArgs, headIsAncestorArgs, heldCountArgs, mergeArgs, mergeCountsArgs, movedCountArgs, rebaseOntoArgs, rebaseStatusArgs, rebaseWalkArgs, rewrittenCountArgs } from "./workbench-commands";
-import { parseRebaseWalk, parseTrackedStatus, type WalkCommit } from "./workbench-parsers";
+import { indexState, listRefs, readOut, refKey, refText, remoteList, trackedChanges } from "./sync-review";
+import { lastBool, parseMaybeBool, type ConfigEntry } from "./trust";
+import { forceNoteCountArgs, headIsAncestorArgs, heldCountArgs, mergeArgs, mergeCountsArgs, movedCountArgs, rebaseOntoArgs, rebaseWalkArgs, rewrittenCountArgs } from "./workbench-commands";
+import { parseRebaseWalk, type WalkCommit } from "./workbench-parsers";
 import { conclude, registerWorkbenchAction, type Common, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
 
 export type MergeRebasePayload = PayloadOf<"merge" | "rebase">;
@@ -79,18 +79,6 @@ function mergeFfOf(entries: readonly ConfigEntry[]): MergePlan["facts"]["mergeFf
   return found;
 }
 
-// The last value of a key that Git reads with `git_config_bool` (builtin/rebase.c `rebase_config`, builtin/tag.c `git_tag_config`). Git stops on a value that is no boolean. Null: such a value.
-export function lastBool(entries: readonly ConfigEntry[], key: string): { value: boolean; source: ConfigSource } | null {
-  let found: { value: boolean; source: ConfigSource } = { value: false, source: "default" };
-  for (const e of entries) {
-    if (e.key !== key) continue;
-    const bool = parseMaybeBool(e.value);
-    if (bool < 0) return null;
-    found = { value: bool === 1, source: { scope: e.scope, origin: e.origin } };
-  }
-  return found;
-}
-
 // builtin/rebase.c `rebase_config`: `rebase.rebaseMerges` is a boolean or a mode of `parse_rebase_merges_value`. Git stops on another value.
 function rebaseMergesOf(entries: readonly ConfigEntry[]): boolean | null {
   let merges = false;
@@ -118,15 +106,6 @@ function backendOf(entries: readonly ConfigEntry[], autosquash: boolean): "merge
 }
 
 // ---- Review reads ----
-
-// Plan.md D6 and research.md R21 F14: Git refuses a rebase with a tracked change unless `--autostash`.
-export async function trackedChanges(ctx: ObserveContext): Promise<Fact<boolean>> {
-  const out = await readOut(ctx, rebaseStatusArgs(), STATUS_LISTING_BYTES);
-  if ("limited" in out) return { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" };
-  if (!("value" in out)) return out;
-  const parsed = parseTrackedStatus(out.value, ctx.workspace.objectFormat);
-  return parsed === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: parsed.records > 0 };
-}
 
 // FR-024 and plan.md D6: the tracking ref of the 003 push destination (003 D4). The note shows when it holds a rewritten commit.
 export async function forceNoteOf(ctx: ObserveContext, head: Branch, onto: string, rewritten: number, entries: readonly ConfigEntry[]): Promise<Fact<RebasePlan["forceNote"]> | Refused> {

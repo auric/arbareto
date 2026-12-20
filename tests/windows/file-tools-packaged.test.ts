@@ -171,6 +171,8 @@ const HISTORY_MENU = [
     { label: "Copy path(s)", keys: null },
     { label: "Blame", keys: "B" },
     { label: "Find file…", keys: "Control+F" },
+    // Feature 026 spec FR-002: Find in files… follows Find file….
+    { label: "Find in files…", keys: "Control+Shift+F" },
     { label: "Show in File tree", keys: "T" },
     { label: "Filter file in grid", keys: "F" },
     { label: "File history", keys: "H" },

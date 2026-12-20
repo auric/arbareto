@@ -39,8 +39,21 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Payloads: dm §5. Refusals: dm §7. Plans: dm §6 (field types; plan O-11 to O-14, O-16, and O-20 are closed). The `nothing-to-stash` refusal carries the push plan (O-20).
 - Each action takes the `workbench` trust class. No stash action is allowed while an operation marker exists.
 - `LOCKED` (task T091): each stash review refuses when `refs/stash.lock` exists. The result is `{path, remedy: {text}}`: the `rev-parse --path-format=absolute --git-path` path and the 001 lock remedy. A stale `refs/stash.lock` blocks every stash write of Git (probe 2026-12-06).
+- 0.1.8 (T110, user decision 2026-12-11): a `stash-branch` review with `name` null checks no name. It gives the plan and a token. The Create branch popover sends it at open (plan D10).
 
 ### `runWorkbench` (004 Δ3)
+
+Run input (0.1.8, T110, user decision 2026-12-11; option A for Stash, option B for Create branch):
+
+1. Payload: `{workbenchToken, start: true}`, plus `message` for a `stash-push` token or `name` for a `stash-branch` token (dm §5 "Run input"). At most one of the two fields. Precedent: the 001 `commit` carries `message` beside its review token (001 operations.md:100).
+2. Acceptance order. A consumed token, or a token in use, answers the repeat first (rule 4). An unknown token, an expired token, and a token of another repository keep their 004 answers (`UNKNOWN_TARGET`, `APPROVAL_EXPIRED`). Only then: a field for a token of another action gives `INVALID_REQUEST` (`rejected`). A `stash-branch` run with no reviewed name and no carried name gives the same. No operation starts, and the token stays unused.
+3. The run payload is the reviewed payload with the carried field in place of the reviewed field. A present field always replaces the reviewed field: `message: null` means no message. The service never stores the carried field with the token.
+4. A consumed token, or a token in use, answers the repeat by the token alone (004 Δ2). The carried field of the repeat is ignored.
+5. Step 2 observes the run payload. With a carried field, the action precheck runs first, before any Git process. For Create branch that is the name rule of the review (`reserved-name`).
+6. With a carried field, only these step 2 refusals pass through, in the review form, as `failed`: `message-size` (push); `reserved-name`, `invalid-name`, and `name-exists` with `ref` (branch). The result form is `WorkbenchInputRefused` (dm §7). No step starts. The token stays unused, so a corrected input can use it again within its 60 s.
+7. Every other step 2 result keeps today's rule. `TRUST_REQUIRED`, `TRUST_CHANGED`, `CONFLICTED`, and `LOCKED` pass through. Every other refusal or difference gives `STALE_REVIEW` `stash-changed` (plan D2). Without a carried field, an input reason also gives `STALE_REVIEW`, as today.
+8. Progress: an event with phase `stash-push` (Stash) or `branch` (Create branch) follows the consumption of the token. It is the first step phase of the action.
+9. Every other workbench action: a carried field gives `INVALID_REQUEST` by rule 2. A run without a field takes the 004 path unchanged.
 
 - Results: dm §8. Outcome classes: dm §9.
 - Steps: plan D4 (push), D6 (apply, pop), D7 (create branch), D8 (removal). Git runs `-c submodule.recurse=false stash push`, `--no-replace-objects -c submodule.recurse=false stash apply`, `--no-replace-objects stash drop refs/stash@{n}`, and `checkout --no-recurse-submodules -b`. Arbareto never runs `stash pop` or `stash branch`. Apply and Pop also read `--no-replace-objects rev-list --objects --missing=print` before the step (FR-032, research R3).
@@ -85,7 +98,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Δ10 Required contract checks (001 §10)
 
-- `tests/contracts/stash-contract.test.ts`: the 5 payloads (the staged refine, the message bound, the name), the `readStashes` result, the phases, the reasons, the states, and the action lists.
+- `tests/contracts/stash-contract.test.ts`: the 5 payloads (the staged refine, the message bound, the name), the `readStashes` result, the phases, the reasons, the states, and the action lists. 0.1.8 (T114): the run input fields, the nullable `stash-branch` name, and `WorkbenchInputRefused`.
 - `bun run export:schemas --check` stays green after the schema regeneration.
 - `cargo test`: the allow-list, the phase list, the started-action list, the close prompt names, and the trust sentence.
 

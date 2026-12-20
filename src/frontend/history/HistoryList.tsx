@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Archive01Icon, Cancel01Icon, CloudIcon, File01Icon, GitBranchIcon, Search01Icon, Tag01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+import { Archive01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark01Icon, Calendar03Icon, Cancel01Icon, CloudIcon, File01Icon, GitBranchIcon, GitMergeIcon, NextIcon, Search01Icon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, UserIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
-import { HISTORY_VIEW_COMMITS } from "../../contracts/limits";
+import { HISTORY_FIND_PREFIX_UNITS, HISTORY_VIEW_COMMITS } from "../../contracts/limits";
 import { CopyButton, unknownFormText, unknownReadText } from "../app/RepositoryStates";
 import { WarningIcon } from "../app/NoticeBand";
 import { Button } from "../components/ui/button";
@@ -12,11 +12,17 @@ import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { metrics, type Density, type Profile } from "../layout/profiles";
 import type { TrackLabel } from "../state/tracking";
-import { scopedAction } from "../keyboard/shortcuts";
-import { SPECIAL_ROWS, type Head, type HistoryView, type Scope, type SearchState, type ViewRow } from "../state/history-view";
+import { KEYS, scopedAction } from "../keyboard/shortcuts";
+import { shortRef } from "../refs/ReferencesSidebar";
+import { SPECIAL_ROWS, type FindOutcome, type Head, type HistoryView, type NavNotice, type Scope, type SearchState, type ViewRow } from "../state/history-view";
+import { canBack, canForward } from "../state/navigation";
+import { FilterOptions } from "./FilterOptions";
+import { GoToCommit } from "./GoToCommit";
+import { fieldRefusal, NAV } from "./nav-texts";
 import { BOUNDARY_TEXT, columnWidth, LANE_SPACING, ViewCell, WorkingLineCell } from "./AncestryCell";
 import { INVALID_UTF8_TEXT, LOCAL_DATE } from "./CommitDetails";
-import { COMMIT_ANNOUNCE } from "./commit-texts";
+import { LABEL as BISECT_LABEL, LABEL_NAME as BISECT_LABEL_NAME } from "./bisect-texts";
+import { CMP, COMMIT_ANNOUNCE } from "./commit-texts";
 import { countText, HistoryFilter } from "./HistoryFilter";
 import { branchName, INDEX_ROW, LIMIT_TEXT, specialParts, WORKING_ROW, type Counted } from "./HistoryView";
 
@@ -77,6 +83,8 @@ const NO_EARLIER = "No earlier matching commit";
 const TEXT_LIMIT = "Commit object larger than 256 KiB";
 const RESTART = "The shown rows stay, but no more rows load. Refresh to start a new history list.";
 const LOADING = "Loading…";
+/** UI Events KeyboardEvent key values: the modifier keys and the dead key. They give no character by themselves. */
+const NO_CHARACTER_KEYS = new Set(["Alt", "AltGraph", "CapsLock", "Control", "Fn", "FnLock", "Hyper", "Meta", "NumLock", "ScrollLock", "Shift", "Super", "Symbol", "SymbolLock", "Dead"]);
 
 /** Contract Δ8: the typed reason of a stale view. */
 function staleText({ code, reason }: { code: string; reason?: string }): string {
@@ -99,9 +107,14 @@ function limitText(reason: string): string {
 }
 
 /** Contract Δ9 `UNSUPPORTED_FILTER_TEXT`: the reason names the found character. */
-function refusedText(search: SearchState): string {
+export function refusedText(search: Pick<SearchState, "code" | "reason" | "found" | "remedy" | "field">): string {
   // Feature 014 spec FR-005: the service refusal of a path filter.
   if (search.code === "UNSUPPORTED_FILTER_TEXT" && search.reason === "path") return PATH_NOT_SUPPORTED;
+  // Feature 019 contract Δ2 and Δ6 (decision 2026-12-11 for `date-bounds`).
+  if (search.code === "UNSUPPORTED_FILTER_TEXT" && search.reason === "date-range") return NAV.dateOrder;
+  if (search.code === "UNSUPPORTED_FILTER_TEXT" && search.reason === "date-bounds") return NAV.dateBounds;
+  if (search.code === "DATE_FILTER_UNSUPPORTED") return NAV.dateUnsupported;
+  if (search.code === "WSL_UNSUPPORTED") return NAV.wslUnsupported;
   if (search.code === "UNSUPPORTED_FILTER_TEXT") {
     // `filter-text.ts`: reason `length` with a found character is text that is not well-formed. Without one, it is the byte bound.
     const what =
@@ -110,6 +123,8 @@ function refusedText(search: SearchState): string {
       : search.reason === "nul" ? "a NUL character"
       : search.reason === "length" && search.found != null ? `a character that is not valid text (U+${search.found.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")})`
       : null;
+    // Feature 019 spec FR-031: an author or committer refusal names its field.
+    if (search.field !== undefined && (what !== null || search.reason === "length")) return fieldRefusal(search.field, what);
     if (what !== null) return `Cannot search this text. It holds ${what}. Remove it and press Enter again.`;
     if (search.reason === "length") return "Cannot search this text. It is longer than 1,024 bytes in UTF-8. Shorten it and press Enter again.";
     return `Cannot search this text: ${search.code}${search.reason === undefined ? "" : ` ${search.reason}`}.`;
@@ -121,13 +136,68 @@ function refusedText(search: SearchState): string {
   return `The search failed: ${search.code}. Press Enter to search again.`;
 }
 
+/** Feature 019 FR-014: the notice text of a target that the shown list does not hold. */
+function noticeText(notice: NavNotice): string {
+  if (notice.kind === "running") return NAV.running;
+  return notice.limit ? NAV.limit(shortId(notice.oid)) : NAV.missing(shortId(notice.oid));
+}
+const CAUSE_ACTION = { scope: NAV.showAllBranches, firstParent: NAV.showAllParents, filter: NAV.clearFilter } as const;
+
+/**
+ * Feature 019 FR-014 and FR-024: the notice and its actions. It shows until the next selection.
+ * With `live`, it has its own live region, because the search view hides the History list (feature 026 plan.md D8).
+ */
+export function NavNoticeNote({ view, bindButton, live = false }: { view: HistoryView; bindButton?: (element: HTMLElement | null) => () => void; live?: boolean }) {
+  const notice = useSyncExternalStore(view.subscribe, () => view.getState().notice);
+  const text = notice === null ? null : noticeText(notice);
+  const note =
+    notice === null ? null : (
+      <p data-slot="nav-notice" className="flex flex-wrap items-center gap-2">
+        <WarningIcon />
+        {/* With `live`, the status below is the one accessible copy of the text. */}
+        <span aria-hidden={live || undefined}>{text}</span>
+        {notice.kind === "missing"
+          ? notice.causes.map((cause) => (
+              <Button key={cause} ref={bindButton} variant="outline" size="sm" onClick={() => void view.applyNotice(cause)}>
+                {CAUSE_ACTION[cause]}
+              </Button>
+            ))
+          : null}
+      </p>
+    );
+  if (!live) return note;
+  return (
+    <>
+      {note === null ? null : <div className="shrink-0 px-2 py-1">{note}</div>}
+      <p role="status" className="sr-only">
+        {text}
+      </p>
+    </>
+  );
+}
+
 // plan.md "History graph design": label kinds in this order. Feature 002 adds the stash (contract Δ3).
-const LABEL_KINDS: { kind: ViewRow["labels"][number]["kind"]; label: string; icon: typeof GitBranchIcon }[] = [
-  { kind: "branch", label: "Branches", icon: GitBranchIcon },
-  { kind: "remote", label: "remote-tracking", icon: CloudIcon },
-  { kind: "tag", label: "tags", icon: Tag01Icon },
-  { kind: "stash", label: "stash", icon: Archive01Icon },
+const LABEL_KINDS: { kind: ViewRow["labels"][number]["kind"]; label: string }[] = [
+  { kind: "branch", label: "Branches" },
+  { kind: "remote", label: "remote-tracking" },
+  { kind: "tag", label: "tags" },
+  { kind: "stash", label: "stash" },
 ];
+// Feature 024 plan.md D10 "Labels": the bisect marks use the icons of the bar buttons Bad, Good, and Skip.
+const LABEL_ICON: Record<ViewRow["labels"][number]["kind"], IconSvgElement> = {
+  branch: GitBranchIcon,
+  remote: CloudIcon,
+  tag: Tag01Icon,
+  stash: Archive01Icon,
+  "bisect-bad": ThumbsDownIcon,
+  "bisect-good": ThumbsUpIcon,
+  "bisect-skip": NextIcon,
+};
+const BISECT_KINDS = ["bisect-bad", "bisect-good", "bisect-skip"] as const;
+const isBisect = (kind: string): kind is (typeof BISECT_KINDS)[number] => (BISECT_KINDS as readonly string[]).includes(kind);
+/** A kind from a newer service has no icon here. Its label still shows its name. */
+const iconOf = (kind: string): IconSvgElement | undefined => (Object.hasOwn(LABEL_ICON, kind) ? LABEL_ICON[kind as keyof typeof LABEL_ICON] : undefined);
+const chipText = (label: { kind: string; name: string }) => (isBisect(label.kind) ? BISECT_LABEL[label.kind] : label.name);
 
 /** 001 plan.md "History graph design": how many labels fit in `room`, half of the subject cell. Without room for all, the shown labels leave room for the "+<n>" chip. `gap` separates two neighbor labels. */
 export function fitChips(widths: readonly number[], room: number, plus: number, gap = 0): number {
@@ -155,6 +225,7 @@ const hasMenu = (label: Label) => label.kind === "branch" || label.kind === "rem
 
 function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean }) {
   const count = countOf(label, tracking);
+  const icon = iconOf(label.kind);
   const menu =
     onMenu !== undefined && hasMenu(label)
       ? (event: { preventDefault(): void; stopPropagation(): void; currentTarget: HTMLElement }) => {
@@ -165,9 +236,9 @@ function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; 
       : undefined;
   return (
     <span data-kind={label.kind} data-label-active={active ? "" : undefined} className="chip flex shrink-0 items-center gap-1" onContextMenu={menu}>
-      <HugeiconsIcon icon={LABEL_KINDS.find((k) => k.kind === label.kind)!.icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />
+      {icon === undefined ? null : <HugeiconsIcon icon={icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />}
       <span data-chip-name className="max-w-[160px] truncate">
-        {label.name}
+        {chipText(label)}
       </span>
       {count === null ? null : <span className="num shrink-0">{count.text}</span>}
     </span>
@@ -214,7 +285,7 @@ function RowLabels({ labels, tracking, onMenu, active = null }: { labels: ViewRo
           return (
             <span key={`${l.kind}:${l.name}`} className="chip-measure flex items-center gap-1">
               <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-(--icon-size)" />
-              <span className="max-w-[160px] truncate">{l.name}</span>
+              <span className="max-w-[160px] truncate">{chipText(l)}</span>
               {count === null ? null : <span className="num">{count.text}</span>}
             </span>
           );
@@ -241,11 +312,13 @@ function labelParts(labels: ViewRow["labels"], tracking?: Tracking): string[] {
     const names = labels.filter((l) => l.kind === kind).map((l) => [l.name, countOf(l, tracking)?.label].filter(Boolean).join(" "));
     if (names.length > 0) parts.push(`${label}: ${names.join(", ")}`);
   }
+  // Feature 024 plan.md D10 "Labels": the accessible name of a bisect mark.
+  for (const kind of BISECT_KINDS) for (const l of labels) if (l.kind === kind) parts.push(BISECT_LABEL_NAME[kind]);
   return parts;
 }
 
 /** The full row text. Parents stay readable without color or pointer (spec FR-016). */
-export function viewRowName(row: ViewRow, head: Head, filter: boolean, dateFormat: Intl.DateTimeFormat = LOCAL_DATE, tracking?: Tracking): string {
+export function viewRowName(row: ViewRow, head: Head, filter: boolean, dateFormat: Intl.DateTimeFormat = LOCAL_DATE, tracking?: Tracking, firstParent = false): string {
   const parts: string[] = [];
   if (row.checkout) parts.push(checkoutText(head));
   parts.push(...labelParts(row.labels, tracking));
@@ -253,6 +326,8 @@ export function viewRowName(row: ViewRow, head: Head, filter: boolean, dateForma
   if (row.textLimit) parts.push(TEXT_LIMIT, shortId(row.oid));
   else if (row.subject !== undefined) parts.push(row.subject, shortId(row.oid), row.author!.name, dateFormat.format(row.date! * 1000));
   else parts.push(shortId(row.oid));
+  // Feature 019 spec FR-042: the first-parent view draws one edge, so the name states the parent count.
+  if (firstParent && row.parents.length > 1) parts.push(NAV.merge(row.parents.length));
   if (row.parents.length > 0) parts.push(plural(row.parents.length, "parent", "parents"), ...row.parents.map(shortId));
   const cell = row.cell;
   if (cell !== null) {
@@ -299,10 +374,14 @@ export type HistoryListProps = {
   onCommitMenu?: (oid: string, anchor: HTMLElement, byKey: boolean, merge: boolean, pointerX?: number) => void;
   /** Feature 004 spec FR-072: the reason that no workspace read ran, in place of Loading…, or null. */
   unread?: string | null;
+  /** Feature 024 plan.md D6: the bisect bar under the heading row, above the list. Pass a stable element, so the memo list keeps its render. */
+  bar?: ReactNode;
+  /** Feature 016 spec FR-032: the commit that is marked for comparison, or null. */
+  marked?: string | null;
 };
 
 /** The feature 002 history list: a fixed-height window over the service view (plan.md D6). One listbox, one Tab stop, focus on the list. */
-export function HistoryList({ view, entries, density, profile, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onActivate, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null }: HistoryListProps) {
+export function HistoryList({ view, entries, density, profile, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onActivate, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null, bar = null, marked = null }: HistoryListProps) {
   const state = useSyncExternalStore(view.subscribe, view.getState);
   const ids = { heading: useId(), count: useId(), notes: useId(), list: useId() };
   const list = useRef<HTMLDivElement>(null);
@@ -377,6 +456,18 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     scrollTo(revealTop(reveal.item, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
   }, [state.reveal, total]);
 
+  // A viewport height change keeps a fully visible active row in view (012 T090: the constrained list shrinks to one row on a commit selection).
+  // A row that a wheel or pointer scroll moved out of view stays out.
+  const shownHeight = useRef(0);
+  useLayoutEffect(() => {
+    const before = shownHeight.current;
+    shownHeight.current = box.height;
+    const top = active * rowHeight;
+    if (box.height === 0 || top < box.top || top + rowHeight > box.top + before) return;
+    const next = revealTop(active, box.top, rowHeight, box.height, total);
+    if (next !== box.top) scrollTo(next);
+  }, [box.height]);
+
   // The parent docks the panel of each new selection.
   const selectedId = state.selection?.id ?? null;
   const notified = useRef<string | null>(null);
@@ -404,29 +495,111 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     view.demand(Math.max(0, first - SPECIAL_ROWS), last - SPECIAL_ROWS, moreShown, need);
   }, [view, height, first, last, need, moreShown, rows, state.view, state.load, state.search?.state, state.search?.searchId, state.search?.mode]);
 
-  // A keyboard move to a row that is not loaded yet selects it when its page arrives.
+  // A keyboard move to a row that is not loaded yet selects it when its page arrives. `pending` keeps the source of that move (feature 019 plan.md D4).
+  const pending = useRef<"step" | "user">("user");
   useEffect(() => {
     if (active < SPECIAL_ROWS || state.selection?.index === active - SPECIAL_ROWS) return;
     const row = view.row(active - SPECIAL_ROWS);
-    if (row !== undefined && focused) view.select(row.oid, row.index, undefined, false);
+    if (row !== undefined && focused) view.select(row.oid, row.index, undefined, false, pending.current);
   }, [state.version, active]);
 
-  function go(item: number) {
+  /** Feature 019 plan.md D4: `step` for Up, Down, Page Up, Page Down, and Home; `user` for a pointer selection and Enter. */
+  function go(item: number, source: "step" | "user") {
     const to = Math.max(0, Math.min(lastItem, item));
+    pending.current = source;
     setActive(to);
     setLabelAt(null);
     scrollTo(revealTop(to, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
     // plan.md "Keyboard and focus", History list row: selection follows each navigation key.
-    if (to === 0) view.select(WORKING_ROW, null, undefined, false);
-    else if (to === 1) view.select(INDEX_ROW, null, undefined, false);
+    if (to === 0) view.select(WORKING_ROW, null, undefined, false, source);
+    else if (to === 1) view.select(INDEX_ROW, null, undefined, false, source);
     else {
       const row = view.row(to - SPECIAL_ROWS);
-      if (row !== undefined) view.select(row.oid, row.index, undefined, false);
+      if (row !== undefined) view.select(row.oid, row.index, undefined, false, source);
     }
     onActivate?.();
   }
 
+  /** A pointer selection: it also clears the find text (spec FR-063). */
+  function pick(item: number) {
+    clearFind();
+    go(item, "user");
+    list.current?.focus();
+  }
+
+  // ---- Feature 019 plan.md D10, spec FR-060 to FR-065: find by typing ----
+  const [found, setFound] = useState<{ text: string; searching: boolean; outcome: FindOutcome | null; direction: 0 | 1 | -1 }>({ text: "", searching: false, outcome: null, direction: 0 });
+  const findSeq = useRef(0);
+  function clearFind() {
+    findSeq.current++;
+    view.cancelFind();
+    setFound({ text: "", searching: false, outcome: null, direction: 0 });
+  }
+  function runFind(text: string, step: 0 | 1 | -1) {
+    const mine = ++findSeq.current;
+    setFound({ text, searching: false, outcome: null, direction: step });
+    void view
+      .find(text, step, () => {
+        if (findSeq.current === mine) setFound((f) => ({ ...f, searching: true }));
+      })
+      .then((outcome) => {
+        if (findSeq.current !== mine) return;
+        // FR-065: a canceled find keeps its text.
+        setFound({ text, searching: false, outcome: outcome?.state === "canceled" ? null : outcome, direction: step });
+      });
+  }
+  /** FR-060 to FR-065. True when the key belongs to find by typing. */
+  function findKey(event: ReactKeyboardEvent<HTMLDivElement>): boolean {
+    const key = event.key;
+    const action = scopedAction(event.nativeEvent, "historyRow");
+    if (action === "findNext" || action === "findPrevious") {
+      if (found.text === "") return false;
+      event.preventDefault();
+      runFind(found.text, action === "findNext" ? 1 : -1);
+      return true;
+    }
+    // Windows reports AltGr as Ctrl+Alt. UI Events `getModifierState("AltGraph")` tells it apart, and AltGr gives a character.
+    const altGraph = event.nativeEvent.getModifierState("AltGraph");
+    if (!altGraph && (event.ctrlKey || event.altKey || event.metaKey)) {
+      if (!NO_CHARACTER_KEYS.has(key) && found.text !== "") clearFind();
+      return false;
+    }
+    if (key === "Escape") {
+      if (found.searching) {
+        event.preventDefault();
+        findSeq.current++;
+        view.cancelFind();
+        setFound((f) => ({ ...f, searching: false, outcome: null }));
+        return true;
+      }
+      if (found.text === "") return false;
+      event.preventDefault();
+      clearFind();
+      return true;
+    }
+    if (key === "Backspace") {
+      if (found.text === "") return false;
+      event.preventDefault();
+      const text = [...found.text].slice(0, -1).join("");
+      if (text === "") clearFind();
+      else runFind(text, 0);
+      return true;
+    }
+    // UI Events `key`: a printable key gives one character. Space counts only after a first character.
+    if ([...key].length === 1 && (key !== " " || found.text !== "")) {
+      event.preventDefault();
+      const text = found.text + key;
+      if (text.length <= HISTORY_FIND_PREFIX_UNITS) runFind(text, 0);
+      return true;
+    }
+    // UI Events modifier keys and the dead key give no character, so they keep the find text.
+    if (!NO_CHARACTER_KEYS.has(key) && found.text !== "") clearFind();
+    return false;
+  }
+
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (findKey(event)) return;
     const selection = state.selection;
     const selectedOid = selection?.mode === listMode && selection.index !== null ? selection.id : undefined;
     if (onCreateBranch !== undefined && selectedOid !== undefined && scopedAction(event.nativeEvent, "historyRow") === "createBranch") {
@@ -459,16 +632,16 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     }
     const page = Math.max(1, Math.floor(height / rowHeight));
     const moves: Record<string, () => void> = {
-      ArrowDown: () => go(active + 1),
-      ArrowUp: () => go(active - 1),
-      Home: () => go(0),
-      PageDown: () => go(active + page),
-      PageUp: () => go(active - page),
+      ArrowDown: () => go(active + 1, "step"),
+      ArrowUp: () => go(active - 1, "step"),
+      Home: () => go(0, "step"),
+      PageDown: () => go(active + page, "step"),
+      PageUp: () => go(active - page, "step"),
       End: () => {
         void view.end();
         onActivate?.();
       },
-      Enter: () => go(active),
+      Enter: () => go(active, "user"),
     };
     const move = moves[event.key];
     if (move === undefined) return;
@@ -491,6 +664,9 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
 
   const head = state.view?.head ?? null;
   const empty = state.view !== null && state.view.startCount === 0;
+  // Feature 019 FR-053: every selected ref is missing. A ref that exists can still give no start point (a tag of a tree), so `startCount` does not decide it.
+  const missingRefs = state.view?.missingRefs ?? [];
+  const noneSelected = state.scope === "selected" && state.view !== null && state.refs.length > 0 && state.refs.every((r) => missingRefs.includes(r));
   const row0 = view.row(0);
   // plan.md D6: the dotted lead-in shows only when HEAD is row 0.
   const line = !filter && row0?.checkout === true;
@@ -515,10 +691,10 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
 
   const paths = state.filterPaths;
   // Feature 014 spec FR-012: until Git ends a path walk, the bar shows no count.
-  const noMatch = search?.state === "finished" && search.matches === 0 ? (paths.length === 0 ? NO_MATCH : search.text === "" ? NO_PATH_MATCH : NO_PATH_TEXT_MATCH) : null;
   const heading = () => {
     if (state.view === null) return state.openFailure === null ? LOADING : "";
     if (pathWalk) return "";
+    if (noneSelected) return "";
     if (empty) return NO_COMMITS;
     if (filter) return commits(state.viewRows) + (state.complete ? "" : " loaded");
     if (!state.complete) return `${fmt.format(state.viewRows)} commits loaded.${state.limit === null ? ` ${MORE_TEXT}` : ""}`;
@@ -539,9 +715,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       className={`list-row absolute right-0 left-0 flex items-center gap-2 pr-2 ${className}`}
       style={{ top: box.scrollTop + item * rowHeight - box.top, height: rowHeight }}
       onClick={() => {
-        if (extra["aria-disabled"] === true) return;
-        go(item);
-        list.current?.focus();
+        if (extra["aria-disabled"] !== true) pick(item);
       }}
       {...extra}
     >
@@ -564,9 +738,11 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       );
     const selected = isSelected(item);
     const cell = row.cell;
+    const isMarked = row.oid === marked;
+    const name = viewRowName(row, head!, filter, dateFormat, tracking, state.firstParent);
     return option(
       item,
-      viewRowName(row, head!, filter, dateFormat, tracking),
+      isMarked ? `${name}, ${CMP.badge}` : name,
       "",
       <>
         {cell === null ? (
@@ -574,6 +750,15 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         ) : (
           <ViewCell cell={cell} lanes={lanes} spacing={spacing} rowHeight={rowHeight} selected={selected} leadIn={index === 0 && line} />
         )}
+        {/* Feature 019 spec FR-042: the merge mark of the first-parent view does not depend on color. */}
+        {state.firstParent && row.parents.length > 1 ? (
+          <TextTooltip text={NAV.merge(row.parents.length)}>
+            <span aria-hidden="true" data-slot="merge-mark" className="flex shrink-0 items-center gap-0.5 text-muted-text">
+              <HugeiconsIcon icon={GitMergeIcon} strokeWidth={2} className="size-(--icon-size)" />
+              <span className="num">{row.parents.length}</span>
+            </span>
+          </TextTooltip>
+        ) : null}
         <span aria-hidden="true" className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap">
           {row.checkout || row.labels.length > 0 ? (
             // The list keeps one Tab stop, so the label tooltip opens on hover. The option name holds the same label parts.
@@ -581,6 +766,14 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
               <span data-slot="row-labels" className="relative flex min-w-0 max-w-[50%] shrink-0 items-center gap-1 overflow-hidden">
                 {row.checkout ? <span className="badge shrink-0">{head?.state === "detached" ? "HEAD, detached" : "HEAD"}</span> : null}
                 <RowLabels labels={row.labels} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} />
+              </span>
+            </TextTooltip>
+          ) : null}
+          {isMarked ? (
+            // Spec FR-032: an icon, not color alone. The option name holds the same text, because the list keeps one Tab stop.
+            <TextTooltip text={CMP.badge}>
+              <span data-slot="compare-mark" className="flex shrink-0 items-center text-accent-role">
+                <HugeiconsIcon icon={Bookmark01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
               </span>
             </TextTooltip>
           ) : null}
@@ -614,7 +807,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         </span>
         {profile === "wide" && row.author !== undefined ? (
           <>
-            <span aria-hidden="true" className="max-w-48 shrink truncate text-muted-text">
+            <span aria-hidden="true" className="max-w-[calc(192px*var(--text-scale))] shrink truncate text-muted-text">
               {row.author.name}
             </span>
             <span aria-hidden="true" className="num shrink-0 text-muted-text">
@@ -631,8 +824,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
             ? undefined
             : (event: ReactMouseEvent<HTMLDivElement>) => {
                 event.preventDefault();
-                go(item);
-                list.current?.focus();
+                pick(item);
                 onCommitMenu(row.oid, event.currentTarget, false, row.parents.length >= 2, event.clientX);
               },
       },
@@ -692,7 +884,21 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     : search?.state === "running" ? { text: "Searching commit messages…", count: `${countText(search)!.replace(", more can follow", "")}, ${fmt.format(search.settled)} with final graph lines`, cancel: view.cancelSearch }
     : null;
 
+  // Feature 019 FR-039: a search with a field states its own no-match text.
+  const fieldsActive = search !== null && Object.keys(search.fields).length > 0;
+  const noMatch = search?.state === "finished" && search.matches === 0 ? (fieldsActive ? NAV.noMatch : paths.length === 0 ? NO_MATCH : search.text === "" ? NO_PATH_MATCH : NO_PATH_TEXT_MATCH) : null;
+  const notice = state.notice === null ? null : noticeText(state.notice);
   const notes: ReactNode[] = [];
+  if (noneSelected)
+    notes.push(
+      <p key="none-selected" className="flex flex-wrap items-center gap-2">
+        <span>{NAV.noSelected}</span>
+        <Button ref={bindLeaving} variant="outline" size="sm" onClick={() => onScope("all")}>
+          {NAV.showAllBranches}
+        </Button>
+      </p>,
+    );
+  if (state.notice !== null) notes.push(<NavNoticeNote key="nav-notice" view={view} bindButton={bindLeaving} />);
   if (state.openFailure !== null)
     notes.push(
       <p key="open" className="flex items-center gap-2">
@@ -763,6 +969,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     if (search.mode === "filter" && (search.state === "finished" || (search.state === "running" && !pathWalk)))
       notes.push(
         <p key="filter" className="flex flex-wrap items-center gap-x-2">
+          {/* Feature 019 FR-036: a search of fields only has no message text, and plan.md has no text for it. */}
           {search.text === "" ? null : <span>{`Only commits whose message contains "${search.text}" show.`}</span>}
           <span className="text-muted-text">A dashed line skips commits that do not match.</span>
           {paths.length > 0 ? null : <span className="text-muted-text">Press Esc to show all commits.</span>}
@@ -784,6 +991,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     progress?.text ?? null,
     search !== null && (search.state === "refused" || search.state === "failed") ? refusedText(search) : null,
     noMatch,
+    notice,
     waiting,
     pathMoved,
     matchEnd,
@@ -793,31 +1001,75 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     .join(" ");
 
   const count = pathWalk ? null : countText(search);
+
+  // ---- Feature 019 plan.md D12: the chip row ----
+  const chip = (key: string, icon: IconSvgElement, text: string, clear: { label: string; keys?: { aria: string; text: string }; run(): void }, tip: string | readonly string[] = text) => (
+    <span key={key} data-slot={key === "scope" ? "scope-chip" : `${key}-chip`} className="flex min-w-0 max-w-full items-center gap-1 rounded-sm border border-control-border pl-1.5 whitespace-nowrap">
+      <HugeiconsIcon icon={icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />
+      <TextTooltip text={tip}>
+        <span className="min-w-0 truncate">{text}</span>
+      </TextTooltip>
+      {typeof tip === "string" ? null : <span className="sr-only">{tip.join(", ")}</span>}
+      <IconButton ref={bindLeaving} icon={Cancel01Icon} label={clear.label} keys={clear.keys} onClick={clear.run} />
+    </span>
+  );
+  const fields = search?.fields ?? {};
+  // FR-037: ✕ clears its field and runs the search again. The store ends a search without text and fields.
+  const drop = (...keys: (keyof typeof fields)[]) => () => {
+    if (search === null) return;
+    const next = { ...search.fields };
+    for (const k of keys) delete next[k];
+    void view.search(search.text, search.mode, next);
+  };
+  const chips: ReactNode[] = [];
+  if (state.scope === "current") chips.push(chip("scope", GitBranchIcon, CHIP_TEXT, { label: NAV.showAllBranches, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, run: () => onScope("all") }));
+  if (state.scope === "selected" && state.refs.length > 0)
+    chips.push(chip("scope", GitBranchIcon, NAV.branchesChip(state.refs, shortRef), { label: NAV.showAllBranches, run: () => onScope("all") }, state.refs.map((r) => (missingRefs.includes(r) ? NAV.missingRef(shortRef(r)) : shortRef(r)))));
+  if (state.firstParent) chips.push(chip("first-parent", GitMergeIcon, NAV.firstParentChip, { label: NAV.showAllParents, run: () => void view.setFirstParent(false) }));
+  // Feature 019 plan.md D12: the feature 014 path chip follows the first-parent chip.
+  if (paths.length > 0)
+    chips.push(
+      <span key="path" data-slot="path-chip" className="flex min-w-0 shrink items-center gap-1 rounded-sm border border-control-border pl-1.5 whitespace-nowrap">
+        <HugeiconsIcon icon={File01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />
+        {/* Plan.md D9 "Chip": the tooltip and the accessible name list every path of the filter. */}
+        <TextTooltip text={paths}>
+          <span role="note" tabIndex={0} aria-label={`${paths.length === 1 ? "File" : "Files"}: ${paths.join(", ")}`} className="min-w-0 truncate">
+            {paths.length === 1 ? `File: ${paths[0]}` : `Files: ${paths.length}`}
+          </span>
+        </TextTooltip>
+        <IconButton ref={bindLeaving} icon={Cancel01Icon} label={SHOW_ALL_FILES} keys={SHOW_ALL_FILES_KEYS} onClick={() => void view.clearPaths()} />
+      </span>,
+    );
+  if (fields.author !== undefined) chips.push(chip("author", UserIcon, NAV.authorChip(fields.author), { label: NAV.clearAuthor, run: drop("author") }));
+  if (fields.committer !== undefined) chips.push(chip("committer", UserIcon, NAV.committerChip(fields.committer), { label: NAV.clearCommitter, run: drop("committer") }));
+  if (fields.from !== undefined || fields.to !== undefined) chips.push(chip("date", Calendar03Icon, NAV.dateChip(fields.from, fields.to), { label: NAV.clearDate, run: drop("from", "to") }));
+  // FR-062 to FR-065: the find indicator. Contract Δ5 gives no row total, so an incomplete result adds the 002 text by the heading rule (user decision 2026-12-14).
+  const outcome = found.outcome;
+  const findText =
+    found.text === "" ? null : (
+      {
+        text: NAV.find(found.text),
+        note:
+          found.searching ? NAV.findSearching
+          : outcome?.state === "found" && outcome.wrapped ? (found.direction === -1 ? NAV.fromBottom : NAV.fromTop)
+          : outcome?.state === "none" ? NAV.findNone(found.text) + (outcome.complete || filter || state.limit !== null ? "" : ` ${MORE_TEXT}`)
+          : null,
+        warn: outcome?.state === "none",
+      }
+    );
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-3 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
         <h2 id={ids.heading} className="sr-only">
           History
         </h2>
-        {state.scope === "current" ? (
-          <span data-slot="scope-chip" className="flex shrink-0 items-center gap-1 rounded-sm border border-control-border pl-1.5 whitespace-nowrap">
-            <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
-            {CHIP_TEXT}
-            <IconButton ref={bindLeaving} icon={Cancel01Icon} label="Show all branches" keys={{ aria: "Control+Shift+B", text: "Ctrl+Shift+B" }} onClick={() => onScope("all")} />
-          </span>
-        ) : null}
-        {paths.length === 0 ? null : (
-          <span data-slot="path-chip" className="flex min-w-0 shrink items-center gap-1 rounded-sm border border-control-border pl-1.5 whitespace-nowrap">
-            <HugeiconsIcon icon={File01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />
-            {/* Plan.md D9 "Chip": the tooltip and the accessible name list every path of the filter. */}
-            <TextTooltip text={paths}>
-              <span role="note" tabIndex={0} aria-label={`${paths.length === 1 ? "File" : "Files"}: ${paths.join(", ")}`} className="min-w-0 truncate">
-                {paths.length === 1 ? `File: ${paths[0]}` : `Files: ${paths.length}`}
-              </span>
-            </TextTooltip>
-            <IconButton ref={bindLeaving} icon={Cancel01Icon} label={SHOW_ALL_FILES} keys={SHOW_ALL_FILES_KEYS} onClick={() => void view.clearPaths()} />
-          </span>
-        )}
+        {/* Feature 019 plan.md D12: Back, Forward, and Go to commit lead the heading. Each is unavailable at its end (FR-023). */}
+        <span className="flex shrink-0 items-center gap-0.5">
+          <IconButton ref={bindLeaving} icon={ArrowLeft01Icon} label={NAV.back} keys={{ aria: KEYS.back.aria, text: KEYS.back.text }} disabled={!canBack(state.navigation)} onClick={() => void view.back()} />
+          <IconButton ref={bindLeaving} icon={ArrowRight01Icon} label={NAV.forward} keys={{ aria: KEYS.forward.aria, text: KEYS.forward.text }} disabled={!canForward(state.navigation)} onClick={() => void view.forward()} />
+          <GoToCommit view={view} disabled={state.view === null || state.stale !== null} />
+        </span>
         <span id={ids.count} className="min-w-0 truncate text-muted-text">
           {heading()}
         </span>
@@ -833,16 +1085,30 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
           describedBy={ids.notes}
           inputRef={filterRef}
           onSearch={(text, mode) => void view.search(text, mode)}
-          onClear={() => void view.clearSearch()}
+          onClear={() => void view.editText()}
           onMode={(mode) => void view.setMode(mode)}
           onMatch={(direction) => void view.match(direction)}
         />
+        <FilterOptions search={search} unavailable={empty ? FILTER_UNAVAILABLE : null} refusal={search !== null && search.state === "refused" ? refusedText(search) : null} onApply={(fields) => void view.search(search?.text ?? "", search?.mode ?? "filter", fields)} />
       </div>
+      {chips.length === 0 && findText === null ? null : (
+        // Plan.md D12 (approved 2026-12-11): the chips take their own heading row, which wraps.
+        <div data-slot="chip-row" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-divider px-2 py-1">
+          {chips}
+          {findText === null ? null : (
+            <span data-slot="find" aria-live="polite" className="flex min-w-0 items-center gap-2">
+              <span className="font-semibold">{findText.text}</span>
+              {findText.note === null ? null : <span className={findText.warn ? "text-warning" : "text-muted-text"}>{findText.note}</span>}
+            </span>
+          )}
+        </div>
+      )}
       <p role="status" className="sr-only">
         {announce}
       </p>
+      {bar}
       <div id={ids.notes} className="flex shrink-0 flex-col gap-1 px-2 empty:hidden">
-        {empty ? <p>{FILTER_UNAVAILABLE}</p> : null}
+        {empty && !noneSelected ? <p>{FILTER_UNAVAILABLE}</p> : null}
         {notes}
         {progress === null ? null : (
           <p className="flex items-center gap-2">
@@ -866,7 +1132,11 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         onKeyDown={onKeyDown}
         onScroll={onScroll}
         onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onBlur={() => {
+          setFocused(false);
+          // Spec FR-063: focus that leaves the list clears the find text.
+          if (found.text !== "") clearFind();
+        }}
       >
         <div role="presentation" className="relative" style={{ height: scrollHeightOf(total, rowHeight) }}>
           {items}

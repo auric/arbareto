@@ -125,66 +125,34 @@ function checkBounds(b: Uint8Array): { lines: number; limit?: "CANONICAL_DIFF_LI
   return b.length > CANONICAL_DIFF_BYTES ? { lines, limit: "CANONICAL_DIFF_BYTES" } : { lines };
 }
 
+export type HeaderKind = "plain" | "new" | "deleted" | "mode";
+// The file header of one section: `n` is the first line after the header.
+// `labeled`: the section holds the `---` and `+++` lines.
+export type FileHeader = { kind: HeaderKind; header: Uint8Array; n: number; labeled: boolean };
+
+// Line start offsets, with the end offset last. Each line ends with LF.
+export function lineStarts(raw: Uint8Array): number[] {
+  const starts: number[] = [];
+  for (let at = 0; at < raw.length; at = raw.indexOf(LF, at) + 1) starts.push(at);
+  starts.push(raw.length);
+  return starts;
+}
+
 // `from`: the old path of a rename pair, which `diff-tree -M` prints with the feature 005 rename header lines (contract Δ3 `readCommitFile`).
-export function parsePatch(raw: Uint8Array, path: Uint8Array, from: Uint8Array | null = null): PatchResult {
+// `ignoresSpace`: feature 016 research.md P1. Under a whitespace mode, a rename record can end after its `index` line with no hunk.
+export function parsePatch(raw: Uint8Array, path: Uint8Array, from: Uint8Array | null = null, ignoresSpace = false): PatchResult {
   const bounds = checkBounds(raw);
   if (bounds.limit) return limited(bounds.limit);
   if (raw.length === 0) return { ok: true, patch: { header: raw, hunks: [], lines: 0 } };
   if (raw[raw.length - 1] !== LF || path.length === 0 || from?.length === 0) return MALFORMED;
-
-  // Line start offsets. Each line ends with LF, which `line()` excludes.
-  const starts: number[] = [];
-  for (let at = 0; at < raw.length; at = raw.indexOf(LF, at) + 1) starts.push(at);
-  starts.push(raw.length);
-  const line = (n: number) => raw.subarray(starts[n]!, starts[n + 1]! - 1);
-  const text = (n: number) => latin1(line(n));
+  const starts = lineStarts(raw);
   const count = starts.length - 1;
-  let n = 0;
-
-  // diff.c `builtin_diff`: `diff --git`, the mode lines, then the `index` line of `fill_metainfo`.
-  const gitLine = line(n++);
-  const head = new TextEncoder().encode("diff --git ");
-  if (Buffer.compare(gitLine.subarray(0, head.length), head) !== 0) return MALFORMED;
-  const names = gitNames(gitLine.subarray(head.length), path, from ?? path);
-  if (!names) return MALFORMED;
-  let kind: "plain" | "new" | "deleted" | "mode" = "plain";
-  let m: RegExpExecArray | null;
-  if (n < count && NEW_FILE.test(text(n))) {
-    kind = "new";
-    n++;
-  } else if (n < count && DELETED_FILE.test(text(n))) {
-    kind = "deleted";
-    n++;
-  } else if (n + 1 < count && (m = OLD_MODE.exec(text(n)))) {
-    const next = NEW_MODE.exec(text(n + 1));
-    if (!next || next[1] === m[1]) return MALFORMED;
-    kind = "mode";
-    n += 2;
-  }
-  // diff.c `fill_metainfo`: a rename pair prints its similarity and both paths after the mode lines. Equal objects print no `index` line.
-  if (from !== null) {
-    if (kind === "new" || kind === "deleted" || n + 2 >= count) return MALFORMED;
-    if (!SIMILARITY.test(text(n)) || !nameLine(line(n + 1), RENAME_FROM, from) || !nameLine(line(n + 2), RENAME_TO, path)) return MALFORMED;
-    n += 3;
-  }
-  let indexed = false;
-  // The `index` line carries the mode only when both modes are equal (diff.c `fill_metainfo`).
-  if (n < count && (m = INDEX.exec(text(n)))) {
-    if ((m[3] !== undefined) !== (kind === "plain")) return MALFORMED;
-    if ((kind === "new" && !ZEROS.test(m[1]!)) || (kind === "deleted" && !ZEROS.test(m[2]!))) return MALFORMED;
-    indexed = true;
-    n++;
-  } else if (kind !== "mode" && from === null) {
-    return MALFORMED;
-  }
-  if (n === count) return kind === "plain" && (from === null || indexed) ? MALFORMED : { ok: true, patch: { header: raw, hunks: [], lines: bounds.lines } };
-
-  if (n + 1 >= count) return MALFORMED;
-  const oldLabel = kind === "new" ? DEV_NULL : names[0];
-  const newLabel = kind === "deleted" ? DEV_NULL : names[1];
-  if (Buffer.compare(line(n), fileLine("---", oldLabel)) !== 0 || Buffer.compare(line(n + 1), fileLine("+++", newLabel)) !== 0) return MALFORMED;
-  n += 2;
-  const header = raw.subarray(0, starts[n]);
+  const text = (n: number) => latin1(raw.subarray(starts[n]!, starts[n + 1]! - 1));
+  const head = fileHeader(raw, starts, path, from, ignoresSpace);
+  if (head === null) return MALFORMED;
+  if (!head.labeled) return { ok: true, patch: { header: head.header, hunks: [], lines: bounds.lines } };
+  const { kind, header } = head;
+  let n = head.n;
 
   const hunks: PatchHunk[] = [];
   let delta = 0;
@@ -193,15 +161,12 @@ export function parsePatch(raw: Uint8Array, path: Uint8Array, from: Uint8Array |
   while (n < count) {
     // apply.c `adjust_incomplete`: a marker ends its side, so no later line or hunk may follow on that side.
     if (ended) return MALFORMED;
-    const h = HUNK.exec(text(n));
-    if (!h) return MALFORMED;
-    // xdiff `xdl_emit_hunk_hdr` omits a count of 1 and prints every other count.
-    if (h[2] === "1" || h[4] === "1") return MALFORMED;
-    const [oldStart, oldCount, newStart, newCount] = [h[1], h[2] ?? "1", h[3], h[4] ?? "1"].map(Number) as [number, number, number, number];
+    const h = hunkHeader(text(n), kind);
+    if (h === null) return MALFORMED;
+    const { oldStart, oldCount, newStart, newCount } = h;
     const oldFirst = oldCount === 0 ? oldStart + 1 : oldStart;
     const newFirst = newCount === 0 ? newStart + 1 : newStart;
     if (oldFirst < oldEnd || newFirst - oldFirst !== delta) return MALFORMED;
-    if ((kind === "new" && (oldStart !== 0 || oldCount !== 0)) || (kind === "deleted" && (newStart !== 0 || newCount !== 0))) return MALFORMED;
     const first = n++;
     let oldLeft = oldCount;
     let newLeft = newCount;
@@ -233,7 +198,75 @@ export function parsePatch(raw: Uint8Array, path: Uint8Array, from: Uint8Array |
   return { ok: true, patch: { header, hunks, lines: bounds.lines } };
 }
 
-export type NumstatResult = { ok: true; binary: boolean } | { ok: false; completeness: Completeness };
+// One `@@` line. Null for any other form.
+export function hunkHeader(line: string, kind: HeaderKind): { oldStart: number; oldCount: number; newStart: number; newCount: number } | null {
+  const h = HUNK.exec(line);
+  // xdiff `xdl_emit_hunk_hdr` omits a count of 1 and prints every other count.
+  if (!h || h[2] === "1" || h[4] === "1") return null;
+  const [oldStart, oldCount, newStart, newCount] = [h[1], h[2] ?? "1", h[3], h[4] ?? "1"].map(Number) as [number, number, number, number];
+  if ((kind === "new" && (oldStart !== 0 || oldCount !== 0)) || (kind === "deleted" && (newStart !== 0 || newCount !== 0))) return null;
+  return { oldStart, oldCount, newStart, newCount };
+}
+
+// The file header of one non-empty section that ends with LF. Null for any form outside the grammar.
+export function fileHeader(raw: Uint8Array, starts: readonly number[], path: Uint8Array, from: Uint8Array | null, ignoresSpace: boolean): FileHeader | null {
+  const line = (n: number) => raw.subarray(starts[n]!, starts[n + 1]! - 1);
+  const text = (n: number) => latin1(line(n));
+  const count = starts.length - 1;
+  let n = 0;
+
+  // diff.c `builtin_diff`: `diff --git`, the mode lines, then the `index` line of `fill_metainfo`.
+  const gitLine = line(n++);
+  const head = new TextEncoder().encode("diff --git ");
+  if (Buffer.compare(gitLine.subarray(0, head.length), head) !== 0) return null;
+  const names = gitNames(gitLine.subarray(head.length), path, from ?? path);
+  if (!names) return null;
+  let kind: "plain" | "new" | "deleted" | "mode" = "plain";
+  let m: RegExpExecArray | null;
+  if (n < count && NEW_FILE.test(text(n))) {
+    kind = "new";
+    n++;
+  } else if (n < count && DELETED_FILE.test(text(n))) {
+    kind = "deleted";
+    n++;
+  } else if (n + 1 < count && (m = OLD_MODE.exec(text(n)))) {
+    const next = NEW_MODE.exec(text(n + 1));
+    if (!next || next[1] === m[1]) return null;
+    kind = "mode";
+    n += 2;
+  }
+  // diff.c `fill_metainfo`: a rename pair prints its similarity and both paths after the mode lines. Equal objects print no `index` line.
+  if (from !== null) {
+    if (kind === "new" || kind === "deleted" || n + 2 >= count) return null;
+    if (!SIMILARITY.test(text(n)) || !nameLine(line(n + 1), RENAME_FROM, from) || !nameLine(line(n + 2), RENAME_TO, path)) return null;
+    n += 3;
+  }
+  let indexed = false;
+  // The `index` line carries the mode only when both modes are equal (diff.c `fill_metainfo`).
+  if (n < count && (m = INDEX.exec(text(n)))) {
+    if ((m[3] !== undefined) !== (kind === "plain")) return null;
+    if ((kind === "new" && !ZEROS.test(m[1]!)) || (kind === "deleted" && !ZEROS.test(m[2]!))) return null;
+    indexed = true;
+    n++;
+  } else if (kind !== "mode" && from === null) {
+    return null;
+  }
+  if (n === count) return kind === "plain" && (from === null || (indexed && !ignoresSpace)) ? null : { kind, header: raw, n, labeled: false };
+
+  if (n + 1 >= count) return null;
+  const oldLabel = kind === "new" ? DEV_NULL : names[0];
+  const newLabel = kind === "deleted" ? DEV_NULL : names[1];
+  if (Buffer.compare(line(n), fileLine("---", oldLabel)) !== 0 || Buffer.compare(line(n + 1), fileLine("+++", newLabel)) !== 0) return null;
+  n += 2;
+  return { kind, header: raw.subarray(0, starts[n]), n, labeled: true };
+}
+
+
+// `lines`: the record counts added or removed text lines (feature 016 research.md P1).
+export type NumstatResult = { ok: true; binary: boolean; lines: boolean } | { ok: false; completeness: Completeness };
+
+// Feature 016 research.md P1. `counts` is the checked `<added> TAB <deleted> TAB` prefix of one numstat record.
+export const countsLines = (counts: string): boolean => counts[0] !== "-" && counts !== "0\t0\t";
 
 const COUNTS = /^(?:-\t-|(?:0|[1-9][0-9]*)\t(?:0|[1-9][0-9]*))\t/;
 
@@ -241,10 +274,10 @@ const COUNTS = /^(?:-\t-|(?:0|[1-9][0-9]*)\t(?:0|[1-9][0-9]*))\t/;
 // A two-path record holds `NUL <preimage> NUL <postimage> NUL` in place of the path. `from` names the expected preimage, or null for one path.
 // `-z` writes paths unquoted (diff.c `show_numstat`). An empty output has no change, so it has no binary side.
 export function parseNumstat(stdout: Uint8Array, path: Uint8Array, from: Uint8Array | null): NumstatResult {
-  if (stdout.length === 0) return { ok: true, binary: false };
+  if (stdout.length === 0) return { ok: true, binary: false, lines: false };
   const counts = COUNTS.exec(latin1(stdout.subarray(0, 24)));
   if (!counts) return MALFORMED;
   const names = from === null ? [path] : [Uint8Array.of(0), from, Uint8Array.of(0), path];
   if (Buffer.compare(stdout.subarray(counts[0].length), Buffer.concat([...names, Uint8Array.of(0)])) !== 0) return MALFORMED;
-  return { ok: true, binary: counts[0][0] === "-" };
+  return { ok: true, binary: counts[0][0] === "-", lines: countsLines(counts[0]) };
 }

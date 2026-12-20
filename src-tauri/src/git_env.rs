@@ -145,7 +145,7 @@ mod tests {
         ("GCM_CREDENTIAL_STORE", "wincredman"),
     ];
 
-    const FIXED: [&str; 9] = [
+    const FIXED: [&str; 10] = [
         "probe",
         "read",
         "mutation",
@@ -155,6 +155,7 @@ mod tests {
         "integrate",
         "mergetool",
         "difftool",
+        "background",
     ];
 
     fn policy_ids() -> Vec<String> {
@@ -545,9 +546,10 @@ mod tests {
         }
     }
 
+    /// Feature 027 contract Δ5: `background` is the only policy that sets an authentication variable.
     #[test]
     fn no_policy_sets_or_removes_authentication_variables() {
-        for id in policy_ids() {
+        for id in policy_ids().into_iter().filter(|id| id != "background") {
             let output = build(&id, &base(&AUTHENTICATION));
             for (name, value) in AUTHENTICATION {
                 assert_eq!(values(&output, name), vec![value], "{id}: {name}");
@@ -562,6 +564,41 @@ mod tests {
                     .any(|(k, _)| k.to_string_lossy().to_ascii_uppercase().starts_with("GCM_")),
                 "{id} sets a GCM_ variable"
             );
+        }
+    }
+
+    /// Feature 027 contract Δ5: `background` is `remote` plus `GCM_INTERACTIVE=never` and `SSH_ASKPASS_REQUIRE=never`.
+    #[test]
+    fn background_is_remote_with_the_two_non_interactive_values() {
+        let sorted = |mut environment: Vec<(OsString, OsString)>| {
+            environment.sort();
+            environment
+        };
+        let set = [
+            ("GCM_INTERACTIVE", "never"),
+            ("SSH_ASKPASS_REQUIRE", "never"),
+        ];
+        for input in [
+            base(&[]),
+            base(&AUTHENTICATION),
+            base(&[
+                ("gcm_interactive", "always"),
+                ("SSH_ASKPASS_REQUIRE", "force"),
+                ("GIT_DIR", r"C:\x"),
+                ("GIT_TERMINAL_PROMPT", "1"),
+            ]),
+        ] {
+            let background = build("background", &input);
+            for (name, value) in set {
+                assert_eq!(values(&background, name), vec![value], "{name}");
+            }
+            let mut expected = build("remote", &input);
+            expected.retain(|(key, _)| {
+                !set.iter()
+                    .any(|(name, _)| key.to_string_lossy().eq_ignore_ascii_case(name))
+            });
+            expected.extend(pairs(&set));
+            assert_eq!(sorted(background), sorted(expected));
         }
     }
 }

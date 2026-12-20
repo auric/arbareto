@@ -40,6 +40,7 @@ use crate::file_facts;
 use crate::file_replace;
 use crate::git_env::child_environment;
 use crate::jobs::{Event, Supervisor, Tracker};
+use crate::network;
 use crate::putty;
 use crate::putty::Program;
 use crate::reveal;
@@ -164,6 +165,11 @@ pub type WslHosts = Box<dyn Fn(&str) -> Box<dyn wsl::Host + Send> + Send + Sync>
 /// Reads the feature 003 shell settings (data-model §10). Without it, `sshClient` is `git`.
 pub type SyncSettingsRead = Box<dyn Fn() -> SyncSettings + Send + Sync>;
 
+/// Feature 022 contract Δ5 `keyFiles`: moves or deletes the key file entries and writes the settings file (`settings::save_key_files`).
+/// Arguments: the worktree keys, the old remote name, and the new name or none. `None`: the write failed.
+/// Without it, every `keyFiles` reply is `failed`.
+pub type KeyFilesWrite = Box<dyn Fn(&[&str], &str, Option<&str>) -> Option<usize> + Send + Sync>;
+
 /// Starts the connect terminal. Without it, the shell starts a new console. Tests inject it.
 pub type TerminalStart = Box<dyn Fn(&putty::Terminal) -> Result<(), SpawnError> + Send + Sync>;
 
@@ -201,6 +207,10 @@ struct Session {
 
 /// The main window handle for the Recycle Bin `SetOwnerWindow` (feature 005 plan.md D7). `None` before the window exists.
 pub type OwnerWindow = Box<dyn Fn() -> Option<isize> + Send + Sync>;
+
+/// Feature 027 contract Δ3 `networkFacts`: reads data-model §5 for the main window handle. Without it, `network::read` runs.
+/// Tests inject it.
+pub type NetworkRead = Box<dyn Fn(Option<isize>) -> network::Facts + Send + Sync>;
 
 pub struct Config {
     /// The application-owned launch directory of a `gitProbe` run (contract §6 "Channel frames").
@@ -559,12 +569,14 @@ pub struct ProcessRequests {
     wsl_store: OnceLock<WslStore>,
     wsl_hosts: OnceLock<WslHosts>,
     sync_settings: OnceLock<SyncSettingsRead>,
+    key_files_write: OnceLock<KeyFilesWrite>,
     /// The running mutations of the close prompt. A clone enters it from its first owned request (feature 003 plan.md D12).
     running: OnceLock<Arc<Running>>,
     terminal_start: OnceLock<TerminalStart>,
     reveal_show: OnceLock<RevealShow>,
     /// Feature 005 plan.md D7: the main window handle for the Recycle Bin. Without it, the operation gets no owner window.
     owner_window: OnceLock<OwnerWindow>,
+    network_read: OnceLock<NetworkRead>,
     shell_launch: OnceLock<ShellLaunch>,
     /// Feature 013: set while this shell holds the mutex of the service session. Without it, `shellOpen` has no revisions root.
     session: Mutex<Option<Session>>,
@@ -602,10 +614,12 @@ impl ProcessRequests {
             wsl_store: OnceLock::new(),
             wsl_hosts: OnceLock::new(),
             sync_settings: OnceLock::new(),
+            key_files_write: OnceLock::new(),
             running: OnceLock::new(),
             terminal_start: OnceLock::new(),
             reveal_show: OnceLock::new(),
             owner_window: OnceLock::new(),
+            network_read: OnceLock::new(),
             shell_launch: OnceLock::new(),
             session: Mutex::new(None),
         })
@@ -669,12 +683,24 @@ impl ProcessRequests {
     }
 
     /// The main window handle, or `None` before the window exists.
-    fn owner_window(&self) -> Option<isize> {
+    pub fn owner_window(&self) -> Option<isize> {
         self.owner_window.get().and_then(|owner| owner())
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only tests inject the network read")
+    )]
+    pub fn set_network_read(&self, read: NetworkRead) {
+        let _ = self.network_read.set(read);
     }
 
     pub fn set_sync_settings(&self, read: SyncSettingsRead) {
         let _ = self.sync_settings.set(read);
+    }
+
+    pub fn set_key_files_write(&self, write: KeyFilesWrite) {
+        let _ = self.key_files_write.set(write);
     }
 
     pub fn set_running(&self, running: Arc<Running>) {
@@ -1094,9 +1120,16 @@ impl ProcessRequests {
             // Feature 013 contract Δ4.
             Some("shellOpen") => self.shell_open(&typed(request).ok_or(INVALID)?, call()?),
             Some("fileMove") => self.file_move(&typed(request).ok_or(INVALID)?, call()?),
+            // Feature 022 contract Δ5.
+            Some("keyFiles") => self.key_files(&typed(request).ok_or(INVALID)?, call()?),
             Some("saveOpen") => self.save_open(&typed(request).ok_or(INVALID)?, call()?),
             Some("saveWrite") => self.save_write(&typed(request).ok_or(INVALID)?, call()?),
             Some("saveClose") => self.save_close(&typed(request).ok_or(INVALID)?, call()?),
+            // Feature 027 contract Δ3.
+            Some("networkFacts") => {
+                typed::<frame::NetworkFacts>(request).ok_or(INVALID)?;
+                self.network_facts(call()?)
+            }
             _ => Err(INVALID),
         }
     }
@@ -1344,6 +1377,21 @@ impl ProcessRequests {
                 },
             };
             me.send(generation, sent);
+        });
+        Ok(())
+    }
+
+    /// Feature 027 contract Δ3 `networkFacts`: data-model §5 at the time of the request. No cache.
+    fn network_facts(&self, call_id: &str) -> Result<(), Code> {
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let (generation, call) = (self.current(), call_id.to_string());
+        std::thread::spawn(move || {
+            let owner = me.owner_window();
+            let facts = match me.network_read.get() {
+                Some(read) => read(owner),
+                None => network::read(owner),
+            };
+            me.send(generation, reply::network_facts(&call, facts));
         });
         Ok(())
     }
@@ -1701,6 +1749,59 @@ impl ProcessRequests {
             },
             || {},
         )
+    }
+
+    /// Feature 022 contract Δ5 `keyFiles`, under a `started` `remote-change` marker, for a Windows Git with no WSL root.
+    /// The settings write runs on its own thread, so no file system call runs on the frame reader.
+    fn key_files(&self, request: &frame::KeyFiles, call_id: &str) -> Result<(), Code> {
+        let operation_id = request.operation_id.as_str();
+        schema::key_files(request)?;
+        let keys: Vec<String> = request
+            .worktree_keys
+            .iter()
+            .map(|key| key.as_str().to_string())
+            .collect();
+        let (remote, to) = (
+            request.remote.as_str().to_string(),
+            request.to.as_ref().map(|to| to.as_str().to_string()),
+        );
+        let state = self.state();
+        check_active(&state, operation_id)?;
+        if !matches!(
+            state.started.get(operation_id),
+            Some(Mutation::ChangeRemote)
+        ) {
+            return Err(INVALID);
+        }
+        let repository = state
+            .repositories
+            .get(request.repository_id.as_str())
+            .ok_or(UNKNOWN)?;
+        let roots = [
+            &repository.worktree_root,
+            &repository.git_directory,
+            &repository.common_directory,
+        ];
+        match state
+            .gits
+            .get(&repository.git_installation_id)
+            .ok_or(UNKNOWN)?
+        {
+            Git::Windows { .. } if !roots.iter().any(|r| file_facts::is_wsl_path(r)) => {}
+            _ => return Err(INVALID),
+        }
+        drop(state);
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let (generation, call) = (self.current(), call_id.to_string());
+        std::thread::spawn(move || {
+            let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+            let saved = me
+                .key_files_write
+                .get()
+                .and_then(|write| write(&keys, &remote, to.as_deref()));
+            me.send(generation, reply::key_files(&call, saved));
+        });
+        Ok(())
     }
 
     /// Feature 013 contract Δ4 `saveOpen`: one Save as action per operation. A worker thread owns the kept folder handle
@@ -2912,6 +3013,7 @@ impl ProcessRequests {
         // Contract §12: `network` serves only the update processes of the `updateSubmodules` mutation.
         // Feature 003 contract Δ3: `remote` and `integrate` serve only the steps of the `sync` mutation.
         // Feature 004 contract Δ6: `integrate` and `mergetool` also serve the steps of `runWorkbench` and `applyFiles`.
+        // Feature 027 contract Δ4: `background` serves only the fetch step of a `sync` mutation.
         let changes = mutation
             || matches!(
                 policy,
@@ -2919,6 +3021,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Remote
                     | EnvironmentPolicy::Integrate
                     | EnvironmentPolicy::Mergetool
+                    | EnvironmentPolicy::Background
             );
         let policy_fits = match kind {
             Kind::Bootstrap(_) => matches!(policy, EnvironmentPolicy::Probe),
@@ -2932,6 +3035,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Integrate
                     | EnvironmentPolicy::Mergetool
                     | EnvironmentPolicy::Difftool
+                    | EnvironmentPolicy::Background
             ),
             Kind::Clone => matches!(policy, EnvironmentPolicy::Remote),
             Kind::GlobalConfig => {
@@ -3000,9 +3104,14 @@ impl ProcessRequests {
         // Feature 003 contract Δ6: `remote` serves only an operation that started as kind `sync`.
         // Feature 004 contract Δ6 and Δ14: `integrate` also serves kinds `workbench` and `applyFiles`,
         // and `mergetool` serves only kind `workbench` with action `mergetool`.
+        // Feature 027 contract Δ4: `background` serves only a `sync` fetch with `background: true`, and that fetch takes no `remote` run.
         let started_kind = started.and_then(Mutation::kind);
+        let background = started == Some(Mutation::BackgroundFetch);
         let started_fits = match policy {
-            EnvironmentPolicy::Remote => clone || started_kind == Some(StartedKind::Sync),
+            EnvironmentPolicy::Remote => {
+                clone || (started_kind == Some(StartedKind::Sync) && !background)
+            }
+            EnvironmentPolicy::Background => background,
             EnvironmentPolicy::Integrate => matches!(
                 started_kind,
                 Some(StartedKind::Sync | StartedKind::Workbench | StartedKind::ApplyFiles)
@@ -4308,6 +4417,7 @@ impl ProcessRequests {
             EnvironmentPolicy::Integrate => wsl::Mode::Integrate,
             EnvironmentPolicy::Mergetool => wsl::Mode::Mergetool,
             EnvironmentPolicy::Difftool => wsl::Mode::Difftool,
+            EnvironmentPolicy::Background => wsl::Mode::Background,
         };
         let index = index_file
             .map(|file| wsl::linux_path(file, &installation.distro).ok_or(INVALID))
@@ -5454,7 +5564,10 @@ fn run_limits(
     };
     let network = matches!(
         policy,
-        EnvironmentPolicy::Network | EnvironmentPolicy::Remote | EnvironmentPolicy::Integrate
+        EnvironmentPolicy::Network
+            | EnvironmentPolicy::Remote
+            | EnvironmentPolicy::Integrate
+            | EnvironmentPolicy::Background
     );
     match limits {
         Limits::Network(inactivity, ceiling, stall_ms)
@@ -6746,13 +6859,18 @@ pub(crate) mod tests {
 
     /// Feature 003 contract Δ6: `remote` and `integrate` take the network limits and fit only a registered run.
     /// Each serves a step of the `sync` mutation, so each needs its `started` reply first.
+    /// Feature 027 contract Δ4 and Δ5: `background` is the `remote` policy of the background `sync` fetch step.
     #[test]
     fn remote_and_integrate_runs_take_the_network_limits_and_fit_only_a_registered_run() {
         let harness = Harness::child();
         let workspace = harness.child_workspace("repo");
-        let operation = uuid();
-        harness.started_as(&operation, Mutation::Fetch, &workspace);
-        for policy in ["remote", "integrate"] {
+        for (policy, mutation) in [
+            ("remote", Mutation::Fetch),
+            ("integrate", Mutation::Fetch),
+            ("background", Mutation::BackgroundFetch),
+        ] {
+            let operation = uuid();
+            harness.started_as(&operation, mutation, &workspace);
             let call = uuid();
             harness.send(run_body(
                 &call,
@@ -6847,6 +6965,54 @@ pub(crate) mod tests {
                 ),
             ];
             expect_refusals(&harness, base, cases, "INVALID_REQUEST");
+        }
+    }
+
+    /// Feature 027 contract Δ4: only the service starts a background run, as a `sync` fetch with `background: true`.
+    /// So `background` fits only a `BackgroundFetch` operation, and that operation gets no `remote` run.
+    #[test]
+    fn a_background_run_fits_only_a_background_fetch_and_a_background_fetch_gets_no_remote_run() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let (background, fetch, commit) = (uuid(), uuid(), uuid());
+        harness.started_as(&background, Mutation::BackgroundFetch, &workspace);
+        harness.started_as(&fetch, Mutation::Fetch, &workspace);
+        harness.started_as(&commit, Mutation::Commit, &workspace);
+        for (operation, policy) in [(&background, "background"), (&fetch, "remote")] {
+            let call = uuid();
+            harness.send(run_body(
+                &call,
+                operation,
+                &workspace,
+                &["sleep", "10"],
+                policy,
+                network_limits(30_000, 60_000),
+            ));
+            assert_eq!(
+                harness.exit(&call, WAIT).expect("exit").1["exitCode"],
+                0,
+                "{policy}"
+            );
+        }
+        for (operation, policy) in [
+            (&fetch, "background"),
+            (&commit, "background"),
+            (&background, "remote"),
+        ] {
+            let call = uuid();
+            harness.send(run_body(
+                &call,
+                operation,
+                &workspace,
+                &["sleep", "10"],
+                policy,
+                network_limits(30_000, 60_000),
+            ));
+            assert_eq!(
+                harness.reply(&call),
+                refused(&call, "INVALID_REQUEST"),
+                "{policy}"
+            );
         }
     }
 
@@ -10522,9 +10688,15 @@ pub(crate) mod tests {
         );
 
         // Feature 003 contract Δ11: a `sync` step starts the anchor too, and the wrapper runs in the mode of its policy.
-        for (policy, mode) in [
-            ("remote", wsl::Mode::Remote),
-            ("integrate", wsl::Mode::Integrate),
+        // Feature 027 contract Δ6: `background` runs in wrapper mode `background`.
+        for (policy, mode, mutation) in [
+            ("remote", wsl::Mode::Remote, Mutation::Fetch),
+            ("integrate", wsl::Mode::Integrate, Mutation::Fetch),
+            (
+                "background",
+                wsl::Mode::Background,
+                Mutation::BackgroundFetch,
+            ),
         ] {
             let sync = uuid();
             let common = wsl::WslIdentity {
@@ -10534,7 +10706,7 @@ pub(crate) mod tests {
             };
             wsl.harness.requests.tag(
                 &sync,
-                Mutation::Fetch,
+                mutation,
                 crate::bootstrap::PhysicalIdentity::Wsl(common),
             );
             let before = wsl.host.commands().len();
@@ -13101,6 +13273,21 @@ pub(crate) mod tests {
         );
     }
 
+    /// Feature 027 spec Q8 and FR-011: a background run never gets the PuTTY pair, also under plink.
+    #[test]
+    fn a_background_run_gets_no_putty_pair_under_plink() {
+        let harness = ssh_free_harness();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::BackgroundFetch, &workspace);
+        let plink = harness.fixture.path("plink.exe");
+        sync_settings(&harness, plink_settings(&plink));
+        assert_eq!(
+            ssh_variables(&harness, &operation, &workspace, "background"),
+            json!({ "GIT_SSH_COMMAND": null, "GIT_SSH_VARIANT": null })
+        );
+    }
+
     #[test]
     fn a_wsl_remote_run_gets_no_putty_variable() {
         let wsl = wsl_harness(true);
@@ -14108,6 +14295,7 @@ pub(crate) mod tests {
             EnvironmentPolicy::Search,
             EnvironmentPolicy::Remote,
             EnvironmentPolicy::Integrate,
+            EnvironmentPolicy::Background,
         ] {
             assert!(
                 run_limits(Limits::Ceiling(1000), Kind::Registered, policy, false).is_err(),
@@ -18287,6 +18475,273 @@ pub(crate) mod tests {
         );
     }
 
+    // ---- Feature 022 T013: `keyFiles` (contract Δ5, research.md R7) ----
+
+    /// The shell key file entries behind an injected writer. `fail` makes the write fail, and the entries then stay.
+    struct KeyFiles {
+        entries: Arc<Mutex<crate::settings::SyncSettings>>,
+        fail: Arc<AtomicBool>,
+        writes: Arc<AtomicUsize>,
+    }
+
+    fn key_files(harness: &Harness, entries: Vec<crate::settings::KeyFile>) -> KeyFiles {
+        let files = KeyFiles {
+            entries: Arc::new(Mutex::new(crate::settings::SyncSettings {
+                remote_key_files: entries,
+                ..crate::settings::SyncSettings::default()
+            })),
+            fail: Arc::new(AtomicBool::new(false)),
+            writes: Arc::new(AtomicUsize::new(0)),
+        };
+        let (entries, fail, writes) = (
+            Arc::clone(&files.entries),
+            Arc::clone(&files.fail),
+            Arc::clone(&files.writes),
+        );
+        harness
+            .requests
+            .set_key_files_write(Box::new(move |keys, remote, to| {
+                writes.fetch_add(1, Ordering::SeqCst);
+                let mut next = entries.lock().expect("entries").clone();
+                let count = crate::settings::move_key_files(&mut next, keys, remote, to);
+                if fail.load(Ordering::SeqCst) {
+                    return None;
+                }
+                *entries.lock().expect("entries") = next;
+                Some(count)
+            }));
+        files
+    }
+
+    fn key_entry(n: u8, remote: &str) -> crate::settings::KeyFile {
+        crate::settings::KeyFile {
+            worktree_key: format!("{n:064x}"),
+            remote: remote.to_string(),
+            path: PathBuf::from(format!(r"C:\keys\{n}-{remote}.ppk").replace('/', "-")),
+        }
+    }
+
+    fn key_files_body(
+        call: &str,
+        operation: &str,
+        repository: &str,
+        keys: &[u8],
+        remote: &str,
+        to: Option<&str>,
+    ) -> Value {
+        let keys: Vec<String> = keys.iter().map(|n| format!("{n:064x}")).collect();
+        json!({
+            "type": "keyFiles", "callId": call, "operationId": operation, "repositoryId": repository,
+            "worktreeKeys": keys, "remote": remote, "to": to,
+        })
+    }
+
+    /// Contract Δ5: under a `remote-change` marker, a rename moves the entries of the listed keys and replaces their `to` entries.
+    /// A remove deletes them. A failed write replies `failed` and keeps every entry.
+    #[test]
+    fn key_files_under_remote_change_move_or_delete_the_listed_entries_and_a_failed_write_keeps_them()
+     {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let files = key_files(
+            &harness,
+            vec![
+                key_entry(1, "a/b"),
+                key_entry(1, "a"),
+                key_entry(2, "a"),
+                key_entry(3, "a"),
+            ],
+        );
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::ChangeRemote, &workspace);
+        let send = |keys: &[u8], remote: &str, to: Option<&str>| {
+            let call = uuid();
+            harness.send(key_files_body(
+                &call,
+                &operation,
+                &workspace.repository,
+                keys,
+                remote,
+                to,
+            ));
+            (call.clone(), harness.reply(&call))
+        };
+        let entries = || {
+            files
+                .entries
+                .lock()
+                .expect("entries")
+                .remote_key_files
+                .clone()
+        };
+        let saved = |call: &str, count: u32| json!({ "type": "keyFiles", "callId": call, "result": "saved", "count": count });
+        files.fail.store(true, Ordering::SeqCst);
+        let (call, reply) = send(&[1, 2], "a", Some("a/b"));
+        assert_eq!(
+            reply,
+            json!({ "type": "keyFiles", "callId": call, "result": "failed" })
+        );
+        assert_eq!(
+            entries(),
+            [
+                key_entry(1, "a/b"),
+                key_entry(1, "a"),
+                key_entry(2, "a"),
+                key_entry(3, "a")
+            ],
+            "a failed write keeps every entry"
+        );
+        files.fail.store(false, Ordering::SeqCst);
+        let (call, reply) = send(&[1, 2], "a", Some("a/b"));
+        assert_eq!(reply, saved(&call, 2));
+        let moved = |n: u8| crate::settings::KeyFile {
+            remote: "a/b".to_string(),
+            ..key_entry(n, "a")
+        };
+        assert_eq!(entries(), [moved(1), moved(2), key_entry(3, "a")]);
+        let (call, reply) = send(&[1, 3, 4], "a/b", None);
+        assert_eq!(reply, saved(&call, 1), "only the listed key and remote");
+        assert_eq!(entries(), [moved(2), key_entry(3, "a")]);
+        let (call, reply) = send(&[4], "a", None);
+        assert_eq!(reply, saved(&call, 0));
+        assert_eq!(files.writes.load(Ordering::SeqCst), 4);
+    }
+
+    /// Contract Δ5: without the settings writer the shell writes nothing, so the reply is `failed`.
+    #[test]
+    fn key_files_without_a_settings_writer_reply_failed() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::ChangeRemote, &workspace);
+        let call = uuid();
+        harness.send(key_files_body(
+            &call,
+            &operation,
+            &workspace.repository,
+            &[1],
+            "a",
+            None,
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            json!({ "type": "keyFiles", "callId": call, "result": "failed" })
+        );
+    }
+
+    /// Contract Δ5: only a `remote-change` marker, a Windows Git, and no WSL root pass, and the field rules hold.
+    /// Each refusal writes nothing.
+    #[test]
+    fn key_files_refuse_another_marker_a_wsl_repository_an_inactive_operation_and_a_broken_field() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let files = key_files(&harness, vec![key_entry(1, "a")]);
+        let send =
+            |operation: &str, repository: &str, keys: &[u8], remote: &str, to: Option<&str>| {
+                let call = uuid();
+                harness.send(key_files_body(
+                    &call, operation, repository, keys, remote, to,
+                ));
+                (call.clone(), harness.reply(&call))
+            };
+        let repository = workspace.repository.as_str();
+        let (call, reply) = send(&uuid(), repository, &[1], "a", None);
+        assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "no marker");
+        for mutation in [
+            Mutation::PruneBranches,
+            Mutation::RenameFile,
+            Mutation::Commit,
+        ] {
+            let operation = uuid();
+            harness.started_as(&operation, mutation, &workspace);
+            let (call, reply) = send(&operation, repository, &[1], "a", None);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{mutation:?}");
+        }
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::ChangeRemote, &workspace);
+        let (call, reply) = send(&operation, &uuid(), &[1], "a", None);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an unbound repository"
+        );
+        let wsl_root = r"\\wsl.localhost\Arbareto-No-Distro\home\u\repo";
+        let wsl_git = format!(r"{wsl_root}\.git");
+        let wsl_roots = register_roots(&harness, [wsl_root, &wsl_git, &wsl_git]);
+        let (call, reply) = send(&operation, &wsl_roots.repository, &[1], "a", None);
+        assert_eq!(
+            reply,
+            refused(&call, "INVALID_REQUEST"),
+            "a Windows Git with WSL roots"
+        );
+        for (keys, remote, to, case) in [
+            (&[][..], "a", None, "no key"),
+            (&[1][..], "", None, "an empty remote"),
+            (&[1][..], "a", Some(""), "an empty new name"),
+            (&[1][..], "a\0b", None, "a NUL in the remote"),
+            (&[1][..], "a", Some("b\0c"), "a NUL in the new name"),
+        ] {
+            let (call, reply) = send(&operation, repository, keys, remote, to);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{case}");
+        }
+        let call = uuid();
+        let mut body = key_files_body(&call, &operation, repository, &[1], "a", None);
+        body["worktreeKeys"] = json!(
+            (0..=schema::KEY_FILES_WORKTREES)
+                .map(|n| format!("{n:064x}"))
+                .collect::<Vec<_>>()
+        );
+        harness.send(body);
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "1,001 keys"
+        );
+        let inactive = uuid();
+        harness.started_as(&inactive, Mutation::ChangeRemote, &workspace);
+        harness.send(json!({ "type": "closeJob", "operationId": inactive }));
+        let (call, reply) = send(&inactive, repository, &[1], "a", None);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an inactive operation"
+        );
+        assert_eq!(files.writes.load(Ordering::SeqCst), 0, "no refusal writes");
+        assert_eq!(
+            files.entries.lock().expect("entries").remote_key_files,
+            [key_entry(1, "a")]
+        );
+    }
+
+    /// Contract Δ5: a WSL Git never has key file entries, so the shell refuses the frame.
+    #[test]
+    fn key_files_refuse_a_wsl_git() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let files = key_files(&wsl.harness, vec![key_entry(1, "a")]);
+        let operation = uuid();
+        wsl.harness.requests.tag(
+            &operation,
+            Mutation::ChangeRemote,
+            PhysicalIdentity::Wsl(wsl::WslIdentity {
+                guid: WSL_GUID.to_string(),
+                file_system_id: "fedc9aa3bd65bc57".to_string(),
+                inode: "4242".to_string(),
+            }),
+        );
+        let call = uuid();
+        wsl.harness.send(key_files_body(
+            &call,
+            &operation,
+            &repository,
+            &[1],
+            "a",
+            None,
+        ));
+        assert_eq!(wsl.harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        assert_eq!(files.writes.load(Ordering::SeqCst), 0);
+    }
+
     /// Feature 013 analyze M3: a WSL `shellOpen` walks through the distro as reveal does, and only a file reaches the
     /// launch, with its UNC path.
     #[test]
@@ -18463,5 +18918,53 @@ pub(crate) mod tests {
         assert!(harness.exit(&tool, WAIT).is_some(), "the tool exits");
         assert!(harness.exit(&read, WAIT).is_some(), "the read exits");
         assert_eq!(running.tools(), 0, "the exit ends the count");
+    }
+
+    /// Feature 027 contract Δ3: `networkFacts` replies with the facts of the read for the bound main window.
+    /// A field outside the schema gets `INVALID_REQUEST` and no read.
+    #[test]
+    fn a_network_facts_request_gets_the_reply_group_of_the_facts() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let harness = Harness::child();
+        let injected = Arc::new(Mutex::new(network::Facts::Failed));
+        let owners: Arc<Mutex<Vec<Option<isize>>>> = Arc::default();
+        let (read, seen) = (Arc::clone(&injected), Arc::clone(&owners));
+        let hwnd: isize = 7;
+        harness
+            .requests
+            .set_owner_window(Box::new(move || Some(hwnd)));
+        harness.requests.set_network_read(Box::new(move |owner| {
+            seen.lock().expect("owners").push(owner);
+            *read.lock().expect("facts")
+        }));
+        let result = network::Facts::Result {
+            profile: true,
+            cost_type: network::CostType::Fixed,
+            roaming: true,
+            over_data_limit: false,
+            background_restricted: true,
+            visible: true,
+            minimized: false,
+        };
+        for (facts, fields) in [
+            (
+                result,
+                json!({ "profile": true, "costType": "fixed", "roaming": true, "overDataLimit": false, "backgroundRestricted": true, "visible": true, "minimized": false }),
+            ),
+            (network::Facts::Unsupported, json!({ "unsupported": true })),
+            (network::Facts::Failed, json!({ "failed": true })),
+        ] {
+            *injected.lock().expect("facts") = facts;
+            let call = uuid();
+            harness.send(json!({ "type": "networkFacts", "callId": call }));
+            let mut expected = fields;
+            expected["type"] = json!("networkFacts");
+            expected["callId"] = json!(call);
+            assert_eq!(harness.reply(&call), expected);
+        }
+        let call = uuid();
+        harness.send(json!({ "type": "networkFacts", "callId": call, "repositoryId": uuid() }));
+        assert_eq!(harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        assert_eq!(*owners.lock().expect("owners"), vec![Some(hwnd); 3]);
     }
 }

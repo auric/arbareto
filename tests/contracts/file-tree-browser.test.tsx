@@ -18,7 +18,7 @@ printOrigin("../../src/frontend/state/commit-tree.ts", import.meta.dir);
 registerDom();
 
 const { createRoot } = await import("react-dom/client");
-const { TreeBrowser } = await import("../../src/frontend/history/TreeBrowser");
+const { TreeBrowser, treeRows } = await import("../../src/frontend/history/TreeBrowser");
 const { TreeFileView } = await import("../../src/frontend/history/TreeFileView");
 const { createCommitTree } = await import("../../src/frontend/state/commit-tree");
 const { createInspection } = await import("../../src/frontend/state/history-view");
@@ -109,6 +109,7 @@ function fake(respond: Responder) {
     readBlame: send("readBlame"),
     readCommitChanges: send("readCommitChanges"),
     readCommitFile: send("readCommitFile"),
+    readCompareChanges: send("readCompareChanges"),
     cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse),
   });
   return { bridge, calls, reads: (operation: string) => calls.filter((c) => c.operation === operation) };
@@ -275,6 +276,106 @@ describe("the reveal (data-model §5, plan.md D5)", () => {
     expect(text(host)).toContain("Arbareto cannot read the changed files: INVALID_REQUEST.");
     expect(items(host).length).toBe(0);
     expect(calls.length).toBe(1);
+  });
+});
+
+// Tasks.md T064 C3 and C4: names decode only for shown rows and the selection; row keys build on demand.
+describe("names and keys on demand (plan.md C3, C4)", () => {
+  // The virtual rows need a sized scroller: the File tree gets 10 rows of 26 px. Other elements keep `stubLayout`.
+  const HEIGHT = 260;
+  let restoreTree = () => {};
+  beforeAll(() => {
+    const proto = HTMLElement.prototype;
+    const saved = (["clientHeight", "offsetHeight", "scrollHeight", "scrollTop"] as const).map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)!] as const);
+    const tops = new WeakMap<Element, number>();
+    const content = (e: Element) => parseFloat(e.querySelector<HTMLElement>('[role="presentation"]')?.style.height ?? "") || 0;
+    const own = { clientHeight: () => HEIGHT, offsetHeight: () => HEIGHT, scrollHeight: content, scrollTop: (e: Element) => tops.get(e) ?? 0 };
+    for (const [k, d] of saved)
+      Object.defineProperty(proto, k, {
+        configurable: true,
+        get(this: Element) {
+          return this.getAttribute("role") === "tree" ? own[k](this) : d.get!.call(this);
+        },
+        set(this: Element, v: number) {
+          if (this.getAttribute("role") === "tree") tops.set(this, Math.max(0, Math.min(v, content(this) - HEIGHT)));
+          else d.set?.call(this, v);
+        },
+      });
+    restoreTree = () => {
+      for (const [k, d] of saved) Object.defineProperty(proto, k, d);
+    };
+  });
+  afterAll(() => restoreTree());
+
+  // The eager form before C3: one lossy UTF-8 decode of the name bytes, with the decoder defaults.
+  const eager = (bytes: readonly number[]) => new TextDecoder("utf-8").decode(Uint8Array.from(bytes));
+  const NAMES: [record: number, bytes: number[]][] = [
+    [0, [...Buffer.from("plain.txt")]],
+    [1, [0x66, 0xff, 0x2e, 0x74]],
+    [2, [0xef, 0xbb, 0xbf, 0x62, 0x6f, 0x6d]],
+    [3, [0xed, 0xa0, 0x80, 0x7a]],
+  ];
+
+  test("the shown name and the selection equal the eager decode; a non-UTF-8 name and a BOM name keep their bytes", async () => {
+    const respond: Responder = (call) => (call.operation === "readTree" ? ok(treeOf([folder(ROOT, "", NAMES.map(([record, bytes]) => [record, "file", bytes]))])) : call.operation === "readTreeFile" ? ok(fileOf("x", "file", { content: b64("x\n"), lines: 1 })) : null);
+    const { host, tree, reads } = await opened(respond);
+    expect(labels(host)).toEqual(NAMES.map(([, bytes]) => eager(bytes)));
+    expect(labels(host)).toEqual(["plain.txt", "f�.t", "bom", "���z"]);
+    // C3: the state keeps the wire entry only, with no decoded name.
+    expect(tree.getState().folders.get(ROOT)!.entries.map((e) => Object.keys(e).sort().join())).toEqual(NAMES.map(() => "kind,nameBytes,record"));
+    for (const [record, bytes] of NAMES) {
+      await click(items(host)[record]!);
+      await settle();
+      const selection = tree.getState().selection!;
+      expect({ record: selection.record, display: selection.display, pathBytes: [...selection.pathBytes] }).toEqual({ record, display: eager(bytes), pathBytes: bytes });
+      expect(reads("readTreeFile").at(-1)!.payload).toEqual({ treeId: TREE, folderId: ROOT, record });
+    }
+  });
+
+  // 100,000 entries, as the B6 root. The position differs from the record. Every assert reads primitives only.
+  const BIG = 100_000;
+  const bigName = (i: number) => `f${String(i).padStart(6, "0")}`;
+  const bigRecord = (i: number) => BIG - 1 - i;
+  const bigRoot = () => ({ folderId: ROOT, pathBytes: "", entries: Array.from({ length: BIG }, (_, i) => ({ record: bigRecord(i), kind: "file", nameBytes: b64(bigName(i)) })), completeness: { state: "complete" } });
+  const bigTree = (revealed?: unknown) => ({ treeId: TREE, oid: C1, folders: [bigRoot()], ...(revealed === undefined ? {} : { revealed }) });
+  const bigRespond =
+    (revealed?: unknown): Responder =>
+    (call) =>
+      call.operation === "readTree" ? ok(bigTree(revealed)) : call.operation === "readTreeFile" ? ok(fileOf("x", "file", { content: b64("x\n"), lines: 1 })) : null;
+  const active = () => document.activeElement?.getAttribute("aria-label") ?? null;
+  const lastFileRecord = (reads: (operation: string) => Call[]) => reads("readTreeFile").at(-1)?.payload.record;
+
+  test("Home, End, PageDown, and PageUp over a folder of 100,000 entries move the focus and the selection", async () => {
+    expect(ReadTreeResult.safeParse(bigTree()).success).toBe(true);
+    const { host, tree, reads } = await opened(bigRespond());
+    // C4: an entry row holds no key string.
+    const rows = treeRows(tree.getState());
+    expect({ rows: rows.length, keyed: rows.filter((r) => "key" in r).length }).toEqual({ rows: BIG, keyed: 0 });
+    expect(stops(host).length).toBe(1);
+    act(() => stops(host)[0]!.focus());
+    await key(document.activeElement!, "End");
+    expect({ active: active(), record: lastFileRecord(reads), key: tree.getState().selection?.key, posinset: document.activeElement?.getAttribute("aria-posinset") }).toEqual({ active: bigName(BIG - 1), record: bigRecord(BIG - 1), key: `${ROOT}:${bigRecord(BIG - 1)}`, posinset: String(BIG) });
+    await key(document.activeElement!, "PageUp");
+    expect({ active: active(), record: lastFileRecord(reads) }).toEqual({ active: bigName(BIG - 11), record: bigRecord(BIG - 11) });
+    await key(document.activeElement!, "Home");
+    expect({ active: active(), record: lastFileRecord(reads) }).toEqual({ active: bigName(0), record: bigRecord(0) });
+    await key(document.activeElement!, "PageDown");
+    expect({ active: active(), record: lastFileRecord(reads) }).toEqual({ active: bigName(10), record: bigRecord(10) });
+    await key(document.activeElement!, "ArrowDown");
+    expect({ active: active(), stops: stops(host).length }).toEqual({ active: bigName(11), stops: 1 });
+  });
+
+  test("a reveal of an entry far down a folder of 100,000 entries selects, focuses, and reads it", async () => {
+    const at = BIG - 7;
+    const { host, tree, reads } = await opened(bigRespond({ folderId: ROOT, record: bigRecord(at) }), bigName(at));
+    expect({
+      active: active(),
+      selected: document.activeElement?.getAttribute("aria-selected"),
+      posinset: document.activeElement?.getAttribute("aria-posinset"),
+      display: tree.getState().selection?.display,
+      stops: stops(host).length,
+      reads: reads("readTreeFile").map((c) => c.payload.record),
+    }).toEqual({ active: bigName(at), selected: "true", posinset: String(at + 1), display: bigName(at), stops: 1, reads: [bigRecord(at)] });
   });
 });
 

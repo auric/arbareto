@@ -3,6 +3,8 @@
 
 import { z } from "zod";
 import {
+  BACKGROUND_MINUTES_MAX,
+  BACKGROUND_MINUTES_MIN,
   BOOTSTRAP_DEADLINE_CAP_MS,
   COMPARED_RAW_VERSION_BYTES,
   DAMAGED_MARKER_FILE_NAME_UNITS,
@@ -31,6 +33,7 @@ import {
   WEBVIEW2_VERSION_BYTES,
   WHOLE_FILE_STAGE_INPUT_BYTES,
   WSL_DISTRO_START_MS,
+  WORKTREE_RECORDS,
 } from "./limits";
 import { PUTTY_PROGRAMS, PUTTY_UNAVAILABLE_REASONS } from "./errors";
 import { NATIVE } from "./native-path";
@@ -249,7 +252,8 @@ const InlineInput = Base64.refine((data) => decodedBytes(data) >= 1 && decodedBy
 
 // Feature 003 contract Δ6 and Δ7: `remote` and `integrate` take the network limits. Feature 004 contract Δ7: `mergetool` takes the ceiling limits.
 // Feature 013 contract Δ2 and Δ6: `difftool`.
-const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool"] as const;
+// Feature 027 contract Δ5: `background` is the 003 `remote` policy plus GCM_INTERACTIVE and SSH_ASKPASS_REQUIRE.
+const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background"] as const;
 // The `id` gives the shell one generated `EnvironmentPolicy` type for the three `run` context kinds.
 export const EnvironmentPolicy = z.enum(ENVIRONMENT_POLICIES).meta({ id: "EnvironmentPolicy" });
 
@@ -573,6 +577,20 @@ export const ProcessRequest = z.xor([
       .strictObject({ type: z.literal("fileMove"), ...call, operationId: Identifier, repositoryId: Identifier, from: ChannelPath, to: ChannelPath, identity: PhysicalIdentity, size: Count.optional() })
       .refine((r) => typeof r.identity !== "object" || r.identity === null || ("distroGuid" in r.identity) === (r.size !== undefined)),
   ),
+  // Feature 022 contract Δ5 and research.md R7: only under a `started` `remote-change` marker, and only for a Windows repository outside WSL.
+  // The shell moves (`to` set) or deletes (`to` null) the `remoteKeyFiles` entries of `remote` for each listed worktree key. A moved entry replaces the entry of `to`.
+  named(
+    "KeyFiles",
+    z.strictObject({
+      type: z.literal("keyFiles"),
+      ...call,
+      operationId: Identifier,
+      repositoryId: Identifier,
+      worktreeKeys: z.array(Fingerprint).min(1).max(WORKTREE_RECORDS),
+      remote: Text.min(1),
+      to: Text.min(1).nullable(),
+    }),
+  ),
   // Feature 013 contract Δ4 Save as frames. `target` for one file, or `folder` with 2 to SAVE_FILES_PER_ACTION items below it.
   named(
     "SaveOpen",
@@ -650,6 +668,8 @@ export const ProcessRequest = z.xor([
   named("Shadow", z.strictObject({ type: z.literal("shadow"), ...call, operationId: Identifier, repositoryId: Identifier, op: z.enum(["create"]) })),
   // 001 contract §6 "Index publication" (T424). `lock`: the identity reply of the owned `index.lock`. Windows only.
   named("IndexPublish", z.strictObject({ type: z.literal("indexPublish"), ...call, operationId: Identifier, repositoryId: Identifier, lock: FileIdentity })),
+  // Feature 027 contract Δ3: no operation exists at the call, so the request names none.
+  named("NetworkFacts", z.strictObject({ type: z.literal("networkFacts"), ...call })),
 ]);
 
 // Contract §6 "Process replies": the `refused` codes. The service refuses its own invalid request with INVALID_REQUEST.
@@ -912,6 +932,11 @@ export const FileMoveReply = z.union([
   z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("both-names") }).meta({ title: "FileMoveBothNames" }),
   z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("error"), code: z.enum(WSL_FILE_ERRORS) }).meta({ title: "FileMoveError" }),
 ]);
+// Feature 022 contract Δ5: `saved` wrote the settings file, and `count` is the number of changed entries. `failed`: the write failed, and the shell keeps the old entries.
+export const KeyFilesReply = z.union([
+  z.strictObject({ type: z.literal("keyFiles"), ...call, result: z.literal("saved"), count: Count }).meta({ title: "KeyFilesSaved" }),
+  z.strictObject({ type: z.literal("keyFiles"), ...call, result: z.literal("failed") }).meta({ title: "KeyFilesFailed" }),
+]);
 // Feature 005 contract Δ5 "Delete confirmation paths": 20 paths, plus a count. It is no output bound, so `limits.ts` does not list it.
 // Feature 008 data-model §9 and contract Δ3 "Refusal value" use the same count. The revert service cuts its file lists to it. 013 `exists` uses it too.
 export const DELETE_CONFIRMATION_PATHS = 20;
@@ -934,6 +959,25 @@ export const IndexPublishReply = z.union([
   z.strictObject({ type: z.literal("indexPublish"), ...call, result: z.enum(["published", "notOwned"]) }).meta({ title: "IndexPublishResult" }),
   z.strictObject({ type: z.literal("indexPublish"), ...call, result: z.literal("error"), code: z.enum(REPLACE_ERRORS) }).meta({ title: "IndexPublishError" }),
   z.strictObject({ type: z.literal("indexPublish"), ...walkDeadline }).meta({ title: "IndexPublishDeadline" }),
+]);
+
+// Feature 027 data-model §5: facts only. The service decides the reason.
+const networkFacts = { type: z.literal("networkFacts"), ...call };
+export const NetworkFactsReply = z.union([
+  z
+    .strictObject({
+      ...networkFacts,
+      profile: z.boolean(),
+      costType: z.enum(["unrestricted", "fixed", "variable", "unknown"]),
+      roaming: z.boolean(),
+      overDataLimit: z.boolean(),
+      backgroundRestricted: z.boolean(),
+      visible: z.boolean(),
+      minimized: z.boolean(),
+    })
+    .meta({ title: "NetworkFactsResult" }),
+  z.strictObject({ ...networkFacts, unsupported: z.literal(true) }).meta({ title: "NetworkFactsUnsupported" }),
+  z.strictObject({ ...networkFacts, failed: z.literal(true) }).meta({ title: "NetworkFactsFailed" }),
 ]);
 
 export const ProcessReply = z.xor([
@@ -965,15 +1009,20 @@ export const ProcessReply = z.xor([
   // Feature 013 contract Δ4.
   ShellOpenReply.meta({ title: "ShellOpenGroup" }),
   FileMoveReply.meta({ title: "FileMoveGroup" }),
+  // Feature 022 contract Δ5.
+  KeyFilesReply.meta({ title: "KeyFilesGroup" }),
   SaveOpenReply.meta({ title: "SaveOpenGroup" }),
   SaveWriteReply.meta({ title: "SaveWriteGroup" }),
   SaveCloseReply,
+  // Feature 027 contract Δ3.
+  NetworkFactsReply.meta({ title: "NetworkFactsGroup" }),
 ]);
 
 // ---- `mutation` frames (contract §6 "Recovery markers") ----
 
 // Feature 003 contract Δ3 `reviewSync`: the nine actions. Feature 011 contract Δ1 adds `delete-remote-branch`.
-export const SYNC_ACTIONS = ["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch"] as const;
+// Feature 022 contract Δ1 adds `prune-check`. Feature 017 contract Δ2 adds the tag actions.
+export const SYNC_ACTIONS = ["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch", "prune-check", "push-tag", "delete-remote-tag"] as const;
 export const SyncAction = z.enum(SYNC_ACTIONS);
 // Feature 004 contract Δ3 and feature 005 contract Δ3 `reviewWorkbench`: the actions.
 export const WORKBENCH_ACTIONS = [
@@ -1017,6 +1066,27 @@ export const WORKBENCH_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 024 contract Δ3.
+  "bisect-start",
+  "bisect-mark",
+  "bisect-next",
+  "bisect-stop",
+  // Feature 025 contract Δ1.
+  "submodule-add",
+  "submodule-sync",
+  "submodule-init",
+  "submodule-remove",
+  "submodule-leftovers",
+  // Feature 023 contract Δ3.
+  "interactive-rebase",
+  // Feature 022 contract Δ1.
+  "remote-change",
+  "remote-prune",
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  "set-upstream",
+  "unset-upstream",
 ] as const;
 // Feature 004 contract Δ6: the action of a `started` frame of kind `workbench`. The close prompt names the side and the ignore target, so the action holds them.
 export const WORKBENCH_STARTED_ACTIONS = [
@@ -1055,6 +1125,27 @@ export const WORKBENCH_STARTED_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 024 contract Δ3.
+  "bisect-start",
+  "bisect-mark",
+  "bisect-next",
+  "bisect-stop",
+  // Feature 025 contract Δ1.
+  "submodule-add",
+  "submodule-sync",
+  "submodule-init",
+  "submodule-remove",
+  "submodule-leftovers",
+  // Feature 023 contract Δ3.
+  "interactive-rebase",
+  // Feature 022 contract Δ1.
+  "remote-change",
+  "remote-prune",
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  "set-upstream",
+  "unset-upstream",
 ] as const;
 
 const startedFields = {
@@ -1065,6 +1156,8 @@ const startedFields = {
   action: z.enum([...SYNC_ACTIONS, ...WORKBENCH_STARTED_ACTIONS]).optional(),
   worktreeRoot: ChannelPath,
   commonDirectory: ChannelPath,
+  // Feature 027 contract Δ4: a background fetch. Only a `sync` frame with action `fetch` carries it.
+  background: z.literal(true).optional(),
 };
 const DIRECTED: readonly string[] = ["applyHunk", "applyFile", "applyFiles"];
 const SYNC: readonly string[] = SYNC_ACTIONS;
@@ -1072,10 +1165,11 @@ const WORKBENCH: readonly string[] = WORKBENCH_STARTED_ACTIONS;
 // Contract §6 "Mutation frames": a hunk or file action carries its direction, and no other kind carries one.
 // Feature 003 contract Δ3: only a file action takes `resolve`. Contract Δ6: a `sync` frame carries its action, and no other kind carries one.
 // Feature 004 contract Δ6: a `workbench` frame carries its action, and an `applyFiles` frame carries `stage` or `unstage`.
-const directionRule = (frame: { kind: string; direction?: string; action?: string }) =>
+const directionRule = (frame: { kind: string; direction?: string; action?: string; background?: true }) =>
   DIRECTED.includes(frame.kind) === (frame.direction !== undefined) &&
   (frame.kind === "applyFile" || !DIRECTED.includes(frame.kind) || Direction.safeParse(frame.direction).success) &&
-  (frame.kind === "sync" ? SYNC.includes(frame.action ?? "") : frame.kind === "workbench" ? WORKBENCH.includes(frame.action ?? "") : frame.action === undefined);
+  (frame.kind === "sync" ? SYNC.includes(frame.action ?? "") : frame.kind === "workbench" ? WORKBENCH.includes(frame.action ?? "") : frame.action === undefined) &&
+  (frame.background === undefined || (frame.kind === "sync" && frame.action === "fetch"));
 export const StartedCall = z.strictObject(startedFields).refine(directionRule);
 export type MutationStarted = z.infer<typeof StartedCall>;
 
@@ -1090,12 +1184,25 @@ export type MarkerFailure = (typeof MARKER_FAILURES)[number];
 const started = { type: z.literal("started"), ...call };
 export const StartedReply = z.union([
   z.strictObject({ ...started, markerId: Identifier }).meta({ title: "StartedMarker" }),
-  z.strictObject({ ...started, busy: z.literal(true) }).meta({ title: "StartedBusy" }),
+  // Feature 027 contract Δ4: `yield` is a background fetch that did not yield within BACKGROUND_YIELD_MS.
+  z.strictObject({ ...started, busy: z.literal(true), reason: z.enum(["yield"]).optional() }).meta({ title: "StartedBusy" }),
   // `folder` is the `recovery` folder path.
   z.strictObject({ ...started, failure: z.enum(MARKER_FAILURES), folder: ChannelPath }).meta({ title: "StartedFailure" }),
   z.strictObject({ type: z.literal("started"), ...walkDeadline }).meta({ title: "StartedDeadline" }),
 ]);
 export const MutationReply = z.xor([StartedReply.meta({ title: "StartedGroup" }), Refused]);
+
+// ---- `signal` frames (feature 027 contract Δ3) ----
+
+// Data-model §1 under its contract field names.
+export const BACKGROUND_FETCH_FIELDS = { enabled: z.boolean(), minutes: z.int().min(BACKGROUND_MINUTES_MIN).max(BACKGROUND_MINUTES_MAX), remotes: z.enum(["default", "all"]) };
+// Shell to service only. A signal has no `callId` and gets no reply.
+export const ShellSignal = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("yield"), operationId: Identifier }).meta({ title: "YieldSignal" }),
+  z.strictObject({ type: z.literal("windowShown") }).meta({ title: "WindowShownSignal" }),
+  // Contract gap G3: the 003 `sshClient` goes with the setting.
+  z.strictObject({ type: z.literal("backgroundSettings"), ...BACKGROUND_FETCH_FIELDS, sshClient: z.enum(["git", "plink"]) }).meta({ title: "BackgroundSettingsSignal" }),
+]).meta({ title: "ShellSignal" });
 
 // ---- `trust` frames (contract §7 "Trust approval store", feature 004 contract Δ6) ----
 
@@ -1143,8 +1250,11 @@ const confirm = {
   details: TrustDetails,
 };
 const revoke = { type: z.literal("revoke"), commonDirectory: ChannelPath };
+// Feature 025 contract Δ4: the action that the run confirmation names. Initialize starts no submodule program (research.md R6).
+export const CONFIRM_RUN_ACTIONS = ["submodule-update", "submodule-remove", "submodule-sync"] as const;
 const confirmRun = {
   type: z.literal("confirmRun"),
+  action: z.enum(CONFIRM_RUN_ACTIONS),
   worktreeRoot: ChannelPath,
   submodulePaths: z.array(ChannelPath).min(1).max(SUBMODULE_REVIEW_SUBMODULES),
   programCount: z.int().min(1),

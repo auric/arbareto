@@ -1,0 +1,140 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "unset"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "title": "TemplateUnset"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "repositoryScoped"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "system",
+            "global",
+            "local",
+            "worktree",
+            "command",
+            "submodule",
+            "unknown"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "path",
+        "scope"
+      ],
+      "additionalProperties": false,
+      "title": "TemplateRepositoryScoped"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "loaded"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "system",
+            "global",
+            "local",
+            "worktree",
+            "command",
+            "submodule",
+            "unknown"
+          ]
+        },
+        "origin": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "path",
+        "scope",
+        "origin",
+        "text"
+      ],
+      "additionalProperties": false,
+      "title": "TemplateLoaded"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "refused"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "system",
+            "global",
+            "local",
+            "worktree",
+            "command",
+            "submodule",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "TEMPLATE_MISSING",
+            "TEMPLATE_NOT_FILE",
+            "TEMPLATE_TOO_LARGE",
+            "TEMPLATE_NOT_TEXT",
+            "TEMPLATE_READ_FAILED"
+          ]
+        },
+        "errno": {
+          "type": "string",
+          "maxLength": 32
+        }
+      },
+      "required": [
+        "state",
+        "path",
+        "scope",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "TemplateRefused"
+    }
+  ],
+  "title": "ReadCommitTemplateResult"
+}

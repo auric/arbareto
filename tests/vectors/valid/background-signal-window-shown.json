@@ -1,0 +1,5 @@
+{
+  "schema": "signal",
+  "expected": "valid",
+  "text": "{\"type\":\"windowShown\"}"
+}

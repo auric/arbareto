@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import type { TrustReport } from "../trust/TrustChip";
 import { BUSY_REASON } from "./ChangesPane";
+import { DefaultViewButton, VIEW_TEXT, viewBlocks } from "./DiffToolbar";
 import type { LineState } from "./ComparisonView";
 import { changeRows, pickLines, rowOf, type LineRange, type Patch } from "./hunk-mapping";
 import { LIMITATION_TEXT } from "./limitation-text";
@@ -183,7 +184,7 @@ export function ReasonLine({ parts }: { parts: readonly ReasonPart[] }) {
     );
   });
   return (
-    <p data-slot="reason-line" className="flex basis-full items-center gap-1 truncate text-muted-text" style={{ height: "var(--h-reason-line)", lineHeight: "var(--h-reason-line)" }}>
+    <p data-slot="reason-line" className="order-last flex basis-full items-center gap-1 truncate text-muted-text" style={{ height: "var(--h-reason-line)", lineHeight: "var(--h-reason-line)" }}>
       {shown.size === 0 ? null : <WarningIcon />}
       <span className="truncate">
         {nodes}
@@ -198,6 +199,8 @@ function hunkReason(props: HunkControlsProps): string | null {
   const { comparison } = props;
   return (
     (props.blocked === "running" ? RUNNING_REASON : null) ??
+    // Feature 016 plan.md D5: the service refuses a non-default view with `view-options`.
+    (viewBlocks(comparison.view) ? VIEW_TEXT.block : null) ??
     stagingReason(props) ??
     (comparison.support !== "supported" ? (comparison.support === null ? COMPARISON_INCOMPLETE : LIMITATION_TEXT[comparison.support]) : null) ??
     (comparison.completeness.state !== "complete" ? COMPARISON_INCOMPLETE : null) ??
@@ -211,6 +214,7 @@ function revertBlock(props: HunkControlsProps): string | null {
   const { comparison } = props;
   return (
     (props.blocked === "running" ? RUNNING_REASON : props.blocked ? BLOCKED_TEXT[props.blocked] : null) ??
+    (viewBlocks(comparison.view) ? VIEW_TEXT.block : null) ??
     (props.category === "untracked" ? revertReason("untracked", "")! : null) ??
     (props.category === "staged" && props.unstagedToo ? revertReason("unstaged-changes", "")! : null) ??
     (comparison.support !== "supported" ? (comparison.support === null ? COMPARISON_INCOMPLETE : LIMITATION_TEXT[comparison.support]) : null) ??
@@ -367,7 +371,10 @@ export function HunkControls(props: HunkControlsProps) {
   const lineReason = pick === undefined ? null : (blockReason ?? (comparison.fileChange === null ? COMPARISON_INCOMPLETE : null) ?? (pick === null ? MAPPING_FAILED : pick.ok ? null : LINE_TEXT[pick.reason as keyof typeof LINE_TEXT]));
   const quiet = quietBlock(props.blocked);
   const lineHunk = picked === null ? undefined : comparison.hunks[picked.hunk];
+  const viewBlocked = viewBlocks(comparison.view);
   const runLines = (direction: "stage" | "unstage") => {
+    // Plan.md D9 VIEW_BLOCK_S and VIEW_BLOCK_U (mockup board M2): S or U states the action in the reason line and sends nothing.
+    if (viewBlocked) return void ((direction === "unstage") === unstage && setNotice({ comparisonId: comparison.comparisonId, text: unstage ? VIEW_TEXT.blockUnstage : VIEW_TEXT.blockStage }));
     if ((direction === "unstage") !== unstage || lineReason !== null || picked === null || lineHunk === undefined) return;
     void act({ hunk: lineHunk, ordinals: picked.lines });
   };
@@ -375,6 +382,8 @@ export function HunkControls(props: HunkControlsProps) {
   const revert = revertState(props);
   const runRevert = () => {
     if (props.onRevert === undefined) return;
+    // Mockup board M2: R states the 008 REVERT_UNAVAILABLE lead in the reason line and opens no modal.
+    if (viewBlocked) return setNotice({ comparisonId: comparison.comparisonId, text: REVERT_UNAVAILABLE(actionName(revert.lines?.label ?? REVERT_HUNK_LABEL)) });
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const refuse = (label: string, reason: string) => props.onRevertRefused?.(`${REVERT_UNAVAILABLE(actionName(label))} ${reason}`);
     const lines = revert.lines;
@@ -420,11 +429,12 @@ export function HunkControls(props: HunkControlsProps) {
             </Button>
           </RunningTooltip>
         )}
+        {viewBlocked ? <DefaultViewButton /> : null}
       </div>
       <ReasonLine
         parts={[
-          { id: ids.action, text: actionReason, quiet },
-          { id: ids.notice, text: shownNotice },
+          // Mockup board M2: after S, U, or R, the action lead comes before VIEW_BLOCK.
+          ...(viewBlocked ? [{ id: ids.notice, text: shownNotice }, { id: ids.action, text: actionReason, quiet }] : [{ id: ids.action, text: actionReason, quiet }, { id: ids.notice, text: shownNotice }]),
           { id: ids.lines, text: lineReason === null ? null : `${linesLabel(unstage, lineCount)} is unavailable: ${lineReason}`, quiet },
           ...reasons,
           { id: ids.previous, text: navReason.previous },

@@ -11,7 +11,9 @@ use serde_json::Value;
 
 use crate::close::Mutation;
 use crate::process_requests::{Code, path};
-use crate::settings::{TRUST_RECORD_BYTES, utc_time};
+use crate::settings::{
+    BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, TRUST_RECORD_BYTES, utc_time,
+};
 use crate::wsl::WslIdentity;
 
 const INVALID: Code = Code::InvalidRequest;
@@ -37,6 +39,11 @@ const REMOTE_BRANCH_PREFIX: &str = "refs/remotes/";
 pub(crate) const REVERT_FILE_BYTES: usize = 2_117_152;
 /// Contract §5 `FILE_FACT_ENTRIES`: the most folder names of one `fileReplace` `working` frame.
 const REPLACE_FOLDERS: usize = 64;
+/// Feature 027 data-model §4 `output`: `src/contracts/limits.ts` `COMMIT_OUTPUT_TAIL_BYTES` and `COMMIT_OUTPUT_TAIL_LINES`.
+const OUTPUT_TAIL_BYTES: usize = 16 * 1024;
+const OUTPUT_TAIL_LINES: usize = 100;
+/// `src/contracts/limits.ts` `SYNC_REMOTES`: the most entries of the event list `failures`.
+const SYNC_REMOTES: usize = 256;
 
 macro_rules! generated {
     ($($module:ident),*) => {
@@ -60,7 +67,9 @@ generated!(
     process_request,
     process_reply,
     mutation_reply,
-    trust_reply
+    trust_reply,
+    signal,
+    event
 );
 
 /// serde also reads a struct from a JSON array, but the schema permits only an object there.
@@ -145,6 +154,13 @@ pub fn native_first(
         Some("openSubmodule") => payload["path"]
             .as_str()
             .is_some_and(|path| path.split('/').all(crate::file_facts::is_component)),
+        // Feature 027 data-model §1: typify drops the integer range of `minutes`.
+        Some("setBackgroundFetch") => payload["minutes"]
+            .as_u64()
+            .is_some_and(|minutes| {
+                (u64::from(BACKGROUND_MINUTES_MIN)..=u64::from(BACKGROUND_MINUTES_MAX))
+                    .contains(&minutes)
+            }),
         // Feature 006 data-model §8: typify drops the item bound and the repeat rule of `languages`.
         Some("setSpelling") => payload["languages"].as_array().is_some_and(|ids| {
             ids.len() <= SPELLING_LANGUAGES
@@ -153,6 +169,13 @@ pub fn native_first(
                     .enumerate()
                     .all(|(index, id)| !ids[..index].contains(id))
         }),
+        // Feature 018 contract Δ3 `saveTextFile`: typify drops the `suggestedName` const and counts characters, not bytes.
+        Some("saveTextFile") => {
+            payload["suggestedName"] == crate::dialogs::SAVE_TEXT_FILE_NAME
+                && payload["text"]
+                    .as_str()
+                    .is_some_and(|text| text.len() <= crate::dialogs::SAVE_TEXT_FILE_BYTES)
+        }
         _ => true,
     };
     if fits {
@@ -172,10 +195,11 @@ pub fn mutation_request(
         kind,
         direction,
         action,
+        background,
         ..
     } = &request
     {
-        Mutation::of(*kind, *direction, *action).ok_or(INVALID)?;
+        Mutation::of(*kind, *direction, *action, *background).ok_or(INVALID)?;
     }
     Ok(request)
 }
@@ -372,6 +396,23 @@ pub(crate) fn temp_remove(request: &process_request::TempRemove) -> Result<(), C
     Ok(())
 }
 
+/// `src/contracts/limits.ts` `WORKTREE_RECORDS`: the key bound of a `keyFiles` frame (feature 022 contract Δ5).
+pub(crate) const KEY_FILES_WORKTREES: usize = 1000;
+
+/// Feature 022 contract Δ5 `keyFiles`: typify drops the key bound. The settings load drops an entry with an empty remote or a NUL.
+pub(crate) fn key_files(request: &process_request::KeyFiles) -> Result<(), Code> {
+    let name = |text: &str| !text.is_empty() && !text.contains('\0');
+    let keys = request.worktree_keys.len();
+    if keys == 0
+        || keys > KEY_FILES_WORKTREES
+        || !name(&request.remote)
+        || request.to.as_ref().is_some_and(|to| !name(to))
+    {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
 /// Contract Δ6 (batch 1 review): a Git temporary file is one name component, never `.git` in any ASCII case.
 fn temp_name(name: &str) -> bool {
     crate::file_facts::is_component(name) && !name.eq_ignore_ascii_case(".git")
@@ -402,9 +443,15 @@ pub fn progress(value: &Value) -> bool {
             // Feature 005 contract Δ2.
             Some(P::Blame) => Some(&["blamed", "total"]),
             Some(P::Config) => Some(&["keyIndex", "keyCount"]),
+            // Feature 017 plan.md D5 G34a.
+            Some(P::DeleteMergedBranches) => Some(&["branchIndex", "branchCount"]),
             Some(P::Dictionary) => Some(&["received", "total"]),
             // Feature 013 contract Δ2.
             Some(P::Difftool) => Some(&["open"]),
+            // Feature 025 contract Δ4.
+            Some(P::Integrate) => Some(&["step", "stepCount"]),
+            // Feature 019 contract Δ5.
+            Some(P::HistoryFind) => Some(&["searched"]),
             Some(
                 P::SwitchStash
                 | P::SwitchCheckout
@@ -429,7 +476,9 @@ pub fn progress(value: &Value) -> bool {
                 // Feature 015 contract Δ2.
                 | P::StashPush
                 | P::StashApply
-                | P::StashDrop,
+                | P::StashDrop
+                // Feature 024 contract Δ3.
+                | P::Bisect,
             ) => Some(&[]),
             _ => None,
         };
@@ -443,6 +492,69 @@ pub fn progress(value: &Value) -> bool {
                     .all(|key| allowed.contains(&key.as_str()))
             })
     })
+}
+
+/// Feature 027 contract Δ1 and data-model §4: the `backgroundFetch` event. typify drops the `type` constant,
+/// the date rule of `at`, and the bytes and lines bound of `output`.
+pub fn event(value: &Value) -> bool {
+    let tail_lines = |tail: &str| {
+        if tail.is_empty() {
+            0
+        } else {
+            tail.matches('\n').count() + usize::from(!tail.ends_with('\n'))
+        }
+    };
+    typed::<event::ServiceEvent>(value).is_some_and(|event| {
+        value["type"] == "backgroundFetch"
+            && value.get("changed").is_none_or(|changed| changed.as_u64().is_some())
+            && utc_time(&event.at).is_some()
+            && event.remote.as_deref().is_none_or(|remote| !remote.is_empty())
+            && event.output.as_deref().is_none_or(|output| {
+                output.len() <= OUTPUT_TAIL_BYTES && tail_lines(output) <= OUTPUT_TAIL_LINES
+            })
+            && failures_valid(value, tail_lines)
+            && skipped_valid(value)
+    })
+}
+
+/// User decision 2026-12-14 (G8): a `fetched` or `failed` end event can carry `skipped` with 1 to `SYNC_REMOTES` entries.
+/// A `skipped` end event carries 2 or more, and its top-level `remote`, `reason`, and `value` equal the first entry.
+/// Orchestrator default 2026-12-14: only an entry of reason `helper` carries `value`.
+fn skipped_valid(value: &Value) -> bool {
+    let Some(skipped) = value.get("skipped") else {
+        return true;
+    };
+    let Some(list) = skipped.as_array() else {
+        return false;
+    };
+    !list.is_empty()
+        && list.len() <= SYNC_REMOTES
+        && list.iter().all(|s| s["remote"].as_str().is_some_and(|remote| !remote.is_empty()))
+        && list.iter().all(|s| s.get("value").is_none() || s["reason"] == "helper")
+        && (value["outcome"] == "fetched"
+            || value["outcome"] == "failed"
+            || (value["outcome"] == "skipped"
+                && list.len() >= 2
+                && ["remote", "reason", "value"].iter().all(|key| value.get(key) == list[0].get(key))))
+}
+
+/// User decision 2026-12-14 (G7): only `failed` carries `failures`, with 1 to `SYNC_REMOTES` entries.
+/// All outputs together keep the `output` bound. The top-level `remote`, `exitCode`, and `output` equal the first entry.
+fn failures_valid(value: &Value, tail_lines: impl Fn(&str) -> usize) -> bool {
+    let Some(failures) = value.get("failures") else {
+        return value["outcome"] != "failed";
+    };
+    let Some(list) = failures.as_array() else {
+        return false;
+    };
+    let outputs = || list.iter().map(|f| f["output"].as_str().unwrap_or(""));
+    value["outcome"] == "failed"
+        && !list.is_empty()
+        && list.len() <= SYNC_REMOTES
+        && list.iter().all(|f| f["remote"].as_str().is_some_and(|remote| !remote.is_empty()))
+        && outputs().map(str::len).sum::<usize>() <= OUTPUT_TAIL_BYTES
+        && outputs().map(&tail_lines).sum::<usize>() <= OUTPUT_TAIL_LINES
+        && ["remote", "exitCode", "output"].iter().all(|key| value.get(key) == list[0].get(key))
 }
 
 /// The `process`, `mutation`, and `trust` refused codes are one contract §6 list. typify gives each schema its own enum.
@@ -481,6 +593,7 @@ pub mod reply {
 
     use super::{mutation_reply as m, process_reply as p, trust_reply as t, typed};
     use crate::bootstrap::PhysicalIdentity;
+    use crate::network::{CostType, Facts};
     use crate::process_requests::{Destination, encode_base64};
     use crate::putty::Unavailable;
     use crate::settings::{hex, sha256};
@@ -1280,6 +1393,21 @@ pub mod reply {
         }))
     }
 
+    /// Feature 022 contract Δ5 `keyFiles`: `saved` with the number of moved or deleted entries, or `failed` (`None`).
+    pub fn key_files(call_id: &str, saved: Option<usize>) -> Value {
+        encode(p::ProcessReply::KeyFilesGroup(match saved {
+            Some(number) => p::KeyFilesGroup::Saved {
+                call_id: field(call_id),
+                count: count(number),
+                type_: "keyFiles".into(),
+            },
+            None => p::KeyFilesGroup::Failed {
+                call_id: field(call_id),
+                type_: "keyFiles".into(),
+            },
+        }))
+    }
+
     /// Feature 013 contract Δ4 "WSL move script": the reply of the `move` record. `None`: the process ended without a
     /// record, so the outcome is unknown. It gets the frame of the walk deadline, and a fresh read decides.
     pub fn file_move_wsl(call_id: &str, moved: Option<crate::wsl::Moved>) -> Value {
@@ -1480,11 +1608,74 @@ pub mod reply {
         }))
     }
 
-    pub fn started_busy(call_id: &str) -> Value {
+    /// Feature 027 contract Δ4: reason `yield` after a yield wait of `BACKGROUND_YIELD_MS`.
+    pub fn started_busy(call_id: &str, reason: Option<m::StartedBusyReason>) -> Value {
         encode(m::MutationReply::StartedGroup(m::StartedGroup::Busy {
             busy: true,
             call_id: field(call_id),
+            reason,
             type_: "started".into(),
+        }))
+    }
+
+    /// Feature 027 contract Δ4: the `yield` signal with the `operationId` of the background fetch.
+    pub fn yield_signal(operation_id: &str) -> Value {
+        json!({ "type": "yield", "operationId": operation_id })
+    }
+
+    /// Feature 027 contract Δ2 and Δ3: the `backgroundSettings` signal. `remotes` and `ssh_client` are contract enum texts.
+    pub fn background_settings(
+        enabled: bool,
+        minutes: u32,
+        remotes: &str,
+        ssh_client: &str,
+    ) -> Value {
+        json!({ "type": "backgroundSettings", "enabled": enabled, "minutes": minutes, "remotes": remotes, "sshClient": ssh_client })
+    }
+
+    /// Feature 027 contract Δ3: the `windowShown` signal.
+    pub fn window_shown() -> Value {
+        json!({ "type": "windowShown" })
+    }
+
+    /// Feature 027 contract Δ3 `networkFacts`: the reply group of data-model §5.
+    /// typify drops the `const: true` of `unsupported` and `failed`, so the builder sets both.
+    pub fn network_facts(call_id: &str, facts: Facts) -> Value {
+        encode(p::ProcessReply::NetworkFactsGroup(match facts {
+            Facts::Result {
+                profile,
+                cost_type,
+                roaming,
+                over_data_limit,
+                background_restricted,
+                visible,
+                minimized,
+            } => p::NetworkFactsGroup::Result {
+                background_restricted,
+                call_id: field(call_id),
+                cost_type: match cost_type {
+                    CostType::Unrestricted => p::NetworkFactsResultCostType::Unrestricted,
+                    CostType::Fixed => p::NetworkFactsResultCostType::Fixed,
+                    CostType::Variable => p::NetworkFactsResultCostType::Variable,
+                    CostType::Unknown => p::NetworkFactsResultCostType::Unknown,
+                },
+                minimized,
+                over_data_limit,
+                profile,
+                roaming,
+                type_: "networkFacts".into(),
+                visible,
+            },
+            Facts::Unsupported => p::NetworkFactsGroup::Unsupported {
+                call_id: field(call_id),
+                type_: "networkFacts".into(),
+                unsupported: true,
+            },
+            Facts::Failed => p::NetworkFactsGroup::Failed {
+                call_id: field(call_id),
+                failed: true,
+                type_: "networkFacts".into(),
+            },
         }))
     }
 
@@ -1621,7 +1812,7 @@ mod tests {
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
     /// The same holds for the `chooseWorktreeFolder` result.
-    const NOT_READ: [&str; 52] = [
+    const NOT_READ: [&str; 66] = [
         "service-envelope",
         "open-recent-repository-result",
         "recent-repositories-result",
@@ -1681,6 +1872,28 @@ mod tests {
         "read-tree-file-result",
         // Feature 015 contract Δ1.
         "read-stashes-result",
+        // Feature 018 contract Δ1 and Δ3. The shell writes the `saveTextFile` result and never reads it.
+        "read-command-log-result",
+        "save-text-file-result",
+        // Feature 020 contract Δ4 to Δ7.
+        "read-commit-identity-result",
+        "read-earlier-messages-result",
+        "read-commit-template-result",
+        "read-fixup-target-result",
+        // Feature 023 contract Δ1.
+        "read-rebase-range-result",
+        // Feature 022 contract Δ3.
+        "list-remotes-result",
+        // Feature 027 contract Δ3. The shell writes signals and never reads them.
+        "signal",
+        // Feature 019 contract Δ3 and Δ5.
+        "resolve-revision-result",
+        "find-history-row-result",
+        // Feature 026 contract Δ1, Δ2.
+        "search-files-result",
+        "read-working-file-result",
+        // Feature 016 contract Δ3.
+        "read-compare-changes-result",
     ];
 
     /// The result of the shell code path for one vector. `None`: the shell reads no value of that schema.
@@ -1717,6 +1930,8 @@ mod tests {
             "handshake" => strict(text)
                 .and_then(|value| handshake(&value).map(drop).map_err(|code| text_of(&code))),
             "progress" => strict(text).and_then(|value| valid(progress(&value))),
+            // Feature 027 contract Δ1: `renderer_message` reads the event through `event`.
+            "event" => strict(text).and_then(|value| valid(event(&value))),
             "wsl-request" => strict(text)
                 .and_then(|value| wsl_request(&value).map(drop).map_err(|code| text_of(&code))),
             // `ProcessRequests::dispatch` reads the `type` value, then its generated type (contract §6 "Channel frames").
@@ -1737,6 +1952,7 @@ mod tests {
                                 | "terminal"
                                 | "shadow"
                                 | "indexPublish"
+                                | "networkFacts"
                         )
                     ) =>
                 {
@@ -1755,6 +1971,10 @@ mod tests {
                         .and_then(|request| working_replace(&request))
                         .map_err(|code| text_of(&code))
                 }
+                Ok(value) if value["type"] == "keyFiles" => typed(&value)
+                    .ok_or(INVALID)
+                    .and_then(|request| key_files(&request))
+                    .map_err(|code| text_of(&code)),
                 Ok(value) if value["type"] == "tempRemove" => typed(&value)
                     .ok_or(INVALID)
                     .and_then(|request| temp_remove(&request))
@@ -1855,9 +2075,16 @@ mod tests {
         // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
         // Feature 013 T015 adds 2 `native-first-envelope`, 1 `mutation-request`, and 1 `run` vector (contract Δ8).
         // Feature 015 T022 adds 1 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2).
+        // Feature 018 T018 adds 2 `native-first-envelope` vectors for `saveTextFile` (contract Δ3).
+        // Feature 025 T047 adds 4 `confirmRun` vectors of the `action` field (contract Δ4).
+        // Feature 022 T013 adds 5 `keyFiles` request vectors (contract Δ5).
+        // Feature 027 T011 adds 4 `native-first-envelope`, 3 `mutation-request`, 2 `networkFacts`, and 5 `event` vectors (contract Δ1 to Δ4).
+        // Feature 017 T009 and T029 add 2 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2, plan.md D5).
+        // Feature 027 G7 and G8 add 3 `event` vectors of the list `failures` and 4 of the list `skipped` (user decisions 2026-12-14).
+        // A `skipped` entry with a helper `value` and a refused `value: null` add 2 `event` vectors (orchestrator default 2026-12-14).
         assert_eq!(
             checked,
-            if cfg!(windows) { 293 } else { 288 },
+            if cfg!(windows) { 331 } else { 326 },
             "shell-read vectors"
         );
     }
@@ -1871,6 +2098,8 @@ mod tests {
             RegisterResultResult, WslExit, WslFilesResultsResultsItem as WslFile,
         };
         use trust_reply::ConfirmRunReplyResult;
+
+        use crate::network::{CostType, Facts};
 
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/vectors/valid");
         println!("ORIGIN {}", root.display());
@@ -1938,6 +2167,17 @@ mod tests {
             Fact::Other,
             reply::error_fact(1, FileFactErrorCode::AccessDenied),
         ];
+        // Feature 027: the `networkFacts` vectors use this call ID.
+        let network_call = "0f0f0f0f-0000-4000-8000-000000000003";
+        let offline = Facts::Result {
+            profile: false,
+            cost_type: CostType::Unknown,
+            roaming: false,
+            over_data_limit: false,
+            background_restricted: false,
+            visible: true,
+            minimized: false,
+        };
         let cases = [
             (
                 reply::output(call, OutputStream::Stderr, "YWJj"),
@@ -2178,8 +2418,39 @@ mod tests {
                 json!({ "type": "started", "callId": call, "markerId": other }),
             ),
             (
-                reply::started_busy(call),
+                reply::started_busy(call, None),
                 json!({ "type": "started", "callId": call, "busy": true }),
+            ),
+            (
+                reply::started_busy(
+                    "0f0f0f0f-0000-4000-8000-000000000003",
+                    Some(mutation_reply::StartedBusyReason::Yield),
+                ),
+                vector("background-started-reply-busy-yield.json"),
+            ),
+            (
+                reply::yield_signal("0f0f0f0f-0000-4000-8000-000000000004"),
+                vector("background-signal-yield.json"),
+            ),
+            (
+                reply::background_settings(true, 15, "all", "plink"),
+                json!({ "type": "backgroundSettings", "enabled": true, "minutes": 15, "remotes": "all", "sshClient": "plink" }),
+            ),
+            (
+                reply::network_facts(network_call, offline),
+                vector("background-network-facts-reply.json"),
+            ),
+            (
+                reply::network_facts(network_call, Facts::Unsupported),
+                vector("background-network-facts-reply-unsupported.json"),
+            ),
+            (
+                reply::network_facts(network_call, Facts::Failed),
+                vector("background-network-facts-reply-failed.json"),
+            ),
+            (
+                reply::window_shown(),
+                vector("background-signal-window-shown.json"),
             ),
             (
                 reply::started_failure(
@@ -2230,6 +2501,34 @@ mod tests {
         for data in ["YWJj", "YQ==", "YWI="] {
             let built = reply::output(call, OutputStream::Stdout, data);
             assert!(typed::<process_reply::Output>(&built).is_some(), "{built}");
+        }
+        // Feature 027: `reply::background_settings` builds its form by hand, so the generated signal type checks it here.
+        for (enabled, minutes, remotes, client) in
+            [(false, 5, "default", "git"), (true, 1_440, "all", "plink")]
+        {
+            let built = reply::background_settings(enabled, minutes, remotes, client);
+            assert!(typed::<signal::ShellSignal>(&built).is_some(), "{built}");
+        }
+        let built = reply::yield_signal(call);
+        assert!(typed::<signal::ShellSignal>(&built).is_some(), "{built}");
+        let built = reply::window_shown();
+        assert!(typed::<signal::ShellSignal>(&built).is_some(), "{built}");
+        // Feature 027 contract Δ3: each `networkFacts` reply reads through the generated reply group.
+        let metered = Facts::Result {
+            profile: true,
+            cost_type: CostType::Fixed,
+            roaming: true,
+            over_data_limit: true,
+            background_restricted: true,
+            visible: false,
+            minimized: true,
+        };
+        for facts in [offline, metered, Facts::Unsupported, Facts::Failed] {
+            let built = reply::network_facts(call, facts);
+            assert!(
+                typed::<process_reply::NetworkFactsGroup>(&built).is_some(),
+                "{built}"
+            );
         }
         assert_eq!(deadline("identity"), vector("identity-reply-deadline.json"));
         for (built, expected) in cases {
@@ -2378,6 +2677,11 @@ mod tests {
             "skip",
             // Feature 011 contract Δ6.
             "delete-remote-branch",
+            // Feature 022 contract Δ1.
+            "prune-check",
+            // Feature 017 contract Δ2.
+            "push-tag",
+            "delete-remote-tag",
         ] {
             assert!(
                 started(json!({ "kind": "sync", "action": action })),
@@ -2514,6 +2818,8 @@ mod tests {
             "stash-push",
             "stash-apply",
             "stash-drop",
+            // Feature 024 contract Δ3.
+            "bisect",
         ];
         for phase in bare {
             assert!(progress(&event(phase, json!({}))), "{phase}");
@@ -2527,6 +2833,14 @@ mod tests {
         for (phase, own, foreign) in [
             ("stage-files", ["fileIndex", "fileCount"], "keyIndex"),
             ("config", ["keyIndex", "keyCount"], "fileIndex"),
+            // Feature 025 contract Δ4.
+            ("integrate", ["step", "stepCount"], "fileIndex"),
+            // Feature 017 plan.md D5 G34a.
+            (
+                "delete-merged-branches",
+                ["branchIndex", "branchCount"],
+                "fileIndex",
+            ),
         ] {
             assert!(progress(&event(phase, json!({}))), "{phase}");
             assert!(
@@ -2575,6 +2889,25 @@ mod tests {
             "stash-pop",
             "stash-drop",
             "stash-branch",
+            // Feature 024 contract Δ3.
+            "bisect-start",
+            "bisect-mark",
+            "bisect-next",
+            "bisect-stop",
+            // Feature 025 contract Δ1.
+            "submodule-add",
+            "submodule-sync",
+            "submodule-init",
+            "submodule-remove",
+            "submodule-leftovers",
+            // Feature 022 contract Δ1.
+            "remote-change",
+            "remote-prune",
+            // Feature 017 contract Δ1.
+            "delete-tag",
+            "delete-merged-branches",
+            "set-upstream",
+            "unset-upstream",
         ] {
             assert!(
                 started(json!({ "kind": "workbench", "action": action })),

@@ -26,7 +26,8 @@ const encoder = new TextEncoder();
 
 // `onSessionChange` runs after a `service-session` event, when the bridge holds the new session.
 // `onTextScale` gets the payload of each `text-scale` event.
-export function createBridge(onSessionChange?: () => void, onTextScale?: (value: unknown) => void) {
+// `onBackgroundFetch` gets the payload of each `background-fetch` event. The shell checked it against `event.schema.json` (feature 027 contract Δ1).
+export function createBridge(onSessionChange?: () => void, onTextScale?: (value: unknown) => void, onBackgroundFetch?: (event: unknown) => void) {
   const pending = new Map<string, { resolve: (response: BridgeResponse) => void; onProgress?: OnProgress; operationId?: string }>();
 
   function send(operation: OperationName, envelope: Record<string, unknown>, onProgress?: OnProgress): Promise<BridgeResponse> {
@@ -78,6 +79,8 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     }),
     // Contract §2: the Windows text scale factor after each `TextScaleFactorChanged` event.
     listen<unknown>("text-scale", ({ payload }) => onTextScale?.(payload)),
+    // Feature 027 contract Δ1: the data-model §4 `backgroundFetch` event.
+    listen<unknown>("background-fetch", ({ payload }) => onBackgroundFetch?.(payload)),
   ];
   for (const subscription of subscriptions) subscription.catch(() => {});
   let session = readSession();
@@ -113,6 +116,12 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     applyFile: <T extends Target<"applyFile">>(target: Exact<"applyFile", T>, payload: Payload<"applyFile">, onProgress?: OnProgress) => call("applyFile", target, payload, onProgress),
     reviewCommit: <T extends Target<"reviewCommit">>(target: Exact<"reviewCommit", T>, payload: Payload<"reviewCommit">, onProgress?: OnProgress) => call("reviewCommit", target, payload, onProgress),
     commit: <T extends Target<"commit">>(target: Exact<"commit", T>, payload: Payload<"commit">, onProgress?: OnProgress) => call("commit", target, payload, onProgress),
+    // Feature 020 contract Δ4 to Δ7.
+    readCommitIdentity: <T extends Target<"readCommitIdentity">>(target: Exact<"readCommitIdentity", T>, onProgress?: OnProgress) => call("readCommitIdentity", target, {}, onProgress),
+    readEarlierMessages: <T extends Target<"readEarlierMessages">>(target: Exact<"readEarlierMessages", T>, onProgress?: OnProgress) => call("readEarlierMessages", target, {}, onProgress),
+    readCommitTemplate: <T extends Target<"readCommitTemplate">>(target: Exact<"readCommitTemplate", T>, payload: Payload<"readCommitTemplate">, onProgress?: OnProgress) =>
+      call("readCommitTemplate", target, payload, onProgress),
+    readFixupTarget: <T extends Target<"readFixupTarget">>(target: Exact<"readFixupTarget", T>, payload: Payload<"readFixupTarget">, onProgress?: OnProgress) => call("readFixupTarget", target, payload, onProgress),
     reviewSubmodules: <T extends Target<"reviewSubmodules">>(target: Exact<"reviewSubmodules", T>, payload: Payload<"reviewSubmodules">, onProgress?: OnProgress) =>
       call("reviewSubmodules", target, payload, onProgress),
     updateSubmodules: <T extends Target<"updateSubmodules">>(target: Exact<"updateSubmodules", T>, payload: Payload<"updateSubmodules">, onProgress?: OnProgress) =>
@@ -183,6 +192,33 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     saveFiles: (payload: Payload<"saveFiles">, onProgress?: OnProgress) => call("saveFiles", {}, payload, onProgress),
     // Feature 015 contract Δ1.
     readStashes: <T extends Target<"readStashes">>(target: Exact<"readStashes", T>, onProgress?: OnProgress) => call("readStashes", target, {}, onProgress),
+    // Feature 018 contract Δ3.
+    checkForUpdate: (onProgress?: OnProgress) => call("checkForUpdate", {}, {}, onProgress),
+    readUpdateStatus: (onProgress?: OnProgress) => call("readUpdateStatus", {}, {}, onProgress),
+    setUpdateCheck: (payload: Payload<"setUpdateCheck">, onProgress?: OnProgress) => call("setUpdateCheck", {}, payload, onProgress),
+    // Feature 018 contract Δ1 and Δ3.
+    readCommandLog: (payload: Payload<"readCommandLog">, onProgress?: OnProgress) => call("readCommandLog", {}, payload, onProgress),
+    clearCommandLog: (onProgress?: OnProgress) => call("clearCommandLog", {}, {}, onProgress),
+    saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => call("saveTextFile", {}, payload, onProgress),
+    // Feature 024 contract Δ2.
+    readBisect: <T extends Target<"readBisect">>(target: Exact<"readBisect", T>, onProgress?: OnProgress) => call("readBisect", target, {}, onProgress),
+    readRebaseRange: <T extends Target<"readRebaseRange">>(target: Exact<"readRebaseRange", T>, payload: Payload<"readRebaseRange">, onProgress?: OnProgress) =>
+      call("readRebaseRange", target, payload, onProgress),
+    // Feature 022 contract Δ3.
+    listRemotes: <T extends Target<"listRemotes">>(target: Exact<"listRemotes", T>, onProgress?: OnProgress) => call("listRemotes", target, {}, onProgress),
+    // Feature 027 contract Δ1 and Δ2.
+    setBackgroundTarget: (payload: Payload<"setBackgroundTarget">, onProgress?: OnProgress) => call("setBackgroundTarget", {}, payload, onProgress),
+    setBackgroundFetch: (payload: Payload<"setBackgroundFetch">, onProgress?: OnProgress) => call("setBackgroundFetch", {}, payload, onProgress),
+    // Feature 019 contract Δ3 and Δ5.
+    resolveRevision: <T extends Target<"resolveRevision">>(target: Exact<"resolveRevision", T>, payload: Payload<"resolveRevision">, onProgress?: OnProgress) => call("resolveRevision", target, payload, onProgress),
+    findHistoryRow: <T extends Target<"findHistoryRow">>(target: Exact<"findHistoryRow", T>, payload: Payload<"findHistoryRow">, onProgress?: OnProgress) => call("findHistoryRow", target, payload, onProgress),
+    // Feature 026 contract Δ1, Δ2.
+    searchFiles: <T extends Target<"searchFiles">>(target: Exact<"searchFiles", T>, payload: Payload<"searchFiles">, onProgress?: OnProgress) => call("searchFiles", target, payload, onProgress),
+    readWorkingFile: <T extends Target<"readWorkingFile">>(target: Exact<"readWorkingFile", T>, payload: Payload<"readWorkingFile">, onProgress?: OnProgress) =>
+      call("readWorkingFile", target, payload, onProgress),
+    // Feature 016 contract Δ3.
+    readCompareChanges: <T extends Target<"readCompareChanges">>(target: Exact<"readCompareChanges", T>, payload: Payload<"readCompareChanges">, onProgress?: OnProgress) =>
+      call("readCompareChanges", target, payload, onProgress),
   };
 }
 

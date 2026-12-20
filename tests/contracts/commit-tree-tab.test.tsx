@@ -61,6 +61,7 @@ function double() {
   const bridge = contractChecked({
     readCommitChanges: call("readCommitChanges"),
     readCommitFile: call("readCommitFile"),
+    readCompareChanges: call("readCompareChanges"),
     readBlame: call("readBlame"),
     readTree: call("readTree"),
     readTreeFile: call("readTreeFile"),
@@ -97,6 +98,14 @@ function treeResult(oid: string, reveal: boolean, treeId = fixtureId(0x4000 + ++
   const value = { treeId, oid, folders, ...(reveal ? { revealed: { folderId: src, record: 0 } } : {}) };
   expect(ReadTreeResult.safeParse(value).success).toBe(true);
   return value;
+}
+const TREE_LIMIT = "This folder is too large for Arbareto to show.";
+// A reveal that stops at a `limited` root (data-model §5).
+function limitedRoot(oid: string): BridgeResponse {
+  const root = fixtureId(0x6000 + ++seq);
+  const value = { treeId: fixtureId(0x4000 + ++seq), oid, folders: [{ folderId: root, pathBytes: "", entries: [], completeness: { state: "limited", code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_RECORDS", shown: 0 } }], revealed: { state: "limited", folderId: root } };
+  expect(ReadTreeResult.safeParse(value).success).toBe(true);
+  return { requestId: crypto.randomUUID(), state: "limited", code: "OUTPUT_LIMIT", result: value } as BridgeResponse;
 }
 const fileText = (oid: string) => {
   const value = { commit: oid, pathBytes: b64("src/app.ts"), kind: "file", content: b64("x\n"), lines: 1 };
@@ -211,6 +220,31 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     expect(document.activeElement).toBe(list);
   });
 
+  test("a new commit whose root is too large shows the Tree limit text; the History list keeps the focus (tasks.md T073)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    const list = document.body.appendChild(document.createElement("div"));
+    unmounts.push(async () => list.remove());
+    list.tabIndex = 0;
+    await act(async () => list.focus());
+    await m.select(fakeOid(3));
+    await answer(m.d.last("readTree"), limitedRoot(fakeOid(3)));
+    expect(treeItems(m.host)).toEqual([TREE_LIMIT]);
+    expect(document.activeElement).toBe(list);
+  });
+
+  test("T on a commit whose root is too large moves the focus to the Tree limit row (spec FR-024, tasks.md T073)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), limitedRoot(fakeOid(2)));
+    expect(treeItems(m.host)).toEqual([TREE_LIMIT]);
+    expect(document.activeElement?.getAttribute("aria-label") ?? text(document.activeElement)).toBe(TREE_LIMIT);
+  });
+
   test("the tabs name their panel; Home and End move between the tabs", async () => {
     const m = await mount();
     await listed(m);
@@ -288,7 +322,107 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(4), reveal: "src/app.ts" });
   });
 
-  test("an absent reveal keeps no path after the tree fails: the next commit step reveals nothing", async () => {
+  test("after an absent commit, the next commit that holds the T path reveals and selects it; the History list keeps the focus (spec FR-025, tasks.md T074)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    const list = document.body.appendChild(document.createElement("div"));
+    unmounts.push(async () => list.remove());
+    list.tabIndex = 0;
+    await act(async () => list.focus());
+    await m.select(fakeOid(3));
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(3), reveal: "src/app.ts" });
+    await answer(m.d.last("readTree"), ok({ ...treeResult(fakeOid(3), false), revealed: "absent" }));
+    expect(treeItems(m.host)).toEqual(["src", "README.md"]);
+    expect(text(liveRegion(m.host))).toBe("src/app.ts is not in this commit.");
+    expect(document.activeElement).toBe(list);
+    await m.select(fakeOid(4));
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(4), reveal: "src/app.ts" });
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(4), true)));
+    expect(m.host.querySelector('[role="treeitem"][aria-selected="true"]')?.getAttribute("aria-label")).toBe("app.ts");
+    expect(document.activeElement).toBe(list);
+  });
+
+  test("a closed File tree tab ends the T path: after an absent commit, the tab that opens again reveals nothing (tasks.md T074)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    await m.select(fakeOid(3));
+    await answer(m.d.last("readTree"), ok({ ...treeResult(fakeOid(3), false), revealed: "absent" }));
+    await key(tabs(m.host)[1]!, "Home");
+    expect(m.tree.getState().tab).toBe("changed");
+    await m.select(fakeOid(4));
+    await listed(m, fakeOid(4));
+    const reads = m.d.of("readTree").length;
+    await key(tabs(m.host)[0]!, "End");
+    expect(m.d.of("readTree").length).toBe(reads + 1);
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(4) });
+  });
+
+  test("a tree selection after T becomes the reveal target: after an absent commit, the next commit that holds it reveals and selects it (tasks.md T074)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    const readme = [...m.host.querySelectorAll<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')].find((e) => e.getAttribute("aria-label") === "README.md")!;
+    await act(async () => readme.click());
+    await settle();
+    await m.select(fakeOid(3));
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(3), reveal: "README.md" });
+    await answer(m.d.last("readTree"), ok({ ...treeResult(fakeOid(3), false), revealed: "absent" }));
+    expect(text(liveRegion(m.host))).toBe("README.md is not in this commit.");
+    await m.select(fakeOid(4));
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(4), reveal: "README.md" });
+    const tree = treeResult(fakeOid(4), false);
+    const withReadme = { ...tree, revealed: { folderId: tree.folders[0]!.folderId, record: 1 } };
+    expect(ReadTreeResult.safeParse(withReadme).success).toBe(true);
+    await answer(m.d.last("readTree"), ok(withReadme));
+    expect(m.host.querySelector('[role="treeitem"][aria-selected="true"]')?.getAttribute("aria-label")).toBe("README.md");
+  });
+
+  test("a closed File tree tab ends a target from the tree selection: the tab that opens again on the next commit reveals nothing (tasks.md T074)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    const readme = [...m.host.querySelectorAll<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')].find((e) => e.getAttribute("aria-label") === "README.md")!;
+    await act(async () => readme.click());
+    await settle();
+    await key(tabs(m.host)[1]!, "Home");
+    expect(m.tree.getState().tab).toBe("changed");
+    await m.select(fakeOid(3));
+    await listed(m, fakeOid(3));
+    const reads = m.d.of("readTree").length;
+    await key(tabs(m.host)[0]!, "End");
+    expect(m.d.of("readTree").length).toBe(reads + 1);
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(3) });
+  });
+
+  test("a Reveal limit result ends the reveal target: the next commit step sends no reveal (tasks.md T074)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    // A commit step sends no `focus`, so only the reveal-limit rule ends the target here.
+    await m.select(fakeOid(3));
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(3), reveal: "src/app.ts" });
+    const limit = { requestId: crypto.randomUUID(), state: "failed", code: "OUTPUT_LIMIT", result: { reason: "FILE_TREE_REVEAL_DEPTH" } } as BridgeResponse;
+    await answer(m.d.last("readTree"), limit);
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(3) });
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(3), false)));
+    expect(text(m.host)).toContain("src/app.ts has more than 64 folder levels. Arbareto cannot reveal it.");
+    await m.select(fakeOid(4));
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(4) });
+  });
+
+  test("an absent T reveal keeps the T path after the tree fails: the next commit step reveals it (tasks.md T074)", async () => {
     const m = await mount();
     await listed(m);
     await key(fileRow(m.host, "app.ts"), "t");
@@ -297,12 +431,14 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     const src = () => `${m.tree.getState().tree!.root}:0`;
     await act(async () => void m.tree.toggle(src()));
     await answer(m.d.last("readTree"), failed("UNKNOWN_TARGET", "rejected"));
-    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), false)));
+    // Plan.md D5: the reload reveals the current path, which is the T path here.
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(2), reveal: "src/app.ts" });
+    await answer(m.d.last("readTree"), ok({ ...treeResult(fakeOid(2), false), revealed: "absent" }));
     await act(async () => void m.tree.toggle(src()));
     await answer(m.d.last("readTree"), failed("UNKNOWN_TARGET", "rejected"));
     expect(text(liveRegion(m.host))).toContain("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
     await m.select(fakeOid(3));
-    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(3) });
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(3), reveal: "src/app.ts" });
   });
 
   test("a reset during a load keeps no path: the next load reveals nothing", async () => {

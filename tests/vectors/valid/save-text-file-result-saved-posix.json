@@ -1,0 +1,6 @@
+{
+  "schema": "save-text-file-result",
+  "expected": "valid",
+  "platform": "posix",
+  "text": "{\"result\":\"saved\",\"path\":\"/srv/work/git-command-log.txt\"}"
+}

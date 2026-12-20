@@ -316,20 +316,21 @@ describe("raw -z records of diff-tree (feature 005 T019)", () => {
 
 // git-diff(1) "Other diff formats", `--numstat` with `-z`: added, TAB, deleted, TAB, then `path NUL`, or `NUL preimage NUL postimage NUL` for two paths.
 describe("numstat -z records", () => {
-  const BINARY: NumstatResult = { ok: true, binary: true };
-  const TEXT: NumstatResult = { ok: true, binary: false };
+  const BINARY: NumstatResult = { ok: true, binary: true, lines: false };
+  const TEXT: NumstatResult = { ok: true, binary: false, lines: true };
+  const NO_LINES: NumstatResult = { ok: true, binary: false, lines: false };
   const DEV_NULL = bytes("/dev/null");
 
   test("two `-` fields mean binary, and two decimal counts mean text", () => {
     expect(parseNumstat(bytes("-\t-\thb.dat\0"), bytes("hb.dat"), null)).toEqual(BINARY);
     expect(parseNumstat(bytes("1\t1\tcr.txt\0"), bytes("cr.txt"), null)).toEqual(TEXT);
-    expect(parseNumstat(bytes("0\t0\te.txt\0"), bytes("e.txt"), null)).toEqual(TEXT);
+    expect(parseNumstat(bytes("0\t0\te.txt\0"), bytes("e.txt"), null)).toEqual(NO_LINES);
     expect(parseNumstat(bytes("-\t-\t\0/dev/null\0u.bin\0"), bytes("u.bin"), DEV_NULL)).toEqual(BINARY);
     expect(parseNumstat(bytes("1\t0\t\0/dev/null\0u sp.txt\0"), bytes("u sp.txt"), DEV_NULL)).toEqual(TEXT);
   });
 
   test("an empty output has no change and no binary side", () => {
-    expect(parseNumstat(new Uint8Array(), bytes("a.txt"), null)).toEqual(TEXT);
+    expect(parseNumstat(new Uint8Array(), bytes("a.txt"), null)).toEqual(NO_LINES);
   });
 
   const cases: [string, string, string, Uint8Array | null][] = [

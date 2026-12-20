@@ -82,11 +82,31 @@ const COMMANDS: &[&str] = &[
     "open_file",
     "save_files",
     "read_stashes",
+    "check_for_update",
+    "read_update_status",
+    "set_update_check",
+    "read_command_log",
+    "clear_command_log",
+    "save_text_file",
+    "read_commit_identity",
+    "read_earlier_messages",
+    "read_commit_template",
+    "read_fixup_target",
+    "read_bisect",
+    "read_rebase_range",
+    "list_remotes",
+    "set_background_target",
+    "set_background_fetch",
+    "resolve_revision",
+    "find_history_row",
+    "search_files",
+    "read_working_file",
+    "read_compare_changes",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").
 /// `bun run export:schemas` writes them. Each file becomes one module of `src/schema.rs`.
-const SCHEMAS: [&str; 11] = [
+const SCHEMAS: [&str; 13] = [
     "native-first-envelope.schema.json",
     "mutation-request.schema.json",
     "trust-request.schema.json",
@@ -98,6 +118,9 @@ const SCHEMAS: [&str; 11] = [
     "process-reply.schema.json",
     "mutation-reply.schema.json",
     "trust-reply.schema.json",
+    // Feature 027 contract Δ1 and Δ3.
+    "signal.schema.json",
+    "event.schema.json",
 ];
 
 fn main() {

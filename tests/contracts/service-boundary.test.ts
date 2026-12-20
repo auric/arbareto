@@ -9,12 +9,16 @@ import type { Subprocess } from "bun";
 import { printOrigin } from "../origin";
 import { ERROR_CODES_BY_CATEGORY } from "../../src/contracts/errors";
 import { isWindows } from "../../src/contracts/native-path";
+import { backgroundSeams } from "../../src/git-service/background-fetch";
+import { createNativeRunner } from "../../src/git-service/native-runner";
 import { createSession, type SessionOptions } from "../../src/git-service/session";
 
 const SERVICE_PATH = printOrigin("../../src/git-service/main.ts", import.meta.dir);
 printOrigin("../../src/contracts/errors.ts", import.meta.dir);
 printOrigin("../../src/contracts/native-path.ts", import.meta.dir);
 printOrigin("../../src/git-service/session.ts", import.meta.dir);
+printOrigin("../../src/git-service/background-fetch.ts", import.meta.dir);
+printOrigin("../../src/git-service/native-runner.ts", import.meta.dir);
 
 const READ_TIMEOUT_MS = 5_000;
 const QUIET_MS = 500;
@@ -22,15 +26,19 @@ const TEST_TIMEOUT_MS = 30_000;
 const MIB = 1024 * 1024;
 const FRAME_KINDS = ["public", "process", "mutation", "trust", "handshake"];
 const TERMINAL = ["succeeded", "limited", "failed", "canceled", "completed-with-effects", "failed-with-effects", "unknown", "rejected"];
-// Contract §9 codes, the feature 002 to 006 contract Δ9 codes, and the feature 007 contracts/release.md §5 codes.
+// Contract §9 codes, the feature 002 to 006 contract Δ9 codes, the feature 007 contracts/release.md §5 codes, the feature 018 contract Δ3 code, the feature 020 contract Δ8 codes, and the feature 019 contract codes, with the 2026-12-16 code WSL_UNSUPPORTED.
 const ERROR_CODES = new Set(
   (
+    "AMEND_PUSH_REFUSED FIXUP_NOT_CONTAINED IDENTITY_MISSING " +
     "HISTORY_CHANGED UNSUPPORTED_FILTER_TEXT SEARCH_UNSUPPORTED " +
     "SYNC_UNAVAILABLE PUSH_REJECTED PUTTY_UNAVAILABLE DESTINATION_NOT_EMPTY " +
     "WORKBENCH_UNAVAILABLE UNTRACKED_IN_WAY STASH_KEPT " +
     "BLAME_UNAVAILABLE SUBMODULE_UNAVAILABLE " +
     "DICTIONARY_UNAVAILABLE " +
     "RELEASE_LINK_UNAVAILABLE RELEASE_LINK_OPEN_FAILED " +
+    "UNAVAILABLE_LOCAL_BUILD " +
+    "REVISION_NOT_RESOLVED INVALID_REVISION_TEXT DATE_FILTER_UNSUPPORTED " +
+    "WSL_UNSUPPORTED " +
     "INVALID_REQUEST PROTOCOL_VERSION UNKNOWN_OPERATION UNKNOWN_TARGET FRAME_LIMIT BUSY WORKSPACE_LIMIT " +
     "GIT_UNAVAILABLE GIT_CHANGED GIT_UNSUPPORTED WEBVIEW_UNAVAILABLE WEBVIEW_UNSUPPORTED WSL_UNAVAILABLE " +
     "REPOSITORY_UNAVAILABLE REPOSITORY_CHANGED UNSUPPORTED_REPOSITORY " +
@@ -586,6 +594,42 @@ describe("service boundary", () => {
     expect(send(id(1))?.state).toBe("succeeded");
     // Recording the first requestId again dropped the second, so the set holds 65,536.
     expect(send(id(2))?.state).toBe("succeeded");
+  });
+
+  test(
+    "T052: setBackgroundTarget null succeeds in the production service",
+    async () => {
+      const service = start();
+      const sessionId = await service.handshake();
+      const frame = request(sessionId, "setBackgroundTarget", { repositoryId: null });
+      service.sendJson(frame);
+      const response = await service.responseFor(frame.request.requestId as string);
+      expect([response.state, response.code]).toEqual(["succeeded", undefined]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test("T052: backgroundSettings off with a target starts no process request", async () => {
+    // The production seams with the native runner. No schedule entry means no timer, so no attempt and no `networkFacts` request.
+    const frames: Frame[] = [];
+    const writer = { write: (frame: Record<string, unknown>) => void frames.push(frame as Frame), flush: async () => {} };
+    const runner = createNativeRunner(writer as Parameters<typeof createNativeRunner>[0]);
+    const session = createSession({ writer: writer as SessionOptions["writer"], runner, fail: () => {}, background: backgroundSeams(runner, writer as SessionOptions["writer"]) });
+    const send = (value: unknown) => session.receive({ type: "frame", body: encoder.encode(JSON.stringify(value)) });
+    send(HANDSHAKE);
+    frames.length = 0;
+    // FR-001: no setting yet reads as off.
+    session.background!.setTarget(crypto.randomUUID());
+    await Bun.sleep(10);
+    expect([session.background!.entry, frames]).toEqual([null, []]);
+    send({ kind: "signal", signal: { type: "backgroundSettings", enabled: false, minutes: 5, remotes: "default", sshClient: "git" } });
+    await Bun.sleep(10);
+    expect([session.background!.entry, frames]).toEqual([null, []]);
+    // The same session with the setting on arms the entry, so the case above is not vacuous.
+    send({ kind: "signal", signal: { type: "backgroundSettings", enabled: true, minutes: 5, remotes: "default", sshClient: "git" } });
+    expect(session.background!.entry).not.toBeNull();
+    send({ kind: "signal", signal: { type: "backgroundSettings", enabled: false, minutes: 5, remotes: "default", sshClient: "git" } });
+    expect(session.background!.entry).toBeNull();
   });
 
   test(

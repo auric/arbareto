@@ -20,6 +20,9 @@ export const COMPARED_RAW_VERSION_BYTES = 1_048_576;
 export const COMPARED_NORMALIZED_VERSION_BYTES = 1_048_576;
 export const WHOLE_FILE_STAGE_INPUT_BYTES = 536_870_912;
 export const CANONICAL_DIFF_LINES = 20_000;
+// Feature 016 contract Δ1: the context count of a diff view. Research.md R3: a count above the line bound adds nothing.
+export const DIFF_CONTEXT_DEFAULT = 3;
+export const DIFF_CONTEXT_MAX = CANONICAL_DIFF_LINES;
 export const CANONICAL_DIFF_BYTES = 4 * MIB;
 export const STATUS_LISTING_BYTES = 32 * MIB;
 export const STATUS_LISTING_RECORDS = 100_000;
@@ -243,3 +246,62 @@ export const FILE_TREE_REVEAL_DEPTH = 64;
 // Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
 // The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
 export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;
+// Feature 020 contract Δ5 and research.md R5: the commits that Earlier messages reads, the texts that it lists, and its `git log` output.
+export const EARLIER_MESSAGES_COMMITS = 500;
+export const EARLIER_MESSAGES_ENTRIES = 30;
+export const EARLIER_MESSAGES_BYTES = 4 * MIB;
+// Feature 020 FR-008: the UTF-8 bytes of the author value `name <email>`.
+export const AUTHOR_BYTES = 1024;
+// Feature 023 contract Δ5 "Finite bounds". `done` and the todo files use SYNC_REBASE_TODO_BYTES, each message COMMIT_MESSAGE_BYTES.
+export const INTERACTIVE_REBASE_COMMITS = 1_000;
+// The encoded `readRebaseRange` result.
+export const REBASE_RANGE_BYTES = 4 * MIB;
+// All files of one plan.
+export const REBASE_PLAN_BYTES = 8 * MIB;
+// `head-name`, `onto`, `orig-head`, `amend`, `msgnum`, `end`, the marker, and the program `result`.
+export const REBASE_STATE_LINE_BYTES = KIB;
+// Feature 022 plan.md D6 "Bounds". The 001 to 015 bounds above stay in force.
+// Remotes of one `listRemotes` view. Above it, the view gives the count and no rows.
+export const MAX_REMOTES = 256;
+// Candidates of one prune check. Above it, the check refuses with `prune-too-many`.
+export const PRUNE_CANDIDATES = 5_000;
+// UTF-8 bytes of a URL in `remote-change`.
+export const REMOTE_URL_BYTES = 8 * KIB;
+// UTF-8 bytes of a remote name in `remote-change`.
+export const REMOTE_NAME_BYTES = 255;
+// Feature 027 contract Δ7: the longest wait of a user mutation for a background fetch to end.
+export const BACKGROUND_YIELD_MS = 5_000;
+// Feature 027 contract Δ7 and data-model §1: the background fetch interval in minutes. Plan.md P3: no authoritative source gives the bounds.
+export const BACKGROUND_MINUTES_MIN = 5;
+export const BACKGROUND_MINUTES_MAX = 1_440;
+export const BACKGROUND_MINUTES_DEFAULT = 15;
+// Feature 017 contract Δ6. The 001 to 015 bounds above stay in force.
+// The rows of one merged-branches listing (research.md R5). The read stops at one more record.
+export const MERGED_BATCH_ROWS = 1000;
+// The commits of one cherry-pick (research.md R6).
+export const PICK_COMMITS = 100;
+// Feature 019 contract Δ1 and Δ6 "Codes and limits". The bounds above stay in force.
+// The `selected` refs of `openHistory`: the 002 ref listing bound, and the UTF-8 bytes of one full ref name.
+export const HISTORY_SELECTED_REFS = REF_LISTING_RECORDS;
+export const HISTORY_SELECTED_REF_BYTES = 1024;
+// The UTF-8 bytes of one `resolveRevision` text.
+export const HISTORY_REVISION_TEXT_BYTES = 1024;
+// The `findHistoryRow` prefix in UTF-16 code units, and the rows of one subject read.
+export const HISTORY_FIND_PREFIX_UNITS = 256;
+export const HISTORY_FIND_PAGE_ROWS = 1024;
+// Renderer only: the entries of the Back and Forward list.
+export const HISTORY_NAVIGATION_ENTRIES = 100;
+// 9999-12-31T23:59:59Z in seconds: the largest `since` and `until`.
+export const HISTORY_DATE_MAX_SECONDS = 253_402_300_799;
+// Contract Δ3 `resolveRevision`: the deadline and the stdout bound of the `rev-parse` process.
+export const HISTORY_REVISION_DEADLINE_MS = 30 * SECOND_MS;
+export const HISTORY_REVISION_OUTPUT_BYTES = KIB;
+// Contract Δ5 `findHistoryRow`: the deadline of one find operation.
+export const HISTORY_FIND_DEADLINE_MS = 120 * SECOND_MS;
+// Feature 026 data-model §4. The text bound is FILTER_TEXT_BYTES (002 FR-026). The working-file bounds are BLAME_FILE_BYTES and BLAME_FILE_LINES (014 FR-026).
+export const SEARCH_MATCHES = 10_000;
+export const SEARCH_OUTPUT_BYTES = 64 * MIB;
+export const SEARCH_LINE_BYTES = 1024;
+export const SEARCH_STDERR_BYTES = 4 * KIB;
+// The encoded `groups` array of one `searchFiles` result.
+export const SEARCH_RESULT_BYTES = COMMIT_CHANGES_RESULT_BYTES;

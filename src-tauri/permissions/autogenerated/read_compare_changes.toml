@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-compare-changes"
+description = "Enables the read_compare_changes command without any pre-configured scope."
+commands.allow = ["read_compare_changes"]
+
+[[permission]]
+identifier = "deny-read-compare-changes"
+description = "Denies the read_compare_changes command without any pre-configured scope."
+commands.deny = ["read_compare_changes"]

@@ -15,6 +15,7 @@ import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, 
 import type { Head, OperationState } from "./snapshot";
 import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, rebaseArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
+import { rebaseFacts, removePlan, type PlanMeta, type RebaseFacts } from "./rebase-state";
 import { gitPathExists, indexState, listRefs, refKey, type IndexState, type SyncBinding } from "./sync-review";
 import { mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
@@ -26,7 +27,7 @@ export type StepPhase = "sync-fetch" | "sync-merge" | "sync-rebase" | "sync-push
 
 // The step helpers of one `sync` operation (`sync.ts` `execute`). `q` reads with a signal that never aborts (contract §8).
 export interface SyncSteps {
-  ctx: ObserveContext;
+  ctx: ObserveContext & { rebasePlans?: string };
   q: ObserveContext;
   binding: SyncBinding;
   entries: readonly ConfigEntry[];
@@ -35,7 +36,8 @@ export interface SyncSteps {
   unknown(f: Failure | Stop, result: unknown): void;
   // Enters `reconciling`. True: the operation passed `cancel-requested`.
   enter(deadline: boolean): boolean;
-  step(args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: Collector, policy: "remote" | "integrate"): Promise<StepEnd>;
+  // Feature 023 plan.md D9: `rebasePlan` selects the `rebase` policy of an own rebase.
+  step(args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: Collector, policy: "remote" | "integrate", rebasePlan?: string): Promise<StepEnd>;
   remedyOf(template: string, values: Record<string, string>, userInfo: boolean): Remedy;
   processEnded(ends: readonly StepEnd[]): Promise<boolean>;
   keepTarget(kind: "remote", target: string): void;
@@ -322,7 +324,7 @@ async function runPull(s: SyncSteps): Promise<void> {
   return s.finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, resultOf(integration, failedRemedy));
 }
 
-// The Abort phase of each kind. Skip runs only in a rebase.
+// The Abort phase of each kind. Skip runs in a rebase and in a cherry-pick sequence.
 const ABORT_PHASES: Record<IntegrationKind, StepPhase> = { merging: "sync-merge", rebasing: "sync-rebase", "cherry-picking": "sync-cherry-pick", reverting: "sync-revert" };
 
 // Contract Δ3 `sync` for `abort`, `continue`, and `skip`, plan.md D7. The kind comes from the bound 001 markers.
@@ -334,10 +336,10 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
   if (!("value" in listed) || !("value" in index)) return s.refuse(firstEnd([listed, index].map((f) => ("value" in f ? null : f)), isDeadlineStop)!);
   if (ctx.signal.aborted) return s.refuse({ stop: "canceled" });
-  const args = action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs();
+  const args = action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
   const phase: StepPhase = action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
   const remedy = stepRemedy(s, args);
-  const end = await s.step(args, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate");
+  const end = await s.step(args, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan?.id);
 
   const canceled = s.enter(end.exit?.deadline !== undefined);
   if (!(await s.processEnded([end]))) return s.unknown({ code: "GIT_FAILED" }, { action });
@@ -345,11 +347,18 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const read = await observe(q, killed);
   if (!("value" in read)) return s.unknown(read, { action });
   const o = read.value;
-  const integration = integrationOf(end, o);
-  const result = { action, ...(integration === null ? {} : { integration }) };
+  const plans = ctx.rebasePlans;
+  // Feature 023 plan.md D8: Continue and Skip of an own rebase give the 023 outcome in place of `integration`.
+  const own = b.plan !== undefined && action !== "abort" ? await ownOutcome(q, b.plan, o, plans, end) : null;
+  // Feature 023 plan.md D5 "Removal": the rebase of the plan ended, and this operation holds the repository. An `unknown` state keeps the plan.
+  if (b.plan !== undefined && plans !== undefined && o.state === "normal") await removePlan(plans, b.plan.id);
+  if (own !== null && !("value" in own)) return s.unknown(own, { action });
+  const integration = own === null ? integrationOf(end, o) : null;
+  const result = { action, ...(integration === null ? {} : { integration }), ...own?.value };
   const changed = s.changes(listed.value, o.refs).length > 0 || !Bun.deepEquals(o.head, b.head, true) || o.state !== b.operationState || o.index.fingerprint !== index.value.fingerprint || o.lock;
   // Data-model §8: Git exited 0 and no merge or rebase remains. Only the branch of the final HEAD may move.
-  if (integration?.state === "done" && o.state === "normal") {
+  // Plan.md D8: no outcome of an own rebase reads the `rebase` exit code.
+  if (own !== null ? own.value.outcome !== "stopped" : integration?.state === "done" && o.state === "normal") {
     const expected = new Map(listed.value);
     if (o.head.state === "branch" && o.refs.has(refKey(o.head.target))) expected.set(refKey(o.head.target), o.refs.get(refKey(o.head.target))!);
     return s.finish(s.changes(expected, o.refs).length > 0 ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, result);
@@ -358,6 +367,21 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   if (canceled) return s.finish({ type: "no-effects", observed: "canceled" }, result);
   const code: ErrorCode | undefined = end.refused ?? (end.exit?.deadline !== undefined ? undefined : end.exit?.diagnosticLimit ? "OUTPUT_LIMIT" : "GIT_FAILED");
   return s.finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, result);
+}
+
+type OwnOutcome = { outcome: "done"; oldTip: string; newTip: string } | { outcome: "unchanged"; tip: string } | { outcome: "stopped"; rebase: RebaseFacts; outputTail?: string };
+
+// Plan.md D8 "Continue and Skip of an own rebase". The first row that matches decides. The old tip comes from the plan `meta.json`.
+async function ownOutcome(q: ObserveContext, plan: PlanMeta, o: Observed, plans: string | undefined, end: StepEnd): Promise<Fact<OwnOutcome>> {
+  if (o.state === "rebasing") {
+    const facts = await rebaseFacts(q, o.index.unmerged, plans);
+    if (!("value" in facts)) return facts;
+    const { planId: _id, ...rebase } = facts.value;
+    return { value: { outcome: "stopped", rebase, ...(end.outputTail === "" ? {} : { outputTail: end.outputTail }) } };
+  }
+  const tip = o.refs.get(refKey(plan.branch));
+  if (o.state !== "normal" || tip === undefined) return { code: "GIT_FAILED" };
+  return { value: tip === plan.oldTip ? { outcome: "unchanged", tip } : { outcome: "done", oldTip: plan.oldTip, newTip: tip } };
 }
 
 export function runIntegration(s: SyncSteps): Promise<void> {

@@ -1,0 +1,5 @@
+{
+  "schema": "read-compare-changes-result",
+  "expected": "valid",
+  "text": "{\"unmerged\":2}"
+}

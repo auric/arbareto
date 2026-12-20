@@ -868,7 +868,7 @@ describe("native runner frame walks", () => {
     const channel = createChannelDouble();
     const requests: TrustRequest[] = [
       { type: "confirm", worktreeRoot: REPO, adminDirectory: GIT_DIR, commonDirectory: GIT_DIR, gitSelectedPath: GIT_PATH, policyVersion: 2, action: "commit", details: DETAILS },
-      { type: "confirmRun", worktreeRoot: REPO, submodulePaths: [isWindows ? "C:\\repo\\sub" : "/repo/sub"], programCount: 1, uncheckedCount: 0 },
+      { type: "confirmRun", action: "submodule-update", worktreeRoot: REPO, submodulePaths: [isWindows ? "C:\\repo\\sub" : "/repo/sub"], programCount: 1, uncheckedCount: 0 },
     ];
     for (const request of requests) {
       const result = channel.runner.trust(request);
@@ -979,7 +979,7 @@ describe("native runner mutation and trust frames", () => {
     const revoked = channel.runner.trust({ type: "revoke", commonDirectory: GIT_DIR });
     channel.reply("trust", { type: "revoke", callId: channel.last("revoke").callId, endedProcesses: 2 });
     expect(await revoked).toEqual({ endedProcesses: 2 });
-    const run: TrustRequest & { type: "confirmRun" } = { type: "confirmRun", worktreeRoot: REPO, submodulePaths: [isWindows ? "C:\\repo\\sub" : "/repo/sub"], programCount: 2, uncheckedCount: 1 };
+    const run: TrustRequest & { type: "confirmRun" } = { type: "confirmRun", action: "submodule-update", worktreeRoot: REPO, submodulePaths: [isWindows ? "C:\\repo\\sub" : "/repo/sub"], programCount: 2, uncheckedCount: 1 };
     const approved = channel.runner.trust(run);
     channel.reply("trust", { type: "confirmRun", callId: channel.last("confirmRun").callId, result: "approved" });
     expect(await approved).toEqual({ result: "approved" });
@@ -1379,5 +1379,19 @@ describe("native runner indexPublish (T424)", () => {
       await expect(channel.runner.indexPublish(bad as ReturnType<typeof request>)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
     }
     expect(channel.sent.length).toBe(before);
+  });
+});
+
+// Feature 023 plan.md D13: the channel has no `rebase` policy yet. A fallback to `integrate` would start the user's sequence editor.
+describe("feature 023 rebase plan", () => {
+  test("a call with a rebase plan sends no frame and refuses INVALID_REQUEST", async () => {
+    const channel = createChannelDouble();
+    const integrate = { environmentPolicy: "integrate" as const, limits: PROCESS_LIMITS.network };
+    // The first call passes checkCall. Only the native runner check refuses it. An admitted call sends its frame before the first await.
+    for (const fields of [{ ...integrate, rebasePlan: id() }, { environmentPolicy: "read" as const, rebasePlan: id() }, { ...integrate, rebasePlan: "not-a-uuid" }]) {
+      const result = channel.runner.run(call({ arguments: ["--no-lazy-fetch", "rebase", "--continue"], ...fields })).catch((error: unknown) => error);
+      expect(channel.sent).toEqual([]);
+      expect(await result).toMatchObject({ code: "INVALID_REQUEST" });
+    }
   });
 });

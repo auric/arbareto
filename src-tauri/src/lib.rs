@@ -13,6 +13,8 @@ mod dialogs;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod env_sanitize;
 #[cfg(windows)]
+mod fetch_yield;
+#[cfg(windows)]
 mod file_delete;
 #[cfg(windows)]
 mod file_facts;
@@ -30,6 +32,8 @@ mod jobs;
 mod lifecycle;
 #[cfg(windows)]
 mod links;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod network;
 #[cfg(windows)]
 mod open_file;
 #[cfg(windows)]
@@ -58,6 +62,8 @@ mod shadow;
 mod spawn;
 #[cfg(windows)]
 mod text_scale;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod update_check;
 #[cfg(windows)]
 mod webview;
 #[cfg(windows)]
@@ -175,6 +181,26 @@ pub fn run() {
             ipc::open_file,
             ipc::save_files,
             ipc::read_stashes,
+            ipc::check_for_update,
+            ipc::read_update_status,
+            ipc::set_update_check,
+            ipc::read_command_log,
+            ipc::clear_command_log,
+            ipc::save_text_file,
+            ipc::read_commit_identity,
+            ipc::read_earlier_messages,
+            ipc::read_commit_template,
+            ipc::read_fixup_target,
+            ipc::read_bisect,
+            ipc::read_rebase_range,
+            ipc::list_remotes,
+            ipc::set_background_target,
+            ipc::set_background_fetch,
+            ipc::resolve_revision,
+            ipc::find_history_row,
+            ipc::search_files,
+            ipc::read_working_file,
+            ipc::read_compare_changes,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {
@@ -186,6 +212,13 @@ pub fn run() {
                 let service = Arc::clone(&service);
                 // The close prompt blocks, so it never runs on the main thread.
                 std::thread::spawn(move || service.request_close(close::Request::Window));
+            }
+            // Feature 027 contract Δ3: tao sends `Resized` for each WM_SIZE, so also for a minimize and a restore.
+            if let tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(true) = event
+                && window.label() == MAIN_WINDOW
+                && let Some(service) = window.try_state::<Arc<Service>>()
+            {
+                service.window_changed();
             }
             if let tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } = *event
                 && window.label() == MAIN_WINDOW
@@ -261,6 +294,7 @@ fn start(app: &mut App, root: Option<&Path>) -> Result<(), Box<dyn std::error::E
                 markers: Arc::new(Markers::open(&data.join("recovery"))),
                 trust: Arc::new(Trust::open(&data.join("trust"))),
                 current: Mutex::new(None),
+                key_moves: Mutex::default(),
             },
         ),
         None => Err(lifecycle::Event::StartFailed),

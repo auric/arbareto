@@ -37,9 +37,18 @@ const ITEMS = [
   ["Check out this commit (detached HEAD)…", "Create branch here…", "Create tag here…"],
   ["Cherry-pick commit…", "Revert commit…"],
   ["Reset current branch (main) to here…"],
+  // Feature 024 spec FR-010: the Bisect group of the fact `none`. Its reasons are tested in bisect-menu.test.tsx.
+  ["Start bisect: mark as bad…", "Start bisect: mark as good…"],
+  // Feature 016 spec FR-030: the Compare group before Copy commit ID. Its items read only, so the 010 blocks do not apply.
+  ["Mark for comparison", "Compare with marked commit", "Compare with working tree"],
+  // Feature 026 spec FR-002: its own group, just before Copy commit ID.
+  ["Find in files…"],
   ["Copy commit ID"],
 ];
-const ACTIONS = ITEMS.flat().filter((label) => label !== "Copy commit ID");
+const BISECT = ITEMS[3]!;
+const COMPARE = ITEMS[4]!;
+const NO_MARK = "No commit is marked.";
+const ACTIONS = ITEMS.flat().filter((label) => label !== "Copy commit ID" && label !== "Find in files…" && !BISECT.includes(label) && !COMPARE.includes(label));
 const RUNNING = "A Git operation is running. Its progress and Cancel are in the status bar.";
 const UNKNOWN = "State unknown. Select Refresh (F5) first.";
 const OPERATION = "A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band.";
@@ -172,7 +181,7 @@ describe("availability (FR-014, plan D1)", () => {
   test("on a clean branch every item is available", async () => {
     await mountWorkbench(workbench, menuWorld());
     await keyMenu(B);
-    expect(Object.values(reasons())).toEqual(ITEMS.flat().map(() => null));
+    expect(Object.values(reasons())).toEqual(ITEMS.flat().map((label) => (label === "Compare with marked commit" ? NO_MARK : null)));
   });
 
   test("a running mutation blocks all but Copy with the quiet running reason", async () => {
@@ -223,7 +232,7 @@ describe("availability (FR-014, plan D1)", () => {
     test(`${operationState} blocks all but Copy with the operation reason`, async () => {
       await mountWorkbench(workbench, menuWorld({ operationState, ...(operationState === "rebasing" ? { head: { state: "detached", oid: A } } : {}) }));
       await keyMenu(B);
-      for (const label of groups().flat().filter((l) => l !== "Copy commit ID")) expect(describedBy(menuItem(label))).toBe(OPERATION);
+      for (const label of groups().flat().filter((l) => l !== "Copy commit ID" && l !== "Find in files…" && !BISECT.includes(l) && !COMPARE.includes(l))) expect(describedBy(menuItem(label))).toBe(OPERATION);
       expect(describedBy(menuItem("Copy commit ID"))).toBe("");
     });
   }
@@ -247,7 +256,13 @@ describe("availability (FR-014, plan D1)", () => {
       "Cherry-pick commit…": DETACHED,
       "Revert commit…": DETACHED,
       "Reset current branch to here…": DETACHED,
+      "Start bisect: mark as bad…": null,
+      "Start bisect: mark as good…": null,
+      "Mark for comparison": null,
+      "Compare with marked commit": NO_MARK,
+      "Compare with working tree": null,
       "Copy commit ID": null,
+      "Find in files…": null,
     });
   });
 
@@ -323,6 +338,9 @@ describe("menu geometry (mockup board defaults 2 and 3)", () => {
 
   test("a branch HEAD with no unavailable item keeps the menu width free", async () => {
     await mountWorkbench(workbench, menuWorld());
+    // Feature 016: with no mark, Compare with marked commit is unavailable. A mark on another row makes every item available.
+    await keyMenu(A);
+    await click(menuItem("Mark for comparison"));
     await keyMenu(B);
     expect(Object.values(reasons()).every((r) => r === null)).toBe(true);
     expect(menu()!.style.width).toBe("");

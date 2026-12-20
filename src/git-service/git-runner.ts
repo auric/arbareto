@@ -25,6 +25,7 @@ import {
   type SaveWriteReply as SaveWriteReplySchema,
   type ShellOpenReply as ShellOpenReplySchema,
   type FileMoveReply as FileMoveReplySchema,
+  type KeyFilesReply as KeyFilesReplySchema,
   type FILE_FACT_ERRORS,
   type REPLACE_ERRORS,
   type REPLACE_REFUSALS,
@@ -78,7 +79,8 @@ export type RegisterRequest = RegisterRequestBase | RegisterWslCall;
 export type EnvironmentPolicy = z.infer<typeof EnvironmentPolicySchema>;
 
 // Feature 003 contract Δ6: these policies take the network limits, and each process counts its own diagnostic bytes.
-const NETWORK_POLICIES: ReadonlySet<string> = new Set(["network", "remote", "integrate"]);
+// Feature 027 contract Δ5: `background` is a `remote` policy.
+const NETWORK_POLICIES: ReadonlySet<string> = new Set(["network", "remote", "integrate", "background"]);
 
 // Contract §6 "Byte caps": only a `run` with one of these policies gets `stop` at a full stdout collector. A run of another policy can still run hooks.
 export const stopsAtBound = (policy: EnvironmentPolicy): boolean => policy === "probe" || policy === "read" || policy === "search";
@@ -140,6 +142,9 @@ export interface GitCall {
   environmentPolicy: EnvironmentPolicy;
   // Contract §6: only the `mutation` policy. `indexFile` is a candidate index in the registered Git directory.
   transaction?: { transactionId: string; indexFile: string };
+  // Feature 023 plan.md D13: the plan ID of a `rebase` policy run. The call names `integrate`, and the plan ID selects `rebase`.
+  // The channel has no `rebase` policy yet, so the native runner refuses this field (open integration task).
+  rebasePlan?: string;
   // Feature 002 contract Δ6, feature 005 contract Δ6: the shell runs its fixed WSL script, and `arguments` are the script arguments.
   script?: "matchingProbe" | "submoduleWork";
   limits: ProcessLimits;
@@ -160,7 +165,8 @@ export interface GitExit {
 }
 
 // The parsed `started` reply without `type` and `callId`. `folder` is the `recovery` folder path.
-export type StartedReply = { markerId: string } | { busy: true } | { failure: MarkerFailure; folder: string };
+// Feature 027 contract Δ4: `reason` `yield` is a background fetch that did not yield within BACKGROUND_YIELD_MS.
+export type StartedReply = { markerId: string } | { busy: true; reason?: "yield" } | { failure: MarkerFailure; folder: string };
 
 // `confirm` replies `declined` or `approved` with `stored`. `confirmRun` replies `result` only. `revoke` replies `endedProcesses`.
 export type TrustReply =
@@ -222,6 +228,9 @@ export type SaveCloseRequest = FrameOf<"saveClose">;
 export type SaveCloseResult = ReplyOf<typeof SaveCloseReplySchema>;
 export type FileMoveRequest = FrameOf<"fileMove">;
 export type FileMoveResult = ReplyOf<typeof FileMoveReplySchema>;
+// Feature 022 contract Δ5 `keyFiles`.
+export type KeyFilesRequest = FrameOf<"keyFiles">;
+export type KeyFilesResult = ReplyOf<typeof KeyFilesReplySchema>;
 // 001 contract §6 "Index publication" (T424). Only `published` renamed the lock over the index.
 export type IndexPublishRequest = FrameOf<"indexPublish">;
 export type IndexPublishReply = { result: "published" | "notOwned" } | { result: "error"; code: ReplaceError };
@@ -325,6 +334,8 @@ export interface SyncRunner {
   // Only the reply to the `worktreeAdd` form carries `path`.
   destinationFacts(request: DestinationFactsRequest): Promise<DestinationFactsReply | WorktreeAddFactsReply>;
   terminal(request: TerminalRequest): Promise<TerminalReply>;
+  // Feature 022 contract Δ5: only a Windows service sends `keyFiles`, and never for a WSL repository.
+  keyFiles(request: KeyFilesRequest): Promise<KeyFilesResult>;
 }
 
 export { REFUSED_CODES } from "../contracts/channel";
@@ -444,7 +455,7 @@ export function workScriptUnits(ctx: { operationId: string; workspace: Pick<Work
 const CONTEXT_POLICIES: Record<ProcessContext["contextKind"], readonly EnvironmentPolicy[]> = {
   gitProbe: ["probe"],
   repositoryDiscovery: ["probe"],
-  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool"],
+  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background"],
   clone: ["remote"],
   globalConfig: ["read", "integrate"],
   worktreeAdd: ["integrate"],
@@ -499,6 +510,9 @@ export function shadowArrayFits(args: readonly string[], windows: boolean): bool
 
 // Contract §6 "Process fields" and §7 "Missing objects". A refused call starts no process.
 // The schemas check each field. The rules between fields stay here.
+// Feature 023 data-model §4: a plan ID is a lowercase UUID.
+export const PLAN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export function checkCall(call: GitCall): void {
   const { context, arguments: args, environmentPolicy: policy, transaction, input } = call;
   if (!isIdentifier(call.operationId) || !checkContext(context)) refuse("context");
@@ -532,6 +546,7 @@ export function checkCall(call: GitCall): void {
   const tool = policy === "mergetool" || policy === "difftool";
   if (tool && input !== undefined) refuse("input");
   if (transaction !== undefined && !(policy === "mutation" && fits(Transaction, transaction))) refuse("transaction");
+  if (call.rebasePlan !== undefined && !(policy === "integrate" && kind === "registeredOperation" && PLAN_ID.test(call.rebasePlan))) refuse("rebase plan");
   // Contract §6 "Channel frames" `limits`. The WSL distro start cap waits for §11.
   const limits = NETWORK_POLICIES.has(policy) ? NetworkLimits : tool ? CeilingLimits : bootstrap ? BootstrapLimits : RegisteredLimits;
   if (!fits(limits, call.limits)) refuse("limits");
@@ -663,7 +678,7 @@ export function checkTrust(request: TrustRequest): void {
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
 export function checkSyncRequest(
-  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove",
+  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove" | "keyFiles" | "networkFacts",
   request: object,
 ): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);

@@ -14,7 +14,9 @@ import {
   FileReplaceReply as FileReplaceReplySchema,
   IdentityListReply,
   IndexPublishReply as IndexPublishReplySchema,
+  NetworkFactsReply as NetworkFactsReplySchema,
   InputWrittenReply,
+  KeyFilesReply,
   LingeringCountReply,
   OutputReply,
   PageantReply as PageantReplySchema,
@@ -35,7 +37,7 @@ import {
   WslDistrosReply,
   WslFilesReply,
 } from "../contracts/channel";
-import { GIT_PROCESS_DEADLINE_MS, INLINE_PROCESS_INPUT_BYTES, NATIVE_CHUNK_BYTES, UNACKNOWLEDGED_INPUT_CHUNKS } from "../contracts/limits";
+import { GIT_PROCESS_DEADLINE_MS, INLINE_PROCESS_INPUT_BYTES, NATIVE_CHUNK_BYTES, READ_DEADLINE_MS, UNACKNOWLEDGED_INPUT_CHUNKS } from "../contracts/limits";
 import { isChannelPath, isIdentifier } from "../contracts/operations";
 import { isObject } from "../contracts/strict-json";
 import {
@@ -89,6 +91,7 @@ import {
   type WorktreeAddFactsReply,
 } from "./git-runner";
 import type { Frame, FrameKind, FrameWriter } from "./transport";
+import type { NetworkFacts } from "./background-fetch";
 
 // Contract §6 "Channel frames": the service side of the `process`, `mutation`, and `trust` frames.
 
@@ -134,7 +137,7 @@ interface Pending {
   handle(kind: FrameKind, reply: Body): boolean;
 }
 
-export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner & SyncRunner & FileToolsRunner & { receive(frame: Frame): boolean } {
+export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner & SyncRunner & FileToolsRunner & { receive(frame: Frame): boolean; networkFacts(): Promise<NetworkFacts> } {
   const pending = new Map<string, Pending>();
   const diagnostics = createDiagnosticCounter();
 
@@ -299,6 +302,8 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
   return {
     async run(call) {
       checkCall(call);
+      // Feature 023 plan.md D13: the shell has no `rebase` policy yet. A fallback to `integrate` would start the user's sequence editor.
+      if (call.rebasePlan !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "rebase policy");
       const input = call.input?.length ? call.input : undefined;
       const streamed = input && input.length > INLINE_PROCESS_INPUT_BYTES ? input : undefined;
       const { context, operationId, environmentPolicy, transaction, script, limits } = call;
@@ -623,6 +628,17 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
       });
     },
 
+    // Feature 022 contract Δ5 `keyFiles`: one settings write, so the call waits for its one reply and has no cancel.
+    async keyFiles(request) {
+      checkSyncRequest("keyFiles", request);
+      return ask("process", { type: "keyFiles", ...structuredClone(request) }, (r) => {
+        const reply = KeyFilesReply.safeParse(r);
+        if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
     // Feature 003 contract Δ6: the shell waits up to 30 s for Pageant, so the call has no cancel.
     async pageant(request) {
       checkPageant(request);
@@ -653,6 +669,22 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
         const { type: _type, callId: _callId, ...result } = reply.data;
         return result;
       });
+    },
+
+    // Feature 027 contract Δ3: the shell facts of data-model §5. No reply within READ_DEADLINE_MS gives `failed`.
+    async networkFacts() {
+      checkSyncRequest("networkFacts", {});
+      return ask<NetworkFacts>(
+        "process",
+        { type: "networkFacts" },
+        (r) => {
+          const reply = NetworkFactsReplySchema.safeParse(r);
+          if (!reply.success) return undefined;
+          const { type: _type, callId: _callId, ...result } = reply.data;
+          return result;
+        },
+        { signal: AbortSignal.timeout(READ_DEADLINE_MS), value: { failed: true } },
+      );
     },
 
     // Returns false for a frame that breaks the reply shape. A reply without a pending call is dropped.

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { setLanguageOverride, type DiffLineAnnotation, type Hunk, type SelectedLineRange } from "@pierre/diffs";
-import { FileDiff, Virtualizer } from "@pierre/diffs/react";
-import { useMemo, useRef, type ReactNode } from "react";
+import { FileDiff, Virtualizer, useWorkerPool } from "@pierre/diffs/react";
+import { use, useMemo, useRef, type ReactNode } from "react";
 import { diffLanguage } from "../highlight/language";
 import { singularPatch } from "./hunk-mapping";
 import { DIFF_THEME } from "../highlight/set";
@@ -33,6 +33,25 @@ function hunkRange(h: Hunk): SelectedLineRange {
   const first = head?.type === "change" && head.deletions === 0 ? { start: h.additionStart, side: "additions" as const } : { start: h.deletionStart, side: "deletions" as const };
   const last = tail?.type === "change" && tail.additions === 0 ? { end: h.deletionStart + h.deletionCount - 1, endSide: "deletions" as const } : { end: h.additionStart + h.additionCount - 1, endSide: "additions" as const };
   return { ...first, ...last };
+}
+
+type Pool = NonNullable<ReturnType<typeof useWorkerPool>>;
+// One start promise per pool. `use` needs the same promise on each render.
+const starts = new WeakMap<Pool, Promise<void>>();
+
+/** Pierre 1.5.1 renders an empty file until its pool starts. Its scroll fix then moves an empty visible file at the top to the end. The nearest Suspense fallback shows until the start ends. */
+function PoolReady({ children }: { children: ReactNode }) {
+  const pool = useWorkerPool();
+  if (pool !== undefined && !pool.isInitialized()) {
+    let start = starts.get(pool);
+    if (start === undefined) {
+      // A failed start renders the diff as before: Pierre owns its fallback.
+      start = pool.initialize().catch(() => {});
+      starts.set(pool, start);
+    }
+    use(start);
+  }
+  return children;
 }
 
 type Mark = "selected" | "anchor" | { hunk: number; selected: boolean };
@@ -69,37 +88,39 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
   // Pierre reads its pool from the nearest provider. The workbench keeps one more provider mounted, so the pool outlives this view.
   return (
     <PatchPool>
-      {/* T087: `contain: strict` ignores the content size, so the parent layout must set this element's size. */}
-      <Virtualizer className="min-h-0 flex-1 overflow-auto select-text" style={{ contain: "strict" }}>
-        <FileDiff
-          fileDiff={fileDiff}
-          selectedLines={lines ?? range}
-          lineAnnotations={annotations}
-          renderAnnotation={(annotation) => {
-            const mark = annotation.metadata;
-            if (mark === "anchor") return <span ref={scrollOnce} aria-hidden="true" className="block h-0" />;
-            if (mark === "selected") return <span className="block border-l-3 border-accent-role px-2 font-semibold">Selected hunk</span>;
-            return (
-              <span className={`flex items-center justify-end gap-2 px-2 ${mark.selected ? "border-l-3 border-accent-role" : ""}`}>
-                {mark.selected ? <span className="mr-auto font-semibold">Selected hunk</span> : null}
-                {hunkAction?.(mark.hunk)}
-              </span>
-            );
-          }}
-          options={{
-            diffStyle: "unified",
-            disableFileHeader: true,
-            preferredHighlighter: "shiki-js",
-            theme: DIFF_THEME,
-            themeType,
-            unsafeCSS: PATCH_CSS,
-            // Spec FR-043: drag over the line numbers. The view owns the selection, so a new patch clears it.
-            enableLineSelection: onLines !== undefined,
-            controlledSelection: true,
-            onLineSelectionEnd: (next) => onLines?.(next),
-          }}
-        />
-      </Virtualizer>
+      <PoolReady>
+        {/* T087: `contain: strict` ignores the content size, so the parent layout must set this element's size. */}
+        <Virtualizer className="min-h-0 flex-1 overflow-auto select-text" style={{ contain: "strict" }}>
+          <FileDiff
+            fileDiff={fileDiff}
+            selectedLines={lines ?? range}
+            lineAnnotations={annotations}
+            renderAnnotation={(annotation) => {
+              const mark = annotation.metadata;
+              if (mark === "anchor") return <span ref={scrollOnce} aria-hidden="true" className="block h-0" />;
+              if (mark === "selected") return <span className="block border-l-3 border-accent-role px-2 font-semibold">Selected hunk</span>;
+              return (
+                <span className={`flex items-center justify-end gap-2 px-2 ${mark.selected ? "border-l-3 border-accent-role" : ""}`}>
+                  {mark.selected ? <span className="mr-auto font-semibold">Selected hunk</span> : null}
+                  {hunkAction?.(mark.hunk)}
+                </span>
+              );
+            }}
+            options={{
+              diffStyle: "unified",
+              disableFileHeader: true,
+              preferredHighlighter: "shiki-js",
+              theme: DIFF_THEME,
+              themeType,
+              unsafeCSS: PATCH_CSS,
+              // Spec FR-043: drag over the line numbers. The view owns the selection, so a new patch clears it.
+              enableLineSelection: onLines !== undefined,
+              controlledSelection: true,
+              onLineSelectionEnd: (next) => onLines?.(next),
+            }}
+          />
+        </Virtualizer>
+      </PoolReady>
     </PatchPool>
   );
 }

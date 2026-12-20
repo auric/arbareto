@@ -177,7 +177,7 @@ W("T016 SC-003: a clean cherry-pick, a clean revert, and a merge revert with -m 
     const args = [action === "cherry-pick" ? "cherry-pick" : "revert", ...(action === "revert-commit" ? ["--no-edit"] : []), ...(mainline === null ? [] : ["-m", String(mainline)]), commit];
     await withWsl(w, `t016-${name.replace(" ", "-")}`, async (s) => {
       const r = await approved(s, w, f.repo, "cherry-pick");
-      const rv = await token(s, r, { action, commit, mainline });
+      const rv = await token(s, r, action === "cherry-pick" ? { action, commits: [commit], mainline, recordOrigin: false } : { action, commit, mainline });
       const from = s.runner.calls.length;
       const response = await runToken(s, r, rv.workbenchToken);
       expect({ name, ...outcome(response) }).toEqual({ name, ...SUCCEEDED });
@@ -196,7 +196,7 @@ W("T016 SC-006: a cherry-pick conflict stops as the distro Git does; Abort, and 
     await withWsl(w, `t016-pick-${finish}`, async (s) => {
       const r = await approved(s, w, f.repo, "cherry-pick");
       const from = s.runner.calls.length;
-      const stopped = await runToken(s, r, (await token(s, r, { action: "cherry-pick", commit: f.c.t2, mainline: null })).workbenchToken);
+      const stopped = await runToken(s, r, (await token(s, r, { action: "cherry-pick", commits: [f.c.t2], mainline: null, recordOrigin: false })).workbenchToken);
       expect({ finish, ...outcome(stopped), operationState: stopped.result!.operationState, unmerged: stopped.result!.unmerged }).toEqual({ finish, ...WITH_EFFECTS, operationState: "cherry-picking", unmerged: 1 });
       expect(steps(s, from)).toEqual([[L, "cherry-pick", f.c.t2]]);
       own(w, o, ["cherry-pick", f.c.t2], [1]);
@@ -220,10 +220,11 @@ W("T016 SC-006: a cherry-pick conflict stops as the distro Git does; Abort, and 
   }
 });
 
-W("T016 plan.md D6: with a .git/sequencer folder from a two-commit cherry-pick in the distro, Abort and Continue refuse with sequence; no Git step starts and every byte stays", async (w) => {
+// Feature 017 plan.md D8: a cherry-pick sequence takes Abort, Continue, and Skip, so this case uses a revert sequence.
+W("T016 plan.md D6: with a .git/sequencer folder from a two-commit revert in the distro, Abort and Continue refuse with sequence; no Git step starts and every byte stays", async (w) => {
   const f = build(w, "sequence");
-  own(w, f.repo, ["cherry-pick", f.c.t2, f.c.s1], [1]);
-  expect(markers(hostOf(w), f.repo)).toEqual(["CHERRY_PICK_HEAD", "sequencer"]);
+  own(w, f.repo, ["revert", "--no-edit", f.c.m2, f.c.m4], [1]);
+  expect(markers(hostOf(w), f.repo)).toEqual(["REVERT_HEAD", "sequencer"]);
   const before = full(w, f.repo);
   await withWsl(w, "t016-sequence", async (s) => {
     const r = await approved(s, w, f.repo, "cherry-pick");

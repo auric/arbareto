@@ -1,0 +1,5 @@
+{
+  "schema": "find-history-row-result",
+  "expected": "valid",
+  "text": "{\"target\":\"found\",\"row\":5,\"wrapped\":true}"
+}

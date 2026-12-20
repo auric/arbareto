@@ -26,6 +26,7 @@ function bridgeDouble() {
     readComparison: (target: Record<string, unknown>, payload: Record<string, unknown>) => record("readComparison", target, payload),
     readRefs: (target: Record<string, unknown>) => record("readRefs", target),
     readStashes: (target: Record<string, unknown>) => record("readStashes", target),
+    readBisect: (target: Record<string, unknown>) => record("readBisect", target),
     cancel: (payload: Record<string, unknown>) => record("cancel", {}, payload),
   };
   // The history view participant. Its `openHistory` request goes through `track`, as the workbench sends it (feature 002 contract Δ3).
@@ -107,6 +108,7 @@ function snapshot(generation: number, root: string, entries: ChangeEntry[]): Wor
     identity: { worktreeRoot: root, gitDirectory: `${root}\\.git`, commonDirectory: `${root}\\.git`, indexPath: `${root}\\.git\\index`, objectFormat: "sha1", refFormat: "files" },
     head: { state: "branch", target: "refs/heads/main", oid: HEAD },
     operationState: "normal",
+    bisect: "none",
     recoveryState: "ready",
     completeness: { state: "complete" },
     hunkEligibility: { eligible: true },

@@ -265,6 +265,28 @@ The v0.1.3 full run f015 ran on code `e2fa367a`, installed exe `9ed79992…` (00
 - This time is also below the old 120 s limit. So this run does not show that the 600 s limit is necessary.
 - 004 research.md R31 holds the run. Log: local scratch v013-225/tree.log.
 
+#### 0.1.8 release gate (2026-12-18 and 2026-12-19)
+
+Build: freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d… Every app `ORIGIN` line names this copy. The logs are in local scratch `v018-gate`.
+
+- G3, `commit-menu-packaged.test.ts`, run 1: 4 pass, 1 fail, 2 skip (expected 5 pass, 2 skip).
+- The failed case is "FR-044: the Hard dialog gives Cancel the first focus (UIA HasKeyboardFocus), has no default button, states NO_UNDO, and Escape changes nothing".
+- Error: `COM_FAILED: get_CurrentName returned 0x80040201` (`UIA_E_ELEMENTNOTAVAILABLE`). It came from the name filter in `uiaFocusOnCancel`. No assertion failed.
+- One rerun gave 5 pass, 0 fail, 2 skip.
+- User decision 2026-12-18: every release needs green functional tests. A flaky test is fixed before the release. T017 is not waived.
+- Cause check (read only, 2026-12-19): no app path replaces the Hard dialog or its buttons. The check found no `key` change, portal, or remount. A stale Reset popover Cancel in the UIA tree is a likely source, because `FindAll` searches the whole app process. This is not proven.
+- Fix 2c5d2eae changes only `tests/windows/commit-menu-packaged.test.ts`. A UIA pass repeats only on exactly 0x80040201. The pass still needs one Cancel with `HasKeyboardFocus`.
+- Four fake-element cases cover the fix: a repeat after 0x80040201, a button that stays gone, another HRESULT, and a plain error. They pass, and their control mutations turn red.
+- Evidence rule: from 31bb570b to 2c5d2eae, no file under `src`, `src-tauri`, `scripts`, `.github`, `package.json`, or `bun.lock` changed. So app copy e9c7500d… stays the release package.
+- Loop on app copy e9c7500d… from 2c5d2eae: 10 of 10 runs gave 9 pass, 0 fail, 2 skip. The 9 pass are the 5 packaged cases and the 4 fake cases. The 2 skips are text size 150% and 225%.
+- Open (T027): a count of two Cancel buttons at the same moment throws the plain count error. No run hit it.
+- G4, `commit-menu-perf.test.ts`: 6 pass, 2 fail, 57.4 min. The 0.1.7 gate gave 8 pass.
+- "SC-010d, SC-011 on M": SC-011 Soft cold 53 inputs, p95 112 ms (budget 100 ms), max 136 ms (budget 500 ms). Warm runs had p95 32 ms to 40 ms. The 0.1.7 gate gave p95 72 ms, max 80 ms.
+- "SC-010d, SC-011 on M-R": SC-010d Hard median 4331.5 ms (budget 4000 ms). Every-run max 4662.9 ms (budget 8000 ms). Cold 4126.5 ms (budget 8000 ms). The 0.1.7 gate gave a median of 3549.6 ms.
+- Every other measure of both cases passed.
+- Same-day comparison on the 0.1.7 app copy c4 (SHA-256 c35a6c76…): Soft cold p95 112 ms, max 128 ms. Hard median 4358.8 ms, max 4667.2 ms, cold 4235 ms. The 0.1.7 app misses the same two measures by the same amount.
+- User decision 2026-12-19: both misses are waived to 0.1.9 (plan.md D9, T026, 001 T436).
+
 ### Requirement-to-test map (T022)
 
 Review 2026-11-06 by the reviewer on `9c8dfe0e`. The map below adds the later fixes and tests up to `22cdcac9`. Test files are in `tests/git/`, `tests/contracts/`, `tests/wsl/`, and `tests/windows/`.

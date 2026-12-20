@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Alert02Icon, ArrowTurnBackwardIcon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, Tag01Icon, Undo03Icon } from "@hugeicons/core-free-icons";
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { Alert02Icon, ArrowTurnBackwardIcon, Bookmark01Icon, BookmarkRemove01Icon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, GitCompareIcon, NextIcon, Search01Icon, StopCircleIcon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, Undo03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { WorkspaceSnapshot } from "../../contracts/envelope";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { BisectState, WorkspaceSnapshot } from "../../contracts/envelope";
 import { MERGE_MESSAGE_BYTES } from "../../contracts/limits";
 import { tagNameRefusal } from "../../contracts/tag-name";
 import { useCopy } from "../app/RepositoryStates";
@@ -12,18 +13,23 @@ import type { BridgeResponse, createBridge } from "../bridge";
 import { refusalText } from "../branches/texts";
 import { ActionMenu, type ActionGroup, type ActionItem } from "../components/action-menu";
 import { ConfirmPopover } from "../components/confirm-popover";
+import { Button } from "../components/ui/button";
+import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { TEXTS } from "../integrate/texts";
-import { KEYS } from "../keyboard/shortcuts";
+import { FIND_IN_FILES_KEYS, KEYS } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { AT_COMMIT, CLOSE_NAMES, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, MENU_NAME, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
+import type { CompareRequest } from "../state/history-view";
+import { AT_COMMIT, CLOSE_NAMES, CMP, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_FIND, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, MENU_NAME, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
+import { BUTTON, ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
 import { branchName } from "./HistoryView";
 
 // Feature 010 spec FR-010 to FR-015, FR-020 to FR-022, FR-030, FR-040, FR-044, FR-050. Plan D1 to D5, D11, D13 "Actions hook" and "Hard dialog". Data-model §1, §3, §4.
+// Feature 024 spec FR-005, FR-006, FR-010 to FR-015, FR-030. Plan.md D7, D8, D11.
 
 type Bridge = ReturnType<typeof createBridge>;
 type Target = { repositoryId: string; repositoryGeneration: number };
@@ -36,12 +42,27 @@ type Payload = Parameters<Bridge["reviewWorkbench"]>[1];
 /** Data-model §3 `ResetPlan`: the fields that the popover and the dialog read. */
 type ResetPlan = { mode: Mode; branch: string; leave: number; gain: number; reflogOnly: number; forceNote: { trackingRef: string } | null; trackedChanges: number; ignoredReplaced: number };
 type Signs = { light: boolean; annotated: boolean };
+type Mark = "bad" | "good" | "skip";
 
 type Overlay =
   | { kind: "tag"; anchor: Element | null; oid: string; name: string; annotated: boolean; message: string; signs: Signs | null; error: string | null }
   | { kind: "reset"; anchor: Element | null; oid: string; mode: Mode; plan: ResetPlan | null; token: string | null; error: string | null; inTheWay: { paths: string[]; more: number } | null }
   | { kind: "hard"; anchor: Element | null; oid: string; plan: ResetPlan; token: string }
-  | { kind: "pick"; action: PickAction; anchor: Element | null; oid: string; mainline: number | null; parents: Parent[]; branch: string | null; token: string | null; pending: boolean; error: string | null; note: string | null };
+  | { kind: "pick"; action: PickAction; anchor: Element | null; oid: string; mainline: number | null; parents: Parent[]; branch: string | null; token: string | null; pending: boolean; error: string | null; note: string | null }
+  | { kind: "bisect-start"; anchor: Element | null; oid: string; mark: "bad" | "good"; error: string | null }
+  | { kind: "bisect-stop"; anchor: Element | null; stay: boolean; error: string | null };
+
+/** Feature 024 plan.md D7: the facts of the Bisect group. */
+export type BisectFacts = {
+  /** The bisect fact of the last workspace read, or null before the first read. */
+  fact: WorkspaceSnapshot["bisect"] | null;
+  /** The last `readBisect` state, or null before the first state. */
+  state: BisectState | null;
+  reading: boolean;
+  /** A fresh status read shows staged or unstaged changes. Conflicted entries go to the review, which refuses with `CONFLICTED` (spec FR-006). */
+  trackedChanges: boolean;
+  operationState: WorkspaceSnapshot["operationState"];
+};
 
 export type CommitActionsOptions = {
   bridge: Pick<Bridge, "reviewWorkbench" | "runWorkbench">;
@@ -59,7 +80,13 @@ export type CommitActionsOptions = {
   branches: { checkout(oid: string, anchor: Element | null): void; create(start: string | null, anchor: Element | null, commit: boolean): void };
   /** Feature 015 plan.md D10 and M3: the stash group of the row, or null. `done` closes the menu; `starts` hands the focus to the overlay. */
   stashGroup?(oid: string, anchor: Element, done: (starts: boolean) => void): ActionGroup | null;
+  /** Feature 024: the Bisect group shows only with these facts. */
+  bisect?: BisectFacts;
   askTrust?: AskTrust;
+  /** Feature 026 spec FR-002: "Find in files…" opens the search view for the commit. */
+  findInFiles?(oid: string): void;
+  /** Feature 016 spec FR-030 and FR-032: the marked commit of the repository view, the mark, and the start of a comparison. Without it, the menu has no Compare group. */
+  compare?: { marked: string | null; onMark(oid: string | null): void; onCompare(request: CompareRequest): void };
 };
 
 const reviewedOf = (response: BridgeResponse) => (response.state === "succeeded" && isObject(response.result) && isObject(response.result.plan) ? { plan: response.result.plan, token: typeof response.result.workbenchToken === "string" ? response.result.workbenchToken : null } : null);
@@ -67,9 +94,13 @@ const reasonOf = (response: BridgeResponse) => (isObject(response.result) && typ
 const parentsOf = (value: unknown): Parent[] => (Array.isArray(value) ? value.filter((p): p is Parent => isObject(p) && typeof p.oid === "string" && (typeof p.subject === "string" || p.subject === null)) : []);
 const invalid = { requestId: "", state: "rejected", code: "INVALID_REQUEST" } as BridgeResponse;
 const BLANK = /^[ \t\n\r]*$/;
+// Bisect.ts `bisect-mark`: the states that take no mark.
+const NOT_MARKABLE: readonly BisectState["state"][] = ["unknown", "unsupported", "inconsistent", "result", "only-skipped"];
+const MARK_ITEM = { bad: ITEM_BAD, good: ITEM_GOOD, skip: ITEM_SKIP } as const;
+const MARK_ICON = { bad: ThumbsDownIcon, good: ThumbsUpIcon, skip: NextIcon } as const;
 
 /** The menu, the popovers, and the Hard dialog of a History commit row. */
-export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, askTrust }: CommitActionsOptions) {
+export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, bisect, askTrust, findInFiles, compare }: CommitActionsOptions) {
   const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; merge: boolean; pointerX: number | null } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
@@ -103,19 +134,19 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     setOverlay(null);
   };
 
-  async function run(token: string, action: RunAction, done: (response: BridgeResponse) => Partial<StatusOperation>) {
+  /** `EXPIRED` names `control`, the label the user selected. The status bar and the close prompt use `name`. */
+  async function run(token: string, [name, running]: readonly [string, string], done: (response: BridgeResponse) => Partial<StatusOperation>, control: string = name) {
     const t = target();
     if (t === null || busy.current) return;
     busy.current = true;
     try {
       onNotice(null);
-      const name = CLOSE_NAMES[action];
-      const texts: [string, string, string] = [name, RUNNING[action], `${name} details`];
+      const texts: [string, string, string] = [name, running, `${name} details`];
       const response = await trackOperation(
         "runWorkbench",
         undefined,
         (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
-        (op) => onOperation({ ...op, texts, ...(op.response === null ? {} : op.response.code === "APPROVAL_EXPIRED" ? { outcome: EXPIRED(name) } : done(op.response)) }),
+        (op) => onOperation({ ...op, texts, ...(op.response === null ? {} : op.response.code === "APPROVAL_EXPIRED" ? { outcome: EXPIRED(control) } : done(op.response)) }),
       );
       workbench.ended("runWorkbench", response);
     } finally {
@@ -155,6 +186,31 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       handoff.current = starts;
       setMenu(null);
     });
+    const stashRow = stash !== null && stash !== undefined;
+    // Spec FR-030: the Compare group shows on commit rows only, not on the stash row that the 015 group names. Its items read only, so `blockedReason` does not apply.
+    const marked = compare?.marked ?? null;
+    const compareItem = (label: string, icon: IconSvgElement, reason: string | null, start: () => void): ActionItem => ({
+      label,
+      icon,
+      reason,
+      onSelect: () => {
+        setMenu(null);
+        if (reason === null) start();
+      },
+    });
+    const compareGroup: ActionGroup[] =
+      compare === undefined || stashRow
+        ? []
+        : [
+            {
+              label: CMP.group,
+              items: [
+                marked === m.oid ? compareItem(CMP.unmark, BookmarkRemove01Icon, null, () => compare.onMark(null)) : compareItem(CMP.mark, Bookmark01Icon, null, () => compare.onMark(m.oid)),
+                compareItem(CMP.marked(marked), GitCompareIcon, marked === null ? CMP.noMark : marked === m.oid ? CMP.self : null, () => compare.onCompare({ left: { kind: "commit", oid: marked! }, right: { kind: "commit", oid: m.oid } })),
+                compareItem(CMP.worktree, GitCompareIcon, null, () => compare.onCompare({ left: { kind: "commit", oid: m.oid }, right: { kind: "working-tree" } })),
+              ],
+            },
+          ];
     return [
       [
         item(ITEM_CHECKOUT, GitCommitIcon, r.checkout, () => branches.checkout(m.oid, m.anchor)),
@@ -163,11 +219,72 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       ],
       [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.merge)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.merge))],
       [item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor))],
+      // Feature 024 spec FR-011 (tasks.md T092): no Bisect group on a stash row.
+      ...(bisect === undefined || bisect.fact === null || stashRow ? [] : [bisectGroup(m, item, { ...bisect, fact: bisect.fact })]),
+      ...compareGroup,
+      // Feature 026 plan.md D7a: its own group, just before Copy commit ID.
+      ...(findInFiles === undefined ? [] : [[{ label: ITEM_FIND, icon: Search01Icon, keys: FIND_IN_FILES_KEYS, onSelect: () => ((handoff.current = true), setMenu(null), findInFiles(m.oid)) }]]),
       [{ label: ITEM_COPY, icon: Copy01Icon, onSelect: () => (setMenu(null), copy(m.oid)) }],
       // Mockup board 09: the stash group follows the 010 items.
-      ...(stash === null || stash === undefined ? [] : [stash]),
+      ...(stashRow ? [stash] : []),
     ];
   }
+
+  // ---- Bisect (feature 024 plan.md D7, D8) ----
+
+  /** The Bisect group of `m`. The reasons follow the service order of `bisect.ts`. */
+  function bisectGroup(m: NonNullable<typeof menu>, item: (label: string, icon: IconSvgElement, reason: string | null, start: () => void) => ActionItem, facts: BisectFacts & { fact: WorkspaceSnapshot["bisect"] }): ActionItem[] {
+    // Spec FR-006: an operation in progress gives the D11 `OPERATION_IN_PROGRESS` text. A running mutation keeps its own reason.
+    const blocked = blockedReason === null || blockedRunning ? blockedReason : (operationReason(facts.operationState) ?? blockedReason);
+    if (facts.fact === "none") {
+      const reason = blocked ?? (facts.reading ? REASON.refreshing : head?.state === "unborn" ? REASON.unborn : facts.trackedChanges ? REASON["dirty-tree"] : null);
+      return [item(ITEM_START_BAD, ThumbsDownIcon, reason, () => startBisect(m.oid, "bad", m.anchor)), item(ITEM_START_GOOD, ThumbsUpIcon, reason, () => startBisect(m.oid, "good", m.anchor))];
+    }
+    const stop = item(ITEM_STOP, StopCircleIcon, blocked, () => openStop(m.anchor));
+    if (facts.fact === "unknown") return [stop];
+    const s = facts.state;
+    const markReason = (mark: Mark) =>
+      blocked ??
+      (s === null ? REASON.refreshing
+      : s.state === "none" ? REASON["no-bisect"]
+      : NOT_MARKABLE.includes(s.state) ? REASON["not-markable"]
+      : s.bad === m.oid || s.good.includes(m.oid) || s.skip.includes(m.oid) ? REASON["already-marked"]
+      : mark === "skip" && (s.bad === null || s.good.length === 0) ? REASON["needs-both-marks"]
+      : facts.trackedChanges ? REASON["dirty-tree"]
+      : null);
+    // A mark opens no overlay, so the menu returns the focus to the list.
+    const marked = (mark: Mark) => () => {
+      handoff.current = false;
+      markCommit(m.oid, mark, MARK_ITEM[mark]);
+    };
+    return [...(["bad", "good", "skip"] as const).map((mark) => item(MARK_ITEM[mark], MARK_ICON[mark], markReason(mark), marked(mark))), stop];
+  }
+
+  /** Reviews `payload`, then runs it. A refusal goes to `refused`. */
+  function reviewRun(payload: Extract<Payload, { action: keyof typeof RUN }>, control: string, succeeded: string | null, refused: (text: string) => void) {
+    void reviewLatest(payload, (response) => {
+      const reviewed = reviewedOf(response);
+      if (reviewed === null || reviewed.token === null) return refused(bisectRefusal(response, payload.action === "bisect-stop", current ?? ""));
+      if (payload.action === "bisect-start" || payload.action === "bisect-stop") close();
+      void run(reviewed.token, RUN[payload.action], (r) => bisectDone(r, succeeded), control);
+    });
+  }
+
+  function startBisect(oid: string, mark: "bad" | "good", anchor: Element | null) {
+    setOverlay({ kind: "bisect-start", anchor, oid, mark, error: null });
+  }
+
+  function markCommit(oid: string, mark: Mark, control: string) {
+    reviewRun({ action: "bisect-mark", commit: oid, mark }, control, OUTCOME.marked(oid, mark), onNotice);
+  }
+
+  function openStop(anchor: Element | null) {
+    // Plan.md D8: "Return to the start" is preselected each time.
+    setOverlay({ kind: "bisect-stop", anchor, stay: false, error: null });
+  }
+
+  /** The focus target after a bisect overlay: the History list of a menu row, else the opener. */
+  const back = (anchor: Element | null) => () => listOf(anchor) ?? (anchor instanceof HTMLElement && anchor.isConnected ? anchor : true);
 
   // ---- Create tag (plan D3) ----
 
@@ -189,7 +306,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
         return field.current?.focus();
       }
       close();
-      void run(reviewed.token, "create-tag", (r) => (r.state === "succeeded" ? { outcome: TAG.done(o.name, o.oid) } : {}));
+      void run(reviewed.token, said("create-tag"), (r) => (r.state === "succeeded" ? { outcome: TAG.done(o.name, o.oid) } : {}));
     });
   }
 
@@ -223,14 +340,14 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     void runReset(o.token, o.oid, o.plan);
   }
 
-  const runReset = (token: string, oid: string, plan: ResetPlan) => run(token, "reset", (r) => (r.state === "succeeded" ? { outcome: RESET.done(branchName(plan.branch), oid) } : {}));
+  const runReset = (token: string, oid: string, plan: ResetPlan) => run(token, said("reset"), (r) => (r.state === "succeeded" ? { outcome: RESET.done(branchName(plan.branch), oid) } : {}));
 
   // ---- Cherry-pick and Revert (plan D5) ----
 
   function reviewPick(action: PickAction, oid: string, mainline: number | null) {
     const update = (change: (o: Extract<Overlay, { kind: "pick" }>) => Overlay) => setOverlay((o) => (o?.kind === "pick" && o.oid === oid ? change(o) : o));
     update((o) => ({ ...o, mainline, token: null, pending: true, error: null }));
-    void reviewLatest({ action, commit: oid, mainline }, (response) => {
+    void reviewLatest(action === "cherry-pick" ? { action, commits: [oid], mainline, recordOrigin: false } : { action, commit: oid, mainline }, (response) => {
       const reviewed = reviewedOf(response);
       const reason = response.code === "WORKBENCH_UNAVAILABLE" ? reasonOf(response) : null;
       if (reviewed !== null && reviewed.token !== null) {
@@ -260,7 +377,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     const pick = o.action === "cherry-pick";
     const branch = o.branch ?? "";
     close();
-    void run(o.token, o.action, (r) => {
+    void run(o.token, said(o.action), (r) => {
       const result = isObject(r.result) ? r.result : {};
       if (r.state === "succeeded") return { outcome: PICK.done(pick, o.oid, branch) };
       if (r.state !== "failed-with-effects" || (result.operationState !== "cherry-picking" && result.operationState !== "reverting")) return {};
@@ -310,6 +427,31 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
           finalFocus={focusList(overlay.anchor)}
         />
       ) : null}
+      {overlay?.kind === "bisect-start" ? (
+        <ConfirmPopover
+          open
+          anchor={overlay.anchor}
+          title={START.title}
+          confirmLabel={START.button}
+          finalFocus={back(overlay.anchor)}
+          onConfirm={overlay.error === null ? () => reviewRun({ action: "bisect-start", commit: overlay.oid, mark: overlay.mark }, START.button, OUTCOME.started, (error) => setOverlay((o) => (o?.kind === "bisect-start" ? { ...o, error } : o))) : undefined}
+          onCancel={close}
+        >
+          <p>{START.body}</p>
+          {overlay.error === null ? null : <p role="alert">{overlay.error}</p>}
+        </ConfirmPopover>
+      ) : null}
+      {overlay?.kind === "bisect-stop" ? (
+        <StopDialog
+          stay={overlay.stay}
+          error={overlay.error}
+          trackedChanges={bisect?.trackedChanges ?? false}
+          finalFocus={back(overlay.anchor)}
+          onStay={(stay) => setOverlay({ ...overlay, stay, error: null })}
+          onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, STOP.button, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
+          onCancel={close}
+        />
+      ) : null}
       {overlay?.kind === "pick" ? (
         <PickPopover
           o={overlay}
@@ -331,7 +473,59 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       setMenu({ oid, anchor, byKey, merge, pointerX: byKey || pointerX === undefined ? null : pointerX });
     },
     overlays,
+    /** Feature 024 spec FR-012, FR-014: the bisect bar actions. They are the menu actions with HEAD as the commit. */
+    bisect: {
+      mark: (oid: string, mark: Mark) => markCommit(oid, mark, BUTTON[mark]),
+      next: () => reviewRun({ action: "bisect-next" }, BUTTON.next, null, onNotice),
+      stop: openStop,
+    },
   };
+}
+
+const said = (action: RunAction): readonly [string, string] => [CLOSE_NAMES[action], RUNNING[action]];
+
+/** Plan.md D11 "Reasons" for a bisect refusal. Stop refuses `dirty-tree` only for "Return to the start". Other codes use the 004 text. */
+function bisectRefusal(response: BridgeResponse, stop: boolean, branch: string): string {
+  const reason = response.code === "WORKBENCH_UNAVAILABLE" ? reasonOf(response) : null;
+  if (stop && reason === "dirty-tree") return REASON["stop-dirty-tree"];
+  return reason !== null && Object.hasOwn(REASON, reason) ? REASON[reason as keyof typeof REASON] : refusalText(response, branch);
+}
+
+/** Plan.md D9 and D11 "Outcomes". A run that stopped with output opens it. */
+function bisectDone(r: BridgeResponse, succeeded: string | null): Partial<StatusOperation> {
+  if (r.state === "succeeded") return succeeded === null ? {} : { outcome: succeeded };
+  if (r.state === "canceled") return { outcome: OUTCOME.canceled };
+  return isObject(r.result) && typeof r.result.outputTail === "string" ? { outcome: OUTCOME.failed, opens: true } : {};
+}
+
+/** Plan.md D8: the modal Stop dialog, an alert dialog as the 008 `AlertConfirm`. Cancel has the first focus. "Stop bisect" is a normal button. */
+function StopDialog({ stay, error, trackedChanges, finalFocus, onStay, onConfirm, onCancel }: { stay: boolean; error: string | null; trackedChanges: boolean; finalFocus(): HTMLElement | boolean; onStay(stay: boolean): void; onConfirm(): void; onCancel(): void }) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  const reasonId = useId();
+  // Spec FR-005: only "Return to the start" refuses tracked changes.
+  const reason = trackedChanges ? REASON["stop-dirty-tree"] : null;
+  const blocked = !stay && reason !== null;
+  return (
+    <AlertDialog.Root open onOpenChange={(next) => void (next || onCancel())}>
+      <DialogContent showCloseButton={false} initialFocus={cancel} finalFocus={finalFocus} className="flex flex-col gap-3 sm:max-w-lg">
+        <DialogTitle>{STOP.title}</DialogTitle>
+        <DialogDescription className="text-foreground">{STOP.body}</DialogDescription>
+        <fieldset className="flex flex-col gap-2">
+          <Choice name="bisect-stop" checked={!stay} label={STOP.back} hint={STOP.backHint} reason={reason} reasonId={reasonId} onSelect={() => onStay(false)} />
+          <Choice name="bisect-stop" checked={stay} label={STOP.stay} onSelect={() => onStay(true)} />
+        </fieldset>
+        {error === null ? null : <p role="alert">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button ref={cancel} variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={blocked ? undefined : onConfirm}>
+            {STOP.button}
+          </Button>
+        </div>
+      </DialogContent>
+    </AlertDialog.Root>
+  );
 }
 
 /** The D11 text of a Create tag refusal. Other codes use the 004 fallback (plan D11). */
@@ -362,7 +556,7 @@ export function RowMenu({ label, groups, anchor, pointerX = null, side, byKey, h
 type PopoverParts = { field: RefObject<HTMLElement | null>; fieldRef(element: HTMLElement | null): void; finalFocus(): HTMLElement | boolean; onCancel(): void; onConfirm(): void };
 
 /** A radio with its label and its Muted hint below, as in the 004 switch choices. */
-function Choice({ name, checked, label, hint, danger = false, inputRef, onSelect }: { name: string; checked: boolean; label: string; hint?: string; danger?: boolean; inputRef?: (element: HTMLElement | null) => void; onSelect(): void }) {
+function Choice({ name, checked, label, hint, reason = null, reasonId, danger = false, inputRef, onSelect }: { name: string; checked: boolean; label: string; hint?: string; reason?: string | null; reasonId?: string; danger?: boolean; inputRef?: (element: HTMLElement | null) => void; onSelect(): void }) {
   return (
     <label className="flex flex-col gap-0.5">
       <span className="flex items-center gap-2">
@@ -370,6 +564,11 @@ function Choice({ name, checked, label, hint, danger = false, inputRef, onSelect
         <span className={danger ? "danger-text" : undefined}>{label}</span>
       </span>
       {hint === undefined ? null : <span className="ml-6 text-muted-text">{hint}</span>}
+      {reason === null ? null : (
+        <span id={reasonId} className="ml-6 text-muted-text">
+          {reason}
+        </span>
+      )}
     </label>
   );
 }

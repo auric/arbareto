@@ -21,6 +21,7 @@
         "length",
         "path",
         "path-repeat",
+        "date-range",
         "matching",
         "HISTORY_PARENTS_PER_COMMIT",
         "HISTORY_VIEW_COMMITS",

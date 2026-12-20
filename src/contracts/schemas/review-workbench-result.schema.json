@@ -1965,9 +1965,14 @@
             "plan": {
               "type": "object",
               "properties": {
-                "commit": {
-                  "type": "string",
-                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                "commits": {
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                  }
                 },
                 "parents": {
                   "maxItems": 64,
@@ -2013,7 +2018,7 @@
                 }
               },
               "required": [
-                "commit",
+                "commits",
                 "parents",
                 "mainline",
                 "branch"
@@ -2114,6 +2119,375 @@
           ],
           "additionalProperties": false,
           "title": "RevertCommitReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "delete-tag"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "tag": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "oid": {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "tag",
+                        "commit",
+                        "tree",
+                        "blob"
+                      ]
+                    },
+                    "commit": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "subject": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "oid",
+                    "type",
+                    "commit",
+                    "subject"
+                  ],
+                  "additionalProperties": false,
+                  "title": "TagTarget"
+                },
+                "onlyHere": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "commits": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "objectId": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                      },
+                      "subject": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "objectId",
+                      "subject"
+                    ],
+                    "additionalProperties": false,
+                    "title": "LeaseCommit"
+                  }
+                }
+              },
+              "required": [
+                "tag",
+                "onlyHere",
+                "commits"
+              ],
+              "additionalProperties": false,
+              "title": "DeleteTagPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "DeleteTagReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "delete-merged-branches"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "targetOid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "rows": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000]*$"
+                      },
+                      "oid": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                      },
+                      "available": {
+                        "type": "boolean"
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "other-worktree",
+                              "head-unresolved",
+                              "config-in-include",
+                              "invalid-name"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "worktree": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "checked": {
+                        "type": "boolean"
+                      },
+                      "defaultOf": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "oid",
+                      "available",
+                      "reason",
+                      "worktree",
+                      "checked",
+                      "defaultOf"
+                    ],
+                    "additionalProperties": false,
+                    "title": "MergedRow"
+                  }
+                }
+              },
+              "required": [
+                "target",
+                "targetOid",
+                "rows"
+              ],
+              "additionalProperties": false,
+              "title": "MergedBranchesPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan"
+          ],
+          "additionalProperties": false,
+          "title": "DeleteMergedBranchesReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "set-upstream"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "branch": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "upstream": {
+                  "type": "string"
+                },
+                "remote": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "merge": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "remoteMissing": {
+                  "type": "boolean"
+                },
+                "chosen": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "branch",
+                "upstream",
+                "remote",
+                "merge",
+                "remoteMissing",
+                "chosen"
+              ],
+              "additionalProperties": false,
+              "title": "UpstreamPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan"
+          ],
+          "additionalProperties": false,
+          "title": "SetUpstreamReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "unset-upstream"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "branch": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "upstream": {
+                  "type": "string"
+                },
+                "remote": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "merge": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "remoteMissing": {
+                  "type": "boolean"
+                },
+                "chosen": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "branch",
+                "upstream",
+                "remote",
+                "merge",
+                "remoteMissing",
+                "chosen"
+              ],
+              "additionalProperties": false,
+              "title": "UpstreamPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "UnsetUpstreamReviewed"
         },
         {
           "type": "object",
@@ -3025,8 +3399,1153 @@
           ],
           "additionalProperties": false,
           "title": "StashBranchReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "bisect-start"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "commit": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "mark": {
+                  "type": "string",
+                  "enum": [
+                    "bad",
+                    "good"
+                  ]
+                }
+              },
+              "required": [
+                "commit",
+                "mark"
+              ],
+              "additionalProperties": false,
+              "title": "BisectStartPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "BisectStartReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "bisect-mark"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "commit": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "mark": {
+                  "type": "string",
+                  "enum": [
+                    "bad",
+                    "good",
+                    "skip"
+                  ]
+                }
+              },
+              "required": [
+                "commit",
+                "mark"
+              ],
+              "additionalProperties": false,
+              "title": "BisectMarkPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "BisectMarkReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "bisect-next"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false,
+              "title": "BisectNextPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "BisectNextReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "bisect-stop"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "stay": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "stay"
+              ],
+              "additionalProperties": false,
+              "title": "BisectStopPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "BisectStopReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "submodule-add"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "relativeUrl": {
+                  "type": "boolean"
+                },
+                "storedRepository": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "recordedAbsent": {
+                  "maxItems": 2,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "folder",
+                      "stored-repository"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "path",
+                "relativeUrl",
+                "storedRepository",
+                "recordedAbsent"
+              ],
+              "additionalProperties": false,
+              "title": "SubmoduleAddPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleAddReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "submodule-sync"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "rows": {
+                  "maxItems": 1024,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000]*$"
+                      },
+                      "urlModules": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "urlSettings": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "remote": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": "^[^\\u0000]*$"
+                              },
+                              "url": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[^\\u0000]*$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "url"
+                            ],
+                            "additionalProperties": false,
+                            "title": "SubmoduleSyncRemote"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "change",
+                          "same",
+                          "inactive",
+                          "relative"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "urlModules",
+                      "urlSettings",
+                      "remote",
+                      "state"
+                    ],
+                    "additionalProperties": false,
+                    "title": "SubmoduleSyncRow"
+                  }
+                },
+                "programs": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "rowId": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "program": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "digest": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "absent",
+                                  "unchecked"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "rowId",
+                          "key",
+                          "scope",
+                          "origin",
+                          "program",
+                          "digest"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SubmoduleRowProgram"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "gitDirectory": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "program": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "digest": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "absent",
+                                  "unchecked"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "gitDirectory",
+                          "key",
+                          "scope",
+                          "origin",
+                          "program",
+                          "digest"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SubmoduleKeptProgram"
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "rows",
+                "programs"
+              ],
+              "additionalProperties": false,
+              "title": "SubmoduleSyncPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleSyncReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "submodule-init"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "gitlink": {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "checkedOut": {
+                      "type": "boolean"
+                    },
+                    "storedRepository": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "urlModules": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "urlSettings": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "name",
+                    "gitlink",
+                    "active",
+                    "checkedOut",
+                    "storedRepository",
+                    "urlModules",
+                    "urlSettings"
+                  ],
+                  "additionalProperties": false,
+                  "title": "SubmoduleRowFacts"
+                },
+                "values": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "update": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "update"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "row",
+                "values"
+              ],
+              "additionalProperties": false,
+              "title": "SubmoduleInitPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleInitReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "submodule-remove"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "gitlink": {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "checkedOut": {
+                      "type": "boolean"
+                    },
+                    "storedRepository": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "urlModules": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "urlSettings": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "name",
+                    "gitlink",
+                    "active",
+                    "checkedOut",
+                    "storedRepository",
+                    "urlModules",
+                    "urlSettings"
+                  ],
+                  "additionalProperties": false,
+                  "title": "SubmoduleRowFacts"
+                },
+                "ignored": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "paths": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000]*$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "paths"
+                  ],
+                  "additionalProperties": false,
+                  "title": "SubmoduleIgnoredFiles"
+                },
+                "programs": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "rowId": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "program": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "digest": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "absent",
+                                  "unchecked"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "rowId",
+                          "key",
+                          "scope",
+                          "origin",
+                          "program",
+                          "digest"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SubmoduleRowProgram"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "gitDirectory": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "program": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "digest": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "absent",
+                                  "unchecked"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "gitDirectory",
+                          "key",
+                          "scope",
+                          "origin",
+                          "program",
+                          "digest"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SubmoduleKeptProgram"
+                      }
+                    ]
+                  }
+                },
+                "steps": {
+                  "minItems": 2,
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3
+                  }
+                }
+              },
+              "required": [
+                "row",
+                "ignored",
+                "programs",
+                "steps"
+              ],
+              "additionalProperties": false,
+              "title": "SubmoduleRemovePlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleRemoveReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "interactive-rebase"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "branch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "head": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "base": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "rebaseMerges": {
+                  "type": "boolean"
+                },
+                "counts": {
+                  "type": "object",
+                  "properties": {
+                    "pick": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "reword": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "edit": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "squash": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "fixup": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "fixup-c": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "drop": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "pick",
+                    "reword",
+                    "edit",
+                    "squash",
+                    "fixup",
+                    "fixup-c",
+                    "drop"
+                  ],
+                  "additionalProperties": false,
+                  "title": "RebaseCounts"
+                }
+              },
+              "required": [
+                "branch",
+                "head",
+                "base",
+                "rebaseMerges",
+                "counts"
+              ],
+              "additionalProperties": false,
+              "title": "InteractiveRebasePlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "InteractiveRebaseReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "remote-change"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "add",
+                    "set-url",
+                    "set-push-url",
+                    "clear-push-url",
+                    "rename",
+                    "remove",
+                    "push-default"
+                  ]
+                },
+                "remote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "url": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "hasUserInfo": {
+                      "type": "boolean"
+                    },
+                    "helper": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "hasUserInfo",
+                    "helper"
+                  ],
+                  "additionalProperties": false,
+                  "title": "RemoteUrlShown"
+                },
+                "trackingCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "upstreamOf": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  }
+                },
+                "pushDefault": {
+                  "type": "boolean"
+                },
+                "otherPushDefault": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "system",
+                      "global",
+                      "local",
+                      "worktree",
+                      "command",
+                      "submodule",
+                      "unknown"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "remote",
+                "trackingCount",
+                "upstreamOf",
+                "pushDefault",
+                "otherPushDefault"
+              ],
+              "additionalProperties": false,
+              "title": "RemoteChangePlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "RemoteChangeReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "remote-prune"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "remote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "remote",
+                "count"
+              ],
+              "additionalProperties": false,
+              "title": "RemotePrunePlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "RemotePruneReviewed"
         }
       ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "url-control",
+            "url-option",
+            "url-password",
+            "url-user-info",
+            "path",
+            "path-name",
+            "path-link",
+            "branch",
+            "gitmodules-changed",
+            "tracked",
+            "inside-submodule",
+            "ignored",
+            "folder-not-empty",
+            "kept-git-folder",
+            "name-taken",
+            "staged",
+            "moved",
+            "local-changes",
+            "unpushed",
+            "no-entry",
+            "nested",
+            "git-directory",
+            "gitdir-config",
+            "update-mode",
+            "limit",
+            "inactive",
+            "active",
+            "programs",
+            "folder-exists",
+            "active-value",
+            "remote-config"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "folder": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "SubmoduleManageRefusal"
     },
     {
       "type": "object",
@@ -3138,6 +4657,40 @@
             "stash-duplicate",
             "local-changes",
             "staged-changes",
+            "credentials-in-value",
+            "already-marked",
+            "needs-both-marks",
+            "not-markable",
+            "not-testing",
+            "bisect-active",
+            "no-bisect",
+            "at-head",
+            "not-ancestor",
+            "range-limit",
+            "rows-mismatch",
+            "fold-first",
+            "message-keys",
+            "message-empty",
+            "message-cut",
+            "merges-present",
+            "merges-rules",
+            "published-unconfirmed",
+            "nothing-to-change",
+            "remote-missing",
+            "remote-exists",
+            "remote-name-overlap",
+            "invalid-remote-name",
+            "invalid-url",
+            "credentials-in-url",
+            "multiple-values",
+            "custom-fetch-refspec",
+            "remote-outside-repository-config",
+            "legacy-remote",
+            "prune-outside-remote-tracking",
+            "prune-too-many",
+            "merge-in-selection",
+            "no-remote-branch",
+            "no-upstream",
             "untracked-in-way",
             "not-empty",
             "file",
@@ -3146,6 +4699,11 @@
             "ignore-changed",
             "revert-changed",
             "stash-changed",
+            "bisect-changed",
+            "range-changed",
+            "stale-remote",
+            "prune-stale",
+            "tag-changed",
             "missing-object",
             "binary",
             "encoding",
@@ -3167,7 +4725,8 @@
             "index-change-hook",
             "executable-monitor",
             "unqualified-monitor",
-            "shared-repository"
+            "shared-repository",
+            "view-options"
           ]
         },
         "worktree": {
@@ -3815,6 +5374,20 @@
             "additionalProperties": false,
             "title": "CommitParent"
           }
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "global",
+            "system",
+            "worktree",
+            "include",
+            "other"
+          ]
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
         }
       },
       "additionalProperties": false,

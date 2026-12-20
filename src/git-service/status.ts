@@ -30,6 +30,8 @@ import {
   indexEntryArgs,
   isObjectId,
   isRefName,
+  BISECT_MARKERS,
+  MARKER_NAMES,
   markerPathArgs,
   objectCheckArgs,
   OPERATION_MARKERS,
@@ -37,6 +39,7 @@ import {
   recheckArgs,
   refPathArgs,
   statusArgs,
+  type BisectMarker,
   type OperationMarker,
 } from "./commands";
 import { hunkEligibility, IndexFormatError, type HunkEligibility } from "./eligibility";
@@ -44,6 +47,7 @@ import { commandLineUnits, createCollector, isChannelPath, RunnerRefusal, type C
 import { HEADER_BYTES, parseCommitObjects } from "./history-parser";
 import { sameIdentity } from "./identity";
 import { contextOf, encodedBytes, isMissing, latin1, objectCheckInput, objectCheckOutcome, readBounded, runRead } from "./read-steps";
+import { stopKind } from "./rebase-state";
 import type { Workspace } from "./registration";
 import {
   createSnapshotStore,
@@ -163,7 +167,7 @@ interface WorkspaceState {
   unavailable: boolean;
   // The contract §8 candidate files of the last trust listing of this workspace.
   changeFiles: ChangeFiles | null;
-  markers: Promise<Record<OperationMarker, string> | null> | null;
+  markers: Promise<Record<MarkerName, string> | null> | null;
   // The start number of the read whose observation the snapshot store holds.
   recorded: number;
   // Contract §11 "Change polling": the raw-index part of the last index that a WSL read parsed.
@@ -269,6 +273,22 @@ export async function hasPromisor(entries: readonly ConfigEntry[], w: Workspace,
   }
   const inFormatFile = (e: ConfigEntry) => sameIdentity(identities.get(fileOf(e)!)!, identities.get(formatFile)!);
   return format.some((e) => e.key === "core.repositoryformatversion" && inFormatFile(e)) && candidates.some(inFormatFile);
+}
+
+type MarkerName = (typeof MARKER_NAMES)[number];
+// Feature 024 data-model §1: the size of an existing file, `false` for a missing file, or null for a failed stat.
+export type BisectFile = { size: number } | false | null;
+// `paths` is null when Git resolved no path.
+export type BisectFiles = { files: Record<BisectMarker, BisectFile>; paths: Record<BisectMarker, string> | null };
+
+// Feature 024 spec FR-001 and research.md R2: `wt-status.c` tests that `BISECT_LOG` exists, and `builtin/bisect.c` tests that `BISECT_START` is not empty.
+// Only the cases where both agree give `none` or `active`.
+export function bisectFactOf(files: Record<BisectMarker, BisectFile>): "none" | "active" | "unknown" {
+  const start = files.BISECT_START;
+  const log = files.BISECT_LOG;
+  if (start === null || log === null) return "unknown";
+  const started = start !== false && start.size > 0;
+  return started && log !== false ? "active" : !started && log === false ? "none" : "unknown";
 }
 
 // Git `wt-status.c` `wt_status_get_state` order. Data-model §2 lists no value for `git am`, so `rebase-apply/applying` gives `unknown`.
@@ -467,10 +487,10 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
   }
 
   // Git resolves the marker paths once for each workspace. A failed resolution is not kept. Only the caller that runs the step gets it in `steps`.
-  function markerPaths(t: ProcessTarget, st: WorkspaceState, steps: Step[]): Promise<Record<OperationMarker, string> | null> {
-    st.markers ??= (async (): Promise<Record<OperationMarker, string> | null> => {
-      const lines = await gitPaths(t, markerPathArgs(), OPERATION_MARKERS.length, steps);
-      return lines === null ? null : (Object.fromEntries(OPERATION_MARKERS.map((name, i) => [name, lines[i]!])) as Record<OperationMarker, string>);
+  function markerPaths(t: ProcessTarget, st: WorkspaceState, steps: Step[]): Promise<Record<MarkerName, string> | null> {
+    st.markers ??= (async (): Promise<Record<MarkerName, string> | null> => {
+      const lines = await gitPaths(t, markerPathArgs(), MARKER_NAMES.length, steps);
+      return lines === null ? null : (Object.fromEntries(MARKER_NAMES.map((name, i) => [name, lines[i]!])) as Record<MarkerName, string>);
     })().catch(() => null);
     const pending = st.markers;
     void pending.then((paths) => {
@@ -480,13 +500,22 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
   }
 
   // OS file facts of the Git-resolved marker paths. Null: the fact is unknown.
-  async function markerFacts(t: ProcessTarget, st: WorkspaceState): Promise<{ present: Record<OperationMarker, boolean | null>; steps: Step[] }> {
+  async function markerFacts(t: ProcessTarget, st: WorkspaceState): Promise<{ present: Record<OperationMarker, boolean | null>; bisect: BisectFiles; steps: Step[]; paths: Record<OperationMarker, string> | null }> {
     const steps: Step[] = [];
     const shared = st.markers !== null;
     // A failed shared step ran in the Job of another operation, so this operation runs its own step once.
     const paths = (await markerPaths(t, st, steps)) ?? (shared ? await markerPaths(t, st, steps) : null);
     const present = Object.fromEntries(OPERATION_MARKERS.map((name) => [name, null])) as Record<OperationMarker, boolean | null>;
-    if (paths === null) return { present, steps };
+    const files = Object.fromEntries(BISECT_MARKERS.map((name) => [name, null])) as Record<BisectMarker, BisectFile>;
+    if (paths === null) return { present, bisect: { files, paths: null }, steps, paths };
+    // Feature 024 data-model §1: the OS stat of each bisect file. `BISECT_START` needs its size.
+    const sized = async (path: string): Promise<BisectFile> => {
+      try {
+        return { size: (await stat(path)).size };
+      } catch (error) {
+        return isMissing(error) ? false : null;
+      }
+    };
     const exists = async (path: string) => {
       try {
         await stat(path);
@@ -497,26 +526,33 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     };
     // Git keeps CHERRY_PICK_HEAD and REVERT_HEAD in the ref store. Only the `files` format stores them as files.
     const inRefStore: OperationMarker[] = t.workspace.refFormat === "reftable" ? ["CHERRY_PICK_HEAD", "REVERT_HEAD"] : [];
-    await Promise.all(
-      OPERATION_MARKERS.map(async (name) => {
+    await Promise.all([
+      ...OPERATION_MARKERS.map(async (name) => {
         if (!inRefStore.includes(name)) return void (present[name] = await exists(paths[name]));
         const step = await run(t, pseudorefExistsArgs(name as "CHERRY_PICK_HEAD" | "REVERT_HEAD"), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
         steps.push(step);
         present[name] = "refused" in step ? null : step.exit.exitCode === 0 ? true : step.exit.exitCode === 2 ? false : null;
       }),
-    );
-    return { present, steps };
+      ...BISECT_MARKERS.map(async (name) => void (files[name] = await sized(paths[name]))),
+    ]);
+    const bisectPaths = Object.fromEntries(BISECT_MARKERS.map((name) => [name, paths[name]])) as Record<BisectMarker, string>;
+    return { present, bisect: { files, paths: bisectPaths }, steps, paths };
   }
 
   // The marker facts of one operation, or the end of one of its steps.
   async function markerState(t: ProcessTarget): Promise<Record<OperationMarker, boolean | null> | { refused: ErrorCode } | "canceled" | "deadline"> {
-    const { present, steps } = await markerFacts(t, stateOfWorkspace(t.workspace.repositoryId));
+    const facts = await markerEnds(t);
+    return typeof facts === "string" || "refused" in facts ? facts : facts.present;
+  }
+
+  async function markerEnds(t: ProcessTarget): Promise<{ present: Record<OperationMarker, boolean | null>; bisect: BisectFiles } | { refused: ErrorCode } | "canceled" | "deadline"> {
+    const { present, bisect, steps } = await markerFacts(t, stateOfWorkspace(t.workspace.repositoryId));
     if (t.signal.aborted) return "canceled";
     for (const step of steps) if ("refused" in step) return { refused: step.refused };
     const exits = steps.map((step) => (step as { exit: GitExit }).exit);
     if (exits.some((exit) => exit.deadline !== undefined)) return "deadline";
     if (exits.some((exit) => exit.diagnosticLimit)) return { refused: "OUTPUT_LIMIT" };
-    return present;
+    return { present, bisect };
   }
 
   // Contract §7 "Missing objects": `cat-file --batch-check` on the object IDs that the read needed. Git prints `<object> missing` for an absent object.
@@ -955,7 +991,11 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
             : { state: "complete" };
 
     const policy = policyOf(trust, w, lst, t.installation);
-    const operationState = stateOf(markers.present, parsed.records.some((r) => r.kind === "unmerged"));
+    const unmerged = parsed.records.some((r) => r.kind === "unmerged");
+    const operationState = stateOf(markers.present, unmerged);
+    // Feature 023 plan.md D10: the stop kind binds the staging approvals of this snapshot. Without a kind, staging stays refused.
+    const kind = operationState === "rebasing" && markers.paths !== null ? await stopKind(markers.paths["rebase-merge"], unmerged) : null;
+    const rebaseKind = kind !== null && "value" in kind ? kind.value : undefined;
     finish();
     st.unavailable = false;
     const summary = {
@@ -964,6 +1004,9 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       identity: { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory, indexPath: w.indexPath, objectFormat: w.objectFormat, refFormat: w.refFormat },
       head,
       operationState,
+      bisect: bisectFactOf(markers.bisect.files),
+      // Feature 017 T041: the `sequencer` marker fact that `observeConflictAction` also reads.
+      ...(operationState === "cherry-picking" && markers.present.sequencer === true ? { sequence: true as const } : {}),
       recoveryState: recoveryOf(st, w),
       completeness,
       hunkEligibility: eligibility,
@@ -997,6 +1040,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       workingVersions: versions,
       policyFingerprint: policy,
       operationState,
+      ...(rebaseKind === undefined ? {} : { rebaseKind }),
       completeness,
       entryCount: entries.length,
       observedAt: new Date().toISOString(),
@@ -1134,6 +1178,12 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       return snapshots.retained(repositoryId)?.entries.find((e) => e.entryId === entryId) ?? null;
     },
 
+    // Feature 016 contract Δ3 `readCompareChanges`: the retained snapshot of `generation` with its entries. Null: the store holds another generation. No Git process starts.
+    current(repositoryId: string, generation: number): (ChangeSnapshot & Pick<StatusSnapshot, "entries">) | null {
+      const s = snapshots.retained(repositoryId);
+      return s !== null && s.generation === generation ? s : null;
+    },
+
     // Contract §3 `reviewCommit`: the generation, then the snapshot. No Git process starts.
     snapshot(repositoryId: string, generation: number, snapshotId: string): { ok: true; snapshot: ChangeSnapshot } | { ok: false; code: "REPOSITORY_CHANGED" | "UNKNOWN_TARGET" } {
       snapshots.register(repositoryId);
@@ -1173,6 +1223,12 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
 
     // Feature 010 plan.md D6: the marker facts of `operationState`, for the `sequence` refusal. A null fact is unknown.
     markers: (t: ProcessTarget) => markerState(t),
+
+    // Feature 024 contract Δ2 step 0: the bisect file facts and their Git-resolved paths.
+    bisectFiles: async (t: ProcessTarget): Promise<BisectFiles | { refused: ErrorCode } | "canceled" | "deadline"> => {
+      const facts = await markerEnds(t);
+      return typeof facts === "string" || "refused" in facts ? facts : facts.bisect;
+    },
 
     // Data-model §7: the re-read after a canceled or failed read. Contract §6 "Registration bootstrap": every nonzero exit of the first discovery call gives REPOSITORY_UNAVAILABLE.
     // Null: the call exited 0, or it ended without an exit status of Git.

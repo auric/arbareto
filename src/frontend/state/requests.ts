@@ -3,7 +3,9 @@
 
 // Type-only imports keep zod out of the renderer bundle.
 import type { z } from "zod";
-import type { ChangeEntry, ReadEntriesResult, ReadStashesResult, RefsResult, WorkspaceSnapshot } from "../../contracts/envelope";
+import type { DiffView } from "../../contracts/diff-view";
+import { DEFAULT_VIEW, isDefaultView } from "../../contracts/diff-view-values";
+import type { BisectState, ChangeEntry, ReadEntriesResult, ReadStashesResult, RefsResult, WorkspaceSnapshot } from "../../contracts/envelope";
 import type { BridgeResponse, OnProgress } from "../bridge";
 import { isObject } from "../lib/utils";
 import { nextRequestSeq, sameHead } from "./history-view";
@@ -12,6 +14,7 @@ import { nextRequestSeq, sameHead } from "./history-view";
 
 type Head = WorkspaceSnapshot["head"];
 type Check = "full" | "changes";
+type Followed = () => void;
 type Target = { repositoryId: string; repositoryGeneration: number };
 
 export type Registration = { repositoryId: string; generation: number; worktreeKey: string };
@@ -23,7 +26,8 @@ export type RequestBridge = {
   readEntries(target: Target, payload: { snapshotId: string; cursor: string }): Promise<BridgeResponse>;
   readRefs(target: Target): Promise<BridgeResponse>;
   readStashes(target: Target): Promise<BridgeResponse>;
-  readComparison(target: Target & { selectionId: string }, payload: { snapshotId: string; entryId: string }): Promise<BridgeResponse>;
+  readBisect(target: Target): Promise<BridgeResponse>;
+  readComparison(target: Target & { selectionId: string }, payload: { snapshotId: string; entryId: string; view?: DiffView }): Promise<BridgeResponse>;
   cancel(payload: { operationId: string }): Promise<BridgeResponse>;
 };
 export type Clock = {
@@ -61,6 +65,10 @@ export type RequestState = {
   stashes: StashListResult | null;
   /** The code of the newest failed `readStashes`, or the `OUTPUT_LIMIT` reason. A later list clears it. */
   stashesFailure: string | null;
+  /** Feature 024 plan.md D3: the newest `readBisect` state, or null while the bisect fact is `none` and before the first state. A failed read gives `UNREAD`. */
+  bisect: BisectState | null;
+  /** True while a `readBisect` runs (plan.md D6 "Loading"). */
+  bisectReading: boolean;
   selection: Selection | null;
   comparison: ShownComparison | null;
   selectedHunk: string | null;
@@ -97,6 +105,8 @@ const INITIAL: RequestState = {
   refsFailure: null,
   stashes: null,
   stashesFailure: null,
+  bisect: null,
+  bisectReading: false,
   selection: null,
   comparison: null,
   selectedHunk: null,
@@ -116,6 +126,10 @@ const isSnapshot = (value: unknown): value is WorkspaceSnapshot => isObject(valu
 const isRefList = (value: unknown): value is RefsResult => isObject(value) && Array.isArray(value.refs);
 // Feature 015 data-model §2: a `StashList` has `entries`, and a `StashListLimited` has none.
 const isStashList = (value: unknown): value is StashListResult => isObject(value) && Array.isArray(value.entries) && typeof value.complete === "boolean" && isObject(value.views);
+// Feature 024 contract Δ2: a `BisectState` has `state`, and a `BisectLimited` has none.
+const isBisectState = (value: unknown): value is BisectState => isObject(value) && typeof value.state === "string";
+// Data-model §3 rule 1: a read that gives no state shows `unknown`. The bar then offers Refresh and Stop.
+const UNREAD: BisectState = { state: "unknown", bad: null, good: [], skip: [], head: null, rangeCount: null, ancestorsOk: false, mergeBase: null, firstBad: null, subject: null, possible: null, headMarked: false };
 const isEntriesPage = (value: unknown): value is ReadEntriesResult => isObject(value) && Array.isArray(value.entries);
 export const isRegistration = (value: unknown): value is Registration => isObject(value) && typeof value.repositoryId === "string" && typeof value.generation === "number";
 const comparisonFields = (value: unknown): ComparisonFields | null =>
@@ -126,7 +140,7 @@ export function wslDistro(workspace: WorkspaceSnapshot | null): string | null {
   return workspace?.location.kind === "wsl" ? workspace.location.distro : null;
 }
 
-const browserClock: Clock = {
+export const browserClock: Clock = {
   setInterval: (run, ms) => globalThis.setInterval(run, ms),
   clearInterval: (id) => globalThis.clearInterval(id as number),
   setTimeout: (run, ms) => globalThis.setTimeout(run, ms),
@@ -170,18 +184,24 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   let fullDue = false;
   let paging: { snapshot: WorkspaceSnapshot; entries: ChangeEntry[] } | null = null;
   let latestSelectionId: string | null = null;
+  // Feature 016 data-model §1: an absent `view` is the default view, so the default sends none.
+  let view: DiffView = DEFAULT_VIEW;
   // The request facts of the shown comparison.
   type ComparisonRequest = { selectionId: string; generation: number; snapshotId: string; entryId: string };
   let shown: ComparisonRequest | null = null;
   // The newest comparison request. It is pending while its selectionId is `latestSelectionId` and not that of `shown`.
   let latest: ComparisonRequest | null = null;
   let reconciling: object | null = null;
+  // The end of the newest reconcile read. `reset` replaces it: a new service session can leave the old read without a reply.
+  let reconciled: Promise<unknown> = Promise.resolve();
+  // The waits of `review` for the workspace reads. `reset` ends them, so an interrupted review settles.
+  let reviewWaits: (() => void)[] = [];
+  // Feature 027 FR-026: a `backgroundFetch` end event during a reconcile read. One full read follows that read.
+  let backgroundDue = false;
   let historyInFlight = 0;
   let latestRefs: object | null = null;
   let latestStashes: object | null = null;
-  // The count of sent `readStashes` requests, and the waiters of `stashesAfter`. `reset` resolves the waiters with null.
-  let stashesSent = 0;
-  let stashWaiters: { after: number; resolve(list: StashListResult | null): void }[] = [];
+  let latestBisect: object | null = null;
   let comparisonsInFlight = 0;
   // Contract §11 "Change polling": the WSL poll timer, a poll that fell due during another read, and the running poll.
   let pollTimer: unknown = null;
@@ -214,9 +234,12 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     set({ ...patch, blocked: blocked(next.workspace), sessionBlocked, capability: capability(next), reconciling: reconciling !== null });
   };
 
-  /** `onEnd` runs once when this read ends with any result, also after a newer open drops it. */
-  function readWorkspace(refresh: boolean, check: Check, isPoll = false, onEnd?: () => void) {
-    if (!repository) return void onEnd?.();
+  /**
+   * `onEnd` runs once when this read ends with any result, also after a newer open drops it. It gets the snapshot ID of the reply, or null.
+   * `onFollowed` runs once after the replies of the `readRefs` and `readStashes` that this read starts, or at the read end when it starts none.
+   */
+  function readWorkspace(refresh: boolean, check: Check, isPoll = false, onEnd?: (snapshotId: string | null) => void, onFollowed?: Followed) {
+    if (!repository) return void (onEnd?.(null), onFollowed?.());
     if (!isPoll) userRead();
     const e = epoch;
     const token = {};
@@ -235,18 +258,23 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
         }
       : undefined;
     void bridge.readWorkspace({ repositoryId: repository.repositoryId }, { refresh, check }, onProgress).then((response) => {
-      if (e !== epoch) return void onEnd?.();
+      if (e !== epoch) return void (onEnd?.(null), onFollowed?.());
       pendingReads--;
       if (refresh) userReads--;
       if (refresh && userReads === 0) set({ refreshing: false });
       if (own && poll === own) poll = null;
       // Data-model "WSL start and poll transitions": a poll that the renderer canceled ends without a shown result.
-      if (!(own?.cancel && response.state === "canceled")) onWorkspace(response, refresh, token, own !== null, seq);
+      if (!(own?.cancel && response.state === "canceled")) onWorkspace(response, refresh, token, own !== null, seq, onFollowed);
+      else onFollowed?.();
+      if (backgroundDue && reconciling === null) {
+        backgroundDue = false;
+        readWorkspace(false, "full");
+      }
       // `onWorkspace` can start a follow-up read, and `readEnded` can start a poll. So the count is checked between them.
       if (pendingReads === 0) for (const resolve of settled.splice(0)) resolve();
       if (own) armPoll();
       readEnded();
-      onEnd?.();
+      onEnd?.(isSnapshot(response.result) ? response.result.snapshotId : null);
     });
     return token;
   }
@@ -278,17 +306,19 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     } else if (poll === null) armPoll();
   }
 
-  function onWorkspace(response: BridgeResponse, refresh: boolean, token: object, isPoll: boolean, seq: number) {
+  function onWorkspace(response: BridgeResponse, refresh: boolean, token: object, isPoll: boolean, seq: number, onFollowed?: Followed) {
     const result = response.result;
     if (reconciling === token) reconciling = null;
     if (!isSnapshot(result)) {
       update({ readFailure: response });
+      onFollowed?.();
       return;
     }
     // Contract §8 "Service restart": only a succeeded `refresh: true` read releases the block. The epoch check above drops replies sent before a restart, so a reply of an older generation also releases it.
     if (refresh && response.state === "succeeded" && result.recoveryState === "ready") sessionBlocked = false;
     if (result.generation < generation) {
       update({});
+      onFollowed?.();
       return;
     }
     generation = result.generation;
@@ -299,7 +329,11 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     if (!headKept && (state.headRead === null || seq > state.headRead.seq)) set({ headRead: { head: result.head, seq } });
     // plan.md Refresh row: `readRefs` follows each full status result. A WSL poll result sends none.
     // A changed HEAD sends one, so the feature 002 "References changed" notice can show (contract Δ8).
-    if (headChanged || (result.readKind === "full" && !(isPoll && result.location.kind === "wsl"))) requestRefs();
+    if (headChanged || (result.readKind === "full" && !(isPoll && result.location.kind === "wsl"))) requestRefs(onFollowed);
+    else onFollowed?.();
+    // Feature 024 plan.md D3. A `retained` reply repeats the fact of the kept full read (contract §3), so it reads no new state.
+    if (result.bisect !== "active" && result.bisect !== "unknown") clearBisect();
+    else if (result.readKind === "full" || (state.bisect === null && latestBisect === null)) requestBisect();
     const known = result.snapshotId === state.workspace?.snapshotId || result.snapshotId === paging?.snapshot.snapshotId;
     if (known) {
       // Contract §8 "Equal full read": the snapshot fields are those of the known snapshot, so the entries stay. The summary fields are fresh.
@@ -377,7 +411,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     userRead();
     comparisonsInFlight++;
     const target = { repositoryId: repository.repositoryId, repositoryGeneration: request.generation, selectionId };
-    void bridge.readComparison(target, { snapshotId: request.snapshotId, entryId }).then((response) => {
+    void bridge.readComparison(target, { snapshotId: request.snapshotId, entryId, ...(isDefaultView(view) ? {} : { view }) }).then((response) => {
       if (e !== epoch) return;
       comparisonsInFlight--;
       onComparison(response, request, entryId);
@@ -410,57 +444,76 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     });
   }
 
-  function requestRefs() {
-    if (!repository) return;
+  function requestRefs(onFollowed?: Followed) {
+    if (!repository) return void onFollowed?.();
     const e = epoch;
     const token = {};
     latestRefs = token;
     const seq = nextRequestSeq();
     void bridge.readRefs({ repositoryId: repository.repositoryId, repositoryGeneration: generation }).then((response) => {
       // Contract §5 "Pending reads": a newer `readRefs` supersedes this one.
-      if (e !== epoch || latestRefs !== token) return;
-      onRefs(response, seq);
+      if (e !== epoch || latestRefs !== token) return void onFollowed?.();
+      onRefs(response, seq, onFollowed);
     });
   }
 
-  function onRefs(response: BridgeResponse, seq: number) {
+  function onRefs(response: BridgeResponse, seq: number, onFollowed?: Followed) {
     const list = response.result;
     if (!isRefList(list)) {
       set({ refsFailure: response });
+      onFollowed?.();
       return;
     }
     set({ refs: list, refsSeq: seq, refsFailure: null });
     // Feature 015 plan.md D3: only the exact ref `refs/stash` gives the kind `stash`. A drop of the last entry removes it, so a non-empty list also reads again.
     // A refused open read (TRUST_REQUIRED) loads no list, so the read repeats until one list loads.
-    if (state.stashes === null || state.stashes.entries.length > 0 || list.refs.some((ref) => ref.kind === "stash")) requestStashes();
+    if (state.stashes === null || state.stashes.entries.length > 0 || list.refs.some((ref) => ref.kind === "stash")) requestStashes(onFollowed);
+    else onFollowed?.();
   }
 
   // Feature 015 contract Δ3 and Δ8 `readStashes`. It takes no workspace read slot of this store, so the poll rules do not count it.
-  /** Plan.md D3: a failed `early` read resolves no waiter, so the next read decides. */
-  function requestStashes(early = false) {
-    if (!repository) return;
+  function requestStashes(onFollowed?: Followed) {
+    if (!repository) return void onFollowed?.();
     const e = epoch;
     const token = {};
     latestStashes = token;
-    const sent = ++stashesSent;
     void bridge.readStashes({ repositoryId: repository.repositoryId, repositoryGeneration: generation }).then((response) => {
       // Contract §5 "Pending reads": a newer `readStashes` supersedes this one.
-      if (e !== epoch || latestStashes !== token) return;
-      onStashes(response, sent, early);
+      if (e === epoch && latestStashes === token) onStashes(response);
+      onFollowed?.();
     });
   }
 
-  function onStashes(response: BridgeResponse, sent: number, early: boolean) {
+  function onStashes(response: BridgeResponse) {
     const result = response.result;
     const list = response.state === "succeeded" && isStashList(result) ? result : null;
-    const due = list === null && early ? [] : stashWaiters.filter((w) => w.after < sent);
-    stashWaiters = stashWaiters.filter((w) => !due.includes(w));
-    for (const waiter of due) waiter.resolve(list);
     if (list !== null) return void set({ stashes: list, stashesFailure: null });
     // Decisions gap 6: a canceled read shows nothing, and every other failure keeps the last list.
     if (response.state === "canceled") return;
     const reason = response.code === "OUTPUT_LIMIT" && isObject(result) && typeof result.reason === "string" ? result.reason : null;
     set({ stashesFailure: reason ?? response.code ?? response.state });
+  }
+
+  // Feature 024 contract Δ2 `readBisect`. It takes no workspace read slot of this store, as `readStashes`.
+  function requestBisect() {
+    if (!repository) return;
+    const e = epoch;
+    const token = {};
+    latestBisect = token;
+    set({ bisectReading: true });
+    void bridge.readBisect({ repositoryId: repository.repositoryId, repositoryGeneration: generation }).then((response) => {
+      // Contract §5 "Pending reads": a newer `readBisect` or the fact `none` supersedes this one.
+      if (e !== epoch || latestBisect !== token) return;
+      latestBisect = null;
+      // A canceled read shows nothing, as for `readStashes`.
+      if (response.state === "canceled") return void set({ bisectReading: false });
+      set({ bisect: response.state === "succeeded" && isBisectState(response.result) ? response.result : UNREAD, bisectReading: false });
+    });
+  }
+
+  function clearBisect() {
+    latestBisect = null;
+    set({ bisect: null, bisectReading: false });
   }
 
   // The Windows interval poll. A WSL workspace polls through `armPoll` instead (contract §11 "Change polling").
@@ -497,18 +550,35 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     if (openView) history?.open();
   }
 
+  /** Resolves when no workspace read is in flight. Only a workspace read reply and `start` move the generation of `target`. */
+  const readsSettled = (): Promise<void> => (pendingReads === 0 ? Promise.resolve() : new Promise((resolve) => void settled.push(resolve)));
+
+  /** A wait of `review` for `read`. `reset` also ends it. */
+  const reviewWait = (read: Promise<unknown>) =>
+    new Promise<void>((resolve) => {
+      const end = () => {
+        reviewWaits = reviewWaits.filter((w) => w !== end);
+        resolve();
+      };
+      reviewWaits.push(end);
+      void read.then(end);
+    });
+
   function reset() {
     epoch++;
     repository = null;
     pendingReads = 0;
     settled = [];
+    reconciled = Promise.resolve();
+    for (const end of reviewWaits.splice(0)) end();
     userReads = 0;
     paging = null;
     shown = null;
     reconciling = null;
+    backgroundDue = false;
     latestRefs = null;
     latestStashes = null;
-    for (const waiter of stashWaiters.splice(0)) waiter.resolve(null);
+    latestBisect = null;
     historyInFlight = 0;
     comparisonsInFlight = 0;
     if (pollTimer !== null) clock.clearTimeout(pollTimer);
@@ -524,8 +594,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     /** The repository and the newest generation of the open workspace (contract §2), or null. */
     target: () => (repository === null ? null : { repositoryId: repository.repositoryId, repositoryGeneration: generation }),
     track,
-    /** Resolves when no workspace read is in flight. Only a workspace read reply and `start` move the generation of `target`. */
-    readsSettled: (): Promise<void> => (pendingReads === 0 ? Promise.resolve() : new Promise((resolve) => void settled.push(resolve))),
+    readsSettled,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -541,13 +610,19 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       start(registration, true);
     },
 
-    /** The user Refresh action: F5, the header Refresh button, or the State unknown Refresh. */
-    refresh() {
-      if (!repository) return;
+    /**
+     * The user Refresh action: F5, the header Refresh button, or the State unknown Refresh. `read` resolves with the snapshot ID of its workspace read, or null.
+     * `followed` resolves after the replies of the `readRefs` and `readStashes` that the read starts. The service runs 2 reads per workspace in arrival order. A read sent after `followed` cannot delay the stash list (feature 015 plan.md budget B7).
+     */
+    refresh(): { read: Promise<string | null>; followed: Promise<void> } {
+      if (!repository) return { read: Promise.resolve(null), followed: Promise.resolve() };
       // plan.md Refresh row: F5 requests `readWorkspace` with `refresh: true` and a new history view together.
-      readWorkspace(true, "full");
+      let ended: (snapshotId: string | null) => void = () => {};
+      const read = new Promise<string | null>((resolve) => void (ended = resolve));
+      const followed = new Promise<void>((resolve) => void readWorkspace(true, "full", false, ended, resolve));
       history?.refresh();
       set({ historyEpoch: state.historyEpoch + 1 });
+      return { read, followed };
     },
 
     selectEntry(entryId: string) {
@@ -563,6 +638,15 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       shown = null;
       latestSelectionId = null;
       update({ selection: null, comparison: null, selectedHunk: null });
+    },
+
+    /** Feature 016 plan.md D4: a new view reads the selected entry again. The newer `readComparison` supersedes the older one (contract §5). */
+    setView(next: DiffView) {
+      view = next;
+      if (!state.selection) return;
+      // Mockup board M3: the old rows go away at once, so no stale rows show while the new read runs.
+      update({ comparison: null, selectedHunk: null });
+      requestComparison(state.selection.entryId);
     },
 
     selectHunk(hunkId: string | null) {
@@ -583,31 +667,53 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       };
     },
 
-    /** Reads the workspace in full to reconcile after a mutation (contract §3). Resolves when the reconcile read ends. The caller shows the completion notice. */
-    mutationEnded(operation: string, response: BridgeResponse): Promise<void> {
+    /** Reads the workspace in full to reconcile after a mutation (contract §3). Resolves with the snapshot ID of the reconcile read, or null. The caller shows the completion notice. */
+    mutationEnded(operation: string, response: BridgeResponse): Promise<string | null> {
       if (APPROVAL_OPERATIONS.has(operation) && response.code !== undefined && APPROVAL_ENDED.has(response.code) && state.selection) requestComparison(state.selection.entryId);
       // Contract §9: an expired submodule token starts no Git process. The Submodules group answers it with a new `reviewSubmodules`, which a read would race.
-      if (operation === "updateSubmodules" && response.state === "rejected" && response.code === "APPROVAL_EXPIRED") return Promise.resolve(update({}));
-      return new Promise((resolve) => {
+      if (operation === "updateSubmodules" && response.state === "rejected" && response.code === "APPROVAL_EXPIRED") {
+        update({});
+        return Promise.resolve(null);
+      }
+      const read = new Promise<string | null>((resolve) => {
         reconciling = readWorkspace(false, "full", false, resolve) ?? null;
         update({});
       });
+      reconciled = read;
+      return read;
     },
 
     /**
-     * Feature 015 plan.md D4: the list of the first `readStashes` sent after this call that is not superseded, or null when that read fails or another repository opens.
-     * Call it after a push outcome with a new entry, before the reads of the outcome start.
-     * Plan.md D3 (T106): it sends `readStashes` at once when no workspace read is pending. A pending read can move the generation, and the service refuses another generation.
+     * A repository review (003 plan.md D12): it waits for the reconcile read of the last mutation and names the newest generation.
+     * Contract §9: REPOSITORY_CHANGED sends one new request with the current generation, after the workspace reads end.
      */
-    stashesAfter(): Promise<StashListResult | null> {
-      const waiter = new Promise<StashListResult | null>((resolve) => void stashWaiters.push({ after: stashesSent, resolve }));
-      if (pendingReads === 0) requestStashes(true);
-      return waiter;
+    async review(target: { repositoryId: string; repositoryGeneration: number }, send: (target: { repositoryId: string; repositoryGeneration: number }) => Promise<BridgeResponse>): Promise<BridgeResponse> {
+      const opened = epoch;
+      // Contract §8: a reset during either wait drops the review. `target` names a repository that no longer shows.
+      const dropped = (): BridgeResponse => ({ requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" });
+      await reviewWait(reconciled);
+      if (opened !== epoch) return dropped();
+      const named = () => (repository?.repositoryId === target.repositoryId ? { ...target, repositoryGeneration: generation } : target);
+      const response = await send(named());
+      if (response.code !== "REPOSITORY_CHANGED") return response;
+      await reviewWait(readsSettled());
+      return opened === epoch ? send(named()) : dropped();
+    },
+
+    /** Feature 024 plan.md D6: the Refresh of the bisect bar in the state `unknown`. */
+    refreshBisect() {
+      requestBisect();
+    },
+
+    /** Feature 027 FR-026: the full workspace read after a `backgroundFetch` end event. It never replaces the `reconciling` handle. During a reconcile read, it runs once after that read ends. */
+    backgroundFetched() {
+      if (reconciling === null) readWorkspace(false, "full");
+      else backgroundDue = true;
     },
 
     /** The read after a trust approval is a full read (contract §3). */
     trustApproved(): Promise<void> {
-      return new Promise((resolve) => void readWorkspace(false, "full", false, resolve));
+      return new Promise((resolve) => void readWorkspace(false, "full", false, () => resolve()));
     },
 
     /** Contract §8 "Service restart": run `restoreWorkspace` again and block mutations until a `refresh: true` read succeeds. */
@@ -616,7 +722,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       reset();
       sessionBlocked = true;
       const e = epoch;
-      update({ repository: null, workspace: null, entries: [], comparison: null, selectedHunk: null, refreshing: false, stashes: null, stashesFailure: null });
+      update({ repository: null, workspace: null, entries: [], comparison: null, selectedHunk: null, refreshing: false, stashes: null, stashesFailure: null, bisect: null, bisectReading: false });
       void bridge.restoreWorkspace().then((response) => {
         if (e !== epoch) return;
         if (response.state !== "succeeded" || !isRegistration(response.result)) return update({ readFailure: response });

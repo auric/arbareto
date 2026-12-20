@@ -409,8 +409,9 @@ describe.skipIf(process.platform !== "win32")("T048 packaged revert budgets", ()
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);
-    // CDP `Network.enable` keeps response bodies in a bounded inspector buffer. The reply of a 10,000-file run outgrew the default, so the case raises the bounds.
-    await c.send("Network.enable", { maxTotalBufferSize: 512 * MIB, maxResourceBufferSize: 256 * MIB });
+    // CDP `Network.enable` keeps response bodies in a bounded inspector buffer. The reply of a 10,000-file run outgrew the default, so the case sets the bounds.
+    // 008 T072 (user decision for v0.1.6, 007 research.md): 32/16 MiB. The 512/256 MiB bounds grew the renderer by about 16 MiB per cycle (008 research.md T072 arms).
+    await c.send("Network.enable", { maxTotalBufferSize: 32 * MIB, maxResourceBufferSize: 16 * MIB });
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     await uia(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, folder));
     await uia(app.pid, "Select Folder", ControlType.Button, invoke);

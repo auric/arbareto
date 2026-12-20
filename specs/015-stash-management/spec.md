@@ -63,6 +63,14 @@ The main session showed the T004 mockup (local scratch `stash-mockup`, `review.h
 - Q: `apply --index` with other staged changes loses their staged state (Git 2.56 and 2.55). Does the review refuse it, and only on some Git versions? → Confirmed by the user on 2026-12-08: Refusal option (a), with no Git version gate. The refusal and remedy texts are approved word for word (FR-015, plan.md "Texts").
 - Q: A HEAD or operation-state change between review and run gives `STALE_REVIEW` with no reason for a stash action. Which reason and text apply? → Confirmed by the user on 2026-12-08: option A. The reason `stash-changed` also covers a HEAD change, an operation-state change, and every other refusal of the run re-check. The text is "The repository or the stash list changed after the review. Nothing changed." (data-model.md, contract Δ8, plan.md D2 and "Texts").
 
+### Session 2026-12-11
+
+- Q: Which form does the 0.1.8 speed-up F6 take for Stash and Create branch (T110)? → A: Both actions change. Stash takes option A: `runWorkbench` carries `message`. Create branch takes option B: the popover reviews at open with no name, and the run carries `name` (contract Δ3 "Run input", data-model §5 to §7, plan.md D1, D2, D10).
+- Q: D-1, where does B3 of Create branch end? → A: (a) At the popover with the focused name field (plan.md "Budgets").
+- Q: D-2, what does Close do during a sent run? → A: (a) Close closes the panel, the sent run goes on, and no fallback starts (plan.md D10).
+- Q: Which run responses start the automatic fallback? → A: `APPROVAL_EXPIRED`, `UNKNOWN_TARGET`, and `STALE_REVIEW` (plan.md D10).
+- Q: Are the new text placements approved? → A: Yes. They reuse existing texts: T-1 for a changed fallback plan, and "Arbareto reads the Git facts." on the Create branch popover during the open review (plan.md "Texts").
+
 ## User Scenarios & Testing *(mandatory)*
 
 Today the user can stash only through two flows. The 004 switch offers "Stash and reapply", and the 004 rebase offers Autostash. No view lists the stash entries. The References sidebar hides the stash (001 FR-056, 004 Scope Boundaries). History shows only the newest entry through `refs/stash` (002 FR-047). That row also pulls in the index commit and the untracked-files commit of the entry. `docs/project-brief.md` puts stash create, inspect, apply, pop, and drop in the daily-use scope. Git Extensions offers stash all, stash staged, a stash list, apply, pop, and drop.
@@ -237,7 +245,7 @@ This feature changes these requirements for builds that include it. The plan nam
 - **FR-002**: Each row MUST show the selector, such as `stash@{0}`, the message, and the relative date. The tooltip and the accessible name MUST give the full message, the commit ID, and the absolute date.
 - **FR-003**: The toolbar MUST offer a Stash button with an icon, a tooltip, and an accessible name. It MUST open the stash panel.
 - **FR-004**: A stash row MUST offer a menu. The items are Apply, Pop, "Create branch from stash…", Copy commit ID, and "Drop stash…". Drop MUST sit in its own last group, in the danger style, with the key text "Del". Del on a focused stash row MUST open the drop review.
-- **FR-005**: The `stash` label on the History row MUST offer the same menu for the newest entry. The menu shows when the row commit ID equals the ID of position 0 in the last `readStashes` list.
+- **FR-005**: The `stash` label on the History row MUST offer the same menu for the newest entry. The menu shows when the row commit ID equals the ID of position 0 in the last `readStashes` list. Note 2026-12-14: on a History stash row, the 016 "Compare" group does not show (016 spec Clarifications: chosen 2026-12-10, approved by the user 2026-12-11; `CommitActions.tsx` `compareGroup`). Note 2026-12-14: the 026 "Find in files…" group of the commit row menu shows on a stash row too; the file-row menu of a stash commit offers no "Find in files…" (026 spec Clarifications). User decision 2026-12-14: on a History stash row, the 024 Bisect group is hidden, as 016 hides Compare. The 017 "Create tag here…" stays, like "Create branch here…" (024 tasks.md T092).
 - **FR-006**: An item that cannot run MUST stay focusable and state its reason.
 
 #### List and show
@@ -316,13 +324,13 @@ This feature changes these requirements for builds that include it. The plan nam
 - **SC-008**: Keyboard-only users complete User Stories 1 to 5. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. This also holds in a contrast theme and at 150% and 225% text.
 - **SC-009a**: Measure: input to menu paint on a stash row, for right-click and Shift+F10. Fixture: 200 stash entries. Samples: 40 opens per run on distinct rows (20 + 20). Budget: p95 at most 100 ms, and every open at most 500 ms (001 SC-005).
 - **SC-009b**: Measure: menu item or Stash button to the panel or confirmation with its review or refusal. Fixture: M (5,000 commits, 10,000 files) with 100 changed files. Samples: 10 warm runs and 1 warm-up run per action. Budget: median at most 300 ms, and every run at most 500 ms (010 SC-010b).
-- **SC-009c**: Measure: action button to outcome text for Stash, Apply, Pop, and Drop. Fixture: M with 100 changed files. Samples: 10 warm runs and 1 warm-up run per action. Budget: median at most 1.5 s, and every run at most 3 s (011 SC-009c).
+- **SC-009c**: Measure: action button to outcome text for Stash, Apply, Pop, Drop, and Create branch (note 2026-12-14: Create branch added to match plan.md "Budgets" B4, from the table that the user accepted on 2026-12-04, U-6). Fixture: M with 100 changed files. Samples: 10 warm runs and 1 warm-up run per action. Budget: median at most 1.5 s, and every run at most 3 s (011 SC-009c).
 - **SC-009d**: Measure: stash row selection to the first change list. Fixture: an entry with 1,000 changed files. Samples: 10 warm runs and 1 warm-up run. Budget: the list within 300 ms, and the first diff within 150 ms more (005 SC-001).
 - **SC-009e**: During each SC-009c run, typing in the history filter keeps the 001 SC-005 targets. Each run has at least 20 inputs.
 - **SC-010**: The WSL fixtures give the SC-001 to SC-004 results, and no process remains in the distro after Cancel.
 - **SC-011**: Each outcome traces to an exit code, a porcelain field, or a repository read. The requirement-to-test map finds no decision by message text, timing, retry counts, or name patterns.
 
-The SC-009 runs use the packaged Windows build, warm, on the agreed hardware. The warm-up run counts for the every-run bound, never for the median (001 spec.md:95). The same runs record CPU seconds and process-tree private bytes, with no budget. Each SC-009a to SC-009d measure also measures one cold run after a new app start. Each cold run has a budget of 2 times its warm budget. The WSL times of SC-009b and SC-009c on `Ubuntu-26.04` (10 + 1 runs) are recorded, with no budget. These budgets copy features 005, 010, and 011. They are reviewer defaults, not user decisions.
+The SC-009 runs use the packaged Windows build, warm, on the agreed hardware. The warm-up run counts for the every-run bound, never for the median (001 spec.md:95). The same runs record CPU seconds and process-tree private bytes, with no budget. Each SC-009a to SC-009d measure also measures one cold run after a new app start. Each cold run has a budget of 2 times its warm budget. The WSL times of SC-009b and SC-009c on `Ubuntu-26.04` (1 warm-up and 3 runs each) are recorded, with no budget. These budgets copy features 005, 010, and 011. The user accepted them on 2026-12-04 (U-6, plan.md "Budgets"). Note 2026-12-14: aligned with plan.md "Budgets".
 
 ## Assumptions
 

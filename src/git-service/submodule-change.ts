@@ -95,7 +95,7 @@ function oneLine(bytes: Uint8Array): string | null {
 }
 
 // Contract Δ3 `readSubmoduleWork`: a repository-controlled command of these keys can run in a status read (001 §7, §12 "Submodule programs").
-function statusProgram(key: string): boolean {
+export function statusProgram(key: string): boolean {
   const p = keyParts(key);
   if (p === null) return false;
   if (p.section === "core" && p.subsection === null) return p.variable === "fsmonitor";

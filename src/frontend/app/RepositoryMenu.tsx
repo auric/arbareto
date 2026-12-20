@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { useId, type ComponentProps, type Ref } from "react";
+import { S } from "../submodules/texts";
 import { MenubarContent, MenubarGroup, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarTrigger } from "../components/ui/menubar";
 
 // plan.md "Compact token system" (Icons, repository menu). The menu holds actions only. Feature 004 plan.md D12 moves the trust actions to the status bar chip.
@@ -28,6 +29,10 @@ export type RepositoryMenuProps = {
   onUpdateSubmodules?(): void;
   /** The reason of a workbench state that blocks mutations, or null. The item then stays focusable and does nothing (plan.md "Unavailable control"). */
   updateSubmodulesReason?: string | null;
+  /** Feature 025 plan.md D1: Add submodule… opens the Add submodule panel. It shares `updateSubmodulesReason`. The item is absent without it. */
+  onAddSubmodule?(): void;
+  /** Feature 025 plan.md D1: Synchronize submodule URLs… reviews every row. It shares `updateSubmodulesReason`. The item is absent without it. */
+  onSyncSubmodules?(): void;
   /** Feature 005 spec FR-034: Edit .gitignore and Edit info/exclude open the ignore editor. The items stay disabled without it. */
   onEditIgnore?(target: "gitignore" | "exclude"): void;
   onOpenChange?(open: boolean): void;
@@ -36,8 +41,21 @@ export type RepositoryMenuProps = {
 };
 
 /** The repository menu of the header menu bar. Render it inside `Menubar`. */
-export function RepositoryMenu({ onOpenRepository, onOpenRecent, onSelectGit, onClone, onOpenSettings, onUpdateSubmodules, updateSubmodulesReason = null, onEditIgnore, onOpenChange, triggerRef, finalFocus }: RepositoryMenuProps) {
+export function RepositoryMenu({ onOpenRepository, onOpenRecent, onSelectGit, onClone, onOpenSettings, onUpdateSubmodules, updateSubmodulesReason = null, onAddSubmodule, onSyncSubmodules, onEditIgnore, onOpenChange, triggerRef, finalFocus }: RepositoryMenuProps) {
   const updateReasonId = useId();
+  const submoduleItem = (run: (() => void) | undefined, label: string) =>
+    run === undefined ? null : (
+      <>
+        <MenubarItem disabled={updateSubmodulesReason !== null} aria-describedby={updateSubmodulesReason === null ? undefined : updateReasonId} onClick={updateSubmodulesReason === null ? run : undefined}>
+          {label}
+        </MenubarItem>
+        {updateSubmodulesReason === null ? null : (
+          <div aria-hidden className="px-2 py-1.5 text-xs whitespace-normal text-muted-text">
+            {updateSubmodulesReason}
+          </div>
+        )}
+      </>
+    );
   return (
     <MenubarMenu onOpenChange={onOpenChange}>
       <MenubarTrigger ref={triggerRef}>Repository</MenubarTrigger>
@@ -74,6 +92,8 @@ export function RepositoryMenu({ onOpenRepository, onOpenRecent, onSelectGit, on
               {updateSubmodulesReason}
             </div>
           )}
+          {submoduleItem(onAddSubmodule, S.addMenu)}
+          {submoduleItem(onSyncSubmodules, S.syncMenu)}
         </MenubarGroup>
         <MenubarSeparator />
         <MenubarGroup>

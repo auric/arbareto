@@ -59,7 +59,7 @@ async function mount(files: Spec[], filterPaths: string[] = []) {
       calls.push({ operation, payload, resolve });
       queueMicrotask(() => onProgress?.({ requestId: "r", operationId: fixtureId(0x3000 + ++seq), state: "accepted", counters: {} } as never));
     });
-  const bridge = contractChecked({ readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), readBlame: call("readBlame"), readTree: call("readTree"), readTreeFile: call("readTreeFile"), cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse) });
+  const bridge = contractChecked({ readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), readBlame: call("readBlame"), readCompareChanges: call("readCompareChanges"), readTree: call("readTree"), readTreeFile: call("readTreeFile"), cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse) });
   const inspection = createInspection(bridge, TARGET);
   const tree = createCommitTree(bridge, TARGET);
   const statuses: string[] = [];

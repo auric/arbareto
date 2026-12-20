@@ -56,6 +56,9 @@
             "continue",
             "skip",
             "delete-remote-branch",
+            "prune-check",
+            "push-tag",
+            "delete-remote-tag",
             "switch",
             "create-branch",
             "rename-branch",
@@ -85,7 +88,23 @@
             "stash-apply",
             "stash-pop",
             "stash-drop",
-            "stash-branch"
+            "stash-branch",
+            "bisect-start",
+            "bisect-mark",
+            "bisect-next",
+            "bisect-stop",
+            "submodule-add",
+            "submodule-sync",
+            "submodule-init",
+            "submodule-remove",
+            "submodule-leftovers",
+            "interactive-rebase",
+            "remote-change",
+            "remote-prune",
+            "delete-tag",
+            "delete-merged-branches",
+            "set-upstream",
+            "unset-upstream"
           ]
         },
         "worktreeRoot": {
@@ -97,6 +116,10 @@
           "type": "string",
           "maxLength": 32767,
           "pattern": "^[^\\u0000]*$"
+        },
+        "background": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [

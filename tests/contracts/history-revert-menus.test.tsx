@@ -56,11 +56,13 @@ const labels = () => shownItems().map(([label]) => label);
 const select = async (label: string) => clickWith(menuItems().find((i) => i.textContent?.startsWith(label))!);
 const closeMenu = async () => key(menu()!, "Escape");
 
+// Feature 026 spec FR-002.
+const FIND = "Find in files…";
 const DESTRUCTIVE_ONE = ["Revert this commit's change…", "Cherry-pick this commit's change…", "Reset file to the version before this commit…", "Reset file to the version in this commit…"];
 // Feature 013 T060: the 013 groups 1 to 4 (plan.md D11) replace the 012 "Copy path" group. The destructive group stays last.
-// Feature 014 spec FR-031: T, F, and H close group 2.
-const TOOLS_013 = ["Open with difftool", "Edit working file", "Open working file", "Open working file with…", "Open this version", "Open this version with…", "Save as…", "Show in Explorer", "Copy path(s)", "Blame", "Find file…", "Show in File tree", "Filter file in grid", "File history", "Rename / move…", "Stop tracking", "Sort and group by"];
-const TOOL_KEYS_013 = ["F3", "F4", "Shift+F4", "Control+Shift+F4", "Control+F3", "Control+Shift+F3", "Control+S", "", "", "B", "Control+F", "T", "F", "H", "F2", "", ""];
+// Feature 014 spec FR-031: T, F, and H close group 2. Feature 026 spec FR-002: Find in files… follows Find file….
+const TOOLS_013 = ["Open with difftool", "Edit working file", "Open working file", "Open working file with…", "Open this version", "Open this version with…", "Save as…", "Show in Explorer", "Copy path(s)", "Blame", "Find file…", FIND, "Show in File tree", "Filter file in grid", "File history", "Rename / move…", "Stop tracking", "Sort and group by"];
+const TOOL_KEYS_013 = ["F3", "F4", "Shift+F4", "Control+Shift+F4", "Control+F3", "Control+Shift+F3", "Control+S", "", "", "B", "Control+F", "Control+Shift+F", "T", "F", "H", "F2", "", ""];
 /** Copy path(s) ▸ Copy relative path(s). */
 async function copyRelative() {
   const parent = menuItems().find((i) => i.textContent?.startsWith("Copy path(s)"))!;
@@ -70,7 +72,7 @@ async function copyRelative() {
 }
 
 describe("the row menu (spec FR-022, FR-046)", () => {
-  test("a right click, Shift+F10, and the Menu key open the menu: the 013 groups, then the four destructive items in the FR-022 order", async () => {
+  test("a right click, Shift+F10, and the Menu key open the menu: the 013 groups with the 014 and 026 items, then the four destructive items in the FR-022 order", async () => {
     await mounted();
     await rightClick(row("a.txt"));
     expect(menu()).not.toBeNull();

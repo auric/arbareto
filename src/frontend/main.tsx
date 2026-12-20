@@ -12,7 +12,22 @@ import "./index.css";
 let sessionChanged = () => {};
 // The capability grants no `unlisten`, so the bridge must exist once for the page life, outside React.
 const textScale = createTextScale(document.documentElement);
-const bridge = createBridge(() => sessionChanged(), textScale.event);
+// Feature 027 data-model §4: the renderer keeps only the latest background result. A new service session has no result yet.
+let background: unknown = null;
+const backgroundListeners = new Set<() => void>();
+const setBackground = (event: unknown) => {
+  background = event;
+  for (const listener of backgroundListeners) listener();
+};
+const subscribeBackground = (listener: () => void) => (backgroundListeners.add(listener), () => void backgroundListeners.delete(listener));
+const bridge = createBridge(
+  () => {
+    setBackground(null);
+    sessionChanged();
+  },
+  textScale.event,
+  setBackground,
+);
 const load = () => ({
   environment: bridge.getEnvironment(),
   hasSession: bridge.currentSession().then((response) => {
@@ -45,6 +60,7 @@ function App() {
   const [ready, setReady] = useState<({ environment: Environment } & ReturnType<typeof restore>) | null>(null);
   const [session, setSession] = useState(0);
   const scale = useSyncExternalStore(textScale.subscribe, textScale.current);
+  const backgroundFetch = useSyncExternalStore(subscribeBackground, () => background);
   const reload = () => setView(load());
   useEffect(() => {
     sessionChanged = ready === null ? reload : () => setSession((n) => n + 1);
@@ -82,6 +98,7 @@ function App() {
         ComparisonView={ComparisonViewMount}
         HistoryView={HistoryViewMount}
         textScale={scale}
+        backgroundFetch={backgroundFetch}
       />
     );
   }

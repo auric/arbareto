@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 73] = [
+pub const OPERATIONS: [&str; 93] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -105,11 +105,41 @@ pub const OPERATIONS: [&str; 73] = [
     "readTreeFile",
     // Feature 015 contract Δ1.
     "readStashes",
+    // Feature 018 contract Δ3.
+    "checkForUpdate",
+    "readUpdateStatus",
+    "setUpdateCheck",
+    // Feature 018 contract Δ1 and Δ3.
+    "readCommandLog",
+    "clearCommandLog",
+    "saveTextFile",
+    // Feature 020 contract Δ4 to Δ7.
+    "readCommitIdentity",
+    "readEarlierMessages",
+    "readCommitTemplate",
+    "readFixupTarget",
+    // Feature 024 contract Δ2.
+    "readBisect",
+    // Feature 023 contract Δ1.
+    "readRebaseRange",
+    // Feature 022 contract Δ3.
+    "listRemotes",
+    // Feature 027 contract Δ1 and Δ2.
+    "setBackgroundTarget",
+    "setBackgroundFetch",
+    // Feature 019 contract Δ3 and Δ5.
+    "resolveRevision",
+    "findHistoryRow",
+    // Feature 026 contract Δ1, Δ2.
+    "searchFiles",
+    "readWorkingFile",
+    // Feature 016 contract Δ3.
+    "readCompareChanges",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 24] = [
+const NATIVE_FIRST: [&str; 29] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -140,10 +170,17 @@ const NATIVE_FIRST: [&str; 24] = [
     "openReleaseLink",
     // Feature 013 contract Δ1.
     "saveFiles",
+    // Feature 018 contract Δ3 and plan.md D8: the shell checks the setting and the build before any `checkForUpdate` forward.
+    "checkForUpdate",
+    "readUpdateStatus",
+    "setUpdateCheck",
+    "saveTextFile",
+    // Feature 027 contract Δ2.
+    "setBackgroundFetch",
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
-const NATIVE_ANSWERS: [&str; 13] = [
+const NATIVE_ANSWERS: [&str; 17] = [
     "listRecentRepositories",
     "removeRecentRepository",
     "readSyncSettings",
@@ -158,6 +195,12 @@ const NATIVE_ANSWERS: [&str; 13] = [
     "openLicenceLink",
     // Feature 007 contracts/release.md §5.
     "openReleaseLink",
+    // Feature 018 contract Δ3.
+    "readUpdateStatus",
+    "setUpdateCheck",
+    "saveTextFile",
+    // Feature 027 contract Δ2.
+    "setBackgroundFetch",
 ];
 
 /// Feature 004 contract Δ1: the `reviewWorkbench` action whose path the shell binds first.
@@ -167,6 +210,11 @@ const WORKTREE_ADD: &str = "worktree-add";
 const LOCAL_HOST: &str = "tauri.localhost";
 
 const INVALID: &str = "INVALID_REQUEST";
+
+/// Feature 018 contract Δ3: the raw body bound of `saveTextFile` only, 52,428,800 bytes.
+/// A JSON string escape takes at most 6 bytes for each text byte. The shell never forwards this body.
+const SAVE_TEXT_REQUEST_BYTES: usize =
+    6 * crate::dialogs::SAVE_TEXT_FILE_BYTES + PUBLIC_REQUEST_BYTES;
 
 /// What the shell does with one renderer request.
 #[cfg_attr(
@@ -188,6 +236,8 @@ pub enum Outcome {
 pub enum ToRenderer {
     Response(serde_json::Value),
     Progress(serde_json::Value),
+    /// Feature 027 contract Δ1: the `backgroundFetch` event.
+    Event(serde_json::Value),
 }
 
 /// Writes one frame body to the service. False means that the service did not get the whole frame.
@@ -209,6 +259,8 @@ pub enum Ended {
     Rejected(&'static str),
     /// The renderer gets `failed` with the code and the result (contract §9).
     Failed(&'static str, Value),
+    /// The renderer gets `succeeded` with the result. The shell writes no service frame.
+    Answered(Value),
 }
 
 impl From<&'static str> for Ended {
@@ -338,7 +390,12 @@ impl Ipc {
         let InvokeBody::Raw(bytes) = body else {
             return without_id(INVALID);
         };
-        if bytes.len() > PUBLIC_REQUEST_BYTES {
+        let bound = if command == "saveTextFile" {
+            SAVE_TEXT_REQUEST_BYTES
+        } else {
+            PUBLIC_REQUEST_BYTES
+        };
+        if bytes.len() > bound {
             return without_id("FRAME_LIMIT");
         }
         let Some((text, request)) = std::str::from_utf8(bytes)
@@ -424,6 +481,9 @@ impl Ipc {
                     Err(Ended::Failed(code, result)) => {
                         json!({ "requestId": request_id, "state": "failed", "code": code, "result": result })
                     }
+                    Err(Ended::Answered(result)) => {
+                        json!({ "requestId": request_id, "state": "succeeded", "result": result })
+                    }
                 });
             }
             envelope = strict;
@@ -474,6 +534,11 @@ impl Ipc {
                         json!({ "requestId": request_id, "state": "failed", "code": code, "result": result }),
                     );
                 }
+                Err(Ended::Answered(result)) => {
+                    return answer(
+                        json!({ "requestId": request_id, "state": "succeeded", "result": result }),
+                    );
+                }
                 Ok(None) => {
                     return answer(
                         json!({ "requestId": request_id, "state": "canceled", "code": "CANCELED" }),
@@ -514,7 +579,7 @@ fn is_local(url: &str) -> bool {
 }
 
 /// The renderer message of a service frame. A `process`, `mutation`, `trust`, or `handshake` frame gives `None`.
-/// A progress event outside the contract §2 shape gives `None` too.
+/// A progress event outside the contract §2 shape, or an event outside the feature 027 contract Δ1 shape, gives `None` too.
 /// `frame` is the strict decode of the frame body.
 pub fn renderer_frame(frame: Value) -> Option<ToRenderer> {
     let Value::Object(mut frame) = frame else {
@@ -523,11 +588,16 @@ pub fn renderer_frame(frame: Value) -> Option<ToRenderer> {
     if frame.len() != 2 || frame.get("kind").and_then(Value::as_str) != Some("public") {
         return None;
     }
-    match (frame.remove("response"), frame.remove("progress")) {
-        (Some(response @ Value::Object(_)), None) => Some(ToRenderer::Response(response)),
-        (None, Some(progress)) if schema::progress(&progress) => {
+    match (
+        frame.remove("response"),
+        frame.remove("progress"),
+        frame.remove("event"),
+    ) {
+        (Some(response @ Value::Object(_)), None, None) => Some(ToRenderer::Response(response)),
+        (None, Some(progress), None) if schema::progress(&progress) => {
             Some(ToRenderer::Progress(progress))
         }
+        (None, None, Some(event)) if schema::event(&event) => Some(ToRenderer::Event(event)),
         _ => None,
     }
 }
@@ -781,6 +851,87 @@ pub async fn read_stashes(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readStashes", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_commit_identity(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readCommitIdentity", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_earlier_messages(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readEarlierMessages", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_commit_template(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readCommitTemplate", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_fixup_target(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readFixupTarget", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_bisect(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readBisect", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_rebase_range(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readRebaseRange", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn list_remotes(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "listRemotes", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn resolve_revision(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "resolveRevision", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn find_history_row(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "findHistoryRow", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -1126,6 +1277,15 @@ pub async fn read_commit_changes(
 }
 
 #[tauri::command]
+pub async fn read_compare_changes(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readCompareChanges", request.body().clone()).await
+}
+
+#[tauri::command]
 pub async fn read_commit_file(
     webview: Webview,
     ipc: State<'_, Arc<Ipc>>,
@@ -1159,6 +1319,24 @@ pub async fn read_tree_file(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readTreeFile", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn search_files(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "searchFiles", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_working_file(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readWorkingFile", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -1313,6 +1491,78 @@ pub async fn launch_puttygen(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "launchPuttygen", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn check_for_update(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "checkForUpdate", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_update_status(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readUpdateStatus", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_update_check(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setUpdateCheck", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_command_log(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readCommandLog", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn clear_command_log(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "clearCommandLog", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn save_text_file(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "saveTextFile", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_background_target(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setBackgroundTarget", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_background_fetch(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setBackgroundFetch", request.body().clone()).await
 }
 
 #[cfg(test)]
@@ -1507,6 +1757,58 @@ mod tests {
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0], frame_of(&body));
         assert_eq!(frames[0].len(), PUBLIC_FRAME_BODY_BYTES);
+    }
+
+    /// Feature 018 T019, contract Δ3: `saveTextFile` alone gets `SAVE_TEXT_REQUEST_BYTES`.
+    #[test]
+    fn a_save_text_file_body_of_exactly_its_bound_reaches_the_dialog() {
+        assert_eq!(SAVE_TEXT_REQUEST_BYTES, 52_428_800);
+        let (ipc, frames, native) = connected(Box::new(|| Ok(None)));
+        let text = "a".repeat(crate::dialogs::SAVE_TEXT_FILE_BYTES);
+        let head = format!(
+            r#"{{"version":1,"sessionId":"{SESSION_ID}","requestId":"{REQUEST_ID}","operation":"saveTextFile","payload":{{"text":"{text}","suggestedName":"git-command-log.txt"}}"#
+        );
+        let body = format!(
+            "{head}{}}}",
+            " ".repeat(SAVE_TEXT_REQUEST_BYTES - head.len() - 1)
+        );
+        assert_eq!(body.len(), SAVE_TEXT_REQUEST_BYTES);
+        assert_eq!(
+            ipc.handle(MAIN_WINDOW, LOCAL, &raw(&body), "saveTextFile"),
+            Outcome::Answer(json!({
+                "requestId": REQUEST_ID,
+                "state": "succeeded",
+                "result": { "operation": "saveTextFile", "entries": [] }
+            }))
+        );
+        assert_eq!(
+            *native.prepares.lock().expect("prepares"),
+            1,
+            "the dialog step"
+        );
+        assert!(frames.lock().expect("frames").is_empty());
+    }
+
+    #[test]
+    fn a_body_above_the_save_text_bound_or_above_2_mib_elsewhere_gets_frame_limit() {
+        let (ipc, frames, native) = connected(Box::new(|| Ok(None)));
+        // Not JSON: a parse first would give INVALID_REQUEST.
+        let above = InvokeBody::Raw(vec![b'x'; SAVE_TEXT_REQUEST_BYTES + 1]);
+        assert_eq!(
+            ipc.handle(MAIN_WINDOW, LOCAL, &above, "saveTextFile"),
+            rejected_without_id("FRAME_LIMIT")
+        );
+        let above_2_mib = InvokeBody::Raw(vec![b'x'; PUBLIC_REQUEST_BYTES + 1]);
+        for operation in ["readCommandLog", "chooseGit", "launchPuttygen"] {
+            assert_eq!(
+                ipc.handle(MAIN_WINDOW, LOCAL, &above_2_mib, operation),
+                rejected_without_id("FRAME_LIMIT"),
+                "{operation}"
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 0, "no dialog");
+        assert!(frames.lock().expect("frames").is_empty());
+        assert_eq!(pending(&ipc), 0, "no request waits for a response");
     }
 
     #[test]
@@ -2160,6 +2462,17 @@ mod tests {
             ("openLicenceLink", json!({ "language": "en" })),
             // Feature 007 contracts/release.md §5.
             ("openReleaseLink", json!({ "target": "tag-source" })),
+            // Feature 018 contract Δ3.
+            (
+                "openReleaseLink",
+                json!({ "target": "tag", "version": "0.1.8" }),
+            ),
+            ("readUpdateStatus", json!({})),
+            ("setUpdateCheck", json!({ "enabled": true })),
+            (
+                "saveTextFile",
+                json!({ "text": "git status", "suggestedName": "git-command-log.txt" }),
+            ),
         ];
         for session in [Some(SESSION_ID.to_string()), None] {
             ipc.set_session(session);
@@ -2177,7 +2490,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(*native.prepares.lock().expect("prepares"), 6);
+        assert_eq!(*native.prepares.lock().expect("prepares"), 14);
         assert!(
             native.prepared.lock().expect("prepared").is_empty(),
             "no prepare step"
@@ -2210,6 +2523,63 @@ mod tests {
         assert_eq!(
             frame,
             json!({ "kind": "public", "request": request("importDictionary", native_payload) })
+        );
+    }
+
+    /// Feature 018 T047 and plan.md D8: a `skipped` answer of the native step reaches the renderer without a service frame.
+    #[test]
+    fn check_for_update_answers_skipped_without_a_service_frame() {
+        let skipped = json!({ "result": "skipped", "reason": "off" });
+        let answer = skipped.clone();
+        let (ipc, frames, native) =
+            connected(Box::new(move || Err(Ended::Answered(answer.clone()))));
+        assert_eq!(
+            send(&ipc, &request("checkForUpdate", json!({}))),
+            Outcome::Answer(
+                json!({ "requestId": REQUEST_ID, "state": "succeeded", "result": skipped })
+            )
+        );
+        assert_eq!(
+            *native.prepared.lock().expect("prepared"),
+            vec![("checkForUpdate".to_string(), json!({}))]
+        );
+        assert!(frames.lock().expect("frames").is_empty());
+        assert_eq!(pending(&ipc), 0);
+    }
+
+    /// Feature 018 contract Δ4 and plan.md D8: the service gets only the payload of the native step.
+    /// A renderer payload with any field fails the schema before the native step.
+    #[test]
+    fn check_for_update_forwards_only_the_shell_payload() {
+        let facts = json!({ "owner": "auric", "repository": "arbareto", "version": "0.1.7", "preview": true });
+        let forwarded = facts.clone();
+        let (ipc, frames, native) = connected(Box::new(move || {
+            Ok(Some(Prepared {
+                payload: forwarded.clone(),
+                path: None,
+            }))
+        }));
+        for payload in [
+            json!({ "owner": "attacker" }),
+            json!({ "owner": "attacker", "repository": "x", "version": "9.9.9", "preview": true }),
+        ] {
+            assert_eq!(
+                send(&ipc, &request("checkForUpdate", payload.clone())),
+                rejected("INVALID_REQUEST"),
+                "{payload}"
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 0);
+        assert!(frames.lock().expect("frames").is_empty());
+        assert_eq!(
+            send(&ipc, &request("checkForUpdate", json!({}))),
+            Outcome::Forwarded
+        );
+        let frames = frames.lock().expect("frames");
+        let frame: Value = serde_json::from_str(&frames[0]).expect("frame");
+        assert_eq!(
+            frame,
+            json!({ "kind": "public", "request": request("checkForUpdate", facts) })
         );
     }
 
@@ -2308,6 +2678,86 @@ mod tests {
         assert!(OPERATIONS.contains(&"readStashes"));
         assert!(!NATIVE_FIRST.contains(&"readStashes"));
         assert!(!NATIVE_ANSWERS.contains(&"readStashes"));
+    }
+
+    /// Feature 018 contract Δ1 and Δ3: the shell forwards the command log operations and answers `saveTextFile` itself.
+    #[test]
+    fn the_allowlist_holds_the_command_log_operations() {
+        for operation in ["readCommandLog", "clearCommandLog"] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+            assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
+            assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
+        }
+        assert!(OPERATIONS.contains(&"saveTextFile"));
+        assert!(NATIVE_FIRST.contains(&"saveTextFile"));
+        assert!(NATIVE_ANSWERS.contains(&"saveTextFile"));
+    }
+
+    /// Feature 020 contract Δ4 to Δ7: the four option reads are in the allowlist, and the shell forwards them to the service.
+    #[test]
+    fn the_allowlist_holds_the_commit_option_reads() {
+        for operation in [
+            "readCommitIdentity",
+            "readEarlierMessages",
+            "readCommitTemplate",
+            "readFixupTarget",
+        ] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+            assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
+            assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
+        }
+    }
+
+    /// Feature 024 contract Δ2: `readBisect` is in the allowlist, and the shell forwards it to the service.
+    #[test]
+    fn the_allowlist_holds_read_bisect() {
+        assert!(OPERATIONS.contains(&"readBisect"));
+        assert!(!NATIVE_FIRST.contains(&"readBisect"));
+        assert!(!NATIVE_ANSWERS.contains(&"readBisect"));
+    }
+
+    /// Feature 023 contract Δ1: `readRebaseRange` is in the allowlist, and the shell forwards it to the service.
+    #[test]
+    fn the_allowlist_holds_read_rebase_range() {
+        assert!(OPERATIONS.contains(&"readRebaseRange"));
+        assert!(!NATIVE_FIRST.contains(&"readRebaseRange"));
+        assert!(!NATIVE_ANSWERS.contains(&"readRebaseRange"));
+    }
+
+    /// Feature 022 contract Δ3: `listRemotes` is in the allowlist, and the shell forwards it to the service.
+    #[test]
+    fn the_allowlist_holds_list_remotes() {
+        assert!(OPERATIONS.contains(&"listRemotes"));
+        assert!(!NATIVE_FIRST.contains(&"listRemotes"));
+        assert!(!NATIVE_ANSWERS.contains(&"listRemotes"));
+    }
+
+    /// Feature 019 contract Δ3 and Δ5: the shell forwards `resolveRevision` and `findHistoryRow` to the service.
+    #[test]
+    fn the_allowlist_holds_resolve_revision_and_find_history_row() {
+        for operation in ["resolveRevision", "findHistoryRow"] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+            assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
+            assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
+        }
+    }
+
+    /// Feature 026 contract Δ1, Δ2: `searchFiles` and `readWorkingFile` are in the allowlist, and the shell forwards them to the service.
+    #[test]
+    fn the_allowlist_holds_the_feature_026_reads() {
+        for operation in ["searchFiles", "readWorkingFile"] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+            assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
+            assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
+        }
+    }
+
+    /// Feature 016 contract Δ3: `readCompareChanges` is in the allowlist, and the shell forwards it to the service.
+    #[test]
+    fn the_allowlist_holds_read_compare_changes() {
+        assert!(OPERATIONS.contains(&"readCompareChanges"));
+        assert!(!NATIVE_FIRST.contains(&"readCompareChanges"));
+        assert!(!NATIVE_ANSWERS.contains(&"readCompareChanges"));
     }
 
     #[test]
@@ -2703,6 +3153,87 @@ mod tests {
             renderer_message(&json!({ "kind": "public", "progress": progress }).to_string()),
             Some(ToRenderer::Progress(progress))
         );
+    }
+
+    /// Feature 027 contract Δ1: only an event of the contract shape reaches the renderer.
+    #[test]
+    fn a_background_fetch_event_reaches_the_renderer_only_in_the_contract_shape() {
+        let event = json!({ "type": "backgroundFetch", "repositoryId": REQUEST_ID, "at": "2026-12-11T10:00:00Z", "outcome": "skipped", "remote": "origin", "reason": "helper", "value": "manager" });
+        assert_eq!(
+            renderer_message(&json!({ "kind": "public", "event": event }).to_string()),
+            Some(ToRenderer::Event(event.clone()))
+        );
+        let with = |key: &str, value: Value| {
+            let mut changed = event.clone();
+            changed[key] = value;
+            changed
+        };
+        for wrong in [
+            with("type", json!("progress")),
+            with("outcome", json!("silent")),
+            with("changed", json!(-1)),
+            with("at", json!("yesterday")),
+            with("command", json!("git fetch")),
+        ] {
+            assert_eq!(
+                renderer_message(&json!({ "kind": "public", "event": wrong }).to_string()),
+                None,
+                "{wrong}"
+            );
+        }
+        let response = json!({ "requestId": REQUEST_ID, "state": "succeeded", "result": {} });
+        assert_eq!(
+            renderer_message(
+                &json!({ "kind": "public", "event": event, "response": response }).to_string()
+            ),
+            None
+        );
+    }
+
+    /// Feature 027 contract Δ1 and Δ2: `setBackgroundTarget` reaches the service byte for byte.
+    /// The shell answers `setBackgroundFetch` itself, also without a service session.
+    #[test]
+    fn set_background_target_is_forwarded_and_set_background_fetch_is_answered_natively() {
+        assert!(!NATIVE_FIRST.contains(&"setBackgroundTarget"));
+        for payload in [json!({ "repositoryId": OPERATION_ID }), json!({ "repositoryId": null })] {
+            let (ipc, frames, _) = connected(Box::new(|| Ok(None)));
+            let body = request("setBackgroundTarget", payload).to_string();
+            assert_eq!(
+                ipc.handle(MAIN_WINDOW, LOCAL, &raw(&body), "setBackgroundTarget"),
+                Outcome::Forwarded
+            );
+            assert_eq!(*frames.lock().expect("frames"), vec![frame_of(&body)]);
+        }
+        let (ipc, frames, native) = connected(Box::new(|| Ok(None)));
+        assert!(NATIVE_FIRST.contains(&"setBackgroundFetch"));
+        assert!(NATIVE_ANSWERS.contains(&"setBackgroundFetch"));
+        let set = request(
+            "setBackgroundFetch",
+            json!({ "enabled": true, "minutes": 15, "remotes": "all" }),
+        );
+        for session in [Some(SESSION_ID.to_string()), None] {
+            ipc.set_session(session);
+            assert_eq!(
+                send(&ipc, &set),
+                Outcome::Answer(
+                    json!({ "requestId": REQUEST_ID, "state": "succeeded", "result": { "operation": "setBackgroundFetch", "entries": [] } })
+                )
+            );
+        }
+        for payload in [
+            json!({ "enabled": true, "minutes": 4, "remotes": "all" }),
+            json!({ "enabled": true, "minutes": 1_441, "remotes": "all" }),
+            json!({ "enabled": true, "minutes": 15, "remotes": "origin" }),
+            json!({ "enabled": true, "minutes": 15 }),
+        ] {
+            assert_eq!(
+                send(&ipc, &request("setBackgroundFetch", payload.clone())),
+                rejected("INVALID_REQUEST"),
+                "{payload}"
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 2);
+        assert!(frames.lock().expect("frames").is_empty());
     }
 
     #[test]

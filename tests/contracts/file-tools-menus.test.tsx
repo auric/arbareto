@@ -25,9 +25,13 @@ const { mountHistory, row, files, key, clickWith, menu, menuItems, historyBody, 
 const workbench = await import("../../src/frontend/app/Workbench");
 const { openFiles, shownDiff, diffBody } = await import("./revert-fake");
 const { entry } = await import("./commit-fake");
-const { unmountAll, mountWorkbench, click: clickFake } = await import("./sync-fake");
+const { unmountAll, mountWorkbench, click: clickFake, createWorld, refList, menuItem: syncMenuItem } = await import("./sync-fake");
+const { view: remotesView, remote: remoteRow } = await import("./remotes-fake");
+const { RUNNING_REASON } = await import("../../src/frontend/components/running-tooltip");
 const { menuWorld, A, B, C } = await import("./commit-menu-fake");
 const { fixtureId } = await import("./bridge-contract");
+const { tagWorld } = await import("./tag-fake");
+const { BisectState } = await import("../../src/contracts/envelope");
 
 const { createShortcutHandler } = await import("../../src/frontend/keyboard/shortcuts");
 /** The page handler answer for F3 with `target` as the event target. */
@@ -92,8 +96,8 @@ const focusRow = async (name: string) => {
 
 const GROUPS_013 = [
   ["Open with difftool", "Edit working file", "Open working file", "Open working file with…", "Open this version", "Open this version with…", "Save as…"],
-  // Feature 014 spec FR-031: the Workbench passes the 014 path tools, so T, F, and H close group 2.
-  ["Show in Explorer", "Copy path(s)", "Blame", "Find file…", "Show in File tree", "Filter file in grid", "File history"],
+  // Feature 014 spec FR-031: the Workbench passes the 014 path tools, so T, F, and H close group 2. Feature 026 spec FR-002: Find in files… follows Find file….
+  ["Show in Explorer", "Copy path(s)", "Blame", "Find file…", "Find in files…", "Show in File tree", "Filter file in grid", "File history"],
   ["Rename / move…", "Stop tracking"],
   ["Sort and group by"],
 ];
@@ -302,6 +306,361 @@ describe("diff tool status and the fresh status read (plan D3, spec FR-018, FR-0
       if (text !== null) expect(statusBar()).toContain(text);
     });
   }
+});
+
+describe("busy line (SC-010 B1, plan D12 busy line; user decision 2026-12-11)", () => {
+  // The first live element of the footer is the Workbench notice slot. `statusBar()` joins every slot, so it cannot tell the slot.
+  const notice = () => document.querySelector('footer [role="status"]')?.textContent ?? "";
+  const OPERATION = "11111111-1111-4111-8111-111111111111";
+  const CASES: [string, string, KeyboardEventInit, string, unknown, string][] = [
+    ["F3", "F3", {}, "openDifftool", succeeded({ exits: [0] }), "Opening the diff tool…"],
+    ["Shift+F4", "F4", { shiftKey: true }, "openFile", succeeded({}), "Opening the file…"],
+    ["Ctrl+F3", "F3", { ctrlKey: true }, "openFile", succeeded({}), "Copying this version…"],
+    ["Ctrl+S", "s", { ctrlKey: true }, "saveFiles", succeeded({ saved: 1 }), "Saving…"],
+  ];
+  for (const [name, k, init, operation, response, text] of CASES) {
+    test(`${name} shows "${text}" while ${operation} is held, and its response clears it`, async () => {
+      const m = await mounted();
+      await key(await focusRow("a.txt"), k, init);
+      expect(m.pending(operation)).toBeDefined();
+      expect(notice()).toBe(text);
+      await m.answer(m.pending(operation), response);
+      expect(notice()).not.toContain(text);
+    });
+  }
+
+  test('Save 2 files… shows "Saving 2 files…" while saveFiles is held', async () => {
+    const m = await mounted();
+    await clickWith(row("b.txt"));
+    await clickWith(row("c.txt"), { ctrlKey: true });
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    expect(m.pending("saveFiles")).toBeDefined();
+    expect(notice()).toBe("Saving 2 files…");
+    await m.answer(m.pending("saveFiles"), succeeded({ saved: 2 }));
+    expect(notice()).not.toContain("Saving");
+  });
+
+  test("a failed response clears the line and shows the refusal", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "F4", { shiftKey: true });
+    expect(notice()).toBe("Opening the file…");
+    await m.answer(m.pending("openFile"), failed("WORKBENCH_UNAVAILABLE", { reason: "dangerous" }));
+    expect(notice()).not.toContain("Opening the file…");
+    expect(statusBar()).toContain("Windows marks this file type as unsafe to open. Use Edit or Show in Explorer.");
+  });
+
+  test("TRUST_REQUIRED clears the line while the trust request runs", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "F3", { ctrlKey: true });
+    expect(notice()).toBe("Copying this version…");
+    await m.answer(m.pending("openFile"), failed("TRUST_REQUIRED"));
+    expect(m.sent("approveTrust").at(-1)?.args[1]).toEqual({ action: "open" });
+    expect(notice()).not.toContain("Copying this version…");
+  });
+
+  test("the first difftool progress event clears the line; the late response does not clear a later line", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "F3");
+    const difftool = m.pending("openDifftool")!;
+    expect(notice()).toBe("Opening the diff tool…");
+    await act(async () => (difftool.args[1] as (event: unknown) => void)({ requestId: "r", operationId: OPERATION, state: "running", phase: "difftool", counters: { open: 1 } }));
+    await settle();
+    expect(notice()).not.toContain("Opening the diff tool…");
+    expect(statusBar()).toContain("1 diff tool open");
+    await key(await focusRow("a.txt"), "F4", { shiftKey: true });
+    expect(notice()).toBe("Opening the file…");
+    await m.answer(difftool, succeeded({ exits: [0] }));
+    expect(notice()).toBe("Opening the file…");
+  });
+
+  test('Stop tracking shows "Stop tracking" while the review is held, and the run start clears it', async () => {
+    const m = await mounted();
+    await rightClick(row("a.txt"));
+    await select("Stop tracking");
+    expect(m.pending("reviewWorkbench")).toBeDefined();
+    expect(notice()).toBe("Stop tracking");
+    await m.answer(m.pending("reviewWorkbench"), succeeded({ action: "stop-tracking", plan: { path: b64("src/a.txt") }, workbenchToken: TOKEN }));
+    expect(m.pending("runWorkbench")).toBeDefined();
+    expect(notice()).not.toContain("Stop tracking");
+  });
+
+  test("a Stop tracking review refusal clears the line", async () => {
+    const m = await mounted();
+    await rightClick(row("a.txt"));
+    await select("Stop tracking");
+    expect(notice()).toBe("Stop tracking");
+    await m.answer(m.pending("reviewWorkbench"), failed("WORKBENCH_UNAVAILABLE", { reason: "staged" }));
+    expect(notice()).not.toContain("Stop tracking");
+    expect(statusBar()).toContain("Unstage the file first.");
+  });
+});
+
+// Tasks.md T108, spec User Story 3 scenario 5, plan D7 and D12 "Busy line". The shell forwards `saveFiles` only after its dialog returns,
+// so the service `accepted` event marks the dialog end. The cases above send no event: they stay on the busy line and the pane status.
+describe("Save as status operation with Cancel (tasks.md T108)", () => {
+  const notice = () => document.querySelector('footer [role="status"]')?.textContent ?? "";
+  const OPERATION = "11111111-1111-4111-8111-111111111111";
+  const RUNNING = "A Git operation is running. Its progress and Cancel are in the status bar.";
+  const cancelButton = () => [...document.querySelectorAll<HTMLElement>("footer button")].find((b) => b.textContent === "Cancel");
+  const accepted = async (m: Mounted) => {
+    const call = m.pending("saveFiles")!;
+    await act(async () => (call.args[1] as (event: unknown) => void)({ requestId: "r", operationId: OPERATION, state: "accepted", counters: {} }));
+    await settle();
+    return call;
+  };
+  const canceled = (result: unknown) => ({ requestId: crypto.randomUUID(), operationId: OPERATION, state: "canceled", code: "CANCELED", repositoryGeneration: 1, result });
+
+  test("the busy line covers the dialog; accepted hands over to the status operation with the same text and Cancel; Cancel sends its operationId; canceled {removed} ends it", async () => {
+    const m = await mounted();
+    await clickWith(row("b.txt"));
+    await clickWith(row("c.txt"), { ctrlKey: true });
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    expect({ notice: notice(), cancel: cancelButton() }).toEqual({ notice: "Saving 2 files…", cancel: undefined });
+    const call = await accepted(m);
+    expect(notice()).not.toContain("Saving");
+    expect(statusBar()).toContain("Saving 2 files…");
+    await act(async () => cancelButton()!.click());
+    await settle();
+    expect(payload(m, "cancel")).toEqual({ operationId: OPERATION });
+    await m.answer(call, canceled({ removed: 1 }));
+    expect(cancelButton()).toBeUndefined();
+    expect(statusBar()).toContain("Save 2 files canceled");
+  });
+
+  test("while the save runs, Git actions wait: Stop tracking takes the running reason, and Ctrl+S sends no second save", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    const call = await accepted(m);
+    await rightClick(row("b.txt"));
+    expect(item("Stop tracking").querySelector<HTMLElement>('[data-slot="menu-reason"]')?.textContent).toBe(RUNNING);
+    await key(menu()!, "Escape");
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    expect(m.sent("saveFiles").length).toBe(1);
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(cancelButton()).toBeUndefined();
+    expect(statusBar()).toContain("Arbareto saved src/a.txt.");
+  });
+
+  test("TRUST_REQUIRED after accepted removes the operation and Cancel while the trust request runs", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    const call = await accepted(m);
+    expect(cancelButton()).toBeDefined();
+    await m.answer(call, failed("TRUST_REQUIRED"));
+    expect(m.sent("approveTrust").at(-1)?.args[1]).toEqual({ action: "revision" });
+    expect(cancelButton()).toBeUndefined();
+    expect(statusBar()).not.toContain("Saving…");
+  });
+
+  test("exists after accepted ends the operation with the text and the list of existing targets", async () => {
+    const m = await mounted();
+    await clickWith(row("b.txt"));
+    await clickWith(row("c.txt"), { ctrlKey: true });
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    await m.answer(await accepted(m), failed("WORKBENCH_UNAVAILABLE", { reason: "exists", paths: [b64("c.txt"), b64("b.txt")], more: 0 }));
+    expect(statusBar()).toContain("These files exist already. Arbareto wrote nothing:");
+    const area = document.querySelector('section[data-slot="status-area"]')!;
+    expect([...area.querySelectorAll("p.break-all")].map((p) => p.textContent)).toEqual(["c.txt", "b.txt"]);
+    expect(statusBar()).not.toContain("did not complete");
+    expect(cancelButton()).toBeUndefined();
+  });
+
+  test("a refusal after accepted ends the operation with its text", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    await m.answer(await accepted(m), failed("WORKBENCH_UNAVAILABLE", { reason: "in-repository" }));
+    expect(statusBar()).toContain("Save as does not write into this repository. Use Reset file to the version in this commit.");
+    expect(cancelButton()).toBeUndefined();
+  });
+
+  test("a Cancel after the files exist ends with the saved text (contract Δ7 canceled {saved})", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    await m.answer(await accepted(m), canceled({ saved: 1 }));
+    expect(statusBar()).toContain("Arbareto saved src/a.txt.");
+    expect(statusBar()).not.toContain("canceled");
+  });
+
+  test("while an operation runs, Save as follows the running rule: the reason only in the tooltip, and Ctrl+S sends nothing (004 plan.md D15)", async () => {
+    const m = await mounted();
+    await rightClick(row("a.txt"));
+    await select("Stop tracking");
+    await m.answer(m.pending("reviewWorkbench"), succeeded({ action: "stop-tracking", plan: { path: b64("src/a.txt") }, workbenchToken: TOKEN }));
+    expect(m.pending("runWorkbench")).toBeDefined();
+    await rightClick(row("b.txt"));
+    const reason = item("Save as…").querySelector<HTMLElement>('[data-slot="menu-reason"]');
+    expect(reason?.textContent).toBe(RUNNING);
+    expect(reason?.hidden).toBe(true);
+    await key(menu()!, "Escape");
+    const before = statusBar();
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    expect(m.sent("saveFiles").length).toBe(0);
+    expect(statusBar()).toBe(before);
+  });
+
+  test("an accepted event while another operation holds the status bar leaves that operation there; the save result goes to the pane status (plan D12 note of 2026-12-11)", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    await rightClick(row("b.txt"));
+    await select("Stop tracking");
+    await m.answer(m.pending("reviewWorkbench"), succeeded({ action: "stop-tracking", plan: { path: b64("src/b.txt") }, workbenchToken: TOKEN }));
+    expect(statusBar()).toContain("Stop tracking in ");
+    const call = await accepted(m);
+    expect(statusBar()).toContain("Stop tracking in ");
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(statusBar()).toContain("Stop tracking in ");
+    expect(statusBar()).toContain("Arbareto saved src/a.txt.");
+  });
+
+  // Plan D7: other Git actions wait during a save. A save that starts during a review collides with the run that the review starts.
+  const collide = async (m: Mounted, save: () => Promise<unknown>) => {
+    await rightClick(row("a.txt"));
+    await select("Stop tracking");
+    await save();
+    expect(m.sent("saveFiles").length).toBe(1);
+    await m.answer(m.pending("reviewWorkbench"), succeeded({ action: "stop-tracking", plan: { path: b64("src/a.txt") }, workbenchToken: TOKEN }));
+    expect(m.pending("runWorkbench")).toBeDefined();
+    return accepted(m);
+  };
+
+  test("a save without Cancel still blocks Git actions after the other operation ends, until its own response (plan D7)", async () => {
+    const m = await mounted();
+    const call = await collide(m, async () => key(await focusRow("b.txt"), "s", { ctrlKey: true }));
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    await m.serve();
+    // The repository switch waits too: the switcher entries stay disabled until the save response.
+    const switcherDisabled = async () => {
+      await clickWith(document.querySelector<HTMLElement>('header button[aria-keyshortcuts="Control+R"]')!);
+      await m.answer(m.pending("listRecentRepositories"), succeeded({ entries: [] }));
+      const option = document.querySelector<HTMLElement>('[role="listbox"][aria-label="Recent repositories"] [role="option"]')!;
+      const disabled = option.getAttribute("aria-disabled");
+      await key(option, "Escape");
+      return disabled;
+    };
+    expect(await switcherDisabled()).toBe("true");
+    await rightClick(row("c.txt"));
+    const reason = item("Stop tracking").querySelector<HTMLElement>('[data-slot="menu-reason"]');
+    expect(reason?.textContent).toBe(RUNNING);
+    expect(reason?.hidden).toBe(true);
+    await select("Stop tracking");
+    await key(await focusRow("c.txt"), "s", { ctrlKey: true });
+    expect({ reviews: m.sent("reviewWorkbench").length, saves: m.sent("saveFiles").length }).toEqual({ reviews: 1, saves: 1 });
+    // The Workbench `blocked` state: the Repository menu shows the 001 running reason on Update submodules.
+    const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Repository")!;
+    await act(async () => trigger.focus());
+    await clickWith(trigger);
+    const update = [...document.querySelectorAll<HTMLElement>('[data-slot="menubar-content"] [role="menuitem"]')].find((e) => e.textContent === "Update submodules")!;
+    expect(document.getElementById(update.getAttribute("aria-describedby") ?? "")?.textContent).toBe("A Git operation is running. Wait for its result, or select Cancel.");
+    await key(update, "Escape");
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(await switcherDisabled()).toBeNull();
+    await rightClick(row("c.txt"));
+    expect(item("Stop tracking").querySelector('[data-slot="menu-reason"]')).toBeNull();
+  });
+
+  // Feature 022 plan.md D16: the remote node menu takes its busy reason from the Workbench getter. Plan D7 makes a save without Cancel a running state.
+  test("a save without Cancel keeps the 022 remote node items unavailable after the other operation ends, until its own response (plan D7, 022 plan.md D16)", async () => {
+    const m = await mounted();
+    await m.answer(m.pending("readRefs"), succeeded(refList(createWorld())));
+    await m.answer(m.pending("listRemotes"), succeeded(remotesView([remoteRow("origin")])));
+    const call = await collide(m, async () => key(await focusRow("b.txt"), "s", { ctrlKey: true }));
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    await m.serve();
+    const toggle = document.querySelector<HTMLElement>('button[aria-label="Show references"]');
+    if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") await clickWith(toggle);
+    const tree = () => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    const group = tree().find((i) => (i.getAttribute("aria-label") ?? "").startsWith("Remotes,"))!;
+    if (group.getAttribute("aria-expanded") !== "true") await clickWith(group);
+    const node = () => tree().find((i) => (i.getAttribute("aria-label") ?? "").startsWith("origin, folder,"))!;
+    const reasons = async () => {
+      await key(node(), "F10", { shiftKey: true });
+      const shown = ["Manage remotes…", "Prune…", "Rename…", "Remove…"].map((label) => {
+        const found = syncMenuItem(label);
+        return found.getAttribute("aria-disabled") === "true" ? document.getElementById(found.getAttribute("aria-describedby") ?? "")?.textContent : null;
+      });
+      await key(menu()!, "Escape");
+      return shown;
+    };
+    expect(await reasons()).toEqual([null, RUNNING_REASON, RUNNING_REASON, RUNNING_REASON]);
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(await reasons()).toEqual([null, null, null, null]);
+  });
+
+  // Feature 017 spec FR-017: `useTagActions` takes `waiting`, so a save without Cancel blocks the tag actions.
+  test("a save without Cancel keeps the 017 tag menu actions unavailable after the other operation ends, until its own response (plan D7)", async () => {
+    const m = await mounted();
+    await m.answer(m.pending("readRefs"), tagWorld().answers.readRefs!([]));
+    const call = await collide(m, async () => key(await focusRow("b.txt"), "s", { ctrlKey: true }));
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    await m.serve();
+    const toggle = document.querySelector<HTMLElement>('button[aria-label="Show references"]');
+    if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") await clickWith(toggle);
+    const filter = document.querySelector<HTMLInputElement>('input[aria-label="Filter references"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(filter, "v1.0");
+      filter.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    const tag = () => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((i) => (i.getAttribute("aria-label") ?? "").startsWith("v1.0,"))!;
+    const unavailable = async () => {
+      await rightClick(tag());
+      const shown = ["Push tag…", "Delete tag…", "Delete tag on remote…"].map((label) => syncMenuItem(label).getAttribute("aria-disabled") === "true");
+      await key(menu()!, "Escape");
+      return shown;
+    };
+    expect(await unavailable()).toEqual([true, true, true]);
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(await unavailable()).toEqual([false, false, false]);
+  });
+
+  // Plan D7: the 024 bisect bar and the 025 Add submodule panel take `waiting`, not `running`.
+  test("a save without Cancel keeps the 024 bisect bar actions unavailable and the 025 Add submodule reason quiet, until its own response (plan D7)", async () => {
+    const m = await mounted({ workspace: snapshot({ bisect: "active" }) });
+    await m.answer(m.pending("readBisect"), succeeded(BisectState.parse({ state: "testing", bad: A, good: [C], skip: [], head: B, rangeCount: 2, ancestorsOk: true, mergeBase: null, firstBad: null, subject: null, possible: null, headMarked: false })));
+    const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Repository")!;
+    await act(async () => trigger.focus());
+    await clickWith(trigger);
+    await clickWith([...document.querySelectorAll<HTMLElement>('[data-slot="menubar-content"] [role="menuitem"]')].find((e) => e.textContent === "Add submodule…")!);
+    const call = await collide(m, async () => key(await focusRow("b.txt"), "s", { ctrlKey: true }));
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    await m.serve();
+    const good = () => [...document.querySelectorAll<HTMLElement>('section[aria-label="Bisect"] button')].find((b) => b.textContent === "Good")!;
+    const addReason = () => [...document.querySelectorAll<HTMLElement>("section h2")].find((h) => h.textContent === "Add submodule")!.closest("section")!.querySelector('[data-slot="panel-foot"] > span');
+    expect(good().getAttribute("aria-disabled")).toBe("true");
+    expect(addReason()?.textContent).toBe(RUNNING_REASON);
+    expect(addReason()?.className).toBe("sr-only");
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(good().getAttribute("aria-disabled")).toBe("false");
+  });
+
+  test("an exists result of a save without Cancel leaves the other operation and its outcome in the status bar; the pane status gets the text", async () => {
+    const m = await mounted();
+    const call = await collide(m, async () => {
+      await clickWith(row("b.txt"));
+      await clickWith(row("c.txt"), { ctrlKey: true });
+      await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    });
+    await m.answer(call, failed("WORKBENCH_UNAVAILABLE", { reason: "exists", paths: [b64("dst/b.txt"), b64("dst/c.txt")], more: 0 }));
+    // Plan.md D7 (approved 2026-12-14): the pane status cannot show the list, so its text ends with a period, not a colon.
+    expect(statusBar()).toContain("Stop tracking in ");
+    expect(statusBar()).toContain("Some target files exist already. Arbareto wrote nothing.");
+    expect(statusBar()).not.toContain("Arbareto wrote nothing:");
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    expect(statusBar()).toContain("Git no longer tracks src/a.txt.");
+    expect(statusBar()).toContain("Some target files exist already. Arbareto wrote nothing.");
+  });
+
+  test("a result text that cannot be read still ends the status operation with the 001 failure text", async () => {
+    const m = await mounted();
+    await clickWith(row("b.txt"));
+    await clickWith(row("c.txt"), { ctrlKey: true });
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    // `%` is not base64, so `atob` in `saveText` throws.
+    await m.answer(await accepted(m), failed("WORKBENCH_UNAVAILABLE", { reason: "exists", paths: ["%"], more: 0 }));
+    expect(cancelButton()).toBeUndefined();
+    expect(statusBar()).toContain("Save 2 files did not complete: ");
+    expect(statusBar()).toContain("WORKBENCH_UNAVAILABLE");
+  });
 });
 
 describe("trust (plan D4, spec FR-016, FR-059)", () => {

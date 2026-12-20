@@ -6,29 +6,35 @@
 
 import { constants } from "node:fs";
 import { open, stat } from "node:fs/promises";
+import type { FileFact } from "../contracts/channel";
 import type { ServiceRequest } from "../contracts/envelope";
 import type { ErrorCode, SyncUnavailableReason, WorkbenchUnavailableReason } from "../contracts/errors";
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REBASE_STATE_LINE_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES } from "../contracts/limits";
 import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import type { Approvals } from "./approvals";
-import { batchCommandArgs, isObjectId, isRefName, type ObjectFormat } from "./commands";
+import { batchCommandArgs, isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
 import { createCollector, isChannelPath, isDeadlineStop, settleSteps } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
-import { isMissing } from "./read-steps";
+import { isMissing, latin1 } from "./read-steps";
+import { markerPlan, planFor, readBounded, type PlanMeta } from "./rebase-state";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
+import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
-import { fetchUrlArgs, gitPathArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, syncRefsArgs } from "./sync-commands";
+import { fetchUrlArgs, gitPathArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, syncRefsArgs, worktreeChangesArgs, type StopHead } from "./sync-commands";
 import { autoSetupRemote, decidePull, defaultRemote, decidePushDestination, holdsExec, invalidRemoteValue, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, upstreamRebase, type PushDestination } from "./sync-parsers";
 import type { WorkspaceReader } from "./status";
+import { pathFacts } from "./switch-check";
 import { parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
-import { indexMatchArgs } from "./workbench-commands";
+import { indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
+import { parseTrackedStatus, unstagedRecords } from "./workbench-parsers";
 
 // Feature 010 plan.md D6: the sync reads also take the marker facts of the reader, for the `sequence` refusal.
-export type SyncContext = ObserveContext & { reader: Pick<WorkspaceReader, "operationState" | "markers"> };
+// Feature 023 plan.md D5: `rebasePlans` is `<launch directory>/rebase-plans`.
+export type SyncContext = ObserveContext & { reader: Pick<WorkspaceReader, "operationState" | "markers">; rebasePlans?: string };
 
 export type ReviewPayload = Extract<ServiceRequest, { operation: "reviewSync" }>["payload"];
 export type SyncAction = ReviewPayload["action"];
@@ -72,10 +78,16 @@ export interface SyncBinding {
   upstream?: { ref: string; objectId: string | null };
   // `continue`.
   index?: IndexState;
-  // `skip`: the `REBASE_HEAD` commit.
+  // `skip`: the `REBASE_HEAD` or `CHERRY_PICK_HEAD` commit.
   skippedCommit?: { objectId: string; subject: string | null };
+  // Feature 017 T041: `cherry-picking` with the `sequencer` marker. Absent otherwise.
+  sequence?: true;
+  // Feature 017 research.md D-6, `skip` and `abort` while cherry-picking: each path of `diff-files --name-only -z` with its file facts and digest.
+  files?: { path: string; fact: FileFact }[];
   // `continue` and `skip` while rebasing: the SHA-256 of `rebase-merge/git-rebase-todo`, or null without that file.
   todo?: string | null;
+  // Feature 023 plan.md D9: the plan of an own rebase. The run uses the `rebase` policy with its ID. D8 decides with its branch and old tip.
+  plan?: { id: string } & PlanMeta;
   // `pull` and `integrate`: the last value of each `MODE_KEYS` key. A key without an entry is absent.
   modeConfig?: Record<string, string | null>;
   // Feature 011 data-model §2, combined delete: the local branch facts. `worktrees` is the digest of the worktree listing.
@@ -84,6 +96,8 @@ export interface SyncBinding {
   sameUrl?: boolean;
   // Plan.md D5, force push with `sameUrl` false: the lease re-read may name the push URL. See `pushUrlReread`.
   urlReread?: boolean;
+  // Feature 017 data-model §1: the tag of `push-tag` and `delete-remote-tag`. A remote tag delete leases on `tag.oid`.
+  tag?: TagFacts;
 }
 
 export interface NeedsDestination {
@@ -98,13 +112,15 @@ export interface NeedsDestination {
 export type Observation =
   | { binding: SyncBinding; entries: readonly ConfigEntry[] }
   | { panel: NeedsDestination; operationState: OperationState }
+  // Feature 017 data-model §2: a tag review without a remote.
+  | { choice: { tag: TagFacts; remotes: string[]; preselected: string | null } }
   // Feature 011 data-model §6: a combined delete refuses with a local branch reason, and `worktree` names the worktree of `other-worktree` and `head-unresolved`.
   // `remote` names the resolved remote of `default-branch` and `default-unknown`.
   | { refused: ErrorCode; reason?: SyncUnavailableReason | WorkbenchUnavailableReason | "SYNC_REMOTES"; unmerged?: number; remedy?: { text: string; command: string | null }; worktree?: string; remote?: string }
   | Stop
   | Failure;
 
-export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "todo" | "modeConfig" | "local" | "sameUrl" | "urlReread">;
+export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "files" | "todo" | "plan" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
 
 const HEADS = "refs/heads/";
 const LF = 0x0a;
@@ -275,7 +291,7 @@ export async function indexMatches(ctx: ObserveContext, rev: string): Promise<Fa
 }
 
 // The OS fact of one Git-resolved path, as the 001 markers read it (status.ts `markerFacts`). Contract §11: a WSL path takes its UNC form.
-async function gitPathOf(ctx: ObserveContext, name: string): Promise<Fact<string>> {
+export async function gitPathOf(ctx: ObserveContext, name: string): Promise<Fact<string>> {
   const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
   const step = await stepOf(ctx, gitPathArgs(name), out);
   if (!("exit" in step)) return step;
@@ -350,17 +366,17 @@ function terminalRemedy(ctx: ObserveContext, action: "continue" | "skip", text: 
 }
 
 // Contract Δ3 read 8: REBASE_HEAD names the commit at which the rebase stopped (gitrevisions(7)). The subject comes from the read 6 reader.
-async function rebaseHead(ctx: ObserveContext): Promise<Fact<{ objectId: string; subject: string | null }> | { refused: ErrorCode; reason: SyncUnavailableReason }> {
+export async function rebaseHead(ctx: ObserveContext, head: StopHead = "REBASE_HEAD"): Promise<Fact<{ objectId: string; subject: string | null }> | { refused: ErrorCode; reason: SyncUnavailableReason }> {
   const objectFormat = ctx.workspace.objectFormat;
-  const exists = await stepOf(ctx, rebaseHeadExistsArgs(), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
+  const exists = await stepOf(ctx, rebaseHeadExistsArgs(head), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
   if (!("exit" in exists)) return exists;
   // git-show-ref(1) `--exists`: status 2 for a missing reference.
   if (exists.exit.exitCode === 2) return { refused: "SYNC_UNAVAILABLE", reason: "no-skip-commit" };
   if (exists.exit.exitCode !== 0) return { code: "GIT_FAILED" };
-  const verified = await readOut(ctx, rebaseHeadArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+  const verified = await readOut(ctx, rebaseHeadArgs(head), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
   if ("limited" in verified) return { code: "MALFORMED_GIT_OUTPUT" };
   if (!("value" in verified)) return verified;
-  const oid = parseRebaseHead(verified.value, objectFormat);
+  const oid = parseRebaseHead(verified.value, objectFormat, head);
   if (oid === null) return { code: "MALFORMED_GIT_OUTPUT" };
   const stream = objectStream([oid], objectFormat);
   const step = await stepOf(ctx, batchCommandArgs(), stream, new TextEncoder().encode(`contents ${oid}\0`));
@@ -373,17 +389,34 @@ async function rebaseHead(ctx: ObserveContext): Promise<Fact<{ objectId: string;
   return { value: { objectId: oid, subject: answer === "large" ? null : answer.subject } };
 }
 
-// Feature 010 plan.md D6: Abort and Continue also end a single cherry-pick or revert. Skip stays a rebase action.
+// Feature 010 plan.md D6: Abort and Continue also end a single cherry-pick or revert.
+// Feature 017 plan.md D8: Skip also acts on a cherry-pick sequence.
+
+// Feature 017 research.md D-6: Skip and Abort reset files, so the review binds the index and each changed working file.
+async function localFiles(ctx: SyncContext): Promise<Fact<{ index: IndexState; files: { path: string; fact: FileFact }[] }>> {
+  const [index, out] = await Promise.all([indexState(ctx), readOut(ctx, worktreeChangesArgs(), STATUS_LISTING_BYTES)]);
+  if (!("value" in index)) return index;
+  if ("limited" in out) return { code: "OUTPUT_LIMIT" };
+  if (!("value" in out)) return out;
+  const text = latin1(out.value);
+  if (text !== "" && !text.endsWith("\0")) return { code: "MALFORMED_GIT_OUTPUT" };
+  const paths = [...new Set(text === "" ? [] : text.slice(0, -1).split("\0"))];
+  const facts = await pathFacts(ctx, paths, [], true);
+  // Contract §6: the file facts channel carries no such path, so no fact can guard it.
+  if ("refused" in facts) return { code: "UNSUPPORTED_REPOSITORY" };
+  if (!("value" in facts)) return facts;
+  return { value: { index: index.value, files: paths.map((path, i) => ({ path, fact: facts.value.facts[i]! })) } };
+}
 const STOPPED: readonly OperationState[] = ["merging", "rebasing", "cherry-picking", "reverting"];
 const PICKS: readonly OperationState[] = ["cherry-picking", "reverting"];
 
 // Plan.md D7. The kind comes from the 001 markers. `unknown` (`rebase-apply/applying`, or a marker without a fact) gets no action.
 // Every rebase stop offers Continue and Skip: builtin/rebase.c `init_basic_state` writes `rebase-merge/interactive` for every merge-backend rebase, so that file decides nothing.
 async function observeConflictAction(ctx: SyncContext, action: "abort" | "continue" | "skip", state: OperationState, bound: (b: Bound) => Observation): Promise<Observation> {
-  const none = { remotes: [], destination: null, lease: null };
+  let none: { remotes: never[]; destination: null; lease: null; sequence?: true } = { remotes: [], destination: null, lease: null };
   if (state === "unknown") return unavailable("unknown-operation");
   if (!STOPPED.includes(state)) return unavailable("no-operation");
-  if (action === "skip" && state !== "rebasing") return unavailable("not-rebasing");
+  if (action === "skip" && state !== "rebasing" && state !== "cherry-picking") return unavailable("not-rebasing");
   // Feature 010 plan.md D6: another tool started a sequence. Its Abort moves HEAD back, which the confirmation does not state.
   if (PICKS.includes(state)) {
     const facts = await settled(ctx.signal, ctx.reader.markers(ctx));
@@ -391,7 +424,29 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     if ("stop" in facts || "code" in facts) return facts;
     if ("refused" in facts) return { code: facts.refused };
     if (facts.sequencer === null) return unavailable("unknown-operation");
-    if (facts.sequencer) return unavailable("sequence");
+    // Feature 017 plan.md D8: a revert sequence keeps the 010 refusal. Skip acts only on a sequence.
+    if (facts.sequencer && state === "reverting") return unavailable("sequence");
+    if (!facts.sequencer && action === "skip") return unavailable("not-rebasing");
+    if (facts.sequencer) none = { ...none, sequence: true };
+  }
+  let guard: { index: IndexState; files: { path: string; fact: FileFact }[] } | Record<string, never> = {};
+  if (state === "cherry-picking" && action !== "continue") {
+    const read = await localFiles(ctx);
+    if (!("value" in read)) return read;
+    guard = read.value;
+  }
+  // Feature 023 plan.md D9: an own rebase binds its plan. Without the plan, Continue and Skip refuse, and Abort works.
+  let plan: Pick<SyncBinding, "plan"> = {};
+  if (state === "rebasing") {
+    const marker = await gitPathOf(ctx, "rebase-merge/arbareto-plan");
+    if (!("value" in marker)) return marker;
+    const own = markerPlan(await readBounded(marker.value, REBASE_STATE_LINE_BYTES));
+    // An unreadable marker gives no ownership fact, so Continue and Skip refuse. Abort needs no plan.
+    if (!("value" in own) && action !== "abort") return own;
+    const planId = "value" in own ? own.value : null;
+    const meta = planId === null ? null : await planFor(ctx.rebasePlans, planId, ctx.workspace);
+    if (planId !== null && meta !== null) plan = { plan: { id: planId, ...meta } };
+    else if (planId !== null && action !== "abort") return unavailable("rebase-plan-missing");
   }
   // Repository content is untrusted, so a remaining `exec` line refuses Continue and Skip. Abort runs no todo line.
   let todo: { todo: string | null } | Record<string, never> = {};
@@ -406,20 +461,26 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     const index = await indexState(ctx);
     if (!("value" in index)) return index;
     if (index.value.unmerged > 0) return { refused: "CONFLICTED", unmerged: index.value.unmerged };
+    // Feature 023 plan.md D9: Git's own rule refuses unstaged changes before it continues a rebase (research R8).
+    if (state === "rebasing") {
+      const unstaged = await trackedChanges(ctx, true);
+      if (!("value" in unstaged)) return "reason" in unstaged ? { code: unstaged.code } : unstaged;
+      if (unstaged.value) return unavailable("unstaged-changes");
+    }
     // Feature 010 research.md R2 P6 and P13: Git stops again when the index equals HEAD (git-commit(1) `--allow-empty`).
     if (PICKS.includes(state)) {
       const same = await indexMatches(ctx, "HEAD");
       if (!("value" in same)) return same;
       if (same.value) return unavailable("nothing-to-commit");
     }
-    return bound({ ...none, ...todo, index: index.value });
+    return bound({ ...none, ...todo, ...plan, index: index.value });
   }
   if (action === "skip") {
-    const skipped = await rebaseHead(ctx);
+    const skipped = await rebaseHead(ctx, state === "rebasing" ? "REBASE_HEAD" : "CHERRY_PICK_HEAD");
     if (!("value" in skipped)) return skipped;
-    return bound({ ...none, ...todo, skippedCommit: skipped.value });
+    return bound({ ...none, ...todo, ...plan, ...guard, skippedCommit: skipped.value });
   }
-  return bound(none);
+  return bound({ ...none, ...plan, ...guard });
 }
 
 // Data-model §2 `modeConfig`: `decidePull` reads `pull.ff`, `branch.<name>.rebase`, and `pull.rebase`. Git's merge reads `merge.ff`.
@@ -467,6 +528,7 @@ async function observePull(ctx: ObserveContext, payload: Extract<ReviewPayload, 
 export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list: () => Promise<ListingOutcome>): Promise<Observation> {
   const { trust, workspace: w, installation, signal } = ctx;
   if (payload.action === "delete-remote-branch" && !deletePayloadValid(payload)) return { refused: "INVALID_REQUEST" };
+  if ((payload.action === "push-tag" || payload.action === "delete-remote-tag") && !isTagRef(payload.ref)) return { refused: "INVALID_REQUEST" };
   const listed = await settled(signal, list());
   if (!("ok" in listed)) return listed;
   if (!listed.ok) return "stop" in listed ? { stop: listed.stop } : { code: listed.code };
@@ -510,6 +572,9 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
   if (payload.action === "abort" || payload.action === "continue" || payload.action === "skip") return observeConflictAction(ctx, payload.action, state, bound);
   if (payload.action === "pull" || payload.action === "integrate") return observePull(ctx, payload, { head, state, remotes: remotes.value, entries, branch }, bound);
   if (payload.action === "delete-remote-branch") return observeRemoteDelete(ctx, payload, { head, state, remotes: remotes.value, entries }, bound);
+  // Feature 022 contract Δ3 `prune-check`: a remote that `git remote` names. The check runs in any operation state, as a fetch does.
+  if (payload.action === "prune-check") return remotes.value.includes(payload.remote) ? bound({ remotes: [payload.remote], destination: null, lease: null }) : unavailable("remote-missing");
+  if (payload.action === "push-tag" || payload.action === "delete-remote-tag") return observeTagSync(ctx, payload, { head, state, remotes: remotes.value, entries }, bound);
 
   if (head.state === "unborn") return unavailable("unborn");
   if (head.state === "detached" || branch === null) return unavailable("detached");
@@ -600,7 +665,9 @@ export function planOf(b: SyncBinding) {
     ...(p.action === "pull" || p.action === "integrate" ? { mode: p.mode ?? null } : {}),
     ...operationStateOf(b.operationState),
     ...(b.skippedCommit === undefined ? {} : { skippedCommit: b.skippedCommit }),
+    ...(b.sequence === undefined ? {} : { sequence: b.sequence }),
     ...(b.local === undefined ? {} : { local: { ref: b.local.ref, oid: b.local.oid, reflogKeeps: b.local.reflogKeeps } }),
+    ...(b.tag === undefined ? {} : { tag: b.tag }),
   };
 }
 
@@ -618,13 +685,14 @@ export interface SyncReviewerOptions extends Pick<HistoryReaderOptions, "listing
   trust: ObserveContext["trust"];
   reader: SyncContext["reader"];
   approvals: Approvals;
+  rebasePlans?: string;
 }
 
 export function createSyncReviewer(o: SyncReviewerOptions) {
   return {
     // Contract Δ3 `reviewSync`. A refusal issues no token.
     async reviewSync(t: ReadHistoryTarget, payload: ReviewPayload): Promise<ReviewOutcome> {
-      const ctx: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation };
+      const ctx: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
       const observed = await observeSync(ctx, payload, () => sharedListing({ trust: o.trust, listingTuple: o.listingTuple }, t));
       if (isStop(observed)) return { result: observed.stop };
       if ("code" in observed) return { result: "failed", code: observed.code };
@@ -639,6 +707,10 @@ export function createSyncReviewer(o: SyncReviewerOptions) {
         return { result: "failed", code: observed.refused, ...(Object.keys(value).length === 0 ? {} : { value }) };
       }
       if ("panel" in observed) return { result: "succeeded", value: { action: payload.action, plan: { remotes: observed.panel.remotes, ...operationStateOf(observed.operationState), needsDestination: observed.panel } } };
+      if ("choice" in observed) {
+        const { tag, remotes, preselected } = observed.choice;
+        return { result: "succeeded", value: { action: payload.action, plan: { remotes, tag, remoteChoice: { remotes, preselected } } } };
+      }
       const syncReviewToken = crypto.randomUUID();
       o.approvals.issue({ kind: "sync", reviewToken: syncReviewToken, repositoryId: t.workspace.repositoryId, generation: t.generation, binding: observed.binding });
       return { result: "succeeded", value: { action: payload.action, plan: planOf(observed.binding), syncReviewToken } };
@@ -647,3 +719,13 @@ export function createSyncReviewer(o: SyncReviewerOptions) {
 }
 
 export type SyncReviewer = ReturnType<typeof createSyncReviewer>;
+
+// Plan.md D6 and research.md R21 F14: Git refuses a rebase with a tracked change unless `--autostash`.
+export async function trackedChanges(ctx: ObserveContext, unstagedOnly = false): Promise<Fact<boolean>> {
+  const out = await readOut(ctx, rebaseStatusArgs(), STATUS_LISTING_BYTES);
+  if ("limited" in out) return { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" };
+  if (!("value" in out)) return out;
+  // Feature 023 plan.md D9 (research R8): Git's `has_unstaged_changes(r, 1)` counts the worktree column of changed records.
+  const count = unstagedOnly ? unstagedRecords(out.value, ctx.workspace.objectFormat) : parseTrackedStatus(out.value, ctx.workspace.objectFormat)?.records ?? null;
+  return count === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: count > 0 };
+}

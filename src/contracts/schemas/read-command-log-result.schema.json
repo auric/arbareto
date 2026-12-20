@@ -1,0 +1,165 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "records": {
+      "maxItems": 1000,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "startedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "wslDistro": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "script": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "matchingProbe",
+                  "submoduleWork"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          "hiddenArguments": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "hiddenCharacters": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "policy": {
+            "$ref": "#/definitions/EnvironmentPolicy"
+          },
+          "end": {
+            "type": "string",
+            "enum": [
+              "running",
+              "exited",
+              "canceled",
+              "deadline",
+              "stopped",
+              "jobClosed",
+              "notStarted",
+              "unknown"
+            ]
+          },
+          "exitCode": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sequence",
+          "startedAt",
+          "repository",
+          "wslDistro",
+          "script",
+          "arguments",
+          "hiddenArguments",
+          "hiddenCharacters",
+          "policy",
+          "end",
+          "exitCode",
+          "durationMs"
+        ],
+        "additionalProperties": false,
+        "title": "CommandRecord"
+      }
+    },
+    "cut": {
+      "type": "boolean"
+    },
+    "firstSequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "lastSequence": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "records",
+    "cut",
+    "firstSequence",
+    "lastSequence"
+  ],
+  "additionalProperties": false,
+  "title": "ReadCommandLogResult",
+  "definitions": {
+    "EnvironmentPolicy": {
+      "type": "string",
+      "enum": [
+        "probe",
+        "read",
+        "mutation",
+        "network",
+        "search",
+        "remote",
+        "integrate",
+        "mergetool",
+        "difftool",
+        "background"
+      ]
+    }
+  }
+}

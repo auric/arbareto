@@ -96,6 +96,9 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   // Feature 014 contract Δ1.
   readTree: (b) => b.readTree(gen(), { viewId: id(), oid: "0123456789abcdef0123456789abcdef01234567", reveal: "src/a.ts" }),
   readTreeFile: (b) => b.readTreeFile(gen(), { treeId: id(), folderId: id(), record: 3 }),
+  // Feature 026 contract Δ1, Δ2.
+  searchFiles: (b) => b.searchFiles(gen(), { scope: { kind: "workingTree" }, text: "x", mode: "regex", matchCase: true, includeUntracked: true }),
+  readWorkingFile: (b) => b.readWorkingFile(gen(), { pathBytes: "YS50eHQ=", line: 1, expectedLineBytes: "eA==", shortened: false }),
   // Feature 006 contract Δ1.
   listDictionaries: (b) => b.listDictionaries(),
   readDictionary: (b) => b.readDictionary({ language: "uk", file: "index.dic", offset: 1_048_576 }),
@@ -112,6 +115,32 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   saveFiles: (b) => b.saveFiles({ repositoryId: id(), changesId: id(), fileIds: [0, 1] }),
   // Feature 015 contract Δ1.
   readStashes: (b) => b.readStashes(gen()),
+  // Feature 018 contract Δ3.
+  checkForUpdate: (b) => b.checkForUpdate(),
+  readUpdateStatus: (b) => b.readUpdateStatus(),
+  setUpdateCheck: (b) => b.setUpdateCheck({ enabled: true }),
+  // Feature 018 contract Δ1 and Δ3.
+  readCommandLog: (b) => b.readCommandLog({ after: 0 }),
+  clearCommandLog: (b) => b.clearCommandLog(),
+  saveTextFile: (b) => b.saveTextFile({ text: "git status", suggestedName: "git-command-log.txt" }),
+  // Feature 020 contract Δ4 to Δ7.
+  readCommitIdentity: (b) => b.readCommitIdentity(gen()),
+  readEarlierMessages: (b) => b.readEarlierMessages(gen()),
+  readCommitTemplate: (b) => b.readCommitTemplate(gen(), { load: true }),
+  readFixupTarget: (b) => b.readFixupTarget(gen(), { oid: "0123456789abcdef0123456789abcdef01234567" }),
+  // Feature 024 contract Δ2.
+  readBisect: (b) => b.readBisect(gen()),
+  readRebaseRange: (b) => b.readRebaseRange(gen(), { base: "0123456789abcdef0123456789abcdef01234567" }),
+  // Feature 022 contract Δ3.
+  listRemotes: (b) => b.listRemotes(gen()),
+  // Feature 027 contract Δ1 and Δ2.
+  setBackgroundTarget: (b) => b.setBackgroundTarget({ repositoryId: null }),
+  setBackgroundFetch: (b) => b.setBackgroundFetch({ enabled: true, minutes: 15, remotes: "default" }),
+  // Feature 019 contract Δ3 and Δ5.
+  resolveRevision: (b) => b.resolveRevision(repo(), { text: "main" }),
+  findHistoryRow: (b) => b.findHistoryRow(repo(), { viewId: id(), mode: "full", prefix: "fix", from: 0, direction: "down" }),
+  // Feature 016 contract Δ3.
+  readCompareChanges: (b) => b.readCompareChanges(gen(), { viewId: id(), left: { kind: "head" }, right: { kind: "working-tree" } }),
 };
 
 // tasks.md T389. `tsc` checks this function. It never runs. A target variable with a key outside the contract must not compile.
@@ -150,6 +179,7 @@ interface Options {
   listen?: (event: string) => Promise<unknown>;
   onSessionChange?: () => void;
   onTextScale?: (value: unknown) => void;
+  onBackgroundFetch?: (event: unknown) => void;
 }
 
 // `mockIPC` answers each command. A spy on the mocked internals records the event subscriptions of the bridge.
@@ -191,7 +221,7 @@ function harness(options: Options = {}) {
     return mocked(command, args, invokeOptions);
   };
 
-  const bridge = createBridge(options.onSessionChange, options.onTextScale);
+  const bridge = createBridge(options.onSessionChange, options.onTextScale, options.onBackgroundFetch);
   return {
     bridge,
     calls,
@@ -378,7 +408,7 @@ describe("frontend bridge", () => {
     await h.bridge.getEnvironment();
     h.emit("service-session");
     await h.bridge.getEnvironment();
-    expect(h.listens.toSorted()).toEqual(["operation-progress", "service-session", "service-stopped", "text-scale"]);
+    expect(h.listens.toSorted()).toEqual(["background-fetch", "operation-progress", "service-session", "service-stopped", "text-scale"]);
     expect(h.unlistens()).toBe(0);
   });
 
@@ -391,10 +421,23 @@ describe("frontend bridge", () => {
     expect(values).toEqual([1.5, 2.25]);
   });
 
+  // Feature 027 tasks.md T058: the bridge passes each `background-fetch` event on.
+  test("each background-fetch event reaches the onBackgroundFetch handler with its payload", async () => {
+    const events: unknown[] = [];
+    const h = harness({ onBackgroundFetch: (event) => events.push(event) });
+    await h.bridge.getEnvironment();
+    const running = { type: "backgroundFetch", repositoryId: id(), at: "2026-12-11T14:32:05Z", outcome: "running", remote: "origin" };
+    const fetched = { ...running, outcome: "fetched", changed: 2 };
+    h.emit("background-fetch", running);
+    h.emit("background-fetch", fetched);
+    await settle();
+    expect(events).toEqual([running, fetched]);
+  });
+
   test("the bridge subscribes to each shell event before the first currentSession call", async () => {
     const h = harness({ listen: () => new Promise(() => {}) });
-    expect(h.timeline.slice(0, 4).toSorted()).toEqual(["listen operation-progress", "listen service-session", "listen service-stopped", "listen text-scale"]);
-    expect(h.timeline.slice(4)).toEqual(["invoke current_session"]);
+    expect(h.timeline.slice(0, 5).toSorted()).toEqual(["listen background-fetch", "listen operation-progress", "listen service-session", "listen service-stopped", "listen text-scale"]);
+    expect(h.timeline.slice(5)).toEqual(["invoke current_session"]);
     expect(((await h.bridge.getEnvironment()) as { state: string }).state).toBe("succeeded");
   });
 
@@ -406,7 +449,7 @@ describe("frontend bridge", () => {
       const h = harness({ listen: () => Promise.reject(new Error("listen denied")) });
       await settle();
       await settle();
-      expect(h.listens.toSorted()).toEqual(["operation-progress", "service-session", "service-stopped", "text-scale"]);
+      expect(h.listens.toSorted()).toEqual(["background-fetch", "operation-progress", "service-session", "service-stopped", "text-scale"]);
       expect(h.calls.map((c) => c.command)).toEqual(["current_session"]);
       expect(((await h.bridge.getEnvironment()) as { state: string }).state).toBe("succeeded");
       await settle();

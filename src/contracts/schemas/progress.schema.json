@@ -71,7 +71,12 @@
         "difftool",
         "stash-push",
         "stash-apply",
-        "stash-drop"
+        "stash-drop",
+        "bisect",
+        "integrate",
+        "interactive-rebase",
+        "delete-merged-branches",
+        "history-find"
       ]
     },
     "counters": {

@@ -1,0 +1,5 @@
+{
+  "schema": "save-text-file-result",
+  "expected": "valid",
+  "text": "{\"result\":\"failed\",\"code\":5}"
+}

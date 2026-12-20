@@ -1,0 +1,8 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"remote-change\",\"view\":{\"rows\":[{\"name\":\"b\",\"fetchUrls\":[{\"text\":\"https://example.invalid/b.git\",\"hasUserInfo\":false,\"helper\":null,\"scope\":\"local\"}],\"pushUrls\":[],\"trackingCount\":0,\"tracking\":{\"prefix\":\"refs/remotes/b/\"},\"pushDefault\":[],\"editable\":true,\"renameBlocked\":null,\"token\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}],\"overBound\":null,\"rewriteRules\":0,\"pushDefaultMultiple\":[],\"legacyNames\":[]},\"keyFiles\":\"failed\"}",
+  "repair": {
+    "keyFiles": "save-failed"
+  }
+}

@@ -1,0 +1,280 @@
+---
+
+description: "Task list for the Tools and Integration feature"
+---
+
+# Tasks: Tools and Integration
+
+**Input**: Design documents from `specs/018-tools-integration/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/operations.md, quickstart.md, and checklists/requirements.md.
+
+**Tests**: The spec (SC-001 to SC-010) and plan.md D11 require tests. A failing-test task comes before each implementation task, and the implementation task depends on it. Each probe comes before the tasks that depend on it. No test passes by default.
+
+**Organization**: Phase 1 is WP0 (documents, mockup, user review). Phase 2 holds the probes. Phase 3 holds the contracts. Phases 4 to 9 hold one user story each. Phases 10 and 11 hold the packaged and WSL runs. Phase 12 closes the feature.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: The task touches different files from the other `[P]` tasks of its group and depends on no incomplete task of that group.
+- **[Story]**: The user story of spec.md (US1 to US6).
+- **Agents**: `implementer` for service, contracts, and Rust tasks. `frontend-implementer` for React tasks. `reviewer` for T062.
+- **Local tags**: `Local: Rust` needs the local Rust toolchain. `Local: Windows` needs the Windows reference host. `Local: package` needs a packaged build. `Local: WSL` needs `Ubuntu-26.04` with Git 2.55 and runs alone on the host. A skip never counts as a pass.
+- **Mockup gate**: every frontend implementation task depends on T005. It starts only after the user reviewed the T004 boards.
+- **Portability**: shared TypeScript code and the generic test harness hold no Win32 FFI. Windows-only behavior stays in `src-tauri/src/` and `tests/windows/`.
+
+## Harness and tick rules
+
+- The 001 "Test harness rules" stay in force: `printOrigin`, one control mutation per verification, Git through `tests/git/git-binary.ts`, capability skips, `tests/groups.json`, `OBSERVATION` lines, owned fixture roots, and the source headers.
+- Every Git test uses an owned `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM=1`. No test touches a real repository or the user's configuration. No test uses the network. Pull request tests set remote URLs and create remote-tracking references locally.
+- A test that asserts a refusal asserts its code, never a message text.
+- Each verification runs the control mutation of plan.md D11 that turns its suite red. The task states it.
+- `tests/groups.json` is shared. Only T002 edits it.
+- App runs set `ARBARETO_PROFILE_ROOT` to a scratch folder. Packaged runs use an app-folder copy, and the dry run `ORIGIN` must name that copy. No task installs or replaces the installed package.
+- Every process that a packaged test starts (terminal, Explorer window) ends by PID before the test ends. Each wait has a timeout.
+- A task is ticked only after a green run that verifies it, with `ORIGIN` lines in the checkout under test.
+
+---
+
+Moved to 0.1.9 (user decision 2026-12-15): T006, T007, T008, T009, T010, T023, T024, T025, T026, T027, T028, T029, T030, T031, T032, T033, T034, T037, T038, T039, T040, T041, T042, T043, T044, T046, T047, T048, T049, T050, T051, T052, T053, T054, T056.
+
+- These tasks are User Story 2 (Open terminal, Open in Explorer), User Story 3 (font settings), User Story 5 (Create pull request), User Story 6 (update check), and the User Story 4 page row. They stay open.
+- 0.1.8 ships User Story 1 (Git command log). The service accepts the `http.proxy` key (T035, T036 done), but page Advanced does not list it (T037 moves).
+- Moved in part: T002 (the test files of the moved stories), T003 (the 003 FR-041 and 007 FR-005 notes), T011 (the Δ2 tests and the Δ3 tests other than `saveTextFile`), T012 (`pull-request.ts` and `update-check.ts`), T057 (the controls of the moved stories), T058 (the budgets of T052 to T054 and T056), T059 (the terminal and pull request cases). The other parts of these tasks stay in 0.1.8.
+
+---
+
+## Phase 1: WP0 — documents, notes, mockup, and user review
+
+- [ ] T001 Check that `.specify/feature.json` selects `specs/018-tools-integration` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, bounds, and texts. Fix differences in these files only.
+  - Open 2026-12-11: no queue test covers this document check.
+- [ ] T002 Add the new test files of this feature to `tests/groups.json`: `tests/git/command-log.test.ts`, `tests/git/pull-request.test.ts`, `tests/git/git-settings-proxy.test.ts`, `tests/git/update-check.test.ts`, `tests/contracts/tools-contracts.test.ts`, `tests/contracts/pull-request-vectors.test.ts`, the DOM tests of Phases 4 to 9, `tests/windows/tools-packaged.test.ts`, and `tests/wsl/tools-wsl.test.ts`.
+  - Open 2026-12-11: `tests/groups.json` lists only the files that exist. The pull-request, DOM, packaged, and WSL test files do not exist.
+- [ ] T003 Add the dated notes of plan.md D10: `specs/003-remote-sync/spec.md` FR-041, `specs/004-workbench-ux/spec.md` FR-060, `specs/007-first-release/spec.md` FR-005, and `specs/001-desktop-qualification/contracts/operations.md` §7. Remove no earlier text.
+  - Open 2026-12-11: the notes in the earlier specs are not written.
+- [x] T004 Build the static HTML mockup boards B1 to B6 of plan.md "Mockup boards" in local scratch, with sample data marked as sample. Load the `arbareto-ux` and `frontend-design` skills. Use only plan.md texts and tokens. Change no tracked file.
+  - Done 2026-12-10: the user reviewed boards B1 to B6 in local scratch and accepted them (T005 records it).
+- [x] T005 Record the user's review of T004 and the answers to plan.md "Product questions" P1 to P5 in spec.md Clarifications and plan.md. Update texts and tasks when an answer changes them, then run `/speckit-analyze`. Depends on T004.
+
+## Phase 2: Probes (research.md)
+
+Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Git, or distro version. Run each with a hard timeout, and end every started process by PID.
+
+- [ ] T006 [P] Probe P1 (research R2): `wt.exe -d .` started with a working folder that holds a space, `;`, and non-ASCII characters opens in that folder. `Local: Windows`.
+  - Open 2026-12-11: needs a `Local: Windows` probe.
+- [ ] T007 [P] Probe P2 (research R2): `<root>\git-bash.exe --cd=<folder>` opens in the same folders. Record the Git for Windows version. `Local: Windows`.
+  - Open 2026-12-11: needs a `Local: Windows` probe.
+- [ ] T008 [P] Probe P3 (research R2): `wt.exe wsl.exe --distribution Ubuntu-26.04 --cd <path>` with `\;` escapes, for a Linux path with a space and a `;`. `Local: WSL`.
+  - Open 2026-12-11: needs a `Local: WSL` probe.
+- [ ] T009 [P] Probe P4 (research R3): `ShellExecuteExW` with the verb `explore` opens a local folder, a UNC folder, and a `\\wsl.localhost\` folder itself, not its parent. `Local: Windows`.
+  - Open 2026-12-11: needs a `Local: Windows` probe.
+- [ ] T010 [P] Probe P5 (research R5): `for-each-ref` fields `push:remotename`, `push:remoteref`, and `push`, and `remote get-url --push --all`, on the 001 minimum Git version and on Git 2.55 in the distro. Cover `remote.pushDefault`, `branch.<name>.pushRemote`, `push.default` values, and `pushInsteadOf`.
+  - Open 2026-12-11: the queue does not run probes. The Git 2.55 part needs `Local: WSL`.
+
+## Phase 3: Contracts (contracts/operations.md)
+
+- [ ] T011 Write failing tests in `tests/contracts/tools-contracts.test.ts` for each schema of Δ1 to Δ4 and Δ6: valid and invalid requests, closed code enums, the `version`, `owner`, and `repository` patterns, and the 8 MiB `saveTextFile` bound. Control mutation: widen the `version` pattern to allow a leading zero.
+  - Open 2026-12-11: the Δ1, Δ4, and Δ6 tests of `tools-contracts.test.ts` passed in run r1, and control c6 (leading zero) turned red. Gap: no Δ2 or Δ3 schema test and no 8 MiB `saveTextFile` case.
+  - Note 2026-12-11 (result bound, contract Δ1): new tests for the required `cut` field, and a session case with 1,000 records of 4 × 1,024 U+0001 (`succeeded`, `cut: true`, inside the pipe frame). Control: return the whole result; the session case turns red. Open: no run yet.
+- [ ] T012 Implement the schemas in `src/contracts/command-log.ts`, `src/contracts/pull-request.ts`, `src/contracts/update-check.ts`, and `src/contracts/schemas/`, and regenerate the envelopes. Depends on T011.
+  - Open 2026-12-15: `src/contracts/command-log.ts` and `src/contracts/update-check.ts` exist, and `bun run export:schemas --check` passes. `src/contracts/pull-request.ts` does not exist.
+  - Note 2026-12-11 (result bound): `ReadCommandLogResult` has the field `cut`, and `COMMAND_LOG_RESULT_BYTES` (8 MiB) is in `src/contracts/command-log.ts`. The schemas and the result vectors are regenerated. `export:schemas --check` passes.
+
+## Phase 4: User Story 1 — Git command log (P1)
+
+### Tests (write first)
+
+- [x] T013 [P] [US1] Failing tests in `tests/git/command-log.test.ts` for the ring: one record per call, sequence order, the 1,001st record drops the first, Clear keeps the counter, `readCommandLog` with `after` and `firstSequence` (SC-001). Control mutation: drop the oldest record only at 1,002.
+  - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r1: exit 0, 152 pass, 0 fail. The "T013 the ring (SC-001)" tests passed. ORIGIN lines name files in the worktree under test (`src/git-service/command-log.ts`). Control c1 (drop the oldest record only at 1,002) turned red.
+- [x] T014 [P] [US1] Failing tests in the same file for redaction and cuts: planted `secretpw` in clone and `ls-remote` URL arguments never appears; redact before cut; 1,024 and 4,096 character cuts with hidden counts; no standard input, output, or environment value in a record (FR-003, SC-002). Control mutation: cut before redact.
+  - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r1: exit 0, 152 pass, 0 fail. The "T014 redaction and cuts" tests passed. ORIGIN lines name files in the worktree under test. Control c2 (cut before redact) turned red.
+- [x] T015 [P] [US1] Failing tests for the runner hook with the runner test double: ends `exited`, `canceled`, `deadline`, `stopped`, `jobClosed`, and `notStarted`; exit code; duration; WSL distro and `script` calls record the Linux arguments (FR-001, FR-008). Control mutation: skip `end()` for `notStarted`.
+  - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r1: exit 0, 152 pass, 0 fail. The "T015 the runner hook" and "commandSource" tests passed. ORIGIN lines name files in the worktree under test. Control c3 (no `notStarted` end) turned red. Controls c7, c8, and c9 also turned red.
+  - Note 2026-12-11 (late batch): the user approved the `unknown` end (spec.md Q10). The test "end unknown" in `tests/git/command-log.test.ts` covers it. The task text above does not list that end.
+- [ ] T016 [P] [US1] Failing timing test: record append at most 0.1 ms at the 95th percentile over 10,000 appends, and heap growth at most 2 MiB for 1,000 typical records (plan.md "Budgets").
+  - Open 2026-12-15: the timing test does not exist. `tests/git/command-log.test.ts` has no append timing case and no heap case.
+
+### Implementation
+
+- [ ] T017 [US1] Implement `src/git-service/command-log.ts` (plan.md D2). Depends on T012, T013, T014, T016.
+  - Open 2026-12-15: `src/git-service/command-log.ts` holds the ring, the read result bound, and the runner hook. `tests/git/command-log.test.ts` passed: 30 pass, 0 fail. The ORIGIN lines name the worktree under test. Open: the T016 timing test does not exist, so the plan.md "Budgets" values are not measured.
+  - Note 2026-12-11 (result bound): `read()` keeps the newest records within `COMMAND_LOG_RESULT_BYTES` and sets `cut` (plan.md D2). Tests in `tests/git/command-log.test.ts`: exactly the bound, 1 byte more, the `"cut":true` window, a 9 MiB record, and the full ring. Controls: return the whole result; measure the fixed fields with `"cut":false`; keep the oldest records. Open: no run yet.
+- [x] T018 [US1] Hook `begin` and `end` into `src/git-service/git-runner.ts`, and add the `readCommandLog` and `clearCommandLog` operations. Depends on T015, T017.
+  - Evidence 2026-12-15: `recordCalls` in `src/git-service/command-log.ts` wraps the runner, and `src/git-service/session.ts` applies it. `git-runner.ts` does not change. `session.ts` registers `readCommandLog` and `clearCommandLog`. `tests/contracts/tools-contracts.test.ts` and `tests/git/command-log.test.ts` passed. The ORIGIN lines name the worktree under test.
+- [ ] T019 [P] [US1] Failing Rust tests for `saveTextFile` with an injected dialog: saved, canceled, failed, and the size bound. `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+  - Note 2026-12-11 (save request bound): add a case for a `saveTextFile` body above 2 MiB and at most `SAVE_TEXT_REQUEST_BYTES` (50 MiB) that reaches the dialog, and a body of 50 MiB plus 1 byte that gives `FRAME_LIMIT` (contract Δ3).
+- [ ] T020 [US1] Implement `saveTextFile` in `src-tauri/src/` with the native save dialog of `dialogs.rs`. Depends on T019. `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+  - Note 2026-12-11 (save request bound): the shell checks a `saveTextFile` body against `SAVE_TEXT_REQUEST_BYTES`, not `PUBLIC_REQUEST_BYTES` (contract Δ3). Done 2026-12-12 in commit fd5daf66.
+- [x] T021 [P] [US1] Failing DOM tests for the panel: View menu item, rows and display rule of plan.md D3, empty text, 1 s poll only while open, focus and selection stay on new records, Copy, Copy all, Save as…, Clear, Close, one Tab stop with roving focus (FR-004 to FR-007).
+  - Evidence 2026-12-15: `tests/contracts/command-log-panel.test.tsx` has 24 cases for each item above and for T1 and T2. `bun test --isolate` of this file and `tools-contracts.test.ts`: 81 pass, 0 fail. The ORIGIN lines name the worktree under test.
+  - Note 2026-12-11 (main session): `tests/contracts/command-log-panel.test.tsx` now exists and is in the `parallel` group of `tests/groups.json`. The group check needs each test file in one group.
+  - Note 2026-12-11 (texts T1 and T2, approved 2026-12-12): add cases for a cut result (T2 with `{n}` from plan.md D4) and for a text above 8 MiB UTF-8 bytes (T1, no `saveTextFile` call). The bridge double then answers `cut`.
+- [x] T022 [US1] Implement `src/frontend/tools/CommandLogPanel.tsx` and the View menu item with `components/docked-panel.tsx`. Depends on T005, T018, T020, T021.
+  - Evidence 2026-12-15: `src/frontend/tools/CommandLogPanel.tsx` and the View menu item in `src/frontend/app/Workbench.tsx` exist. The T021 DOM tests passed. The T055 smoke suite passed on the local scratch app copy. T019 and T020 stay open.
+  - Evidence 2026-12-15 (Clear focus): Clear moves the focus to the list before it disables (plan.md D4 note 2026-12-15). `command-log-panel` 25 pass, `tools-contracts` 57 pass, `portable-imports` 29 pass, and typecheck passed. The control turned the new DOM case red. The T055 packaged step waits for a trunk build.
+  - Evidence 2026-12-15 (review round 3): Clear with the focus on Copy, Copy all, or Save as… also moves the focus to the list. When new rows arrive after Clear and the list itself has the focus, an arrow key, Home, or End focuses the first row, and Enter or Ctrl+C copies nothing. `command-log-panel` 29 pass, `tools-contracts` 57 pass, `portable-imports` 29 pass, and typecheck passed. Each control turned its new cases red.
+  - Note 2026-12-11 (late batch): the user approved the "Unknown" end text (plan.md "Texts"). No user decision blocks T022. T018, T020, and T021 are open.
+  - Note 2026-12-11 (approved 2026-12-12): the panel shows T2 for `cut: true` and checks the exact UTF-8 byte count before Save as… (plan.md D4). The user approved texts T1 and T2 on 2026-12-12.
+
+## Phase 5: User Story 2 — Open terminal and Open in Explorer (P1)
+
+### Tests (write first)
+
+- [ ] T023 [P] [US2] Failing Rust tests for `src-tauri/src/terminal.rs` with an injected search and start: program per choice, `wt.exe -d .` with the working folder, no folder in a command string, `CREATE_NEW_CONSOLE`, `PROGRAM_MISSING` with the searched path and no fallback start, `FOLDER_MISSING`, Git Bash from the installation root, WSL with and without Windows Terminal and the `\;` escape (FR-011 to FR-014). Control mutation: drop `-d .`. Depends on T006, T007, T008. `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T024 [P] [US2] Failing Rust tests for `src-tauri/src/folder_open.rs` with an injected launcher: verb `explore`, literal path, return value 32 or less gives `startFailed` (FR-015). Depends on T009. `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T025 [P] [US2] Failing service tests for `openTerminal` and `openRepositoryFolder`: unregistered ID refused, top level from the registration, WSL fields, process request shape, no trust request, no command record (FR-010, FR-016).
+  - Open 2026-12-11: the service tests for `openTerminal` and `openRepositoryFolder` do not exist.
+- [ ] T026 [P] [US2] Failing DOM tests: Repository menu items, refusals with the Terminal settings action, Settings > Tools Terminal choice and the WSL note.
+  - Open 2026-12-11: the DOM test file does not exist.
+
+### Implementation
+
+- [ ] T027 [US2] Implement `src-tauri/src/terminal.rs` and the `openTerminal` process request. Depends on T023. `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T028 [US2] Implement `src-tauri/src/folder_open.rs` and the `openFolder` process request. Depends on T024. `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T029 [US2] Implement the service operations and the `terminal` settings entry with `setTerminal`. Depends on T012, T025, T027, T028.
+  - Open 2026-12-11: not built. It needs T025, T027, and T028.
+- [ ] T030 [US2] Implement the menu items, the refusals, and Settings > Tools. Depends on T005, T026, T029.
+  - Open 2026-12-11: frontend work is not built.
+
+## Phase 6: User Story 3 — Font settings (P2)
+
+- [ ] T031 [P] [US3] Failing Rust tests for the `fonts` settings entry: defaults, sizes 10 to 20, each forbidden character, length 1 to 64, leading and trailing space, invalid stored value reads as default (FR-017, FR-018). `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T032 [US3] Implement the `fonts` entry and `setFonts` in `src-tauri/src/settings.rs` and `ipc.rs`. Depends on T031. `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T033 [P] [US3] Failing DOM tests: Appearance controls, preview, refusals, the root custom properties `--font-ui`, `--font-code`, and `--font-mono`, the default list as fallback, Reset, and the commit message box on the code font (FR-019, FR-020). Control mutation: skip the message box.
+  - Open 2026-12-11: the DOM test file does not exist.
+- [ ] T034 [US3] Implement `src/frontend/settings/AppearancePage.tsx` and the root property update. Depends on T005, T032, T033.
+  - Open 2026-12-11: frontend work is not built.
+
+## Phase 7: User Story 4 — Proxy key (P3)
+
+- [x] T035 [P] [US4] Failing tests in `tests/git/git-settings-proxy.test.ts` on real disposable repositories: the key on page Advanced, save writes only `http.proxy` into the selected scope (configuration bytes before and after), a stored value with user information shows redacted and read-only, save refuses a new value with user information and every file stays byte-identical (FR-021 to FR-023, SC-006). Control mutation: drop the save check.
+  - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r2: exit 0, 27 pass, 0 fail. All `git-settings-proxy.test.ts` tests passed. ORIGIN lines name files in the worktree under test. Control c5 (drop the save check) turned red. Control c10 also turned red.
+- [x] T036 [US4] Implement the key, the read-only rule, and the save refusal in `src/git-service/git-settings.ts`. Depends on T012, T035.
+  - Evidence 2026-12-11: the T035 tests passed in run r2 (exit 0, 27 pass, 0 fail) of the batch test queue (local scratch), tree 23f2f59c. ORIGIN lines name files in the worktree under test. Controls c5 and c10 turned red.
+- [ ] T037 [US4] Add the row, the note, and the reasons to `src/frontend/settings/git/GitSettingsPage.tsx` and `texts.ts`, with a DOM test first in the same task. Depends on T005, T036.
+  - Open 2026-12-11: the DOM test does not exist. Only `texts.ts` changed.
+
+## Phase 8: User Story 5 — Create pull request (P2)
+
+- [ ] T038 [P] [US5] Failing vector tests in `tests/contracts/pull-request-vectors.test.ts` for every URL vector of research R5 and the encoding rule of contracts Δ5 (SC-007). Control mutation: accept `gitlab.com`.
+  - Open 2026-12-11: `tests/contracts/pull-request-vectors.test.ts` does not exist.
+- [ ] T039 [P] [US5] Failing service tests in `tests/git/pull-request.test.ts` on real disposable repositories, no network: each refusal code, `pushRemote` and `pushDefault`, `pushInsteadOf`, several push URLs, `refs/remotes/<remote>/HEAD` present and absent, same branch, detached HEAD (FR-024 to FR-027). Depends on T010.
+  - Open 2026-12-11: `tests/git/pull-request.test.ts` does not exist.
+- [ ] T040 [US5] Implement the URL parse (reuse `urlHost`) and the `reviewPullRequest` service steps of plan.md D6 in `src/git-service/pull-request.ts`. Depends on T012, T038, T039.
+  - Open 2026-12-11: `src/git-service/pull-request.ts` does not exist.
+- [ ] T041 [P] [US5] Failing Rust tests for `openPullRequest`: the URL comes only from the service, the prefix and character check, refusals pass through, the launcher gets the exact URL (FR-028, FR-029). `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T042 [US5] Implement `openPullRequest` in `src-tauri/src/ipc.rs` and `links.rs`. Depends on T040, T041. `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T043 [P] [US5] Failing DOM tests: Repository menu and References sidebar items, unavailable reasons from `reviewPullRequest`, the Opened status text, the several-URLs note.
+  - Open 2026-12-11: the DOM test file does not exist.
+- [ ] T044 [US5] Implement the menu items and status texts. Depends on T005, T042, T043.
+  - Open 2026-12-11: frontend work is not built.
+
+## Phase 9: User Story 6 — Update check (P2)
+
+- [x] T045 [P] [US6] Failing tests in `tests/git/update-check.test.ts` with an injected `fetch`: request URL and the three headers only, newer, same, older, draft, malformed tag, leading zero, pre-release with and without `preview`, 3xx, 403, 429, time-out, body above 1 MiB, non-array JSON (FR-032, FR-033, SC-008). Control mutation: follow redirects.
+  - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r1: exit 0, 152 pass, 0 fail. All `update-check.test.ts` tests passed. ORIGIN lines name files in the worktree under test. Control c4 (follow redirects) turned red (5 fail).
+- [ ] T046 [US6] Implement `src/git-service/update-check.ts` and the `checkUpdate` operation. Depends on T012, T045.
+  - Open 2026-12-11: `update-check.ts` passed the T045 tests in run r1. Gap: no `checkUpdate` operation is registered in the service.
+- [ ] T047 [P] [US6] Failing Rust tests: `updateCheck` setting default false, `skipped off` and `skipped local` without a service call, one check per start, the stored result for About, the `tag` release link with the version check (FR-030, FR-031, FR-034). `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T048 [US6] Implement `updateCheck`, `checkForUpdate`, `readUpdateStatus`, `setUpdateCheck`, and the `tag` target in `src-tauri/src/`. Depends on T046, T047. `Local: Rust`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+- [ ] T049 [P] [US6] Failing DOM tests: Settings > Updates with its note and the local-build reason, the status line notice with Release page and Dismiss, no notice on failure, the About row values (FR-035).
+  - Open 2026-12-11: the DOM test file does not exist.
+  - Text requirement 2026-12-11: the Settings > Updates note must say that a change takes effect at the next start. The text needs user approval (plan.md "Texts").
+  - User decision 2026-12-11: a check that ends without a service result shows "Check failed (NO_RESULT)", never "Not checked" (data-model §4). The `NO_RESULT` code is not in the contract enums yet. Add it to `src/contracts/update-check.ts` and the shell status before or with this task. No user decision blocks T049.
+- [ ] T050 [US6] Implement the Updates page, the notice, and the About row. Depends on T005, T048, T049.
+  - Open 2026-12-11: frontend work is not built.
+- [ ] T051 [US6] Change `tests/windows/no-network.test.ts`: the update check is the second service `fetch` call site, and the run with the setting off and the local-build run count zero update requests (SC-008). Depends on T046.
+  - Open 2026-12-11: `tests/windows/no-network.test.ts` is not changed. It needs a packaged run.
+
+## Phase 10: Packaged runs (`Local: package`)
+
+Run `bun test ./tests/windows/tools-packaged.test.ts` with `ARBARETO_APP_DIR` set to the app copy.
+
+- [ ] T052 [US2] Packaged terminal cases: each of the four choices starts its program for a disposable repository. The CIM `Win32_Process` record shows the image path, the command line, and the parent. A missing program gives `PROGRAM_MISSING` within 1 s. End each process by PID (SC-004). Depends on T030.
+  - Open 2026-12-11: needs a packaged run.
+- [ ] T053 [US2] Packaged Open in Explorer case: a new Explorer window for the folder, closed by PID or window handle after the check. Depends on T030.
+  - Open 2026-12-11: needs a packaged run.
+- [ ] T054 [US3] Packaged font cases through CDP `getComputedStyle`: message box, diff line, ID cell, after Apply and after a restart (SC-005). Add the full IME evidence of constitution VI for the font name field: an `Input.imeSetComposition` composition with Enter applies nothing until the composition ends. Control mutation: apply on any Enter keydown. Depends on T034.
+  - Open 2026-12-11: needs a packaged run.
+  - Moved to 0.1.9 (user decision 2026-12-16): the IME evidence for the font name field. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The font cases stay open.
+- [ ] T055 [US1] Packaged command log case: panel with 1,000 records, first paint budget, status refresh at the 001 SC-005 targets with the panel open, Save as… to a scratch path, and no new file in the profile folder (SC-002, SC-003). Depends on T022.
+  - Open 2026-12-11: needs a packaged run.
+  - Note 2026-12-11 (save size): add a packaged Save as… of a 2 to 8 MiB text. Compare the saved file bytes with the sent UTF-8 bytes, and measure the time from Save to the done text. Depends on the T020 request bound.
+  - Note 2026-12-15 (smoke part, not the full task): `tests/windows/command-log-packaged.test.ts` opens the panel with F10 and View, finds the commit row with the service argv, and checks one Tab stop with roving focus, Ctrl+C, Escape, Clear, and Close. Run on the local scratch app copy: 1 pass, 0 fail. Control (Clear does not send `clearCommandLog`): 0 pass, 1 fail at the `readCommandLog` step after Clear. Open: the 1,000-record panel, the first paint budget, the status refresh, and Save as….
+  - Update 2026-12-16: the smoke part `tests/windows/command-log-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The 018 remainders of this kind moved to 0.1.9 (user decision 2026-12-16): contrast, forced colors, both densities, and both themes (T057), and the IME evidence (T054). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The open parts of this task stay open.
+  - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. The open parts stay open.
+- [ ] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
+  - Open 2026-12-11: needs a packaged run.
+- [ ] T057 Packaged accessibility run for every new control: keyboard, names, contrast, forced colors, both densities, both themes (SC-009). Depends on T022, T030, T034, T037, T044, T050.
+  - Open 2026-12-11: needs a packaged run.
+  - Moved to 0.1.9 (user decision 2026-12-16): contrast, forced colors, both densities, and both themes. Keyboard and names stay open.
+- [ ] T058 Packaged budget run for every row of plan.md "Budgets". Record misses as failures. Depends on T052 to T056.
+  - Open 2026-12-11: needs a packaged run.
+  - Decided 2026-12-11: the user approved the plan.md "Budgets" values as stated. The packaged run is still needed.
+
+## Phase 11: WSL (`Local: WSL`)
+
+- [ ] T059 [US1] [US2] [US5] `tests/wsl/tools-wsl.test.ts`: the command log records the Linux Git arguments, Open terminal starts `wsl.exe` with the distro and the Linux folder (injected start), and Create pull request gives the same URL as the Windows copy (SC-010). Depends on T018, T029, T042.
+  - Open 2026-12-11: needs a `Local: WSL` run.
+
+## Phase 12: Close
+
+- [ ] T060 Update README "Features" and CHANGELOG with the user-visible changes only. Depends on T058, T059.
+  - Open 2026-12-11: needs T058 and T059.
+- [ ] T061 Run `/speckit-analyze` and fix CRITICAL and HIGH findings. Depends on T060.
+  - Open 2026-12-11: needs T060.
+- [ ] T062 Dispatch `reviewer` for the batch: ponytail-review, correctness, security (redaction, URL check, process start), heuristics, and `web-design-guidelines` for UI. Depends on T061.
+  - Open 2026-12-11: needs the independent review.
+- [ ] T063 Run `/speckit-converge`. Depends on T062.
+  - Open 2026-12-11: needs T062.
+
+## Dependencies and parallel work
+
+- Phase 1 first. T005 gates every frontend implementation task (T022, T030, T034, T037, T044, T050).
+- Phase 2 probes run in parallel. Their dependent tasks name them.
+- Phase 3 before every implementation task.
+- Phases 4 to 9 are independent of each other after Phase 3, except the shared settings file `src-tauri/src/settings.rs`: T029, T032, and T048 change it in that order. Run one implementer at a time.
+- Phases 10 and 11 run alone on the host.
+
+## Requirement coverage
+
+| Requirement | Tasks |
+|---|---|
+| FR-001, FR-002 | T013, T015, T017, T018 |
+| FR-003 | T014, T017, T055 |
+| FR-004 to FR-007 | T019 to T022 |
+| FR-008 | T015, T059 |
+| FR-009 | T016, T055, T058 |
+| FR-010, FR-016 | T025, T026, T029, T030 |
+| FR-011 to FR-014 | T006 to T008, T023, T027, T052, T059 |
+| FR-015 | T009, T024, T028, T053 |
+| FR-017 to FR-020 | T031 to T034, T054 |
+| FR-021 to FR-023 | T035 to T037 |
+| FR-024 to FR-029 | T010, T038 to T044, T059 |
+| FR-030 to FR-035 | T045 to T051, T056 |
+| FR-036 | T001, T005, every DOM test task |
+| FR-037 | T057 |
+| FR-038 | T023, T024, T027, T028 (Windows code in `src-tauri/src/` only), T062 |
+| SC-001 to SC-003 | T013 to T016, T055 |
+| SC-004 | T052 |
+| SC-005 | T054 |
+| SC-006 | T035 |
+| SC-007 | T038, T039 |
+| SC-008 | T045, T051, T056 |
+| SC-009 | T057 |
+| SC-010 | T059 |
+
+## Implementation strategy
+
+MVP: Phases 1 to 5 (command log, terminal, Explorer). Note 2026-12-15 (user decision): 0.1.8 ships the command log only. Terminal and Explorer move to 0.1.9. Then fonts, pull request, update check, and the proxy key in any order. Packaged and WSL runs close the feature.

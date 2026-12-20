@@ -111,12 +111,13 @@ function branchMenu(row: string, current: string, currentRow: boolean): [string,
     [`Merge into current branch (${current})…`, KEYS.merge.aria],
     [`Rebase current branch (${current}) onto ${row}…`, KEYS.rebase.aria],
     ["Create branch here…", KEYS.createBranch.aria],
+    ["Add worktree for this branch…", ""],
     ["Rename…", KEYS.rename.aria],
     ["Delete…", KEYS.delete.aria],
     ["Push", ""],
     ["Copy branch name", ""],
   ];
-  return currentRow ? [...items, [SHOW_BRANCH_HISTORY, "Control+Shift+B"]] : items;
+  return [...items, [SHOW_BRANCH_HISTORY, currentRow ? "Control+Shift+B" : ""]];
 }
 // ChangesPane.tsx `menuGroups` and `ROW_LABEL` for a changed tracked file.
 const FILE_MENU: [string, string][] = [["Stage file", KEYS.stageEntry.aria], ["Copy path", ""], [SHOW_IN_EXPLORER, ""]];

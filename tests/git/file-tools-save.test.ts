@@ -12,7 +12,7 @@ import { SaveFilesResult } from "../../src/contracts/envelope";
 import { INLINE_PROCESS_INPUT_BYTES } from "../../src/contracts/limits";
 import * as fileTools from "../../src/git-service/file-tools";
 import { printOrigin } from "../origin";
-import { FAULT_ERRORS, filesBelow, g, injectFault, listingOf, outcome, TIMEOUT_MS, tools, viewOf, withTools, type Listed, type LocalFault, type Viewed } from "./file-tools-harness";
+import { FAULT_ERRORS, filesBelow, g, injectFault, listingOf, outcome, TIMEOUT_MS, tools, until, viewOf, withTools, type Listed, type LocalFault, type Viewed } from "./file-tools-harness";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { commit, init, text } from "./history-revert-harness";
 import { readOk } from "./hunk-harness";
@@ -323,6 +323,51 @@ describe("Save as frames (contract Δ4)", () => {
         }
       },
       extra(),
+    );
+  }, TIMEOUT_MS);
+
+  // Tasks.md T108 (spec User Story 3 scenario 5): Cancel during the Git read of item 1. "running": its `cat-file` runs with the stdout drain paused,
+  // so the 150 KiB output fills the pipe and the process cannot end. "start": its `cat-file` waits at the start barrier, so `run` throws for the aborted signal.
+  caseTest("T108", "Cancel during the Git read of a later item starts no later read, sends one saveClose cancel, and gives canceled with the shell's removed count and no spool", SHELL, async () => {
+    const t = tools("cancel-read");
+    const { repo, c1 } = repoOf("cancel-read");
+    const revisions = fixtureDir(`f013-save-cancel-read-revisions-${crypto.randomUUID()}`);
+    await withTools(
+      "cancel-read",
+      t,
+      async (service) => {
+        const v = await viewOf(service, repo);
+        const l = await listingOf(service, v, c1);
+        const isRead = (path: string) => (c: { arguments: readonly string[] }) => c.arguments.includes("cat-file") && c.arguments.includes(`--path=${path}`);
+        const reads = (path: string) => service.runner.calls.filter(isRead(path)).length;
+        for (const at of ["start", "running"] as const) {
+          const before = service.runner.frames.length;
+          const seen = reads("big.txt");
+          const release = at === "start" ? service.runner.holdStart(isRead("big.txt")) : service.runner.pauseStdout(isRead("big.txt"));
+          service.runner.inject.save = (frame) => (frame.type === "saveClose" ? { result: "removed", count: 1 } : undefined);
+          try {
+            const requestId = service.send("saveFiles", { repositoryId: v.repositoryId, changesId: l.changesId, fileIds: idsOf(l, ["a.txt", "big.txt", "c.txt"]), ...folder() });
+            const operationId = await service.operationId(requestId);
+            await until("the big.txt read", () => reads("big.txt") > seen);
+            await service.cancel(operationId);
+            release();
+            const r = checked(await service.response(requestId));
+            const frames = saveFrames(service, before);
+            expect({
+              at,
+              ...outcome(r),
+              items: [...new Set(frames.filter((f) => f.type === "saveWrite").map((f) => f.item))],
+              close: frames.filter((f) => f.type === "saveClose").map((f) => f.end),
+              laterReads: reads("c.txt"),
+              left: filesBelow(revisions),
+            }).toEqual({ at, state: "canceled", code: "CANCELED", result: { removed: 1 }, items: [0], close: ["cancel"], laterReads: 0, left: [] });
+          } finally {
+            release();
+            service.runner.inject.save = null;
+          }
+        }
+      },
+      { revisionsFolder: revisions },
     );
   }, TIMEOUT_MS);
 

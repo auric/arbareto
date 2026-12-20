@@ -11,6 +11,7 @@ import type { OperationEvent } from "../contracts/outcome";
 import type { SubmoduleFailedRead, SubmoduleRowResult } from "../contracts/submodules";
 import type { CommitBinding } from "./approvals";
 import { attribute, readWindow, type Attribution, type ReflogRecord, type Window } from "./attribution";
+import { optionCheck } from "./commit-options";
 import {
   batchCommandArgs,
   commitTreeArgs,
@@ -59,7 +60,7 @@ export interface CommitReconciliation {
   markerId: string;
   ctx: PublishContext;
   review: RetainedReview;
-  binding: Pick<CommitBinding, "head" | "reviewedIndex" | "operationState" | "amend">;
+  binding: Pick<CommitBinding, "head" | "reviewedIndex" | "operationState" | "amend" | "options">;
   // The preflight tip (contract §8 "Attribution window").
   tip: ReflogRecord | null;
   // Null: the commit process gave no exit reply.
@@ -259,6 +260,17 @@ export async function reconcileCommit(r: CommitReconciliation): Promise<void> {
     failed !== null
       ? unknownOf(failed)
       : await decide(q, r, { head: head!, index: (state.index as { value: IndexFacts | WslIndexFacts }).value, operationState: (state.operationState as { value: OperationState }).value }, (window as { value: Window }).value, canceled, deadline);
+
+  // Feature 020 plan.md D4: an identified commit with sign-off or an author override gets one verification read. A failed read leaves the outcome unknown.
+  const commitOid = decision.result.commitOid;
+  if (decision.known && typeof commitOid === "string" && binding.options !== undefined) {
+    const checked = await optionCheck(q, commitOid, binding.options);
+    if (!("value" in checked)) decision = unknownOf(checked);
+    else if (checked.value.length > 0) {
+      const effects = (decision.result.effects as EffectSummary | undefined) ?? { head: false, index: false, workingFiles: false, operationState: false };
+      decision = { ...decision, event: { type: "differing-effects" }, result: { ...decision.result, effects, changed: checked.value } };
+    }
+  }
 
   const event = decision.event;
   if (event.type !== "intended-effects-confirmed") {

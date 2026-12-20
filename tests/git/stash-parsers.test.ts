@@ -144,6 +144,31 @@ describe("parseStashList (data-model §1 and §2)", () => {
   }
 });
 
+describe("parseStashHeads (plan.md D4, 0.1.8, user decision 2026-12-11)", () => {
+  const heads = (text: string, format: "sha1" | "sha256" = "sha1") => parsers.parseStashHeads(bytes(text), format);
+  test("each record gives the object ID and the %gd text; an empty output gives no record", () => {
+    expect(heads("")).toEqual([]);
+    expect(heads(`${W}\0refs/stash@{0}\0stash@{0}\0${H}\0refs/stash@{1}\0stash@{1}\0`)).toEqual([
+      { oid: W, selector: "stash@{0}" },
+      { oid: H, selector: "stash@{1}" },
+    ]);
+    // Research.md R2: a skipped record makes the %gD number differ from the record ordinal. The parser keeps Git's text.
+    expect(heads(`${W}\0refs/stash@{3}\0stash@{3}\0`)).toEqual([{ oid: W, selector: "stash@{3}" }]);
+    expect(heads(`${W2}\0refs/stash@{0}\0stash@{0}\0`, "sha256")).toEqual([{ oid: W2, selector: "stash@{0}" }]);
+  });
+  test("a missing NUL end, another field count, a bad object ID, a %gD outside the index form, or an empty %gd is malformed", () => {
+    expect(heads(`${W}\0refs/stash@{0}\0stash@{0}`)).toBeNull();
+    expect(heads(`${W}\0refs/stash@{0}\0`)).toBeNull();
+    expect(heads(`${W}\0refs/stash@{0}\0stash@{0}\0${H}\0`)).toBeNull();
+    expect(heads(`${W2}\0refs/stash@{0}\0stash@{0}\0`)).toBeNull();
+    // Git-log(1) -g: `--date` gives the timestamp form. The read passes no `--date`, so that form is malformed.
+    expect(heads(`${W}\0refs/stash@{2026-12-11 10:00:00 +0100}\0stash@{2026-12-11 10:00:00 +0100}\0`)).toBeNull();
+    expect(heads(`${W}\0refs/stash@{01}\0stash@{01}\0`)).toBeNull();
+    expect(heads(`${W}\0stash@{0}\0stash@{0}\0`)).toBeNull();
+    expect(heads(`${W}\0refs/stash@{0}\0\0`)).toBeNull();
+  });
+});
+
 describe("statusCounts with submodule, staged, and untracked records (plan.md D4 step 2)", () => {
   const counts = (text: string, untracked = true) => parsers.statusCounts(bytes(text), "sha1", untracked);
   const ordinary = (xy: string, sub = "N...", mode = "100644", path = "f.txt") => `1 ${xy} ${sub} ${mode} ${mode} ${mode} ${W} ${W} ${path}`;

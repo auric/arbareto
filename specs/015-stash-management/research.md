@@ -376,6 +376,16 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - No observation repeats a fact, so T107 changes no code.
 - Across requests, the review and the run re-check each run the listing and read `hooks` and `refs/stash.lock`. A reuse at the run re-check changes 004 contract Δ3 `runWorkbench` step 2. The user decides it.
 
+### R20 B3 review split and B8 spike (T121, 2026-12-15)
+
+- Source: the investigator's timing split of the P4 Apply and Pop review on app copy c4. The timing scripts are in local scratch.
+- B3: about 300 to 311 ms is `review_workbench` in the service. The renderer adds 8 to 16 ms.
+- The review runs 13 Git processes in 4 serial steps: the HEAD capture, wave A, wave B, and the blob check.
+- Cause 1: `observeAll` (`workbench-review.ts`) waited for the HEAD capture and the operation-state read. Only then did the action reads start.
+- Cause 2: wave B of `applyFacts` (`stash.ts`) waited for all of wave A. The step 7 status read is the slowest read of wave A. Wave B needs it only for the Create branch checkout check.
+- Fix: T121. The order of the checks and the refusal codes do not change.
+- B8 (investigator finding, not rerun): the 1 s change poll (`requests.ts` `tick`, `POLL_MS`) ran into the measured History open of one P7 M pair. User decision 2026-12-15: B8 waits for idle, and the 100 ms max stays.
+
 ## Open after the probe run
 
 - Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. The D5 part reads also pass it (plan O-8).

@@ -38,6 +38,8 @@ export const ERROR_CODES_BY_CATEGORY = {
   recovery: ["COMPLETED_WITH_EFFECTS", "FAILED_WITH_EFFECTS", "STATE_UNKNOWN", "SERVICE_UNAVAILABLE", "RECOVERY_MARKER_FAILED"],
   // Feature 002 contract Δ9. The contract gives these codes no 001 category.
   history: ["HISTORY_CHANGED", "UNSUPPORTED_FILTER_TEXT", "SEARCH_UNSUPPORTED"],
+  // Feature 019 contract Δ6. The contract gives these codes no 001 category.
+  navigation: ["REVISION_NOT_RESOLVED", "INVALID_REVISION_TEXT", "DATE_FILTER_UNSUPPORTED"],
   // Feature 003 contract Δ9. The contract gives these codes no 001 category.
   sync: ["SYNC_UNAVAILABLE", "PUSH_REJECTED", "PUTTY_UNAVAILABLE", "DESTINATION_NOT_EMPTY"],
   // Feature 004 contract Δ9. The contract gives these codes no 001 category.
@@ -48,6 +50,12 @@ export const ERROR_CODES_BY_CATEGORY = {
   dictionary: ["DICTIONARY_UNAVAILABLE"],
   // Feature 007 contracts/release.md §5. The contract gives these codes no 001 category.
   release: ["RELEASE_LINK_UNAVAILABLE", "RELEASE_LINK_OPEN_FAILED"],
+  // Feature 018 contract Δ3 `setUpdateCheck`. The contract gives this code no 001 category.
+  update: ["UNAVAILABLE_LOCAL_BUILD"],
+  // Feature 020 contract Δ8. The contract gives these codes no 001 category.
+  commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED", "IDENTITY_MISSING"],
+  // Feature 019 and 026 contracts/operations.md: a WSL repository refuses an operation that has no WSL probe script yet.
+  wslRoute: ["WSL_UNSUPPORTED"],
 } as const;
 
 export type ErrorCategory = keyof typeof ERROR_CODES_BY_CATEGORY;
@@ -63,9 +71,14 @@ export type WslUnavailableReason = (typeof WSL_UNAVAILABLE_REASONS)[number];
 export const HISTORY_CHANGED_REASONS = ["order", "topology"] as const;
 export type HistoryChangedReason = (typeof HISTORY_CHANGED_REASONS)[number];
 // Feature 014 contract Δ9 adds `path` and `path-repeat` for the path filter.
-export const UNSUPPORTED_FILTER_TEXT_REASONS = ["line-break", "nul", "quote-end", "length", "path", "path-repeat"] as const;
+// Feature 019 contract Δ6 adds `date-range`.
+export const UNSUPPORTED_FILTER_TEXT_REASONS = ["line-break", "nul", "quote-end", "length", "path", "path-repeat", "date-range"] as const;
 export type UnsupportedFilterTextReason = (typeof UNSUPPORTED_FILTER_TEXT_REASONS)[number];
 export const SEARCH_UNSUPPORTED_REASONS = ["matching"] as const;
+// Feature 019 contract Δ2 and Δ3: the field of an author or committer refusal, and the reasons of INVALID_REVISION_TEXT.
+export const FILTER_FIELDS = ["author", "committer"] as const;
+export const INVALID_REVISION_TEXT_REASONS = ["length", "line-break", "nul"] as const;
+export type InvalidRevisionTextReason = (typeof INVALID_REVISION_TEXT_REASONS)[number];
 // Contract Δ9: the new `OUTPUT_LIMIT` reasons. Each is the export name of its `limits.ts` bound.
 export const HISTORY_OUTPUT_LIMIT_REASONS = ["HISTORY_PARENTS_PER_COMMIT", "HISTORY_VIEW_COMMITS"] as const;
 export type HistoryOutputLimitReason = (typeof HISTORY_OUTPUT_LIMIT_REASONS)[number];
@@ -103,9 +116,17 @@ export const SYNC_UNAVAILABLE_REASONS = [
   "not-upstream",
   // Feature 011 contract Δ9 (T027): the push runs through a remote helper, which can drop the lease.
   "remote-helper",
+  // Feature 023 contract Δ9.
+  "rebase-plan-missing",
+  "unstaged-changes",
+  // Feature 017 contract Δ6: the chosen remote is not in the `git remote` listing.
+  "no-remote-choice",
+  // Feature 017 research.md R3 gap: a fetch refspec maps the remote tag to a local ref, so the delete changes that local ref (spec FR-023).
+  "tag-fetch-refspec",
 ] as const;
 export type SyncUnavailableReason = (typeof SYNC_UNAVAILABLE_REASONS)[number];
-export const PUSH_REJECTED_REASONS = ["rejected", "stale-lease", "remote-rejected", "remote-failure"] as const;
+// Feature 017 contract Δ6: the `ls-remote` check after a refused remote tag delete.
+export const PUSH_REJECTED_REASONS = ["rejected", "stale-lease", "remote-rejected", "remote-failure", "remote-tag-differs", "remote-tag-absent"] as const;
 export const PUTTY_UNAVAILABLE_REASONS = ["missing", "unreadable", "version", "exit", "not-ready", "key-unreadable", "key-format", "key-not-loaded"] as const;
 export const DESTINATION_NOT_EMPTY_REASONS = ["not-empty", "file", "other"] as const;
 // Contract Δ5: the new `OUTPUT_LIMIT` reason. It is the export name of its `limits.ts` bound.
@@ -162,6 +183,26 @@ export const FILE_TOOL_REASONS = [
   "staged",
 ] as const;
 export type FileToolReason = (typeof FILE_TOOL_REASONS)[number];
+
+// Feature 022 data-model §5: the reasons of `remote-change`, `prune-check`, and `remote-prune`. `stale-remote` and `prune-stale` are STALE_REVIEW reasons.
+export const REMOTE_REASONS = [
+  "remote-missing",
+  "remote-exists",
+  "remote-name-overlap",
+  "invalid-remote-name",
+  "invalid-url",
+  "credentials-in-url",
+  "multiple-values",
+  "custom-fetch-refspec",
+  "remote-outside-repository-config",
+  "legacy-remote",
+  "prune-outside-remote-tracking",
+  "prune-too-many",
+] as const;
+export type RemoteReason = (typeof REMOTE_REASONS)[number];
+// Feature 022 `editable.source` of `remote-outside-repository-config` (022 plan.md "Texts approved with text pack 3"). `include`: the origin file is not a file of its scope itself. `other`: the command or unknown scope.
+export const REMOTE_SOURCES = ["global", "system", "worktree", "include", "other"] as const;
+export type RemoteSource = (typeof REMOTE_SOURCES)[number];
 
 // Feature 004 contract Δ9: the reasons of the new codes.
 export const WORKBENCH_UNAVAILABLE_REASONS = [
@@ -237,6 +278,34 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "stash-duplicate",
   "local-changes",
   "staged-changes",
+  // Feature 018 contract Δ6.
+  "credentials-in-value",
+  // Feature 024 data-model §6. `unborn` and `dirty-tree` exist (004).
+  "already-marked",
+  "needs-both-marks",
+  "not-markable",
+  "not-testing",
+  "bisect-active",
+  "no-bisect",
+  // Feature 023 contract Δ9 and data-model §6.
+  "at-head",
+  "not-ancestor",
+  "range-limit",
+  "rows-mismatch",
+  "fold-first",
+  "message-keys",
+  "message-empty",
+  "message-cut",
+  "merges-present",
+  "merges-rules",
+  "published-unconfirmed",
+  "nothing-to-change",
+  // Feature 022 data-model §5.
+  ...REMOTE_REASONS,
+  // Feature 017 contract Δ6. `no-remote-branch` and `no-upstream` take the 011 and 003 sync reasons for the upstream panel.
+  "merge-in-selection",
+  "no-remote-branch",
+  "no-upstream",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;
@@ -248,11 +317,22 @@ export const BLAME_UNAVAILABLE_REASONS = ["no-history", "binary", "submodule", "
 export type BlameUnavailableReason = (typeof BLAME_UNAVAILABLE_REASONS)[number];
 export const SUBMODULE_UNAVAILABLE_REASONS = ["not-submodule", "submodule-not-initialized", "path"] as const;
 export type SubmoduleUnavailableReason = (typeof SUBMODULE_UNAVAILABLE_REASONS)[number];
-// Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`.
-export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed"] as const;
+// Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`. Feature 024 contract Δ5 adds `bisect-changed`.
+// Feature 023 contract Δ9 adds `range-changed`.
+// Feature 022 data-model §5 adds `stale-remote` and `prune-stale`.
+// Feature 017 contract Δ6 adds `tag-changed`.
+export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed", "bisect-changed", "range-changed", "stale-remote", "prune-stale", "tag-changed"] as const;
+
+// Feature 024 data-model §2: the session shapes that Arbareto does not continue.
+export const BISECT_SHAPE_REASONS = ["custom-terms", "path-filter", "first-parent", "no-checkout", "reset-when-found"] as const;
 // Feature 013 contract Δ7: `path` is a listing path with a component that fails the channel `Component` schema.
 // Feature 015 contract Δ9 adds `missing-object`.
 export const UNKNOWN_TARGET_REASONS = ["absent", "path", "missing-object"] as const;
+// Feature 016 contract Δ5: the UNSUPPORTED_COMPARISON reason of a hunk or line action on a comparison read with a non-default view.
+export const VIEW_REFUSAL_REASONS = ["view-options"] as const;
+// Feature 016 contract Δ3 (2026-12-12): the failed check of a `readCompareChanges` UNKNOWN_TARGET.
+export const COMPARE_UNKNOWN_CAUSES = ["branch-missing", "not-commit", "commit-missing", "unborn-head"] as const;
+export type CompareUnknownCause = (typeof COMPARE_UNKNOWN_CAUSES)[number];
 
 // Feature 014 contract Δ9: the new `OUTPUT_LIMIT` reasons, each the export name of its `limits.ts` bound, and the `readTreeFile` reasons.
 export const FILE_TREE_OUTPUT_LIMIT_REASONS = ["FILE_TREE_RETAINED_RECORDS", "FILE_TREE_REVEAL_DEPTH"] as const;

@@ -46,13 +46,13 @@ const MORE_ACTIONS = "More actions";
 const short = (oid: string) => oid.slice(0, 12);
 const ITEM = { revert: "Revert this commit's change…", pick: "Cherry-pick this commit's change…", resetParent: "Reset file to the version before this commit…", resetCommit: "Reset file to the version in this commit…" };
 const tool = (label: string, keys: string | null = null) => ({ label, danger: null, keys });
-// 013 spec FR-049 and plan.md D11 groups 1 to 4 replace the 012 "Copy path" group (012 plan.md D10). 014 spec FR-031 adds T, F, and H after "Find file…".
+// 013 spec FR-049 and plan.md D11 groups 1 to 4 replace the 012 "Copy path" group (012 plan.md D10). 014 spec FR-031 adds T, F, and H after "Find file…". 026 spec FR-002 puts "Find in files…" directly after "Find file…".
 // The labels and keys mirror tests/contracts/history-revert-menus.test.tsx `TOOLS_013` and `TOOL_KEYS_013` (src/frontend/history/file-menu.ts `historyFileMenu`).
 const FIRST_ITEM = "Open with difftool";
 // Plan.md D10 destructive group order and D12 keys (`KEYS` of src/frontend/keyboard/shortcuts.ts).
 const ROW_MENU = [
   [tool(FIRST_ITEM, "F3"), tool("Edit working file", "F4"), tool("Open working file", "Shift+F4"), tool("Open working file with…", "Control+Shift+F4"), tool("Open this version", "Control+F3"), tool("Open this version with…", "Control+Shift+F3"), tool("Save as…", "Control+S")],
-  [tool("Show in Explorer"), tool("Copy path(s)"), tool("Blame", "B"), tool("Find file…", "Control+F"), tool("Show in File tree", "T"), tool("Filter file in grid", "F"), tool("File history", "H")],
+  [tool("Show in Explorer"), tool("Copy path(s)"), tool("Blame", "B"), tool("Find file…", "Control+F"), tool("Find in files…", "Control+Shift+F"), tool("Show in File tree", "T"), tool("Filter file in grid", "F"), tool("File history", "H")],
   [tool("Rename / move…", "F2"), tool("Stop tracking")],
   [tool("Sort and group by")],
   [

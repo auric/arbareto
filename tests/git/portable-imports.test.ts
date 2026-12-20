@@ -54,7 +54,8 @@ const BANNED: [string, RegExp][] = [
   ["fold-ascii import", /["'][^"'\n]*fold-ascii(?:\.ts)?["']/g],
 ];
 // The renderer runs in WebView2, which has no `process`. Any other runtime import can load `native-path.ts`.
-const SPECIFIER = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["']([^"'\n]+)["']/g;
+// `scanImports` parses the transpiled output, so a string literal such as "from" gives no specifier.
+const specifiers = (output: string) => new Bun.Transpiler({ loader: "js" }).scanImports(output).map(({ path }) => path);
 // The renderer packages of 001 research.md R9 (T003, T123) and 006 research.md R2. A package cannot load a `src/` module.
 const FRONTEND_PACKAGES =
   /^(?:@tauri-apps\/|(?:react|react-dom|@base-ui\/react|@pierre\/diffs|shiki|@shikijs\/transformers|@tanstack\/react-virtual|cn|class-variance-authority|@hugeicons\/react|@hugeicons\/core-free-icons|hunspell-wasm|dictionary-en)(?:\/|$))/;
@@ -72,7 +73,7 @@ const isLeafContract = (target: string, seen = new Set<string>()): boolean => {
   if (!existsSync(path)) return false;
   const output = transpile(path, readFileSync(path, "utf8"));
   if (/\bprocess\b/.test(output)) return false;
-  return [...output.matchAll(SPECIFIER)].every(([, specifier]) => specifier!.startsWith("./") && isLeafContract(posix.join("contracts", specifier!), seen));
+  return specifiers(output).every((specifier) => specifier.startsWith("./") && isLeafContract(posix.join("contracts", specifier), seen));
 };
 // `tsconfig.json` `paths` and the Vite `alias` map `@/` to `src/frontend/`.
 const leavesFrontend = (file: string, specifier: string) => {
@@ -94,10 +95,10 @@ function scanHits(file: string, source: string): string[] {
     if (count > 0) hits.push(`src/${file}: ${name} x${count}`);
   }
   if (file.startsWith("frontend/")) {
-    for (const [, specifier] of output.matchAll(SPECIFIER)) if (leavesFrontend(file, specifier)) hits.push(`src/${file}: runtime import ${specifier}`);
+    for (const specifier of specifiers(output)) if (leavesFrontend(file, specifier)) hits.push(`src/${file}: runtime import ${specifier}`);
   }
   if (FS_FREE_FILES.includes(file)) {
-    for (const [, specifier] of output.matchAll(SPECIFIER)) if (FS_MODULES.includes(specifier)) hits.push(`src/${file}: runtime import ${specifier}`);
+    for (const specifier of specifiers(output)) if (FS_MODULES.includes(specifier)) hits.push(`src/${file}: runtime import ${specifier}`);
   }
   return hits;
 }
@@ -113,6 +114,30 @@ test("shared source outside the platform files holds no native path rule", () =>
   }
   console.log(hits.map((hit) => `SCAN_HIT ${hit}`).join("\n"));
   expect(scanned).toBeGreaterThan(0);
+  expect(hits).toEqual([]);
+});
+
+// `registerWorkbenchAction` reads the handler map of `workbench-review.ts`. Each module that calls it at load time imports `workbench-review.ts`.
+// So no module that `workbench-review.ts` loads may import it back, or that module runs before the map exists.
+const WORKBENCH = "git-service/workbench-review.ts";
+const localImports = (file: string) =>
+  specifiers(transpile(file, readFileSync(join(SRC, file), "utf8")))
+    .filter((specifier) => specifier.startsWith("."))
+    .map((specifier) => posix.join(posix.dirname(file), specifier))
+    .map((target) => (target.endsWith(".ts") ? target : `${target}.ts`))
+    .filter((target) => existsSync(join(SRC, target)));
+
+test("no module that workbench-review.ts loads imports workbench-review.ts", () => {
+  const reached = new Set([WORKBENCH]);
+  const hits: string[] = [];
+  for (const file of reached) {
+    for (const target of localImports(file)) {
+      if (target === WORKBENCH) hits.push(`src/${file}`);
+      else reached.add(target);
+    }
+  }
+  console.log(hits.map((hit) => `SCAN_HIT ${hit}`).join("\n"));
+  expect(reached.size).toBeGreaterThan(1);
   expect(hits).toEqual([]);
 });
 
@@ -146,6 +171,15 @@ test.each([
   ["git-service/x.ts", "export const path = (git: { executablePath: string }) => git.executablePath;"],
   ["git-service/x.ts", "export const id = (git: { executableIdentity: string }) => git.executableIdentity;"],
 ])("the scan permits %s: %s", (file, source) => {
+  expect(scanHits(file, source)).toEqual([]);
+});
+
+// Control fixtures: string literals "from", "import", and "require" are no import specifiers. The first two lines are from `FilterOptions.tsx` and `HistoryList.tsx`.
+test.each([
+  ["frontend/history/FilterOptions.tsx", 'export const fields = [{ key: "from", label: NAV.from, type: "date" }];'],
+  ["frontend/history/HistoryList.tsx", 'export const run = drop("from", "to");'],
+  ["frontend/x.ts", 'export const words = ["import", "../../git-service/main", "require", "zod"];'],
+])("the scan permits string literals in %s: %s", (file, source) => {
   expect(scanHits(file, source)).toEqual([]);
 });
 

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { ShieldAlertIcon } from "@hugeicons/core-free-icons";
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { Alert02Icon, Cancel01Icon, ShieldAlertIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { authorValue, parseAuthor } from "../../contracts/author";
+import type { CommitOptions } from "../../contracts/commit-options";
 import type { ReviewCommitResult, WorkspaceSnapshot } from "../../contracts/envelope";
 import type { TerminalState } from "../../contracts/errors";
 import { COMMIT_MESSAGE_BYTES } from "../../contracts/limits";
@@ -11,8 +14,10 @@ import { codeText, failureText, unknownFormText } from "../app/RepositoryStates"
 import type { BridgeResponse, createBridge } from "../bridge";
 import { BLOCKED_TEXT, IN_APP_STATES, STALE_TEXT, type Blocked, type StagingTarget } from "../changes/HunkControls";
 import { Button } from "../components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
+import { IconButton } from "../components/icon-button";
 import { RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
+import { REVIEW_PENDING } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { createDrafts } from "../state/drafts";
@@ -25,9 +30,33 @@ import type { Spelling } from "../spelling/engine";
 import { SpellChip, spellStatus } from "../spelling/SpellChip";
 import { useSpellMenu } from "../spelling/SpellMenu";
 import { SpellMirror } from "../spelling/SpellMirror";
+import { CommitOptionsMenu, readSignoff, writeSignoff } from "./CommitOptionsMenu";
+import { EarlierMessages } from "./EarlierMessages";
+import {
+  AUTHOR_LABEL,
+  AUTHOR_PLACEHOLDER,
+  AUTHOR_REFUSAL,
+  AUTHOR_REMOVE,
+  authorChip,
+  changedAuthor,
+  changedSignoff,
+  EARLIER_FIXUP,
+  REPLACE_BODY,
+  REPLACE_CONFIRM,
+  REPLACE_TITLE,
+  signoffLine,
+  signoffNoIdentity,
+  TEMPLATE_ITEM,
+  TEMPLATE_UNCHANGED,
+  TEMPLATE_UNSET,
+  templateNote,
+  templateRefusal,
+  templateRepository,
+} from "./texts";
 
 // plan.md "Task flow and command placement" (Compose a commit, Commit, Commit outcome) and "Keyboard and focus" (Message, Unavailable control).
 // Feature 004 spec FR-047 (message guide), FR-098 to FR-100 (Amend last commit), plan.md D8 "Amend last commit", and D15 (running rule, texts).
+// Feature 020 plan.md D8 (option buttons, option line), D9, "Texts"; data-model §1, §2, §4, §5; contract Δ3 to Δ6.
 
 type Head = WorkspaceSnapshot["head"];
 type Drafts = ReturnType<typeof createDrafts>;
@@ -38,7 +67,7 @@ const BLANK = /^[ \t\n\r]*$/;
 const encoder = new TextEncoder();
 
 export type CommitTrayProps = {
-  bridge: Pick<ReturnType<typeof createBridge>, "readTrust" | "reviewCommit" | "commit">;
+  bridge: Pick<ReturnType<typeof createBridge>, "readTrust" | "reviewCommit" | "commit" | "readCommitIdentity" | "readEarlierMessages" | "readCommitTemplate">;
   /** The repository and the generation of the shown snapshot. */
   target: StagingTarget | null;
   /** The shown snapshot ID. Null before the first status read. */
@@ -59,7 +88,7 @@ export type CommitTrayProps = {
   trustReason?: string | null;
   onOperation?(op: StatusOperation): void;
   /** A terminal `commit` response, or a refused `reviewCommit`. The read after it reconciles the view (contract §3). It can resolve when that read ends. */
-  onEnded?(response: BridgeResponse): void | Promise<void>;
+  onEnded?(response: BridgeResponse): void | Promise<unknown>;
   fieldRef?: Ref<HTMLTextAreaElement>;
   /** Feature 003 FR-038: Commit and push runs this after a `succeeded` commit. Without it, the tray shows no Commit and push. */
   onPush?(): void;
@@ -70,7 +99,12 @@ export type CommitTrayProps = {
   amend?: { value: Amend | null; onChange(next: Amend | null): void };
   /** Feature 006 plan.md D8: the spell check of the message editor. Without it, the editor shows no marks and no chip. */
   spelling?: Spelling;
+  /** Feature 020 data-model §1: the fixup or squash target of the window session. */
+  fixup?: { value: FixupTarget | null; onChange(next: FixupTarget | null): void };
 };
+
+/** Feature 020 data-model §1 `fixup`. */
+export type FixupTarget = { kind: "fixup" | "squash"; oid: string; shortId: string; subject: string };
 
 // Feature 004 plan.md D15 "Commit view texts".
 export const AMEND_LABEL = "Amend last commit";
@@ -130,8 +164,8 @@ const noValue = () => null;
 /** The reason of a block. It comes before the trust reason. */
 const blockReason = (blocked: Blocked | undefined): string | null => (runningBlock(blocked) ? RUNNING_REASON : blocked ? BLOCKED_TEXT[blocked] : null);
 
-/** plan.md Commit row: the visible reason that disables Commit, or null. An amend without staged changes changes only the message (FR-099). */
-function disableReason(props: CommitTrayProps, composing: boolean): string | null {
+/** plan.md Commit row: the visible reason that disables Commit, or null. An amend without staged changes changes only the message (FR-099). `option`: the feature 020 reason of the author field or the unchanged template. */
+function disableReason(props: CommitTrayProps, composing: boolean, option: string | null): string | null {
   const { blocked = null, status, snapshotId, target, staged } = props;
   const text = messageOf(props);
   return (
@@ -142,9 +176,62 @@ function disableReason(props: CommitTrayProps, composing: boolean): string | nul
     (staged === 0 && props.amend?.value == null ? "The Staged list is empty." : null) ??
     (BLANK.test(text) ? "The commit message is empty." : null) ??
     (text.includes("\u0000") || encoder.encode(text).length > COMMIT_MESSAGE_BYTES ? "The commit message is longer than 64 KiB or holds a NUL character." : null) ??
+    option ??
     (composing ? "Text input is still composing." : null)
   );
 }
+
+// Contract Δ4 `IdentityValue`: an identity, or the keys that Git lacks. The renderer bundle holds no zod, so these checks read the fields that the tray uses.
+type Identity = { name: string; email: string } | { keys: string[] };
+function identityOf(value: unknown): Identity | null {
+  if (!isObject(value)) return null;
+  if (typeof value.name === "string" && typeof value.email === "string") return { name: value.name, email: value.email };
+  return Array.isArray(value.keys) && value.keys.length > 0 && value.keys.every((k) => typeof k === "string") ? { keys: value.keys as string[] } : null;
+}
+function identitiesOf(response: BridgeResponse): { author: Identity | null; committer: Identity | null } | null {
+  const r = response.result;
+  return response.state === "succeeded" && isObject(r) ? { author: identityOf(r.author), committer: identityOf(r.committer) } : null;
+}
+
+// Contract Δ6 `ReadCommitTemplateResult`, and the two renderer states before a result.
+type TemplateRead =
+  | { state: "pending" }
+  | { state: "failed" }
+  | { state: "unset" }
+  | { state: "repositoryScoped"; path: string; scope: string }
+  | { state: "loaded"; path: string; scope: string; text: string }
+  | { state: "refused"; path: string; scope: string; reason: string; errno?: string };
+function templateOf(response: BridgeResponse): TemplateRead {
+  const r = response.result;
+  if (response.state !== "succeeded" || !isObject(r)) return { state: "failed" };
+  if (r.state === "unset") return { state: "unset" };
+  if (typeof r.path !== "string" || typeof r.scope !== "string") return { state: "failed" };
+  const at = { path: r.path, scope: r.scope };
+  if (r.state === "repositoryScoped") return { state: "repositoryScoped", ...at };
+  // Plan.md D7: the renderer converts CRLF to LF.
+  if (r.state === "loaded" && typeof r.text === "string") return { state: "loaded", ...at, text: r.text.replaceAll("\r\n", "\n") };
+  if (r.state === "refused" && typeof r.reason === "string") return { state: "refused", ...at, reason: r.reason, ...(typeof r.errno === "string" ? { errno: r.errno } : {}) };
+  return { state: "failed" };
+}
+
+// Contract Δ3 `result.changed` (src/contracts/commit-options.ts `ChangedResult`).
+function changedText(result: unknown): string | null {
+  if (!isObject(result) || !Array.isArray(result.changed)) return null;
+  const lines = result.changed.flatMap((c: unknown) => {
+    if (!isObject(c) || typeof c.expected !== "string") return [];
+    if (c.reason === "SIGNOFF_MISSING") return [changedSignoff(c.expected)];
+    return c.reason === "AUTHOR_DIFFERS" && typeof c.actual === "string" ? [changedAuthor(c.actual, c.expected)] : [];
+  });
+  return lines.length === 0 ? null : lines.join(" ");
+}
+
+// Spec FR-002: these terminal states end a commit that Git started, so the author override resets.
+// Contract gap: `failed` and `canceled` also end a refusal before the start. The response has no field that tells the two apart.
+// `failed` keeps the override, because a preflight refusal ends `failed`. `canceled` resets it.
+const STARTED_STATES: readonly string[] = ["succeeded", "canceled", "completed-with-effects", "failed-with-effects", "unknown"];
+
+type AuthorState = { applied: { name: string; email: string } | null; field: string | null };
+const NO_AUTHOR: AuthorState = { applied: null, field: null };
 
 export function CommitTray(props: CommitTrayProps) {
   const { bridge, target, snapshotId, worktreeKey, drafts, head, staged } = props;
@@ -167,6 +254,29 @@ export function CommitTray(props: CommitTrayProps) {
   const [rewrite, setRewrite] = useState<{ text: string; resolve(confirmed: boolean): void } | null>(null);
   const cancelRewrite = useRef<HTMLButtonElement>(null);
 
+  // Feature 020 data-model §5: the open replace confirmation. Cancel has the first focus.
+  const [replace, setReplace] = useState<{ resolve(confirmed: boolean): void } | null>(null);
+  const cancelReplace = useRef<HTMLButtonElement>(null);
+  const optionsButton = useRef<HTMLButtonElement>(null);
+  const fixup = props.fixup?.value ?? null;
+  // Plan.md D5: the identity feeds the sign-off line and the author prefill.
+  const [identity, setIdentity] = useState<ReturnType<typeof identitiesOf>>(null);
+  // Plan.md D9: the worktree keys with sign-off on.
+  const [signoffKeys, setSignoffKeys] = useState(readSignoff);
+  const signoff = worktreeKey !== null && signoffKeys.includes(worktreeKey);
+  // Data-model §1: the author override of each worktree for the window session.
+  const [authors, setAuthors] = useState<Record<string, AuthorState>>({});
+  const author = worktreeKey === null ? NO_AUTHOR : (authors[worktreeKey] ?? NO_AUTHOR);
+  const setAuthor = (key: string, next: AuthorState) => setAuthors((all) => ({ ...all, [key]: next }));
+  const authorParsed = author.field === null ? null : parseAuthor(author.field);
+  const authorReason = typeof authorParsed === "string" ? AUTHOR_REFUSAL[authorParsed] : null;
+  // Data-model §4: the open template read, and for each worktree the text that went into the editor last, with its path and scope.
+  const [template, setTemplate] = useState<TemplateRead>({ state: "pending" });
+  const [loaded, setLoaded] = useState<Record<string, { text: string; path: string; scope: string } | null>>({});
+  const inserted = worktreeKey === null ? null : (loaded[worktreeKey] ?? null);
+  const loadedText = inserted?.text ?? null;
+  const setInserted = (key: string, next: { text: string; path: string; scope: string } | null) => setLoaded((all) => ({ ...all, [key]: next }));
+
   // Feature 006 plan.md D8 and D15: the engine sees every text change, and the editor shows from the first mount.
   const spelling = props.spelling;
   const spellBox = useRef<HTMLDivElement | null>(null);
@@ -179,10 +289,108 @@ export function CommitTray(props: CommitTrayProps) {
 
   const composingRef = useRef(composing);
   composingRef.current = composing;
-  const reason = disableReason(props, composing);
+  const optionReason = authorReason ?? (loadedText !== null && messageOf(props) === loadedText ? TEMPLATE_UNCHANGED : null);
+  const liveOption = useRef(optionReason);
+  liveOption.current = optionReason;
+  const reason = disableReason(props, composing, optionReason);
   const disabled = reason !== null || busy;
 
   const focusField = () => field.current?.focus();
+
+  /** Contract Δ1: the options of the next review and commit. No option gives no `options` field. */
+  function optionsOf(): { options: CommitOptions } | Record<string, never> {
+    const options: CommitOptions = { ...(signoff ? { signoff: true as const } : {}), ...(author.applied === null ? {} : { author: author.applied }) };
+    return Object.keys(options).length === 0 ? {} : { options };
+  }
+
+  /** Data-model §5. Null: the box took the text at once or holds it already. Else the confirmation, which resolves true after Replace. */
+  function insert(value: string): Promise<boolean> | null {
+    const read = () => {
+      const now = live.current;
+      const amend = now.amend?.value ?? null;
+      return { now, amend, current: amend?.text ?? (now.worktreeKey === null ? "" : (now.drafts.draft(now.worktreeKey)?.text ?? "")) };
+    };
+    const write = () => {
+      const { now, amend } = read();
+      if (amend !== null) now.amend?.onChange({ ...amend, text: value });
+      else if (now.worktreeKey !== null) void now.drafts.change(now.worktreeKey, value);
+    };
+    const { amend, current } = read();
+    if (current === value) return null;
+    if (amend === null && BLANK.test(current)) {
+      write();
+      return null;
+    }
+    return new Promise<boolean>((resolve) =>
+      setReplace({
+        resolve: (confirmed) => {
+          refocus.current = true;
+          setReplace(null);
+          if (confirmed) write();
+          resolve(confirmed);
+        },
+      }),
+    );
+  }
+  // Plan.md D8 "Focus": the editor takes the focus after the confirmation unmounts.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (replace !== null || !refocus.current) return;
+    refocus.current = false;
+    focusField();
+  }, [replace]);
+
+  /** FR-025: a loaded template goes into an empty box when no amend, fixup, squash, or operation is active. */
+  async function openTemplate(key: string, reviewed: StagingTarget) {
+    setTemplate({ state: "pending" });
+    const read = templateOf(await bridge.readCommitTemplate(reviewed, {}));
+    const now = live.current;
+    if (now.worktreeKey !== key || now.target?.repositoryId !== reviewed.repositoryId) return;
+    setTemplate(read);
+    // A merge or rebase in progress blocks the insert (FR-025). Each other state but `normal` can also hold one, so it blocks too.
+    const quiet = now.amend?.value == null && now.fixup?.value == null && (now.operationState === undefined || now.operationState === "normal");
+    if (read.state !== "loaded" || !quiet || !BLANK.test(messageOf(now))) return;
+    void now.drafts.change(key, read.text);
+    setInserted(key, read);
+  }
+
+  /** FR-022 and FR-028: Start from template reads the file with `load` and applies the data-model §5 rule. */
+  async function startTemplate() {
+    const reviewed = live.current.target;
+    const key = live.current.worktreeKey;
+    if (reviewed === null || key === null) return focusField();
+    setNotice(null);
+    const response = await bridge.readCommitTemplate(reviewed, { load: true });
+    const read = templateOf(response);
+    if (live.current.target?.repositoryId !== reviewed.repositoryId || live.current.worktreeKey !== key) return focusField();
+    if (read.state === "loaded") {
+      const pending = insert(read.text);
+      // The confirmation returns the focus to the editor when it closes.
+      if (pending === null) focusField();
+      else if (!(await pending)) return;
+      setTemplate(read);
+      setInserted(key, read);
+      return;
+    }
+    if (read.state === "unset" || read.state === "refused") setTemplate(read);
+    setNotice(read.state === "unset" ? TEMPLATE_UNSET : read.state === "refused" ? templateRefusal(read.path, read.reason, read.errno) : failureText(TEMPLATE_ITEM, response));
+    focusField();
+  }
+
+  // Plan.md D5 and data-model §4: the identity and the template are read at workspace open.
+  const repositoryId = target?.repositoryId ?? null;
+  useEffect(() => {
+    const reviewed = live.current.target;
+    if (reviewed === null || worktreeKey === null) return;
+    let current = true;
+    setIdentity(null);
+    void live.current.bridge.readCommitIdentity(reviewed).then((response) => void (current && setIdentity(identitiesOf(response))));
+    void openTemplate(worktreeKey, reviewed);
+    return () => {
+      current = false;
+    };
+    // The reads run once per repository and worktree, not per snapshot.
+  }, [repositoryId, worktreeKey]);
 
   async function activate(push = false) {
     if (disabled || running.current || target === null || snapshotId === null || worktreeKey === null) return;
@@ -191,6 +399,8 @@ export function CommitTray(props: CommitTrayProps) {
     setNotice(null);
     try {
       const amended = (props.amend?.value ?? null) !== null;
+      // Contract Δ3: the commit sends the options that the review bound.
+      const options = optionsOf();
       // Opens the Trust dialog when `needed` holds for the report. False after a failed read or a refused approval.
       const trusted = async (needed: (report: TrustReport) => boolean) => {
         const trust = await bridge.readTrust({ repositoryId: target.repositoryId });
@@ -202,7 +412,7 @@ export function CommitTray(props: CommitTrayProps) {
       const shown = () => {
         const now = live.current;
         const same = now.target !== null && now.snapshotId !== null && now.target.repositoryId === target.repositoryId && now.worktreeKey === worktreeKey && (now.amend?.value != null) === amended;
-        return same && disableReason(now, composingRef.current) === null ? { now, reviewed: now.target!, snapshotId: now.snapshotId! } : null;
+        return same && disableReason(now, composingRef.current, liveOption.current) === null ? { now, reviewed: now.target!, snapshotId: now.snapshotId! } : null;
       };
       // plan.md Commit row: the Trust dialog opens first when `commit` needs an approval that the workspace lacks.
       // An amend takes the need from its review disclosure instead (contract Δ3).
@@ -211,14 +421,14 @@ export function CommitTray(props: CommitTrayProps) {
       if (current === null) return focusField();
       // The commit sends the message that the disable rules checked. An edit during the review stays as the draft.
       const submission = amended ? null : drafts.submit(worktreeKey);
-      let review = await bridge.reviewCommit(current.reviewed, amended ? { snapshotId: current.snapshotId, amend: true } : { snapshotId: current.snapshotId });
+      let review = await bridge.reviewCommit(current.reviewed, amended ? { snapshotId: current.snapshotId, amend: true, ...options } : { snapshotId: current.snapshotId, ...options });
       let parsed = review.state === "succeeded" ? commitReviewOf(review.result) : null;
       if (amended && parsed !== null && amendNeedsTrust(parsed)) {
         if (!(await trusted(() => true))) return focusField();
         // The approval runs a new full read, so the review names the snapshot that shows then.
         current = shown();
         if (current === null) return focusField();
-        review = await bridge.reviewCommit(current.reviewed, { snapshotId: current.snapshotId, amend: true });
+        review = await bridge.reviewCommit(current.reviewed, { snapshotId: current.snapshotId, amend: true, ...options });
         parsed = review.state === "succeeded" ? commitReviewOf(review.result) : null;
       }
       const { reviewed } = current;
@@ -244,17 +454,29 @@ export function CommitTray(props: CommitTrayProps) {
         // FR-100: `true` and `unknown` need the destructive confirmation first. Only `false` skips it. Cancel has the first focus.
         const confirm = reviewedAmend.rewritesUpstream !== false;
         if (confirm && !(await new Promise<boolean>((resolve) => setRewrite({ text: rewriteText(reviewedAmend), resolve })))) return focusField();
-        const payload = { reviewToken: token, message: amend.text, confirmFullScope: true as const, amend: true as const, ...(confirm ? { confirmRewrite: true as const } : {}) };
+        const payload = { reviewToken: token, message: amend.text, confirmFullScope: true as const, amend: true as const, ...(confirm ? { confirmRewrite: true as const } : {}), ...options };
         response = await trackOperation("commit", undefined, (onProgress) => bridge.commit(reviewed, payload, onProgress), props.onOperation);
         if (response.code === "STALE_REVIEW") setNotice(STALE_TEXT);
         if (response.state === "succeeded") live.current.amend?.onChange(null);
       } else {
         // The passed disable check holds a non-blank draft, so `submission` is set.
-        response = await trackOperation("commit", undefined, (onProgress) => bridge.commit(reviewed, { reviewToken: token, message: submission!.text, confirmFullScope: true }, onProgress), props.onOperation);
+        response = await trackOperation("commit", undefined, (onProgress) => bridge.commit(reviewed, { reviewToken: token, message: submission!.text, confirmFullScope: true, ...options }, onProgress), props.onOperation);
         if (response.code === "STALE_REVIEW") setNotice(STALE_TEXT);
         void drafts.complete(submission!, response.state as TerminalState);
       }
+      // Data-model §1 and §4: a started commit resets the author override and the loaded template text.
+      if (STARTED_STATES.includes(response.state)) {
+        setAuthor(worktreeKey, NO_AUTHOR);
+        setInserted(worktreeKey, null);
+      }
+      const changed = changedText(response.result);
+      if (changed !== null) setNotice(changed);
       const reconciled = props.onEnded?.(response);
+      // FR-025: a commit that empties the box reads the template again. The reconcile read advances the generation (contract §8), so the read waits for it.
+      void Promise.resolve(reconciled).then(() => {
+        const now = live.current;
+        if (now.target !== null && now.worktreeKey !== null && BLANK.test(messageOf(now))) void openTemplate(now.worktreeKey, now.target);
+      });
       // Feature 003 FR-038: only a reconciled intended success starts the push.
       // The reconcile read advances the generation after the new HEAD (contract §8), so the push review waits for it.
       if (push && response.state === "succeeded") {
@@ -294,6 +516,32 @@ export function CommitTray(props: CommitTrayProps) {
     // During IME composition every key goes to the IME (plan.md Message row).
     if (event.repeat || event.nativeEvent.isComposing || composing) return;
     void activate();
+  }
+
+  // Plan.md "UI states": the Earlier messages and Start from template reasons.
+  const earlierReason = fixup?.kind === "fixup" ? EARLIER_FIXUP : target === null || snapshotId === null || worktreeKey === null ? BLOCKED_TEXT.loading : null;
+  const templateReason =
+    fixup?.kind === "fixup"
+      ? EARLIER_FIXUP
+      : template.state === "pending"
+        ? REVIEW_PENDING
+        : template.state === "unset"
+          ? TEMPLATE_UNSET
+          : template.state === "refused"
+            ? templateRefusal(template.path, template.reason, template.errno)
+            : null;
+  const templateLine = inserted !== null ? templateNote(inserted.path, inserted.scope) : template.state === "repositoryScoped" ? templateRepository(template.path, template.scope) : null;
+  const committer = identity?.committer ?? null;
+  const signoffText = !signoff || committer === null ? null : "keys" in committer ? signoffNoIdentity(committer.keys[0]!) : signoffLine(committer.name, committer.email);
+  function openAuthor() {
+    if (worktreeKey === null) return;
+    const prefill = author.applied ?? (identity?.author != null && !("keys" in identity.author) ? identity.author : null);
+    setAuthor(worktreeKey, { ...author, field: prefill === null ? "" : authorValue(prefill) });
+  }
+  function applyAuthor() {
+    if (worktreeKey === null || authorParsed === null || typeof authorParsed === "string") return;
+    setAuthor(worktreeKey, { applied: authorParsed, field: null });
+    focusField();
   }
 
   const shownReason = busy ? null : reason;
@@ -374,9 +622,33 @@ export function CommitTray(props: CommitTrayProps) {
       {spellMenu.menu}
       {/* The amend column spans the editor row and the lines below it, so the lines never run under it. */}
       <div className="flex flex-col items-start gap-1" style={{ gridColumn: "2", gridRow: "2 / span 2" }}>
-        {props.amend === undefined ? null : (
-          <AmendBox checked={amending !== null} reason={amendBlock} quiet={head?.state !== "unborn" && (props.operationState === "merging" || props.operationState === "rebasing")} onChange={(checked) => void toggleAmend(checked)} />
-        )}
+        {/* Plan.md D8: Amend last commit, then the Earlier messages and Commit options icon buttons. */}
+        <div className="flex items-start gap-1 self-stretch">
+          {props.amend === undefined ? null : (
+            <div className="min-w-0 flex-1">
+              <AmendBox checked={amending !== null} reason={amendBlock} quiet={head?.state !== "unborn" && (props.operationState === "merging" || props.operationState === "rebasing")} onChange={(checked) => void toggleAmend(checked)} />
+            </div>
+          )}
+          <EarlierMessages
+            reason={earlierReason}
+            read={() => bridge.readEarlierMessages(live.current.target ?? target!)}
+            onPick={(value) => {
+              const pending = insert(value);
+              return pending !== null;
+            }}
+            field={field}
+          />
+          <CommitOptionsMenu
+            signoff={signoff}
+            onSignoff={() => void (worktreeKey !== null && setSignoffKeys(writeSignoff(signoffKeys, worktreeKey, !signoff)))}
+            author={author.applied !== null}
+            onAuthor={openAuthor}
+            templateReason={templateReason}
+            onTemplate={() => void startTemplate()}
+            field={field}
+            buttonRef={optionsButton}
+          />
+        </div>
         {amending === null ? null : <p data-slot="amend-statement" className="self-stretch" style={COLUMN_TEXT}>{amendStatement(amending.headOid)}</p>}
         {trustShown ? (
           <p id={reasonId} className="flex items-start gap-2 self-stretch" style={COLUMN_TEXT}>
@@ -403,6 +675,37 @@ export function CommitTray(props: CommitTrayProps) {
         </p>
       </div>
       <div className="flex min-w-0 flex-col" style={{ gridColumn: "1" }}>
+        {/* Plan.md D8: the option line sits directly below the message editor. Each note wraps; nothing truncates. */}
+        {templateLine === null && signoffText === null && author.applied === null && author.field === null ? null : (
+          <div data-slot="option-line" className="flex flex-col items-start gap-0.5 py-1">
+            {templateLine === null ? null : <p className="break-words">{templateLine}</p>}
+            {signoffText === null ? null : <p className="break-words">{signoffText}</p>}
+            {author.field !== null ? (
+              <AuthorField
+                value={author.field}
+                error={authorReason}
+                onChange={(value) => worktreeKey !== null && setAuthor(worktreeKey, { ...author, field: value })}
+                onApply={applyAuthor}
+                onCancel={() => {
+                  if (worktreeKey !== null) setAuthor(worktreeKey, { ...author, field: null });
+                  optionsButton.current?.focus();
+                }}
+              />
+            ) : author.applied === null ? null : (
+              <span data-slot="author-chip" className="inline-flex max-w-full items-start gap-1 rounded-sm border border-control-border bg-hover-fill pl-2">
+                <span className="[overflow-wrap:anywhere]">{authorChip(authorValue(author.applied))}</span>
+                <IconButton
+                  icon={Cancel01Icon}
+                  label={AUTHOR_REMOVE}
+                  onClick={() => {
+                    if (worktreeKey !== null) setAuthor(worktreeKey, NO_AUTHOR);
+                    focusField();
+                  }}
+                />
+              </span>
+            )}
+          </div>
+        )}
         <GuideLines id={`${reasonId}-guide`} text={text} />
         {/* Plan.md D15 "Message editor": the lines wrap to the column and show their full text. */}
         {head === null ? null : <p className="break-words">{summaryLine(head, staged)}</p>}
@@ -435,6 +738,61 @@ export function CommitTray(props: CommitTrayProps) {
             </div>
           </DialogContent>
         </Dialog>
+      )}
+      {replace === null ? null : (
+        <AlertDialog.Root open onOpenChange={(open) => void (open || replace.resolve(false))}>
+          <DialogContent showCloseButton={false} initialFocus={cancelReplace} finalFocus={field} className="flex flex-col gap-2 sm:max-w-lg">
+            <DialogTitle>{REPLACE_TITLE}</DialogTitle>
+            <DialogDescription className="text-foreground">{REPLACE_BODY}</DialogDescription>
+            <div className="flex justify-end gap-2">
+              <Button ref={cancelReplace} variant="outline" onClick={() => replace.resolve(false)}>
+                Cancel
+              </Button>
+              <Button className="danger-button" onClick={() => replace.resolve(true)}>
+                {REPLACE_CONFIRM}
+              </Button>
+            </div>
+          </DialogContent>
+        </AlertDialog.Root>
+      )}
+    </div>
+  );
+}
+
+/** Plan.md D8 "Focus": the inline author field. Enter applies a valid value. Escape restores the earlier value. */
+function AuthorField({ value, error, onChange, onApply, onCancel }: { value: string; error: string | null; onChange(value: string): void; onApply(): void; onCancel(): void }) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => input.current?.focus(), []);
+  return (
+    <div className="flex flex-col gap-1 self-stretch">
+      <label htmlFor={id}>{AUTHOR_LABEL}</label>
+      <input
+        ref={input}
+        id={id}
+        value={value}
+        placeholder={AUTHOR_PLACEHOLDER}
+        spellCheck={false}
+        aria-invalid={error !== null}
+        aria-describedby={error === null ? undefined : `${id}-error`}
+        className="h-(--h-button) rounded-sm border border-control-border bg-surface px-2"
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            onApply();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
+          }
+        }}
+      />
+      {error === null ? null : (
+        <p id={`${id}-error`} className="flex items-start gap-1 break-words text-removed">
+          <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>{error}</span>
+        </p>
       )}
     </div>
   );

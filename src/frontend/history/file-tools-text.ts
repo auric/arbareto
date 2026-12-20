@@ -31,6 +31,7 @@ export const FILE_TOOL_TEXT = {
   versionLimit: "This version is larger than 512 MiB.", // board 14
   saveLimit: "Arbareto saves at most 1,000 files and 2 GiB at a time.", // board 14
   exists: "These files exist already. Arbareto wrote nothing:", // board 14
+  existsNoList: "Some target files exist already. Arbareto wrote nothing.", // approved 2026-12-14
   inRepository: "Save as does not write into this repository. Use Reset file to the version in this commit.",
   saveUnreadable: "Arbareto cannot check this folder. Pick another folder.",
   caseOnly: "Arbareto does not rename by letter case only.", // board 15
@@ -46,10 +47,15 @@ export const FILE_TOOL_TEXT = {
   renameLine: "Staged and unstaged changes move with the file.",
   rename: "Rename",
   cancel: "Cancel",
+  // Busy line in the status bar notice slot (approved by the user 2026-12-11).
+  openingDifftool: "Opening the diff tool…",
+  openingFile: "Opening the file…",
+  copyingVersion: "Copying this version…",
 } as const;
 
 export const difftoolName = (name: string) => `The diff tool name ${name} is not valid. Change it in Settings.`;
 export const unknownDifftool = (name: string) => `Git does not know the diff tool ${name}. Set its command in Settings.`;
+export const saving = (n: number) => (n === 1 ? "Saving…" : `Saving ${count.format(n)} files…`);
 /** Board 13: "<n> diff tools open", one: "1 diff tool open". */
 export const difftoolsOpen = (n: number) => (n === 1 ? "1 diff tool open" : `${count.format(n)} diff tools open`);
 export const targetExists = (path: string) => `${path} exists already.`; // board 15
@@ -130,7 +136,8 @@ export function openFileText(r: Response, label: string, version: "working" | "r
 /** Plan D12: the text of a `saveFiles` end. `file` names the one saved file. `exists` gives the text, then the paths. */
 export function saveText(r: Response, label: string, file: string | null): { text: string; paths?: string[] } | null {
   const result = resultOf(r);
-  if (r.state === "succeeded" && typeof result.saved === "number") return { text: saved(result.saved, file) };
+  // Contract Δ7: a Cancel after `saveClose done` gives `canceled {saved}`, because the files exist.
+  if ((r.state === "succeeded" || r.state === "canceled") && typeof result.saved === "number") return { text: saved(result.saved, file) };
   if (r.state === "succeeded" || r.state === "canceled") return null;
   if (r.code === "OUTPUT_LIMIT") return { text: T.saveLimit };
   if (r.code === "WORKBENCH_UNAVAILABLE" && result.reason === "exists" && Array.isArray(result.paths)) {

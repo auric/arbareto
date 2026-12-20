@@ -11,6 +11,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { Subprocess } from "bun";
 import policyFile from "../../src/contracts/git-environment.json";
 import wslProcess from "../../src/contracts/wsl-process.json";
+import rebaseEditor from "../../src/contracts/rebase-editor.json";
 import { GIT_PROCESS_DEADLINE_MS, IGNORE_TARGET_BYTES, NATIVE_CHUNK_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
 import { NATIVE } from "../../src/contracts/native-path";
 import { isIdentifier } from "../../src/contracts/operations";
@@ -50,6 +51,7 @@ import {
   type IndexPublishRequest,
   type FileToolsRunner,
   type FileMoveRequest,
+  type KeyFilesRequest,
   type FileMoveResult,
   type SaveCloseRequest,
   type SaveOpenRequest,
@@ -128,6 +130,13 @@ const DISPOSE_WAIT_MS = 10_000;
 
 type Policy = { remove: string[]; removePrefixes: string[]; set: Record<string, string>; indexFileVariable: string | null };
 const POLICIES: Record<string, Policy> = policyFile.policies;
+// Feature 023 plan.md D13: the shell `rebase` policy, until `git-environment.json` holds it (open integration task).
+const REBASE_POLICY: Policy = {
+  ...POLICIES.integrate!,
+  remove: [...POLICIES.integrate!.remove, "GIT_SEQUENCE_EDITOR", "ARBARETO_REBASE_PLAN"],
+  set: { ...POLICIES.integrate!.set, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: 'sh "$ARBARETO_REBASE_PLAN/editor.sh" message', GIT_SEQUENCE_EDITOR: 'sh "$ARBARETO_REBASE_PLAN/editor.sh" todo' },
+};
+const REBASE_PROGRAM = `${rebaseEditor.program.join("\n")}\n`;
 
 // The handshake records. A test can put a version 1 record here (feature 004 plan.md O-5).
 export interface TrustStore {
@@ -162,7 +171,7 @@ const SCRIPT_MODES = { matchingProbe: "search", submoduleWork: "read" } as const
 const WSL_START_CAP_MS = 60_000;
 const WSL_PREFIX = /^\\\\(?:wsl\$|wsl\.localhost)\\([^\\/]+)(?:[\\/](.*))?$/i;
 
-export type WslMode = "probe" | "read" | "mutation" | "network" | "search" | "remote" | "integrate" | "mergetool" | "difftool";
+export type WslMode = "probe" | "read" | "mutation" | "network" | "search" | "remote" | "integrate" | "mergetool" | "difftool" | "background";
 
 // The approved Linux Git of one distro (data-model §1). The shell takes it from its own parse of the probe output.
 export interface WslInstallation {
@@ -626,6 +635,8 @@ export function createBunRunner(options: BunRunnerOptions) {
   // A fixture process writes `<pid>-<creation time>` here (`recordProcess` of `HOST_SCRIPT`).
   const recordsDirectory = join(options.directory, "processes");
   const recoveryFolder = join(options.directory, "recovery");
+  // Feature 023 plan.md D5: the service writes each plan below it. The product shell uses `<launch>/rebase-plans`.
+  const rebasePlans = join(launchDirectory, "rebase-plans");
   for (const dir of [launchDirectory, recordsDirectory, recoveryFolder]) mkdirSync(dir, { recursive: true });
 
   const trustStore = options.trustStore ?? createTrustStore();
@@ -758,6 +769,9 @@ export function createBunRunner(options: BunRunnerOptions) {
     save: null as ((frame: { type: "saveOpen" | "saveWrite" | "saveClose" } & Record<string, unknown>) => unknown | Promise<unknown>) | null,
     // Feature 013 contract Δ4: a synthetic `fileMove` reply in place of the rename, after the request checks. Undefined renames.
     fileMove: null as ((request: FileMoveRequest) => FileMoveResult | undefined) | null,
+    // Feature 022 contract Δ5: the shell setting `remoteKeyFiles` (feature 003 data-model §10). `keyFilesFail` makes the settings write fail.
+    keyFiles: [] as { worktreeKey: string; remote: string; path: string }[],
+    keyFilesFail: false,
   };
   // Each WSL identity reply with its UNC path, in order.
   const wslIdentityLog: { path: string; reply: WslIdentityReply }[] = [];
@@ -1538,7 +1552,24 @@ export function createBunRunner(options: BunRunnerOptions) {
 
   // Mirrors `src-tauri/src/git_env.rs` `child_environment`. Windows variable names ignore case.
   function environment(call: GitCall): Record<string, string> {
-    const policy = Object.hasOwn(POLICIES, call.environmentPolicy) ? POLICIES[call.environmentPolicy] : undefined;
+    if (call.rebasePlan !== undefined) return { ...policyEnvironment(call, REBASE_POLICY), ARBARETO_REBASE_PLAN: rebasePlanFolder(call.rebasePlan) };
+    const env = policyEnvironment(call, Object.hasOwn(POLICIES, call.environmentPolicy) ? POLICIES[call.environmentPolicy] : undefined);
+    for (const key of Object.keys(env)) if (key.toUpperCase() === "ARBARETO_REBASE_PLAN") delete env[key];
+    return env;
+  }
+
+  // Feature 023 plan.md D13: the folder `<launch>/rebase-plans/<planId>` must exist with no link in it. The shell replaces `editor.sh` from its embedded copy.
+  function rebasePlanFolder(planId: string): string {
+    const folder = join(rebasePlans, planId);
+    for (const part of [rebasePlans, folder]) {
+      const st = lstatSync(part, { throwIfNoEntry: false });
+      if (st === undefined || !st.isDirectory() || st.isSymbolicLink()) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan folder");
+    }
+    writeFileSync(join(folder, "editor.sh"), REBASE_PROGRAM);
+    return folder.replaceAll("\\", "/");
+  }
+
+  function policyEnvironment(call: GitCall, policy: Policy | undefined): Record<string, string> {
     if (!policy || (call.transaction && !policy.indexFileVariable)) throw new RunnerRefusal("INVALID_REQUEST", "environment policy");
     const removed = new Set([...policy.remove, ...Object.keys(policy.set)].map((n) => n.toUpperCase()));
     const prefixes = policy.removePrefixes.map((p) => p.toUpperCase());
@@ -1896,6 +1927,8 @@ export function createBunRunner(options: BunRunnerOptions) {
       if (call.context.contextKind === "worktreeAdd") contexts.delete(call.context.bootstrapId);
       return execute(call, [target.program, ...call.arguments], target.cwd, env, recorded);
     }
+    // Feature 023 plan.md D11: the WSL plan route is not built.
+    if (call.rebasePlan !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan needs a Windows Git");
     // Contract §11 "Process launch": `--no-lazy-fetch` stays first, and `-C` takes the Linux directory.
     // Feature 002 contract Δ6: a script run gets `/bin/sh`, the script text, and the approved Git from the shell. `checkCall` checked its arguments.
     const run = inject.wslRun?.(call);
@@ -2484,6 +2517,28 @@ export function createBunRunner(options: BunRunnerOptions) {
       return wslMoveReply(await wslRun(request.operationId, command, null, walkBoundMs()));
     },
 
+    // Feature 022 contract Δ5 `keyFiles`, as the shell side must run it: only under a `started` `remote-change` marker, only for a Windows repository outside WSL.
+    // A move replaces the entry of the same worktree key and new name, as `settings.rs` `set_key_file` does, so the count never grows. A failed write keeps every entry.
+    async keyFiles(request: KeyFilesRequest) {
+      checkSyncRequest("keyFiles", request);
+      frames.push({ type: "keyFiles", ...structuredClone(request) });
+      if (inactive.has(request.operationId)) throw unknownTarget();
+      if (!workbenchMarked(request.operationId, ["remote-change"])) throw new RunnerRefusal("INVALID_REQUEST", "keyFiles action");
+      const repository = repositories.get(request.repositoryId);
+      if (repository === undefined) throw unknownTarget();
+      if (wslGits.has(repository.gitInstallationId) || process.platform !== "win32") throw new RunnerRefusal("INVALID_REQUEST", "keyFiles outside a Windows repository");
+      if (inject.keyFilesFail) return { result: "failed" as const };
+      const keys = new Set(request.worktreeKeys);
+      const hit = (k: { worktreeKey: string; remote: string }, remote: string) => keys.has(k.worktreeKey) && k.remote === remote;
+      const moved = new Set(inject.keyFiles.filter((k) => hit(k, request.remote)).map((k) => k.worktreeKey));
+      const to = request.to;
+      inject.keyFiles = inject.keyFiles.flatMap((k) => {
+        if (hit(k, request.remote)) return to === null ? [] : [{ ...k, remote: to }];
+        return to !== null && k.remote === to && moved.has(k.worktreeKey) ? [] : [k];
+      });
+      return { result: "saved" as const, count: moved.size };
+    },
+
     // Feature 013 contract Δ4 Save as frames, after the request checks. T038 tests the shell writes.
     // `native-runner.ts` `ask`: an abort resolves the stop at once, and an aborted signal sends nothing.
     async saveOpen(request: SaveOpenRequest, signal: AbortSignal) {
@@ -2694,6 +2749,7 @@ export function createBunRunner(options: BunRunnerOptions) {
     // Feature 005: the owned stand-in of the Recycle Bin, and the folder of the shadow folders.
     recycleBin,
     previewFolder,
+    rebasePlans,
     markers,
     trustStore,
     recordsDirectory,

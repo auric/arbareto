@@ -6,6 +6,7 @@
 import { isUtf8 } from "node:buffer";
 import type { ConfigScope } from "../contracts/envelope";
 import { REFLOG_SCAN_ENTRIES } from "../contracts/limits";
+import { hasUrlUserInfo, redactUrlUserInfo } from "../contracts/submodules";
 import { isObjectId, type ObjectFormat } from "./commands";
 import { latin1 } from "./read-steps";
 import { parseMaybeBool, urlHelper, type ConfigEntry } from "./trust";
@@ -209,6 +210,22 @@ export function parseStashList(stdout: Uint8Array, objectFormat: ObjectFormat): 
   return { entries: complete ? entries : entries.slice(0, REFLOG_SCAN_ENTRIES), complete };
 }
 
+// `stashHeadsArgs` (plan.md D4, 0.1.8): `%H`, `%gD`, and `%gd` of each record, each field ended with NUL. `%gD` has the `parseStashList` grammar.
+export function parseStashHeads(stdout: Uint8Array, objectFormat: ObjectFormat): { oid: string; selector: string }[] | null {
+  const raw = latin1(stdout);
+  if (raw === "") return [];
+  if (!raw.endsWith("\0")) return null;
+  const fields = raw.slice(0, -1).split("\0");
+  if (fields.length % 3 !== 0) return null;
+  const heads: { oid: string; selector: string }[] = [];
+  for (let at = 0; at < fields.length; at += 3) {
+    const [oid, gD, gd] = fields.slice(at, at + 3) as [string, string, string];
+    if (!isObjectId(oid, objectFormat) || !STASH_POSITION.test(gD) || gd === "") return null;
+    heads.push({ oid, selector: decoded(gd).text });
+  }
+  return heads;
+}
+
 // ---- Rebase walk (`rebaseWalkArgs`, plan.md D6) ----
 
 export interface WalkCommit {
@@ -312,6 +329,12 @@ export function parseTrackedStatus(stdout: Uint8Array, objectFormat: ObjectForma
   return counts && { records: counts.records, unmerged: counts.unmerged };
 }
 
+// Feature 023 plan.md D9: the changed records with a worktree column other than `.` (git-status(1) "Changed Tracked Entries").
+export function unstagedRecords(stdout: Uint8Array, objectFormat: ObjectFormat): number | null {
+  const list = statusRecords(stdout, objectFormat, false);
+  return list && list.filter(({ kind, record }) => kind !== "u" && record[3] !== ".").length;
+}
+
 // Contract Δ3 `worktree-remove`: `--untracked-files=all` and no `--ignored`. Changed, renamed, and unmerged records are tracked changes.
 export function parseWorktreeStatus(stdout: Uint8Array, objectFormat: ObjectFormat): { tracked: number; untracked: number } | null {
   const counts = statusCounts(stdout, objectFormat, true);
@@ -342,7 +365,7 @@ export interface ConfigView {
   readOnly: { local: ConfigReadOnly; global: ConfigReadOnly };
 }
 
-export type ConfigReadOnly = "multi-value" | "included" | "unreadable-value" | null;
+export type ConfigReadOnly = "multi-value" | "included" | "unreadable-value" | "credentials-in-value" | null;
 
 const VIEW_SCOPES = ["system", "global", "local", "worktree", "command"] as const;
 
@@ -365,6 +388,12 @@ const ENUMS: ReadonlyMap<string, { values: readonly string[]; read: (value: stri
 export function configReading(key: string, value: string | null): string | null {
   return BOOL_KEYS.has(key) ? boolReading(value) : (ENUMS.get(key)?.read ?? ((v: string | null) => v))(value);
 }
+
+// Feature 018 contract Δ6. Git `Documentation/config/http.adoc` gives the `http.proxy` form `[protocol://][user[:password]@]proxyhost[:port][/path]`.
+// So a value without `://` starts with its authority. The added prefix lets the 001 §7 parse see that authority, and leaves every other `://` to the parse.
+const PROXY_PREFIX = "x://";
+export const redactProxy = (value: string): string => redactUrlUserInfo(PROXY_PREFIX + value).slice(PROXY_PREFIX.length);
+export const proxyHasUserInfo = (value: string | null): boolean => value !== null && hasUrlUserInfo(PROXY_PREFIX + value);
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(b);
 
@@ -390,6 +419,7 @@ export function configView(listing: readonly ConfigEntry[], key: string, files: 
     if (inScope.length > 1) return "multi-value";
     if (inScope.length === 0) return null;
     if (fromInclude(listing, inScope[0]!, files[scope] ?? [])) return "included";
+    if (key === "http.proxy" && proxyHasUserInfo(inScope[0]!.value)) return "credentials-in-value";
     return type.kind === "bool" && configReading(key, inScope[0]!.value) === null ? "unreadable-value" : null;
   };
   const scopes = Object.fromEntries(VIEW_SCOPES.map((scope) => [scope, entries.filter((e) => e.scope === scope)])) as ConfigView["scopes"];

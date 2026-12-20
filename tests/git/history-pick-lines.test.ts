@@ -4,6 +4,7 @@
 // Feature 012 T061: `history-cherry-pick-lines` (spec US5, FR-062, SC-004; plan.md D5; data-model §6.1).
 // The commit changed lines 5 to 7 and 15 on a side branch. Oracles: the stated bytes, `git apply --index` of the hunk on a copy, and `git cherry-pick --no-commit` for all hunks.
 
+import { DEFAULT_VIEW } from "../../src/contracts/diff-view";
 import { describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -119,7 +120,7 @@ describe("cherry-pick lines refusals (data-model §6.1, spec FR-062)", () => {
       const l = await listingOf(service, v, c);
       const shown = await shownOf(service, v, l, "f.txt");
       const forged = new Uint8Array(Buffer.from(Buffer.from(shown.patch!, "base64").toString("latin1").replace("-line 15", "-line 99"), "latin1"));
-      const restore = registerHistoryRun(ACTION, (ctx, p, common) => observeHistory({ ...ctx, commits: { ...ctx.commits, shown: () => ({ patchId: shown.patchId, section: forged }) } }, p, common));
+      const restore = registerHistoryRun(ACTION, (ctx, p, common) => observeHistory({ ...ctx, commits: { ...ctx.commits, shown: () => ({ patchId: shown.patchId, section: forged, view: DEFAULT_VIEW }) } }, p, common));
       try {
         const read = await readOk(service, v.repositoryId);
         const before = visible(repo);

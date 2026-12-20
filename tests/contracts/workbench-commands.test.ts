@@ -29,7 +29,8 @@ const READS: [string, string[], string[]][] = [
   ["switch unreachable detached commit", wb.containsArgs(A, "sha1"), [...R, "for-each-ref", `--contains=${A}`, "--count=1", "--format=%(refname)"]],
   ["stash exists", commands.headRefExistsArgs("refs/stash"), [...R, "show-ref", "--exists", "refs/stash"]],
   ["stash value", wb.stashValueArgs(), [...R, "rev-parse", "--verify", "-q", "refs/stash"]],
-  ["stash reflog of the S checks and the drop step", wb.stashReflogArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--"]],
+  ["stash reflog of the drop step", wb.stashReflogArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--"]],
+  ["stash heads of the S checks and the push outcome (015 plan.md D4, 0.1.8)", wb.stashHeadsArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H%x00%gD%x00%gd", "-n", "2", "refs/stash", "--"]],
   ["discard changed paths", wb.changedPathsArgs(A, B, "sha1"), [...R, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, B]],
   // Feature 015 T083 (research.md R18 G3 and M1): the stash blob check and the Create branch checkout listing read the objects without replace refs.
   ["stash changed paths without replace refs", wb.changedPathsArgs(A, B, "sha1", true), [...R, "--no-replace-objects", "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, B]],
@@ -305,8 +306,9 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     ["reset hard", wb.resetArgs(S, "hard", "sha256"), [L, "reset", "--quiet", "--no-recurse-submodules", "--hard", S, "--"]],
     ["lightweight tag", wb.tagArgs("v1.0", A, null, "sha1"), [L, "tag", "--end-of-options", "v1.0", A]],
     ["annotated tag", wb.tagArgs("v1.0", A, "Release 1.0\n\nNotes", "sha1"), [L, "tag", "-m", "Release 1.0\n\nNotes", "--end-of-options", "v1.0", A]],
-    ["cherry-pick", wb.cherryPickArgs(A, null, "sha1"), [L, "cherry-pick", A]],
-    ["cherry-pick a merge with -m 2", wb.cherryPickArgs(A, 2, "sha1"), [L, "cherry-pick", "-m", "2", A]],
+    ["cherry-pick", wb.cherryPickArgs([A], null, false, "sha1"), [L, "cherry-pick", A]],
+    ["cherry-pick two commits with -x", wb.cherryPickArgs([A, B], null, true, "sha1"), [L, "cherry-pick", "-x", A, B]],
+    ["cherry-pick a merge with -m 2", wb.cherryPickArgs([A], 2, false, "sha1"), [L, "cherry-pick", "-m", "2", A]],
     ["revert", wb.revertCommitArgs(A, null, "sha1"), [L, "revert", "--no-edit", A]],
     ["revert a merge with -m 1", wb.revertCommitArgs(S, 1, "sha256"), [L, "revert", "--no-edit", "-m", "1", S]],
     ["abort a cherry-pick", sc.abortArgs("cherry-picking"), [L, "cherry-pick", "--abort"]],
@@ -326,9 +328,10 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
   });
 
   // Research.md R4: cherry-pick and revert pass no `--`, and no option changes Git's own message, signing, or empty-commit rule.
-  test("cherry-pick and revert pass no --, no hook bypass, and no signing or empty-commit option", () => {
-    for (const [, args] of COMMIT_STEPS.filter(([, a]) => a[1] === "cherry-pick" || a[1] === "revert").filter(([, a]) => !a.includes("--abort") && !a.includes("--continue"))) {
-      for (const item of ["--", "-x", "-s", "-n", "--no-gpg-sign", "--allow-empty", "--empty", "--no-verify", "--edit"]) expect(args).not.toContain(item);
+  test("cherry-pick and revert pass no --, no hook bypass, no signing or empty-commit option, and -x only with recordOrigin", () => {
+    for (const [name, args] of COMMIT_STEPS.filter(([, a]) => a[1] === "cherry-pick" || a[1] === "revert").filter(([, a]) => !a.includes("--abort") && !a.includes("--continue"))) {
+      // Feature 017 spec FR-055: only a step with `recordOrigin` passes -x.
+      for (const item of ["--", "-x", "-s", "-n", "--no-gpg-sign", "--allow-empty", "--empty", "--no-verify", "--edit"]) if (!(item === "-x" && name.includes("-x"))) expect(args).not.toContain(item);
     }
   });
 
@@ -352,10 +355,12 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     throws(() => wb.tagNameCheckArgs(""));
     throws(() => wb.tagNameCheckArgs("a\0b"));
     for (const mainline of [0, 65, 1.5, -1]) {
-      throws(() => wb.cherryPickArgs(A, mainline, "sha1"));
+      throws(() => wb.cherryPickArgs([A], mainline, false, "sha1"));
       throws(() => wb.revertCommitArgs(A, mainline, "sha1"));
     }
-    throws(() => wb.cherryPickArgs("HEAD", null, "sha1"));
+    throws(() => wb.cherryPickArgs(["HEAD"], null, false, "sha1"));
+    throws(() => wb.cherryPickArgs([], null, false, "sha1"));
+    throws(() => wb.cherryPickArgs([A, B], 1, false, "sha1"));
     throws(() => wb.parentsArgs("-x", "sha1"));
     throws(() => wb.commitIsAncestorArgs("main", "sha1"));
     throws(() => sc.abortArgs("sequencer-active" as "merging"));

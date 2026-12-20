@@ -76,6 +76,24 @@ export function parseTreeListing(raw: Uint8Array, objectFormat: ObjectFormat): T
   return entries;
 }
 
+// Data-model §4.1: the folder value. Folders first, then `compareNames` (005 FR-015). The record keeps its Git index.
+export const folderValue = (f: Folder) => ({
+  folderId: f.folderId,
+  pathBytes: b64(f.path),
+  entries: f.entries
+    .toSorted((a, b) => Number(folderSide(b.kind)) - Number(folderSide(a.kind)) || compareNames(a.name, b.name))
+    .map((e) => ({ record: e.record, kind: e.kind, nameBytes: b64(e.name) })),
+  completeness: f.reason === null ? { state: "complete" } : { state: "limited", code: "OUTPUT_LIMIT", reason: f.reason, shown: 0 },
+});
+
+// Gives `encodedBytes(value)` and does not encode the entries. Each entry string is ASCII and needs no JSON escape: base64 and the `TreeKind` names.
+// An entry is `{"record":<digits>,"kind":"<kind>","nameBytes":"<base64>"}`: 36 fixed bytes.
+export function folderBytes(value: ReturnType<typeof folderValue>): number {
+  let bytes = encodedBytes({ ...value, entries: [] }) + Math.max(0, value.entries.length - 1);
+  for (const e of value.entries) bytes += 36 + String(e.record).length + e.kind.length + e.nameBytes.length;
+  return bytes;
+}
+
 export interface CommitTreesOptions {
   runner: GitRunner;
   trust: Trust;
@@ -120,16 +138,6 @@ export function createCommitTrees({ runner, trust }: CommitTreesOptions) {
     return entries;
   }
 
-  // Data-model §4.1: the folder value. Folders first, then `compareNames` (005 FR-015). The record keeps its Git index.
-  const folderValue = (f: Folder) => ({
-    folderId: f.folderId,
-    pathBytes: b64(f.path),
-    entries: f.entries
-      .toSorted((a, b) => Number(folderSide(b.kind)) - Number(folderSide(a.kind)) || compareNames(a.name, b.name))
-      .map((e) => ({ record: e.record, kind: e.kind, nameBytes: b64(e.name) })),
-    completeness: f.reason === null ? { state: "complete" } : { state: "limited", code: "OUTPUT_LIMIT", reason: f.reason, shown: 0 },
-  });
-
   // One result: the encoded size so far and the folder values in path order (contract Δ3 "Bounds").
   interface Result {
     bytes: number;
@@ -150,12 +158,12 @@ export function createCommitTrees({ runner, trust }: CommitTreesOptions) {
     else if (kept + listed.length > FILE_TREE_RETAINED_RECORDS) folder.reason = "FILE_TREE_RETAINED_RECORDS";
     else folder.entries = listed;
     let value = folderValue(folder);
-    let bytes = encodedBytes(value) + (result.folders.length === 0 ? 0 : 1);
+    let bytes = folderBytes(value) + (result.folders.length === 0 ? 0 : 1);
     if (folder.reason === null && result.bytes + bytes > COMMIT_CHANGES_RESULT_BYTES) {
       folder.entries = [];
       folder.reason = "COMMIT_CHANGES_RESULT_BYTES";
       value = folderValue(folder);
-      bytes = encodedBytes(value) + (result.folders.length === 0 ? 0 : 1);
+      bytes = folderBytes(value) + (result.folders.length === 0 ? 0 : 1);
     }
     result.bytes += bytes;
     result.folders.push(value);

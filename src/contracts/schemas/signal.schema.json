@@ -1,0 +1,80 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "yield"
+        },
+        "operationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "type",
+        "operationId"
+      ],
+      "additionalProperties": false,
+      "title": "YieldSignal"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "windowShown"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "title": "WindowShownSignal"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "backgroundSettings"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "minutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 1440
+        },
+        "remotes": {
+          "type": "string",
+          "enum": [
+            "default",
+            "all"
+          ]
+        },
+        "sshClient": {
+          "type": "string",
+          "enum": [
+            "git",
+            "plink"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "enabled",
+        "minutes",
+        "remotes",
+        "sshClient"
+      ],
+      "additionalProperties": false,
+      "title": "BackgroundSettingsSignal"
+    }
+  ],
+  "title": "ShellSignal"
+}

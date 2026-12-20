@@ -11,11 +11,14 @@ import {
   MutationRequest,
   ProcessReply,
   ProcessRequest,
+  ShellSignal,
   TrustRecord,
   TrustReply,
   TrustRequest,
   WslRequest,
 } from "./channel";
+import { ReadCommandLogResult, SaveTextFileResult } from "./command-log";
+import { ChangedResult } from "./commit-options";
 import {
   ApproveTrustResult,
   ChooseGitResult,
@@ -37,6 +40,7 @@ import {
   ReadBlameResult,
   ReadBranchesResult,
   ReadCommitChangesResult,
+  ReadCompareChangesResult,
   ReadCommitFileResult,
   ReadGitSettingsResult,
   ReadComparisonResult,
@@ -50,10 +54,21 @@ import {
   ReadHistoryRowsResult,
   ReadRefsResult,
   ReadStashesResult,
+  ReadCommitIdentityResult,
+  ReadEarlierMessagesResult,
+  ReadCommitTemplateResult,
+  ReadFixupTargetResult,
+  ReadRebaseRangeResult,
+  ListRemotesResult,
+  ResolveRevisionResult,
+  FindHistoryRowResult,
   ReadTrackingResult,
   ReadTrustResult,
   ReadWorkspaceResult,
   ReadWorktreesResult,
+  ReadBisectResult,
+  ReadWorkingFileResult,
+  SearchFilesResult,
   RecentRepositoriesResult,
   RegistrationResult,
   RemoveDictionaryResult,
@@ -70,6 +85,7 @@ import {
   RunWorkbenchResult,
   SearchHistoryResult,
   ServiceEnvelope,
+  ServiceEvent,
   SessionResult,
   SyncResult,
   SyncSettingsResult,
@@ -112,6 +128,8 @@ export const EXPORTED = {
   // Feature 004 contract Δ3 and Δ10.
   "read-branches-result": ReadBranchesResult,
   "read-worktrees-result": ReadWorktreesResult,
+  // Feature 024 contract Δ2.
+  "read-bisect-result": ReadBisectResult,
   "read-git-settings-result": ReadGitSettingsResult,
   "review-workbench-result": ReviewWorkbenchResult,
   "run-workbench-result": RunWorkbenchResult,
@@ -133,6 +151,19 @@ export const EXPORTED = {
   "save-files-result": SaveFilesResult,
   // Feature 015 contract Δ3 and Δ10.
   "read-stashes-result": ReadStashesResult,
+  // Feature 020 contract Δ4 to Δ7.
+  "read-commit-identity-result": ReadCommitIdentityResult,
+  "read-earlier-messages-result": ReadEarlierMessagesResult,
+  "read-commit-template-result": ReadCommitTemplateResult,
+  "read-fixup-target-result": ReadFixupTargetResult,
+  // Feature 020 contract Δ3: one entry of `result.changed` of a `commit` response.
+  "commit-changed-result": ChangedResult,
+  "read-rebase-range-result": ReadRebaseRangeResult,
+  // Feature 022 contract Δ3.
+  "list-remotes-result": ListRemotesResult,
+  // Feature 019 contract Δ3 and Δ5.
+  "resolve-revision-result": ResolveRevisionResult,
+  "find-history-row-result": FindHistoryRowResult,
   // Feature 006 contract Δ3 and Δ10.
   "list-dictionaries-result": ListDictionariesResult,
   "read-dictionary-result": ReadDictionaryResult,
@@ -144,6 +175,14 @@ export const EXPORTED = {
   // Feature 014 contract Δ3 and Δ10.
   "read-tree-result": ReadTreeResult,
   "read-tree-file-result": ReadTreeFileResult,
+  // Feature 018 contract Δ1 and Δ3.
+  "read-command-log-result": ReadCommandLogResult,
+  "save-text-file-result": SaveTextFileResult,
+  // Feature 026 contract Δ1 and Δ2.
+  "search-files-result": SearchFilesResult,
+  "read-working-file-result": ReadWorkingFileResult,
+  // Feature 016 contract Δ3 and Δ7.
+  "read-compare-changes-result": ReadCompareChangesResult,
   handshake: Handshake,
   "handshake-reply": HandshakeReply,
   "trust-record": TrustRecord,
@@ -154,6 +193,9 @@ export const EXPORTED = {
   "trust-request": TrustRequest,
   "trust-reply": TrustReply,
   "wsl-request": WslRequest,
+  // Feature 027 contract Δ1 and Δ3.
+  signal: ShellSignal,
+  event: ServiceEvent,
 } as const;
 
 const SUFFIX = ".schema.json";

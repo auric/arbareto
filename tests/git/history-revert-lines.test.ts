@@ -4,6 +4,7 @@
 // Feature 012 T018: `history-revert-lines` (spec US3, FR-029 to FR-033, SC-004; plan.md D5; data-model §6).
 // The commit changed lines 5 to 7 and 15 (research.md R2 P3). Oracles: the stated bytes, `git apply -R --index` of the hunk on a copy, and `git revert --no-commit` for all hunks.
 
+import { DEFAULT_VIEW } from "../../src/contracts/diff-view";
 import { describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -191,7 +192,7 @@ describe("revert lines refusals (data-model §6, spec FR-032)", () => {
       const shown = await shownOf(service, v, l, "f.txt");
       // The hunk keeps its form, but its new side names a line that C does not hold.
       const forged = new Uint8Array(Buffer.from(Buffer.from(shown.patch!, "base64").toString("latin1").replace("+c15", "+c99"), "latin1"));
-      const restore = registerHistoryRun(ACTION, (ctx, p, common) => observeHistory({ ...ctx, commits: { ...ctx.commits, shown: () => ({ patchId: shown.patchId, section: forged }) } }, p, common));
+      const restore = registerHistoryRun(ACTION, (ctx, p, common) => observeHistory({ ...ctx, commits: { ...ctx.commits, shown: () => ({ patchId: shown.patchId, section: forged, view: DEFAULT_VIEW }) } }, p, common));
       try {
         const read = await readOk(service, v.repositoryId);
         const before = visible(repo);

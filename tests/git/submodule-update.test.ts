@@ -379,6 +379,8 @@ describe("trust (contract §12 \"Trust\", \"Update protocol\" step 3)", () => {
       service.runner.inject.confirmRun = "declined";
       const { response, from } = await updated(service, superOf(b));
       expect(confirmRuns(service)).toHaveLength(1);
+      // Feature 025 contract Δ4: the confirmation names Update submodules.
+      expect(confirmRuns(service)[0]!.action).toBe("submodule-update");
       expect(confirmRuns(service)[0]!.callsBefore).toBeLessThanOrEqual(service.runner.calls.length);
       expect({ outcome: outcome(response), steps: updateSteps(service, from).length, canaries: ranCanaries(b) }).toEqual({ outcome: { state: "canceled", code: "CANCELED" }, steps: 0, canaries: [] });
       expect(f29State(b)).toEqual(before);

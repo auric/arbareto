@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
@@ -25,6 +26,7 @@ use crate::ipc::{
 use crate::jobs::{Job, Supervisor};
 use crate::lifecycle::{self, Action, Event, Host};
 use crate::links::{self, Launcher};
+use crate::network::{self, NETWORK_FACTS};
 use crate::process_requests::{
     CHUNK_BYTES, Config, ConfirmedGit, Owned, ProcessRequests, ReplySink, WALK_DEADLINE_MS,
     decode_strict, is_identifier, native_path, path, wait,
@@ -36,10 +38,11 @@ use crate::schema::mutation_request::MutationRequest;
 use crate::schema::trust_reply::ConfirmRunReplyResult;
 use crate::schema::{self, reply, trust_request::TrustRequest};
 use crate::settings::{
-    self, Confirm, Damaged, Marker, Markers, SavedGit, Settings, Spelling, Started, StartedReply,
-    SwitchChoice, SyncSettings, Trust,
+    self, BackgroundFetch, BackgroundRemotes, Confirm, Damaged, KeyFile, Marker, Markers, SavedGit,
+    Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice, SyncSettings, Trust,
 };
 use crate::spawn::{Input, SpawnRequest, spawn};
+use crate::update_check::{self, Step};
 use crate::wsl;
 
 /// tauri-build copies `externalBin` next to the application executable without the target triple (tauri-build lib.rs:140-167).
@@ -49,6 +52,8 @@ const SIDECAR: &str = "arbareto-git.exe";
 const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 /// The progress event of the main window. Contract §2 names no channel for progress events.
 const PROGRESS_EVENT: &str = "operation-progress";
+/// Feature 027 contract Δ1: the window event of the `backgroundFetch` event.
+const BACKGROUND_FETCH_EVENT: &str = "background-fetch";
 
 const INVALID: &str = "INVALID_REQUEST";
 const UNAVAILABLE: &str = "SERVICE_UNAVAILABLE";
@@ -69,6 +74,53 @@ pub struct Stores {
     pub trust: Arc<Trust>,
     /// The `worktreeKey` of the last succeeded registration. `None` without an open workspace.
     pub current: Mutex<Option<String>>,
+    /// Lock order: `settings` first, then `key_moves`.
+    pub key_moves: Mutex<KeyMoves>,
+}
+
+/// The most `keyFiles` moves that the shell keeps. A pick that an older move can overlap refuses.
+const KEY_MOVES: usize = 256;
+
+/// The `keyFiles` moves of this shell run (022 contract Δ5): the count of all moves, and the last `KEY_MOVES` worktree keys and old remote names.
+#[derive(Default)]
+pub struct KeyMoves {
+    total: u64,
+    recent: VecDeque<(Vec<String>, String)>,
+}
+
+impl KeyMoves {
+    fn record(&mut self, keys: &[&str], remote: &str) {
+        if self.recent.len() == KEY_MOVES {
+            self.recent.pop_front();
+        }
+        let keys = keys.iter().map(|key| key.to_string()).collect();
+        self.recent.push_back((keys, remote.to_string()));
+        self.total += 1;
+    }
+
+    /// True when a move after `since` renamed or removed `remote` for `key`, or when the log no longer holds every move after `since`.
+    fn moved(&self, since: u64, key: &str, remote: &str) -> bool {
+        let count = self.total - since;
+        count > self.recent.len() as u64
+            || self
+                .recent
+                .iter()
+                .rev()
+                .take(count as usize)
+                .any(|(keys, moved)| moved == remote && keys.iter().any(|saved| saved == key))
+    }
+}
+
+/// Feature 022 contract Δ5 `keyFiles`. The move counts before the write: Git has already renamed or removed the remote.
+fn write_key_files(
+    stores: &Stores,
+    keys: &[&str],
+    remote: &str,
+    to: Option<&str>,
+) -> Option<usize> {
+    let mut saved = lock(&stores.settings);
+    lock(&stores.key_moves).record(keys, remote);
+    settings::save_key_files(&stores.settings_path, &mut saved, keys, remote, to)
 }
 
 /// The compiled Git service, its Job, and the frame routes of its pipes (contract §1 and §6).
@@ -98,6 +150,12 @@ pub struct Service {
     closing: AtomicBool,
     /// Set before the main window goes, so `RunEvent::Exit` always sees it.
     relaunch: AtomicBool,
+    /// Feature 018 data-model §4: the update check result of this application start.
+    update: update_check::Status,
+    /// Feature 027 contract Δ2: the last `backgroundSettings` signal of this service session.
+    background: Mutex<Option<Value>>,
+    /// Feature 027 contract Δ3: the last OS read of the main window. True when visible and not minimized.
+    shown: AtomicBool,
 }
 
 impl Service {
@@ -164,6 +222,9 @@ impl Service {
             exits: AtomicU64::new(0),
             closing: AtomicBool::new(false),
             relaunch: AtomicBool::new(false),
+            update: update_check::Status::default(),
+            background: Mutex::new(None),
+            shown: AtomicBool::new(false),
         });
         let native: Weak<Service> = Arc::downgrade(&service);
         let native: Weak<dyn NativeFirst> = native;
@@ -215,6 +276,13 @@ impl Service {
                 .map(|stores| lock(&stores.settings).sync.clone())
                 .unwrap_or_default()
         }));
+        let me = Arc::downgrade(&service);
+        service
+            .requests
+            .set_key_files_write(Box::new(move |keys, remote, to| {
+                let me = me.upgrade()?;
+                write_key_files(me.stores.get()?, keys, remote, to)
+            }));
         service.requests.set_running(Arc::clone(&service.running));
         let me = Arc::downgrade(&service);
         service.requests.set_startup_git(Box::new(move |git| {
@@ -275,9 +343,16 @@ impl Service {
     }
 
     /// Sends the startup handshake and waits for its reply. An error means that no service session runs (contract §2).
-    pub fn connect(&self, facts: Facts, stores: Stores) -> Result<(), Event> {
+    pub fn connect(self: &Arc<Self>, facts: Facts, stores: Stores) -> Result<(), Event> {
         self.facts.get_or_init(|| facts);
-        self.stores.get_or_init(|| stores);
+        let stores = self.stores.get_or_init(|| stores);
+        // Feature 027 contract Δ4: a set yield event sends `yield` with the `operationId` of the background fetch.
+        let me = Arc::downgrade(self);
+        stores.markers.set_yield(Box::new(move |operation_id| {
+            if let Some(me) = me.upgrade() {
+                me.signal(reply::yield_signal(operation_id));
+            }
+        }));
         self.open_session(false)
     }
 
@@ -300,6 +375,12 @@ impl Service {
                 *connected = true;
                 self.requests.set_session(&session_id);
                 self.ipc.set_session(Some(session_id));
+                drop(connected);
+                // Feature 027 contract Δ2: each new service session gets the stored values.
+                let mut sent = lock(&self.background);
+                *sent = None;
+                let signal = background_signal(&lock(&stores.settings), NETWORK_FACTS);
+                push_background(signal, &mut sent, &|signal| self.signal(signal));
                 return Ok(());
             }
         }
@@ -373,6 +454,9 @@ impl Service {
             Some(Routed::Renderer(ToRenderer::Progress(progress))) => {
                 let _ = self.app.emit_to(MAIN_WINDOW, PROGRESS_EVENT, progress);
             }
+            Some(Routed::Renderer(ToRenderer::Event(event))) => {
+                let _ = self.app.emit_to(MAIN_WINDOW, BACKGROUND_FETCH_EVENT, event);
+            }
             Some(Routed::Process(frame)) => self.requests.handle_frame(&frame),
             Some(Routed::Handshake(frame)) => {
                 let _ = handshake.send(session_id(&frame));
@@ -389,6 +473,13 @@ impl Service {
         frame.insert("kind".to_string(), json!(kind));
         frame.insert(kind.to_string(), body);
         write(&self.stdin, &Value::Object(frame).to_string());
+    }
+
+    /// Feature 027 contract Δ3: a `signal` frame goes only to a service with a completed handshake.
+    fn signal(&self, signal: Value) {
+        if *lock(&self.connected) {
+            self.send("signal", signal);
+        }
     }
 
     /// The `mutation` frames of contract §6 "Channel frames".
@@ -453,7 +544,9 @@ impl Service {
                 let paths = submodule_paths.into_iter().map(String::from).collect();
                 // `trust_request` refused a negative count.
                 let unchecked = u64::try_from(unchecked_count).unwrap_or(0);
-                self.confirm_run(root, paths, program_count.get(), unchecked, call_id);
+                // `trust_request` checked the action against the frame schema.
+                let action = fields["action"].as_str().unwrap_or_default().to_string();
+                self.confirm_run(root, action, paths, program_count.get(), unchecked, call_id);
             }
         });
         if let Err(code) = handled {
@@ -488,6 +581,7 @@ impl Service {
     fn confirm_run(
         self: &Arc<Self>,
         root: PathBuf,
+        action: String,
         paths: Vec<String>,
         program_count: u64,
         unchecked_count: u64,
@@ -498,8 +592,14 @@ impl Service {
         let exits = self.exits.load(Ordering::SeqCst);
         std::thread::spawn(move || {
             let current = || me.exits.load(Ordering::SeqCst) == exits;
-            let approved =
-                dialogs::confirm_run(&*me.dialogs, &root, &paths, program_count, unchecked_count);
+            let approved = dialogs::confirm_run(
+                &*me.dialogs,
+                &root,
+                &action,
+                &paths,
+                program_count,
+                unchecked_count,
+            );
             let result = if approved && current() {
                 ConfirmRunReplyResult::Approved
             } else {
@@ -603,8 +703,21 @@ impl Service {
     }
 
     /// Feature 005 plan.md D7: binds the main window handle for the Recycle Bin `SetOwnerWindow`.
+    /// Feature 027 contract Δ3: `windowShown` counts changes from the OS window state at this bind.
     pub fn bind_owner_window(&self, hwnd: isize) {
         self.requests.set_owner_window(Box::new(move || Some(hwnd)));
+        self.shown
+            .store(network::window(Some(hwnd)).shown(), Ordering::SeqCst);
+    }
+
+    /// Feature 027 contract Δ3 `windowShown`: `lib.rs` calls it on `Resized` and `Focused(true)` of the main window.
+    /// It runs on the event loop thread, and a pipe write can block, so the signal goes out on its own thread.
+    pub fn window_changed(self: &Arc<Self>) {
+        let window = network::window(self.requests.owner_window());
+        push_window(&self.shown, window, &|signal| {
+            let me = Arc::clone(self);
+            std::thread::spawn(move || me.signal(signal));
+        });
     }
 
     /// Feature 013 contract Δ4 `shellOpen`: registers the Windows launch after the walk.
@@ -666,6 +779,9 @@ impl Host for Arc<Service> {
 impl NativeFirst for Service {
     fn prepare(&self, operation: &str, payload: &Value) -> Result<Option<Prepared>, Ended> {
         let stores = self.stores.get().ok_or(UNAVAILABLE)?;
+        if operation == "checkForUpdate" {
+            return check_for_update(stores, &self.update, env!("ARBARETO_RELEASE_CHANNEL"));
+        }
         prepare(
             stores,
             &*self.dialogs,
@@ -689,19 +805,47 @@ impl NativeFirst for Service {
             return licence_link(&links::Shell, payload);
         }
         if operation == "openReleaseLink" {
-            return release_link(&links::Shell, env!("ARBARETO_RELEASE_CHANNEL"), payload);
+            let available = self.update.available();
+            return release_link(
+                &links::Shell,
+                env!("ARBARETO_RELEASE_CHANNEL"),
+                payload,
+                available.as_deref(),
+            );
+        }
+        // Feature 018 contract Δ3.
+        if operation == "saveTextFile" {
+            return dialogs::save_text_file(&*self.dialogs, payload)
+                .map(Some)
+                .map_err(Into::into);
+        }
+        if operation == "readUpdateStatus" {
+            return Ok(Some(self.update.read()));
         }
         let stores = self.stores.get().ok_or(UNAVAILABLE)?;
-        answer(
+        if operation == "setUpdateCheck" {
+            let enabled = update_check::set(env!("ARBARETO_RELEASE_CHANNEL"), payload)?;
+            let mut settings = lock(&stores.settings);
+            settings.update_check = enabled;
+            let _ = settings::save(&stores.settings_path, &settings);
+            return Ok(Some(json!({ "ok": true })));
+        }
+        native_answer(
             stores,
             &*self.dialogs,
             &self.environment,
+            &self.background,
+            &|signal| self.signal(signal),
             operation,
             payload,
         )
     }
 
     fn finish(&self, operation: &str, prepared: &Prepared, response: Value) -> Value {
+        if operation == "checkForUpdate" {
+            self.update.finish(&response);
+            return response;
+        }
         let Some(stores) = self.stores.get() else {
             return response;
         };
@@ -791,6 +935,57 @@ fn registered_root(operation: &str, response: &Value) -> Option<PathBuf> {
         .flatten()
 }
 
+/// Feature 027 contract Δ2: the native answer, then the `backgroundSettings` signal when one of its four values changed.
+fn native_answer(
+    stores: &Stores,
+    native: &dyn Native,
+    environment: &[(OsString, OsString)],
+    sent: &Mutex<Option<Value>>,
+    write: &dyn Fn(Value),
+    operation: &str,
+    payload: &Value,
+) -> Result<Option<Value>, Ended> {
+    let answered = answer(stores, native, environment, operation, payload);
+    // `sent` first, so two answers write their signals in the order of their settings reads.
+    let mut sent = lock(sent);
+    let signal = background_signal(&lock(&stores.settings), NETWORK_FACTS);
+    push_background(signal, &mut sent, write);
+    answered
+}
+
+/// Feature 027 contract Δ2: the `backgroundSettings` signal of the stored values.
+/// FR-023: without network facts, the signal sends `enabled: false`, so the service starts no schedule.
+fn background_signal(settings: &Settings, available: bool) -> Value {
+    let fetch = settings.background_fetch;
+    let client = match settings.sync.ssh_client {
+        SshClient::Git => "git",
+        SshClient::Plink => "plink",
+    };
+    reply::background_settings(
+        fetch.enabled && available,
+        fetch.minutes,
+        fetch.remotes.text(),
+        client,
+    )
+}
+
+/// Feature 027 contract Δ3: writes `windowShown` only when the window changed from not shown to shown.
+fn push_window(last: &AtomicBool, window: network::Window, write: &dyn Fn(Value)) {
+    let shown = window.shown();
+    if !last.swap(shown, Ordering::SeqCst) && shown {
+        write(reply::window_shown());
+    }
+}
+
+/// Feature 027 contract Δ2: writes `signal` when it differs from the last sent one.
+/// The caller holds `sent` over the write, so an older signal never arrives last.
+fn push_background(signal: Value, sent: &mut Option<Value>, write: &dyn Fn(Value)) {
+    if sent.as_ref() != Some(&signal) {
+        write(signal.clone());
+        *sent = Some(signal);
+    }
+}
+
 /// The native answer of `listRecentRepositories` and `removeRecentRepository` (contract §3). No folder check and no process.
 /// Feature 003 contract Δ3: the six settings operations. `Ok(None)` is a canceled picker.
 /// Feature 004 contract Δ3: `setSwitchChoice` stores data-model §13 `switchChoice` and answers the same settings result.
@@ -809,6 +1004,24 @@ fn answer(
         };
         let mut settings = lock(&stores.settings);
         settings.switch_choice = choice;
+        let _ = settings::save(&stores.settings_path, &settings);
+        return Ok(Some(settings_result(&settings)));
+    }
+    // Feature 027 contract Δ2 `setBackgroundFetch`: data-model §1. A value outside its range writes nothing.
+    if operation == "setBackgroundFetch" {
+        let remotes = match payload["remotes"].as_str() {
+            Some("default") => BackgroundRemotes::Default,
+            Some("all") => BackgroundRemotes::All,
+            _ => return Err(INVALID.into()),
+        };
+        let minutes = payload["minutes"]
+            .as_u64()
+            .and_then(|minutes| u32::try_from(minutes).ok())
+            .ok_or(INVALID)?;
+        let enabled = payload["enabled"].as_bool().ok_or(INVALID)?;
+        let fetch = BackgroundFetch::new(enabled, minutes, remotes)?;
+        let mut settings = lock(&stores.settings);
+        settings.background_fetch = fetch;
         let _ = settings::save(&stores.settings_path, &settings);
         return Ok(Some(settings_result(&settings)));
     }
@@ -832,12 +1045,23 @@ fn answer(
         "listRecentRepositories" | "removeRecentRepository"
     ) {
         // A picker shows without the settings lock, so no `remote` run waits for it. Only the changed fields go back.
-        let before = lock(&stores.settings).sync.clone();
+        let (before, since) = {
+            let settings = lock(&stores.settings);
+            (settings.sync.clone(), lock(&stores.key_moves).total)
+        };
         let mut after = before.clone();
         if !putty::settings_operation(&mut after, native, environment, operation, payload)? {
             return Ok(None);
         }
         let mut settings = lock(&stores.settings);
+        // 022 contract Δ5: a Rename or Remove of the picked remote ran during the pick, so the picked name is gone.
+        let text = |key: &str| payload[key].as_str().unwrap_or_default();
+        if operation == "chooseSyncPath"
+            && text("target") == "remoteKey"
+            && lock(&stores.key_moves).moved(since, text("worktreeKey"), text("remote"))
+        {
+            return Err("UNKNOWN_TARGET".into());
+        }
         if after != before {
             merge(&mut settings.sync, &before, after);
             let _ = settings::save(&stores.settings_path, &settings);
@@ -877,20 +1101,48 @@ fn licence_link(launcher: &dyn Launcher, payload: &Value) -> Result<Option<Value
     ))
 }
 
+/// Feature 018 plan.md D8: the setting and the build channel decide before any service call. `channel` is the build channel.
+fn check_for_update(
+    stores: &Stores,
+    update: &update_check::Status,
+    channel: &str,
+) -> Result<Option<Prepared>, Ended> {
+    let enabled = lock(&stores.settings).update_check;
+    match update.begin(
+        channel,
+        enabled,
+        env!("CARGO_PKG_REPOSITORY"),
+        env!("CARGO_PKG_VERSION"),
+    )? {
+        Step::Answer(status) => Err(Ended::Answered(status)),
+        Step::Forward(payload) => Ok(Some(Prepared {
+            payload,
+            path: None,
+        })),
+    }
+}
+
 /// Feature 007 contracts/release.md §5 `openReleaseLink`. `channel` is the build channel.
+/// Feature 018: `available` is the version of this start's `available` update result.
 fn release_link(
     launcher: &dyn Launcher,
     channel: &str,
     payload: &Value,
+    available: Option<&str>,
 ) -> Result<Option<Value>, Ended> {
     let target = payload["target"].as_str().ok_or(INVALID)?;
-    let url = release_link::url(
-        channel,
-        env!("CARGO_PKG_REPOSITORY"),
-        env!("CARGO_PKG_VERSION"),
-        env!("ARBARETO_BUILD_IDENTITY"),
-        target,
-    )?;
+    let url = if target == "tag" {
+        let version = payload["version"].as_str().ok_or(INVALID)?;
+        release_link::tag_url(channel, env!("CARGO_PKG_REPOSITORY"), version, available)?
+    } else {
+        release_link::url(
+            channel,
+            env!("CARGO_PKG_REPOSITORY"),
+            env!("CARGO_PKG_VERSION"),
+            env!("ARBARETO_BUILD_IDENTITY"),
+            target,
+        )?
+    };
     match links::run(launcher, &url) {
         Some(value) if value > 32 => Ok(Some(json!({}))),
         Some(value) => Err(Ended::Failed(
@@ -902,10 +1154,18 @@ fn release_link(
 }
 
 /// The `readSyncSettings` result (feature 003 contract Δ3) with `switchChoice` (feature 004 contract Δ14) and `spelling` (feature 006 contract Δ12).
+/// Feature 027 contract Δ2 adds `backgroundFetch`.
 fn settings_result(settings: &Settings) -> Value {
     let mut result = putty::settings_result(&settings.sync);
     result["switchChoice"] = json!(settings.switch_choice.text());
     result["spelling"] = settings.spelling.to_json();
+    let fetch = settings.background_fetch;
+    result["backgroundFetch"] = json!({
+        "enabled": fetch.enabled,
+        "minutes": fetch.minutes,
+        "remotes": fetch.remotes.text(),
+        "available": NETWORK_FACTS,
+    });
     result
 }
 
@@ -920,8 +1180,17 @@ fn merge(current: &mut SyncSettings, before: &SyncSettings, after: SyncSettings)
     if after.plink_path != before.plink_path {
         current.plink_path = after.plink_path;
     }
-    if after.remote_key_files != before.remote_key_files {
-        current.remote_key_files = after.remote_key_files;
+    // Only the changed entries go back. A `keyFiles` move during an open picker keeps its entries.
+    let same = |a: &KeyFile, b: &KeyFile| a.worktree_key == b.worktree_key && a.remote == b.remote;
+    for file in &before.remote_key_files {
+        if !after.remote_key_files.iter().any(|kept| same(kept, file)) {
+            current.remote_key_files.retain(|saved| !same(saved, file));
+        }
+    }
+    for file in after.remote_key_files {
+        if !before.remote_key_files.contains(&file) {
+            settings::set_key_file(current, file);
+        }
     }
     if after.default_clone_folder != before.default_clone_folder {
         current.default_clone_folder = after.default_clone_folder;
@@ -1270,13 +1539,14 @@ fn mutation(
             kind,
             direction,
             action,
+            background,
             worktree_root,
             common_directory,
             ..
         } => {
             let call_id = call_id.ok_or(MutationCode::InvalidRequest)?;
-            let mutation =
-                Mutation::of(kind, direction, action).ok_or(MutationCode::InvalidRequest)?;
+            let mutation = Mutation::of(kind, direction, action, background)
+                .ok_or(MutationCode::InvalidRequest)?;
             let common = PathBuf::from(common_directory.as_str());
             // A service exit after the frame read changes the epoch, and the late finish then takes no mutex.
             let epoch = markers.epoch();
@@ -1299,6 +1569,7 @@ fn mutation(
                         kind: &kind,
                         worktree_root: &worktree,
                         common_directory: &common,
+                        background: mutation == Mutation::BackgroundFetch,
                     };
                     let (reply, marked) = self::started(
                         &markers, requests, &started, mutation, &call, epoch, identity,
@@ -1474,6 +1745,153 @@ mod tests {
     const SECOND: &str = "0f0f0f0f-0000-4000-8000-0000000000e2";
     const THIRD: &str = "0f0f0f0f-0000-4000-8000-0000000000e3";
 
+    /// A key file picker that a `keyFiles` move overlaps: the move runs while the dialog is open.
+    struct MoveDuringPick<'a> {
+        fake: Fake,
+        stores: &'a Stores,
+        remote: &'a str,
+        to: Option<&'a str>,
+    }
+
+    impl Native for MoveDuringPick<'_> {
+        fn pick_executable(&self) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_executable()
+        }
+        fn pick_folder(&self) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_folder()
+        }
+        fn pick_parent_folder(&self) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_parent_folder()
+        }
+        fn pick_titled_folder(&self, title: &str) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_titled_folder(title)
+        }
+        fn pick_file(&self, kind: dialogs::FileKind) -> Result<Option<PathBuf>, &'static str> {
+            let key = "k".repeat(64);
+            assert!(write_key_files(self.stores, &[key.as_str()], self.remote, self.to).is_some());
+            self.fake.pick_file(kind)
+        }
+        fn pick_save_file(&self, name: &str) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_save_file(name)
+        }
+        fn confirm(&self, confirmation: &dialogs::Confirmation) -> Option<i32> {
+            self.fake.confirm(confirmation)
+        }
+        fn search_path(&self) -> Option<PathBuf> {
+            self.fake.search_path()
+        }
+        fn program_files(&self) -> Option<PathBuf> {
+            self.fake.program_files()
+        }
+    }
+
+    #[test]
+    fn a_key_file_pick_refuses_when_its_remote_is_renamed_or_removed_during_the_pick() {
+        let fixture = Fixture::new();
+        let stores = Stores {
+            settings_path: fixture.path("settings.json"),
+            settings: Mutex::new(Settings::default()),
+            markers: Arc::new(Markers::open(&fixture.path("recovery"))),
+            trust: Arc::new(Trust::open(&fixture.path("trust"))),
+            current: Mutex::new(None),
+            key_moves: Mutex::default(),
+        };
+        let key = "k".repeat(64);
+        let pick = |remote: &str, moved: &str, to: Option<&str>| {
+            let native = MoveDuringPick {
+                fake: Fake {
+                    file: Some(PathBuf::from(r"C:\keys\new.ppk")),
+                    ..Fake::default()
+                },
+                stores: &stores,
+                remote: moved,
+                to,
+            };
+            let payload = json!({ "target": "remoteKey", "worktreeKey": key, "remote": remote });
+            answer(&stores, &native, &[], "chooseSyncPath", &payload)
+        };
+        let saved = |stores: &Stores| lock(&stores.settings).sync.remote_key_files.clone();
+        // A Rename of `origin` to `upstream` during the pick: the pick writes no entry under the old name.
+        assert!(matches!(
+            pick("origin", "origin", Some("upstream")),
+            Err(Ended::Rejected("UNKNOWN_TARGET"))
+        ));
+        assert_eq!(saved(&stores), Vec::<KeyFile>::new());
+        // A Remove of `origin` during the pick refuses the same way.
+        assert!(matches!(
+            pick("origin", "origin", None),
+            Err(Ended::Rejected("UNKNOWN_TARGET"))
+        ));
+        // A move of another remote leaves the pick of `fork` in place.
+        assert!(pick("fork", "origin", Some("upstream")).is_ok());
+        assert_eq!(
+            saved(&stores)
+                .iter()
+                .map(|file| file.remote.as_str())
+                .collect::<Vec<_>>(),
+            ["fork"]
+        );
+    }
+
+    #[test]
+    fn key_moves_cover_each_move_after_the_snapshot_and_refuse_past_the_bound() {
+        let mut moves = KeyMoves::default();
+        moves.record(&["a"], "origin");
+        assert!(!moves.moved(1, "a", "origin"));
+        assert!(moves.moved(0, "a", "origin"));
+        assert!(!moves.moved(0, "b", "origin"));
+        for _ in 0..KEY_MOVES {
+            moves.record(&["b"], "fork");
+        }
+        // The log lost the `origin` move, so a pick from before it cannot be checked.
+        assert!(moves.moved(0, "c", "other"));
+        assert!(!moves.moved(1, "c", "other"));
+    }
+
+    #[test]
+    fn merge_keeps_a_key_file_move_during_an_open_picker() {
+        let file = |remote: &str, path: &str| KeyFile {
+            worktree_key: "k".repeat(64),
+            remote: remote.to_string(),
+            path: PathBuf::from(path),
+        };
+        let mut current = SyncSettings {
+            remote_key_files: vec![file("origin", "a.ppk"), file("fork", "b.ppk")],
+            ..SyncSettings::default()
+        };
+        // The picker of `fork` opens on this copy.
+        let before = current.clone();
+        let mut after = before.clone();
+        assert!(settings::set_key_file(&mut after, file("fork", "c.ppk")));
+        // A rename of `origin` to `upstream` moves its entry while the picker is open.
+        let worktree_key = "k".repeat(64);
+        assert_eq!(
+            settings::move_key_files(
+                &mut current,
+                &[worktree_key.as_str()],
+                "origin",
+                Some("upstream")
+            ),
+            1
+        );
+        merge(&mut current, &before, after);
+        assert_eq!(
+            current.remote_key_files,
+            vec![file("upstream", "a.ppk"), file("fork", "c.ppk")]
+        );
+        // A stale clear of `fork` removes only `fork`.
+        let before = SyncSettings {
+            remote_key_files: vec![file("origin", "a.ppk"), file("fork", "c.ppk")],
+            ..SyncSettings::default()
+        };
+        let mut after = before.clone();
+        after
+            .remote_key_files
+            .retain(|saved| saved.remote != "fork");
+        merge(&mut current, &before, after);
+        assert_eq!(current.remote_key_files, vec![file("upstream", "a.ppk")]);
+    }
+
     /// The frames that the process requests of a test shell send.
     type Sent = Arc<(Mutex<Vec<Value>>, std::sync::Condvar)>;
 
@@ -1528,6 +1946,7 @@ mod tests {
                     markers: Arc::new(Markers::open(&fixture.path("recovery"))),
                     trust: Arc::new(Trust::open(&fixture.path("trust"))),
                     current: Mutex::new(None),
+                    key_moves: Mutex::default(),
                 },
                 contexts,
                 requests,
@@ -2375,6 +2794,83 @@ mod tests {
         assert!(shell.running.mutations().is_empty(), "ended");
     }
 
+    /// Feature 027 contract Δ4: `background: true` fits only a `sync` fetch. The run takes its marker but no close prompt entry.
+    #[test]
+    fn a_background_fetch_takes_a_marker_and_stays_out_of_the_close_list() {
+        let shell = Shell::new();
+        let worktree = shell.folder("repo");
+        shell.folder("repo\\.git");
+        let mut frame = started_frame(CALL, FIRST, &worktree);
+        frame["background"] = json!(true);
+        assert_eq!(
+            shell.mutation(frame.clone()),
+            Some(reply::mutation_refused(CALL, MutationCode::InvalidRequest)),
+            "kind commit"
+        );
+        frame["kind"] = json!("sync");
+        frame["action"] = json!("fetch");
+        frame["background"] = json!(false);
+        assert_eq!(
+            shell.mutation(frame.clone()),
+            Some(reply::mutation_refused(CALL, MutationCode::InvalidRequest)),
+            "background false"
+        );
+        frame["background"] = json!(true);
+        let returned = shell.mutation(frame);
+        assert!(shell.answer("mutation", CALL, returned).expect("reply")["markerId"].is_string());
+        assert!(shell.running.mutations().is_empty());
+        assert_eq!(shell.ended(FIRST), None);
+    }
+
+    /// Feature 027 contract Δ4: a background `started` frame keeps the yield event.
+    /// A user take of another instance sets it, the frame owner gets one `yield`, and the take follows the release.
+    #[test]
+    fn a_background_started_frame_yields_once_to_a_user_take_of_another_instance() {
+        let shell = Shell::new();
+        let worktree = shell.folder("repo");
+        let common = shell.folder("repo\\.git");
+        let (sender, yields) = mpsc::channel();
+        shell
+            .stores
+            .markers
+            .set_yield(Box::new(move |operation_id| {
+                let _ = sender.send(operation_id.to_string());
+            }));
+        let mut frame = started_frame(CALL, FIRST, &worktree);
+        frame["kind"] = json!("sync");
+        frame["action"] = json!("fetch");
+        frame["background"] = json!(true);
+        let returned = shell.mutation(frame);
+        assert!(shell.answer("mutation", CALL, returned).expect("reply")["markerId"].is_string());
+        let other = Markers::open(&shell.folder("other"));
+        let identity = |path: &Path| {
+            crate::bootstrap::read_identity(path)
+                .ok()
+                .map(PhysicalIdentity::Windows)
+        };
+        let (reply, (yielded, yields)) = std::thread::scope(|scope| {
+            let holder = &shell;
+            let service = scope.spawn(move || {
+                let yielded = yields.recv_timeout(Duration::from_secs(10)).expect("yield");
+                assert_eq!(holder.ended(&yielded), None);
+                (yielded, yields)
+            });
+            let started = Started {
+                operation_id: SECOND,
+                kind: "commit",
+                worktree_root: &worktree,
+                common_directory: &common,
+                background: false,
+            };
+            let reply = other.started_with(&started, other.epoch(), &identity);
+            (reply, service.join().expect("service"))
+        });
+        assert_eq!(yielded, FIRST);
+        assert!(matches!(reply, StartedReply::Marker { .. }), "{reply:?}");
+        assert_eq!(yields.try_iter().count(), 0, "one yield");
+        other.ended(SECOND);
+    }
+
     /// T339 (d): the close prompt names an unstage by the direction of the `started` frame (contract §6 "Mutation frames").
     #[test]
     fn a_hunk_action_counts_as_running_with_its_direction_and_needs_one() {
@@ -2611,6 +3107,7 @@ mod tests {
                 "sshClient": "git", "defaultPullAction": "pull", "switchChoice": "keep", "plinkPath": null, "programs": [],
                 "remoteKeyFiles": [], "defaultCloneFolder": null, "lastCloneParent": null,
                 "spelling": { "enabled": true, "languages": ["en"] },
+                "backgroundFetch": { "enabled": false, "minutes": 15, "remotes": "default", "available": NETWORK_FACTS },
             })))
         );
         assert_eq!(
@@ -2968,6 +3465,182 @@ mod tests {
         );
     }
 
+    // ---- Feature 027 native steps (contract Δ2, data-model §1) ----
+
+    /// Feature 027 contract Δ2: `setBackgroundFetch` stores data-model §1 and answers the `readSyncSettings` result.
+    /// `minutes` 4 or 1,441, or unknown remotes, give `INVALID_REQUEST` and write nothing.
+    #[test]
+    fn set_background_fetch_stores_the_setting_and_answers_the_settings_result() {
+        let shell = Shell::new();
+        let send = |operation: &str, payload: Value| {
+            answer(&shell.stores, &Fake::default(), &[], operation, &payload)
+        };
+        let read = send("readSyncSettings", json!({})).expect("answer").expect("settings");
+        assert_eq!(
+            read["backgroundFetch"],
+            json!({ "enabled": false, "minutes": 15, "remotes": "default", "available": NETWORK_FACTS })
+        );
+        let set = send(
+            "setBackgroundFetch",
+            json!({ "enabled": true, "minutes": 1_440, "remotes": "all" }),
+        );
+        assert_eq!(set, send("readSyncSettings", json!({})));
+        assert_eq!(
+            set.expect("answer").expect("settings")["backgroundFetch"],
+            json!({ "enabled": true, "minutes": 1_440, "remotes": "all", "available": NETWORK_FACTS })
+        );
+        let stored = settings::load(&shell.stores.settings_path).background_fetch;
+        assert_eq!(
+            stored,
+            BackgroundFetch::new(true, 1_440, BackgroundRemotes::All).expect("valid")
+        );
+        for payload in [
+            json!({ "enabled": false, "minutes": 4, "remotes": "default" }),
+            json!({ "enabled": false, "minutes": 1_441, "remotes": "default" }),
+            json!({ "enabled": false, "minutes": 15, "remotes": "origin" }),
+            json!({ "enabled": false, "minutes": 15 }),
+            json!({ "enabled": "no", "minutes": 15, "remotes": "default" }),
+        ] {
+            assert_eq!(
+                send("setBackgroundFetch", payload.clone()),
+                Err(Ended::Rejected("INVALID_REQUEST")),
+                "{payload}"
+            );
+            assert_eq!(
+                settings::load(&shell.stores.settings_path).background_fetch,
+                stored,
+                "{payload}"
+            );
+        }
+    }
+
+    /// The signals that `push_background` writes.
+    fn recorder() -> (Arc<Mutex<Vec<Value>>>, impl Fn(Value)) {
+        let frames: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let sink = Arc::clone(&frames);
+        (frames, move |signal| {
+            sink.lock().expect("signals").push(signal);
+        })
+    }
+
+    /// Feature 027 contract Δ2: a new session gets one signal. `setBackgroundFetch` sends one signal for each change.
+    /// `setSpelling` and an unchanged value send none.
+    #[test]
+    fn a_session_and_each_background_fetch_change_send_one_signal_and_other_settings_none() {
+        let shell = Shell::new();
+        let sent = Mutex::new(None);
+        let (frames, write) = recorder();
+        // `open_session` clears `sent` first.
+        let signal = background_signal(&lock(&shell.stores.settings), NETWORK_FACTS);
+        push_background(signal, &mut lock(&sent), &write);
+        assert_eq!(
+            *frames.lock().expect("signals"),
+            vec![
+                json!({ "type": "backgroundSettings", "enabled": false, "minutes": 15, "remotes": "default", "sshClient": "git" })
+            ]
+        );
+        let set = |operation: &str, payload: Value| {
+            native_answer(
+                &shell.stores,
+                &Fake::default(),
+                &[],
+                &sent,
+                &write,
+                operation,
+                &payload,
+            )
+            .expect("answer");
+        };
+        let on = json!({ "enabled": true, "minutes": 30, "remotes": "all" });
+        set("setBackgroundFetch", on.clone());
+        set("setBackgroundFetch", on);
+        set("setSpelling", json!({ "enabled": false, "languages": [] }));
+        set("readSyncSettings", json!({}));
+        assert_eq!(
+            frames.lock().expect("signals")[1..],
+            [
+                json!({ "type": "backgroundSettings", "enabled": true, "minutes": 30, "remotes": "all", "sshClient": "git" })
+            ]
+        );
+        // A refused value sends nothing.
+        assert!(
+            native_answer(
+                &shell.stores,
+                &Fake::default(),
+                &[],
+                &sent,
+                &write,
+                "setBackgroundFetch",
+                &json!({ "enabled": true, "minutes": 4, "remotes": "all" }),
+            )
+            .is_err()
+        );
+        assert_eq!(frames.lock().expect("signals").len(), 2);
+    }
+
+    /// Feature 027 contract Δ2 and contract gap G3: `setSshClient` sends a signal with the new `sshClient`.
+    #[test]
+    fn set_ssh_client_sends_one_signal_with_the_new_ssh_client() {
+        let shell = Shell::new();
+        lock(&shell.stores.settings).sync.plink_path = Some(shell.fixture.path("plink.exe"));
+        let sent = Mutex::new(None);
+        let (frames, write) = recorder();
+        let signal = background_signal(&lock(&shell.stores.settings), NETWORK_FACTS);
+        push_background(signal, &mut lock(&sent), &write);
+        native_answer(
+            &shell.stores,
+            &Fake::default(),
+            &[],
+            &sent,
+            &write,
+            "setSshClient",
+            &json!({ "kind": "plink" }),
+        )
+        .expect("answer");
+        let frames = frames.lock().expect("signals");
+        assert_eq!(frames.len(), 2, "{frames:?}");
+        assert_eq!(frames[1]["sshClient"], json!("plink"));
+    }
+
+    /// Feature 027 FR-023: a build without a qualified network-cost fact sends `enabled: false`.
+    #[test]
+    fn an_unavailable_build_sends_enabled_false() {
+        let mut settings = Settings::default();
+        settings.background_fetch =
+            BackgroundFetch::new(true, 30, BackgroundRemotes::All).expect("valid");
+        assert_eq!(
+            background_signal(&settings, false),
+            json!({ "type": "backgroundSettings", "enabled": false, "minutes": 30, "remotes": "all", "sshClient": "git" })
+        );
+        assert_eq!(background_signal(&settings, true)["enabled"], json!(true));
+    }
+
+    /// Feature 027 contract Δ3: `windowShown` goes out only when the window changed from not shown to shown.
+    #[test]
+    fn a_restore_sends_one_window_shown_and_a_minimize_sends_none() {
+        let shown = AtomicBool::new(true);
+        let (frames, write) = recorder();
+        let minimized = network::Window {
+            visible: true,
+            minimized: true,
+        };
+        let restored = network::Window {
+            visible: true,
+            minimized: false,
+        };
+        push_window(&shown, minimized, &write);
+        assert!(
+            frames.lock().expect("signals").is_empty(),
+            "a minimize sends none"
+        );
+        push_window(&shown, restored, &write);
+        push_window(&shown, restored, &write);
+        assert_eq!(
+            *frames.lock().expect("signals"),
+            vec![json!({ "type": "windowShown" })]
+        );
+    }
+
     // ---- Feature 006 native steps (contract Δ3, Δ12, data-model §8) ----
 
     /// Feature 006 contract Δ3 and Δ12: `setSpelling` stores the selection and answers the `readSyncSettings` result,
@@ -3215,7 +3888,7 @@ mod tests {
         ] {
             let launcher = Recorder::returning(42);
             assert_eq!(
-                release_link(&launcher, "preview", &json!({ "target": target })),
+                release_link(&launcher, "preview", &json!({ "target": target }), None),
                 Ok(Some(json!({}))),
                 "{target}"
             );
@@ -3228,10 +3901,45 @@ mod tests {
                 ]
             );
         }
+        // Feature 018 spec FR-034: the `tag` target opens the release page of the checked version.
+        let launcher = Recorder::returning(42);
+        assert_eq!(
+            release_link(
+                &launcher,
+                "preview",
+                &json!({ "target": "tag", "version": "0.1.8" }),
+                Some("0.1.8")
+            ),
+            Ok(Some(json!({})))
+        );
+        // Spec FR-034: only the version that this start's check found opens.
+        for available in [None, Some("0.1.9")] {
+            let launcher = Recorder::returning(42);
+            assert_eq!(
+                release_link(
+                    &launcher,
+                    "preview",
+                    &json!({ "target": "tag", "version": "0.1.8" }),
+                    available
+                ),
+                Err(Ended::Rejected("RELEASE_LINK_UNAVAILABLE")),
+                "{available:?}"
+            );
+            assert!(launcher.steps().is_empty(), "{available:?}");
+        }
+        assert_eq!(
+            launcher.steps()[1],
+            format!("ShellExecuteW {repository}/releases/tag/v0.1.8")
+        );
         for returned in [32, 2, 0] {
             let launcher = Recorder::returning(returned);
             assert_eq!(
-                release_link(&launcher, "preview", &json!({ "target": "tag-source" })),
+                release_link(
+                    &launcher,
+                    "preview",
+                    &json!({ "target": "tag-source" }),
+                    None
+                ),
                 Err(Ended::Failed(
                     "RELEASE_LINK_OPEN_FAILED",
                     json!({ "shellExecuteResult": returned })
@@ -3244,7 +3952,12 @@ mod tests {
             ..Recorder::returning(42)
         };
         assert_eq!(
-            release_link(&launcher, "preview", &json!({ "target": "tag-source" })),
+            release_link(
+                &launcher,
+                "preview",
+                &json!({ "target": "tag-source" }),
+                None
+            ),
             Err(Ended::Failed("RELEASE_LINK_OPEN_FAILED", json!({})))
         );
         for (channel, payload, code) in [
@@ -3260,15 +3973,65 @@ mod tests {
             ),
             ("preview", json!({ "target": "other" }), "INVALID_REQUEST"),
             ("preview", json!({}), "INVALID_REQUEST"),
+            // Feature 018 contract Δ3: the `tag` target needs a checked version.
+            (
+                "local",
+                json!({ "target": "tag", "version": "0.1.8" }),
+                "RELEASE_LINK_UNAVAILABLE",
+            ),
+            ("preview", json!({ "target": "tag" }), "INVALID_REQUEST"),
+            (
+                "preview",
+                json!({ "target": "tag", "version": "0.1.8/../../x" }),
+                "INVALID_REQUEST",
+            ),
         ] {
             let launcher = Recorder::returning(42);
             assert_eq!(
-                release_link(&launcher, channel, &payload),
+                release_link(&launcher, channel, &payload, Some("0.1.8")),
                 Err(Ended::Rejected(code)),
                 "{channel} {payload}"
             );
             assert!(launcher.steps().is_empty(), "{channel} {payload}");
         }
+    }
+
+    /// Feature 018 plan.md D8 and T047: the stored setting off answers `skipped off` before any forward.
+    #[test]
+    fn check_for_update_with_the_stored_setting_off_answers_skipped_off() {
+        let shell = Shell::new();
+        let update = update_check::Status::default();
+        assert_eq!(
+            check_for_update(&shell.stores, &update, "preview"),
+            Err(Ended::Answered(
+                json!({ "result": "skipped", "reason": "off" })
+            ))
+        );
+    }
+
+    /// Feature 018 contract Δ4 and T047: the stored setting on forwards the build repository and version of a preview build.
+    #[test]
+    fn check_for_update_with_the_stored_setting_on_forwards_the_build_facts() {
+        let shell = Shell::new();
+        lock(&shell.stores.settings).update_check = true;
+        let update = update_check::Status::default();
+        let (owner, name) = env!("CARGO_PKG_REPOSITORY")
+            .strip_prefix("https://github.com/")
+            .and_then(|rest| rest.split_once('/'))
+            .expect("repository");
+        assert_eq!(
+            check_for_update(&shell.stores, &update, "preview"),
+            Ok(Some(Prepared {
+                payload: json!({ "owner": owner, "repository": name, "version": env!("CARGO_PKG_VERSION"), "preview": true }),
+                path: None,
+            }))
+        );
+        assert_eq!(
+            check_for_update(&shell.stores, &update_check::Status::default(), "local"),
+            Err(Ended::Answered(
+                json!({ "result": "skipped", "reason": "local" })
+            ))
+        );
     }
 
     #[test]

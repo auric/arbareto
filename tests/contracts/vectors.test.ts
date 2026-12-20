@@ -252,6 +252,48 @@ describe("golden vectors", () => {
     for (const kind of ["valid", "invalid"]) expect(texts(kind, "open-release-link-result").length).toBeGreaterThan(0);
   });
 
+  // Feature 018 contract Δ1 and Δ3: the command log operations, `saveTextFile`, and their results.
+  test("readCommandLog, clearCommandLog, saveTextFile, and their results have their vectors", () => {
+    const texts = (kind: string, schema: string) => vectors.filter((v) => v.kind === kind && v.vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
+    const operations = (kind: string, schema: string) => texts(kind, schema).map((t) => t.operation);
+    for (const schema of ["renderer-envelope", "service-envelope"]) expect(operations("valid", schema)).toEqual(expect.arrayContaining(["readCommandLog", "clearCommandLog"]));
+    expect(operations("valid", "renderer-envelope")).toContain("saveTextFile");
+    expect(operations("invalid", "service-envelope")).toContain("saveTextFile");
+    for (const kind of ["valid", "invalid"]) expect(operations(kind, "native-first-envelope")).toContain("saveTextFile");
+    for (const schema of ["read-command-log-result", "save-text-file-result"]) for (const kind of ["valid", "invalid"]) expect({ schema, kind, count: texts(kind, schema).length > 0 }).toEqual({ schema, kind, count: true });
+    expect(new Set(texts("valid", "save-text-file-result").map((t) => t.result))).toEqual(new Set(["saved", "canceled", "failed"]));
+  });
+
+  // Feature 027 contract Δ1 to Δ4: the operations, the signal, the busy reason, `networkFacts`, the event, and `backgroundFetch` in the settings result.
+  test("each feature 027 operation, frame, and setting has its vectors", () => {
+    const texts = (kind: string, schema: string) => vectors.filter((v) => v.kind === kind && v.vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
+    const operations = (kind: string, schema: string) => texts(kind, schema).map((t) => t.operation);
+    for (const schema of ["renderer-envelope", "service-envelope"]) for (const kind of ["valid", "invalid"]) expect(operations(kind, schema)).toContain("setBackgroundTarget");
+    expect(operations("invalid", "service-envelope")).toContain("setBackgroundFetch");
+    for (const kind of ["valid", "invalid"]) expect(operations(kind, "native-first-envelope")).toContain("setBackgroundFetch");
+    const minutes = texts("invalid", "native-first-envelope").filter((t) => t.operation === "setBackgroundFetch").map((t) => (t.payload as { minutes: number }).minutes);
+    expect(minutes).toEqual(expect.arrayContaining([4, 1_441]));
+    const background = (kind: string) => texts(kind, "mutation-request").filter((t) => "background" in t).map((t) => `${String(t.action)}:${String(t.background)}`);
+    expect(background("valid")).toEqual(["fetch:true"]);
+    expect(background("invalid")).toEqual(expect.arrayContaining(["push:true", "fetch:false"]));
+    for (const kind of ["valid", "invalid"]) {
+      expect(texts(kind, "signal").map((t) => t.type)).toEqual(expect.arrayContaining(["yield", "windowShown", "backgroundSettings"]));
+      expect(texts(kind, "process-request").map((t) => t.type)).toContain("networkFacts");
+      expect(texts(kind, "process-reply").map((t) => t.type)).toContain("networkFacts");
+      expect(texts(kind, "mutation-reply").some((t) => "reason" in t)).toBe(true);
+      expect(texts(kind, "event").length).toBeGreaterThan(0);
+      expect(texts(kind, "sync-settings-result").some((t) => "backgroundFetch" in t)).toBe(true);
+    }
+    // G7 (user decision 2026-12-14): a failed event with its list, and an empty list.
+    expect(texts("valid", "event").some((t) => Array.isArray(t.failures) && t.failures.length > 1)).toBe(true);
+    expect(texts("invalid", "event").some((t) => Array.isArray(t.failures) && t.failures.length === 0)).toBe(true);
+    // G8 (user decision 2026-12-14): a `fetched` and a `skipped` end event with the list, and an empty list.
+    for (const outcome of ["fetched", "failed", "skipped"]) expect(texts("valid", "event").some((t) => t.outcome === outcome && Array.isArray(t.skipped))).toBe(true);
+    expect(texts("invalid", "event").some((t) => Array.isArray(t.skipped) && t.skipped.length === 0)).toBe(true);
+    // Orchestrator default 2026-12-14: a `helper` entry of the list carries its `value`.
+    expect(texts("valid", "event").some((t) => Array.isArray(t.skipped) && t.skipped.some((s: Record<string, unknown>) => s.reason === "helper" && typeof s.value === "string"))).toBe(true);
+  });
+
   const faulted = vectors.filter(({ kind, vector }) => kind === "invalid" && FAULT_SCHEMAS.includes(vector.schema));
   test("each invalid vector of a fault schema carries its repair", () => {
     expect(faulted.filter(({ vector }) => vector.repair === undefined).map(({ name }) => name)).toEqual([]);

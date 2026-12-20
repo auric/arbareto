@@ -6,7 +6,9 @@
 
 import type { ErrorCode, WorkbenchUnavailableReason } from "../contracts/errors";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REFLOG_SCAN_ENTRIES, TRUST_INPUT_BYTES, WORKTREE_LISTING_BYTES, WORKTREE_RECORDS } from "../contracts/limits";
+import { batchCommandArgs } from "./commands";
 import { createCollector } from "./git-runner";
+import { objectStream } from "./history-view";
 import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
 import type { Head } from "./snapshot";
 import { parseRevListCount } from "./sync-parsers";
@@ -81,7 +83,7 @@ async function headReflog(ctx: ObserveContext): Promise<Fact<string[]>> {
 }
 
 // The count of local file keys that `keep` takes. The listing of the review counts the included files too (git-config(1) `--no-includes`).
-async function localSectionKeys(ctx: ObserveContext, keep: (e: ConfigEntry) => boolean): Promise<Fact<number>> {
+export async function localSectionKeys(ctx: ObserveContext, keep: (e: ConfigEntry) => boolean): Promise<Fact<number>> {
   const read = await readOut(ctx, localConfigArgs(), TRUST_INPUT_BYTES);
   if ("limited" in read) return { code: "OUTPUT_LIMIT" };
   if (!("value" in read)) return read;
@@ -119,4 +121,21 @@ export async function deleteFacts(ctx: ObserveContext, ref: string, listing: Pic
   // `config --local --remove-section` changes the local file alone. A key of an included file would stay, and Git exits 128 when the local file holds no key.
   if (own.value < listed) return unavailable("config-in-include");
   return { value: { oid: tip.value, onlyHere: count.value, reflogKeeps: reflog.value.includes(tip.value), section: own.value > 0 } };
+}
+
+// The subject of each commit from `cat-file --batch-command -Z`. Null: the object is above HISTORY_COMMIT_OBJECT_BYTES.
+export async function subjectsOf(ctx: ObserveContext, oids: readonly string[]): Promise<Fact<(string | null)[]>> {
+  if (oids.length === 0) return { value: [] };
+  const stream = objectStream(oids, ctx.workspace.objectFormat);
+  const step = await stepOf(ctx, batchCommandArgs(), stream, new TextEncoder().encode(oids.map((oid) => `contents ${oid}\0`).join("")));
+  if (!("exit" in step)) return step;
+  const answers = stream.result();
+  if (answers === "MALFORMED_GIT_OUTPUT") return { code: step.exit.exitCode !== 0 && !stream.limited ? "GIT_FAILED" : "MALFORMED_GIT_OUTPUT" };
+  if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+  const subjects: (string | null)[] = [];
+  for (const answer of answers) {
+    if (answer === "missing") return { code: "OBJECT_MISSING" };
+    subjects.push(answer === "large" ? null : answer.subject);
+  }
+  return { value: subjects };
 }

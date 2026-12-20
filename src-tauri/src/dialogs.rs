@@ -348,6 +348,26 @@ pub fn choose_dictionary_folder(
     Ok(Some(text.to_string()))
 }
 
+/// Feature 018 contract Δ3 `saveTextFile`: the text bound in UTF-8 bytes, and the fixed preset name.
+pub const SAVE_TEXT_FILE_BYTES: usize = 8 * 1024 * 1024;
+pub const SAVE_TEXT_FILE_NAME: &str = "git-command-log.txt";
+
+/// Feature 018 contract Δ3 `saveTextFile` and plan.md D4: the Save dialog, then the UTF-8 text to the picked path only.
+/// The bound check comes before the dialog. `failed.code` is the Windows error of the write.
+pub fn save_text_file(native: &dyn Native, payload: &Value) -> Result<Value, &'static str> {
+    let text = payload["text"].as_str().ok_or(INVALID)?;
+    if text.len() > SAVE_TEXT_FILE_BYTES || payload["suggestedName"] != SAVE_TEXT_FILE_NAME {
+        return Err(INVALID);
+    }
+    let Some(path) = choose_save_target(native, 1, SAVE_TEXT_FILE_NAME)? else {
+        return Ok(json!({ "result": "canceled" }));
+    };
+    Ok(match std::fs::write(&path, text) {
+        Ok(()) => json!({ "result": "saved", "path": path }),
+        Err(error) => json!({ "result": "failed", "code": error.raw_os_error() }),
+    })
+}
+
 /// Contract §11 "Route": a WSL path names a distro, and each segment has a Linux form (reason `wsl-path`).
 fn routed(path: &Path) -> bool {
     if !is_wsl_path(path) {
@@ -476,10 +496,12 @@ fn action_sentence(action: &str) -> Option<&'static str> {
         "resolve" => "Git runs them when you resolve a conflict.",
         "mergetool" => "Git runs them when you open the merge tool.",
         "worktree" => "Git runs them when you add or remove a worktree.",
-        "submodules" => "Git runs them when you update submodules.",
+        "submodules" => {
+            "Git runs them when you add, update, synchronize, initialize, or remove submodules."
+        }
         "repository" => "Git runs them for the actions that need them.",
         "reset" => "Git runs them when you reset a branch.",
-        "tag" => "Git runs them when you create a tag.",
+        "tag" => "Git runs them when you create or delete a tag.",
         "cherry-pick" => "Git runs them when you cherry-pick a commit.",
         "revert" => "Git runs them when you revert a commit.",
         // Feature 013 plan.md D4 and D12.
@@ -691,12 +713,20 @@ fn relative_path(root: &Path, path: &str) -> String {
 
 /// The `confirmRun` confirmation: Run and Cancel, the default (contract §12 "Trust", feature 004 contract Δ12).
 /// It names the submodule paths relative to `root`, such as "lib/a and lib/b".
+/// `action` is the `confirmRun` action (feature 025 contract Δ4). The frame schema admits no other action.
 pub fn run_confirmation(
     root: &Path,
+    action: &str,
     paths: &[String],
     program_count: u64,
     unchecked_count: u64,
-) -> Confirmation {
+) -> Option<Confirmation> {
+    let name = match action {
+        "submodule-update" => "Update submodules",
+        "submodule-remove" => "Remove submodule",
+        "submodule-sync" => "Synchronize submodule URLs",
+        _ => return None,
+    };
     let names: Vec<String> = paths
         .iter()
         .take(RUN_PATHS)
@@ -715,28 +745,32 @@ pub fn run_confirmation(
         "programs"
     };
     let mut text = format!(
-        "Update submodules runs {program_count} {programs} from {named}. Run them only if you trust these submodules."
+        "{name} runs {program_count} {programs} from {named}. Run them only if you trust these submodules."
     );
     if unchecked_count > 0 {
         text.push_str(&format!(
             " Arbareto cannot check {unchecked_count} of them first."
         ));
     }
-    Confirmation {
+    Some(Confirmation {
         instruction: Some("Run the programs of these submodules?".to_string()),
         ..confirmation(text, "Run", None)
-    }
+    })
 }
 
-/// True only for the Run button. It reads and writes no trust record.
+/// True only for the Run button. It reads and writes no trust record. An unknown action shows no dialog and declines.
 pub fn confirm_run(
     native: &dyn Native,
     root: &Path,
+    action: &str,
     paths: &[String],
     program_count: u64,
     unchecked_count: u64,
 ) -> bool {
-    let confirmation = run_confirmation(root, paths, program_count, unchecked_count);
+    let Some(confirmation) = run_confirmation(root, action, paths, program_count, unchecked_count)
+    else {
+        return false;
+    };
     native.confirm(&confirmation) == Some(confirmation.accept_button)
 }
 
@@ -1787,14 +1821,17 @@ pub(crate) mod tests {
                 "worktree",
                 "Git runs them when you add or remove a worktree.",
             ),
-            ("submodules", "Git runs them when you update submodules."),
+            (
+                "submodules",
+                "Git runs them when you add, update, synchronize, initialize, or remove submodules.",
+            ),
             (
                 "repository",
                 "Git runs them for the actions that need them.",
             ),
             // Feature 010 contract Δ6 and plan.md D11.
             ("reset", "Git runs them when you reset a branch."),
-            ("tag", "Git runs them when you create a tag."),
+            ("tag", "Git runs them when you create or delete a tag."),
             (
                 "cherry-pick",
                 "Git runs them when you cherry-pick a commit.",
@@ -2153,14 +2190,49 @@ pub(crate) mod tests {
         (1..=count).map(|n| format!(r"{RUN_ROOT}\sub{n}")).collect()
     }
 
+    const UPDATE: &str = "submodule-update";
+
     fn run_text(paths: &[String], program_count: u64, unchecked_count: u64) -> String {
-        run_confirmation(Path::new(RUN_ROOT), paths, program_count, unchecked_count).text
+        run_confirmation(Path::new(RUN_ROOT), UPDATE, paths, program_count, unchecked_count)
+            .expect("a known action")
+            .text
+    }
+
+    // Feature 025 plan.md "Texts" `programsRemove` and `programsSync`. Initialize shows no program dialog (plan.md D8).
+    #[test]
+    fn the_run_confirmation_names_the_action_of_its_request() {
+        let lib = [format!(r"{RUN_ROOT}\lib\a")];
+        let text = |action: &str| {
+            run_confirmation(Path::new(RUN_ROOT), action, &lib, 2, 0).map(|c| c.text)
+        };
+        assert_eq!(
+            text("submodule-update").as_deref(),
+            Some("Update submodules runs 2 programs from lib/a. Run them only if you trust these submodules.")
+        );
+        assert_eq!(
+            text("submodule-remove").as_deref(),
+            Some("Remove submodule runs 2 programs from lib/a. Run them only if you trust these submodules.")
+        );
+        assert_eq!(
+            text("submodule-sync").as_deref(),
+            Some("Synchronize submodule URLs runs 2 programs from lib/a. Run them only if you trust these submodules.")
+        );
+        for action in ["submodule-init", "submodules", ""] {
+            assert_eq!(text(action), None, "{action}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_run_action_shows_no_dialog_and_declines() {
+        let fake = Fake::pressing(&[Press::Label("Run")]);
+        assert!(!confirm_run(&fake, Path::new(RUN_ROOT), "submodule-init", &paths(1), 1, 0));
+        assert!(fake.calls().is_empty());
     }
 
     #[test]
     fn the_run_confirmation_shows_the_contract_delta_12_text_with_run_and_a_cancel_default() {
         let lib = [format!(r"{RUN_ROOT}\lib\a"), format!(r"{RUN_ROOT}\lib\b")];
-        let confirmation = run_confirmation(Path::new(RUN_ROOT), &lib, 4, 0);
+        let confirmation = run_confirmation(Path::new(RUN_ROOT), UPDATE, &lib, 4, 0).expect("a known action");
         assert_eq!(
             confirmation.instruction.as_deref(),
             Some("Run the programs of these submodules?")
@@ -2197,7 +2269,9 @@ pub(crate) mod tests {
         );
         // A WSL root and its paths have the UNC form.
         let wsl = r"\\wsl.localhost\Ubuntu-26.04\home\u\r";
-        let text = run_confirmation(Path::new(wsl), &[format!(r"{wsl}\lib\a")], 1, 0).text;
+        let text = run_confirmation(Path::new(wsl), UPDATE, &[format!(r"{wsl}\lib\a")], 1, 0)
+            .expect("a known action")
+            .text;
         assert!(text.contains("from lib/a. Run"), "{text}");
         // Plan.md D14: a path with a character of the categories Cc, Cf, Zl, or Zp shows as a fixed text.
         for name in ["sub\u{1b}[31m", "lib\u{202e}a", "\u{2066}lib\u{2069}"] {
@@ -2238,12 +2312,13 @@ pub(crate) mod tests {
         assert!(confirm_run(
             &Fake::pressing(&[Press::Label("Run")]),
             root,
+            UPDATE,
             &paths,
             1,
             0
         ));
         for press in CANCELS {
-            assert!(!confirm_run(&Fake::pressing(&[press]), root, &paths, 1, 0));
+            assert!(!confirm_run(&Fake::pressing(&[press]), root, UPDATE, &paths, 1, 0));
         }
     }
 
@@ -2350,6 +2425,8 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
+            background_fetch: Default::default(),
         };
         assert_eq!(
             restore_workspace(&settings, &contexts, Instant::now()),
@@ -2382,6 +2459,8 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
+            background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
         let bootstrap_id = saved_git["bootstrapId"].as_str().expect("bootstrapId");
@@ -2413,6 +2492,8 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
+            background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
         let bootstrap_id = saved_git["bootstrapId"].as_str().expect("bootstrapId");
@@ -2445,6 +2526,8 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
+            background_fetch: Default::default(),
         };
         assert_eq!(
             startup_context(&settings, &contexts, Instant::now()),
@@ -2467,6 +2550,8 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
+            background_fetch: Default::default(),
         };
         assert_eq!(startup_context(&settings, &contexts, Instant::now()), None);
     }
@@ -2485,6 +2570,8 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
+            background_fetch: Default::default(),
         };
         let chosen = restore_workspace(&settings, &contexts, Instant::now());
         assert_eq!(
@@ -2888,5 +2975,85 @@ pub(crate) mod tests {
             Err(INVALID),
             "no channel path"
         );
+    }
+
+    /// Feature 018 T019, contract Δ3 `saveTextFile`: saved, canceled, failed, and the 8 MiB bound.
+    /// Control mutation: drop the bound check. The bound case turns red.
+    #[test]
+    fn save_text_file_writes_the_utf8_text_only_to_the_picked_path() {
+        let fixture = Fixture::new();
+        let payload = |text: &str| json!({ "text": text, "suggestedName": SAVE_TEXT_FILE_NAME });
+        let target = fixture.path("log.txt");
+        let native = Fake {
+            save: Some(target.clone()),
+            ..Fake::default()
+        };
+        let text = "git status\ngit (WSL Ubuntu) log \"a b\" \u{e9}\n";
+        assert_eq!(
+            save_text_file(&native, &payload(text)),
+            Ok(json!({ "result": "saved", "path": target.to_str().expect("UTF-8") }))
+        );
+        assert_eq!(std::fs::read(&target).expect("saved file"), text.as_bytes());
+        assert_eq!(native.calls(), ["pick_save_file"]);
+        assert_eq!(*native.names.borrow(), [SAVE_TEXT_FILE_NAME]);
+
+        let canceled = Fake::default();
+        assert_eq!(
+            save_text_file(&canceled, &payload(text)),
+            Ok(json!({ "result": "canceled" }))
+        );
+        assert_eq!(canceled.calls(), ["pick_save_file"]);
+
+        let failing = Fake {
+            pick_failure: Some(PICKER_FAILED),
+            ..Fake::default()
+        };
+        assert_eq!(save_text_file(&failing, &payload(text)), Err(PICKER_FAILED));
+        // ERROR_PATH_NOT_FOUND: the parent folder does not exist.
+        let missing = fixture.path("missing").join("log.txt");
+        let unwritable = Fake {
+            save: Some(missing.clone()),
+            ..Fake::default()
+        };
+        assert_eq!(
+            save_text_file(&unwritable, &payload(text)),
+            Ok(json!({ "result": "failed", "code": 3 }))
+        );
+        assert!(!missing.exists());
+    }
+
+    #[test]
+    fn save_text_file_refuses_more_than_8_mib_and_another_name_before_the_dialog() {
+        let fixture = Fixture::new();
+        let target = fixture.path("big.txt");
+        let native = Fake {
+            save: Some(target.clone()),
+            ..Fake::default()
+        };
+        let full = "a".repeat(SAVE_TEXT_FILE_BYTES);
+        assert_eq!(
+            save_text_file(&native, &json!({ "text": full, "suggestedName": SAVE_TEXT_FILE_NAME }))
+                .map(|v| v["result"].clone()),
+            Ok(json!("saved"))
+        );
+        assert_eq!(
+            std::fs::metadata(&target).expect("saved").len(),
+            SAVE_TEXT_FILE_BYTES as u64
+        );
+        // U+00E9 takes 2 UTF-8 bytes: half the bound in characters plus one passes the bound.
+        let refused = Fake {
+            save: Some(fixture.path("refused.txt")),
+            ..Fake::default()
+        };
+        for payload in [
+            json!({ "text": format!("{full}a"), "suggestedName": SAVE_TEXT_FILE_NAME }),
+            json!({ "text": "\u{e9}".repeat(SAVE_TEXT_FILE_BYTES / 2 + 1), "suggestedName": SAVE_TEXT_FILE_NAME }),
+            json!({ "text": "git status", "suggestedName": "other.txt" }),
+            json!({ "suggestedName": SAVE_TEXT_FILE_NAME }),
+        ] {
+            assert_eq!(save_text_file(&refused, &payload), Err(INVALID));
+        }
+        assert!(refused.calls().is_empty(), "no dialog");
+        assert!(!fixture.path("refused.txt").exists());
     }
 }

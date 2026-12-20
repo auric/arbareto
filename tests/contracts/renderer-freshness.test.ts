@@ -27,6 +27,7 @@ function bridgeDouble() {
     readComparison: (target: Record<string, unknown>, payload: Record<string, unknown>) => record("readComparison", target, payload),
     readRefs: (target: Record<string, unknown>) => record("readRefs", target),
     readStashes: (target: Record<string, unknown>) => record("readStashes", target),
+    readBisect: (target: Record<string, unknown>) => record("readBisect", target),
     cancel: (payload: Record<string, unknown>) => record("cancel", {}, payload),
   };
   // The history view participant. Its `openHistory` request goes through `track`, as the workbench sends it (feature 002 contract Δ3).
@@ -114,6 +115,7 @@ function snapshot(generation: number, entries: ChangeEntry[], fields: Partial<Wo
     identity: { worktreeRoot: "C:\\repo", gitDirectory: "C:\\repo\\.git", commonDirectory: "C:\\repo\\.git", indexPath: "C:\\repo\\.git\\index", objectFormat: "sha1", refFormat: "files" },
     head: { state: "branch", target: "refs/heads/main", oid: HEAD_A },
     operationState: "normal",
+    bisect: "none",
     recoveryState: "ready",
     completeness: { state: "complete" },
     hunkEligibility: { eligible: true },
@@ -281,6 +283,28 @@ describe("obsolete responses", () => {
     o.requests.dispose();
   });
 
+  // Feature 027 FR-026: a background fetch end never replaces the reconcile read of a user mutation.
+  test("background fetch ends during a reconcile read wait for it, then start one full read; the reconcile reply clears reconciling", async () => {
+    const o = await opened();
+    const reads = o.of("readWorkspace").length;
+    const outcome: BridgeResponse = { requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "succeeded", repositoryGeneration: 1, result: {} };
+    void o.requests.mutationEnded("applyFile", outcome);
+    await flush();
+    expect(o.requests.state().reconciling).toBe(true);
+    o.requests.backgroundFetched();
+    o.requests.backgroundFetched();
+    await flush();
+    expect(o.of("readWorkspace").slice(reads).map((c) => c.payload)).toEqual([{ refresh: false, check: "full" }]);
+    workspaceResponse(o.last("readWorkspace"), snapshot(2, o.first.entries));
+    await flush();
+    expect(o.requests.state().reconciling).toBe(false);
+    expect(o.of("readWorkspace").slice(reads).map((c) => c.payload)).toEqual([
+      { refresh: false, check: "full" },
+      { refresh: false, check: "full" },
+    ]);
+    o.requests.dispose();
+  });
+
   test("B4-1: a rejected updateSubmodules with APPROVAL_EXPIRED records its outcome and starts no read; REPOSITORY_CHANGED starts one full read", async () => {
     const o = await opened();
     const reads = () => o.of("readWorkspace").length;
@@ -383,6 +407,48 @@ describe("approvals", () => {
 });
 
 describe("service session", () => {
+  // 003 plan.md D12: a review waits for the reconcile read, and a REPOSITORY_CHANGED review waits for the pending reads (contract §9). A new service session can leave those reads without a reply.
+  const refusal = (code: string) => ({ requestId: crypto.randomUUID(), state: "rejected", code }) as BridgeResponse;
+  // Contract §8: mutations stay blocked until a `refresh: true` read succeeds, so the old review never goes out.
+  test("a review that waits for a held reconcile read settles after a service-session event with UNKNOWN_TARGET and no request", async () => {
+    const o = await opened();
+    void o.requests.mutationEnded("runWorkbench", { requestId: crypto.randomUUID(), state: "succeeded", repositoryGeneration: 1 });
+    await flush();
+    const sent: unknown[] = [];
+    let answer = null as BridgeResponse | null;
+    void o.requests.review({ repositoryId: REPOSITORY, repositoryGeneration: 1 }, async (t) => (sent.push(t), refusal("REPOSITORY_CHANGED"))).then((r) => (answer = r));
+    await flush();
+    expect(sent).toEqual([]);
+    o.requests.serviceSession();
+    await flush();
+    expect({ state: answer?.state, code: answer?.code }).toEqual({ state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(sent).toEqual([]);
+    o.requests.dispose();
+  });
+
+  // Control mutation: return the first REPOSITORY_CHANGED response after a reset in the second wait. Both cases below turn red.
+  for (const [name, reset] of [
+    ["a service-session event", (o: Awaited<ReturnType<typeof opened>>) => o.requests.serviceSession()],
+    ["a new open of the same repository", (o: Awaited<ReturnType<typeof opened>>) => o.requests.open({ repositoryId: REPOSITORY, generation: 1, worktreeKey: WORKTREE_KEY })],
+  ] as const) {
+    test(`a REPOSITORY_CHANGED review that waits for a held read settles after ${name} with UNKNOWN_TARGET and no second request`, async () => {
+      const o = await opened();
+      o.requests.refresh();
+      await flush();
+      const sent: unknown[] = [];
+      let answer = null as BridgeResponse | null;
+      void o.requests.review({ repositoryId: REPOSITORY, repositoryGeneration: 1 }, async (t) => (sent.push(t), refusal("REPOSITORY_CHANGED"))).then((r) => (answer = r));
+      await flush();
+      expect(sent).toHaveLength(1);
+      expect(answer).toBeNull();
+      reset(o);
+      await flush();
+      expect({ state: answer?.state, code: answer?.code }).toEqual({ state: "rejected", code: "UNKNOWN_TARGET" });
+      expect(sent).toHaveLength(1);
+      o.requests.dispose();
+    });
+  }
+
   test("a service-session event sends one restoreWorkspace and blocks mutations until a refresh: true read succeeds", async () => {
     const o = await shown();
     o.requests.serviceSession();
@@ -477,6 +543,8 @@ describe("history view opens", () => {
         readHistoryRows: () => ok({ target: "unknown", rowCount: 0, lanes: 1, complete: false, bytes: 0 }),
         searchHistory: () => ok({ matches: 0, shallow: false }),
         closeHistory: () => ok({}),
+        resolveRevision: () => ok({ oid: HEAD_A }),
+        findHistoryRow: () => ok({ target: "none", searched: 0, complete: false }),
         cancel: () => ok({}),
       }),
       () => ({ repositoryId: REPOSITORY, repositoryGeneration: generation }),

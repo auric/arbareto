@@ -40,23 +40,26 @@ export class ReducedGraph {
     return this.edgeCount;
   }
 
-  /** Processes the next row of the stream. Call it only when the match state of the row is known (plan.md D5). */
-  step(commit: number, parents: ArrayLike<number>, match: boolean): void {
-    const s = this.pending.get(commit) ?? EMPTY;
+  /** Processes the next row of the stream. Call it only when the match state of the row is known (plan.md D5). The parents of the row are `parents[start .. end]`. */
+  step(commit: number, parents: ArrayLike<number>, match: boolean, start = 0, end = parents.length): void {
+    const own = this.pending.get(commit);
+    // A `childOf` key always has a `pending` entry, so a row without one changes nothing.
+    if (own === undefined && !match) return;
+    const s = own ?? EMPTY;
     this.pending.delete(commit);
     let t = s;
     if (match) {
       const q = this.matchCount++;
       if (q >= HISTORY_VIEW_COMMITS) throw new RangeError(`match ${q} is above the HISTORY_VIEW_COMMITS bound`);
       this.flags = grow(this.flags, q + 1);
-      if (parents.length > 0) this.flags[q] = HAS_PARENTS;
+      if (end > start) this.flags[q] = HAS_PARENTS;
       const direct = this.childOf.get(commit);
       for (const m of s) this.addEdge(m, direct?.includes(m) ? q : q | SKIP);
       t = Uint32Array.of(q);
     }
     this.childOf.delete(commit);
     if (t.length === 0) return;
-    for (let k = 0; k < parents.length; k++) {
+    for (let k = start; k < end; k++) {
       const p = parents[k]!;
       const held = this.pending.get(p);
       this.pending.set(p, held === undefined ? t : union(held, t));
@@ -97,11 +100,25 @@ export class ReducedGraph {
 }
 
 // ponytail: k branches that join one base cost O(k²) union work, and the `direct?.includes` checks in `step` cost O(k²) too. A mergeable heap per frontier commit and a set of direct children are the upgrade path (plan.md D4).
-function union(a: Uint32Array, b: Uint32Array): Uint32Array {
-  const out = new Uint32Array(a.length + b.length);
+export function union(a: Uint32Array, b: Uint32Array): Uint32Array {
   let i = 0;
   let j = 0;
   let n = 0;
+  while (i < a.length && j < b.length) {
+    const x = a[i]!;
+    const y = b[j]!;
+    if (x <= y) i++;
+    if (y <= x) j++;
+    n++;
+  }
+  n += a.length - i + b.length - j;
+  // An input that holds the whole union stays shared and allocates nothing.
+  if (n === a.length) return a;
+  if (n === b.length) return b;
+  const out = new Uint32Array(n);
+  i = 0;
+  j = 0;
+  n = 0;
   while (i < a.length && j < b.length) {
     const x = a[i]!;
     const y = b[j]!;
@@ -111,8 +128,5 @@ function union(a: Uint32Array, b: Uint32Array): Uint32Array {
   }
   while (i < a.length) out[n++] = a[i++]!;
   while (j < b.length) out[n++] = b[j++]!;
-  // An input that holds the whole union stays shared.
-  if (n === a.length) return a;
-  if (n === b.length) return b;
-  return out.slice(0, n);
+  return out;
 }

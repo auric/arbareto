@@ -3,18 +3,25 @@
 
 import { z } from "zod";
 import { BRANCH_NAME_BYTES } from "./branch-name";
-import { BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
+import { BACKGROUND_FETCH_FIELDS, BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
+import { ClearCommandLogPayload, ReadCommandLogPayload, SaveTextFilePayload } from "./command-log";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
+import { DiffView } from "./diff-view";
 import {
   BLAME_UNAVAILABLE_REASONS,
+  COMPARE_UNKNOWN_CAUSES,
   DESTINATION_NOT_EMPTY_REASONS,
   DICTIONARY_UNAVAILABLE_REASONS,
+  BISECT_SHAPE_REASONS,
   ERROR_CODES,
+  FILTER_FIELDS,
   HISTORY_CHANGED_REASONS,
+  INVALID_REVISION_TEXT_REASONS,
   HISTORY_OUTPUT_LIMIT_REASONS,
   PUSH_REJECTED_REASONS,
   PUTTY_PROGRAMS,
   PUTTY_UNAVAILABLE_REASONS,
+  REMOTE_SOURCES,
   REVERT_FILE_REASONS,
   SEARCH_UNSUPPORTED_REASONS,
   STALE_REVIEW_REASONS,
@@ -27,12 +34,14 @@ import {
   UNKNOWN_TARGET_REASONS,
   UNSUPPORTED_FILTER_TEXT_REASONS,
   UNTRACKED_IN_WAY_REASONS,
+  VIEW_REFUSAL_REASONS,
   WORKBENCH_UNAVAILABLE_REASONS,
   WSL_UNAVAILABLE_REASONS,
   type ErrorCode,
   type WorkbenchUnavailableReason,
 } from "./errors";
 import { FILE_ACTION_REASONS, LINE_ACTION_REASONS, type FileActionReason, type LineActionReason } from "./file-action";
+import { CommitOptions } from "./commit-options";
 import * as limits from "./limits";
 import {
   BLAME_FILE_BYTES,
@@ -47,7 +56,11 @@ import {
   FILE_TREE_RETAINED_RECORDS,
   FILE_TREE_REVEAL_DEPTH,
   GRAPH_LANES,
+  HISTORY_DATE_MAX_SECONDS,
   HISTORY_FILTER_PATHS,
+  HISTORY_FIND_PREFIX_UNITS,
+  HISTORY_SELECTED_REF_BYTES,
+  HISTORY_SELECTED_REFS,
   HISTORY_PAGE_BYTES,
   HISTORY_PARENTS_PER_COMMIT,
   HISTORY_ROWS_PER_REQUEST,
@@ -96,8 +109,24 @@ import {
 } from "./operations";
 import { ATTRIBUTION_REASONS, OPERATION_STATES } from "./outcome";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "./strict-json";
-import { StallRemedy, SubmoduleRowResult } from "./submodules";
+import {
+  StallRemedy,
+  SubmoduleAddPlan,
+  SubmoduleAddRun,
+  SubmoduleInitPlan,
+  SubmoduleInitRun,
+  SubmoduleManageRefusal,
+  SubmoduleRemovePlan,
+  SubmoduleRemoveRun,
+  SubmoduleRowResult,
+  SubmoduleSyncPlan,
+  SubmoduleSyncRun,
+  SubmoduleUrl,
+} from "./submodules";
 import { tagNameRefusal } from "./tag-name";
+import { CheckUpdateRequest, VERSION_PATTERN } from "./update-check";
+
+export { DEFAULT_VIEW, DiffView, isDefaultView } from "./diff-view";
 
 const ErrorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
 
@@ -134,6 +163,21 @@ const message = (bytes: number) =>
 // Contract §5 for a commit. Feature 004 contract Δ5 for a merge: the `-m` item must fit the command line (plan D5).
 const CommitMessage = message(COMMIT_MESSAGE_BYTES);
 const MergeMessage = message(MERGE_MESSAGE_BYTES);
+// Feature 023 data-model §1 and §3: the seven row actions of the rebase editor.
+export const REBASE_ROW_ACTIONS = ["pick", "reword", "edit", "squash", "fixup", "fixup-c", "drop"] as const;
+export type RebaseRowAction = (typeof REBASE_ROW_ACTIONS)[number];
+const RebaseRow = z.strictObject({ oid: ObjectId, action: z.enum(REBASE_ROW_ACTIONS) }).meta({ title: "RebaseRow" });
+// Feature 023 data-model §3: the `CommitMessage` byte and NUL rules. A text of only white space reaches the review, which refuses `message-empty`.
+const RebaseMessage = z
+  .strictObject({
+    oid: ObjectId,
+    text: z
+      .string()
+      .max(COMMIT_MESSAGE_BYTES)
+      .refine((m) => m.isWellFormed() && !m.includes("\u0000") && new TextEncoder().encode(m).length <= COMMIT_MESSAGE_BYTES),
+  })
+  .meta({ title: "RebaseMessage" });
+const uniqueOids = (items: readonly { oid: string }[]) => Array.isArray(items) && new Set(items.map((item) => item.oid)).size === items.length;
 const ReadWorkspacePayload = z
   .strictObject({ refresh: z.boolean(), check: z.enum(["full", "changes"]) })
   .refine((p) => !(p.refresh && p.check !== "full"));
@@ -146,7 +190,22 @@ const ReadEntries = op("readEntries", snapshot, z.strictObject({ snapshotId: Ide
 // Contract §3 `readRefs`: no renderer ref, pattern, or format.
 const ReadRefs = op("readRefs", snapshot, empty());
 // Feature 002 contract Δ2 and Δ3. `viewId` and `searchId` are §2 identifiers that the service issues. The service checks the object format of an `oid`.
-const OpenHistory = op("openHistory", snapshot, z.strictObject({ scope: z.enum(["all", "current"]) }));
+// Feature 019 contract Δ1: `firstParent` and the `selected` scope. An absent `firstParent` is false, so the 002 payload stays valid.
+const SelectedRef = z
+  .string()
+  .min(1)
+  .refine((r) => r.isWellFormed() && !r.includes("\u0000") && new TextEncoder().encode(r).length <= HISTORY_SELECTED_REF_BYTES && /^refs\/(?:heads|remotes|tags)\//.test(r));
+const OpenHistory = op(
+  "openHistory",
+  snapshot,
+  z.union([
+    z.strictObject({ scope: z.enum(["all", "current"]), firstParent: z.boolean().optional() }).meta({ title: "OpenHistoryScope" }),
+    z
+      .strictObject({ scope: z.literal("selected"), refs: z.array(SelectedRef).min(1).max(HISTORY_SELECTED_REFS), firstParent: z.boolean().optional() })
+      .refine((p) => new Set(p.refs).size === p.refs.length)
+      .meta({ title: "OpenHistorySelected" }),
+  ]),
+);
 const HistoryNeed = z.union([
   z.strictObject({ row: z.int().min(0).max(HISTORY_VIEW_COMMITS) }).meta({ title: "NeedRow" }),
   z.strictObject({ oid: ObjectId }).meta({ title: "NeedOid" }),
@@ -181,11 +240,36 @@ const SearchHistory = op(
   "searchHistory",
   repository,
   z
-    .strictObject({ viewId: Identifier, text: z.string().min(1).optional(), paths: z.array(RepoPath).min(1).max(HISTORY_FILTER_PATHS).optional() })
-    .refine((p) => p.text !== undefined || p.paths !== undefined),
+    .strictObject({
+      viewId: Identifier,
+      text: z.string().min(1).optional(),
+      paths: z.array(RepoPath).min(1).max(HISTORY_FILTER_PATHS).optional(),
+      // Feature 019 contract Δ2. The service runs the text checks of `author` and `committer`, and the `date-range` check.
+      author: z.string().min(1).optional(),
+      committer: z.string().min(1).optional(),
+      since: z.int().min(0).max(HISTORY_DATE_MAX_SECONDS).optional(),
+      until: z.int().min(0).max(HISTORY_DATE_MAX_SECONDS).optional(),
+    })
+    .refine((p) => [p.text, p.paths, p.author, p.committer, p.since, p.until].some((v) => v !== undefined)),
+);
+// Feature 019 contract Δ3. The service runs the text checks, so the schema takes any string.
+const ResolveRevision = op("resolveRevision", repository, z.strictObject({ text: z.string() }));
+// Feature 019 contract Δ5. `from` is a row index of the list in `mode`.
+const FindPrefix = z
+  .string()
+  .min(1)
+  .max(HISTORY_FIND_PREFIX_UNITS)
+  .refine((t) => !/[\u0000\n\r]/.test(t));
+const FindHistoryRow = op(
+  "findHistoryRow",
+  repository,
+  z
+    .strictObject({ viewId: Identifier, mode: z.enum(["full", "filter"]), searchId: Identifier.optional(), prefix: FindPrefix, from: z.int().min(0).max(HISTORY_VIEW_COMMITS - 1), direction: z.enum(["down", "up"]) })
+    .refine((p) => p.mode !== "filter" || p.searchId !== undefined),
 );
 const CloseHistory = op("closeHistory", repository, z.strictObject({ viewId: Identifier }));
-const ReadComparison = op("readComparison", { ...snapshot, selectionId: Identifier }, z.strictObject({ snapshotId: Identifier, entryId: Identifier }));
+// Feature 016 contract Δ2: an absent `view` means the default view.
+const ReadComparison = op("readComparison", { ...snapshot, selectionId: Identifier }, z.strictObject({ snapshotId: Identifier, entryId: Identifier, view: DiffView.optional() }));
 const ReadTrust = op("readTrust", repository, empty());
 // Feature 004 contract Δ7: the payload names the action of the dialog. No fingerprint binds the approval (data-model §10).
 const ApproveTrust = op("approveTrust", repository, z.strictObject({ action: z.enum(TRUST_ACTIONS) }));
@@ -205,13 +289,34 @@ const ApplyHunk = op(
 );
 const ApplyFile = op("applyFile", snapshot, z.strictObject({ comparisonId: Identifier, snapshotId: Identifier, direction: FileDirection }));
 // Feature 004 contract Δ3: only an amend review can rewrite the upstream, so `confirmRewrite` comes only with `amend`.
-const ReviewCommit = op("reviewCommit", snapshot, z.strictObject({ snapshotId: Identifier, amend: z.literal(true).optional() }));
+// Feature 020 contract Δ2: `push` marks Commit and push. Amend and a fixup or squash target exclude each other.
+const ReviewCommit = op(
+  "reviewCommit",
+  snapshot,
+  z
+    .strictObject({ snapshotId: Identifier, amend: z.literal(true).optional(), options: CommitOptions.optional(), push: z.literal(true).optional() })
+    .refine((p) => p.amend === undefined || p.options?.fixup === undefined),
+);
+// Feature 020 contract Δ3: `CommitMessage` refuses a blank text, so the empty text is its own branch. It comes only with a fixup or squash target, and a fixup sends only it.
 const Commit = op(
   "commit",
   snapshot,
   z
-    .strictObject({ reviewToken: Identifier, message: CommitMessage, confirmFullScope: z.literal(true), amend: z.literal(true).optional(), confirmRewrite: z.literal(true).optional() })
-    .refine((p) => p.confirmRewrite === undefined || p.amend === true),
+    .strictObject({
+      reviewToken: Identifier,
+      message: CommitMessage.or(z.literal("")),
+      confirmFullScope: z.literal(true),
+      amend: z.literal(true).optional(),
+      confirmRewrite: z.literal(true).optional(),
+      options: CommitOptions.optional(),
+    })
+    .refine(
+      (p) =>
+        (p.confirmRewrite === undefined || p.amend === true) &&
+        (p.amend === undefined || p.options?.fixup === undefined) &&
+        (p.message !== "" || p.options?.fixup !== undefined) &&
+        (p.options?.fixup?.kind !== "fixup" || p.message === ""),
+    ),
 );
 // Feature 004 contract Δ12: `scope` names one row, and the review covers it and its nested rows.
 const ReviewSubmodules = op("reviewSubmodules", snapshot, z.strictObject({ snapshotId: Identifier, scope: z.strictObject({ path: Text.min(1) }).optional() }));
@@ -237,6 +342,26 @@ const RemoveRecentRepository = op("removeRecentRepository", {}, z.strictObject({
 // A name from `git remote`. The service checks membership and refuses another name with INVALID_REQUEST.
 const RemoteName = Text.min(1);
 const SyncMode = z.enum(["rebase", "merge"]);
+// Feature 022 contract Δ3: a remote name that the user typed. Git's own check runs in the service (spec FR-012).
+const RemoteNameInput = Text.min(1).refine((name) => name.isWellFormed() && new TextEncoder().encode(name).length <= limits.REMOTE_NAME_BYTES);
+// Feature 022 contract Δ3: 1 to 8,192 UTF-8 bytes and no Unicode Cc character, as `CloneUrl`. The service applies spec FR-011.
+export const RemoteUrl = z
+  .string()
+  .min(1)
+  .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/)
+  .refine((url) => url.isWellFormed() && new TextEncoder().encode(url).length <= limits.REMOTE_URL_BYTES);
+export const REMOTE_CHANGE_KINDS = ["add", "set-url", "set-push-url", "clear-push-url", "rename", "remove", "push-default"] as const;
+const RemoteChange = z
+  .discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("add"), name: RemoteNameInput, url: RemoteUrl }).meta({ title: "RemoteAdd" }),
+    z.strictObject({ kind: z.literal("set-url"), url: RemoteUrl }).meta({ title: "RemoteSetUrl" }),
+    z.strictObject({ kind: z.literal("set-push-url"), url: RemoteUrl }).meta({ title: "RemoteSetPushUrl" }),
+    z.strictObject({ kind: z.literal("clear-push-url") }).meta({ title: "RemoteClearPushUrl" }),
+    z.strictObject({ kind: z.literal("rename"), name: RemoteNameInput }).meta({ title: "RemoteRename" }),
+    z.strictObject({ kind: z.literal("remove") }).meta({ title: "RemoteRemove" }),
+    z.strictObject({ kind: z.literal("push-default"), value: z.boolean() }).meta({ title: "RemotePushDefault" }),
+  ])
+  .meta({ title: "RemoteChange" });
 // The service checks `refs/heads/<branch>` with `isRefName`.
 const PushDestinationChoice = z.strictObject({ remote: RemoteName, branch: Text.min(1), setUpstream: z.boolean() }).meta({ title: "PushDestinationChoice" });
 // Feature 004 contract Δ3: `<ref>` is a full ref name from the review. Data-model §1: a branch is under `refs/heads/` or `refs/remotes/`.
@@ -244,6 +369,8 @@ const refUnder = (...prefixes: string[]) => Text.refine((ref) => prefixes.some((
 const LocalRef = refUnder("refs/heads/");
 const RemoteRef = refUnder("refs/remotes/");
 const BranchRef = refUnder("refs/heads/", "refs/remotes/");
+// Feature 017 data-model §1: a full tag ref. The service checks it with `isRefName`.
+const TagRef = refUnder("refs/tags/");
 const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("fetch"), remote: RemoteName.optional() }).meta({ title: "ReviewFetch" }),
   z.strictObject({ action: z.literal("fetch-all") }).meta({ title: "ReviewFetchAll" }),
@@ -256,6 +383,11 @@ const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("skip") }).meta({ title: "ReviewSkip" }),
   // Feature 011 data-model §1: only the combined delete names `local`. The service checks both names with `isRefName`.
   z.strictObject({ action: z.literal("delete-remote-branch"), ref: RemoteRef, local: LocalRef.optional() }).meta({ title: "ReviewDeleteRemoteBranch" }),
+  // Feature 022 contract Δ3 `prune-check`: the dry-run fetch of one remote. The `update-ref` lease of `remote-prune` binds the result (plan.md D3).
+  z.strictObject({ action: z.literal("prune-check"), remote: RemoteName }).meta({ title: "ReviewPruneCheck" }),
+  // Feature 017 contract Δ2 and data-model §2: without `remote`, the review gives the remote choice and no token.
+  z.strictObject({ action: z.literal("push-tag"), ref: TagRef, remote: RemoteName.optional() }).meta({ title: "ReviewPushTag" }),
+  z.strictObject({ action: z.literal("delete-remote-tag"), ref: TagRef, remote: RemoteName.optional() }).meta({ title: "ReviewDeleteRemoteTag" }),
 ]);
 // Contract Δ3 `clone`: 1 to 4,096 UTF-8 bytes and no control character (Unicode category Cc).
 const CloneUrl = z
@@ -402,8 +534,20 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     // Data-model §3 `TagMessage` is the merge message rule.
     z.strictObject({ action: z.literal("reset"), target: ObjectId, mode: z.enum(RESET_MODES) }).meta({ title: "ReviewReset" }),
     z.strictObject({ action: z.literal("create-tag"), name: TagName.nullable(), target: ObjectId, message: MergeMessage.nullable() }).meta({ title: "ReviewCreateTag" }),
-    z.strictObject({ action: z.literal("cherry-pick"), commit: ObjectId, mainline: Mainline }).meta({ title: "ReviewCherryPick" }),
+    // Feature 017 contract Δ3 and research.md D-1: the bound admits one more commit, so the review refuses it with `limit`.
+    z
+      .strictObject({ action: z.literal("cherry-pick"), commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS + 1), mainline: Mainline, recordOrigin: z.boolean() })
+      .refine((p) => uniqueIds(p.commits) && (p.mainline === null || p.commits.length === 1))
+      .meta({ title: "ReviewCherryPick" }),
     z.strictObject({ action: z.literal("revert-commit"), commit: ObjectId, mainline: Mainline }).meta({ title: "ReviewRevertCommit" }),
+    // Feature 017 contract Δ1. Without `branches`, the merged review gives the rows and no token. `upstream: null` gives the upstream values and no token.
+    z.strictObject({ action: z.literal("delete-tag"), ref: TagRef }).meta({ title: "ReviewDeleteTag" }),
+    z
+      .strictObject({ action: z.literal("delete-merged-branches"), target: BranchRef, branches: z.array(LocalRef).min(1).max(limits.MERGED_BATCH_ROWS).optional() })
+      .refine((p) => p.branches === undefined || uniqueIds(p.branches))
+      .meta({ title: "ReviewDeleteMergedBranches" }),
+    z.strictObject({ action: z.literal("set-upstream"), branch: LocalRef, upstream: RemoteRef.nullable() }).meta({ title: "ReviewSetUpstream" }),
+    z.strictObject({ action: z.literal("unset-upstream"), branch: LocalRef }).meta({ title: "ReviewUnsetUpstream" }),
     // Feature 012 data-model §1. `hunk` is the 0-based hunk ordinal of the patch that `patchId` names.
     z
       .strictObject({ action: z.literal("history-revert-files"), snapshotId: Identifier, changesId: Identifier, fileIds: HistoryFileIds })
@@ -440,7 +584,39 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("stash-apply"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashApply" }),
     z.strictObject({ action: z.literal("stash-pop"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashPop" }),
     z.strictObject({ action: z.literal("stash-drop"), stash: ObjectId }).meta({ title: "ReviewStashDrop" }),
-    z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName }).meta({ title: "ReviewStashBranch" }),
+    // Feature 015 0.1.8 (T110): `name: null` is the open review of the Create branch popover. The run then carries the name.
+    z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName.nullable() }).meta({ title: "ReviewStashBranch" }),
+    // Feature 024 data-model §4. Each commit is a full object ID (spec FR-009).
+    z.strictObject({ action: z.literal("bisect-start"), commit: ObjectId, mark: z.enum(["bad", "good"]) }).meta({ title: "ReviewBisectStart" }),
+    z.strictObject({ action: z.literal("bisect-mark"), commit: ObjectId, mark: z.enum(["bad", "good", "skip"]) }).meta({ title: "ReviewBisectMark" }),
+    z.strictObject({ action: z.literal("bisect-next") }).meta({ title: "ReviewBisectNext" }),
+    z.strictObject({ action: z.literal("bisect-stop"), stay: z.boolean() }).meta({ title: "ReviewBisectStop" }),
+    // Feature 025 contract Δ2. The review checks the URL, path, and branch rules before any Git process (spec FR-011 to FR-013).
+    z.strictObject({ action: z.literal("submodule-add"), url: SubmoduleUrl, path: Text.min(1), branch: Text.min(1).nullable() }).meta({ title: "ReviewSubmoduleAdd" }),
+    z.strictObject({ action: z.literal("submodule-sync"), path: Text.min(1).nullable() }).meta({ title: "ReviewSubmoduleSync" }),
+    z.strictObject({ action: z.literal("submodule-init"), path: Text.min(1) }).meta({ title: "ReviewSubmoduleInit" }),
+    z.strictObject({ action: z.literal("submodule-remove"), path: Text.min(1) }).meta({ title: "ReviewSubmoduleRemove" }),
+    z.strictObject({ action: z.literal("submodule-leftovers"), addReviewToken: Identifier }).meta({ title: "ReviewSubmoduleLeftovers" }),
+    // Feature 023 data-model §3. `digest` is the `readRebaseRange` digest. The review checks every row and message rule (data-model §6).
+    z
+      .strictObject({
+        action: z.literal("interactive-rebase"),
+        base: ObjectId,
+        digest: Fingerprint,
+        rows: z.array(RebaseRow).min(1).max(limits.INTERACTIVE_REBASE_COMMITS),
+        messages: z.array(RebaseMessage).max(limits.INTERACTIVE_REBASE_COMMITS),
+        rebaseMerges: z.boolean(),
+        confirmPublished: z.boolean(),
+      })
+      .refine((p) => uniqueOids(p.rows) && uniqueOids(p.messages))
+      .meta({ title: "ReviewInteractiveRebase" }),
+    // Feature 022 contract Δ3 `remote-change`. Add carries no `remote` and no `token`. Every other change carries both.
+    z
+      .strictObject({ action: z.literal("remote-change"), remote: RemoteNameInput.optional(), token: Fingerprint.optional(), change: RemoteChange })
+      .refine((p) => (p.change?.kind === "add") === (p.remote === undefined) && (p.remote === undefined) === (p.token === undefined))
+      .meta({ title: "ReviewRemoteChange" }),
+    // Feature 022 contract Δ3 `remote-prune`: the service holds the plan. `count` must equal the plan count.
+    z.strictObject({ action: z.literal("remote-prune"), planId: Identifier, count: z.int().min(1).max(limits.PRUNE_CANDIDATES) }).meta({ title: "ReviewRemotePrune" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -465,7 +641,14 @@ const ReadWorktrees = op("readWorktrees", snapshot, empty());
 // Contract Δ3: without `repositoryId`, the read runs in the `globalConfig` context.
 const ReadGitSettings = op("readGitSettings", { repositoryId: Identifier.optional() }, empty());
 const ReviewWorkbench = op("reviewWorkbench", snapshot, reviewWorkbench(WorktreeAddRenderer));
-const RunWorkbench = op("runWorkbench", repository, z.strictObject({ workbenchToken: Identifier, start: z.literal(true) }));
+// Feature 015 contract Δ3 "Run input" (0.1.8): a `stash-push` run can carry `message`, and a `stash-branch` run can carry `name`. The service checks the action.
+const RunWorkbench = op(
+  "runWorkbench",
+  repository,
+  z
+    .strictObject({ workbenchToken: Identifier, start: z.literal(true), message: MergeMessage.nullable().optional(), name: BranchName.optional() })
+    .refine((p) => p.message === undefined || p.name === undefined),
+);
 const ApplyFiles = op("applyFiles", repository, ApplyFilesPayload);
 // Contract Δ3: `path` is the record path. The shell checks it by the 001 Windows rules or the §11 WSL route.
 const OpenWorktree = op("openWorktree", {}, z.strictObject({ repositoryId: Identifier, path: Text.min(1) }));
@@ -493,7 +676,7 @@ const ChooseWorktreeFolder = op("chooseWorktreeFolder", {}, z.strictObject({ rep
 // `fileId` is the 0-based record ordinal of the retained listing (data-model §1).
 const changesFile = { changesId: Identifier, fileId: ListingFileId };
 const ReadCommitChanges = op("readCommitChanges", snapshot, z.strictObject({ viewId: Identifier, oid: ObjectId, parent: z.int().min(0).max(HISTORY_PARENTS_PER_COMMIT - 1) }));
-const ReadCommitFile = op("readCommitFile", snapshot, z.strictObject(changesFile));
+const ReadCommitFile = op("readCommitFile", snapshot, z.strictObject({ ...changesFile, view: DiffView.optional() }));
 // Feature 014 data-model §4.2: `record` is the index in the folder listing. Data-model §5: the service checks the reveal depth and gives OUTPUT_LIMIT.
 const treeEntry = { treeId: Identifier, folderId: Identifier, record: ListingFileId };
 const ReadTree = op(
@@ -502,6 +685,19 @@ const ReadTree = op(
   z.union([z.strictObject({ viewId: Identifier, oid: ObjectId, reveal: RepoPath.optional() }).meta({ title: "ReadTreeCommit" }), z.strictObject(treeEntry).meta({ title: "ReadTreeFolder" })]),
 );
 const ReadTreeFile = op("readTreeFile", snapshot, z.strictObject(treeEntry));
+
+// ---- Feature 016 operations (contract Δ3) ----
+
+// Data-model §5: `head` is only a left side, `working-tree` only a right side. The service runs the `check-ref-format` rules on `ref`.
+const CompareCommit = z.strictObject({ kind: z.literal("commit"), oid: ObjectId }).meta({ title: "CompareCommit" });
+const CompareBranch = z.strictObject({ kind: z.literal("branch"), ref: BranchRef }).meta({ title: "CompareBranch" });
+const CompareLeft = z
+  .discriminatedUnion("kind", [CompareCommit, CompareBranch, z.strictObject({ kind: z.literal("head") }).meta({ title: "CompareHead" })])
+  .meta({ title: "CompareLeft" });
+const CompareRight = z
+  .discriminatedUnion("kind", [CompareCommit, CompareBranch, z.strictObject({ kind: z.literal("working-tree") }).meta({ title: "CompareWorkingTree" })])
+  .meta({ title: "CompareRight" });
+const ReadCompareChanges = op("readCompareChanges", snapshot, z.strictObject({ viewId: Identifier, left: CompareLeft, right: CompareRight }));
 const BlameSource = z.union([
   z.strictObject(changesFile).meta({ title: "BlameCommitFile" }),
   z.strictObject({ snapshotId: Identifier, entryId: Identifier }).meta({ title: "BlameWorkingFile" }),
@@ -548,9 +744,69 @@ const SetSpelling = op("setSpelling", {}, SpellingSetting);
 // Contract Δ3: the renderer never sends a URL.
 const OpenLicenceLink = op("openLicenceLink", {}, language());
 // Feature 007 contracts/release.md §5: the renderer sends only the target. The shell builds the URL.
-const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }));
+// Feature 018 contract Δ3: the `tag` target adds the version of the release page.
+const OpenReleaseLink = op(
+  "openReleaseLink",
+  {},
+  z.union([
+    z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }).meta({ title: "ReleaseLinkSourceTarget" }),
+    z.strictObject({ target: z.literal("tag"), version: z.string().regex(VERSION_PATTERN) }).meta({ title: "ReleaseLinkTagTarget" }),
+  ]),
+);
+// Feature 018 contract Δ3: the renderer sends no build facts. The shell adds them before the forward.
+const CheckForUpdate = op("checkForUpdate", {}, empty());
+const ReadUpdateStatus = op("readUpdateStatus", {}, empty());
+const SetUpdateCheck = op("setUpdateCheck", {}, z.strictObject({ enabled: z.boolean() }));
+// Feature 018 contract Δ1: the session command log has no target.
+const ReadCommandLog = op("readCommandLog", {}, ReadCommandLogPayload);
+const ClearCommandLog = op("clearCommandLog", {}, ClearCommandLogPayload);
+// Feature 018 contract Δ3: the renderer sends no path. The shell shows its Save dialog and writes the text.
+const SaveTextFile = op("saveTextFile", {}, SaveTextFilePayload);
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
+// Feature 020 contract Δ4 to Δ7. A registered workspace is one worktree, so the snapshot target names the worktree.
+const ReadCommitIdentity = op("readCommitIdentity", snapshot, empty());
+const ReadEarlierMessages = op("readEarlierMessages", snapshot, empty());
+const ReadCommitTemplate = op("readCommitTemplate", snapshot, z.strictObject({ load: z.literal(true).optional() }));
+const ReadFixupTarget = op("readFixupTarget", snapshot, z.strictObject({ oid: ObjectId }));
+// Feature 024 contract Δ2 `readBisect`: the snapshot target and an empty payload.
+const ReadBisect = op("readBisect", snapshot, empty());
+// Feature 023 contract Δ2 `readRebaseRange`: the base commit of the range.
+const ReadRebaseRange = op("readRebaseRange", snapshot, z.strictObject({ base: ObjectId }));
+// Feature 022 contract Δ3 `listRemotes`: the snapshot target and an empty payload.
+const ListRemotes = op("listRemotes", snapshot, empty());
+// Feature 026 data-model §1. The service refuses the text with UNSUPPORTED_FILTER_TEXT, as 002 does, so the schema takes any nonempty string.
+const SearchScope = z
+  .discriminatedUnion("kind", [z.strictObject({ kind: z.literal("commit"), viewId: Identifier, oid: ObjectId }).meta({ title: "SearchCommitScope" }), z.strictObject({ kind: z.literal("workingTree") }).meta({ title: "SearchWorkingTreeScope" })])
+  .meta({ title: "SearchScope" });
+const SearchFiles = op(
+  "searchFiles",
+  snapshot,
+  z.union([
+    z.strictObject({ probeOnly: z.literal(true) }).meta({ title: "SearchFilesProbe" }),
+    z
+      .strictObject({ scope: SearchScope, text: z.string().min(1), mode: z.enum(["fixed", "regex"]), matchCase: z.boolean(), includeUntracked: z.boolean() })
+      .refine((p) => !p.includeUntracked || p.scope?.kind === "workingTree")
+      .meta({ title: "SearchFilesRun" }),
+  ]),
+);
+// Data-model §6: `expectedLineBytes` holds the kept line bytes of the match.
+const ReadWorkingFile = op(
+  "readWorkingFile",
+  snapshot,
+  z.strictObject({
+    pathBytes: z.base64().min(1),
+    line: z.int().min(1).max(Number.MAX_SAFE_INTEGER),
+    expectedLineBytes: z.base64().refine((data) => decodedBytes(data) <= limits.SEARCH_LINE_BYTES),
+    shortened: z.boolean(),
+  }),
+);
+
+// ---- Feature 027 operations (contract Δ1 and Δ2, data-model §1) ----
+
+// Contract Δ1: `null` ends the schedule entry.
+const SetBackgroundTarget = op("setBackgroundTarget", {}, z.strictObject({ repositoryId: Identifier.nullable() }));
+const SetBackgroundFetch = op("setBackgroundFetch", {}, z.strictObject(BACKGROUND_FETCH_FIELDS));
 
 // ---- Feature 013 operations (contract Δ1 to Δ3, data-model §1) ----
 
@@ -679,6 +935,28 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  CheckForUpdate,
+  ReadUpdateStatus,
+  SetUpdateCheck,
+  ReadCommandLog,
+  ClearCommandLog,
+  SaveTextFile,
+  ReadCommitIdentity,
+  ReadEarlierMessages,
+  ReadCommitTemplate,
+  ReadFixupTarget,
+  // Feature 024 contract Δ2.
+  ReadBisect,
+  ReadRebaseRange,
+  ListRemotes,
+  SetBackgroundTarget,
+  SetBackgroundFetch,
+  // Feature 019 contract Δ3 and Δ5.
+  ResolveRevision,
+  FindHistoryRow,
+  SearchFiles,
+  ReadWorkingFile,
+  ReadCompareChanges,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -714,6 +992,13 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   OpenReleaseLink,
   // Feature 013 contract Δ1.
   SaveFiles,
+  // Feature 018 contract Δ3.
+  CheckForUpdate,
+  ReadUpdateStatus,
+  SetUpdateCheck,
+  SaveTextFile,
+  // Feature 027 contract Δ2.
+  SetBackgroundFetch,
 ]);
 
 // Contract §6 "Dismissal": without `bootstrapId`, the stored worktree path does not exist.
@@ -782,6 +1067,31 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  // Feature 018 contract Δ4 and plan.md D8: the shell replaces the empty renderer payload with its build facts.
+  op("checkForUpdate", {}, CheckUpdateRequest),
+  // Feature 018 contract Δ1.
+  ReadCommandLog,
+  ClearCommandLog,
+  ReadCommitIdentity,
+  ReadEarlierMessages,
+  ReadCommitTemplate,
+  ReadFixupTarget,
+  // Feature 024 contract Δ2.
+  ReadBisect,
+  // Feature 023 contract Δ1.
+  ReadRebaseRange,
+  // Feature 022 contract Δ1.
+  ListRemotes,
+  // Feature 027 contract Δ1.
+  SetBackgroundTarget,
+  // Feature 019 contract Δ3 and Δ5.
+  ResolveRevision,
+  FindHistoryRow,
+  // Feature 026 contract Δ1, Δ2.
+  SearchFiles,
+  ReadWorkingFile,
+  // Feature 016 contract Δ3.
+  ReadCompareChanges,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -1055,6 +1365,45 @@ export const HunkEligibility = z
 
 // Data-model §2 `operationState` and `recoveryState`.
 export const WorkspaceOperationState = z.enum(["normal", "conflicted", "merging", "rebasing", "cherry-picking", "reverting", "sequencer-active", "unknown"]);
+
+// ---- Feature 024 bisect (contract Δ1, Δ2, data-model §1 to §3) ----
+
+// Data-model §1: the bisect fact of the workspace read. It is no operation state.
+export const BisectFact = z.enum(["none", "active", "unknown"]);
+// Data-model §3. `none`: the fresh fact is `none`, for example after Stop.
+export const BISECT_STATES = ["none", "waiting-good", "waiting-bad", "waiting-both", "testing", "result", "only-skipped", "unsupported", "inconsistent", "unknown"] as const;
+// Data-model §2. `reason` names the unsupported session shape or `too-many-marks` (research.md G5). The marks are ascending.
+export const BisectState = z
+  .strictObject({
+    state: z.enum(BISECT_STATES),
+    reason: z.enum([...BISECT_SHAPE_REASONS, "too-many-marks"]).optional(),
+    bad: ObjectId.nullable(),
+    good: z.array(ObjectId).max(REF_LISTING_RECORDS),
+    skip: z.array(ObjectId).max(REF_LISTING_RECORDS),
+    head: ObjectId.nullable(),
+    rangeCount: Count.nullable(),
+    ancestorsOk: z.boolean(),
+    mergeBase: ObjectId.nullable(),
+    firstBad: ObjectId.nullable(),
+    // Decision 2026-12-11: the subject of `firstBad` for the plan.md D11 `RESULT` text. Null in every other state.
+    subject: z.string().nullable(),
+    possible: z.array(ObjectId).max(REF_LISTING_RECORDS).nullable(),
+    headMarked: z.boolean(),
+  })
+  .refine(
+    (s) =>
+      (s.reason !== undefined) === (s.state === "unsupported") &&
+      (s.state === "result" ? s.firstBad !== null && s.firstBad === s.bad && s.rangeCount === 1 : s.firstBad === null) &&
+      (s.subject !== null) === (s.state === "result") &&
+      (s.possible !== null) === (s.state === "only-skipped") &&
+      (s.mergeBase === null || (s.state === "testing" && !s.ancestorsOk)),
+  )
+  .meta({ title: "BisectState" });
+export type BisectState = z.infer<typeof BisectState>;
+// Contract Δ2: the state, or the ref listing bound that stopped the read.
+export const ReadBisectResult = z
+  .union([BisectState, z.strictObject({ reason: z.enum(["REF_LISTING_RECORDS", "REF_LISTING_BYTES"]) }).meta({ title: "BisectLimited" })])
+  .meta({ title: "ReadBisectResult" });
 export const RecoveryState = z.enum(["ready", "refreshing", "reconciling", "unknown", "unavailable"]);
 
 // Contract §8 "Observed locks": `applyHunk` and `applyFile` name at most 6 files. The restart list of foreign files uses the same bound.
@@ -1090,6 +1439,21 @@ export const WorkspaceLocation = z
 
 // Contract §3 `readWorkspace` with a retained snapshot: the summary, `entryCount`, the first page, and the cursor of the next page or null.
 // A `retained` result holds no page: `entries` is empty and `cursor` is null.
+// Feature 023 data-model §7 and plan.md D8: the stop facts while the state is `rebasing`. `step` holds `msgnum` and `end`.
+export const RebaseFacts = z
+  .strictObject({
+    kind: z.enum(["conflict", "edit", "stopped"]),
+    stopped: z.strictObject({ oid: ObjectId, title: z.string() }).meta({ title: "RebaseStoppedCommit" }).nullable(),
+    step: z
+      .strictObject({ n: Count, m: Count })
+      .refine((step) => step.n <= step.m)
+      .meta({ title: "RebaseStep" })
+      .nullable(),
+    own: z.boolean(),
+    planPresent: z.boolean(),
+  })
+  .refine((r) => r.own || !r.planPresent)
+  .meta({ title: "RebaseFacts" });
 export const WorkspaceSnapshot = z
   .strictObject({
     generation: Generation,
@@ -1104,6 +1468,10 @@ export const WorkspaceSnapshot = z
     }),
     head: Head,
     operationState: WorkspaceOperationState,
+    // Feature 024 contract Δ1.
+    bisect: BisectFact,
+    // Feature 017 T041: `cherry-picking` with the `sequencer` marker (spec FR-060). Absent otherwise.
+    sequence: z.literal(true).optional(),
     recoveryState: RecoveryState,
     completeness: Completeness,
     // Feature 004 contract Δ4 "Status cut": `untracked` keeps every tracked, unmerged, and staged entry. Null for a complete read.
@@ -1118,6 +1486,8 @@ export const WorkspaceSnapshot = z
     recovery: RecoveryStatement.optional(),
     // Contract §3 `readWorkspace`: `retained` when the change check returned the last snapshot without a Git process.
     readKind: z.enum(["full", "retained"]),
+    // Feature 023 contract Δ2: only while the state is `rebasing`.
+    rebase: RebaseFacts.optional(),
   })
   .refine(
     (r) =>
@@ -1125,6 +1495,8 @@ export const WorkspaceSnapshot = z
       (r.readKind === "retained" ? r.entries.length === 0 && r.cursor === null : r.cursor === null ? r.entries.length === r.entryCount : r.entries.length > 0 && r.entries.length < r.entryCount),
   )
   .refine((r) => r.cut === undefined || r.cut === null || r.completeness.state === "limited")
+  .refine((r) => r.rebase === undefined || r.operationState === "rebasing")
+  .refine((r) => r.sequence === undefined || r.operationState === "cherry-picking")
   .meta({ title: "WorkspaceSnapshot" });
 
 // Contract §3 `readWorkspace` without a snapshot: a failed read, or a missing object (contract §7 "Missing objects"). It holds no entry, so it never reports a clean working tree.
@@ -1236,7 +1608,8 @@ const ViewReason = z.enum([
   "object-missing",
 ]);
 // A view operation that ended without its result value.
-export const HistoryViewRefusal = z.strictObject({ reason: ViewReason.optional(), remedy: ViewRemedy.optional() }).meta({ title: "HistoryViewRefusal" });
+// Feature 019 contract Δ2: `field` names the author or committer field of an UNSUPPORTED_FILTER_TEXT refusal.
+export const HistoryViewRefusal = z.strictObject({ reason: ViewReason.optional(), remedy: ViewRemedy.optional(), field: z.enum(FILTER_FIELDS).optional() }).meta({ title: "HistoryViewRefusal" });
 
 // `startCount`: the unique commits of at most REF_LISTING_RECORDS records, plus HEAD.
 export const OpenHistoryResult = z
@@ -1244,12 +1617,15 @@ export const OpenHistoryResult = z
     z
       .strictObject({
         viewId: Identifier,
-        scope: z.enum(["all", "current"]),
+        scope: z.enum(["all", "current", "selected"]),
         generation: Generation,
         head: Head,
         startCount: Count.max(REF_LISTING_RECORDS + 1),
         refsDigest: Fingerprint,
         shallow: z.boolean(),
+        // Feature 019 contract Δ1.
+        firstParent: z.boolean(),
+        missingRefs: z.array(z.string()).max(HISTORY_SELECTED_REFS),
       })
       .meta({ title: "HistoryViewOpened" }),
     HistoryViewRefusal,
@@ -1296,7 +1672,8 @@ export const HistoryViewRow = z
     reducedParents: z.array(z.strictObject({ oid: ObjectId, skip: z.boolean() })).max(HISTORY_PARENTS_PER_COMMIT).optional(),
     reducedParentCount: Count.max(HISTORY_VIEW_COMMITS).optional(),
     reducedSkips: z.boolean().optional(),
-    labels: z.array(z.strictObject({ kind: z.enum(["branch", "remote", "tag", "stash"]), name: z.string(), invalidUtf8: z.boolean() })).max(REF_LISTING_RECORDS),
+    // Feature 024 contract Δ4: the bisect refs give the label kinds `bisect-bad`, `bisect-good`, and `bisect-skip`.
+    labels: z.array(z.strictObject({ kind: z.enum(["branch", "remote", "tag", "stash", "bisect-bad", "bisect-good", "bisect-skip"]), name: z.string(), invalidUtf8: z.boolean() })).max(REF_LISTING_RECORDS),
     checkout: z.boolean(),
     // Present when the request has `searchId`. Null while the match state of the row is not known.
     match: z.boolean().nullable().optional(),
@@ -1345,6 +1722,19 @@ export const SearchHistoryResult = z
   .union([z.strictObject({ matches: Count.max(HISTORY_VIEW_COMMITS), shallow: z.boolean() }).meta({ title: "SearchFinished" }), HistoryViewRefusal])
   .meta({ title: "SearchHistoryResult" });
 
+// Feature 019 contract Δ3: the resolved commit, or a refusal. INVALID_REVISION_TEXT carries its reason.
+export const ResolveRevisionResult = z
+  .union([z.strictObject({ oid: ObjectId }).meta({ title: "RevisionResolved" }), z.strictObject({ reason: z.enum(INVALID_REVISION_TEXT_REASONS).optional() }).meta({ title: "RevisionRefusal" })])
+  .meta({ title: "ResolveRevisionResult" });
+// Feature 019 contract Δ5: `row` is a row index of the list in the request mode. `searched` counts the rows read.
+export const FindHistoryRowResult = z
+  .union([
+    z.strictObject({ target: z.literal("found"), row: Count, wrapped: z.boolean() }).meta({ title: "FindFound" }),
+    z.strictObject({ target: z.literal("none"), searched: Count, complete: z.boolean() }).meta({ title: "FindNone" }),
+    HistoryViewRefusal,
+  ])
+  .meta({ title: "FindHistoryRowResult" });
+
 // Data-model §5 "Support decision". `src/git-service/support.ts` `SUPPORT_REASONS` holds the same list.
 const SupportValue = z.enum(["supported", "binary", "encoding", "size", "rename", "mode", "type", "symlink", "submodule", "LFS", "filter", "state", "line-endings", "index-flag", "path"]);
 // Data-model §5 "File-action decision". `state` is the operation-state refusal. Contract §4: `blob-proof` never occurs in `readComparison`.
@@ -1359,6 +1749,18 @@ const ComparisonScope = z.enum(["head-to-index", "index-to-worktree", "empty-to-
 export const ComparisonHunk = z
   .strictObject({ hunkId: Identifier, ordinal: Count, oldStart: Count, oldCount: Count, newStart: Count, newCount: Count, digest: Fingerprint })
   .meta({ title: "ComparisonHunk" });
+
+// Feature 016 data-model §4: the `words` form. Rows carry no line numbers (research.md G2). A row ends at each `~` line of Git's porcelain word diff.
+const WordSegment = z.strictObject({ kind: z.enum(["same", "removed", "added"]), text: z.string() }).meta({ title: "WordSegment" });
+const WordHunk = z
+  .strictObject({ oldStart: Count, oldCount: Count, newStart: Count, newCount: Count, rows: z.array(z.array(WordSegment)).max(CANONICAL_DIFF_LINES) })
+  .meta({ title: "WordHunk" });
+type Ranges = { oldStart: number; oldCount: number; newStart: number; newCount: number };
+const sameRanges = (a: Ranges, b: Ranges) => a.oldStart === b.oldStart && a.oldCount === b.oldCount && a.newStart === b.newStart && a.newCount === b.newCount;
+// Contract Δ2: the `words` form needs a word view. The `whitespace-only` state needs a whitespace mode and holds no hunk.
+const viewForms = { view: DiffView.optional(), words: z.array(WordHunk).optional(), whitespaceOnly: z.literal(true).optional() };
+const formsAgree = (r: { view?: DiffView; words?: unknown[]; whitespaceOnly?: true }) =>
+  (r.words === undefined || r.view?.words === true) && (r.whitespaceOnly === undefined || (r.view !== undefined && r.view.whitespace !== "all" && r.words === undefined));
 
 // Contract §3 `readComparison` with a retained comparison: `succeeded`, or `limited` with `OUTPUT_LIMIT`. `patch` holds the canonical patch in base64.
 // Hunks exist only for a supported comparison. A line-ending listing limit gives `support: null` (contract §4 "Comparison limits").
@@ -1378,13 +1780,18 @@ export const Comparison = z
     fileChange: z.enum(["added", "deleted", "modified"]).nullable(),
     // Feature 005 contract Δ4 and data-model §17: the submodule HEAD that Stage file of a moved gitlink records.
     gitlink: z.strictObject({ oid: ObjectId }).optional(),
+    // Feature 016 contract Δ2: the applied view and the content form. Absent `view`: the default view.
+    ...viewForms,
   })
   .refine(
     (c) =>
       (c.completeness.state === "complete" || (c.completeness.state === "limited" && c.completeness.code === "OUTPUT_LIMIT")) &&
       (c.hunks.length === 0 || c.support === "supported") &&
       c.hunks.every((h, i) => h.ordinal === i) &&
-      (c.gitlink === undefined || c.fileAction === "stage"),
+      (c.gitlink === undefined || c.fileAction === "stage") &&
+      formsAgree(c) &&
+      (c.whitespaceOnly === undefined || c.hunks.length === 0) &&
+      (c.words === undefined ? c.view?.words !== true || c.hunks.length === 0 : c.words.length === c.hunks.length && c.words.every((w, i) => sameRanges(w, c.hunks[i]!))),
   )
   .meta({ title: "Comparison" });
 
@@ -1481,12 +1888,13 @@ export const PushDestination = z
   .refine((d) => d.setUpstream || !d.upstreamRebase)
   .meta({ title: "PushDestination" });
 // Plan.md D5: the commits that the force push removes. `count` is exact, and `commits` holds the first of them.
+const LeaseCommit = z.strictObject({ objectId: ObjectId, subject: z.string().nullable() }).meta({ title: "LeaseCommit" });
 const Lease = z
   .strictObject({
     trackingRef: Text.min(1),
     expect: ObjectId,
     count: Count,
-    commits: z.array(z.strictObject({ objectId: ObjectId, subject: z.string().nullable() }).meta({ title: "LeaseCommit" })).max(SYNC_LEASE_COMMITS),
+    commits: z.array(LeaseCommit).max(SYNC_LEASE_COMMITS),
   })
   .refine((l) => Array.isArray(l.commits) && l.commits.length === Math.min(l.count, SYNC_LEASE_COMMITS))
   .meta({ title: "Lease" });
@@ -1505,6 +1913,18 @@ const STOPPED_STATES = ["merging", "rebasing", "cherry-picking", "reverting"] as
 const PICK_STOPS: readonly string[] = ["cherry-picking", "reverting"];
 // Feature 011 data-model §6: the WORKBENCH_UNAVAILABLE reasons of the local branch in a combined delete review.
 const DELETE_LOCAL_REASONS = ["current-branch", "other-worktree", "head-unresolved", "config-in-include"] as const satisfies readonly (typeof WORKBENCH_UNAVAILABLE_REASONS)[number][];
+// Feature 017 data-model §1: `type` is the `cat-file -t` value, and `commit` the peeled commit. A tag of a tree or a blob has no commit.
+const TagTarget = z
+  .strictObject({ ref: Text.min(1), oid: ObjectId, type: z.enum(["tag", "commit", "tree", "blob"]), commit: ObjectId.nullable(), subject: z.string().nullable() })
+  .refine((t) => t.commit !== null || t.subject === null)
+  .meta({ title: "TagTarget" });
+// Feature 017 data-model §2: the configured remotes and the research.md R8 preselection.
+const RemoteChoice = z
+  .strictObject({ remotes: z.array(RemoteName).min(1).max(SYNC_REMOTES), preselected: RemoteName.nullable() })
+  .refine((c) => c.preselected === null || (Array.isArray(c.remotes) && c.remotes.includes(c.preselected)))
+  .meta({ title: "RemoteChoice" });
+const TAG_SYNC_ACTIONS: readonly string[] = ["push-tag", "delete-remote-tag"];
+const CONFLICT_ACTIONS: readonly string[] = ["abort", "continue", "skip"];
 // Data-model §2: the bound values for display.
 export const SyncPlan = z
   .strictObject({
@@ -1516,9 +1936,14 @@ export const SyncPlan = z
     operationState: z.enum(STOPPED_STATES).optional(),
     // Contract Δ3 read 8. `subject` is null for a commit object above `HISTORY_COMMIT_OBJECT_BYTES`.
     skippedCommit: z.strictObject({ objectId: ObjectId, subject: z.string().nullable() }).meta({ title: "SkippedCommit" }).optional(),
+    // Feature 017 T041: Abort, Continue, and Skip of `cherry-picking` with the `sequencer` marker. The Abort body is plan.md D12 G48.
+    sequence: z.literal(true).optional(),
     needsDestination: NeedsDestination.optional(),
     // Feature 011 data-model §3: the local branch of the combined delete.
     local: z.strictObject({ ref: Text.min(1), oid: ObjectId, reflogKeeps: z.boolean() }).meta({ title: "PlanLocal" }).optional(),
+    // Feature 017 data-model §1 and §2. Only a review without a remote gives `remoteChoice`.
+    tag: TagTarget.optional(),
+    remoteChoice: RemoteChoice.optional(),
   })
   .meta({ title: "SyncPlan" });
 // Contract Δ3 `reviewSync`: a push without a destination gives `needsDestination` and no token.
@@ -1529,9 +1954,13 @@ export const ReviewSyncResult = z
       .strictObject({ action: SyncAction, plan: SyncPlan, syncReviewToken: Identifier.optional() })
       .refine(
         (r) =>
-          (r.syncReviewToken === undefined) === (r.plan?.needsDestination !== undefined) &&
+          (r.syncReviewToken === undefined) === (r.plan?.needsDestination !== undefined || r.plan?.remoteChoice !== undefined) &&
+          // Feature 017 contract Δ2: a tag action names its tag, and a tag action without a remote gives the remote choice.
+          (r.plan?.tag !== undefined) === TAG_SYNC_ACTIONS.includes(r.action) &&
+          (r.plan?.remoteChoice === undefined || (TAG_SYNC_ACTIONS.includes(r.action) && r.plan?.destination === undefined)) &&
           (r.plan?.needsDestination === undefined || r.action === "push") &&
           (r.plan?.skippedCommit !== undefined) === (r.action === "skip") &&
+          (r.plan?.sequence === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan?.operationState === "cherry-picking")) &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
           (r.action !== "delete-remote-branch" || (r.plan?.destination !== undefined && r.plan?.lease !== undefined)) &&
           (r.plan?.local === undefined || r.action === "delete-remote-branch"),
@@ -1565,6 +1994,8 @@ const FetchRemote = z
     updates: z.array(z.strictObject({ flag: FetchFlag, oldObjectId: ObjectId, newObjectId: ObjectId, ref: Text.min(1) }).meta({ title: "FetchUpdate" })).max(SYNC_FETCH_LISTED_REFS),
     counts: z.record(FetchFlag, Count),
     outputTail: OutputTail,
+    // Feature 027 contract gap G4: Git's exit code. Null: no exit code exists, as after a deadline or a cancel.
+    exitCode: z.int().min(0).max(limits.PROCESS_EXIT_CODE_MAX).nullable(),
   })
   .meta({ title: "FetchRemote" });
 // `observed`: the ref changes of the before and after listings that no line names. Null: the ref is absent on that side.
@@ -1601,14 +2032,43 @@ export const Integration = z
   ])
   .meta({ title: "Integration" });
 const FETCHING: readonly string[] = ["fetch", "fetch-all", "pull"];
-const PUSHING: readonly string[] = ["push", "force-push", "delete-remote-branch"];
+// Feature 022 data-model §4. The service holds the refs and object IDs of a ready plan. `count` of a refusal is the candidate count.
+const PruneCheck = z
+  .discriminatedUnion("state", [
+    z.strictObject({ state: z.literal("empty") }).meta({ title: "PruneEmpty" }),
+    z
+      .strictObject({ state: z.literal("ready"), planId: Identifier, count: z.int().min(1).max(limits.PRUNE_CANDIDATES), candidates: z.array(z.strictObject({ shortName: Text.min(1) }).meta({ title: "PruneCandidate" })).min(1).max(limits.PRUNE_CANDIDATES) })
+      .refine((p) => Array.isArray(p.candidates) && p.candidates.length === p.count)
+      .meta({ title: "PruneReady" }),
+    z.strictObject({ state: z.literal("refused"), reason: z.enum(["prune-outside-remote-tracking", "prune-too-many"]), count: Count }).meta({ title: "PruneRefused" }),
+  ])
+  .meta({ title: "PruneCheck" });
+const PUSHING: readonly string[] = ["push", "force-push", "delete-remote-branch", "push-tag", "delete-remote-tag"];
 const INTEGRATING: readonly string[] = ["pull", "integrate", "abort", "continue", "skip"];
 // Contract Δ3 "Results and states": the `SYNC_UNAVAILABLE` reasons that a pull or integrate result holds after the fetch or the count.
 const PULL_REFUSAL_REASONS = ["ff-only", "interactive-rebase", "upstream-gone"] as const;
+// Feature 023 data-model §8 and plan.md D8: the outcome fields of an own rebase. Each outcome holds only its own fields.
+const rebaseOutcome = {
+  oldTip: ObjectId.optional(),
+  newTip: ObjectId.optional(),
+  tip: ObjectId.optional(),
+  rebase: RebaseFacts.optional(),
+  outputTail: OutputTail.optional(),
+};
+type RebaseOutcomeFields = { outcome?: string; oldTip?: string; newTip?: string; tip?: string; rebase?: unknown; outputTail?: string };
+const rebaseOutcomeFits = (r: RebaseOutcomeFields): boolean =>
+  (r.outcome === "done") === (r.oldTip !== undefined && r.newTip !== undefined) &&
+  (r.outcome === "done" || (r.oldTip === undefined && r.newTip === undefined)) &&
+  (r.outcome === "unchanged") === (r.tip !== undefined) &&
+  (r.outcome === "stopped") === (r.rebase !== undefined) &&
+  (r.outputTail === undefined || r.outcome === "stopped" || r.outcome === "not-started");
 // Data-model §4 to §8: the parts of the action. The response state holds the outcome.
+// Feature 023 plan.md D8: Continue and Skip of an own rebase give `outcome` and its fields in place of `integration`.
 export const SyncResult = z
   .strictObject({
     action: SyncAction,
+    outcome: z.enum(["done", "unchanged", "stopped"]).optional(),
+    ...rebaseOutcome,
     fetch: FetchResult.optional(),
     push: PushResult.optional(),
     counts: z.strictObject({ ahead: Count, behind: Count }).meta({ title: "SyncCounts" }).optional(),
@@ -1627,20 +2087,26 @@ export const SyncResult = z
     // `localNotDeleted` marks a local write that did not complete after the remote part.
     remoteGone: z.literal(true).optional(),
     localNotDeleted: z.literal(true).optional(),
+    // Feature 022 contract Δ3 `prune-check` and data-model §4.
+    prune: PruneCheck.optional(),
   })
   .refine(
     (r) =>
       (r.fetch === undefined || FETCHING.includes(r.action)) &&
+      (r.prune === undefined || r.action === "prune-check") &&
       ((r.remoteGone === undefined && r.localNotDeleted === undefined) || r.action === "delete-remote-branch") &&
       (r.push === undefined || PUSHING.includes(r.action)) &&
       (r.integration === undefined || INTEGRATING.includes(r.action)) &&
+      (r.outcome === undefined || ((r.action === "continue" || r.action === "skip") && r.integration === undefined)) &&
+      rebaseOutcomeFits(r) &&
       ((r.counts === undefined && r.modeSource === undefined) || r.action === "pull" || r.action === "integrate") &&
       (!(PULL_REFUSAL_REASONS as readonly string[]).includes(r.reason ?? "") || r.action === "pull" || r.action === "integrate") &&
       (!(PUSH_REJECTED_REASONS as readonly string[]).includes(r.reason ?? "") || PUSHING.includes(r.action)) &&
       ((r.program !== undefined && r.path !== undefined) === (PUTTY_UNAVAILABLE_REASONS as readonly string[]).includes(r.reason ?? "")) &&
       ((r.program === undefined) === (r.path === undefined)) &&
       // Feature 010 plan.md D6: only Abort and Continue act on a cherry-pick or a revert. A pull stops only in a merge or a rebase.
-      (r.integration?.state !== "stopped" || !PICK_STOPS.includes(r.integration.operation) || r.action === "abort" || r.action === "continue"),
+      // Feature 017 research.md R7: a Skip of a cherry-pick sequence can stop again.
+      (r.integration?.state !== "stopped" || !PICK_STOPS.includes(r.integration.operation) || r.action === "abort" || r.action === "continue" || (r.action === "skip" && r.integration.operation === "cherry-picking")),
   )
   .meta({ title: "SyncResult" });
 
@@ -1675,11 +2141,59 @@ export const SyncSettings = z
     lastCloneParent: ChannelPath.nullable(),
     // Feature 006 contract Δ12: data-model §8 `spelling`.
     spelling: SpellingSetting,
+    // Feature 027 contract Δ2: data-model §1. `available` is false on a build without a qualified network-cost fact (FR-023).
+    backgroundFetch: z.strictObject({ ...BACKGROUND_FETCH_FIELDS, available: z.boolean() }).meta({ title: "BackgroundFetchSetting" }),
   })
   .refine((s) => Array.isArray(s.programs) && new Set(s.programs.map((p) => p?.program)).size === s.programs.length && s.programs.length === (s.plinkPath === null ? 0 : PUTTY_PROGRAMS.length))
   .meta({ title: "SyncSettings" });
 // The six settings operations and feature 004 `setSwitchChoice` give the settings, or a PuTTY refusal of `chooseSyncPath` and `launchPuttygen`.
 export const SyncSettingsResult = z.union([SyncSettings, PuttyRefused]).meta({ title: "SyncSettingsResult" });
+
+// ---- Feature 027 event (contract Δ1, data-model §3 and §4) ----
+
+export const BACKGROUND_SKIP_REASONS = ["trust", "review", "helper", "remote-helper", "scheme", "ssh-program", "putty", "git-proxy"] as const;
+export const BACKGROUND_PAUSE_REASONS = ["offline", "cost-unknown", "metered", "hidden", "unsupported"] as const;
+// The public frame `{ "kind": "public", "event": … }`. The renderer keeps the latest one. `value` is the redacted helper of reason `helper`.
+export const ServiceEvent = z
+  .strictObject({
+    type: z.literal("backgroundFetch"),
+    repositoryId: Identifier,
+    at: UtcTime,
+    outcome: z.enum(["running", "fetched", "failed", "stopped", "skipped", "paused"]),
+    remote: RemoteName.optional(),
+    changed: Count.optional(),
+    exitCode: z.int().optional(),
+    output: OutputTail.optional(),
+    reason: z.enum([...BACKGROUND_SKIP_REASONS, ...BACKGROUND_PAUSE_REASONS]).optional(),
+    value: Text.optional(),
+    // User decisions 2026-12-14 (All remotes, G7): each failed remote of the attempt in fetch order. Only `failed` carries it.
+    // All outputs together keep the bound of one `output`. `remote`, `exitCode`, and `output` equal the first entry.
+    failures: z
+      .array(z.strictObject({ remote: RemoteName, exitCode: z.int().optional(), output: OutputTail }).meta({ title: "BackgroundFailure" }))
+      .min(1)
+      .max(SYNC_REMOTES)
+      .refine((list) => new TextEncoder().encode(list.map((f) => f.output).join("")).length <= limits.COMMIT_OUTPUT_TAIL_BYTES && list.reduce((n, f) => n + tailLines(f.output), 0) <= limits.COMMIT_OUTPUT_TAIL_LINES)
+      .optional(),
+    // User decision 2026-12-14 (G8): each remote that the attempt skipped, in fetch order. Only the end-of-attempt event carries it.
+    // A `skipped` end event comes only when 2 or more remotes were skipped, and its top-level `remote`, `reason`, and `value` equal the first entry.
+    // Orchestrator default 2026-12-14: `value` follows the top-level rule. It is the redacted helper, never null, and absent when Git gives no value.
+    skipped: z
+      .array(
+        z
+          .strictObject({ remote: RemoteName, reason: z.enum(BACKGROUND_SKIP_REASONS), value: Text.optional() })
+          .refine((s) => s.value === undefined || s.reason === "helper")
+          .meta({ title: "BackgroundSkip" }),
+      )
+      .min(1)
+      .max(SYNC_REMOTES)
+      .optional(),
+  })
+  // Zod runs these checks also after a failed field check, so each reads the lists defensively.
+  .refine((e) => (e.outcome === "failed") === (e.failures !== undefined))
+  .refine((e) => e.failures?.[0] === undefined || (e.remote === e.failures[0].remote && e.exitCode === e.failures[0].exitCode && e.output === e.failures[0].output))
+  .refine((e) => e.skipped === undefined || e.outcome === "fetched" || e.outcome === "failed" || e.outcome === "skipped")
+  .refine((e) => e.outcome !== "skipped" || e.skipped === undefined || (e.skipped.length >= 2 && e.remote === e.skipped[0]!.remote && e.reason === e.skipped[0]!.reason && e.value === e.skipped[0]!.value))
+  .meta({ title: "ServiceEvent" });
 
 // ---- Feature 004 results (contract Δ3 and Δ10, data-model §2 to §7) ----
 
@@ -1972,6 +2486,36 @@ const pickPlan = (title: string) =>
     .strictObject({ commit: ObjectId, parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef })
     .refine((p) => Array.isArray(p.parents) && (p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
     .meta({ title });
+// Feature 017 data-model §5 and research.md D-2: only a single commit names its parents.
+const CherryPickPlan = z
+  .strictObject({ commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS), parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef })
+  .refine((p) => Array.isArray(p.parents) && Array.isArray(p.commits) && (p.commits.length > 1 ? p.parents.length === 0 && p.mainline === null : p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
+  .meta({ title: "CherryPickPlan" });
+// Feature 017 data-model §1: `onlyHere` counts the commits that only this tag holds, and `commits` holds the first of them.
+const DeleteTagPlan = z
+  .strictObject({ tag: TagTarget, onlyHere: Count, commits: z.array(LeaseCommit).max(SYNC_LEASE_COMMITS) })
+  .refine((p) => Array.isArray(p.commits) && p.commits.length === Math.min(p.onlyHere, SYNC_LEASE_COMMITS) && (p.tag?.commit !== null || p.onlyHere === 0))
+  .meta({ title: "DeleteTagPlan" });
+// Feature 017 data-model §3. `reason` names the 004 refusal of an unavailable row. `invalid-name`: the ref or its remote name is no valid UTF-8.
+// `defaultOf` names the remote whose `HEAD` symref names the upstream.
+const MergedRow = z
+  .strictObject({
+    ref: FullRef,
+    oid: ObjectId,
+    available: z.boolean(),
+    reason: z.enum(["other-worktree", "head-unresolved", "config-in-include", "invalid-name"]).nullable(),
+    worktree: Text.min(1).nullable(),
+    checked: z.boolean(),
+    defaultOf: RemoteName.nullable(),
+  })
+  .refine((r) => r.available === (r.reason === null) && (r.worktree === null || r.reason !== null) && (!r.checked || (r.available && r.defaultOf === null)))
+  .meta({ title: "MergedRow" });
+const MergedBranchesPlan = z.strictObject({ target: FullRef, targetOid: ObjectId, rows: z.array(MergedRow).max(limits.MERGED_BATCH_ROWS) }).meta({ title: "MergedBranchesPlan" });
+// Feature 017 data-model §4: `upstream` is the `%(upstream)` value, empty for none. `remote` and `merge` are Git's last values. `remoteMissing`: `git remote` does not list `remote`.
+const UpstreamPlan = z
+  .strictObject({ branch: FullRef, upstream: z.string(), remote: z.string().nullable(), merge: z.string().nullable(), remoteMissing: z.boolean(), chosen: FullRef.nullable() })
+  .refine((p) => !p.remoteMissing || p.remote !== null)
+  .meta({ title: "UpstreamPlan" });
 // Feature 008 data-model §7: a revert review refuses with UNSUPPORTED_COMPARISON and a support or line reason, or with UNSUPPORTED_HUNK_PROFILE
 // and an eligibility reason and its remedy. The service never gives `several-hunks` (`line-patch.ts`).
 const UNAVAILABLE: readonly string[] = WORKBENCH_UNAVAILABLE_REASONS;
@@ -1988,6 +2532,36 @@ const StashPushPlan = z.strictObject({ submodules: z.boolean(), ignoredReplaced:
 const StashApplyPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), localChanges: z.boolean() }).meta({ title: "StashApplyPlan" });
 const StashDropPlan = z.strictObject({ selector: z.string().min(1), message: z.string() }).meta({ title: "StashDropPlan" });
 const StashBranchPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), start: ObjectId }).meta({ title: "StashBranchPlan" });
+// Feature 023 contract Δ3: the summary counts of a reviewed interactive rebase.
+const InteractiveRebasePlan = z
+  .strictObject({
+    branch: LocalRef,
+    head: ObjectId,
+    base: ObjectId,
+    rebaseMerges: z.boolean(),
+    counts: z.strictObject(Object.fromEntries(REBASE_ROW_ACTIONS.map((action) => [action, Count])) as Record<RebaseRowAction, typeof Count>).meta({ title: "RebaseCounts" }),
+  })
+  .meta({ title: "InteractiveRebasePlan" });
+// Feature 022 data-model §1: a shown URL. `text` is the redacted value, and it is empty for a helper URL.
+const remoteUrl = { text: Text, hasUserInfo: z.boolean(), helper: Text.min(1).nullable() };
+const helperRule = (u: { text: string; helper: string | null }) => u.helper === null || u.text === "";
+const RemoteUrlShown = z.strictObject(remoteUrl).refine(helperRule).meta({ title: "RemoteUrlShown" });
+const RemoteUrlEntry = z.strictObject({ ...remoteUrl, scope: ConfigScope }).refine(helperRule).meta({ title: "RemoteUrlEntry" });
+// Feature 022 contract Δ3 review data of `remote-change` (spec FR-008, FR-015, FR-016). `upstreamOf` names the local branches whose
+// `branch.<b>.remote` names the remote. `pushDefault`: the repository value names it. `otherPushDefault`: the other scopes that name it.
+const RemoteChangePlan = z
+  .strictObject({
+    kind: z.enum(REMOTE_CHANGE_KINDS),
+    remote: Text.min(1),
+    name: Text.min(1).optional(),
+    url: RemoteUrlShown.optional(),
+    trackingCount: Count,
+    upstreamOf: z.array(Text.min(1)),
+    pushDefault: z.boolean(),
+    otherPushDefault: z.array(ConfigScope),
+  })
+  .meta({ title: "RemoteChangePlan" });
+const RemotePrunePlan = z.strictObject({ remote: Text.min(1), count: Count }).meta({ title: "RemotePrunePlan" });
 const reviewed = <A extends string, P extends z.ZodType>(action: A, plan: P, title: string) => z.strictObject({ action: z.literal(action), plan, workbenchToken: Identifier }).meta({ title });
 // Feature 008: the remedy of an eligibility reason, or of a LOCKED refusal with the lock `path` (001 FR-016).
 const WorkbenchRemedy = z.strictObject({ text: Text.min(1) }).meta({ title: "WorkbenchRemedy" });
@@ -2019,8 +2593,16 @@ export const ReviewWorkbenchResult = z
         .strictObject({ action: z.literal("create-tag"), plan: CreateTagPlan, workbenchToken: Identifier.optional() })
         .refine((r) => (r.workbenchToken === undefined) === (r.plan?.name === null))
         .meta({ title: "CreateTagReviewed" }),
-      reviewed("cherry-pick", pickPlan("CherryPickPlan"), "CherryPickReviewed"),
+      reviewed("cherry-pick", CherryPickPlan, "CherryPickReviewed"),
       reviewed("revert-commit", pickPlan("RevertCommitPlan"), "RevertCommitReviewed"),
+      // Feature 017 contract Δ1: the open merged review and the open upstream review give the plan with no token.
+      reviewed("delete-tag", DeleteTagPlan, "DeleteTagReviewed"),
+      z.strictObject({ action: z.literal("delete-merged-branches"), plan: MergedBranchesPlan, workbenchToken: Identifier.optional() }).meta({ title: "DeleteMergedBranchesReviewed" }),
+      z
+        .strictObject({ action: z.literal("set-upstream"), plan: UpstreamPlan, workbenchToken: Identifier.optional() })
+        .refine((r) => (r.workbenchToken === undefined) === (r.plan?.chosen === null))
+        .meta({ title: "SetUpstreamReviewed" }),
+      reviewed("unset-upstream", UpstreamPlan, "UnsetUpstreamReviewed"),
       reviewed("history-revert-files", HistoryRevertFilesPlan, "HistoryRevertFilesReviewed"),
       reviewed("history-reset-files", HistoryResetFilesPlan, "HistoryResetFilesReviewed"),
       reviewed("history-revert-lines", HistoryRevertLinesPlan, "HistoryRevertLinesReviewed"),
@@ -2035,12 +2617,27 @@ export const ReviewWorkbenchResult = z
       reviewed("stash-pop", StashApplyPlan, "StashPopReviewed"),
       reviewed("stash-drop", StashDropPlan, "StashDropReviewed"),
       reviewed("stash-branch", StashBranchPlan, "StashBranchReviewed"),
+      // Feature 024 data-model §4.
+      reviewed("bisect-start", z.strictObject({ commit: ObjectId, mark: z.enum(["bad", "good"]) }).meta({ title: "BisectStartPlan" }), "BisectStartReviewed"),
+      reviewed("bisect-mark", z.strictObject({ commit: ObjectId, mark: z.enum(["bad", "good", "skip"]) }).meta({ title: "BisectMarkPlan" }), "BisectMarkReviewed"),
+      reviewed("bisect-next", z.strictObject({}).meta({ title: "BisectNextPlan" }), "BisectNextReviewed"),
+      reviewed("bisect-stop", z.strictObject({ stay: z.boolean() }).meta({ title: "BisectStopPlan" }), "BisectStopReviewed"),
+      // Feature 025 contract Δ3.
+      reviewed("submodule-add", SubmoduleAddPlan, "SubmoduleAddReviewed"),
+      reviewed("submodule-sync", SubmoduleSyncPlan, "SubmoduleSyncReviewed"),
+      reviewed("submodule-init", SubmoduleInitPlan, "SubmoduleInitReviewed"),
+      reviewed("submodule-remove", SubmoduleRemovePlan, "SubmoduleRemoveReviewed"),
+      reviewed("interactive-rebase", InteractiveRebasePlan, "InteractiveRebaseReviewed"),
+      reviewed("remote-change", RemoteChangePlan, "RemoteChangeReviewed"),
+      reviewed("remote-prune", RemotePrunePlan, "RemotePruneReviewed"),
     ]),
+    // Feature 025 contract Δ3: the UNSUPPORTED_SUBMODULE value of a 025 review.
+    SubmoduleManageRefusal,
     z
       .strictObject({
         // Feature 005 contract Δ3: an `ignore-save` review gives STALE_REVIEW with reason `ignore-changed`.
         // Feature 015 contract Δ9: a stash review gives UNKNOWN_TARGET with reason `absent` or `missing-object`.
-        reason: z.enum([...WORKBENCH_UNAVAILABLE_REASONS, ...UNTRACKED_IN_WAY_REASONS, ...DESTINATION_NOT_EMPTY_REASONS, ...STALE_REVIEW_REASONS, ...UNKNOWN_TARGET_REASONS, ...REVERT_REFUSALS]).optional(),
+        reason: z.enum([...WORKBENCH_UNAVAILABLE_REASONS, ...UNTRACKED_IN_WAY_REASONS, ...DESTINATION_NOT_EMPTY_REASONS, ...STALE_REVIEW_REASONS, ...UNKNOWN_TARGET_REASONS, ...REVERT_REFUSALS, ...VIEW_REFUSAL_REASONS]).optional(),
         worktree: Text.min(1).optional(),
         ref: FullRef.optional(),
         remotes: z.array(RemoteName).min(2).max(SYNC_REMOTES).optional(),
@@ -2058,6 +2655,10 @@ export const ReviewWorkbenchResult = z
         files: z.array(RevertRefusedFile).min(1).max(DELETE_CONFIRMATION_PATHS).optional(),
         // Feature 010 plan.md D5 read 5: a merge without a mainline names its parents, so the popover shows the choice.
         parents: z.array(CommitParent).min(2).max(HISTORY_PARENTS_PER_COMMIT).optional(),
+        // Feature 022 `editable.source` (022 plan.md "Texts approved with text pack 3").
+        source: z.enum(REMOTE_SOURCES).optional(),
+        // Feature 017 research.md D-3: the first selected commit that HEAD holds.
+        commit: ObjectId.optional(),
       })
       .refine(
         (r) =>
@@ -2073,7 +2674,9 @@ export const ReviewWorkbenchResult = z
           (r.path === undefined || r.reason === undefined) &&
           (r.trustGate === undefined || Object.keys(r).length === 1) &&
           (r.names === undefined || (r.reason !== undefined && SIDE_REFUSALS.includes(r.reason))) &&
-          (r.parents !== undefined) === (r.reason === "mainline-needed"),
+          (r.parents !== undefined) === (r.reason === "mainline-needed") &&
+          (r.source !== undefined) === (r.reason === "remote-outside-repository-config") &&
+          (r.commit !== undefined) === (r.reason === "already-on-branch"),
       )
       .meta({ title: "WorkbenchRefused" }),
   ])
@@ -2108,6 +2711,8 @@ export const ReviewCommitResult = z
       .meta({ title: "CommitReviewed" }),
     // Contract Δ3: an amend of an unborn HEAD gives WORKBENCH_UNAVAILABLE.
     z.strictObject({ reason: z.literal("unborn") }).meta({ title: "CommitReviewUnborn" }),
+    // Feature 020 contract Δ2: AMEND_PUSH_REFUSED names the upstream fact.
+    z.strictObject({ rewritesUpstream: z.union([z.literal(true), z.literal("unknown")]) }).meta({ title: "CommitReviewAmendPush" }),
     z
       .strictObject({ completeness: Completeness })
       .refine((r) => r.completeness.state === "limited")
@@ -2177,6 +2782,119 @@ export const ReadStashesResult = z
   ])
   .meta({ title: "ReadStashesResult" });
 
+// ---- Feature 020 results (contract Δ4 to Δ7) ----
+
+// Research.md R11: the sources Git reads for an identity. `keys` names the source that blocks Git.
+export const IDENTITY_KEYS = ["user.name", "user.email", "author.name", "author.email", "committer.name", "committer.email", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
+
+// Git uses an empty email as-is.
+const IdentityValue = z
+  .union([
+    z.strictObject({ name: z.string().min(1), email: z.string(), nameKey: Text.min(1), emailKey: Text.min(1) }).meta({ title: "Ident" }),
+    z.strictObject({ missing: z.enum(["name", "email", "both"]), keys: z.array(z.enum(IDENTITY_KEYS)).min(1).max(2) }).meta({ title: "IdentMissing" }),
+  ])
+  .meta({ title: "IdentityValue" });
+export const ReadCommitIdentityResult = z.strictObject({ author: IdentityValue, committer: IdentityValue }).meta({ title: "ReadCommitIdentityResult" });
+export const ReadEarlierMessagesResult = z
+  .strictObject({
+    state: z.enum(["listed", "unborn", "noIdentity"]),
+    entries: z.array(z.strictObject({ oid: ObjectId, text: CommitMessage }).meta({ title: "EarlierMessage" })).max(limits.EARLIER_MESSAGES_ENTRIES),
+    scanned: z.int().min(0).max(limits.EARLIER_MESSAGES_COMMITS),
+    partial: z.boolean(),
+    excluded: Count,
+    keys: z.array(z.enum(IDENTITY_KEYS)).max(1).optional(),
+  })
+  .meta({ title: "ReadEarlierMessagesResult" });
+// Contract Δ6: no C0 or C1 control character. A template is blank-allowed message text.
+const ShownPath = z.string().max(4096).refine((p) => !/[\u0000-\u001f\u007f-\u009f]/.test(p));
+const TemplateText = z.string().refine((t) => t.isWellFormed() && !t.includes("\u0000") && new TextEncoder().encode(t).length <= COMMIT_MESSAGE_BYTES);
+export const TEMPLATE_REASONS = ["TEMPLATE_MISSING", "TEMPLATE_NOT_FILE", "TEMPLATE_TOO_LARGE", "TEMPLATE_NOT_TEXT", "TEMPLATE_READ_FAILED"] as const;
+export const ReadCommitTemplateResult = z
+  .discriminatedUnion("state", [
+    z.strictObject({ state: z.literal("unset") }).meta({ title: "TemplateUnset" }),
+    z.strictObject({ state: z.literal("repositoryScoped"), path: ShownPath, scope: ConfigScope }).meta({ title: "TemplateRepositoryScoped" }),
+    z.strictObject({ state: z.literal("loaded"), path: ShownPath, scope: ConfigScope, origin: z.string().max(4096), text: TemplateText }).meta({ title: "TemplateLoaded" }),
+    z.strictObject({ state: z.literal("refused"), path: ShownPath, scope: ConfigScope, reason: z.enum(TEMPLATE_REASONS), errno: z.string().max(32).optional() }).meta({ title: "TemplateRefused" }),
+  ])
+  .meta({ title: "ReadCommitTemplateResult" });
+export const ReadFixupTargetResult = z.strictObject({ contained: z.boolean() }).meta({ title: "ReadFixupTargetResult" });
+// Feature 023 data-model §2. `title` follows Git's `format_subject`. A message above COMMIT_MESSAGE_BYTES sets `messageCut`. A message ends at its first NUL byte.
+const RangeCommit = z
+  .strictObject({
+    oid: ObjectId,
+    parents: z.array(ObjectId),
+    title: z.string(),
+    author: z.strictObject({ name: z.string(), email: z.string() }).meta({ title: "RangeAuthor" }),
+    message: z.string(),
+    messageCut: z.boolean(),
+    invalidUtf8: z.boolean(),
+  })
+  .meta({ title: "RangeCommit" });
+// Data-model §6: the `WORKBENCH_UNAVAILABLE` reasons of the range read. OPERATION_IN_PROGRESS carries no value.
+export const RANGE_REFUSALS = ["detached", "unborn", "at-head", "not-ancestor", "range-limit", "invalid-config", "unknown-operation"] as const;
+// Data-model §2. `digest` covers every field but `clean` and `autosquashOrder` (plan.md D1).
+export const RebaseRange = z
+  .strictObject({
+    head: z.strictObject({ branch: LocalRef, oid: ObjectId }).meta({ title: "RangeHead" }),
+    base: ObjectId,
+    commits: z.array(RangeCommit).min(1).max(limits.INTERACTIVE_REBASE_COMMITS),
+    merges: Count,
+    published: z
+      .strictObject({ count: Count, ids: z.array(ObjectId).max(limits.INTERACTIVE_REBASE_COMMITS) })
+      .refine((p) => Array.isArray(p.ids) && p.ids.length === p.count)
+      .meta({ title: "RangePublished" }),
+    forceNote: z.strictObject({ tracking: FullRef }).meta({ title: "RangeForceNote" }).nullable(),
+    otherBranches: z.array(LocalRef),
+    clean: z.boolean(),
+    autoSquash: z.strictObject({ value: z.boolean(), scope: ConfigScope, file: z.string() }).meta({ title: "RangeAutoSquash" }).nullable(),
+    // Null: Git cannot resolve the `fixup!` names, so `rebase --autosquash` stops too.
+    autosquashOrder: z.array(RebaseRow).max(limits.INTERACTIVE_REBASE_COMMITS).nullable(),
+    digest: Fingerprint,
+  })
+  .refine((r) => Array.isArray(r.commits) && (r.autosquashOrder === null || (Array.isArray(r.autosquashOrder) && r.autosquashOrder.length === r.commits.length)) && r.merges <= r.commits.length && r.published.count <= r.commits.length)
+  .meta({ title: "RebaseRange" });
+export type RebaseRange = z.infer<typeof RebaseRange>;
+export const ReadRebaseRangeResult = z
+  .union([RebaseRange, z.strictObject({ reason: z.enum(RANGE_REFUSALS) }).meta({ title: "RebaseRangeRefusal" })])
+  .meta({ title: "ReadRebaseRangeResult" });
+// ---- Feature 022 results (contract Δ3, data-model §1 and §2) ----
+
+// Data-model §1. Each URL is redacted. `pushDefault` lists each `remote.pushDefault` entry that names the remote, and `effective` marks Git's last value.
+const RemoteRow = z
+  .strictObject({
+    name: Text.min(1),
+    fetchUrls: z.array(RemoteUrlEntry),
+    pushUrls: z.array(RemoteUrlEntry),
+    trackingCount: Count,
+    // Data-model §1 `tracking`: the renderer maps a remote-tracking ref to this row only when the full ref name starts with `prefix`.
+    tracking: z.union([
+      z.strictObject({ prefix: Text.min(1) }).meta({ title: "RemoteTrackingPrefix" }),
+      z.strictObject({ refused: z.enum(["custom-destination", "shared-destination"]) }).meta({ title: "RemoteTrackingRefused" }),
+    ]),
+    pushDefault: z.array(z.strictObject({ scope: ConfigScope, effective: z.boolean() }).meta({ title: "RemotePushDefault" })),
+    // `source` comes only from the `--show-scope --show-origin` listing of the first `remote.<name>.*` entry outside the repository configuration file (022 plan.md "Texts approved with text pack 3").
+    editable: z.union([
+      z.literal(true),
+      z.strictObject({ reason: z.literal("remote-outside-repository-config"), source: z.enum(REMOTE_SOURCES) }).meta({ title: "RemoteReadOnly" }),
+      z.strictObject({ reason: z.literal("legacy-remote") }).meta({ title: "RemoteLegacy" }),
+    ]),
+    renameBlocked: z.literal("custom-fetch-refspec").nullable(),
+    token: Fingerprint,
+  })
+  .meta({ title: "RemoteRow" });
+// Data-model §2. Above MAX_REMOTES, `rows` is empty and `overBound` holds the count.
+export const RemotesView = z
+  .strictObject({
+    rows: z.array(RemoteRow).max(limits.MAX_REMOTES),
+    overBound: z.strictObject({ count: Count }).meta({ title: "RemotesOverBound" }).nullable(),
+    rewriteRules: Count,
+    pushDefaultMultiple: z.array(Text),
+    legacyNames: z.array(Text.min(1)).max(limits.MAX_REMOTES),
+  })
+  .refine((v) => v.overBound === null || (Array.isArray(v.rows) && v.rows.length === 0))
+  .meta({ title: "RemotesView" });
+export const ListRemotesResult = RemotesView;
+
 // Data-model §8 `readWorktrees`. `invalidUtf8`: the path or the branch bytes are no valid UTF-8, so they are display text only. Reasons are Git's untrusted text.
 const WorktreeEntry = z
   .strictObject({
@@ -2207,7 +2925,8 @@ export const ReadWorktreesResult = z
 
 // Data-model §9 "Configuration value". `reading` is the value as Git reads it for the key type, or null. Every text passed the URL redaction.
 const ConfigValueEntry = z.strictObject({ scope: ConfigScope, origin: Text, value: Text.nullable(), reading: Text.nullable() }).meta({ title: "ConfigValueEntry" });
-const CONFIG_READ_ONLY = ["multi-value", "included", "unreadable-value"] as const;
+// Feature 018 contract Δ6 adds `credentials-in-value`.
+const CONFIG_READ_ONLY = ["multi-value", "included", "unreadable-value", "credentials-in-value"] as const;
 const ConfigValue = z
   .strictObject({
     key: Text.min(1),
@@ -2227,10 +2946,10 @@ const ConfigValue = z
   })
   .meta({ title: "ConfigValue" });
 // Contract Δ3 `readGitSettings`: the FR-060 keys and the tool keys of the effective tools, and the file that a save of each scope writes, or null.
-// `appSettings` of data-model §9 come from `readSyncSettings` (contract Δ3). The 20 FR-060 keys and at most 4 tool keys.
+// `appSettings` of data-model §9 come from `readSyncSettings` (contract Δ3). The 20 FR-060 keys, the feature 018 key `http.proxy`, and at most 4 tool keys.
 export const ReadGitSettingsResult = z
   .strictObject({
-    values: z.array(ConfigValue).min(1).max(24),
+    values: z.array(ConfigValue).min(1).max(25),
     files: z.strictObject({ local: Text.min(1).nullable(), global: Text.min(1).nullable(), system: Text.min(1).nullable() }).meta({ title: "ConfigFiles" }),
   })
   .meta({ title: "ReadGitSettingsResult" });
@@ -2254,6 +2973,9 @@ const HISTORY_REVERT_ACTIONS = [
 ] as const;
 const PICK_ACTIONS = ["cherry-pick", "revert-commit"] as const;
 const STASH_ACTIONS = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"] as const;
+const BISECT_ACTIONS = ["bisect-start", "bisect-mark", "bisect-next", "bisect-stop"] as const;
+const REMOTE_ACTIONS = ["remote-change", "remote-prune"] as const;
+const UPSTREAM_ACTIONS = ["set-upstream", "unset-upstream"] as const;
 // Feature 015 contract Δ9: Apply never removes the entry, so it gives `kept` and never `dropped`.
 const STASH_APPLY_STATES = ["kept", ...STASH_KEPT_REASONS.map((reason) => `kept-${reason}` as const)] as const;
 const StashState = z.strictObject({ oid: ObjectId, state: z.enum(STASH_STATES) }).meta({ title: "StashState" });
@@ -2299,6 +3021,18 @@ const RUN_ACTIONS = [
   "rename-file",
   "stop-tracking",
   ...STASH_ACTIONS,
+  ...BISECT_ACTIONS,
+  // Feature 025 contract Δ5.
+  "submodule-add",
+  "submodule-sync",
+  "submodule-init",
+  "submodule-remove",
+  "interactive-rebase",
+  ...REMOTE_ACTIONS,
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  ...UPSTREAM_ACTIONS,
 ] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
 const DeleteFileOutcome = z
@@ -2321,6 +3055,11 @@ const STALE_ACTIONS: Readonly<Record<string, string>> = {
   "ignore-save": "ignore-changed",
   ...Object.fromEntries([...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS].map((action) => [action, "revert-changed"])),
   ...Object.fromEntries(STASH_ACTIONS.map((action) => [action, "stash-changed"])),
+  ...Object.fromEntries(BISECT_ACTIONS.map((action) => [action, "bisect-changed"])),
+  "interactive-rebase": "range-changed",
+  "remote-change": "stale-remote",
+  "remote-prune": "prune-stale",
+  "delete-tag": "tag-changed",
 };
 // Feature 008 data-model §8 and §9. Only `not-changed` and `unstaged-only` carry the reply `code` (spec FR-017). `refused` names the reply reason, and `error` the reply code, as `reason`.
 const REVERT_REASONS: Readonly<Record<string, readonly string[]>> = { refused: REPLACE_REFUSALS, error: REPLACE_ERRORS };
@@ -2452,6 +3191,18 @@ export const RunWorkbenchResult = z
     z
       .strictObject({ action: z.enum(PICK_ACTIONS), head: Head, refs: RefChanges, operationState: WorkspaceOperationState, unmerged: Count, outputTail: OutputTail.optional() })
       .meta({ title: "PickRun" }),
+    // Feature 017 data-model §1, §3, and §4, from the fresh reads.
+    z.strictObject({ action: z.literal("delete-tag"), head: Head, refs: RefChanges, outputTail: OutputTail.optional() }).meta({ title: "DeleteTagRun" }),
+    z
+      .strictObject({
+        action: z.literal("delete-merged-branches"),
+        deleted: z.array(FullRef).max(limits.MERGED_BATCH_ROWS),
+        failed: z.strictObject({ ref: FullRef, reason: z.enum(["moved", "step-failed"]) }).meta({ title: "MergedFailed" }).nullable(),
+        untouched: z.array(FullRef).max(limits.MERGED_BATCH_ROWS),
+        outputTail: OutputTail.optional(),
+      })
+      .meta({ title: "DeleteMergedBranchesRun" }),
+    z.strictObject({ action: z.enum(UPSTREAM_ACTIONS), branch: FullRef, upstream: z.string(), outputTail: OutputTail.optional() }).meta({ title: "UpstreamRun" }),
     // Feature 013 contract Δ7 and data-model §9, from the fresh read. `index-only` carries exactly one of the `fileMove` refusal,
     // its HRESULT, the POSIX code of the WSL move script, and the 001 code of a generic shell refusal. An `update-index` failure gives GIT_FAILED with `unchanged` and the output tail.
     z
@@ -2475,10 +3226,13 @@ export const RunWorkbenchResult = z
       .strictObject({
         action: z.literal("stash-push"),
         created: ObjectId.nullable(),
+        // Feature 015 plan.md D4 (0.1.8): the `%gd` of the new entry, from the reflog record that proves it.
+        selector: z.string().min(1).nullable(),
         workingUnchanged: z.boolean(),
         remaining: z.strictObject({ submodules: Count }).meta({ title: "StashRemaining" }),
         outputTail: OutputTail.optional(),
       })
+      .refine((r) => r.created !== null || r.selector === null)
       .meta({ title: "StashPushRun" }),
     z
       .strictObject({ action: z.literal("stash-apply"), stash: z.strictObject({ oid: ObjectId, state: z.enum(STASH_APPLY_STATES) }).meta({ title: "StashApplyState" }), ...stashApplied, retryWithoutIndex: z.boolean() })
@@ -2492,11 +3246,45 @@ export const RunWorkbenchResult = z
       .strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied, removed: StashRemoved, locks: StashLocks })
       .refine(droppedWhenRemoved)
       .meta({ title: "StashBranchRun" }),
+    // Feature 024 contract Δ3: the fresh reads after the last step. The exit selects only the output tail (spec FR-002).
+    z.strictObject({ action: z.enum(BISECT_ACTIONS), head: Head, refs: RefChanges, bisect: BisectState, outputTail: OutputTail.optional() }).meta({ title: "BisectRun" }),
+    // Feature 025 contract Δ5.
+    SubmoduleAddRun,
+    SubmoduleRemoveRun,
+    SubmoduleSyncRun,
+    SubmoduleInitRun,
+    // Feature 023 data-model §8 and plan.md D8. No outcome reads the `rebase` exit code.
+    z
+      .strictObject({
+        action: z.literal("interactive-rebase"),
+        outcome: z.enum(["done", "unchanged", "stopped", "not-started"]),
+        ...rebaseOutcome,
+      })
+      .refine(rebaseOutcomeFits)
+      .meta({ title: "InteractiveRebaseRun" }),
+    // Feature 022 contract Δ3: the view comes from the reconciliation read (spec FR-010). `reason` maps the documented exit codes.
+    // Spec FR-024: `keyFiles` is the typed cause when Git renamed or removed the remote but the key file entries stayed. The outcome is then completed-with-effects.
+    z
+      .strictObject({
+        action: z.literal("remote-change"),
+        view: RemotesView,
+        reason: z.enum(["remote-missing", "remote-exists", "stale-remote"]).optional(),
+        outputTail: OutputTail.optional(),
+        keyFiles: z.union([z.literal("save-failed"), ErrorCodeSchema]).optional(),
+      })
+      .meta({ title: "RemoteChangeRun" }),
+    // Contract Δ3: `prune-stale` comes from the re-read object IDs, and Git then deleted nothing.
+    z.strictObject({ action: z.literal("remote-prune"), deleted: Count, view: RemotesView, reason: z.literal("prune-stale").optional(), outputTail: OutputTail.optional() }).meta({ title: "RemotePruneRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
-      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
+      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS, ...BISECT_ACTIONS, "interactive-rebase", ...REMOTE_ACTIONS, "delete-tag"]), reason: z.enum(STALE_REVIEW_REASONS) })
       .refine((r) => STALE_ACTIONS[r.action] === r.reason)
       .meta({ title: "WorkbenchStale" }),
+    // Feature 015 contract Δ3 "Run input" rule 6 (0.1.8): a refusal that the carried field alone causes keeps the review form.
+    z
+      .strictObject({ reason: z.enum(["message-size", "invalid-name", "reserved-name", "name-exists"]), ref: FullRef.optional() })
+      .refine((r) => r.ref === undefined || r.reason === "name-exists")
+      .meta({ title: "WorkbenchInputRefused" }),
     z.strictObject({ action: z.enum(RUN_ACTIONS) }).meta({ title: "WorkbenchUnread" }),
     z.strictObject({ unmerged: Count }).meta({ title: "WorkbenchConflicted" }),
     // Feature 008 contract Δ3: an `index.lock` at the run start gives LOCKED with the lock path and the 001 remedy, as the review does.
@@ -2535,6 +3323,12 @@ const CommitBase = z
   ])
   .meta({ title: "CommitBase" });
 const COMMIT_CHANGES_BOUNDS = ["STATUS_LISTING_RECORDS", "STATUS_LISTING_BYTES", "COMMIT_CHANGES_RESULT_BYTES"] as const;
+const ChangesCompleteness = z
+  .discriminatedUnion("state", [
+    z.strictObject({ state: z.literal("complete") }).meta({ title: "ChangesComplete" }),
+    z.strictObject({ state: z.literal("limited"), code: z.literal("OUTPUT_LIMIT"), reason: z.enum(COMMIT_CHANGES_BOUNDS), shown: Count }).meta({ title: "ChangesLimited" }),
+  ])
+  .meta({ title: "ChangesCompleteness" });
 export const CommitChanges = z
   .strictObject({
     changesId: Identifier,
@@ -2543,12 +3337,7 @@ export const CommitChanges = z
     parents: z.array(ObjectId).max(HISTORY_PARENTS_PER_COMMIT),
     base: CommitBase,
     files: z.array(CommitChangeEntry).max(STATUS_LISTING_RECORDS),
-    completeness: z
-      .discriminatedUnion("state", [
-        z.strictObject({ state: z.literal("complete") }).meta({ title: "ChangesComplete" }),
-        z.strictObject({ state: z.literal("limited"), code: z.literal("OUTPUT_LIMIT"), reason: z.enum(COMMIT_CHANGES_BOUNDS), shown: Count }).meta({ title: "ChangesLimited" }),
-      ])
-      .meta({ title: "ChangesCompleteness" }),
+    completeness: ChangesCompleteness,
   })
   .refine((c) => {
     if (!Array.isArray(c.files) || !Array.isArray(c.parents) || c.base === undefined || c.completeness === undefined) return false;
@@ -2559,6 +3348,30 @@ export const CommitChanges = z
   .meta({ title: "CommitChanges" });
 export const ReadCommitChangesResult = z.union([CommitChanges, InspectionObjectMissing]).meta({ title: "ReadCommitChangesResult" });
 export type CommitChanges = z.infer<typeof CommitChanges>;
+
+// Feature 016 contract Δ3 and data-model §6. `entries` and `completeness` follow the 005 listing. `same-commit`: both sides name one commit and no entry.
+const CompareCommitSide = z.strictObject({ oid: ObjectId, subject: z.string() }).meta({ title: "CompareCommitSide" });
+export const CompareChanges = z
+  .strictObject({
+    changesId: Identifier,
+    left: CompareCommitSide,
+    right: z.union([CompareCommitSide, z.strictObject({ workingTree: z.literal(true) }).meta({ title: "CompareWorkingTreeSide" })]),
+    state: z.enum(["listed", "same-commit"]),
+    entries: z.array(CommitChangeEntry).max(STATUS_LISTING_RECORDS),
+    completeness: ChangesCompleteness,
+  })
+  .refine((c) => {
+    if (!Array.isArray(c.entries) || c.completeness === undefined || c.left === undefined || c.right === undefined) return false;
+    const same = "oid" in c.right && c.right.oid === c.left.oid;
+    const entries = c.entries.every((e, i) => e?.fileId === i) && (c.state === "listed" || (c.entries.length === 0 && c.completeness.state === "complete"));
+    return (c.state === "same-commit") === same && entries && (c.completeness.state !== "limited" || c.completeness.shown === c.entries.length);
+  })
+  .meta({ title: "CompareChanges" });
+// Contract Δ5: unmerged entries in the status snapshot give CONFLICTED with this count, before any Git process.
+const CompareConflicted = z.strictObject({ unmerged: Count }).meta({ title: "CompareConflicted" });
+// Contract Δ3 (2026-12-12): UNKNOWN_TARGET names the first failed side, in the order left, right, and the failed check.
+const CompareUnknownTarget = z.strictObject({ side: z.enum(["left", "right"]), cause: z.enum(COMPARE_UNKNOWN_CAUSES) }).meta({ title: "CompareUnknownTarget" });
+export const ReadCompareChangesResult = z.union([CompareChanges, InspectionObjectMissing, CompareConflicted, CompareUnknownTarget]).meta({ title: "ReadCompareChangesResult" });
 
 // Data-model §2. A binary file, a submodule, and a type change carry no patch. Only an OBJECT_MISSING patch carries `remedy`.
 export const CommitFile = z
@@ -2585,11 +3398,17 @@ export const CommitFile = z
       ])
       .meta({ title: "PatchCompleteness" }),
     remedy: Remedy.optional(),
+    // Feature 016 contract Δ2: the applied view and the content form. The `words` form sends its word-diff section as `patch`.
+    ...viewForms,
   })
   .refine(
     (f) =>
       (f.remedy !== undefined) === (f.completeness?.state === "limited" && f.completeness.code === "OBJECT_MISSING") &&
-      (f.patch === null || (!f.binary && f.facts?.submodule === undefined && f.facts?.typeChange === undefined)),
+      (f.patch === null || (!f.binary && f.facts?.submodule === undefined && f.facts?.typeChange === undefined)) &&
+      formsAgree(f) &&
+      (f.whitespaceOnly === undefined || f.patch === null) &&
+      (f.words === undefined || f.patch !== null) &&
+      (f.view?.words !== true || f.patch === null || f.words !== undefined),
   )
   .meta({ title: "CommitFile" });
 // Contract Δ3: UNSUPPORTED_COMPARISON with the 001 reason `path` for a path that is no valid UTF-8.
@@ -2768,6 +3587,61 @@ export const TreeFile = z
   .meta({ title: "TreeFile" });
 export const ReadTreeFileResult = z.union([TreeFile, InspectionObjectMissing]).meta({ title: "ReadTreeFileResult" });
 export type TreeFile = z.infer<typeof TreeFile>;
+
+// ---- Feature 026 results (data-model §2, §3, §5, §6) ----
+
+// `column` is Git's 1-based byte offset of the first match. `lineBytes` holds at most SEARCH_LINE_BYTES; `shortened` marks a cut.
+const SearchMatch = z
+  .strictObject({ line: z.int().min(1), column: z.int().min(1), lineBytes: z.base64().refine((data) => decodedBytes(data) <= limits.SEARCH_LINE_BYTES), shortened: z.boolean() })
+  .meta({ title: "SearchMatch" });
+// `pathText` is null when the path bytes are no valid UTF-8.
+const SearchGroup = z.strictObject({ pathBytes: PathBytes, pathText: z.string().nullable(), matches: z.array(SearchMatch).min(1) }).meta({ title: "SearchGroup" });
+const SearchState = z
+  .union([
+    z.strictObject({ kind: z.literal("complete") }).meta({ title: "SearchComplete" }),
+    z.strictObject({ kind: z.literal("limited"), reason: z.enum(["SEARCH_MATCHES", "SEARCH_OUTPUT_BYTES", "SEARCH_RESULT_BYTES"]) }).meta({ title: "SearchLimited" }),
+    z.strictObject({ kind: z.literal("noMatches") }).meta({ title: "SearchNoMatches" }),
+  ])
+  .meta({ title: "SearchState" });
+const StderrText = z.string().max(limits.SEARCH_STDERR_BYTES).nullable();
+export const SearchResult = z
+  .strictObject({
+    searchId: Identifier,
+    scope: SearchScope,
+    groups: z.array(SearchGroup).max(limits.SEARCH_MATCHES),
+    matchCount: Count.max(limits.SEARCH_MATCHES),
+    fileCount: Count.max(limits.SEARCH_MATCHES),
+    state: SearchState,
+    stderrText: StderrText,
+  })
+  .refine((r) => Array.isArray(r.groups) && r.groups.length === r.fileCount && r.groups.reduce((n, g) => n + (g?.matches?.length ?? 0), 0) === r.matchCount && (r.state?.kind === "noMatches") === (r.matchCount === 0))
+  .meta({ title: "SearchResult" });
+export const GrepProbeResult = z.strictObject({ installationId: Identifier, fixed: z.enum(["pass", "fail"]), regex: z.enum(["pass", "fail"]) }).meta({ title: "GrepProbeResult" });
+// A failed search: GIT_FAILED carries Git's stderr as plain text. A refusal carries its reason. `regex`: the grep probe regex case failed (data-model §5).
+const SearchFailed = z.strictObject({ stderrText: StderrText }).meta({ title: "SearchFailed" });
+const SearchRefused = z.strictObject({ reason: z.enum(["line-break", "nul", "quote-end", "length", ...SEARCH_UNSUPPORTED_REASONS, "regex"]) }).meta({ title: "SearchRefused" });
+export const SearchFilesResult = z.union([SearchResult, GrepProbeResult, SearchFailed, SearchRefused]).meta({ title: "SearchFilesResult" });
+export type SearchResult = z.infer<typeof SearchResult>;
+export type GrepProbeResult = z.infer<typeof GrepProbeResult>;
+
+// Data-model §6: `content` holds the file bytes. A state other than `text` has no content. `lineState` compares the match line.
+export const WorkingFile = z
+  .strictObject({
+    pathBytes: PathBytes,
+    state: z.enum(["text", "tooLarge", "tooManyLines", "link", "missing"]),
+    content: z
+      .base64()
+      .refine((data) => decodedBytes(data) <= limits.BLAME_FILE_BYTES)
+      .optional(),
+    lines: Count.max(limits.BLAME_FILE_LINES).optional(),
+    lineState: z.enum(["same", "changed", "beyond"]).optional(),
+  })
+  .refine((f) => (f.state === "text") === (f.content !== undefined) && (f.content !== undefined) === (f.lines !== undefined) && (f.content !== undefined) === (f.lineState !== undefined))
+  .meta({ title: "WorkingFile" });
+// WORKTREE_CHANGING after the read: the read bytes differ from the file facts in size or in SHA-256 digest.
+const WorkingFileChanged = z.strictObject({ reason: z.enum(["size", "digest"]) }).meta({ title: "WorkingFileChanged" });
+export const ReadWorkingFileResult = z.union([WorkingFile, WorkingFileChanged]).meta({ title: "ReadWorkingFileResult" });
+export type WorkingFile = z.infer<typeof WorkingFile>;
 
 // Contract Δ3 `openSubmodule`: the 001 `chooseRepository` result, or the SUBMODULE_UNAVAILABLE reason.
 export const OpenSubmoduleResult = z

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 015 T057 (WP6 fix pass): `useStashActions`, `StashPanel`, and `StashesGroup` with a bridge double whose reviews wait for the test.
+// Feature 015 T057 (WP6 fix pass): `useStashActions`, `StashPanel`, and `StashesGroup` with a bridge double whose reviews wait for the test. T117 and T118 (0.1.8 F6): runs can wait too.
 // Plan.md D6 to D8, D10, D15, M8; data-model §6. Expected texts are plan.md "Texts", word for word. The cases compare strings, booleans, and counts only.
 
 import { afterEach, describe, expect, test } from "bun:test";
@@ -35,26 +35,43 @@ type Reply = { requestId: string; state: string; code?: string; result?: unknown
 type Pending = { payload: Record<string, unknown>; resolve(reply: Reply): void };
 const reviewed = (plan: Record<string, unknown>): Reply => ({ requestId: "r", state: "succeeded", result: { workbenchToken: "token", plan } });
 
-function double() {
+/** A run that waits for the test: `progress` sends one progress event, and `resolve` ends the run. */
+type Held = { payload: Record<string, unknown>; progress(event: Record<string, unknown>): Promise<void>; resolve(reply: Reply): Promise<void> };
+/** With `hold`, each run waits in `held`. Without it, each run succeeds at once. */
+function double(hold = false) {
   const reviews: Pending[] = [];
-  const runs: unknown[] = [];
+  const runs: Record<string, unknown>[] = [];
+  const held: Held[] = [];
   const bridge = {
     reviewWorkbench: (_target: unknown, payload: Record<string, unknown>) => new Promise<Reply>((resolve) => reviews.push({ payload, resolve })),
-    runWorkbench: async (_target: unknown, payload: unknown) => {
+    runWorkbench: (_target: unknown, payload: Record<string, unknown>, onProgress?: (event: unknown) => void) => {
       runs.push(payload);
-      return { requestId: "run", state: "succeeded", result: { removed: [{ oid: W1, command: null }], reviewedRemoved: true } };
+      if (!hold) return Promise.resolve({ requestId: "run", state: "succeeded", result: { removed: [{ oid: W1, command: null }], reviewedRemoved: true } });
+      return new Promise<Reply>((resolve) =>
+        held.push({
+          payload,
+          progress: async (event) => {
+            await act(async () => onProgress?.({ requestId: "run", operationId: "op", counters: {}, ...event }));
+            await settle();
+          },
+          resolve: async (reply) => {
+            await act(async () => resolve(reply));
+            await settle();
+          },
+        }),
+      );
     },
   };
-  return { reviews, runs, bridge };
+  return { reviews, runs, held, bridge };
 }
 async function answer(pending: Pending | undefined, reply: Reply) {
   if (pending === undefined) throw new Error("no pending review");
   await act(async () => pending.resolve(reply));
   await settle();
 }
-async function type(element: HTMLInputElement, value: string) {
+async function type(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, value);
+    Object.getOwnPropertyDescriptor(element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(element, value);
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await settle();
@@ -81,8 +98,8 @@ async function render(node: ReactNode) {
 // ---- useStashActions ----
 
 type Api = ReturnType<typeof useStashActions>;
-function actions(fields: Partial<Options> = {}) {
-  const d = double();
+function actions(fields: Partial<Options> = {}, hold = false) {
+  const d = double(hold);
   const state = { api: null as Api | null, target: { repositoryId: "A", repositoryGeneration: 1 }, notices: [] as unknown[], outcomes: [] as string[], texts: [] as unknown[] };
   function Harness({ repositoryId, blockedReason = null, blockedRunning = false }: { repositoryId: string; blockedReason?: string | null; blockedRunning?: boolean }) {
     state.api = useStashActions({
@@ -97,7 +114,7 @@ function actions(fields: Partial<Options> = {}) {
         if (op.outcome !== undefined) state.outcomes.push(op.outcome);
       },
       onNotice: (node) => void (node === null ? undefined : state.notices.push(node)),
-      workbench: { ended: () => {} },
+      workbench: { ended: () => Promise.resolve(null) },
       ...fields,
     });
     return (
@@ -132,19 +149,6 @@ describe("useStashActions (review findings 2 to 5 and 8)", () => {
     expect(a.state.outcomes.at(-1)).toBe(`Dropped stash@{0} (${W1.slice(0, 12)}).`);
     // S-4 and H-4.
     expect(a.state.texts.at(-1)).toEqual(["Drop stash", "Dropping stash", "Drop stash details"]);
-  });
-
-  test("finding 3: an edit of the name drops the pending review of the old name", async () => {
-    const a = actions();
-    await render(<a.Harness repositoryId="A" />);
-    await select(a.state.api!, "Create branch from stash…");
-    const field = document.querySelector<HTMLInputElement>("input:not([type])")!;
-    await type(field, "one");
-    await click(buttonNamed("Create branch"));
-    expect(a.reviews.map((r) => r.payload.name)).toEqual(["one"]);
-    await type(field, "two");
-    await answer(a.reviews[0], reviewed({ selector: "stash@{0}", message: "m", start: H }));
-    expect(a.runs.length).toBe(0);
   });
 
   test("finding 4: a late Drop review of repository A opens nothing over repository B", async () => {
@@ -243,8 +247,8 @@ describe("Apply and Pop: the staged-changes refusal (T096, plan.md D6 step 8)", 
 // ---- StashPanel ----
 
 function panel() {
-  const d = double();
-  const state = { closed: 0, texts: [] as unknown[] };
+  const d = double(true);
+  const state = { closed: 0, texts: [] as unknown[], outcomes: [] as string[], operations: new Set<string>() };
   function Harness({ generation = 1 }: { generation?: number }) {
     const [open, setOpen] = useState(true);
     return open ? (
@@ -253,7 +257,11 @@ function panel() {
         target={{ repositoryId: "A", repositoryGeneration: generation }}
         blockedReason={null}
         operationRunning={false}
-        onOperation={(op) => void state.texts.push(op.texts)}
+        onOperation={(op) => {
+          state.texts.push(op.texts);
+          state.operations.add(op.requestId);
+          if (op.outcome !== undefined) state.outcomes.push(op.outcome);
+        }}
         onEnded={() => {}}
         opener={null}
         onClose={() => {
@@ -266,19 +274,24 @@ function panel() {
   return { ...d, state, Harness };
 }
 const PUSH_PLAN = { submodules: false, ignoredReplaced: 0 };
+const IGNORED_1 = "Git replaces 1 ignored file with the file of the current commit.";
+const SUBMODULES = "Submodule changes stay in place.";
+const T1 = "The check changed. Check the panel and press Stash again.";
+const STALE = "The repository or the stash list changed after the review. Nothing changed.";
+const EXPIRED_STASH = "The review expired. Arbareto changed nothing. Select Stash changes again.";
+const TRUST = "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.";
+const stale = (action: string): Reply => ({ requestId: "run", state: "failed", code: "STALE_REVIEW", result: { action, reason: "stash-changed" } });
+const expired: Reply = { requestId: "run", state: "rejected", code: "APPROVAL_EXPIRED" };
+const unknownToken: Reply = { requestId: "run", state: "rejected", code: "UNKNOWN_TARGET" };
+const trustRequired: Reply = { requestId: "run", state: "rejected", code: "TRUST_REQUIRED" };
+const tokenOf = (token: string, plan: Record<string, unknown>): Reply => ({ requestId: "r", state: "succeeded", result: { workbenchToken: token, plan } });
+const stashByKey = () => press(document.querySelector("textarea")!, "Enter", { ctrlKey: true });
+const stashByButton = () => click(buttonNamed("Stash ("));
+const optionBoxes = () => [...document.querySelectorAll<HTMLInputElement>('[data-slot="stash-panel"] input[type="checkbox"]')];
+const region = () => document.querySelector<HTMLElement>('[data-slot="stash-panel"] [role="status"]')!;
+const pushed = (payload: Record<string, unknown> | undefined) => (payload === undefined ? null : { token: payload.workbenchToken, message: payload.message, name: payload.name });
 
-describe("StashPanel (review findings 1, 6, and 7)", () => {
-  test("finding 1: Close during the second review cancels the Stash", async () => {
-    const p = panel();
-    await render(<p.Harness />);
-    await answer(p.reviews[0], reviewed(PUSH_PLAN));
-    await click(buttonNamed("Stash ("));
-    expect(p.reviews.length).toBe(2);
-    await click(document.querySelector('button[aria-label="Close stash panel"]')!);
-    await answer(p.reviews[1], reviewed(PUSH_PLAN));
-    expect([p.state.closed, p.runs.length]).toEqual([1, 0]);
-  });
-
+describe("StashPanel (review findings 6 and 7)", () => {
   test("finding 6: the in-the-way list has the height limit of the popover list and names its body", async () => {
     const p = panel();
     await render(<p.Harness />);
@@ -292,88 +305,169 @@ describe("StashPanel (review findings 1, 6, and 7)", () => {
     const p = panel();
     await render(<p.Harness />);
     await answer(p.reviews[0], reviewed(PUSH_PLAN));
-    await click(buttonNamed("Stash ("));
-    await answer(p.reviews[1], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "nothing-staged" } });
-    const before = text().includes("No staged change to stash.");
-    const box = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((b) => text(b.parentElement!) === "Include untracked files")!;
+    await stashByButton();
+    await p.held[0]!.resolve(trustRequired);
+    const before = text().includes(TRUST);
+    const box = optionBoxes().find((b) => text(b.parentElement!) === "Include untracked files")!;
     await click(box);
-    expect([before, text().includes("No staged change to stash.")]).toEqual([true, false]);
+    expect([before, text().includes(TRUST)]).toEqual([true, false]);
   });
 });
 
-describe("StashPanel: Stash runs only on the shown plan (T088, plan.md D10, FR-038)", () => {
-  const IGNORED_1 = "Git replaces 1 ignored file with the file of the current commit.";
-  const SUBMODULES = "Submodule changes stay in place.";
-  const stashByKey = () => press(document.querySelector("textarea")!, "Enter", { ctrlKey: true });
-  const stashByButton = () => click(buttonNamed("Stash ("));
-
+describe("StashPanel: one run at the press (T117, plan.md D10 0.1.8 flow, contract Δ3 Run input)", () => {
   for (const [how, stash] of [["the button", stashByButton], ["Ctrl+Enter", stashByKey]] as const) {
-    test(`ignoredReplaced 0 to 1 by ${how}: no run, the fresh count shows, and a second Stash runs`, async () => {
+    test(`the press by ${how} sends one run with the shown token and the message, and no review`, async () => {
       const p = panel();
       await render(<p.Harness />);
-      await answer(p.reviews[0], reviewed(PUSH_PLAN));
-      const before = text().includes(IGNORED_1);
+      await answer(p.reviews[0], tokenOf("shown", PUSH_PLAN));
+      await type(document.querySelector("textarea")!, "Try the parser");
       await stash();
-      await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
-      const stopped = [p.runs.length, p.state.closed, text().includes(IGNORED_1), document.querySelectorAll('[role="alert"]').length];
-      await stash();
-      await answer(p.reviews[2], reviewed({ submodules: false, ignoredReplaced: 1 }));
-      expect([before, stopped, p.runs.length, p.state.closed]).toEqual([false, [0, 0, true, 0], 1, 1]);
+      expect([p.reviews.length, p.runs.length, pushed(p.runs[0])]).toEqual([1, 1, { token: "shown", message: "Try the parser", name: undefined }]);
     });
   }
 
-  test("ignoredReplaced 1 to 0: no run, and the note goes away", async () => {
+  test("a blank message runs with message null", async () => {
     const p = panel();
     await render(<p.Harness />);
-    await answer(p.reviews[0], reviewed({ submodules: false, ignoredReplaced: 1 }));
-    const before = text().includes(IGNORED_1);
+    await answer(p.reviews[0], tokenOf("shown", PUSH_PLAN));
+    await type(document.querySelector("textarea")!, " \n\t");
     await stashByButton();
-    await answer(p.reviews[1], reviewed(PUSH_PLAN));
-    expect([before, p.runs.length, p.state.closed, text().includes(IGNORED_1)]).toEqual([true, 0, 0, false]);
+    expect([p.runs[0]!.message, "message" in p.runs[0]!, p.reviews.length]).toEqual([null, true, 1]);
   });
 
-  test("the submodule note false to true: no run, and the note shows", async () => {
-    const p = panel();
-    await render(<p.Harness />);
-    await answer(p.reviews[0], reviewed(PUSH_PLAN));
-    const before = text().includes(SUBMODULES);
-    await stashByButton();
-    await answer(p.reviews[1], reviewed({ submodules: true, ignoredReplaced: 0 }));
-    expect([before, p.runs.length, p.state.closed, text().includes(SUBMODULES)]).toEqual([false, 0, 0, true]);
-  });
-
-  test("in-the-way paths in the Stash review: no run, and the paths show", async () => {
+  test("the pending run keeps the panel and locks the three options; only a stash-push progress event closes it", async () => {
     const p = panel();
     await render(<p.Harness />);
     await answer(p.reviews[0], reviewed(PUSH_PLAN));
     await stashByButton();
-    await answer(p.reviews[1], { requestId: "r", state: "failed", code: "UNTRACKED_IN_WAY", result: { paths: ["a.txt"], more: 0 } });
-    expect([p.runs.length, p.state.closed, document.querySelectorAll('[data-slot="stash-panel"] li').length]).toEqual([0, 0, 1]);
-  });
-
-  test("an equal fresh plan runs at once", async () => {
-    const p = panel();
-    await render(<p.Harness />);
-    await answer(p.reviews[0], reviewed({ submodules: true, ignoredReplaced: 2 }));
-    await stashByKey();
-    await answer(p.reviews[1], reviewed({ submodules: true, ignoredReplaced: 2 }));
+    const during = [p.state.closed, optionBoxes().map((b) => b.disabled)];
+    await p.held[0]!.progress({ state: "accepted" });
+    const accepted = p.state.closed;
+    await p.held[0]!.progress({ state: "running", phase: "stash-push" });
     // S-1 and H-1.
-    expect([p.runs.length, p.state.closed, p.state.texts.at(-1)]).toEqual([1, 1, ["Stash changes", "Stashing changes", "Stash changes details"]]);
+    expect([during, accepted, p.state.closed, p.state.texts.at(-1)]).toEqual([[0, [true, true, true]], 0, 1, ["Stash changes", "Stashing changes", "Stash changes details"]]);
   });
 
-  const T1 = "The check changed. Check the panel and press Stash again.";
-  const region = () => document.querySelector<HTMLElement>('[data-slot="stash-panel"] [role="status"]')!;
-  test("T-1: a changed plan shows the notice in the live region; the next Stash press clears it", async () => {
+  test("a terminal state other than rejected, failed, and canceled closes the panel without a progress event", async () => {
     const p = panel();
     await render(<p.Harness />);
     await answer(p.reviews[0], reviewed(PUSH_PLAN));
-    const before = [text(region()).includes(T1), region().className.includes("sr-only")];
     await stashByButton();
-    await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
-    const shown = [text(region()).includes(T1), region().className.includes("sr-only"), p.runs.length];
+    await p.held[0]!.resolve({ requestId: "run", state: "completed-with-effects", result: { action: "stash-push", created: null, selector: null } });
+    expect(p.state.closed).toBe(1);
+  });
+
+  // Control 75: close the panel at the press.
+  test("a refused run keeps the panel and the input, shows the refusal in the panel and the status bar, and reviews again", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], tokenOf("shown", PUSH_PLAN));
+    await type(document.querySelector("textarea")!, "Keep me");
     await stashByButton();
-    const cleared = text(region()).includes(T1);
-    expect([before, shown, cleared]).toEqual([[false, true], [true, false, 0], false]);
+    await p.held[0]!.resolve(trustRequired);
+    const alert = document.querySelector('[data-slot="stash-panel"] [role="alert"]');
+    expect([p.state.closed, document.querySelector("textarea")?.value, text(alert ?? document.createElement("p")), p.state.outcomes.at(-1), p.reviews.length, p.reviews[1]?.payload.message, optionBoxes().map((b) => b.disabled)]).toEqual([
+      0,
+      "Keep me",
+      TRUST,
+      TRUST,
+      2,
+      null,
+      [false, false, false],
+    ]);
+  });
+
+  test("message-size at the run shows at the field; no review follows, and the next press uses the same token", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], tokenOf("shown", PUSH_PLAN));
+    await type(document.querySelector("textarea")!, "Long");
+    await stashByButton();
+    await p.held[0]!.resolve({ requestId: "run", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "message-size" } });
+    const field = document.querySelector("textarea")!;
+    const described = (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => text(document.getElementById(id) ?? document.createElement("i")));
+    const atField = [p.state.closed, field.getAttribute("aria-invalid"), described.includes("The message is too long. Use at most 8 KiB."), p.reviews.length];
+    await type(field, "Short");
+    await stashByButton();
+    expect([atField, p.runs.length, pushed(p.runs[1])]).toEqual([[0, "true", true, 1], 2, { token: "shown", message: "Short", name: undefined }]);
+  });
+});
+
+describe("StashPanel: the one fallback (T117, user decision 2026-12-11)", () => {
+  for (const [code, first] of [["STALE_REVIEW", stale("stash-push")], ["APPROVAL_EXPIRED", expired], ["UNKNOWN_TARGET", unknownToken]] as const) {
+    test(`${code}: one review without the input, then one run with the new token and the same input; one status operation`, async () => {
+      const p = panel();
+      await render(<p.Harness />);
+      await answer(p.reviews[0], tokenOf("shown", PUSH_PLAN));
+      await type(document.querySelector("textarea")!, "Again");
+      await stashByButton();
+      await p.held[0]!.resolve(first);
+      expect([p.reviews.length, p.reviews[1]?.payload, p.runs.length]).toEqual([2, { action: "stash-push", message: null, includeUntracked: false, keepIndex: false, staged: false }, 1]);
+      await answer(p.reviews[1], tokenOf("fresh", PUSH_PLAN));
+      expect([p.runs.length, pushed(p.runs[1])]).toEqual([2, { token: "fresh", message: "Again", name: undefined }]);
+      await p.held[1]!.progress({ state: "running", phase: "stash-push" });
+      expect([p.state.closed, p.state.operations.size]).toEqual([1, 1]);
+    });
+  }
+
+  // Control 76: skip `samePlan` in the fallback.
+  test("a changed ignoredReplaced in the fallback review: no run, the fresh count and T-1 show, and the next press runs the fresh token", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], tokenOf("shown", PUSH_PLAN));
+    await stashByButton();
+    await p.held[0]!.resolve(stale("stash-push"));
+    await answer(p.reviews[1], tokenOf("fresh", { submodules: false, ignoredReplaced: 1 }));
+    const stopped = [p.runs.length, p.state.closed, text().includes(IGNORED_1), text(region()).includes(T1), region().className.includes("sr-only")];
+    await stashByButton();
+    expect([stopped, p.reviews.length, pushed(p.runs[1])?.token, text(region()).includes(T1)]).toEqual([[1, 0, true, true, false], 2, "fresh", false]);
+  });
+
+  test("a changed submodule note in the fallback review: no run, and the note shows in the same live region", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    const before = region();
+    await stashByButton();
+    await p.held[0]!.resolve(expired);
+    await answer(p.reviews[1], reviewed({ submodules: true, ignoredReplaced: 0 }));
+    expect([p.runs.length, region() === before, text(region())]).toEqual([1, true, `${T1}${SUBMODULES}`]);
+  });
+
+  test("a refused fallback review shows its refusal and runs nothing", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await stashByButton();
+    await p.held[0]!.resolve(stale("stash-push"));
+    await answer(p.reviews[1], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "nothing-staged" } });
+    expect([p.runs.length, p.state.closed, text().includes("No staged change to stash.")]).toEqual([1, 0, true]);
+  });
+
+  for (const [code, again, shown] of [["STALE_REVIEW", stale("stash-push"), STALE], ["APPROVAL_EXPIRED", expired, EXPIRED_STASH]] as const) {
+    test(`a second ${code} in one press shows the existing text and keeps the panel open`, async () => {
+      const p = panel();
+      await render(<p.Harness />);
+      await answer(p.reviews[0], reviewed(PUSH_PLAN));
+      await stashByButton();
+      await p.held[0]!.resolve(stale("stash-push"));
+      await answer(p.reviews[1], reviewed(PUSH_PLAN));
+      await p.held[1]!.resolve(again);
+      const alert = document.querySelector('[data-slot="stash-panel"] [role="alert"]');
+      expect([p.runs.length, p.state.closed, text(alert ?? document.createElement("p")), p.state.outcomes.at(-1), p.state.operations.size]).toEqual([2, 0, shown, shown, 1]);
+    });
+  }
+
+  // Control 78: start the fallback after Close (D-2 (a)).
+  test("Close during the pending run closes the panel; the run goes on, its outcome reaches the status bar, and no fallback starts", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await stashByButton();
+    await click(document.querySelector('button[aria-label="Close stash panel"]')!);
+    const closed = p.state.closed;
+    await p.held[0]!.resolve(stale("stash-push"));
+    expect([closed, p.reviews.length, p.runs.length, p.state.outcomes.at(-1)]).toEqual([1, 1, 1, STALE]);
   });
 
   test("T-1: a new repository generation keeps the notice (review MEDIUM-1)", async () => {
@@ -381,82 +475,178 @@ describe("StashPanel: Stash runs only on the shown plan (T088, plan.md D10, FR-0
     const rerender = await render(<p.Harness />);
     await answer(p.reviews[0], reviewed(PUSH_PLAN));
     await stashByButton();
+    await p.held[0]!.resolve(stale("stash-push"));
     await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
     const shown = text(region()).includes(T1);
     await rerender(<p.Harness generation={2} />);
     await settle();
-    const during = text(region()).includes(T1);
     await answer(p.reviews[2], reviewed({ submodules: false, ignoredReplaced: 1 }));
-    expect([shown, during, text(region()).includes(T1), p.reviews.length]).toEqual([true, true, true, 3]);
+    expect([shown, text(region()).includes(T1), p.reviews.length]).toEqual([true, true, 3]);
   });
 
-  test("T-1 does not show next to a refusal, and shows again when Stash can run (review LOW-S2)", async () => {
+  test("T-1 does not show next to a refusal, and an option change clears it (review LOW-S2)", async () => {
     const p = panel();
     const rerender = await render(<p.Harness />);
     await answer(p.reviews[0], reviewed(PUSH_PLAN));
     await stashByButton();
+    await p.held[0]!.resolve(stale("stash-push"));
     await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
     await rerender(<p.Harness generation={2} />);
     await answer(p.reviews[2], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "nothing-staged" } });
     const refused = [text(region()).includes(T1), text().includes("No staged change to stash.")];
     await rerender(<p.Harness generation={3} />);
     await answer(p.reviews[3], reviewed({ submodules: false, ignoredReplaced: 1 }));
-    expect([refused, text(region()).includes(T1)]).toEqual([[false, true], true]);
+    const again = text(region()).includes(T1);
+    await click(optionBoxes().find((b) => text(b.parentElement!) === "Include untracked files")!);
+    expect([refused, again, text(region()).includes(T1)]).toEqual([[false, true], true, false]);
+  });
+});
+
+// ---- Create branch popover ----
+
+const PENDING = "Arbareto reads the Git facts.";
+const EXPIRED_BRANCH = "The review expired. Arbareto changed nothing. Select Create branch from stash again.";
+const BRANCH_PLAN = { selector: "stash@{0}", message: "On main: Try the new parser", start: H };
+const nameField = () => document.querySelector<HTMLInputElement>('[data-slot="popover-content"] input:not([type])')!;
+const describedBy = (element: Element) => (element.getAttribute("aria-describedby") ?? "").split(" ").map((id) => text(document.getElementById(id) ?? document.createElement("i")));
+const branchPopover = () => document.querySelector('[data-slot="popover-content"]');
+async function openBranch(hold = true) {
+  const a = actions({}, hold);
+  await render(<a.Harness repositoryId="A" />);
+  await select(a.state.api!, "Create branch from stash…");
+  return a;
+}
+
+describe("Create branch popover (T118, plan.md D7 and D10 0.1.8 flow, contract Δ3 Run input)", () => {
+  test("the open sends one nameless review; the name field has the focus, and Create branch waits with the pending text", async () => {
+    const a = await openBranch();
+    const confirm = buttonNamed("Create branch (");
+    expect([a.reviews.length, a.reviews[0]?.payload, document.activeElement === nameField(), confirm.getAttribute("aria-disabled"), describedBy(confirm).includes(PENDING)]).toEqual([
+      1,
+      { action: "stash-branch", stash: W0, name: null },
+      true,
+      "true",
+      true,
+    ]);
   });
 
-  test("T-1: an option change during the Stash review shows the notice; the next option change clears it", async () => {
-    const p = panel();
-    await render(<p.Harness />);
-    await answer(p.reviews[0], reviewed(PUSH_PLAN));
-    await stashByButton();
-    const box = () => [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((b) => text(b.parentElement!) === "Include untracked files")!;
-    await click(box());
-    await answer(p.reviews[1], reviewed(PUSH_PLAN));
-    // T-1 shows once the open review of the new options allows Stash.
-    const pending = text(region()).includes(T1);
-    await answer(p.reviews[2], reviewed(PUSH_PLAN));
-    const shown = [pending, text(region()).includes(T1), p.runs.length];
-    await click(box());
-    expect([shown, text(region()).includes(T1)]).toEqual([[false, true, 0], false]);
+  // Control 77: send a review on a name edit.
+  test("typing sends no review; Create branch sends one run with the shown token and the name", async () => {
+    const a = await openBranch();
+    await type(nameField(), "one");
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "two");
+    await click(buttonNamed("Create branch ("));
+    expect([a.reviews.length, a.runs.length, pushed(a.runs[0])]).toEqual([1, 1, { token: "shown", message: undefined, name: "two" }]);
   });
 
-  test("an option change during the Stash review keeps the newer open review", async () => {
-    const p = panel();
-    await render(<p.Harness />);
-    await answer(p.reviews[0], reviewed(PUSH_PLAN));
-    await stashByButton();
-    const box = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((b) => text(b.parentElement!) === "Include untracked files")!;
-    await click(box);
-    await answer(p.reviews[2], reviewed({ submodules: false, ignoredReplaced: 3 }));
-    await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
-    expect([p.runs.length, text().includes("Git replaces 3 ignored files with the files of the current commit."), text().includes(IGNORED_1)]).toEqual([0, true, false]);
+  test("the review refusal shows at the open, before a name is typed; a name edit keeps it, and Create branch is absent", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "local-changes" } });
+    const shown = [text().includes("Create branch from stash needs a working tree without local changes. Commit or stash them first."), text().includes("The working tree has local changes.")];
+    await type(nameField(), "topic");
+    expect([shown, text().includes("Create branch from stash needs a working tree without local changes."), buttonText("Create branch (").length, a.reviews.length]).toEqual([[true, true], true, 0, 1]);
   });
 
-  test("an option change during the Stash review with an equal fresh plan: no run with the old options", async () => {
-    const p = panel();
-    await render(<p.Harness />);
-    await answer(p.reviews[0], reviewed(PUSH_PLAN));
-    await stashByButton();
-    const box = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((b) => text(b.parentElement!) === "Include untracked files")!;
-    await click(box);
-    await answer(p.reviews[1], reviewed(PUSH_PLAN));
-    expect([p.runs.length, p.state.closed, box.checked]).toEqual([0, 0, true]);
-    await answer(p.reviews[2], reviewed(PUSH_PLAN));
-    await stashByButton();
-    await answer(p.reviews[3], reviewed(PUSH_PLAN));
-    expect([p.reviews[3]!.payload.includeUntracked, p.runs.length, p.state.closed]).toEqual([true, 1, 1]);
+  test("the client-side name rule shows at the field and runs nothing; a name edit clears only the name refusal", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "@");
+    await click(buttonNamed("Create branch ("));
+    const refused = [a.runs.length, nameField().getAttribute("aria-invalid"), describedBy(nameField()).includes("Git reads @ as HEAD. Use another branch name.")];
+    await type(nameField(), "topic");
+    expect([refused, nameField().getAttribute("aria-invalid"), text().includes("Git reads @ as HEAD."), a.reviews.length]).toEqual([[0, "true", true], "false", false, 1]);
   });
 
-  test("the notes sit in one polite live region that keeps its node when the count changes", async () => {
-    const p = panel();
-    await render(<p.Harness />);
-    await answer(p.reviews[0], reviewed({ submodules: true, ignoredReplaced: 1 }));
-    const region = document.querySelector('[data-slot="stash-panel"] [role="status"]');
-    const before = text(region ?? document.createElement("p"));
-    await stashByButton();
-    await answer(p.reviews[1], reviewed({ submodules: true, ignoredReplaced: 3 }));
-    const after = document.querySelector('[data-slot="stash-panel"] [role="status"]');
-    expect([before, after === region, text(after ?? document.createElement("p"))]).toEqual([`${SUBMODULES}${IGNORED_1}`, true, `The check changed. Check the panel and press Stash again.${SUBMODULES}Git replaces 3 ignored files with the files of the current commit.`]);
+  test("name-exists at the run names the ref at the field; no review follows, and a corrected name runs with the same token", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "topic");
+    await click(buttonNamed("Create branch ("));
+    await a.held[0]!.resolve({ requestId: "run", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "name-exists", ref: "refs/heads/Topic" } });
+    const atField = [branchPopover() !== null, nameField().getAttribute("aria-invalid"), describedBy(nameField()).includes("The branch Topic exists. Use another name."), a.reviews.length, nameField().value];
+    await type(nameField(), "other");
+    await click(buttonNamed("Create branch ("));
+    expect([atField, pushed(a.runs[1])]).toEqual([[true, "true", true, 1, "topic"], { token: "shown", message: undefined, name: "other" }]);
+  });
+
+  for (const [reason, shown] of [["invalid-name", "Git does not accept this branch name."], ["reserved-name", "Git reads @ as HEAD. Use another branch name."]] as const) {
+    test(`${reason} at the run shows at the field and keeps the token`, async () => {
+      const a = await openBranch();
+      await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+      await type(nameField(), "topic");
+      await click(buttonNamed("Create branch ("));
+      await a.held[0]!.resolve({ requestId: "run", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason } });
+      expect([describedBy(nameField()).includes(shown), a.reviews.length]).toEqual([true, 1]);
+    });
+  }
+
+  test("the pending run keeps the popover and locks the name field; only a branch progress event closes it", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "topic");
+    await click(buttonNamed("Create branch ("));
+    const during = [branchPopover() !== null, nameField().readOnly];
+    await a.held[0]!.progress({ state: "running", phase: "stash-apply" });
+    const other = branchPopover() !== null;
+    await a.held[0]!.progress({ state: "running", phase: "branch" });
+    expect([during, other, branchPopover() === null]).toEqual([[true, true], true, true]);
+  });
+
+  test("a refused run keeps the popover and the name, shows the refusal in the popover and the status bar, and reviews again without a name", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "topic");
+    await click(buttonNamed("Create branch ("));
+    await a.held[0]!.resolve(trustRequired);
+    expect([branchPopover() !== null, nameField().value, nameField().readOnly, text(branchPopover()!).includes(TRUST), a.state.outcomes.at(-1), a.reviews.length, a.reviews[1]?.payload.name]).toEqual([true, "topic", false, true, TRUST, 2, null]);
+  });
+
+  for (const [code, first] of [["STALE_REVIEW", stale("stash-branch")], ["APPROVAL_EXPIRED", expired], ["UNKNOWN_TARGET", unknownToken]] as const) {
+    test(`${code}: one nameless review, then one run with the new token and the same name`, async () => {
+      const a = await openBranch();
+      await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+      await type(nameField(), "topic");
+      await click(buttonNamed("Create branch ("));
+      await a.held[0]!.resolve(first);
+      expect([a.reviews.length, a.reviews[1]?.payload, a.runs.length]).toEqual([2, { action: "stash-branch", stash: W0, name: null }, 1]);
+      await answer(a.reviews[1], tokenOf("fresh", BRANCH_PLAN));
+      expect(pushed(a.runs[1])).toEqual({ token: "fresh", message: undefined, name: "topic" });
+      await a.held[1]!.progress({ state: "running", phase: "branch" });
+      expect(branchPopover()).toBe(null);
+    });
+  }
+
+  test("a refused fallback review shows its refusal and runs nothing", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "topic");
+    await click(buttonNamed("Create branch ("));
+    await a.held[0]!.resolve(stale("stash-branch"));
+    await answer(a.reviews[1], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "local-changes" } });
+    expect([a.runs.length, branchPopover() !== null, text().includes("Create branch from stash needs a working tree without local changes.")]).toEqual([1, true, true]);
+  });
+
+  test("a second APPROVAL_EXPIRED in one confirm shows the existing text and keeps the popover", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "topic");
+    await click(buttonNamed("Create branch ("));
+    await a.held[0]!.resolve(expired);
+    await answer(a.reviews[1], tokenOf("fresh", BRANCH_PLAN));
+    await a.held[1]!.resolve(expired);
+    expect([a.runs.length, branchPopover() !== null, text(branchPopover()!).includes(EXPIRED_BRANCH), a.state.outcomes.at(-1)]).toEqual([2, true, true, EXPIRED_BRANCH]);
+  });
+
+  test("Cancel during the pending run closes the popover; the run goes on, and no fallback starts (D-2 (a))", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "topic");
+    await click(buttonNamed("Create branch ("));
+    await click(buttonNamed("Cancel"));
+    const closed = branchPopover() === null;
+    await a.held[0]!.resolve(stale("stash-branch"));
+    expect([closed, a.reviews.length, a.runs.length, a.state.outcomes.at(-1)]).toEqual([true, 1, 1, STALE]);
   });
 });
 

@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
+import { DEFAULT_VIEW } from "../../src/contracts/diff-view";
 import { MATCHING_PROBE_GREPS } from "../../src/contracts/matching-probe";
 import * as commands from "../../src/git-service/commands";
 import {
@@ -28,6 +29,8 @@ printOrigin("../../src/git-service/commands.ts", import.meta.dir);
 // Contract §7 "Missing objects": every array starts with `--no-lazy-fetch`. Reads also pass `--no-optional-locks`, and T067 adds `--literal-pathspecs`.
 const R = ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs"];
 const SHA1 = "0123456789abcdef0123456789abcdef01234567";
+// Feature 016 plan.md D1: the view arguments of the default view.
+const DEFAULT_ARGS = ["--unified=3", "--inter-hunk-context=0"];
 const SHA256 = "0123456789abcdef".repeat(4);
 const SERVICE_TIMEOUT_MS = 120_000;
 
@@ -46,10 +49,10 @@ const READ_BUILDERS: [string, () => string[]][] = [
   ["refPathArgs", () => commands.refPathArgs("refs/heads/main")],
   ["pseudorefExistsArgs", () => commands.pseudorefExistsArgs("CHERRY_PICK_HEAD")],
   ["recheckArgs", () => commands.recheckArgs()],
-  ["stagedPatchArgs", () => commands.stagedPatchArgs(SHA1, "sha1", "a.txt")],
+  ["stagedPatchArgs", () => commands.stagedPatchArgs(SHA1, "sha1", "a.txt", DEFAULT_VIEW)],
   ["stagedNameStatusArgs", () => commands.stagedNameStatusArgs(SHA1, "sha1")],
-  ["unstagedPatchArgs", () => commands.unstagedPatchArgs("a.txt")],
-  ["untrackedPatchArgs", () => commands.untrackedPatchArgs("a.txt")],
+  ["unstagedPatchArgs", () => commands.unstagedPatchArgs("a.txt", DEFAULT_VIEW)],
+  ["untrackedPatchArgs", () => commands.untrackedPatchArgs("a.txt", DEFAULT_VIEW)],
   ["stagedNumstatArgs", () => commands.stagedNumstatArgs(SHA1, "sha1", "a.txt")],
   ["unstagedNumstatArgs", () => commands.unstagedNumstatArgs("a.txt")],
   ["untrackedNumstatArgs", () => commands.untrackedNumstatArgs("a.txt")],
@@ -281,9 +284,9 @@ const builderArrays = (): string[][] =>
 
 // The path builders of T101, T199, and T227. Each puts the literal item after `--`.
 const LITERAL_AFTER_SEPARATOR: [string, (value: string) => string[], (value: string) => string][] = [
-  ["stagedPatchArgs", (p) => commands.stagedPatchArgs(SHA1, "sha1", p), (p) => p],
-  ["unstagedPatchArgs", (p) => commands.unstagedPatchArgs(p), (p) => p],
-  ["untrackedPatchArgs", (p) => commands.untrackedPatchArgs(p), (p) => p],
+  ["stagedPatchArgs", (p) => commands.stagedPatchArgs(SHA1, "sha1", p, DEFAULT_VIEW), (p) => p],
+  ["unstagedPatchArgs", (p) => commands.unstagedPatchArgs(p, DEFAULT_VIEW), (p) => p],
+  ["untrackedPatchArgs", (p) => commands.untrackedPatchArgs(p, DEFAULT_VIEW), (p) => p],
   ["stagedNumstatArgs", (p) => commands.stagedNumstatArgs(SHA1, "sha1", p), (p) => p],
   ["unstagedNumstatArgs", (p) => commands.unstagedNumstatArgs(p), (p) => p],
   ["untrackedNumstatArgs", (p) => commands.untrackedNumstatArgs(p), (p) => p],
@@ -307,26 +310,26 @@ test.each(LITERAL_AFTER_SEPARATOR)("%s puts `--` before the path, and option-lik
 });
 // Contract §4 and §7: Git runs in the worktree root, and the path is relative to that root (research R3).
 test("the untracked read is the T092 form, and the path stays one literal item after `--`", () => {
-  const form = ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", "/dev/null"];
-  expect(commands.untrackedPatchArgs("dir/u-crlf.txt")).toEqual([...R, ...form, "dir/u-crlf.txt"]);
-  for (const path of ["-rf", "--output=x", "a b/c d.txt"]) expect(commands.untrackedPatchArgs(path)).toEqual([...R, ...form, path]);
-  for (const path of ["", "a\0b"]) expect(() => commands.untrackedPatchArgs(path)).toThrow(TypeError);
+  const form = ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", ...DEFAULT_ARGS, "--", "/dev/null"];
+  expect(commands.untrackedPatchArgs("dir/u-crlf.txt", DEFAULT_VIEW)).toEqual([...R, ...form, "dir/u-crlf.txt"]);
+  for (const path of ["-rf", "--output=x", "a b/c d.txt"]) expect(commands.untrackedPatchArgs(path, DEFAULT_VIEW)).toEqual([...R, ...form, path]);
+  for (const path of ["", "a\0b"]) expect(() => commands.untrackedPatchArgs(path, DEFAULT_VIEW)).toThrow(TypeError);
 });
 
 // Contract §7: status and diff reads pass `--ignore-submodules=dirty`. The patch reads also carry `--no-textconv --no-ext-diff --no-relative` and fixed prefixes.
 test("diff reads carry `--ignore-submodules=dirty`, and the patch reads carry `--no-textconv --no-ext-diff`", () => {
   const patch = ["-p", "--no-textconv", "--no-ext-diff", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=dirty"];
-  expect(commands.stagedPatchArgs(SHA1, "sha1", "-rf")).toEqual([...R, "diff-index", "--cached", ...patch, SHA1, "--", "-rf"]);
-  expect(commands.stagedPatchArgs(SHA256, "sha256", "a.txt")).toEqual([...R, "diff-index", "--cached", ...patch, SHA256, "--", "a.txt"]);
-  expect(commands.unstagedPatchArgs("--output=x")).toEqual([...R, "diff-files", ...patch, "--", "--output=x"]);
+  expect(commands.stagedPatchArgs(SHA1, "sha1", "-rf", DEFAULT_VIEW)).toEqual([...R, "diff-index", "--cached", ...patch, ...DEFAULT_ARGS, SHA1, "--", "-rf"]);
+  expect(commands.stagedPatchArgs(SHA256, "sha256", "a.txt", DEFAULT_VIEW)).toEqual([...R, "diff-index", "--cached", ...patch, ...DEFAULT_ARGS, SHA256, "--", "a.txt"]);
+  expect(commands.unstagedPatchArgs("--output=x", DEFAULT_VIEW)).toEqual([...R, "diff-files", ...patch, ...DEFAULT_ARGS, "--", "--output=x"]);
   expect(commands.stagedNameStatusArgs(SHA1, "sha1")).toEqual([...R, "diff-index", "--cached", "-z", "--name-status", "--ignore-submodules=dirty", SHA1]);
   for (const oid of ["HEAD", SHA256, "--all", ""]) {
-    expect(() => commands.stagedPatchArgs(oid, "sha1", "a.txt")).toThrow(TypeError);
+    expect(() => commands.stagedPatchArgs(oid, "sha1", "a.txt", DEFAULT_VIEW)).toThrow(TypeError);
     expect(() => commands.stagedNameStatusArgs(oid, "sha1")).toThrow(TypeError);
   }
   for (const path of ["", "a\0b"]) {
-    expect(() => commands.stagedPatchArgs(SHA1, "sha1", path)).toThrow(TypeError);
-    expect(() => commands.unstagedPatchArgs(path)).toThrow(TypeError);
+    expect(() => commands.stagedPatchArgs(SHA1, "sha1", path, DEFAULT_VIEW)).toThrow(TypeError);
+    expect(() => commands.unstagedPatchArgs(path, DEFAULT_VIEW)).toThrow(TypeError);
   }
 });
 
@@ -444,7 +447,8 @@ test("the T227 submodule review reads are exact for a worktree and for a kept Gi
     expect(commands.submoduleObjectCheckArgs(location)).toEqual([...prefix, "cat-file", "--batch-check"]);
     expect(commands.submoduleReachArgs(location, SHA1, "sha1")).toEqual([...prefix, "rev-list", "-n", "1", SHA1, "--not", "--all"]);
     expect(commands.submoduleTreeArgs(location, SHA256, "sha256")).toEqual([...prefix, "ls-tree", "-r", "-z", "--full-tree", SHA256]);
-    expect(commands.submoduleGitmodulesBlobArgs(location, SHA1, "sha1")).toEqual([...prefix, "config", "--blob", `${SHA1}:.gitmodules`, "--null", "--list"]);
+    expect(commands.submoduleGitmodulesBlobArgs(location, SHA1, "sha1")).toEqual([...prefix, "config", "--blob", `${SHA1}:.gitmodules`, "--no-includes", "--null", "--list"]);
+    expect(commands.submoduleGitmodulesFileArgs(location)).toEqual([...prefix, "config", "--file", ".gitmodules", "--no-includes", "--null", "--list"]);
     expect(commands.remoteUrlArgs(location, "origin")).toEqual([...prefix, "remote", "get-url", "--all", "--", "origin"]);
   }
   for (const oid of ["HEAD", SHA256, "--all", ""]) {
@@ -475,12 +479,12 @@ test("submoduleTrackingArgs is the exact for-each-ref read of one ref with the 0
 
 // T227: the superproject reads. `--literal-pathspecs` would turn off the pathspec magic of `submodule.active` values, so the active-set read omits it (git(1) `--literal-pathspecs`, git-config(1) `submodule.active`).
 test("the T227 superproject submodule reads are exact", () => {
-  expect(commands.gitmodulesListArgs()).toEqual([...R, "config", "--file", ".gitmodules", "--null", "--list"]);
+  expect(commands.gitmodulesListArgs()).toEqual([...R, "config", "--file", ".gitmodules", "--no-includes", "--null", "--list"]);
   // Contract §7: `:.gitmodules` loads the index, so the index source is its stage-0 object ID.
-  expect(commands.gitmodulesIndexArgs(SHA1, "sha1")).toEqual([...R, "config", "--blob", SHA1, "--null", "--list"]);
-  expect(commands.gitmodulesIndexArgs(SHA256, "sha256")).toEqual([...R, "config", "--blob", SHA256, "--null", "--list"]);
+  expect(commands.gitmodulesIndexArgs(SHA1, "sha1")).toEqual([...R, "config", "--blob", SHA1, "--no-includes", "--null", "--list"]);
+  expect(commands.gitmodulesIndexArgs(SHA256, "sha256")).toEqual([...R, "config", "--blob", SHA256, "--no-includes", "--null", "--list"]);
   for (const oid of [":.gitmodules", "HEAD:.gitmodules", SHA256, "", SHA1.toUpperCase()]) expect(() => commands.gitmodulesIndexArgs(oid, "sha1")).toThrow(TypeError);
-  expect(commands.gitmodulesHeadArgs()).toEqual([...R, "config", "--blob", "HEAD:.gitmodules", "--null", "--list"]);
+  expect(commands.gitmodulesHeadArgs()).toEqual([...R, "config", "--blob", "HEAD:.gitmodules", "--no-includes", "--null", "--list"]);
   expect(commands.modulesPathArgs()).toEqual([...R, "rev-parse", "--path-format=absolute", "--git-path", "modules"]);
   expect(commands.gitlinkPatchArgs(["sub", "-rf"])).toEqual([...R, "diff-files", "-p", "--ignore-submodules=dirty", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", "--", "sub", "-rf"]);
   expect(commands.activeSetArgs(["sub*", ":(glob)lib/**"])).toEqual(["--no-lazy-fetch", "--no-optional-locks", "ls-files", "-z", "--stage", "--", "sub*", ":(glob)lib/**"]);
@@ -549,7 +553,7 @@ describe("history view arrays (feature 002 contract Δ3)", () => {
     expect(commands.headTargetArgs()).toEqual([...R, "symbolic-ref", "-q", "HEAD"]);
     expect(commands.headOidArgs()).toEqual([...R, "rev-parse", "--verify", "-q", "HEAD"]);
     expect(commands.headRefExistsArgs("refs/heads/main")).toEqual([...R, "show-ref", "--exists", "refs/heads/main"]);
-    expect(commands.historyRefsArgs()).toEqual(["--no-lazy-fetch", "--no-optional-locks", "for-each-ref", FORMAT, "refs/heads", "refs/remotes", "refs/tags", "refs/stash", "refs/replace"]);
+    expect(commands.historyRefsArgs()).toEqual(["--no-lazy-fetch", "--no-optional-locks", "for-each-ref", FORMAT, "refs/heads", "refs/remotes", "refs/tags", "refs/stash", "refs/bisect/", "refs/replace"]);
     expect(commands.topologyPathArgs()).toEqual([...R, "rev-parse", "--git-path", "shallow", "--git-path", "info/grafts"]);
   });
 
@@ -624,5 +628,55 @@ describe("history view arrays (feature 002 contract Δ3)", () => {
     const copy = [...first];
     first.push("--output=x");
     expect(build()).toEqual(copy);
+  });
+});
+
+// Feature 025 T014: each step builder puts the user values after `--` or in one `--branch=` item. No builder holds a force option or a `-c` value.
+describe("feature 025 submodule step builders", () => {
+  const options = (args: readonly string[]) => args.slice(0, args.indexOf("--") < 0 ? args.length : args.indexOf("--"));
+  const SAFE = (args: readonly string[]) => {
+    expect(args[0]).toBe("--no-lazy-fetch");
+    expect(options(args).filter((a) => a === "-f" || a.startsWith("--force") || a === "-c" || a.startsWith("protocol."))).toEqual([]);
+  };
+
+  test("add puts the URL and the path after --, and the branch in one --branch= item", () => {
+    const args = commands.submoduleAddArgs("-x://u", "-p", "-b");
+    expect(args).toEqual(["--no-lazy-fetch", "submodule", "add", "--progress", "--branch=-b", "--", "-x://u", "-p"]);
+    SAFE(args);
+    expect(commands.submoduleAddArgs("u", "p", null)).toEqual(["--no-lazy-fetch", "submodule", "add", "--progress", "--", "u", "p"]);
+  });
+
+  test("deinit, rm, and sync take a literal pathspec after --", () => {
+    for (const args of [commands.submoduleDeinitArgs("-f"), commands.submoduleRmArgs("-f"), commands.submoduleSyncArgs("-f")]) {
+      SAFE(args);
+      expect(args.slice(-2)).toEqual(["--", ":(literal)-f"]);
+    }
+    expect(commands.submoduleSyncArgs(null)).toEqual(["--no-lazy-fetch", "submodule", "sync", "--recursive", "--"]);
+  });
+
+  test("the settings removal names one section, and the stored repository read names one Git path", () => {
+    expect(commands.submoduleSettingsRemoveArgs("libs/core")).toEqual(["--no-lazy-fetch", "config", "--local", "--remove-section", "submodule.libs/core"]);
+    expect(commands.storedRepositoryArgs("libs/core").slice(-4)).toEqual(["rev-parse", "--path-format=absolute", "--git-path", "modules/libs/core"]);
+    expect(() => commands.submoduleSettingsRemoveArgs("")).toThrow(TypeError);
+    expect(() => commands.storedRepositoryArgs("a\0b")).toThrow(TypeError);
+  });
+
+  test("the reads inside a submodule load no optional lock", () => {
+    for (const args of [commands.submoduleRemoveStatusArgs({ worktree: "w" }), commands.submoduleIgnoredArgs({ worktree: "w" }), commands.submoduleIndexArgs({ worktree: "w" }), commands.submoduleUnpushedArgs({ worktree: "w" })]) {
+      expect(args.slice(0, 2)).toEqual(["--no-lazy-fetch", "--no-optional-locks"]);
+      SAFE(args);
+    }
+  });
+
+  test("the index read shows the index bits, and the unpushed count ends its revisions with --", () => {
+    expect(commands.submoduleIndexArgs({ worktree: "w" }).slice(-4)).toEqual(["ls-files", "-z", "--stage", "-v"]);
+    expect(commands.submoduleUnpushedArgs({ worktree: "w" }).slice(-6)).toEqual(["rev-list", "--count", "HEAD", "--not", "--remotes", "--"]);
+  });
+
+  test("the parent status read takes the row path literally", () => {
+    const args = commands.manageStatusArgs(":(exclude)lib");
+    expect(args.indexOf("--literal-pathspecs")).toBeGreaterThan(-1);
+    expect(args.indexOf("--literal-pathspecs")).toBeLessThan(args.indexOf("status"));
+    expect(args.slice(-3)).toEqual(["--", ".gitmodules", ":(exclude)lib"]);
   });
 });

@@ -130,8 +130,15 @@ describe("contract Δ9 codes", () => {
       "not-upstream",
       // Feature 011 contract Δ9, T027.
       "remote-helper",
+      // Feature 023 contract Δ9.
+      "rebase-plan-missing",
+      "unstaged-changes",
+      // Feature 017 contract Δ6.
+      "no-remote-choice",
+      "tag-fetch-refspec",
     ]);
-    expect([...E.PUSH_REJECTED_REASONS]).toEqual(["rejected", "stale-lease", "remote-rejected", "remote-failure"]);
+    // Feature 017 contract Δ6 adds the two causes of a refused remote tag delete.
+    expect([...E.PUSH_REJECTED_REASONS]).toEqual(["rejected", "stale-lease", "remote-rejected", "remote-failure", "remote-tag-differs", "remote-tag-absent"]);
     expect([...E.PUTTY_UNAVAILABLE_REASONS]).toEqual(["missing", "unreadable", "version", "exit", "not-ready", "key-unreadable", "key-format", "key-not-loaded"]);
     expect([...E.DESTINATION_NOT_EMPTY_REASONS]).toEqual(["not-empty", "file", "other"]);
     expect([...E.PUTTY_PROGRAMS]).toEqual(["plink", "pageant", "puttygen"]);
@@ -483,7 +490,7 @@ describe("contract Δ3 results", () => {
   });
 
   const zero = Object.fromEntries(FLAGS.map((flag) => [flag, 0]));
-  const remote = (over: Record<string, unknown> = {}) => ({ name: "origin", state: "succeeded", updates: [{ flag: "+", oldObjectId: OID, newObjectId: OID2, ref: "refs/remotes/origin/main" }], counts: { ...zero, "+": 1 }, outputTail: "", ...over });
+  const remote = (over: Record<string, unknown> = {}) => ({ name: "origin", state: "succeeded", updates: [{ flag: "+", oldObjectId: OID, newObjectId: OID2, ref: "refs/remotes/origin/main" }], counts: { ...zero, "+": 1 }, outputTail: "", exitCode: 0, ...over });
   const pushed = { status: "pushed", oldObjectId: OID, newObjectId: OID2, reasonText: null, lease: false, upstreamWritten: false, upstreamNotSet: false, outputTail: "" };
 
   test("the fetch result of data-model §4", () => {
@@ -498,6 +505,9 @@ describe("contract Δ3 results", () => {
     expect(ok(R, { action: "fetch", fetch: { remotes: [remote({ state: "skipped" })], observed: [] } })).toBe(false);
     expect(ok(R, { action: "fetch", fetch: { remotes: [remote({ counts: { "+": 1 } })], observed: [] } })).toBe(false);
     expect(ok(R, { action: "fetch", fetch: { remotes: [remote({ url: "https://example.test" })], observed: [] } })).toBe(false);
+    // Feature 027 G4: Git's exit code, or null when no exit code exists.
+    for (const exitCode of [null, 1, 128, limits.PROCESS_EXIT_CODE_MAX]) expect(ok(R, { action: "fetch", fetch: { remotes: [remote({ state: "failed", exitCode })], observed: [] } })).toBe(true);
+    for (const exitCode of [undefined, -1, 1.5, "1", limits.PROCESS_EXIT_CODE_MAX + 1]) expect({ exitCode, valid: ok(R, { action: "fetch", fetch: { remotes: [remote({ exitCode })], observed: [] } }) }).toEqual({ exitCode, valid: false });
   });
 
   test("the push result of data-model §5", () => {
@@ -591,6 +601,8 @@ describe("contract Δ3 results", () => {
     lastCloneParent: DEST,
     // Feature 006 contract Δ12: the result also carries data-model §8 `spelling`.
     spelling: { enabled: true, languages: ["en"] },
+    // Feature 027 contract Δ2: the result also carries data-model §1 `backgroundFetch`.
+    backgroundFetch: { enabled: true, minutes: 30, remotes: "all", available: true },
   };
 
   test("the settings operations give the data-model §10 settings or a PuTTY refusal", () => {
@@ -716,8 +728,8 @@ describe("contract Δ6 private requests", () => {
   test("a started frame of kind sync carries its action and no direction, and only applyFile carries resolve", () => {
     const started = { type: "started", callId: id(), operationId: id(), repositoryId: id(), worktreeRoot: REPO, commonDirectory: `${REPO}${isWindows ? "\\" : "/"}.git` };
     for (const action of C.SYNC_ACTIONS ?? []) expect(ok(channel.MutationRequest, { ...started, kind: "sync", action })).toBe(true);
-    // Feature 011 contract Δ1 adds delete-remote-branch.
-    expect([...(C.SYNC_ACTIONS ?? [])]).toEqual(["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch"]);
+    // Feature 011 contract Δ1 adds delete-remote-branch. Feature 022 contract Δ1 adds prune-check. Feature 017 contract Δ1 adds push-tag and delete-remote-tag.
+    expect([...(C.SYNC_ACTIONS ?? [])]).toEqual(["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch", "prune-check", "push-tag", "delete-remote-tag"]);
     expect(ok(channel.MutationRequest, { ...started, kind: "sync" })).toBe(false);
     expect(ok(channel.MutationRequest, { ...started, kind: "sync", action: "prune" })).toBe(false);
     expect(ok(channel.MutationRequest, { ...started, kind: "sync", action: "push", direction: "stage" })).toBe(false);

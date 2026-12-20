@@ -47,7 +47,7 @@ const ROW_A = fixtureId(20);
 const ROW_A1 = fixtureId(21);
 const ROW_B = fixtureId(22);
 const planRow = (fields: Partial<SubmodulePlanRow> & { rowId: string; path: string }) =>
-  SubmodulePlanRow.parse({ pathBytes: btoa(fields.path), name: fields.path, depth: 0, parentRowId: null, url: null, head: OLD, target: NEW, remotes: [], action: "fetch-checkout", notes: [], refusal: null, ...fields });
+  SubmodulePlanRow.parse({ pathBytes: btoa(fields.path), name: fields.path, depth: 0, parentRowId: null, url: null, head: OLD, target: NEW, remotes: [], action: "fetch-checkout", active: true, notes: [], refusal: null, ...fields });
 const A = planRow({ rowId: ROW_A, path: "libs/a" });
 const A1 = planRow({ rowId: ROW_A1, path: "libs/a/deps/c", depth: 1, parentRowId: ROW_A, head: null, action: "clone" });
 const B = planRow({ rowId: ROW_B, path: "vendor/b" });
@@ -524,7 +524,7 @@ describe("refusals (FR-078)", () => {
   const UNSAVED = "Submodule vendor/b is at commit 111111111111, which the update can leave without a branch, tag, or other ref. Save it with the command, then use Refresh.";
   const UNSAVED_COMMAND = `& 'C:\\Git\\cmd\\git.exe' --no-lazy-fetch -C 'C:\\work\\super\\vendor\\b' --git-dir=.git branch 'arbareto-saved-111111111111' '${OLD}'`;
   const PARENT = "Submodule libs/a is not initialized. Update libs/a first, then update submodule libs/a/deps/c.";
-  const INACTIVE = "Submodule libs/a is not active, and Arbareto does not activate submodules. Activate it with the command, then update it again.";
+  const INACTIVE = "Submodule libs/a is not active. Select Initialize, then Update.";
   const REGISTER = "& 'C:\\Git\\cmd\\git.exe' --no-lazy-fetch -C 'C:\\work\\super' submodule init -- ':(literal)libs/a'";
   const REGISTER_TEXT = "This command registers this submodule in a terminal. Then use Update submodules again.";
   const refusal = (reason: string, path: string, text: string, remedy: unknown) => ({ code: "UNSUPPORTED_SUBMODULE", reason, path, text, remedy });
@@ -1276,7 +1276,7 @@ describe("keys in the tree", () => {
     "Enter",
     "Open the submodule. On a folder row, open or close the folder.",
     "Shift+F10, Menu key",
-    "Open the row menu: Open submodule, Update, Copy path. A failed row adds Retry, and Show output when it has output. Folder rows have no menu.",
+    "Open the row menu. A failed row adds Retry, and Show output when it has output. Folder rows have no menu.",
   ];
   const NO_ROOM = "Make the sidebar wider or the window taller to show the keys.";
   // D20 "Desk heights" at 1280×800 and 100% text, 240 DIPs: H, P_open, and the button height (P_closed − 21).

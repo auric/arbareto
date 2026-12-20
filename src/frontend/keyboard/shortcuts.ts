@@ -42,7 +42,9 @@ export type ShortcutAction =
   // Feature 003 plan.md D12: Fetch, the Pull main part, and Push.
   | { type: "sync"; control: "fetch" | "pull" | "push" }
   // Feature 014 spec FR-033: Show all files.
-  | { type: "clearPaths" };
+  | { type: "clearPaths" }
+  // Feature 026 plan.md D7a.
+  | { type: "findInFiles" };
 
 export type ShortcutContext = {
   messageField: object | null;
@@ -126,6 +128,7 @@ export function createShortcutHandler() {
     // Feature 014 spec FR-033: also in an editable field of the History view. The `isComposing` return above covers an IME composition.
     if (m === CTRL_SHIFT && letter === "H") return context.historyFocused === true ? { type: "clearPaths" } : null;
     if (editable) return null;
+    if (m === CTRL_SHIFT && letter === "F") return { type: "findInFiles" };
     if (m === CTRL && letter === "O") return { type: "openFolder" };
     if (m === CTRL && letter === "R") return { type: "openSwitcher" };
     if (m === CTRL && e.key === "ArrowDown") return { type: "sync", control: "pull" };
@@ -144,6 +147,17 @@ export function createShortcutHandler() {
   };
 }
 
+/** Feature 026 spec FR-001 and plan.md D7a: the non-editable focus scopes where Ctrl+Shift+F opens the search view. The scope of the search follows FR-003. */
+export const FIND_IN_FILES_SCOPE = '[data-history-list], [data-slot="changed-files"] [role="treeitem"], [data-slot="file-tree"] [role="treeitem"], [data-slot="tree-content"], [data-slot="history-diff"] [data-slot="diff-body"]';
+export const FIND_IN_FILES_KEYS = { aria: "Control+Shift+F", text: "Ctrl+Shift+F" } as const;
+export const FILE_SEARCH_RESULTS = '[data-slot="file-search-results"]';
+
+/** Ctrl+Shift+F: `field` in the results list, `open` in a D7a History scope, null elsewhere. */
+export function findInFilesTarget(focused: { closest(selector: string): unknown } | null): "open" | "field" | null {
+  if (focused?.closest(FILE_SEARCH_RESULTS)) return "field";
+  return focused?.closest(FIND_IN_FILES_SCOPE) ? "open" : null;
+}
+
 /** Feature 005 plan.md D15: the History regions where Ctrl+F focuses Filter files. */
 export const HISTORY_FILES_SCOPE = '[data-slot="changed-files"], [data-slot="history-diff"]';
 /** Feature 013 plan.md D11: the file lists and diff bodies where F3 opens the diff tool. `data-file-tools` marks only a region with a 013 handler (spec FR-021). */
@@ -159,7 +173,9 @@ export function filterTarget(view: "history" | "commit" | "settings", focused: {
 
 /** The focused region of a scoped key. */
 // Feature 005 plan.md D15 adds the Changes list, the Submodules group row, and the ignore editor panel. Feature 008 plan.md D12 adds the Staged list. Feature 012 plan.md D10 adds the History file list.
-export type KeyScope = "localBranchRow" | "remoteBranchRow" | "historyRow" | "diff" | "fileList" | "message" | "panel" | "settingsView" | "changesList" | "submoduleRow" | "ignoreEditor" | "stagedList" | "commitFileList";
+// Feature 019 plan.md D11 adds the History view and the commit details.
+// Feature 026 plan.md D7a adds the search results list.
+export type KeyScope = "localBranchRow" | "remoteBranchRow" | "historyRow" | "diff" | "fileList" | "message" | "panel" | "settingsView" | "changesList" | "submoduleRow" | "ignoreEditor" | "stagedList" | "commitFileList" | "historyView" | "commitDetails" | "fileSearchResults";
 export type ScopedAction =
   | "switch"
   | "merge"
@@ -199,8 +215,19 @@ export type ScopedAction =
   // Feature 014 spec FR-031, FR-032.
   | "showInTree"
   | "filterFiles"
-  | "fileHistory";
+  | "fileHistory"
+  // Feature 019 plan.md D11.
+  | "goToCommit"
+  | "back"
+  | "forward"
+  | "findNext"
+  | "findPrevious"
+  // Feature 026 plan.md D7a.
+  | "blameMatch"
+  | "showMatchDiff";
 const BRANCH_ROWS: readonly KeyScope[] = ["localBranchRow", "remoteBranchRow"];
+/** Feature 019 spec FR-023: the regions of Back and Forward. */
+const HISTORY_NAV: readonly KeyScope[] = ["historyRow", "commitDetails", "commitFileList"];
 /** `aria` is the `aria-keyshortcuts` value, `text` is the visible key text. */
 export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: readonly KeyScope[] }> = {
   switch: { aria: "Control+.", text: "Ctrl+.", scopes: BRANCH_ROWS },
@@ -245,6 +272,15 @@ export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: re
   showInTree: { aria: "T", text: "T", scopes: ["commitFileList"] },
   filterFiles: { aria: "F", text: "F", scopes: ["commitFileList"] },
   fileHistory: { aria: "H", text: "H", scopes: ["commitFileList"] },
+  // Feature 019 plan.md D11. The Blame list keeps its own Alt+Left (feature 005 plan.md D15 "Blame keys").
+  goToCommit: { aria: "Control+Shift+G", text: "Ctrl+Shift+G", scopes: ["historyView"] },
+  back: { aria: "Alt+ArrowLeft", text: "Alt+Left", scopes: HISTORY_NAV },
+  forward: { aria: "Alt+ArrowRight", text: "Alt+Right", scopes: HISTORY_NAV },
+  findNext: { aria: "Alt+ArrowDown", text: "Alt+Down", scopes: ["historyRow"] },
+  findPrevious: { aria: "Alt+ArrowUp", text: "Alt+Up", scopes: ["historyRow"] },
+  // Feature 026 plan.md D7a.
+  blameMatch: { aria: "B", text: "B", scopes: ["fileSearchResults"] },
+  showMatchDiff: { aria: "D", text: "D", scopes: ["fileSearchResults"] },
 };
 const BY_KEY = new Map(Object.entries(KEYS).flatMap(([action, k]) => k.scopes.map((scope) => [`${scope} ${k.aria}`, action as ScopedAction] as const)));
 

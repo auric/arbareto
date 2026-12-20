@@ -32,6 +32,15 @@ const isRefOrEmpty = (latin1: string) => latin1 === "" || latin1.startsWith("ref
 
 // Feature 002 contract Δ3 `openHistory`: the parser kind `replace`. A `refs/replace/` record enters only the topology fingerprint.
 const REPLACE = "refs/replace/";
+// Feature 024 contract Δ4 and research.md R6: a bisect record gives a label only. Another name under `refs/bisect/` (custom terms) gives none.
+const BISECT = "refs/bisect/";
+export type BisectLabel = { kind: "bisect-bad" | "bisect-good" | "bisect-skip"; name: "bad" | "good" | "skip"; commitId: string };
+function bisectLabel(refname: string, objectId: string, objectFormat: ObjectFormat): BisectLabel | null {
+  const name = refname.slice(BISECT.length);
+  if (name === "bad") return { kind: "bisect-bad", name: "bad", commitId: objectId };
+  const mark = name.startsWith("good-") ? "good" : name.startsWith("skip-") ? "skip" : null;
+  return mark !== null && isObjectId(name.slice(5), objectFormat) ? { kind: `bisect-${mark}`, name: mark, commitId: objectId } : null;
+}
 
 // Input: the stdout of `refsArgs`. Each record is eight fields with seven NUL separators, and LF ends it (git-for-each-ref(1) `%00`).
 // Null: one record breaks one record check, so the whole result is `MALFORMED_GIT_OUTPUT`.
@@ -41,13 +50,15 @@ export function parseRefs(stdout: Uint8Array, objectFormat: ObjectFormat): RefLi
 }
 
 // Input: the stdout of `historyRefsArgs` or `replaceRefsArgs`. `replaceDigest` is SHA-256 over `refname NUL objectname LF` of each `refs/replace/` record, in Git's output order.
-export function parseHistoryRefs(stdout: Uint8Array, objectFormat: ObjectFormat): (RefList & { replaceDigest: string }) | null {
+// `bisect` holds the labels of the `refs/bisect/` records of a commit object. These records enter no digest and no `refs` entry.
+export function parseHistoryRefs(stdout: Uint8Array, objectFormat: ObjectFormat): (RefList & { replaceDigest: string; bisect: BisectLabel[] }) | null {
   const replace = createHash("sha256");
-  const list = parse(stdout, objectFormat, replace);
-  return list === null ? null : { ...list, replaceDigest: replace.digest("hex") };
+  const bisect: BisectLabel[] = [];
+  const list = parse(stdout, objectFormat, replace, bisect);
+  return list === null ? null : { ...list, replaceDigest: replace.digest("hex"), bisect };
 }
 
-function parse(stdout: Uint8Array, objectFormat: ObjectFormat, replace: ReturnType<typeof createHash> | null): RefList | null {
+function parse(stdout: Uint8Array, objectFormat: ObjectFormat, replace: ReturnType<typeof createHash> | null, bisect: BisectLabel[] | null = null): RefList | null {
   const text = Buffer.from(stdout.buffer, stdout.byteOffset, stdout.byteLength).toString("latin1");
   if (text !== "" && !text.endsWith("\n")) return null;
   const records = text === "" ? [] : text.slice(0, -1).split("\n").map((line) => line.split("\0"));
@@ -61,11 +72,19 @@ function parse(stdout: Uint8Array, objectFormat: ObjectFormat, replace: ReturnTy
     // The pattern `refs/stash` also matches the names under `refs/stash/` (git-for-each-ref(1)).
     if (refname.startsWith("refs/stash/")) continue;
     const prefix = refname === "refs/stash" ? STASH : KINDS.find(([p]) => refname.startsWith(p));
-    if (prefix === undefined && !(replace !== null && refname.startsWith(REPLACE))) return null;
+    const marked = bisect !== null && refname.startsWith(BISECT);
+    if (prefix === undefined && !marked && !(replace !== null && refname.startsWith(REPLACE))) return null;
     if (!isObjectId(objectId, objectFormat) || !OBJECT_TYPES.has(objectType)) return null;
     const peeled = objectType === "tag" ? isObjectId(peeledId, objectFormat) && PEELED_TYPES.has(peeledType) : peeledId === "" && peeledType === "";
     if (!peeled || !isRefOrEmpty(symref) || !isRefOrEmpty(upstream)) return null;
     if (head !== "*" && head !== " ") return null;
+    if (prefix === undefined && marked) {
+      // A symbolic bisect ref, or HEAD on a bisect ref, gives no label. It does not stop the capture.
+      if (head === "*" || symref !== "") continue;
+      const label = objectType === "commit" ? bisectLabel(refname, objectId, objectFormat) : null;
+      if (label !== null) bisect!.push(label);
+      continue;
+    }
     if (prefix === undefined) {
       if (head === "*") return null;
       replace!.update(Buffer.from(`${refname}\0${objectId}\n`, "latin1"));

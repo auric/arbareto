@@ -18,6 +18,8 @@ const { HistoryList, MAX_LAYOUT_PX, scrollHeightOf, scrollTopOf, virtualTopOf, M
 const { createHistoryView } = await import("../../src/frontend/state/history-view");
 const { createShortcutHandler } = await import("../../src/frontend/keyboard/shortcuts");
 const { LIMIT_TEXT } = await import("../../src/frontend/history/HistoryView");
+const { parseHistoryRefs } = await import("../../src/git-service/refs-parser");
+const { HistoryViewRow } = await import("../../src/contracts/envelope");
 
 const HEIGHT = 800;
 let restore: () => void = () => {};
@@ -412,6 +414,34 @@ describe("graph, labels, and rows", () => {
   });
 });
 
+// Feature 024 spec FR-022, plan.md D5 and D10 "Labels", contract Δ4. The labels come from the service parser and the `history-view.ts` label map.
+describe("024 bisect labels", () => {
+  const record = (refname: string, objectId: string) => `${refname}\0${objectId}\0commit\0\0\0\0\0 \n`;
+  const refs = parseHistoryRefs(Buffer.from(record("refs/bisect/bad", oid(1)) + record(`refs/bisect/good-${oid(2)}`, oid(2)) + record(`refs/bisect/skip-${oid(2)}`, oid(2)), "latin1"), "sha1")!;
+  // `history-view.ts` "Feature 024 contract Δ4": each bisect record gives one label of its commit.
+  const bisectLabels = (i: number) => refs.bisect.filter((m) => m.commitId === oid(i)).map((m) => ({ kind: m.kind, name: m.name, invalidUtf8: false }));
+  const cell = { node: 0, color: 0, merge: false, limited: false, segments: [], marks: [] };
+
+  test("each mark shows its text and an icon, and the row name holds its accessible name", async () => {
+    for (const i of [1, 2]) expect(() => HistoryViewRow.parse({ index: i, oid: oid(i), parents: [oid(i + 1)], cell, labels: bisectLabels(i), checkout: false })).not.toThrow();
+    const { host } = await mount({ total: 4, loaded: 4, labels: bisectLabels });
+    const chips = (n: number) => [...item(host, n)!.querySelectorAll<HTMLElement>(".chip")].map((c) => [c.dataset.kind, text(c), c.querySelector("svg") !== null]);
+    expect(chips(3)).toEqual([["bisect-bad", "bad", true]]);
+    expect(chips(4)).toEqual([
+      ["bisect-good", "good", true],
+      ["bisect-skip", "skip", true],
+    ]);
+    expect(item(host, 3)!.getAttribute("aria-label")).toStartWith("Bisect mark: bad, Commit 1");
+    expect(item(host, 4)!.getAttribute("aria-label")).toStartWith("Bisect mark: good, Bisect mark: skipped, Commit 2");
+  });
+
+  test("a label kind that the renderer does not know shows its name and stops nothing", async () => {
+    const { host } = await mount({ total: 3, loaded: 3, labels: (i) => (i === 1 ? [{ kind: "later-kind" as "tag", name: "later", invalidUtf8: false }] : []) });
+    expect(options(host)).toHaveLength(5);
+    expect([...item(host, 3)!.querySelectorAll(".chip")].map((c) => text(c))).toEqual(["later"]);
+  });
+});
+
 describe("research.md R13: the plan.md D6 keys against the 001 keyboard map", () => {
   test("Ctrl+F, F3, Shift+F3, and Ctrl+Shift+B map to their 002 actions and take no 001 key", () => {
     const context = { messageField: null, comparisonPane: null, modalOpen: false, menuOpen: false, commitEnabled: false };
@@ -447,5 +477,56 @@ describe("research.md R13: the plan.md D6 keys against the 001 keyboard map", ()
     expect(press({ key: "r", keyCode: 82, ctrlKey: true })).toEqual({ type: "openSwitcher" });
     // A modal or an open menu blocks them, as it blocks the 001 keys.
     expect(createShortcutHandler()({ type: "keydown", key: "F3", code: "", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false, isComposing: false, getModifierState: () => false, preventDefault: () => {}, composedPath: () => [] } as never, { ...context, modalOpen: true })).toBeNull();
+  });
+});
+
+// 012 T090: in the constrained profile, a commit selection shrinks the list to one row. The active row must stay in view.
+describe("viewport height change", () => {
+  type Observed = { callback: ResizeObserverCallback; targets: Set<Element> };
+  const observers = new Set<Observed>();
+  class FakeResizeObserver {
+    readonly observed: Observed;
+    constructor(callback: ResizeObserverCallback) {
+      this.observed = { callback, targets: new Set() };
+      observers.add(this.observed);
+    }
+    observe(target: Element) {
+      this.observed.targets.add(target);
+    }
+    unobserve(target: Element) {
+      this.observed.targets.delete(target);
+    }
+    disconnect() {
+      observers.delete(this.observed);
+    }
+  }
+  let savedObserver: unknown;
+  beforeAll(() => {
+    savedObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = FakeResizeObserver as never;
+  });
+  afterAll(() => void (globalThis.ResizeObserver = savedObserver as never));
+  async function resize(list: HTMLElement, rows: number) {
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => rows * 26 });
+    await act(async () => {
+      for (const o of observers) if (o.targets.has(list)) o.callback([], {} as ResizeObserver);
+    });
+    await settle();
+  }
+
+  test("a shrink to one row keeps the active row 3 in view; a row that a scroll moved out stays out", async () => {
+    const { list, host } = await mount({ total: 50, loaded: 50 });
+    await resize(list, 5);
+    await act(async () => list.focus());
+    for (let i = 0; i < 3; i++) await key(list, "ArrowDown");
+    expect(list.scrollTop).toBe(0);
+    await resize(list, 1);
+    expect(list.getAttribute("aria-activedescendant")).toBe(item(host, 3)?.id ?? "no option 3");
+    expect(list.scrollTop).toBe(3 * 26);
+    expect(viewportTop(list, item(host, 3)!)).toBe(0);
+    // A wheel or pointer scroll moves row 3 out. The next height change does not bring it back.
+    await scrollTo(list, 20 * 26);
+    await resize(list, 2);
+    expect(list.scrollTop).toBe(20 * 26);
   });
 });

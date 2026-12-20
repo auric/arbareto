@@ -354,6 +354,16 @@
   .list-row[aria-selected="true"] :is(button, input, select, textarea, [role="button"]) {
     border-color: transparent;
   }
+  /* Feature 026 plan.md D5: the match line of a search target. The line rows have absolute positions. */
+  [data-marked]::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: var(--marker-width);
+    background: var(--accent-role);
+  }
   /* Feature 002 plan.md D6: the history list keeps focus and marks its active option. */
   .list-row[data-active] {
     outline: var(--focus-width) solid var(--accent-role);
@@ -398,6 +408,19 @@
   .chip[data-kind="branch"] {
     border-color: var(--accent-role);
     color: var(--accent-role);
+  }
+  /* Feature 024 plan.md D5 (user decision 2026-12-11): the color is a cue next to the text and the icon. Forced colors keep the dashed border. */
+  .chip[data-kind="bisect-bad"] {
+    border-color: var(--removed);
+    color: var(--removed);
+  }
+  .chip[data-kind="bisect-good"] {
+    border-color: var(--added);
+    color: var(--added);
+  }
+  .chip[data-kind="bisect-skip"] {
+    border-style: dashed;
+    border-color: var(--muted-text);
   }
 
   .boundary-stub {
@@ -500,6 +523,11 @@ input[type="checkbox"][aria-disabled="true"] {
   }
   .list-row[aria-selected="true"]::before {
     background: HighlightText;
+  }
+  /* Feature 026 plan.md D5: forced colors remove the row fill, so the match line keeps its bar. */
+  [data-marked]::before {
+    forced-color-adjust: none;
+    background: Highlight;
   }
   .list-row[aria-selected="true"] :is([data-slot="status-letter"], [data-slot="row-icon"], .text-text, .text-muted-text, .text-accent-role, .text-removed) {
     color: HighlightText;

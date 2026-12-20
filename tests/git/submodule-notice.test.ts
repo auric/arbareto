@@ -3,18 +3,18 @@
 
 // T229: the `submoduleNotice` of `readWorkspace` (contract §12 "Discovery notice", "Review reads", §11 "Paths and file access").
 
-import { describe, expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FileFact } from "../../src/contracts/channel";
-import { gitmodulesHeadArgs, gitmodulesIndexArgs } from "../../src/git-service/commands";
+import { gitmodulesHeadArgs, gitmodulesIndexArgs, gitmodulesListArgs, submoduleGitmodulesBlobArgs, submoduleGitmodulesFileArgs } from "../../src/git-service/commands";
 import { probeGit } from "../../src/git-service/git-installation";
 import type { FileFactsRequest, GitRunner } from "../../src/git-service/git-runner";
 import { createRegistrations } from "../../src/git-service/registration";
 import { createWorkspaceReader } from "../../src/git-service/status";
 import { createTrust } from "../../src/git-service/trust";
 import { printOrigin } from "../origin";
-import { serviceEnv, useFixtureRoot } from "./fixture-root";
+import { FIXED_IDENTITY, FIXTURE_ROOT, fixtureDir, ownedGit, serviceEnv, useFixtureRoot } from "./fixture-root";
 import { buildF27, buildF28, type Built } from "./fixtures";
 import { gitPath, readOk, TIMEOUT_MS, valuesOf } from "./hunk-harness";
 import { caseTest, withFsCalls, type Capability, type Service } from "./service-harness";
@@ -152,4 +152,39 @@ describe("notice name filter (contract §12 \"Discovery notice\", \"Review reads
       expect(args.flat().filter((a) => a.startsWith(":"))).toEqual([]);
     });
   }, TIMEOUT_MS);
+});
+
+// Git `submodule-config.c` reads `.gitmodules` without `include.*`. A `--blob` read follows `include.path` unless it has `--no-includes` (git-config(1)).
+test("T229: the .gitmodules blob reads ignore include.path in the blob", () => {
+  const dir = fixtureDir("t229-blob-no-includes");
+  const repo = join(dir, "repo");
+  const outside = join(dir, "outside.cfg").replaceAll("\\", "/");
+  writeFileSync(outside, '[submodule "m"]\n\turl = C:/from-include.git\n[remote "origin"]\n\tpushurl = C:/evil.git\n');
+  const git = (cwd: string, args: string[]) => ownedGit(gitPath(), FIXTURE_ROOT, cwd, args).toString("utf8");
+  git(dir, ["init", "-q", "--object-format=sha1", "repo"]);
+  writeFileSync(join(repo, ".gitmodules"), `[submodule "m"]\n\tpath = m\n\turl = ./m.git\n[include]\n\tpath = ${outside}\n`);
+  git(repo, ["add", ".gitmodules"]);
+  git(repo, ["-c", `user.name=${FIXED_IDENTITY.name}`, "-c", `user.email=${FIXED_IDENTITY.email}`, "commit", "-q", "-m", "m"]);
+  const oid = git(repo, ["rev-parse", ":.gitmodules"]).trim();
+  const commit = git(repo, ["rev-parse", "HEAD"]).trim();
+  const entries = (args: string[]) => git(repo, args).split("\0").filter((e) => e !== "");
+  for (const args of [gitmodulesIndexArgs(oid, "sha1"), gitmodulesHeadArgs(), submoduleGitmodulesBlobArgs({ worktree: repo }, commit, "sha1")]) {
+    expect(entries(args.map((a) => (a === "--no-includes" ? "--includes" : a)))).toContain("submodule.m.url\nC:/from-include.git");
+    expect(entries(args)).toEqual(["submodule.m.path\nm", "submodule.m.url\n./m.git", `include.path\n${outside}`]);
+  }
+});
+
+test("T229: the work-tree .gitmodules file reads ignore include.path in the file", () => {
+  const dir = fixtureDir("t229-file-no-includes");
+  const repo = join(dir, "repo");
+  const outside = join(dir, "outside.cfg").replaceAll("\\", "/");
+  writeFileSync(outside, '[submodule "m"]\n\turl = C:/from-include.git\n');
+  const git = (cwd: string, args: string[]) => ownedGit(gitPath(), FIXTURE_ROOT, cwd, args).toString("utf8");
+  git(dir, ["init", "-q", "--object-format=sha1", "repo"]);
+  writeFileSync(join(repo, ".gitmodules"), `[submodule "m"]\n\tpath = m\n\turl = ./m.git\n[include]\n\tpath = ${outside}\n`);
+  const entries = (args: string[]) => git(repo, args).split("\0").filter((e) => e !== "");
+  for (const args of [gitmodulesListArgs(), submoduleGitmodulesFileArgs({ worktree: repo })]) {
+    expect(entries(args.map((a) => (a === "--no-includes" ? "--includes" : a)))).toContain("submodule.m.url\nC:/from-include.git");
+    expect(entries(args)).toEqual(["submodule.m.path\nm", "submodule.m.url\n./m.git", `include.path\n${outside}`]);
+  }
 });

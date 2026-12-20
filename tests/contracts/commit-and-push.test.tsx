@@ -68,8 +68,9 @@ async function tray() {
 describe("Commit and push (FR-038)", () => {
   test("Commit and push sits beside Commit", async () => {
     const t = await tray();
-    const labels = [...t.host.querySelectorAll("button")].map((b) => text(b));
-    expect(labels.slice(0, 2)).toEqual(["Commit (Ctrl+Enter)", "Commit and push"]);
+    const labels = [...t.host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? text(b));
+    // Feature 020 plan D8: two icon buttons come before Commit.
+    expect(labels.slice(0, 4)).toEqual(["Earlier messages", "Commit options", "Commit (Ctrl+Enter)", "Commit and push"]);
   });
 
   test("the push starts only after a succeeded commit", async () => {
@@ -376,6 +377,6 @@ describe("Commit and push (FR-038)", () => {
     await settle();
     expect(text(document.querySelector('[data-slot="notice-band"]')!)).toContain("Push rejected.");
     expect(double.names().filter((n) => n === "commit")).toHaveLength(1);
-    expect(double.names().filter((n) => !["readWorkspace", "readRefs", "readStashes", "readTracking", "readBranches", "readWorktrees", "readSyncSettings", "openHistory", "loadHistory", "readHistoryRows", "closeHistory", "readTrust", "listRecentRepositories", "readComparison", "reviewSubmodules", "readSubmoduleWork"].includes(n))).toEqual(["reviewCommit", "commit", "reviewSync", "sync"]);
+    expect(double.names().filter((n) => !["readWorkspace", "readRefs", "readStashes", "readTracking", "readBranches", "readWorktrees", "readSyncSettings", "openHistory", "loadHistory", "readHistoryRows", "closeHistory", "readTrust", "listRecentRepositories", "setBackgroundTarget", "readComparison", "reviewSubmodules", "readSubmoduleWork", "readCommitIdentity", "readCommitTemplate", "readEarlierMessages", "listRemotes"].includes(n))).toEqual(["reviewCommit", "commit", "reviewSync", "sync"]);
   });
 });

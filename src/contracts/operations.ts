@@ -89,6 +89,36 @@ export const OPERATION_NAMES = [
   "readTreeFile",
   // Feature 015 contract Δ1.
   "readStashes",
+  // Feature 018 contract Δ3.
+  "checkForUpdate",
+  "readUpdateStatus",
+  "setUpdateCheck",
+  // Feature 018 contract Δ1 and Δ3.
+  "readCommandLog",
+  "clearCommandLog",
+  "saveTextFile",
+  // Feature 020 contract Δ4 to Δ7.
+  "readCommitIdentity",
+  "readEarlierMessages",
+  "readCommitTemplate",
+  "readFixupTarget",
+  // Feature 024 contract Δ2.
+  "readBisect",
+  // Feature 023 contract Δ1.
+  "readRebaseRange",
+  // Feature 022 contract Δ1.
+  "listRemotes",
+  // Feature 027 contract Δ1 and Δ2.
+  "setBackgroundTarget",
+  "setBackgroundFetch",
+  // Feature 019 contract Δ3 and Δ5.
+  "resolveRevision",
+  "findHistoryRow",
+  // Feature 026 contract Δ1, Δ2.
+  "searchFiles",
+  "readWorkingFile",
+  // Feature 016 contract Δ3.
+  "readCompareChanges",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
@@ -129,6 +159,12 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "openLicenceLink",
   // Feature 007 contracts/release.md §5.
   "openReleaseLink",
+  // Feature 018 contract Δ3.
+  "readUpdateStatus",
+  "setUpdateCheck",
+  "saveTextFile",
+  // Feature 027 contract Δ2.
+  "setBackgroundFetch",
 ];
 
 // Contract §2: UUID-shaped ASCII identifiers.
@@ -226,6 +262,16 @@ export const PHASES = [
   "stash-push",
   "stash-apply",
   "stash-drop",
+  // Feature 024 contract Δ3: every bisect step.
+  "bisect",
+  // Feature 025 contract Δ4: the Git steps of `submodule-remove`, `submodule-sync`, and `submodule-init`.
+  "integrate",
+  // Feature 023 contract Δ3: no counters.
+  "interactive-rebase",
+  // Feature 017 plan.md D5 G34a: one event after each deleted branch.
+  "delete-merged-branches",
+  // Feature 019 contract Δ5: `findHistoryRow` counts the rows read.
+  "history-find",
 ] as const;
 export const Phase = z.enum(PHASES);
 export type Phase = z.infer<typeof Phase>;
@@ -235,7 +281,7 @@ const SYNC_COUNTERS = ["percent", "remoteIndex", "remoteCount"];
 const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   ...Object.fromEntries(["sync-fetch", "sync-merge", "sync-rebase", "sync-push", "sync-continue", "clone", "pageant", "sync-cherry-pick", "sync-revert"].map((phase) => [phase, SYNC_COUNTERS])),
   ...Object.fromEntries(
-    ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "ignore-save", "preview", "revert-index", "reset", "tag", "cherry-pick", "revert-commit", "sync-delete-local", "stash-push", "stash-apply", "stash-drop"].map((phase) => [phase, []]),
+    ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "ignore-save", "preview", "revert-index", "reset", "tag", "cherry-pick", "revert-commit", "sync-delete-local", "stash-push", "stash-apply", "stash-drop", "bisect", "interactive-rebase"].map((phase) => [phase, []]),
   ),
   config: ["keyIndex", "keyCount"],
   "stage-files": ["fileIndex", "fileCount"],
@@ -245,6 +291,10 @@ const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   dictionary: ["received", "total"],
   "revert-files": ["fileIndex", "fileCount"],
   difftool: ["open"],
+  // Feature 025 contract Δ4.
+  integrate: ["step", "stepCount"],
+  "delete-merged-branches": ["branchIndex", "branchCount"],
+  "history-find": ["searched"],
 };
 
 // Contract §11 "Distro checks": a name that `wsl.exe --list --quiet` prints holds no control character.

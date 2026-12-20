@@ -2297,6 +2297,9 @@
       "$ref": "#/definitions/FileMove"
     },
     {
+      "$ref": "#/definitions/KeyFiles"
+    },
+    {
       "$ref": "#/definitions/SaveOpen"
     },
     {
@@ -2319,6 +2322,9 @@
     },
     {
       "$ref": "#/definitions/IndexPublish"
+    },
+    {
+      "$ref": "#/definitions/NetworkFacts"
     }
   ],
   "definitions": {
@@ -2333,7 +2339,8 @@
         "remote",
         "integrate",
         "mergetool",
-        "difftool"
+        "difftool",
+        "background"
       ]
     },
     "Input": {
@@ -2813,6 +2820,67 @@
       ],
       "additionalProperties": false,
       "title": "FileMove"
+    },
+    "KeyFiles": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "keyFiles"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "worktreeKeys": {
+          "minItems": 1,
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "remote": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "callId",
+        "operationId",
+        "repositoryId",
+        "worktreeKeys",
+        "remote",
+        "to"
+      ],
+      "additionalProperties": false,
+      "title": "KeyFiles"
     },
     "SaveOpen": {
       "type": "object",
@@ -3492,6 +3560,26 @@
       ],
       "additionalProperties": false,
       "title": "IndexPublish"
+    },
+    "NetworkFacts": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "networkFacts"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "type",
+        "callId"
+      ],
+      "additionalProperties": false,
+      "title": "NetworkFacts"
     }
   },
   "title": "ProcessRequest"

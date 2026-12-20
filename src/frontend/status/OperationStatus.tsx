@@ -8,15 +8,18 @@ import type { SYNC_ACTIONS } from "../../contracts/channel";
 import type { WorkspaceSnapshot } from "../../contracts/envelope";
 import type { SubmoduleRowResult } from "../../contracts/submodules";
 import { WarningIcon } from "../app/NoticeBand";
+import { BackgroundDetails, backgroundLine, BackgroundStatusLine, type BackgroundLine } from "./BackgroundFetchStatus";
 import { CopyButton } from "../app/RepositoryStates";
 import { puttyKeyText } from "../settings/ConnectTerminal";
 import { TextTooltip } from "../components/text-tooltip";
 import { folderName } from "../app/RepositorySwitcher";
 import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
 import { Button } from "../components/ui/button";
+import { EXPIRED } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
 import { isEditable, type Panel } from "../keyboard/shortcuts";
 import { cn, isObject } from "../lib/utils";
+import { TAG_PUSH, TAG_REMOTE_DELETE } from "../tags/texts";
 
 type SyncAction = (typeof SYNC_ACTIONS)[number];
 
@@ -38,7 +41,8 @@ export type StatusOperation = {
   /** Feature 003 FR-052: `resolve` is Mark resolved. */
   direction?: "stage" | "unstage" | "resolve";
   /** Feature 003: the action of a `sync` and the remotes of its review plan, in `git remote` order (contract Δ3). Feature 011: the names of a remote branch delete. */
-  sync?: { action: SyncAction; remotes: readonly string[]; names?: SyncNames };
+  /** Feature 017: `tag` is the short tag name of a tag push or a remote tag delete. */
+  sync?: { action: SyncAction; remotes: readonly string[]; names?: SyncNames; tag?: string };
   /** The latest progress event, or null before the first one. */
   progress: ProgressEvent | null;
   /** The terminal response, or null while the operation runs. */
@@ -80,6 +84,10 @@ export type OperationStatusProps = {
   areaMaxHeight?: number;
   /** A workbench status text in its own live element before the operation text: "No repository open", "Refreshing…", "State unknown", a WSL start, or a notice. An outcome never hides it. */
   notice?: ReactNode;
+  /** Feature 027 data-model §4: the latest `backgroundFetch` event of the open repository, or null. Without it, the bar has no background area. */
+  background?: unknown;
+  /** Feature 027 plan.md "Texts": the format of `{time}`. */
+  backgroundTime?: Intl.DateTimeFormat;
   /** The end of the status bar, outside every live region: the Git segment. */
   children?: ReactNode;
   ref?: Ref<StatusRegionHandle>;
@@ -151,6 +159,11 @@ export const SYNC_NAMES: Record<SyncAction, string> = {
   skip: "Skip",
   // Feature 011 plan.md D13 X18.
   "delete-remote-branch": "Delete remote branch",
+  // Feature 022 plan.md "Visible texts".
+  "prune-check": "Prune",
+  // Feature 017 plan.md D12 G1 and G3.
+  "push-tag": "Push tag",
+  "delete-remote-tag": "Delete tag on remote",
 };
 function textsOf(op: StatusOperation): [name: string, running: string, heading: string] {
   if (op.texts !== undefined) return op.texts;
@@ -342,7 +355,8 @@ function operationText(op: StatusOperation, worktreeRoot: string, head: Head | n
   }
   if (op.outcome !== undefined) return { lead: op.outcome, tail: "" };
   const outcome = outcomeOf(response);
-  const sync = op.kind === "sync" ? syncOutcome(name, response, outcome, head, op.sync?.names) : null;
+  const tag = op.sync?.tag;
+  const sync = op.kind !== "sync" ? null : tag !== undefined && op.sync!.remotes[0] !== undefined ? tagOutcome(op.sync!.action, response, outcome, tag, op.sync!.remotes[0]) : syncOutcome(name, response, outcome, head, op.sync?.names);
   if (sync !== null) return sync;
   const totals = op.kind === "updateSubmodules" ? submoduleTotals(response, outcome) : null;
   if (totals !== null) return { lead: totals, tail: "" };
@@ -394,6 +408,9 @@ function syncStepText(op: StatusOperation): string | null {
   if (action === "push" || action === "force-push") return `Pushing to ${remote}…`;
   const names = op.sync?.names;
   if (action === "delete-remote-branch" && names !== undefined) return phase === "sync-delete-local" && names.branch !== null ? `Deleting ${names.branch}…` : `Deleting the remote branch on ${names.remote}…`;
+  const tag = op.sync?.tag;
+  if (action === "push-tag" && tag !== undefined) return TAG_PUSH.running(tag, remote);
+  if (action === "delete-remote-tag" && tag !== undefined) return TAG_REMOTE_DELETE.running(tag, remote);
   return null;
 }
 
@@ -422,6 +439,27 @@ function deleteOutcome(name: string, response: BridgeResponse, outcome: Outcome,
   if (response.code === "PUSH_REJECTED" && push !== undefined) return { lead: REMOTE_REJECTED, tail: `${push.reasonText === null ? "" : `: ${push.reasonText}`}.${stays}` };
   if (branch === null || response.state === "succeeded") return null;
   return { lead: `${name} ${response.state === "rejected" ? "did not start" : "did not complete"}: `, code: response.code ?? response.state, tail: `${outcome.reason === undefined ? "" : ` ${outcome.reason}`}.${stays}` };
+}
+
+// Feature 017 contract Δ5: the `PUSH_REJECTED` reasons of a `!` porcelain flag. The service copies the flag status into `reason`.
+const FLAG_REFUSALS: readonly string[] = ["rejected", "remote-rejected", "remote-failure"];
+/** Feature 017 plan.md D3 and D4: G14 to G17 and G24 to G27. The output tail shows in the area. Null keeps the 001 line. */
+function tagOutcome(action: SyncAction, response: BridgeResponse, outcome: Outcome, tag: string, remote: string): Line | null {
+  const line = (lead: string): Line => ({ lead, tail: "" });
+  if (response.state === "canceled") return line(TAG_PUSH.stopped);
+  // Feature 017 G57: the service does not hold the review token, for example after a service restart.
+  if (response.code === "UNKNOWN_TARGET") return line(EXPIRED(SYNC_NAMES[action]));
+  const status = outcome.push?.status;
+  const refused = response.code === "PUSH_REJECTED" ? outcome.reason : undefined;
+  if (action === "push-tag") {
+    if (response.state === "succeeded" && status === "created") return line(TAG_PUSH.pushed(tag, remote));
+    if (response.state === "succeeded" && status === "up-to-date") return line(TAG_PUSH.present(remote));
+    return refused !== undefined && FLAG_REFUSALS.includes(refused) ? line(TAG_PUSH.refused(remote)) : null;
+  }
+  if (response.state === "succeeded" && status === "deleted") return line(TAG_REMOTE_DELETE.deleted(tag, remote));
+  if (refused === "remote-tag-absent") return line(TAG_REMOTE_DELETE.absent(tag, remote));
+  if (refused === "remote-tag-differs") return line(TAG_REMOTE_DELETE.differs);
+  return refused !== undefined && FLAG_REFUSALS.includes(refused) ? line(TAG_REMOTE_DELETE.refused(remote)) : null;
 }
 
 // Feature 003 data-model §6 `modeSource`: the value that selected the pull mode. `branch` names the branch of HEAD.
@@ -468,7 +506,12 @@ type Stall = { requestId: string; remedy: StallRemedy | null; ending: boolean };
 /** A Cancel press of one operation. `sent` is true after the one `cancel` request. */
 type CancelGuard = { requestId: string; sent: boolean };
 
-export function OperationStatus({ bridge, operation: op, worktreeRoot, head, trusted, panel, commitPanel, modalOpen, refusal, onFocusMessageField, onClearMessage, onRefresh, declinedFocus, areaMaxHeight, notice: workbenchNotice, children, ref }: OperationStatusProps) {
+export function OperationStatus({ bridge, operation: op, worktreeRoot, head, trusted, panel, commitPanel, modalOpen, refusal, onFocusMessageField, onClearMessage, onRefresh, declinedFocus, areaMaxHeight, notice: workbenchNotice, background, backgroundTime, children, ref }: OperationStatusProps) {
+  const backgroundResult = backgroundLine(background ?? null, backgroundTime);
+  // Orchestrator default 2026-12-14: open Details keep the line that they opened for. A new event changes only the status line.
+  const [backgroundOpen, setBackgroundOpen] = useState<BackgroundLine | null>(null);
+  const backgroundId = useId();
+  const backgroundButton = useRef<HTMLButtonElement>(null);
   const [area, setArea] = useState<Area | null>(null);
   const [stall, setStall] = useState<Stall | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -788,6 +831,15 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
           </Button>
         </section>
       ) : null}
+      {backgroundOpen === null ? null : (
+        <BackgroundDetails
+          id={backgroundId}
+          line={backgroundOpen}
+          maxHeight={areaMaxHeight}
+          onHide={() => setBackgroundOpen(null)}
+          returnFocus={() => ((backgroundResult?.details.length ?? 0) > 0 ? backgroundButton.current : null) ?? footerRef.current?.querySelector<HTMLElement>('[data-slot="background-line"] [role="status"]') ?? null}
+        />
+      )}
       <footer ref={footerRef} className="flex items-center gap-2 border-t border-divider px-2" style={{ minHeight: "var(--h-status-bar)" }}>
         {workbenchNotice === undefined ? null : (
           <span role="status" className="min-w-0 shrink truncate">
@@ -826,6 +878,8 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
             Cancel
           </Button>
         ) : null}
+        {/* Feature 027 plan.md D7: the background line has its own area to the right of the operation line, and no Cancel. */}
+        {background === undefined ? null : <BackgroundStatusLine line={backgroundResult} open={backgroundOpen !== null} detailsId={backgroundId} buttonRef={backgroundButton} onToggle={() => setBackgroundOpen(backgroundOpen === null ? backgroundResult : null)} />}
         {children}
       </footer>
     </div>

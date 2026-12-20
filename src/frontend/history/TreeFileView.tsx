@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useId, useMemo, useRef, useSyncExternalStore } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { TreeFile } from "../../contracts/envelope";
 import type { TreeFileReason } from "../../contracts/errors";
 import { REFUSAL } from "../blame/BlameView";
@@ -42,7 +42,7 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
     : file.state === "loading" ? state.status === "loaded" ? <p className="p-2 text-muted-text">{TREE_LOADING}</p> : null
     : file.state === "failed" ? <p className="p-2">{readFailureText("The file", file)}</p>
     : file.result.reason !== undefined ? file.result.reason === "submodule" ? null : <p className="p-2">{CONTENT_TEXT[file.result.reason]}</p>
-    : <Lines result={file.result} />;
+    : <Lines result={file.result} mark={state.mark?.key === selection.key ? state.mark.line : null} />;
   return (
     <section aria-label="Content of the selected file" data-slot="tree-file" data-section="historyDiff" tabIndex={-1} aria-busy={file?.state === "loading" || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
@@ -75,8 +75,11 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
   );
 }
 
-/** Plain, selectable lines of the stored bytes (spec FR-026, FR-034). TanStack Virtual renders only the lines near the view. */
-function Lines({ result }: { result: TreeFile }) {
+/** Feature 026 plan.md D7: the screen-reader name of a marked match line. */
+export const MATCH_LINE = "Match line";
+
+/** Plain, selectable lines of the stored bytes (spec FR-026, FR-034). TanStack Virtual renders only the lines near the view. Feature 026 plan.md D5: `mark` is no text selection. */
+function Lines({ result, mark }: { result: TreeFile; mark: number | null }) {
   const scroller = useRef<HTMLDivElement>(null);
   const text = useMemo(() => textOf(result.content!).split("\n"), [result]);
   const count = result.lines!;
@@ -84,15 +87,28 @@ function Lines({ result }: { result: TreeFile }) {
   const virtualizer = useVirtualizer({ count, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => LINE_HEIGHT, overscan: 16 });
   const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: count }, (_, index) => ({ index, start: index * LINE_HEIGHT }));
   const digits = String(count).length;
+  useLayoutEffect(() => {
+    if (mark === null || mark > count) return;
+    if (virtual) virtualizer.scrollToIndex(mark - 1, { align: "center" });
+    else scroller.current?.querySelector(`[data-line="${mark}"]`)?.scrollIntoView?.({ block: "center" });
+  }, [result, mark]);
   return (
     // A scrolled region needs a Tab stop and a name, so a keyboard user can scroll it.
     <div ref={scroller} role="region" aria-label="File content" tabIndex={0} data-slot="tree-content" className="min-h-0 flex-1 overflow-auto pt-1 font-mono">
       <div className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : count * LINE_HEIGHT }}>
         {items.map(({ index, start }) => (
-          <div key={index} className="absolute left-0 flex min-w-full" style={{ top: 0, height: LINE_HEIGHT, transform: `translateY(${start}px)` }}>
+          <div
+            key={index}
+            data-line={index + 1}
+            data-marked={index + 1 === mark ? "" : undefined}
+            aria-current={index + 1 === mark ? "true" : undefined}
+            className="absolute left-0 flex min-w-full"
+            style={{ top: 0, height: LINE_HEIGHT, transform: `translateY(${start}px)`, background: index + 1 === mark ? "var(--selected-row)" : undefined }}
+          >
             <span aria-hidden="true" className="num shrink-0 pr-2 text-right text-muted-text select-none" style={{ width: `${digits + 2}ch` }}>
               {index + 1}
             </span>
+            {index + 1 === mark ? <span className="sr-only select-none">{MATCH_LINE}</span> : null}
             <span className="whitespace-pre select-text">{text[index] ?? ""}</span>
           </div>
         ))}

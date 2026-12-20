@@ -113,7 +113,7 @@ caseTest(TASK, "FR-015 and FR-016: check-ref-format refusals and an expanded @{-
   const start = f.oids.second!;
   await withSync("t022-names", async (service) => {
     const r = await open(service, f.repo);
-    for (const name of ["a..b", "@{-1}", "-x", "x.lock"]) expect(refused(await review(service, r, { action: "create-branch", name, start, switchTo: false }))).toEqual(unavailable("invalid-name"));
+    for (const name of ["a..b", "@{-1}", "x.lock"]) expect(refused(await review(service, r, { action: "create-branch", name, start, switchTo: false }))).toEqual(unavailable("invalid-name"));
     expect(refused(await review(service, r, { action: "rename-branch", ref: "refs/heads/merged", name: "a..b" }))).toEqual(unavailable("invalid-name"));
     expect(refused(await review(service, r, { action: "create-branch", name: "merged", start, switchTo: true }))).toEqual(unavailable("name-exists", { ref: "refs/heads/merged" }));
     expect(refused(await review(service, r, { action: "rename-branch", ref: "refs/heads/merged", name: "held" }))).toEqual(unavailable("name-exists", { ref: "refs/heads/held" }));
@@ -121,6 +121,14 @@ caseTest(TASK, "FR-015 and FR-016: check-ref-format refusals and an expanded @{-
       const from = service.runner.calls.length;
       expect(refused(await review(service, r, payload))).toEqual(unavailable("reserved-name"));
       expect(service.runner.calls.length).toBe(from);
+    }
+    // refs.c `check_branch_ref` refuses a leading `-`. No name may reach Git's argument parser.
+    for (const name of ["-x", "-h", "--help", "--", "--branch"]) {
+      for (const payload of [{ action: "create-branch", name, start, switchTo: false }, { action: "rename-branch", ref: "refs/heads/merged", name }]) {
+        const from = service.runner.calls.length;
+        expect(refused(await review(service, r, payload))).toEqual(unavailable("invalid-name"));
+        expect(service.runner.calls.length).toBe(from);
+      }
     }
     expect(steps(service)).toEqual([]);
   });

@@ -32,6 +32,11 @@ export const SYNC_TRUST: Record<(typeof SYNC_ACTIONS)[number], TrustAction> = {
   skip: "pull",
   // Feature 011 plan.md D9: the trust ask names the push.
   "delete-remote-branch": "push",
+  // Feature 022 contract Δ1: `prune-check` asks through the 003 "fetch" trust action.
+  "prune-check": "fetch",
+  // Feature 017 plan.md D9: the trust ask names the push.
+  "push-tag": "push",
+  "delete-remote-tag": "push",
 };
 
 /** Feature 010 plan.md D6: Abort and Continue of a stopped cherry-pick or revert ask with that action. Every other sync action keeps `SYNC_TRUST`. */
@@ -83,6 +88,27 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "stash-pop": "stash",
   "stash-drop": "stash",
   "stash-branch": "stash",
+  // Feature 024 contract Δ3: each bisect step can check out a commit. TRUST_ACTIONS has no bisect name, so the ask names the switch until the T005 review.
+  "bisect-start": "switch",
+  "bisect-mark": "switch",
+  "bisect-next": "switch",
+  "bisect-stop": "switch",
+  // Feature 025 spec FR-007: parent-repository trust covers these four actions. The leftover delete starts no Git process.
+  "submodule-add": "submodules",
+  "submodule-sync": "submodules",
+  "submodule-init": "submodules",
+  "submodule-remove": "submodules",
+  "submodule-leftovers": null,
+  // Feature 023 plan.md D13: the rebase sentence. T013 owns the dedicated hook sentence.
+  "interactive-rebase": "rebase",
+  // Feature 022 research.md R6: Rename and Remove run the `reference-transaction` hook, as a branch delete does. The service gives TRUST_REQUIRED only for these two kinds.
+  "remote-change": "branch",
+  "remote-prune": "branch",
+  // Feature 017 plan.md D9 and research.md R4: an upstream write runs no repository program.
+  "delete-tag": "tag",
+  "delete-merged-branches": "branch",
+  "set-upstream": null,
+  "unset-upstream": null,
 };
 
 /** Feature 013 plan.md D4: the trust action of each file tool. A version copy asks `open`; the service adds `revision` to the same prompt. */

@@ -177,6 +177,17 @@ describe("key files (FR-035, O-8)", () => {
     expect(r.pending("clearSyncPath").args[0]).toEqual({ target: "remoteKey", worktreeKey: KEY, remote: "origin" });
   });
 
+  // Feature 022 contract Δ5 note: a Rename or Remove of the remote during the pick refuses the pick with UNKNOWN_TARGET.
+  test("a key file pick refused with UNKNOWN_TARGET names the changed remote; the same code of another pick keeps the generic text", async () => {
+    const r = await renderSettings(base(WITH_PLINK), { worktreeKey: KEY, proposals: [{ remote: "origin", path: "C:\\keys\\ge.ppk" }] });
+    await click(button("Choose key file for origin…", panel()));
+    await resolve(r.pending("chooseSyncPath"), { requestId: "s", state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(panel().querySelector('[role="alert"]')?.textContent).toBe("The remote changed while the file picker was open. Choose the key file again.");
+    await click(button("Choose plink…", panel()));
+    await resolve(r.pending("chooseSyncPath"), { requestId: "s", state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(panel().querySelector('[role="alert"]')?.textContent).toBe("The setting did not change: UNKNOWN_TARGET.");
+  });
+
   test("without a repository, the settings show no key file list", async () => {
     await renderSettings(base({ remoteKeyFiles: [{ worktreeKey: KEY, remote: "origin", path: "C:\\keys\\mine.ppk" }] }));
     expect(text(panel())).toContain("Open a repository to set its key files.");

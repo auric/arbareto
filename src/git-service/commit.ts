@@ -12,6 +12,7 @@ import { buildWslRemedy, routeWslPath } from "../contracts/wsl-route";
 import type { Acceptance, ApprovalKey, Approvals, CommitBinding, CommitReview } from "./approvals";
 import { readTip, type ReflogRecord } from "./attribution";
 import { authorIdentArgs, commitArgs, committerIdentArgs } from "./commands";
+import { isAncestor } from "./commit-options";
 import { isUtf8Name, readRewrite, type CommitReviewer, type RetainedReview } from "./commit-review";
 import { createTailCollector } from "./discovery";
 import type { Entered, Exclusion, NotEntered } from "./exclusion";
@@ -115,7 +116,7 @@ export type CommitAdmission = { approval: CommitReview; review: RetainedReview }
 
 // Contract §2, §7 "Mutation trust", and §9: the acceptance checks after the accepted event. Memory only, so no Git process starts.
 export function admitCommit(
-  request: Pick<CommitRequest, "repositoryId" | "repositoryGeneration"> & { payload?: Pick<CommitRequest["payload"], "amend" | "confirmRewrite"> },
+  request: Pick<CommitRequest, "repositoryId" | "repositoryGeneration"> & { payload?: Pick<CommitRequest["payload"], "amend" | "confirmRewrite" | "options"> },
   w: Pick<Workspace, "generation">,
   accepted: Acceptance,
   retained: (reviewToken: string) => RetainedReview | undefined,
@@ -131,6 +132,8 @@ export function admitCommit(
   // Feature 004 contract Δ3: `amend` equals the review. A review that rewrites the upstream, or cannot know it, needs `confirmRewrite: true`.
   const amend = approval.binding.amend;
   if ((request.payload?.amend === true) !== (amend !== undefined) || (amend !== undefined && amend.rewritesUpstream !== false && request.payload?.confirmRewrite !== true)) return { code: "INVALID_REQUEST" };
+  // Feature 020 FR-032: options that differ from the review in any field are stale. An absent `options` equals an empty object.
+  if (!Bun.deepEquals(request.payload?.options ?? {}, approval.binding.options ?? {}, true)) return { code: "STALE_REVIEW" };
   // Contract §9: an unfinished operation refuses at acceptance, before the trust gate. `unknown` decides at the preflight.
   const state = approval.binding.operationState;
   if (state === "conflicted") return { code: "CONFLICTED" };
@@ -180,6 +183,14 @@ async function rewriteRefusal(ctx: ObserveContext, b: CommitBinding, entries: re
   const now = await readRewrite(ctx.runner, ctx, b.head, entries);
   if (!("result" in now)) return now.rewritesUpstream === b.amend.rewritesUpstream && Bun.deepEquals(now.upstream, b.amend.upstream, true) ? null : STALE;
   return now.result === "failed" ? refusalOf(failureOf(now.code)) : now.result === "deadline" ? DEADLINE : CANCELED;
+}
+
+// Feature 020 FR-016: the run checks the fixup or squash target again. Exit 1 is stale. Another exit gives GIT_FAILED.
+async function targetRefusal(ctx: ObserveContext, b: CommitBinding): Promise<Refusal | Stop | null> {
+  if (b.options?.fixup === undefined) return null;
+  const contained = await isAncestor(ctx, b.options.fixup.oid);
+  if ("value" in contained) return contained.value ? null : STALE;
+  return isStop(contained) ? contained : refusalOf(contained);
 }
 
 // Contract §9: `git var` checks identity last. Git documents no exit status for a missing identity, so a nonzero exit gives GIT_FAILED with the tail of its stderr.
@@ -315,7 +326,7 @@ export function createCommitter(o: CommitterOptions) {
       // Feature 004: an amend also runs `post-rewrite`, so a repository-controlled one needs the approval too (githooks(5)).
       const policy = binding.amend !== undefined && "listing" in observed && observed.gate === null && rewriteHooks(observed.listing) ? { ...observed, gate: o.trust.gate(w, { approvalRequired: { commit: true }, inputLimited: false }, installation, "commit") } : observed;
       const reviewed = policyFingerprint({ attributes: EMPTY, trust: binding.trust, configurationFingerprint: binding.disclosure, git: installation });
-      const refused = preflightRefusal(binding, reviewed, policy, state, tip, a.review.wslIndex) ?? (await rewriteRefusal(ctx, binding, "listing" in policy ? policy.listing.entries : [])) ?? (await identityRefusal(ctx));
+      const refused = preflightRefusal(binding, reviewed, policy, state, tip, a.review.wslIndex) ?? (await rewriteRefusal(ctx, binding, "listing" in policy ? policy.listing.entries : [])) ?? (await targetRefusal(ctx, binding)) ?? (await identityRefusal(ctx));
       if (refused !== null) return refused;
       kept.tip = (tip as { value: ReflogRecord | null }).value;
       if (signal.aborted) return CANCELED;
@@ -377,8 +388,9 @@ export function createCommitter(o: CommitterOptions) {
           operationId,
           context: contextOf(w),
           // Feature 004 contract Δ3: this payload alone changes the 001 §4 rule that forbids `--amend`.
-          arguments: binding.amend === undefined ? commitArgs() : amendArgs(),
-          input: new TextEncoder().encode(request.payload.message),
+          // Feature 020 plan.md D2: a fixup takes its message from Git and gets no standard input.
+          arguments: binding.amend === undefined ? commitArgs(binding.options, w.objectFormat) : amendArgs(binding.options),
+          ...(binding.options?.fixup?.kind === "fixup" ? {} : { input: new TextEncoder().encode(request.payload.message) }),
           environmentPolicy: "mutation",
           limits: PROCESS_LIMITS.commit,
           stdout: createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }),

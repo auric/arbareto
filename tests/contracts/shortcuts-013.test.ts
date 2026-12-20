@@ -51,7 +51,7 @@ describe("plan D11 scoped keys", () => {
     for (const scope of ["commitFileList", "diff", "changesList", "stagedList"] as Scope[]) expect(scopedAction(key("F3", { shiftKey: true }), scope)).toBeNull();
   });
 
-  test("Ctrl+Shift+F does nothing in the History file list (reserved for git-grep)", () => {
+  test("Ctrl+Shift+F has no scoped action in the History file list: the page key opens the 026 Find in files view", () => {
     expect(scopedAction(key("f", { ctrlKey: true, shiftKey: true }), LIST)).toBeNull();
   });
 

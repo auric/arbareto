@@ -460,12 +460,15 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           const body = section?.querySelector('[data-slot=diff-body]');
           const code = [...(body?.querySelectorAll('*') ?? [])].map((e) => e.shadowRoot?.querySelector('[data-code]')).find((e) => e) ?? null;
           if (!section || !body || !code) return null;
-          const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, cw: e.clientWidth, sw: e.scrollWidth, ch: e.clientHeight, sh: e.scrollHeight }; };
+          const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, cw: e.clientWidth, sw: e.scrollWidth, ch: e.clientHeight, sh: e.scrollHeight, st: e.scrollTop }; };
           const scrollers = [...section.querySelectorAll('*')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX + getComputedStyle(e).overflowY)).map(box);
-          return { pane: box(section), code: { ...box(code), overflowX: getComputedStyle(code).overflowX }, scrollers };
+          const lines = [...code.querySelectorAll('[data-line]:not([data-column-number])')].map((e) => Number(e.getAttribute('data-line'))).filter(Number.isInteger);
+          const rows = lines.length ? [Math.min(...lines), Math.max(...lines)] : null;
+          return { pane: box(section), code: { ...box(code), overflowX: getComputedStyle(code).overflowX }, scrollers, rows };
         })()`;
-        type Box = { top: number; bottom: number; cw: number; sw: number; ch: number; sh: number };
-        const m = await until<{ pane: Box; code: Box & { overflowX: string }; scrollers: Box[] } | null>(s.c, "the rendered long line", probe, (v) => v !== null && v.code.sw > 0, ACTION_WAIT_MS);
+        type Box = { top: number; bottom: number; cw: number; sw: number; ch: number; sh: number; st: number };
+        // Fixture line 5 is the long line. The wait ends when its row is rendered.
+        const m = await until<{ pane: Box; code: Box & { overflowX: string }; scrollers: Box[]; rows: [number, number] | null } | null>(s.c, "the rendered long line", probe, (v) => v !== null && v.rows !== null && v.rows[0] <= 5 && v.rows[1] >= 5, ACTION_WAIT_MS);
         console.log(`DIFF_SCROLL T105: ${js(m)}`);
         // Pierre's code grid scrolls nothing, and exactly one element scrolls in both directions inside the pane bounds.
         expect(m!.code.overflowX).toBe("clip");
@@ -529,8 +532,16 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         async function select(oid: string, name: string) {
           await focusOn(c, list, "the History list");
           await press(c, "Home");
-          for (let i = 0; i < 8 && (await c.evaluate<string | null>(activeRow)) !== oid; i++) await press(c, "ArrowDown");
-          expect(await c.evaluate<string | null>(activeRow)).toBe(oid);
+          const homeRow = `${list}.querySelector('[role=option][data-item="0"]')?.dataset.rowId ?? null`;
+          let at = await until<string | null>(c, "the active Working tree row after Home", `(() => { const a = ${activeRow}; return a !== null && a === (${homeRow}) ? a : null; })()`, (v) => v !== null);
+          for (let i = 0; i < 8 && at !== oid; i++) {
+            const before = at;
+            await press(c, "ArrowDown");
+            // A null read is the T090 defect: the active option left the rendered rows.
+            at = await until<string | null>(c, `a new active row after ArrowDown ${i + 1} toward ${name}`, activeRow, (v) => v !== before);
+            if (at === null) throw new Error(`ArrowDown ${i + 1} toward ${name} left no active option in the History list`);
+          }
+          expect(at).toBe(oid);
           await until<boolean>(c, `the Changes tab of ${name}`, `!!(${tab("Changes")})`, (v) => v, ACTION_WAIT_MS);
           await c.evaluate(`(${tab("Changes")}).click(); true`);
           await until<boolean>(c, `the diff of ${name}`, `!!${scroller} && (${tab("Changes")}).getAttribute('aria-selected') === 'true'`, (v) => v, ACTION_WAIT_MS);
@@ -635,9 +646,12 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         // 012 T093: one notice row at the native minimum. An index gitlink without a `.git` entry at its path gives the submodule row (status.ts `submoduleNotice`).
         git(repo, ["update-index", "--add", "--cacheinfo", `160000,${tip},t093-sub`]);
         await focusOn(c, list, "the History list");
+        // The Refresh opens a new History view. Its `arbareto:history-painted` mark comes after the visible rows of that view have their text (Workbench.tsx, history-view.ts).
+        const painted = await c.evaluate<number>(`performance.getEntriesByName('arbareto:history-painted').length`);
         await press(c, "F5");
         const band = `document.querySelector('[data-slot="notice-band"]')`;
         await until<boolean>(c, "the submodule notice row", `!!${band}?.querySelector('[data-slot=submodule-notice]')`, (v) => v, ACTION_WAIT_MS);
+        await until<boolean>(c, "the History view of the Refresh", `performance.getEntriesByName('arbareto:history-painted').length > ${painted}`, (v) => v, ACTION_WAIT_MS);
         await select(tip, "M-R");
         const notice: Record<string, boolean> = {};
         for (const expanded of [false, true]) {

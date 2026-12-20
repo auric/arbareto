@@ -12,8 +12,8 @@ import type { RecordedCall } from "./bun-runner";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
 import { fc, fiModes, gitOut, gitRun, importStream, markers, stageEntries, type GitHost } from "./remote-fixtures";
-import { caseTest, keepConfigs, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
-import { ANY_EXIT, hostFor, native, refreshIndex, register, TIMEOUT_MS, withSync as syncService } from "./sync-harness";
+import { caseTest, keepConfigs, once, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
+import { ANY_EXIT, hostFor, native, refreshIndex, register, TIMEOUT_MS, until, withSync as syncService } from "./sync-harness";
 
 // FR-037: each case keeps the bytes of every configuration file of the repositories that it registers.
 const withSync = (name: string, body: (service: Service) => Promise<void>) => syncService(name, (service) => keepConfigs(service, body));
@@ -53,6 +53,7 @@ interface Reviewed {
 interface PushRun {
   action: string;
   created: string | null;
+  selector: string | null;
   workingUnchanged: boolean;
   remaining: { submodules: number };
   outputTail?: string;
@@ -74,8 +75,9 @@ const stepArgs = (o: Options) => [L, "-c", "submodule.recurse=false", "stash", "
 const oraclePush = (h: GitHost, repo: string, o: Options, allowExit = [0]) => gitRun(h, repo, ["stash", "push", ...flags(o)], { allowExit });
 
 const review = (service: Service, r: RegistrationResult, payload: object) => service.request<Reviewed>("reviewWorkbench", payload, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
-const sendRun = (service: Service, r: RegistrationResult, token: string) => service.send("runWorkbench", { workbenchToken: token, start: true }, { repositoryId: r.repositoryId });
-const runToken = (service: Service, r: RegistrationResult, token: string) => service.response<PushRun>(sendRun(service, r, token));
+// `carried` holds the `message` of a 0.1.8 run (contract Δ3 "Run input").
+const sendRun = (service: Service, r: RegistrationResult, token: string, carried: object = {}) => service.send("runWorkbench", { workbenchToken: token, start: true, ...carried }, { repositoryId: r.repositoryId });
+const runToken = (service: Service, r: RegistrationResult, token: string, carried: object = {}) => service.response<PushRun>(sendRun(service, r, token, carried));
 
 async function reviewed(service: Service, r: RegistrationResult, payload: object): Promise<Reviewed> {
   const response = await review(service, r, payload);
@@ -193,7 +195,7 @@ describeGit("stash push (T040)", () => {
         expect({ name, status }).toEqual({ name, status: [[L, "--no-optional-locks", "--literal-pathspecs", "status", "--porcelain=v2", "-z", `--untracked-files=${o.includeUntracked ? "normal" : "no"}`, "--ignore-submodules=dirty", "--no-show-stash"]] });
         const from = service.runner.calls.length;
         const response = await runToken(service, r, rv.workbenchToken);
-        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
+        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 0 } } });
         expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [stepArgs(o)] });
       });
       expect({ name, state: stateOf(h, repo) }).toEqual({ name, state: stateOf(h, c) });
@@ -263,7 +265,7 @@ describeGit("stash push (T040)", () => {
       expect(rv.plan).toEqual({ submodules: true, ignoredReplaced: 0 });
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 1 } } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 1 } } });
       expect(pushExits(service, from)).toEqual([0]);
     });
     expect(stateOf(h, f.repo, false)).toEqual(stateOf(h, c, false));
@@ -285,7 +287,7 @@ describeGit("stash push (T040)", () => {
       expect(rv.plan).toEqual({ submodules: true, ignoredReplaced: 0 });
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 1 } } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 1 } } });
       expect(steps(service, from)).toEqual([stepArgs(OPTION_SETS.keep)]);
     });
     expect(subHead(h, f.repo)).toBe(f.s2);
@@ -338,7 +340,7 @@ describeGit("stash push (T040)", () => {
       const rv = await reviewed(service, r, PUSH(OPTION_SETS.staged));
       expect(rv.plan).toEqual({ submodules: false, ignoredReplaced: 0 });
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
     });
     expect(stateOf(h, repo)).toEqual(stateOf(h, c));
   }, TIMEOUT_MS);
@@ -357,7 +359,7 @@ describeGit("stash push (T040)", () => {
       expect(rv.plan).toEqual({ submodules: false, ignoredReplaced: 0 });
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
       expect(pushExits(service, from)).toEqual([git.exitCode]);
     });
     expect(stateOf(h, repo)).toEqual(stateOf(h, c));
@@ -549,7 +551,7 @@ describeGit("stash push with gitlink paths (T082)", () => {
         expect({ name, plan: rv.plan }).toEqual({ name, plan: { submodules: false, ignoredReplaced: 0 } });
         const from = service.runner.calls.length;
         const response = await runToken(service, r, rv.workbenchToken);
-        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
+        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 0 } } });
         expect({ name, exits: pushExits(service, from) }).toEqual({ name, exits: [0] });
       });
       expect({ name, state: stateOf(h, f.repo) }).toEqual({ name, state: stateOf(h, c) });
@@ -588,7 +590,7 @@ describeGit("stash push with gitlink paths (T082)", () => {
       expect(rv.plan).toEqual({ submodules: true, ignoredReplaced: 0 });
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 1 } } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 1 } } });
       expect(pushExits(service, from)).toEqual([0]);
     });
     expect(stateOf(h, f.repo, false)).toEqual(stateOf(h, c, false));
@@ -626,12 +628,75 @@ describeGit("stash push run frame (T104)", () => {
       const rv = await reviewed(service, r, PUSH());
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 0 } } });
       const before = beforeStep(service, from);
       expect({ status: before.some((c) => c.arguments.includes("status")), refs: before.filter((c) => c.arguments.includes("for-each-ref")).length }).toEqual({ status: true, refs: 0 });
     });
     expect(stateOf(h, repo)).toEqual(stateOf(h, c));
   }, TIMEOUT_MS);
+});
+
+// Plan.md D4 (0.1.8, user decision 2026-12-11): the selector of the new entry comes from the `stashOf` reflog read (`stashHeadsArgs`).
+const isHeadsRead = (c: RecordedCall) => c.arguments.includes("--format=%H%x00%gD%x00%gd");
+// Plan.md D4 step argv: only the push step passes `-c submodule.recurse=false`.
+const isPushStep = (c: { arguments: readonly string[] }) => c.arguments.includes("submodule.recurse=false") && c.arguments.includes("push");
+
+describeGit("stash push selector from the push outcome (0.1.8)", () => {
+  caseTest("T040", "plan.md D4: with an older entry, a branch and a tag named stash, and log.date=iso, the result selector equals the first `git stash list --format=%gd` line; one heads read runs after the step", SHELL, async () => {
+    const h = hostFor("sel-push");
+    const repo = build(h, "sel-push");
+    gitRun(h, repo, ["config", "log.date", "iso"]);
+    gitRun(h, repo, ["branch", "stash"]);
+    gitRun(h, repo, ["tag", "stash"]);
+    h.write(`${repo}/b.txt`, "older\n");
+    gitRun(h, repo, ["stash", "push", "--quiet"]);
+    dirty(h, repo);
+    await withSync("sel-push", async (service) => {
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, PUSH());
+      const from = service.runner.calls.length;
+      const response = await runToken(service, r, rv.workbenchToken);
+      const oracle = gitOut(h, repo, ["stash", "list", "--format=%gd"]).split("\n")[0];
+      expect({ ...outcome(response), created: response.result!.created, selector: response.result!.selector }).toEqual({ ...SUCCEEDED, created: stashOid(h, repo), selector: oracle });
+      expect(oracle).toBe("stash@{0}");
+      const after = service.runner.calls.slice(from).slice(service.runner.calls.slice(from).findIndex(isPushStep) + 1);
+      expect(after.filter(isHeadsRead).length).toBe(1);
+    });
+  }, TIMEOUT_MS);
+
+  // Plan.md D4 and data-model §9: control mutation (drop the second-record check of `stashOf`) turns both cases red.
+  // `older: false` covers the "exactly one record" check (P null). `older: true` covers "second record is P" with an older entry P.
+  for (const older of [false, true]) {
+    caseTest("T040", `plan.md D4 and data-model §9 (older entry ${older}): another writer pushes an entry after the push step and before the outcome reads; the result names the current refs/stash value with no selector, and the reviewed run's entry is stash@{1}`, SHELL, async () => {
+      const label = `sel-race-${older}`;
+      const h = hostFor(label);
+      const repo = build(h, label);
+      if (older) {
+        h.write(`${repo}/c.txt`, "older\n");
+        gitRun(h, repo, ["stash", "push", "--quiet"]);
+      }
+      dirty(h, repo);
+      await withSync(label, async (service) => {
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, PUSH());
+        let outside: string | null = null;
+        // This exit barrier holds no call. At the push step exit, an outside `git stash push` stores another entry.
+        const release = service.runner.holdExit((call) => {
+          if (outside === null && isPushStep(call)) {
+            h.write(`${repo}/b.txt`, "outside\n");
+            gitRun(h, repo, ["stash", "push", "--quiet"]);
+            outside = stashOid(h, repo);
+          }
+          return false;
+        });
+        const response = await runToken(service, r, rv.workbenchToken).finally(release);
+        const list = gitOut(h, repo, ["log", "-g", "-z", "--format=%H%x00%gd", "refs/stash", "--"]).split("\0").slice(0, -1);
+        expect(outside).not.toBeNull();
+        expect({ state: response.state, code: response.code, created: response.result!.created, selector: response.result!.selector }).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS", created: outside, selector: null });
+        expect({ count: list.length / 2, first: list.slice(0, 2), second: list[3] }).toEqual({ count: older ? 3 : 2, first: [outside!, "stash@{0}"], second: "stash@{1}" });
+      });
+    }, TIMEOUT_MS);
+  }
 });
 
 // Plan.md D4 wave reads: the step 2 status read, the step 6 listing (`resetCandidatesArgs`), and the step 7 value read (`show-ref --exists refs/stash` first).
@@ -715,9 +780,129 @@ async function qdPush(h: GitHost, label: string, name: string, o: Options, showS
     const from = service.runner.calls.length;
     const response = await runToken(service, r, rv.workbenchToken);
     // Keep staged changes leaves the staged change in the index and the file, so the status bytes stay.
-    expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: name === "keep", remaining: { submodules: 0 } } });
+    expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: name === "keep", remaining: { submodules: 0 } } });
     expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [stepArgs(o)] });
   });
   expect({ name, state: stateOf(h, f.repo, false) }).toEqual({ name, state: stateOf(h, c, false) });
   expect({ name, sub: subHead(h, f.repo), file: h.read(`${f.repo}/sub/s.txt`)?.toString() }).toEqual({ name, sub: f.s1, file: "local\n" });
 }
+
+// ---- 0.1.8 run input (T115, contract Δ3 `runWorkbench` "Run input", user decision 2026-12-11, option A) ----
+
+// The phases of the progress events of one request, in order.
+const phasesOf = (service: Service, requestId: string) => (service.progress as { requestId?: string; phase?: string }[]).filter((p) => p.requestId === requestId).map((p) => p.phase);
+
+describeGit("stash push run input (T115)", () => {
+  caseTest("T115", "contract Δ3 Run input rules 1 and 3: an open review with message null, then a run that carries a message, stores the entry with that message, as Git's own stash push --message on a copy; only the run operation starts Git processes after the review", SHELL, async () => {
+    const h = hostFor("t115-message");
+    const repo = build(h, "t115-message");
+    dirty(h, repo);
+    const o = { ...DEFAULT, message: "carried text" };
+    const c = copyOf(h, repo);
+    oraclePush(h, c, o);
+    await withSync("t115-message", async (service) => {
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, PUSH());
+      const from = service.runner.calls.length;
+      const response = await runToken(service, r, rv.workbenchToken, { message: "carried text" });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 0 } } });
+      expect(steps(service, from)).toEqual([stepArgs(o)]);
+      expect([...new Set(service.runner.calls.slice(from).map((call) => call.operationId))]).toEqual([response.operationId!]);
+    });
+    expect(gitOut(h, repo, ["log", "-g", "-1", "--format=%gs", "refs/stash", "--"])).toBe("On main: carried text\n");
+    expect(stateOf(h, repo)).toEqual(stateOf(h, c));
+  }, TIMEOUT_MS);
+
+  // Plan.md D15 control mutations 69 and 82 turn this case red.
+  caseTest("T115", "contract Δ3 Run input rules 3 and 7: a reviewed message and a run that carries message null store Git's default subject; on one token, a LOCKED run that carries a message starts no step and leaves the token unused, and a later run without a field stores the reviewed message", SHELL, async () => {
+    const h = hostFor("t115-cleared");
+    const cleared = build(h, "t115-cleared");
+    dirty(h, cleared);
+    const c = copyOf(h, cleared);
+    oraclePush(h, c, DEFAULT);
+    const reviewedText = { ...DEFAULT, message: "reviewed" };
+    const locked = build(h, "t115-locked");
+    dirty(h, locked);
+    const l = copyOf(h, locked);
+    oraclePush(h, l, reviewedText);
+    await withSync("t115-cleared", async (service) => {
+      const r = await approved(service, cleared);
+      const rv = await reviewed(service, r, PUSH(reviewedText));
+      const from = service.runner.calls.length;
+      expect(outcome(await runToken(service, r, rv.workbenchToken, { message: null }))).toEqual(SUCCEEDED);
+      expect(steps(service, from)).toEqual([stepArgs(DEFAULT)]);
+    });
+    expect(stateOf(h, cleared)).toEqual(stateOf(h, c));
+    await withSync("t115-locked", async (service) => {
+      const r = await approved(service, locked);
+      const rv = await reviewed(service, r, PUSH(reviewedText));
+      const lock = `${locked}/.git/refs/stash.lock`;
+      h.write(lock, "");
+      const before = stateOf(h, locked);
+      const from = service.runner.calls.length;
+      const refused = await runToken(service, r, rv.workbenchToken, { message: "other" });
+      expect({ ...outcome(refused), keys: Object.keys(refused.result ?? {}).toSorted() }).toEqual({ state: "failed", code: "LOCKED", keys: ["path", "remedy"] });
+      expect(steps(service, from)).toEqual([]);
+      expect(stateOf(h, locked)).toEqual(before);
+      rmSync(native(lock));
+      const response = await runToken(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), created: response.result?.created }).toEqual({ ...SUCCEEDED, created: stashOid(h, l) });
+    });
+    expect(gitOut(h, locked, ["log", "-g", "-1", "--format=%gs", "refs/stash", "--"])).toBe("On main: reviewed\n");
+    expect(stateOf(h, locked)).toEqual(stateOf(h, l));
+  }, TIMEOUT_MS);
+
+  // Plan.md D15 control mutation 70 turns this case red.
+  caseTest("T115", "contract Δ3 Run input rule 7: nothing-to-stash at the run with a carried message gives STALE_REVIEW stash-changed, not the typed reason; no step starts and every byte stays", SHELL, async () => {
+    const h = hostFor("t115-nothing");
+    const repo = build(h, "t115-nothing");
+    h.write(`${repo}/b.txt`, "b local\n");
+    await withSync("t115-nothing", async (service) => {
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, PUSH());
+      gitRun(h, repo, ["checkout", "--", "b.txt"]);
+      const before = stateOf(h, repo);
+      const from = service.runner.calls.length;
+      expect(refusal(await runToken(service, r, rv.workbenchToken, { message: "carried" }))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-push", reason: "stash-changed" } });
+      expect(steps(service, from)).toEqual([]);
+      expect(stateOf(h, repo)).toEqual(before);
+    });
+  }, TIMEOUT_MS);
+
+  // Plan.md D15 control mutation 79 (consume the token after `handler.run`) turns this case red: the refresh read then ends the token, and the repeat gets UNKNOWN_TARGET.
+  caseTest("T115", "contract Δ3 Run input rule 8: a stale run with a carried message sends no stash-push phase; at the held push step a second run gets the repeat answer, and a refresh read at the push step ends no consumed token, so a later repeat also gets the repeat answer", SHELL, async () => {
+    const h = hostFor("t115-progress");
+    const repo = build(h, "t115-progress");
+    dirty(h, repo);
+    await withSync("t115-progress", async (service) => {
+      const r = await approved(service, repo);
+      const stale = await reviewed(service, r, PUSH());
+      h.write(`${repo}/other.log`, "changed\n");
+      const staleId = sendRun(service, r, stale.workbenchToken, { message: "carried" });
+      expect(refusal(await service.response<PushRun>(staleId))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-push", reason: "stash-changed" } });
+      expect(phasesOf(service, staleId)).not.toContain("stash-push");
+      const rv = await reviewed(service, r, PUSH());
+      const release = service.runner.holdStart(once(isPushStep));
+      const first = sendRun(service, r, rv.workbenchToken, { message: "carried" });
+      let second = "";
+      let read = "";
+      try {
+        await until(() => service.runner.calls.some(isPushStep), "held push step");
+        second = sendRun(service, r, rv.workbenchToken, { message: "ignored" });
+        // Contract §8 "Token invalidation": the refresh ends every unused token at its receipt.
+        read = service.send("readWorkspace", { refresh: true, check: "full" }, { repositoryId: r.repositoryId });
+      } finally {
+        release();
+      }
+      const response = await service.response<PushRun>(first);
+      expect(outcome(response)).toEqual(SUCCEEDED);
+      expect(phasesOf(service, first)).toContain("stash-push");
+      expect((await service.response(second)).operationId).toBe(response.operationId);
+      await service.response(read);
+      const calls = service.runner.calls.length;
+      const repeat = await service.response<{ state: string }>(sendRun(service, r, rv.workbenchToken, { message: "ignored" }));
+      expect({ ...outcome(repeat), operationId: repeat.operationId, view: repeat.result?.state, calls: service.runner.calls.length - calls }).toEqual({ ...SUCCEEDED, operationId: response.operationId, view: "succeeded", calls: 0 });
+    });
+    expect(gitOut(h, repo, ["log", "-g", "-1", "--format=%gs", "refs/stash", "--"])).toBe("On main: carried\n");
+  }, TIMEOUT_MS);
+});

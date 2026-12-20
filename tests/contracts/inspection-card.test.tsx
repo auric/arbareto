@@ -23,6 +23,7 @@ const { createRoot } = await import("react-dom/client");
 const { HugeiconsIcon } = await import("@hugeicons/react");
 const { ReferencesSidebar } = await import("../../src/frontend/refs/ReferencesSidebar");
 const { BranchButton } = await import("../../src/frontend/branches/BranchButton");
+const { view, remote } = await import("./remotes-fake");
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -127,6 +128,7 @@ const sidebar = (fields: Record<string, unknown> = {}) =>
       onBranchAction={() => void calls.push("action")}
       repository={`t008-${++repositories}`}
       tracking={TRACKING}
+      remotes={view([remote("origin")])}
       {...fields}
     />,
   );

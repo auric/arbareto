@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-command-log"
+description = "Enables the read_command_log command without any pre-configured scope."
+commands.allow = ["read_command_log"]
+
+[[permission]]
+identifier = "deny-read-command-log"
+description = "Denies the read_command_log command without any pre-configured scope."
+commands.deny = ["read_command_log"]

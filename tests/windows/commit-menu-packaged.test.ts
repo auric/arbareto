@@ -18,7 +18,7 @@ import { printOrigin } from "../origin";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
-import { close, ControlType, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, waitFocus, type Element } from "./uia";
+import { close, ControlType, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `ORIGIN` line of `findInstalledApp` names the installed binary and its SHA-256.
@@ -48,7 +48,16 @@ const ITEM_PICK = "Cherry-pick commit…";
 const ITEM_REVERT = "Revert commit…";
 const ITEM_RESET = "Reset current branch (main) to here…";
 const ITEM_COPY = "Copy commit ID";
-const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT], [ITEM_RESET], [ITEM_COPY]];
+// Feature 024 plan.md D11: with no bisect running, the Bisect group shows the two start items.
+const ITEM_START_BAD = "Start bisect: mark as bad…";
+const ITEM_START_GOOD = "Start bisect: mark as good…";
+// Feature 026 spec FR-002: its own group, just before Copy commit ID.
+const ITEM_FIND = "Find in files…";
+// Feature 016 spec FR-030: the Compare group follows Bisect. With no mark, Compare with marked commit has no short ID.
+const ITEM_MARK = "Mark for comparison";
+const ITEM_CMP_MARKED = "Compare with marked commit";
+const ITEM_CMP_WORKTREE = "Compare with working tree";
+const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT], [ITEM_RESET], [ITEM_START_BAD, ITEM_START_GOOD], [ITEM_MARK, ITEM_CMP_MARKED, ITEM_CMP_WORKTREE], [ITEM_FIND], [ITEM_COPY]];
 const CHECKOUT_TITLE = (oid: string) => `Check out commit ${short(oid)}?`;
 const CHECKOUT_BUTTON = "Check out";
 const CHECKOUT_DONE = (oid: string) => `Checked out ${short(oid)}. HEAD is detached.`;
@@ -176,10 +185,13 @@ ConvertTo-Json -Compress -InputObject $(if ($null -eq $v) { 100 } else { [int]$v
 
 // GetFocusedElement gives the system focus, which exists only in the foreground window. An agent session never owns the foreground.
 // Chromium `AXPlatformNodeWin` sets HasKeyboardFocus on the element with the DOM focus, with no window focus check.
-async function uiaFocusOnCancel(processId: number, what: string, other: string): Promise<void> {
-  const foreground = foregroundSkip(processId);
+// UIA_E_ELEMENTNOTAVAILABLE: a render removed or replaced the element after FindAll.
+const UIA_E_ELEMENTNOTAVAILABLE = 0x8004_0201;
+const UIA_IO = { findAll, hasKeyboardFocus, foregroundSkip, waitFocus };
+async function uiaFocusOnCancel(processId: number, what: string, other: string, io = UIA_IO): Promise<void> {
+  const foreground = io.foregroundSkip(processId);
   if (foreground === null) {
-    await waitFocus(processId, "Cancel", MAX_WAIT_MS);
+    await io.waitFocus(processId, "Cancel", MAX_WAIT_MS);
     return;
   }
   const left = (end: number) => Math.max(0, Math.min(MAX_WAIT_MS, Math.ceil(end - performance.now())));
@@ -187,12 +199,14 @@ async function uiaFocusOnCancel(processId: number, what: string, other: string):
   for (const end = performance.now() + MAX_WAIT_MS; ; await Bun.sleep(50)) {
     const buttons: Element[] = [];
     try {
-      buttons.push(...(await findAll(processId, "Cancel", left(end), ControlType.Button)));
-      buttons.push(...(await findAll(processId, other, left(end), ControlType.Button)));
+      buttons.push(...(await io.findAll(processId, "Cancel", left(end), ControlType.Button)));
+      buttons.push(...(await io.findAll(processId, other, left(end), ControlType.Button)));
       const count = { cancel: buttons.filter((b) => b.name === "Cancel").length, other: buttons.filter((b) => b.name === other).length };
       if (count.cancel !== 1 || count.other !== 1) throw new Error(`${what}: the confirmation needs one Cancel and one ${js(other)} button; process ${processId} has ${js(count)}`);
-      seen = buttons.map((b) => ({ name: b.name, hasKeyboardFocus: hasKeyboardFocus(b) }));
+      seen = buttons.map((b) => ({ name: b.name, hasKeyboardFocus: io.hasKeyboardFocus(b) }));
       if (js(seen) === js([{ name: "Cancel", hasKeyboardFocus: true }, { name: other, hasKeyboardFocus: false }])) break;
+    } catch (error) {
+      if (!(error instanceof UiaError && error.hresult === UIA_E_ELEMENTNOTAVAILABLE)) throw error;
     } finally {
       for (const b of buttons) b.release();
     }
@@ -601,4 +615,44 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
     },
     caseTimeout(80),
   );
+});
+
+describe("uiaFocusOnCancel with fake elements", () => {
+  const named = (name: string) => ({ name, release() {} }) as unknown as Element;
+  const throwing = (error: Error) => ({ get name(): string { throw error; }, release() {} }) as unknown as Element;
+  const gone = () => throwing(new UiaError("COM_FAILED", "get_CurrentName returned 0x80040201", 0x8004_0201));
+  const cancel = named("Cancel");
+  const hard = named(HARD_CONFIRM);
+  // `cancels(pass)` gives the "Cancel" FindAll result of each pass, from 1.
+  function fake(cancels: (pass: number) => Element[]) {
+    const run = { passes: 0 };
+    const io = { ...UIA_IO, foregroundSkip: () => "fake foreground", hasKeyboardFocus: (b: Element) => b === cancel, findAll: async (_pid: number, name: string) => (name === "Cancel" ? cancels(++run.passes) : [hard]) };
+    return { run, io };
+  }
+
+  test("a gone element fails only its pass; a later pass finds Cancel again", async () => {
+    const { run, io } = fake((pass) => (pass === 1 ? [gone(), cancel] : [cancel]));
+    await uiaFocusOnCancel(1, "fake", HARD_CONFIRM, io);
+    expect(run.passes).toBeGreaterThanOrEqual(2);
+  });
+
+  test("a Cancel that stays gone never passes", async () => {
+    const { io } = fake(() => [gone()]);
+    await expect(uiaFocusOnCancel(1, "fake", HARD_CONFIRM, io)).rejects.toThrow(`fake: no UIA HasKeyboardFocus on Cancel alone after ${MAX_WAIT_MS} ms`);
+  }, MAX_WAIT_MS + 5_000);
+
+  test("another HRESULT fails at once", async () => {
+    const { run, io } = fake(() => [throwing(new UiaError("COM_FAILED", "get_CurrentName returned 0x80131505", 0x8013_1505)), cancel]);
+    await expect(uiaFocusOnCancel(1, "fake", HARD_CONFIRM, io)).rejects.toMatchObject({ hresult: 0x8013_1505 });
+    expect(run.passes).toBe(1);
+  });
+
+  test("a plain Error fails at once", async () => {
+    const { run, io } = fake(() => [throwing(new Error("plain")), cancel]);
+    await expect(uiaFocusOnCancel(1, "fake", HARD_CONFIRM, io)).rejects.toThrow("plain");
+    expect(run.passes).toBe(1);
+    const twice = fake(() => [cancel, cancel]);
+    await expect(uiaFocusOnCancel(1, "fake", HARD_CONFIRM, twice.io)).rejects.toThrow("fake: the confirmation needs one Cancel and one");
+    expect(twice.run.passes).toBe(1);
+  });
 });

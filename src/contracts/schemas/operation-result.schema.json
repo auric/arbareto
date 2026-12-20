@@ -82,7 +82,27 @@
         "saveFiles",
         "readTree",
         "readTreeFile",
-        "readStashes"
+        "readStashes",
+        "checkForUpdate",
+        "readUpdateStatus",
+        "setUpdateCheck",
+        "readCommandLog",
+        "clearCommandLog",
+        "saveTextFile",
+        "readCommitIdentity",
+        "readEarlierMessages",
+        "readCommitTemplate",
+        "readFixupTarget",
+        "readBisect",
+        "readRebaseRange",
+        "listRemotes",
+        "setBackgroundTarget",
+        "setBackgroundFetch",
+        "resolveRevision",
+        "findHistoryRow",
+        "searchFiles",
+        "readWorkingFile",
+        "readCompareChanges"
       ]
     },
     "state": {
@@ -152,7 +172,12 @@
         "difftool",
         "stash-push",
         "stash-apply",
-        "stash-drop"
+        "stash-drop",
+        "bisect",
+        "integrate",
+        "interactive-rebase",
+        "delete-merged-branches",
+        "history-find"
       ]
     },
     "code": {
@@ -208,6 +233,9 @@
         "HISTORY_CHANGED",
         "UNSUPPORTED_FILTER_TEXT",
         "SEARCH_UNSUPPORTED",
+        "REVISION_NOT_RESOLVED",
+        "INVALID_REVISION_TEXT",
+        "DATE_FILTER_UNSUPPORTED",
         "SYNC_UNAVAILABLE",
         "PUSH_REJECTED",
         "PUTTY_UNAVAILABLE",
@@ -219,7 +247,12 @@
         "SUBMODULE_UNAVAILABLE",
         "DICTIONARY_UNAVAILABLE",
         "RELEASE_LINK_UNAVAILABLE",
-        "RELEASE_LINK_OPEN_FAILED"
+        "RELEASE_LINK_OPEN_FAILED",
+        "UNAVAILABLE_LOCAL_BUILD",
+        "AMEND_PUSH_REFUSED",
+        "FIXUP_NOT_CONTAINED",
+        "IDENTITY_MISSING",
+        "WSL_UNSUPPORTED"
       ]
     },
     "cause": {

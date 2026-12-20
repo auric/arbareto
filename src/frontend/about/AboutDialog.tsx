@@ -21,7 +21,8 @@ const NO_WARRANTY =
   "Arbareto is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.";
 
 export type AboutBridge = Pick<ReturnType<typeof createBridge>, "openReleaseLink">;
-type ReleaseTarget = Parameters<AboutBridge["openReleaseLink"]>[0]["target"];
+// Feature 018 adds the `tag` target for the update notice. About sends only the two source targets.
+type ReleaseTarget = Exclude<Parameters<AboutBridge["openReleaseLink"]>[0]["target"], "tag">;
 
 type OverviewProps = { scope: Environment["platformScope"]; build: Environment["buildIdentity"]; /** notices.json `repositoryUrl`. */ repositoryUrl: string; bridge: AboutBridge };
 

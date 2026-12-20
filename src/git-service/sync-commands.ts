@@ -4,7 +4,7 @@
 // Contract Δ3 and plan.md D3 to D7: the argument arrays of fetch, push, pull, the conflict actions, and clone.
 
 import { SYNC_LEASE_COMMITS } from "../contracts/limits";
-import { isObjectId, isRefName, type ObjectFormat } from "./commands";
+import { isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
 const L = "--no-lazy-fetch";
@@ -83,6 +83,16 @@ export function fetchArgs(remote: string): string[] {
   return [L, "fetch", "--porcelain", "--progress", "--no-recurse-submodules", "--", item(remote)];
 }
 
+// Feature 027 contract Δ5: the FR-006 argv of a background fetch.
+export function backgroundFetchArgs(remote: string): string[] {
+  return [L, "-c", "credential.interactive=never", "fetch", "--porcelain", "--progress", "--no-recurse-submodules", "--no-auto-maintenance", "--", item(remote)];
+}
+
+// Feature 027 research R4: git-ls-remote(1) `--get-url` applies `insteadOf` and contacts no remote.
+export function remoteUrlArgs(remote: string): string[] {
+  return read("ls-remote", "--get-url", "--", item(remote));
+}
+
 // Plan.md D4 and D5. `lease` is the expected OID of `dst`. Without a lease, the push never forces.
 // Feature 011 plan.md D5: a null `branch` deletes `dst`. Without the lease Git deletes a moved or an absent branch (research.md R2 P2, P11).
 export function pushArgs(remote: string, branch: string | null, dst: string, lease: string | null, objectFormat: ObjectFormat): string[] {
@@ -90,6 +100,13 @@ export function pushArgs(remote: string, branch: string | null, dst: string, lea
   const args = [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags"];
   if (lease !== null) args.push(`--force-with-lease=${ref(dst)}:${oid(lease, objectFormat)}`);
   return [...args, "--", item(remote), `${branch === null ? "" : branchRef(branch)}:${ref(dst)}`];
+}
+
+// Feature 017 research.md R3: one explicit refspec replaces `remote.<name>.push` and `push.default`, and `--no-follow-tags` overrides `push.followTags`.
+// No force option: Git refuses a remote tag that differs. A remote tag delete takes `pushArgs` with a null branch and the tag object ID as its lease.
+export function tagPushArgs(remote: string, tag: string): string[] {
+  if (!isTagRef(tag)) throw new TypeError("ref name refused");
+  return [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", item(remote), `${tag}:${tag}`];
 }
 
 // Feature 011 plan.md D4 read 6: the local symref of the remote default branch. No read contacts the remote.
@@ -190,16 +207,23 @@ export function continueArgs(state: IntegrationKind): string[] {
 }
 
 // Contract Δ3 read 8: status 2 of `--exists` means no REBASE_HEAD (git-show-ref(1)).
-export function rebaseHeadExistsArgs(): string[] {
-  return read("show-ref", "--exists", "REBASE_HEAD");
+// Feature 017 research.md D-4: a cherry-pick Skip reads CHERRY_PICK_HEAD the same way (gitrevisions(7)).
+export type StopHead = "REBASE_HEAD" | "CHERRY_PICK_HEAD";
+export function rebaseHeadExistsArgs(head: StopHead = "REBASE_HEAD"): string[] {
+  return read("show-ref", "--exists", head);
 }
 
-export function rebaseHeadArgs(): string[] {
-  return read("show-ref", "--verify", "REBASE_HEAD");
+export function rebaseHeadArgs(head: StopHead = "REBASE_HEAD"): string[] {
+  return read("show-ref", "--verify", head);
 }
 
-export function skipArgs(): string[] {
-  return [L, "rebase", "--skip"];
+export function skipArgs(state: "rebasing" | "cherry-picking"): string[] {
+  return [L, kind(state), "--skip"];
+}
+
+// Feature 017 research.md D-6: the paths whose working file differs from the index, unmerged paths too.
+export function worktreeChangesArgs(): string[] {
+  return read("diff-files", "--name-only", "-z", "--no-relative");
 }
 
 // Contract Δ6: the shell admits this fixed array with the bound destination as the last item.

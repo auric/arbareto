@@ -1,0 +1,67 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "string",
+          "const": "saved"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "result",
+        "path"
+      ],
+      "additionalProperties": false,
+      "title": "SaveTextFileSaved"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "string",
+          "const": "canceled"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "additionalProperties": false,
+      "title": "SaveTextFileCanceled"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "string",
+          "const": "failed"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "result",
+        "code"
+      ],
+      "additionalProperties": false,
+      "title": "SaveTextFileFailed"
+    }
+  ],
+  "title": "SaveTextFileResult"
+}

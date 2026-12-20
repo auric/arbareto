@@ -19,7 +19,7 @@ import { unavailable } from "./ref-facts";
 import type { Workspace } from "./registration";
 import { environmentValue, keyParts, parseConfigListing, type ConfigEntry, type ServiceEnvironment } from "./trust";
 import { configFileArgs, configSetArgs, configUnsetArgs } from "./workbench-commands";
-import { configReading, configView, type ConfigView, type ConfigViewEntry } from "./workbench-parsers";
+import { configReading, configView, proxyHasUserInfo, redactProxy, type ConfigView, type ConfigViewEntry } from "./workbench-parsers";
 import { conclude, registerWorkbenchAction, type StepEnd } from "./workbench-review";
 
 // Spec FR-060 in page order, as Git prints each key: section and variable in lowercase.
@@ -44,6 +44,8 @@ export const SETTINGS_KEYS = [
   "pull.ff",
   "push.default",
   "push.autosetupremote",
+  // Feature 018 spec FR-021: page Advanced.
+  "http.proxy",
 ] as const;
 const FIXED: ReadonlySet<string> = new Set(SETTINGS_KEYS);
 // Contract Δ3: the tool keys of the effective `diff.tool` and `merge.tool` values.
@@ -172,13 +174,17 @@ async function scopeFiles(c: Runs, w: Repository, entries: readonly ConfigEntry[
   return { value: files };
 }
 
-const shown = (text: string | null): string | null => (text === null ? null : redactUrlUserInfo(text));
-const shownEntry = (e: ConfigViewEntry): ConfigViewEntry => ({ scope: e.scope, origin: redactUrlUserInfo(e.origin), value: shown(e.value), reading: shown(e.reading) });
+// Feature 018 contract Δ6: an `http.proxy` value also redacts an authority without `://`.
+const shown = (text: string | null, key = ""): string | null => (text === null ? null : key === "http.proxy" ? redactProxy(text) : redactUrlUserInfo(text));
+const shownEntry =
+  (key: string) =>
+  (e: ConfigViewEntry): ConfigViewEntry => ({ scope: e.scope, origin: redactUrlUserInfo(e.origin), value: shown(e.value, key), reading: shown(e.reading, key) });
 
 // Contract §7 "URL user information": every key, origin, and value passes the redaction.
 function shownView(v: ConfigView): ConfigView {
-  const scopes = Object.fromEntries(Object.entries(v.scopes).map(([scope, entries]) => [scope, entries.map(shownEntry)])) as ConfigView["scopes"];
-  return { ...v, key: redactUrlUserInfo(v.key), entries: v.entries.map(shownEntry), effective: v.effective === null ? null : shownEntry(v.effective), scopes };
+  const entry = shownEntry(v.key);
+  const scopes = Object.fromEntries(Object.entries(v.scopes).map(([scope, entries]) => [scope, entries.map(entry)])) as ConfigView["scopes"];
+  return { ...v, key: redactUrlUserInfo(v.key), entries: v.entries.map(entry), effective: v.effective === null ? null : entry(v.effective), scopes };
 }
 
 // Contract Δ3 `readGitSettings`. With a repository, the files come from git-var(1) and Git's `--global` rule (plan.md D11).
@@ -221,6 +227,8 @@ registerWorkbenchAction<"config-save", { changes: BoundChange[] }>("config-save"
       if (key === null || !(FIXED.has(key) || isToolForm(key))) return { refused: "INVALID_REQUEST" };
       const value = p.changes[i]!.value;
       if (value !== null && configReading(key, value) === null) return { refused: "INVALID_REQUEST" };
+      // Feature 018 spec FR-023: a new proxy value with URL user information. No Git process runs.
+      if (key === "http.proxy" && proxyHasUserInfo(value)) return unavailable("credentials-in-value");
     }
     return null;
   },
@@ -244,7 +252,7 @@ registerWorkbenchAction<"config-save", { changes: BoundChange[] }>("config-save"
       bound: { changes: changes.map(({ key, value, earlier }) => ({ key, value, earlier })) },
       plan: {
         scope: p.scope,
-        changes: changes.map((c) => ({ key: redactUrlUserInfo(c.key), value: shown(c.value), earlier: c.shown === undefined ? null : { origin: redactUrlUserInfo(c.shown.origin), value: shown(c.shown.value) } })),
+        changes: changes.map((c) => ({ key: redactUrlUserInfo(c.key), value: shown(c.value, c.key), earlier: c.shown === undefined ? null : { origin: redactUrlUserInfo(c.shown.origin), value: shown(c.shown.value, c.key) } })),
       },
     };
   },

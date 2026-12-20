@@ -1,0 +1,5 @@
+{
+  "schema": "list-remotes-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"rows\":[{\"name\":\"l\",\"fetchUrls\":[{\"text\":\"https://example.invalid/l.git\",\"hasUserInfo\":false,\"helper\":null,\"scope\":\"global\"}],\"pushUrls\":[],\"trackingCount\":0,\"tracking\":{\"prefix\":\"refs/remotes/l/\"},\"pushDefault\":[],\"editable\":{\"reason\":\"legacy-remote\",\"source\":\"global\"},\"renameBlocked\":null,\"token\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}],\"overBound\":null,\"rewriteRules\":0,\"pushDefaultMultiple\":[],\"legacyNames\":[]}"
+}

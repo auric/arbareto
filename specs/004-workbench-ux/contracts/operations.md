@@ -108,7 +108,7 @@ A payload `ref` lies under `refs/heads/` for a local branch, under `refs/remotes
 
 ### `runWorkbench`
 
-- Payload: `{workbenchToken, start: true}`. For a review with host lines (Δ12) it is `updateSubmodules`, not this operation.
+- Payload: `{workbenchToken, start: true}`. For a review with host lines (Δ12) it is `updateSubmodules`, not this operation. Changed by 015 (2026-12-11, 0.1.8, T110): a `stash-push` run can carry `message`, and a `stash-branch` run can carry `name` (015 Δ3).
 - Protocol:
   1. Enter the mutation exclusion and wait for the recovery marker ID, kind `workbench` (001 §6).
   2. Re-read every bound value (data-model §2). A difference gives `STALE_REVIEW`, and no process starts. Consume the token only after validation. From its acceptance, the run holds the token: a second `runWorkbench` with that token gets the §2 repeat answer with the first operation. A run that ends before the consumption releases the token.
@@ -308,7 +308,7 @@ No file decision gives a line refusal, so the `readComparison` `fileAction` neve
 - Rows above the scope row: the review reads only the rows on the way to the scope row. Each of them shows as action `none`. The scoped update reads its nested level, changes nothing in it, and leaves it out of the progress counts.
 - Reason for the programs of the rows above the scope row: the steps of a nested row run Git in the parent worktree, and a level read can load the parent index. So a scoped update asks for more confirmation, never less.
 - `parent-not-initialized`: the refusal path is the scope path. Text: "Submodule <parent> is not initialized. Update <parent> first, then update submodule <path>." It has no command.
-- `inactive`: a scope row outside the active set refuses. Git's `--init` with its path would activate the row and write its settings (builtin/submodule--helper.c:596-597). Text: "Submodule <path> is not active, and Arbareto does not activate submodules. Activate it with the command, then update it again." The command is the register step command (§12 "Remedies").
+- `inactive`: a scope row outside the active set refuses. Git's `--init` with its path would activate the row and write its settings (builtin/submodule--helper.c:596-597). Text: "Submodule <path> is not active, and Arbareto does not activate submodules. Activate it with the command, then update it again." The command is the register step command (§12 "Remedies"). Changed by 025 (2026-12-12, text pack 3): Text: "Submodule <path> is not active. Select Initialize, then Update." (025 plan.md "Texts" `inactiveUpdate`).
 - The review computes no nested active set (§12 "Plan"). So a nested scope row outside the active set gets `inactive` from the level read during the run.
 - A scope path that names no row fails with `UNKNOWN_TARGET`, unless a refusal on the way to it explains the missing row. No token goes out.
 - Trust listing: `reviewSubmodules` takes the superproject listing own or shared (001 §7 "Shared listing"), with the request generation. The `updateSubmodules` preflight always runs its own listing, so a run never uses a shared listing. A WSL review, and a review after the first read of a registration, run their own listing.

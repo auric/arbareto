@@ -22,7 +22,7 @@ function shortNode(this: Node): string {
 
 // Call this at the top level of a test file that needs a DOM. Then load React DOM and the module under test with `await import(...)`.
 // React DOM reads the DOM at module evaluation, and a static import evaluates before this call.
-// Without `--isolate`, test files share one global object. So the file removes its DOM in `afterAll`, and the other files run without a DOM.
+// React DOM keeps the first window's `queueMicrotask`, so each DOM test file needs its own module registry: run with `--isolate`, or `--parallel`, which implies it.
 export function registerDom(): void {
   GlobalRegistrator.register();
   // Bun lists each evaluated ES module in `require.cache`. A module that is not there yet evaluates later, with this DOM.

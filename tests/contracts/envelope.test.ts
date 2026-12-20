@@ -158,6 +158,42 @@ const PAYLOADS: Record<string, { renderer?: () => Json; service?: () => Json }> 
   readTreeFile: { renderer: () => ({ treeId: id(), folderId: id(), record: 1 }), service: () => ({ treeId: id(), folderId: id(), record: 1 }) },
   // Feature 015 contract Δ1.
   readStashes: { renderer: () => ({}), service: () => ({}) },
+  // Feature 018 contract Δ3 and Δ4: the shell replaces the empty renderer payload with its build facts.
+  checkForUpdate: { renderer: () => ({}), service: () => ({ owner: "auric", repository: "arbareto", version: "0.1.7", preview: true }) },
+  readUpdateStatus: { renderer: () => ({}) },
+  setUpdateCheck: { renderer: () => ({ enabled: true }) },
+  // Feature 018 contract Δ1 and Δ3: the shell answers saveTextFile itself.
+  readCommandLog: { renderer: () => ({ after: 0 }), service: () => ({ after: 0 }) },
+  clearCommandLog: { renderer: () => ({}), service: () => ({}) },
+  saveTextFile: { renderer: () => ({ text: "git status", suggestedName: "git-command-log.txt" }) },
+  // Feature 020 contract Δ4 to Δ7.
+  readCommitIdentity: { renderer: () => ({}), service: () => ({}) },
+  readEarlierMessages: { renderer: () => ({}), service: () => ({}) },
+  readCommitTemplate: { renderer: () => ({ load: true }), service: () => ({}) },
+  readFixupTarget: { renderer: () => ({ oid: "a".repeat(40) }), service: () => ({ oid: "b".repeat(64) }) },
+  // Feature 024 contract Δ2.
+  readBisect: { renderer: () => ({}), service: () => ({}) },
+  // Feature 023 contract Δ2.
+  readRebaseRange: { renderer: () => ({ base: "0123456789abcdef0123456789abcdef01234567" }), service: () => ({ base: "0123456789abcdef0123456789abcdef01234567" }) },
+  // Feature 022 contract Δ1.
+  listRemotes: { renderer: () => ({}), service: () => ({}) },
+  // Feature 027 contract Δ1 and Δ2.
+  setBackgroundTarget: { renderer: () => ({ repositoryId: id() }), service: () => ({ repositoryId: null }) },
+  setBackgroundFetch: { renderer: () => ({ enabled: true, minutes: 15, remotes: "all" }) },
+  // Feature 019 contract Δ3 and Δ5.
+  resolveRevision: { renderer: () => ({ text: "main" }), service: () => ({ text: "main" }) },
+  findHistoryRow: { renderer: () => ({ viewId: id(), mode: "full", prefix: "fix", from: 0, direction: "down" }), service: () => ({ viewId: id(), mode: "full", prefix: "fix", from: 0, direction: "down" }) },
+  // Feature 026 contract Δ1, Δ2.
+  searchFiles: {
+    renderer: () => ({ scope: { kind: "commit", viewId: id(), oid: "a".repeat(40) }, text: "login(", mode: "fixed", matchCase: false, includeUntracked: false }),
+    service: () => ({ probeOnly: true }),
+  },
+  readWorkingFile: { renderer: () => ({ pathBytes: "YS50eHQ=", line: 3, expectedLineBytes: "eA==", shortened: false }), service: () => ({ pathBytes: "YS50eHQ=", line: 1, expectedLineBytes: "", shortened: true }) },
+  // Feature 016 contract Δ3.
+  readCompareChanges: {
+    renderer: () => ({ viewId: id(), left: { kind: "head" }, right: { kind: "working-tree" } }),
+    service: () => ({ viewId: id(), left: { kind: "branch", ref: "refs/remotes/origin/main" }, right: { kind: "commit", oid: "a".repeat(40) } }),
+  },
 };
 
 const NAMES = Object.keys(PAYLOADS);
@@ -191,6 +227,22 @@ const GENERATION_REQUIRED = [
   "readTreeFile",
   // Feature 015 contract Δ1.
   "readStashes",
+  // Feature 020 contract Δ4 to Δ7.
+  "readCommitIdentity",
+  "readEarlierMessages",
+  "readCommitTemplate",
+  "readFixupTarget",
+  // Feature 024 contract Δ2.
+  "readBisect",
+  // Feature 023 contract Δ1.
+  "readRebaseRange",
+  // Feature 022 contract Δ1.
+  "listRemotes",
+  // Feature 026 contract Δ1, Δ2.
+  "searchFiles",
+  "readWorkingFile",
+  // Feature 016 contract Δ3.
+  "readCompareChanges",
 ];
 const GENERATION_ABSENT = NAMES.filter((n) => !GENERATION_REQUIRED.includes(n) && n !== "readWorkspace");
 
@@ -231,6 +283,19 @@ const REPOSITORY_BOUND = [
   "readTree",
   "readTreeFile",
   "readStashes",
+  // Feature 020 contract Δ4 to Δ7.
+  "readCommitIdentity",
+  "readEarlierMessages",
+  "readCommitTemplate",
+  "readFixupTarget",
+  "readBisect",
+  "readRebaseRange",
+  "listRemotes",
+  "resolveRevision",
+  "findHistoryRow",
+  "searchFiles",
+  "readWorkingFile",
+  "readCompareChanges",
 ];
 // Feature 003 data-model §11: a sync target names its repository, and a clone target without a workspace names none.
 // Feature 004 contract Δ3 `readGitSettings`: without `repositoryId`, the read runs in the `globalConfig` context.
@@ -270,9 +335,9 @@ const sidesOf = (name: string) =>
 
 describe("operation list", () => {
   // Feature 002 plan.md P7 retires the contract §3 `readHistory`.
-  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, and the feature 015 readStashes", () => {
+  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, the 4 feature 018 contract Δ3 operations, the 2 feature 018 contract Δ1 command log operations, the 4 feature 020 contract Δ4 to Δ7 reads, the feature 024 readBisect, the feature 023 readRebaseRange, the feature 022 listRemotes, the 2 feature 027 contract Δ1 and Δ2 operations, the 2 feature 019 contract Δ3 and Δ5 operations, the 2 feature 026 contract Δ1 and Δ2 operations, and the feature 016 readCompareChanges", () => {
     expect([...OPERATIONS].sort()).toEqual([...NAMES].sort());
-    expect(OPERATIONS.length).toBe(73);
+    expect(OPERATIONS.length).toBe(93);
   });
 
   for (const name of NAMES) {

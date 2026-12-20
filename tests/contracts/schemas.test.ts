@@ -84,7 +84,10 @@ describe("envelope schemas", () => {
     // Feature 006 contract Δ1: `importDictionary` is native-first, and the shell answers `setSpelling` and `openLicenceLink`.
     // Feature 007 contracts/release.md §5: the shell answers `openReleaseLink`.
     // Feature 013 contract Δ1: `saveFiles` is native-first.
+    // Feature 018 contract Δ3: `checkForUpdate` is native-first, and the shell answers `readUpdateStatus`, `setUpdateCheck`, and `saveTextFile`.
+    // Feature 027 contract Δ2: the shell answers `setBackgroundFetch`.
     expect(names(NativeFirstEnvelope).toSorted()).toEqual([
+      "checkForUpdate",
       "chooseGit",
       "chooseRepository",
       "chooseSyncPath",
@@ -101,14 +104,18 @@ describe("envelope schemas", () => {
       "openSubmodule",
       "openWorktree",
       "readSyncSettings",
+      "readUpdateStatus",
       "removeRecentRepository",
       "restoreWorkspace",
       "reviewWorkbench",
       "saveFiles",
+      "saveTextFile",
+      "setBackgroundFetch",
       "setDefaultPullAction",
       "setSpelling",
       "setSshClient",
       "setSwitchChoice",
+      "setUpdateCheck",
     ]);
     // Contract §3 "Recent repositories": the shell answers the list and the removal, and forwards an open as `restoreWorkspace`.
     expect(SHELL_ONLY).toEqual(expect.arrayContaining(["listRecentRepositories", "openRecentRepository", "removeRecentRepository"]));

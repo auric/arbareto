@@ -908,7 +908,7 @@ describe("failed history steps (001 contract §7 \"Missing objects\")", () => {
           viewCommits: LIMITS.HISTORY_VIEW_COMMITS,
           reject: (requestId, code) => void responses.set(requestId, { state: "rejected", code }),
         });
-        const opened = await views.open({ operationId: crypto.randomUUID(), signal, installation: probed.installation, workspace, generation: workspace.generation }, "current");
+        const opened = await views.open({ operationId: crypto.randomUUID(), signal, installation: probed.installation, workspace, generation: workspace.generation }, { scope: "current" });
         expect(opened.result).toBe("succeeded");
         const { viewId } = opened.value as { viewId: string };
         const send = async (request: Record<string, unknown>, run: (request: never) => void) => {
@@ -961,7 +961,7 @@ describe("failed history steps (001 contract §7 \"Missing objects\")", () => {
           viewCommits: LIMITS.HISTORY_VIEW_COMMITS,
           reject: (requestId, code) => void responses.set(requestId, { state: "rejected", code }),
         });
-        const opened = await views.open({ operationId: crypto.randomUUID(), signal, installation: probed.installation, workspace, generation: workspace.generation }, "current");
+        const opened = await views.open({ operationId: crypto.randomUUID(), signal, installation: probed.installation, workspace, generation: workspace.generation }, { scope: "current" });
         expect(opened.result).toBe("succeeded");
         const { viewId } = opened.value as { viewId: string };
         const send = async (request: Record<string, unknown>, run: (request: never) => void) => {

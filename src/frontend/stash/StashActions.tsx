@@ -6,7 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { branchNameRefusal } from "../../contracts/branch-name";
 import { useCopy } from "../app/RepositoryStates";
-import type { BridgeResponse, createBridge } from "../bridge";
+import type { BridgeResponse, createBridge, OnProgress } from "../bridge";
 import { refusalText as fallbackText } from "../branches/texts";
 import type { ActionGroup, ActionItem } from "../components/action-menu";
 import { ConfirmPopover } from "../components/confirm-popover";
@@ -17,6 +17,7 @@ import { EXPIRED } from "../history/commit-texts";
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { KEYS } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
+import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
@@ -35,7 +36,8 @@ type Plan = { selector: string; message: string; localChanges: boolean; start: s
 
 type Overlay =
   | { kind: "apply"; pop: boolean; entry: StashEntry; anchor: Element | null; restoreIndex: boolean; token: string | null; plan: Plan | null; refusal: string | null; staged: boolean; inTheWay: InTheWay | null }
-  | { kind: "branch"; entry: StashEntry; anchor: Element | null; name: string; refusal: string | null; detail: boolean; inTheWay: InTheWay | null }
+  // Plan.md D10 0.1.8 flow: `refusal` is the open review slot, `nameRefusal` the name slot, and `failure` a refused run.
+  | { kind: "branch"; entry: StashEntry; anchor: Element | null; name: string; token: string | null; plan: Plan | null; refusal: string | null; detail: boolean; inTheWay: InTheWay | null; nameRefusal: string | null; failure: string | null; pending: boolean }
   | { kind: "drop"; entry: StashEntry; anchor: Element | null; token: string; plan: Plan };
 
 export type StashActionsOptions = {
@@ -108,11 +110,30 @@ function refusalOf(response: BridgeResponse, name = ""): string | null {
 // A refusal with no approved stash text takes the 004 code form.
 const refusalText = (response: BridgeResponse, name = "") => refusalOf(response, name) ?? withLock(response, fallbackText(response, name));
 
-/** Plan.md D4: the `%gd` of the entry `oid` when the list holds it exactly once, else null. */
-export function selectorOf(entries: readonly StashEntry[], oid: string): string | null {
-  const found = entries.filter((e) => e.oid === oid);
-  return found.length === 1 ? found[0]!.selector : null;
+// Plan.md D10 0.1.8 flow (T117, T118). Terminal states that keep the panel or the popover open.
+export const REFUSED_STATES: readonly string[] = ["rejected", "failed", "canceled"];
+// The codes of the one fallback, with state `rejected` or `failed` (user decision 2026-12-11).
+const FALLBACK_CODES: readonly string[] = ["APPROVAL_EXPIRED", "UNKNOWN_TARGET", "STALE_REVIEW"];
+export const fallbackOf = (response: BridgeResponse) => FALLBACK_CODES.includes(response.code ?? "") && (response.state === "rejected" || response.state === "failed");
+// Contract Δ3 "Run input" rule 6: with a carried field, these WORKBENCH_UNAVAILABLE reasons come from the field alone.
+const INPUT_REASONS: readonly string[] = ["message-size", "invalid-name", "reserved-name", "name-exists"];
+export function inputRefusalOf(response: BridgeResponse): string | null {
+  const r = isObject(response.result) ? response.result : {};
+  return response.code === "WORKBENCH_UNAVAILABLE" && typeof r.reason === "string" && INPUT_REASONS.includes(r.reason) ? r.reason : null;
 }
+/** The existing expired and stale texts of a refused run. A run gives UNKNOWN_TARGET only for its token (004 contract Δ2). */
+export function runRefusalOf(response: BridgeResponse, name: string): string | null {
+  if (response.code === "APPROVAL_EXPIRED" || response.code === "UNKNOWN_TARGET") return EXPIRED(name);
+  return response.code === "STALE_REVIEW" ? REFUSAL["stash-changed"] : null;
+}
+/** The popover and status bar text of a refused Create branch run. `name-exists` names the ref of the result. */
+function branchRunText(response: BridgeResponse, name: string): string {
+  const r = isObject(response.result) ? response.result : {};
+  if (inputRefusalOf(response) === "name-exists" && typeof r.ref === "string") return BRANCH["name-exists"](shortRef(r.ref));
+  return runRefusalOf(response, RUN_TEXTS["stash-branch"][0]) ?? refusalText(response, name);
+}
+/** The F6 run options: the run with its fallback, the first step phase, the close rule, and the text of a refused run. */
+type RunFlow = { send(onProgress: OnProgress): Promise<BridgeResponse>; phase: string; close(): void; refused(response: BridgeResponse): string };
 
 /** The row menu, the popovers, the Drop dialog, and the outcomes of the stash actions. */
 export function useStashActions({ bridge, target, repositoryId, list, blockedReason, blockedRunning, onOperation, onNotice, workbench, askTrust }: StashActionsOptions) {
@@ -149,9 +170,9 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
   };
   const close = () => show(null);
 
-  async function run(token: string, action: Exclude<StashAction, "stash-push">, facts: StashRunFacts, entry: StashEntry) {
+  async function run(token: string, action: Exclude<StashAction, "stash-push">, facts: StashRunFacts, entry: StashEntry, flow?: RunFlow): Promise<BridgeResponse | null> {
     const t = target();
-    if (t === null || busy.current) return;
+    if (t === null || busy.current) return null;
     busy.current = true;
     try {
       onNotice(null);
@@ -161,12 +182,17 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
       const response = await trackOperation(
         "runWorkbench",
         undefined,
-        (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
+        (onProgress) => (flow === undefined ? bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress) : flow.send(onProgress)),
         (op) => {
+          // Close rule: the first progress event of the first step phase, or a terminal state other than a refusal.
+          if (flow !== undefined && op.progress?.phase === flow.phase) flow.close();
           if (op.response === null) return onOperation({ ...op, texts, ...(op.progress?.state === "reconciling" ? { running: OUTCOME.reconciling } : {}) });
+          const refused = REFUSED_STATES.includes(op.response.state);
+          if (flow !== undefined && !refused) flow.close();
           if (op.response.code === "APPROVAL_EXPIRED") return onOperation({ ...op, texts, outcome: EXPIRED(name) });
           shown = stashOutcome(action, op.response, facts);
-          onOperation({ ...op, texts, ...(shown.outcome === undefined ? {} : { outcome: shown.outcome }), ...(shown.lines.length === 0 ? {} : { lines: shown.lines, opens: true }) });
+          const outcome = shown.outcome ?? (flow !== undefined && refused ? flow.refused(op.response) : undefined);
+          onOperation({ ...op, texts, ...(outcome === undefined ? {} : { outcome }), ...(shown.lines.length === 0 ? {} : { lines: shown.lines, opens: true }) });
         },
       );
       workbench.ended("runWorkbench", response);
@@ -174,6 +200,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
       if (s !== null && (s.commands.length > 0 || s.retry)) {
         onNotice(<OutcomeControls outcome={s} onRetry={() => startApply(entry, action === "stash-pop", null, false)} />);
       }
+      return response;
     } finally {
       busy.current = false;
     }
@@ -207,21 +234,64 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     void run(o.token, o.pop ? "stash-pop" : "stash-apply", { oid: o.entry.oid, selector: o.plan.selector }, o.entry);
   }
 
-  // ---- Create branch from stash (plan.md D7, FR-023) ----
+  // ---- Create branch from stash (plan.md D7, D10 0.1.8 flow, FR-023) ----
 
+  const branchReviewed = (o: Extract<Overlay, { kind: "branch" }>, response: BridgeResponse): Overlay => {
+    const reviewed = reviewedOf(response);
+    if (reviewed !== null) return { ...o, token: reviewed.token, plan: reviewed.plan, refusal: null, detail: false, inTheWay: null };
+    const inTheWay = inTheWayOf(response);
+    const reason = isObject(response.result) ? response.result.reason : undefined;
+    return { ...o, token: null, plan: null, refusal: inTheWay === null ? refusalText(response) : REFUSAL.checkoutSummary, detail: reason === "local-changes", inTheWay };
+  };
+  // The open review checks no name, so a name edit sends no review.
+  function reviewBranch(entry: StashEntry) {
+    void reviewLatest({ action: "stash-branch", stash: entry.oid, name: null }, (response) => setOverlay((o) => (o?.kind === "branch" && o.entry.oid === entry.oid ? branchReviewed(o, response) : o)));
+  }
+  function startBranch(entry: StashEntry, anchor: Element | null) {
+    show({ kind: "branch", entry, anchor, name: "", token: null, plan: null, refusal: null, detail: false, inTheWay: null, nameRefusal: null, failure: null, pending: false });
+    reviewBranch(entry);
+  }
   function confirmBranch(o: Extract<Overlay, { kind: "branch" }>) {
+    const t = target();
+    if (o.token === null || o.plan === null || o.pending || busy.current || t === null) return;
     // The 004 name rules run first (plan.md D10).
     const local = branchNameRefusal(o.name);
-    if (local !== null) return setOverlay({ ...o, refusal: local.code === "INVALID_REQUEST" ? BRANCH["invalid-name"] : BRANCH["reserved-name"], detail: false, inTheWay: null });
-    void reviewLatest({ action: "stash-branch", stash: o.entry.oid, name: o.name }, (response) => {
-      const reviewed = reviewedOf(response);
-      if (reviewed === null) {
-        const inTheWay = inTheWayOf(response);
-        const reason = isObject(response.result) ? response.result.reason : undefined;
-        return setOverlay((x) => (x?.kind === "branch" ? { ...x, refusal: inTheWay === null ? refusalText(response, o.name) : REFUSAL.checkoutSummary, detail: reason === "local-changes", inTheWay } : x));
+    if (local !== null) return setOverlay({ ...o, nameRefusal: local.code === "INVALID_REQUEST" ? BRANCH["invalid-name"] : BRANCH["reserved-name"] });
+    // Cancel, a new overlay, and another repository change `seq`. The run then goes on without its popover (D-2 (a)).
+    const mine = ++seq.current;
+    const open = () => seq.current === mine;
+    const { entry, name, token } = o;
+    setOverlay({ ...o, pending: true, nameRefusal: null, failure: null });
+    const facts: StashRunFacts = { oid: entry.oid, selector: o.plan.selector, branch: name, ...(o.plan.start === undefined ? {} : { start: o.plan.start }) };
+    const runWith = (workbenchToken: string, onProgress: OnProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken, start: true, name }, onProgress);
+    // The refused review of the one fallback.
+    let stopped: BridgeResponse | null = null;
+    const send = async (onProgress: OnProgress) => {
+      const first = await runWith(token, onProgress);
+      if (!fallbackOf(first) || !open()) return first;
+      const again = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, { action: "stash-branch", stash: entry.oid, name: null }), WORKBENCH_TRUST["stash-branch"], askTrust);
+      const reviewed = reviewedOf(again);
+      if (!open() || reviewed === null) {
+        stopped = again;
+        return first;
       }
-      close();
-      void run(reviewed.token, "stash-branch", { oid: o.entry.oid, selector: reviewed.plan.selector, branch: o.name, ...(reviewed.plan.start === undefined ? {} : { start: reviewed.plan.start }) }, o.entry);
+      facts.selector = reviewed.plan.selector;
+      if (reviewed.plan.start !== undefined) facts.start = reviewed.plan.start;
+      setOverlay((x) => (x?.kind === "branch" ? { ...x, token: reviewed.token, plan: reviewed.plan } : x));
+      return runWith(reviewed.token, onProgress);
+    };
+    void run(token, "stash-branch", facts, entry, { send, phase: "branch", close: () => open() && close(), refused: (response) => branchRunText(response, name) }).then((ended) => {
+      if (ended === null || !open() || !REFUSED_STATES.includes(ended.state)) return;
+      const review = stopped as BridgeResponse | null;
+      const input = inputRefusalOf(ended) !== null;
+      setOverlay((x) => {
+        if (x?.kind !== "branch") return x;
+        const idle = { ...x, pending: false };
+        if (review !== null) return branchReviewed(idle, review);
+        // Contract Δ3 "Run input" rule 6: the token stays unused, so a corrected name can use it.
+        return input ? { ...idle, nameRefusal: branchRunText(ended, name) } : { ...idle, failure: branchRunText(ended, name) };
+      });
+      if (review === null && !input) reviewBranch(entry);
     });
   }
 
@@ -260,7 +330,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
       ...extra,
     });
     return [
-      [item(MENU.apply, Download04Icon, () => startApply(entry, false, anchor)), item(MENU.pop, Upload04Icon, () => startApply(entry, true, anchor)), item(MENU.branch, GitBranchIcon, () => show({ kind: "branch", entry, anchor, name: "", refusal: null, detail: false, inTheWay: null }))],
+      [item(MENU.apply, Download04Icon, () => startApply(entry, false, anchor)), item(MENU.pop, Upload04Icon, () => startApply(entry, true, anchor)), item(MENU.branch, GitBranchIcon, () => startBranch(entry, anchor))],
       // Drop opens its dialog only after the review, so the menu returns the focus to the list first.
       [item(MENU.drop, Delete02Icon, () => startDrop(entry, anchor), { danger: true, keys: { aria: KEYS.delete.aria, text: MENU.dropKey }, onSelect: () => (done(false), reason === null && startDrop(entry, anchor)) })],
     ];
@@ -287,8 +357,8 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
         />
       )}
       {overlay?.kind === "apply" ? <ApplyPopover o={overlay} finalFocus={listFocus(overlay.anchor)} onChange={(restoreIndex) => startApply(overlay.entry, overlay.pop, overlay.anchor, restoreIndex)} onConfirm={() => confirmApply(overlay)} onCancel={close} /> : null}
-      {/* A pending review of the old name runs nothing. */}
-      {overlay?.kind === "branch" ? <BranchPopover o={overlay} finalFocus={listFocus(overlay.anchor)} onChange={(name) => show({ ...overlay, name, refusal: null, detail: false, inTheWay: null })} onConfirm={() => confirmBranch(overlay)} onCancel={close} /> : null}
+      {/* A name edit clears only the name refusal and keeps the pending open review. */}
+      {overlay?.kind === "branch" ? <BranchPopover o={overlay} finalFocus={listFocus(overlay.anchor)} onChange={(name) => setOverlay((o) => (o?.kind === "branch" ? { ...o, name, nameRefusal: null } : o))} onConfirm={() => confirmBranch(overlay)} onCancel={close} /> : null}
       {overlay?.kind === "drop" ? (
         <AlertConfirm
           title={DROP.title(overlay.plan.selector)}
@@ -417,9 +487,12 @@ function ApplyPopover({ o, finalFocus, onChange, onConfirm, onCancel }: PopoverP
 function BranchPopover({ o, finalFocus, onChange, onConfirm, onCancel }: PopoverParts & { o: Extract<Overlay, { kind: "branch" }>; onChange(name: string): void }) {
   const field = useRef<HTMLInputElement>(null);
   const error = useId();
-  const confirm = o.name === "" ? undefined : onConfirm;
+  const ready = o.token !== null;
+  const refused = o.refusal !== null;
+  const runs = ready && o.name !== "" && !o.pending;
+  const runFailure = o.refusal ?? o.failure;
   return (
-    <div className="contents" onKeyDown={ctrlEnter(confirm)}>
+    <div className="contents" onKeyDown={ctrlEnter(runs ? onConfirm : undefined)}>
       <ConfirmPopover
         open
         anchor={o.anchor}
@@ -428,8 +501,8 @@ function BranchPopover({ o, finalFocus, onChange, onConfirm, onCancel }: Popover
         keys={KEYS.primary}
         initialFocus={field}
         finalFocus={finalFocus}
-        onConfirm={onConfirm}
-        unavailable={o.name === "" ? { reason: null } : undefined}
+        onConfirm={refused ? undefined : onConfirm}
+        unavailable={!ready && !refused ? { reason: INTEGRATE.pending } : runs ? undefined : { reason: null }}
         onCancel={onCancel}
       >
         <p className="[overflow-wrap:anywhere]">{BRANCH.entry(o.entry.selector, shortId(o.entry.oid), o.entry.message)}</p>
@@ -439,19 +512,21 @@ function BranchPopover({ o, finalFocus, onChange, onConfirm, onCancel }: Popover
             ref={field}
             spellCheck={false}
             autoComplete="off"
-            aria-invalid={o.refusal !== null}
-            aria-describedby={o.refusal === null ? undefined : error}
+            readOnly={o.pending}
+            aria-invalid={o.nameRefusal !== null}
+            aria-describedby={o.nameRefusal === null ? undefined : error}
             className="h-(--h-button) rounded-sm border border-control-border bg-surface px-2"
             value={o.name}
             onChange={(event) => onChange(event.target.value)}
           />
         </label>
-        <p>{BRANCH.info(shortId(o.entry.parents[0] ?? ""))}</p>
-        {o.refusal === null ? null : (
+        {o.nameRefusal === null ? null : (
           <div id={error}>
-            <Refusal text={o.refusal} />
+            <Refusal text={o.nameRefusal} />
           </div>
         )}
+        <p>{BRANCH.info(shortId(o.entry.parents[0] ?? ""))}</p>
+        {runFailure === null ? null : <Refusal text={runFailure} />}
         {o.detail ? <p>{BRANCH.localChangesDetail}</p> : null}
         {/* The checkout check and the parent-3 check give the same refusal form, so no body names the cause. */}
         {o.inTheWay === null ? null : <PathList inTheWay={o.inTheWay} body={null} remedy={REFUSAL.checkoutRemedy} />}

@@ -31,7 +31,13 @@ export type DockedPanelProps = {
   /** The accessible name of the close button, such as "Close merge panel". */
   closeLabel: string;
   /** The primary action. A reason makes it unavailable and shows inline. A `quiet` reason (plan D15 running rule) shows only in the tooltip and the accessible description. */
-  primary: { label: string; reason: string | null; quiet?: boolean; onRun(): void };
+  primary?: { label: string; reason: string | null; quiet?: boolean; onRun(): void };
+  /** Controls in the head between the title and Close. A panel without `primary` has no foot. */
+  actions?: ReactNode;
+  /** A second action before the primary, such as Remove upstream (feature 017 plan.md D6). It has no key and its own reason. */
+  secondary?: { label: string; reason: string | null; quiet?: boolean; onRun(): void };
+  /** The foot button that closes the panel. The default is "Cancel". */
+  cancelLabel?: string;
   /** The control that opened the panel, such as the branch row of a menu. Without it, the panel takes the element that has focus when it mounts. */
   opener?: Element | null;
   /** Removes the panel. Focus then returns to the opener. */
@@ -39,8 +45,8 @@ export type DockedPanelProps = {
   children: ReactNode;
 };
 
-export function DockedPanel({ title, icon, closeLabel, primary, opener: given, onClose, children }: DockedPanelProps) {
-  const ids = { heading: useId(), reason: useId() };
+export function DockedPanel({ title, icon, closeLabel, primary, actions, secondary, cancelLabel = "Cancel", opener: given, onClose, children }: DockedPanelProps) {
+  const ids = { heading: useId(), reason: useId(), secondReason: useId() };
   const [opener] = useState(() => given ?? (typeof document === "undefined" ? null : document.activeElement));
   const section = useRef<HTMLElement>(null);
   const restore = () => {
@@ -58,8 +64,9 @@ export function DockedPanel({ title, icon, closeLabel, primary, opener: given, o
     flushSync(onClose);
     restore();
   };
-  const run = () => primary.reason === null && primary.onRun();
-  const quiet = primary.quiet === true && primary.reason !== null;
+  const run = () => primary !== undefined && primary.reason === null && primary.onRun();
+  const quiet = primary?.quiet === true && primary.reason !== null;
+  const secondQuiet = secondary?.quiet === true && secondary.reason !== null;
   return (
     <section
       ref={section}
@@ -86,27 +93,48 @@ export function DockedPanel({ title, icon, closeLabel, primary, opener: given, o
         <h2 id={ids.heading} className="flex-1 font-semibold">
           {title}
         </h2>
+        {actions}
         <IconButton icon={Cancel01Icon} label={closeLabel} keys={{ aria: "Escape", text: "Esc" }} onClick={close} />
       </div>
       {/* The panel takes its content height. Only this part scrolls, so the head and the foot stay visible. */}
       <div data-slot="panel-body" className="flex min-h-0 flex-col gap-2 overflow-auto p-3">
         {children}
       </div>
-      <div data-slot="panel-foot" className="flex shrink-0 items-center justify-end gap-2 border-t border-divider px-3 py-2">
-        {primary.reason === null ? null : (
-          <span id={ids.reason} className={quiet ? "sr-only" : "mr-auto text-muted-text"}>
-            {primary.reason}
-          </span>
-        )}
-        <Button variant="outline" onClick={close}>
-          Cancel
-        </Button>
-        <RunningTooltip reason={quiet ? primary.reason : null}>
-          <Button disabled={primary.reason !== null} focusableWhenDisabled aria-keyshortcuts={KEYS.primary.aria} aria-describedby={primary.reason === null ? undefined : ids.reason} onClick={run}>
-            {`${primary.label} (${KEYS.primary.text})`}
+      {primary === undefined ? null : (
+        <div data-slot="panel-foot" className="flex shrink-0 items-center justify-end gap-2 border-t border-divider px-3 py-2">
+          {primary.reason === null ? null : (
+            <span id={ids.reason} className={quiet ? "sr-only" : "mr-auto text-muted-text"}>
+              {primary.reason}
+            </span>
+          )}
+          {secondary === undefined || secondary.reason === null || secondary.reason === primary.reason ? null : (
+            <span id={ids.secondReason} className={secondQuiet ? "sr-only" : "mr-auto text-muted-text"}>
+              {secondary.reason}
+            </span>
+          )}
+          <Button variant="outline" onClick={close}>
+            {cancelLabel}
           </Button>
-        </RunningTooltip>
-      </div>
+          {secondary === undefined ? null : (
+            <RunningTooltip reason={secondQuiet ? secondary.reason : null}>
+              <Button
+                variant="outline"
+                disabled={secondary.reason !== null}
+                focusableWhenDisabled
+                aria-describedby={secondary.reason === null ? undefined : secondary.reason === primary.reason ? ids.reason : ids.secondReason}
+                onClick={() => secondary.reason === null && secondary.onRun()}
+              >
+                {secondary.label}
+              </Button>
+            </RunningTooltip>
+          )}
+          <RunningTooltip reason={quiet ? primary.reason : null}>
+            <Button disabled={primary.reason !== null} focusableWhenDisabled aria-keyshortcuts={KEYS.primary.aria} aria-describedby={primary.reason === null ? undefined : ids.reason} onClick={run}>
+              {`${primary.label} (${KEYS.primary.text})`}
+            </Button>
+          </RunningTooltip>
+        </div>
+      )}
     </section>
   );
 }

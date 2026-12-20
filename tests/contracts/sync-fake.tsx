@@ -61,6 +61,7 @@ export function snapshot(world: World): WorkspaceSnapshot {
     identity: { worktreeRoot: "C:\\repo", gitDirectory: "C:\\repo\\.git", commonDirectory: "C:\\repo\\.git", indexPath: "C:\\repo\\.git\\index", objectFormat: "sha1", refFormat: "files" },
     head: world.head,
     operationState: world.operationState,
+    bisect: "none",
     recoveryState: "ready",
     completeness: { state: "complete" },
     hunkEligibility: { eligible: true },
@@ -103,7 +104,7 @@ export function trackingList(world: World) {
   return { entries: world.branches.map((b) => ({ name: b.name, invalidUtf8: false, objectId: b.objectId, upstream: b.upstream, upstreamObjectId: b.upstreamObjectId, track: b.track, current: b.current })) };
 }
 
-/** Data-model §10 `readSyncSettings`. Feature 006 contract Δ12 adds `spelling`. */
+/** Data-model §10 `readSyncSettings`. Feature 006 contract Δ12 adds `spelling`. Feature 027 contract Δ2 adds `backgroundFetch`. */
 export const settings = (defaultPullAction: World["defaultPullAction"]) => ({
   sshClient: "git",
   defaultPullAction,
@@ -114,6 +115,7 @@ export const settings = (defaultPullAction: World["defaultPullAction"]) => ({
   defaultCloneFolder: null,
   lastCloneParent: null,
   spelling: { enabled: true, languages: ["en"] },
+  backgroundFetch: { enabled: false, minutes: 15, remotes: "default", available: true },
 });
 
 // Feature 002 contract Δ3: a linear history of `world.oids` with the checkout at row 0.
@@ -196,31 +198,40 @@ export async function unmountAll() {
 }
 
 /** Mounts the Workbench with a restored registration of `world`. The caller registers the DOM and imports the module first. */
-export async function mountWorkbench(module: WorkbenchModule, world: World, HistoryView: WorkbenchModule["HistoryViewMount"] = module.HistoryViewMount, props: { textScale?: number; clock?: Clock } = {}) {
+// `rerender` renders the same Workbench again with changed props, such as a feature 027 `backgroundFetch` event or a new `session`.
+type MountProps = { textScale?: number; clock?: Clock; backgroundFetch?: unknown; session?: number };
+export async function mountWorkbench(module: WorkbenchModule, world: World, HistoryView: WorkbenchModule["HistoryViewMount"] = module.HistoryViewMount, props: MountProps = {}) {
   const { createRoot } = await import("react-dom/client");
   const double = createSyncBridge(world);
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  await act(async () =>
+  const restored = Promise.resolve(succeeded(REGISTRATION));
+  let current = props;
+  const render = () =>
     root.render(
       <module.Workbench
         bridge={double.bridge as never}
-        restored={Promise.resolve(succeeded(REGISTRATION)) as never}
+        restored={restored as never}
         ChangesPane={module.ChangesPaneMount}
         ComparisonView={module.ComparisonViewMount}
         HistoryView={HistoryView}
         clock={NO_POLL}
-        {...props}
+        {...current}
       />,
-    ),
-  );
+    );
+  await act(async () => render());
   unmounts.push(async () => {
     await act(async () => root.unmount());
     host.remove();
   });
   await settle();
   await settle();
-  return double;
+  const rerender = async (next: MountProps) => {
+    current = { ...current, ...next };
+    await act(async () => render());
+    await settle();
+  };
+  return Object.assign(double, { rerender });
 }
 
 // Lets the responses settle, React commit, and the next animation frame run.

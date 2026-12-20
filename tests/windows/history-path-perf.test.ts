@@ -6,7 +6,8 @@
 // The cached repositories stay untouched: each case opens a copy below the fixture root.
 // Git's own time is the wall time of the service argv (`historySearchArgs`) with the view start points on stdin. The final count must equal its output.
 // "Cold" is the first search of a new app session, and the first Git run on a new copy. A cold run after a reboot (002 SC-006) is unverified.
-// The B1 to B3 memory base is a session on a one-commit repository with the same working files (002 SC-002).
+// The B1 to B3 memory base is the complete History of a session before its first search. Each search target has its own session (plan.md "Budget rules", user decisions 2026-12-11, 2026-12-16, 2026-12-17).
+// The one-commit base of 002 SC-002 (a session on a one-commit repository with the same working files) stays as a record only.
 // The shared steps, the CPU record, and the memory sampler are in path-tree-perf.ts.
 
 import { describe, expect, test } from "bun:test";
@@ -20,9 +21,9 @@ import { H1MP, H200KP, pathFixture } from "../git/history-path-fixtures";
 import { printOrigin } from "../origin";
 import { MOD } from "./cdp";
 import { descendants, processRecords, SETTLED } from "./installed-app";
-import { median, mib } from "./perf-memory";
+import { median, mib, splitText } from "./perf-memory";
 import { hasCommitGraph } from "./perf-fixtures";
-import { baseWindow, caseTimeout, cpuRecord, focusOn, gitRun, historyList, js, MIB, packaged, peak, press, probing, r1, record, RUNS, startSampler, STEP_LIMIT_MS, TASK, timed, until, windowMedian, WINDOW_MS, type Session } from "./path-tree-perf";
+import { baseWindow, caseTimeout, cpuRecord, focusOn, gitRun, held, historyList, ipcOf, ipcQuiet, js, MEMORY_RUNS, MIB, packaged, peak, plateau, press, probing, r1, record, RUNS, snapshot, startSampler, STEP_LIMIT_MS, TASK, timed, until, WINDOW_MS, type Held, type Session } from "./path-tree-perf";
 
 for (const source of ["../../src/git-service/commands.ts", "../../src/frontend/history/HistoryList.tsx", "../../src/frontend/history/HistoryFilter.tsx", "../../src/frontend/state/history-view.ts"]) printOrigin(source, import.meta.dir);
 
@@ -38,6 +39,7 @@ const B4_GONE_MS = 5_000;
 const CANCEL_RUNS = 5;
 // A bound of the test step, not a budget.
 const SEARCH_LIMIT_MS = 15 * 60_000;
+const FULL_LOAD_LIMIT_MS = 10 * 60_000;
 
 // ---- Page expressions (HistoryList.tsx, HistoryFilter.tsx `countText`) ----
 
@@ -105,7 +107,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
     return { count, cold: runs[0]!.ms, warm };
   }
 
-  // The 002 SC-002 base: the Arbareto bytes of a session on the same working files with a one-commit history.
+  // The 002 SC-002 one-commit base, a record only: the Arbareto bytes of a session on the same working files with a one-commit history.
   const bases = new Map<string, number>();
   async function base(spec: LargeSpec, w: World): Promise<number> {
     const known = bases.get(spec.name);
@@ -118,8 +120,8 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
     const s = await session(`${spec.name}-base`, repo, g(repo, ["rev-parse", "--show-toplevel"]).trim(), g(repo, ["rev-parse", "HEAD"]).trim());
     const sampler = startSampler(s.app.pid);
     try {
-      const bytes = await baseWindow(sampler);
-      console.log(`OBSERVATION ${TASK}: ${spec.name} memory base (one-commit repository): Arbareto ${mib(bytes)} MiB, median of ${WINDOW_MS / 1000} s`);
+      const { bytes, kinds } = await baseWindow(sampler);
+      console.log(`OBSERVATION ${TASK}: ${spec.name} memory base (one-commit repository, record only): Arbareto ${mib(bytes)} MiB, median of ${WINDOW_MS / 1000} s; split MiB: ${splitText(kinds)}`);
       bases.set(spec.name, bytes);
       return bytes;
     } finally {
@@ -137,7 +139,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
     await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v);
   }
   type Reply = { state: string; code?: string; result?: { matches?: number; startCount?: number } };
-  const reply = async (s: Session, command: string, n: number) => s.ipc.body<Reply>((await s.ipc.wait(command, n, STEP_LIMIT_MS))[n - 1]!);
+  const reply = async (s: Session, command: string, n: number) => ipcOf(s).body<Reply>((await ipcOf(s).wait(command, n, STEP_LIMIT_MS))[n - 1]!);
 
   // ---- B1, B2, B3, B9 ----
 
@@ -158,16 +160,58 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
             ...(spec === H1MP ? [{ label: `B3 F on the folder ${folder}`, key: "f", row: treeItem(`${folder}, 1`), path: folder, timeBudget: false }] : []),
           ];
           const git = new Map([...new Set(targets.map((t) => t.path))].map((path) => [path, oracle(w, path, `${tag}, ${path}`)]));
-          const baseBytes = await base(spec, w);
-          const s = await session(`${spec.name}-${graph}`, w.repo, w.top, w.first);
-          const sampler = startSampler(s.app.pid);
+          const oneCommit = await base(spec, w);
           const failures: string[] = [];
+          // The cold time: the first search of a session on the demand-loaded History (plan.md D6). This search also completes the History load.
+          const coldTarget = targets.find((t) => t.timeBudget)!;
+          const coldSession = await session(`${spec.name}-${graph}-cold`, w.repo, w.top, w.first);
           try {
-            const open = await reply(s, "open_history", 1);
+            const open = await reply(coldSession, "open_history", 1);
             expect({ state: open.state, startCount: open.result?.startCount }).toEqual({ state: "succeeded", startCount: w.input.split("\n").length - 1 });
-            await toFile(s, w);
-            let cold = true;
-            for (const t of targets) {
+            await toFile(coldSession, w);
+            await ipcQuiet(ipcOf(coldSession), "the loaded History");
+            const o = git.get(coldTarget.path)!;
+            await focusOn(coldSession.c, coldTarget.row, `the row of ${coldTarget.path}`);
+            const cpu = cpuRecord(coldSession.app.pid);
+            const [ms] = await timed(coldSession.c, `${coldTarget.key}-cold`, [`${COUNT} === ${js(finalText(o.count))}`], () => press(coldSession.c, coldTarget.key), SEARCH_LIMIT_MS);
+            const r = await reply(coldSession, "search_history", 1);
+            if (r.state !== "succeeded" || r.result?.matches !== o.count) throw new Error(`${coldTarget.label} cold: the search gave ${js(r)}, Git lists ${o.count} commits`);
+            cpu(`${tag}, ${coldTarget.label}, cold`);
+            console.log(`OBSERVATION ${TASK}: ${tag}, ${coldTarget.label}: cold (the first search of the session) ${r1(ms!)} ms, budget ${r1(b1(o.cold))} ms (Git run 0 ${r1(o.cold)} ms)`);
+            if (ms! > b1(o.cold)) failures.push(`${tag}, ${coldTarget.label}: cold ${r1(ms!)} ms`);
+          } finally {
+            await end(coldSession);
+          }
+          for (const t of targets) {
+            const s = await session(`${spec.name}-${graph}-${t.key}`, w.repo, w.top, w.first);
+            const sampler = startSampler(s.app.pid);
+            try {
+              const open = await reply(s, "open_history", 1);
+              expect({ state: open.state, startCount: open.result?.startCount }).toEqual({ state: "succeeded", startCount: w.input.split("\n").length - 1 });
+              await toFile(s, w);
+              await ipcQuiet(ipcOf(s), "the loaded History");
+              const { bytes: demandBytes, kinds: demandKinds } = await baseWindow(sampler);
+              console.log(`OBSERVATION ${TASK}: ${tag}, ${t.label}: memory of the demand-loaded History of its own session before its first search (record only): Arbareto ${mib(demandBytes)} MiB, median of ${WINDOW_MS / 1000} s; split MiB: ${splitText(demandKinds)}`);
+              // User decision 2026-12-16 (plan.md "Budgets"): the B1 to B3 memory base is the complete History in the same session. User decision 2026-12-17: each target has its own session.
+              await focusOn(s.c, historyList, "the History list");
+              const loads = ipcOf(s).finished("load_history").length;
+              const from = performance.now();
+              await press(s.c, "End");
+              for (let n = loads + 1; ; n++) {
+                const left = FULL_LOAD_LIMIT_MS - (performance.now() - from);
+                if (left <= 0) throw new Error(`${tag}: the History did not complete within ${FULL_LOAD_LIMIT_MS} ms of End`);
+                const r = await ipcOf(s).body<{ state: string; result?: { complete?: boolean; rows?: number } }>((await ipcOf(s).wait("load_history", n, left))[n - 1]!);
+                if (r.state !== "succeeded") throw new Error(`${tag}: load_history reply ${n} after End: ${js(r)}`);
+                if (r.result?.complete === true) break;
+              }
+              // End selects the last row after the complete reply (history-view.ts end()). A Home key before that select loses the race.
+              await until<boolean>(s.c, "the selected last commit after End", `(() => { const o = (${historyList})?.querySelector('[role=option][aria-selected=true]'); const n = o?.getAttribute('aria-setsize'); return n != null && n !== '-1' && o.getAttribute('aria-posinset') === n; })()`, (v) => v);
+              await toFile(s, w);
+              await ipcQuiet(ipcOf(s), "the complete History");
+              const sent = ipcOf(s).calls().length;
+              const { bytes: baseBytes, kinds } = await baseWindow(sampler);
+              console.log(`OBSERVATION ${TASK}: ${tag}, ${t.label}: memory base (the complete History of its own session before its first search): Arbareto ${mib(baseBytes)} MiB, median of ${WINDOW_MS / 1000} s; ${ipcOf(s).calls().length - sent} IPC calls in the window; split MiB: ${splitText(kinds)}`);
+              console.log(`RECORD ${TASK}: ${tag}, ${t.label}: the full History load (End to the complete list) added ${mib(baseBytes - demandBytes)} MiB to Arbareto (no budget); service ${mib(kinds.service - demandKinds.service)} MiB, renderer ${mib(kinds.wvRenderer - demandKinds.wvRenderer)} MiB`);
               const o = git.get(t.path)!;
               const done = `${COUNT} === ${js(finalText(o.count))}`;
               const series: number[] = [];
@@ -175,7 +219,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
               for (let run = 0; run <= RUNS + 1; run++) {
                 const probe = run === RUNS + 1;
                 await focusOn(s.c, t.row, `the row of ${t.path}`);
-                const searches = s.ipc.finished("search_history").length;
+                const searches = ipcOf(s).finished("search_history").length;
                 const cpu = cpuRecord(s.app.pid);
                 const from = Date.now();
                 let ms = 0;
@@ -189,12 +233,8 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
                 cpu(`${tag}, ${t.label}, run ${run}`);
                 const p = await peak(sampler, from, to);
                 grown = Math.max(grown, p.bytes - baseBytes);
-                console.log(`OBSERVATION ${TASK}: memory ${tag}, ${t.label}, run ${run}: peak Arbareto ${mib(p.bytes)} MiB, minus the base ${mib(p.bytes - baseBytes)} MiB; Git apart, peak ${mib(p.git)} MiB; split MiB: ${p.split}`);
-                if (!probe && run === 0 && cold && t.timeBudget) {
-                  cold = false;
-                  console.log(`OBSERVATION ${TASK}: ${tag}, ${t.label}: cold (the first search of the session) ${r1(ms)} ms, budget ${r1(b1(o.cold))} ms (Git run 0 ${r1(o.cold)} ms)`);
-                  if (ms > b1(o.cold)) failures.push(`${tag}, ${t.label}: cold ${r1(ms)} ms`);
-                } else if (!probe && run > 0) series.push(ms);
+                console.log(`OBSERVATION ${TASK}: memory ${tag}, ${t.label}, run ${run}: peak Arbareto ${mib(p.bytes)} MiB, minus the base of its own session ${mib(p.bytes - baseBytes)} MiB, minus the one-commit base ${mib(p.bytes - oneCommit)} MiB (record only); Git apart, peak ${mib(p.git)} MiB; split MiB: ${p.split}`);
+                if (!probe && run > 0) series.push(ms);
                 await press(s.c, "h", MOD.Ctrl | MOD.Shift);
                 await until<boolean>(s.c, "the cleared path filter", `${CHIP} === null && ${COUNT} === null && ${SETTLED}`, (v) => v);
               }
@@ -202,12 +242,27 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
               if (t.timeBudget && m > b1(o.warm)) failures.push(`${tag}, ${t.label}: warm median ${r1(m)} ms`);
               console.log(`OBSERVATION ${TASK}: ${tag}, ${t.label}: the most the view added ${mib(grown)} MiB, budget ${mib(SEARCH_BYTES)} MiB`);
               if (grown > SEARCH_BYTES) failures.push(`${tag}, ${t.label}: memory ${mib(grown)} MiB`);
+              // T069: the untimed memory runs, apart from the timed series, because a forced garbage collection changes timing.
+              const runs: Held[] = [];
+              for (let run = 1; run <= MEMORY_RUNS; run++) {
+                await focusOn(s.c, t.row, `the row of ${t.path}`);
+                const searches = ipcOf(s).finished("search_history").length;
+                await press(s.c, t.key);
+                await until<string | null>(s.c, "the final count", COUNT, (v) => v === finalText(o.count), SEARCH_LIMIT_MS);
+                const r = await reply(s, "search_history", searches + 1);
+                if (r.state !== "succeeded" || r.result?.matches !== o.count) throw new Error(`${t.label} memory run ${run}: the search gave ${js(r)}, Git lists ${o.count} commits`);
+                runs.push(await held(s.c, sampler, `${tag}, ${t.label}, memory run ${run}`));
+                await press(s.c, "h", MOD.Ctrl | MOD.Shift);
+                await until<boolean>(s.c, "the cleared path filter", `${CHIP} === null && ${COUNT} === null && ${SETTLED}`, (v) => v);
+              }
+              if (runs.length > 0) plateau(`${tag}, ${t.label}`, runs);
+              if (MEMORY_RUNS > 0) await snapshot(s.c, `${tag}, ${t.label}, after the searches`);
+            } finally {
+              await sampler.stop();
+              await end(s);
             }
-            expect(failures).toEqual([]);
-          } finally {
-            await sampler.stop();
-            await end(s);
           }
+          expect(failures).toEqual([]);
         },
         caseTimeout(spec === H1MP ? 240 : 60),
       );
@@ -227,14 +282,14 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
         const row = treeItem(`${basename(w.path)}, ${w.status}`);
         for (let run = 0; run < CANCEL_RUNS; run++) {
           await focusOn(s.c, row, "the file row");
-          const searches = s.ipc.finished("search_history").length;
+          const searches = ipcOf(s).finished("search_history").length;
           await press(s.c, "f");
           await focusOn(s.c, CANCEL, "the path search Cancel button");
           const during = descendants(s.app.pid).filter((r) => /^git/i.test(r.name));
           // The stop is the arrival of the search reply, read on the test clock: an upper bound.
           const sent = performance.now();
           const [shown] = await timed(s.c, `cancel-${run}`, [`!(${PATH_PROGRESS}) && ${CHIP} === null`], () => press(s.c, "Enter"));
-          await s.ipc.wait("search_history", searches + 1, STEP_LIMIT_MS);
+          await ipcOf(s).wait("search_history", searches + 1, STEP_LIMIT_MS);
           const stopped = performance.now() - sent;
           const r = await reply(s, "search_history", searches + 1);
           // A search that finished before Cancel is no valid run.

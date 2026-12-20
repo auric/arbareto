@@ -253,9 +253,9 @@ export function parseAheadBehind(stdout: Uint8Array): { ahead: number; behind: n
 }
 
 // Contract Δ3 read 8: `show-ref --verify REBASE_HEAD` prints "<oid> REBASE_HEAD" and LF.
-export function parseRebaseHead(stdout: Uint8Array, objectFormat: ObjectFormat): string | null {
+export function parseRebaseHead(stdout: Uint8Array, objectFormat: ObjectFormat, head: "REBASE_HEAD" | "CHERRY_PICK_HEAD" = "REBASE_HEAD"): string | null {
   const text = utf8.decode(stdout);
-  const suffix = " REBASE_HEAD\n";
+  const suffix = ` ${head}\n`;
   if (!text.endsWith(suffix)) return null;
   const oid = text.slice(0, -suffix.length);
   return isObjectId(oid, objectFormat) ? oid : null;

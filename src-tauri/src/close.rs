@@ -138,6 +138,30 @@ pub enum Mutation {
     StashPop,
     StashDrop,
     StashBranch,
+    // Feature 024 contract Δ3.
+    BisectStart,
+    BisectMark,
+    BisectNext,
+    BisectStop,
+    // Feature 025 contract Δ1.
+    SubmoduleAdd,
+    SubmoduleSync,
+    SubmoduleInit,
+    SubmoduleRemove,
+    SubmoduleLeftovers,
+    // Feature 022 contract Δ1.
+    PruneCheck,
+    ChangeRemote,
+    PruneBranches,
+    /// Feature 027 contract Δ4: a `sync` fetch with `background: true`.
+    BackgroundFetch,
+    // Feature 017 plan.md D9.
+    DeleteTag,
+    PushTag,
+    DeleteRemoteTag,
+    DeleteMergedBranches,
+    SetUpstream,
+    UnsetUpstream,
 }
 
 impl Mutation {
@@ -149,9 +173,18 @@ impl Mutation {
         kind: StartedKind,
         direction: Option<StartedDirection>,
         action: Option<StartedAction>,
+        background: Option<bool>,
     ) -> Option<Mutation> {
         use StartedAction as A;
         use StartedDirection::{Resolve, Stage, Unstage};
+        // Feature 027 contract Δ4: typify reads the `background: true` constant as a `bool`.
+        match (background, kind, direction, action) {
+            (None, ..) => {}
+            (Some(true), StartedKind::Sync, None, Some(A::Fetch)) => {
+                return Some(Mutation::BackgroundFetch);
+            }
+            _ => return None,
+        }
         Some(match (kind, direction, action) {
             (StartedKind::ApplyHunk, Some(Stage), None) => Mutation::HunkStaging,
             (StartedKind::ApplyHunk, Some(Unstage), None) => Mutation::HunkUnstaging,
@@ -172,6 +205,9 @@ impl Mutation {
                 A::Continue => Mutation::Continue,
                 A::Skip => Mutation::Skip,
                 A::DeleteRemoteBranch => Mutation::DeleteRemoteBranch,
+                A::PruneCheck => Mutation::PruneCheck,
+                A::PushTag => Mutation::PushTag,
+                A::DeleteRemoteTag => Mutation::DeleteRemoteTag,
                 _ => return None,
             },
             (StartedKind::Workbench, None, Some(action)) => match action {
@@ -205,6 +241,21 @@ impl Mutation {
                 A::StashPop => Mutation::StashPop,
                 A::StashDrop => Mutation::StashDrop,
                 A::StashBranch => Mutation::StashBranch,
+                A::BisectStart => Mutation::BisectStart,
+                A::BisectMark => Mutation::BisectMark,
+                A::BisectNext => Mutation::BisectNext,
+                A::BisectStop => Mutation::BisectStop,
+                A::SubmoduleAdd => Mutation::SubmoduleAdd,
+                A::SubmoduleSync => Mutation::SubmoduleSync,
+                A::SubmoduleInit => Mutation::SubmoduleInit,
+                A::SubmoduleRemove => Mutation::SubmoduleRemove,
+                A::SubmoduleLeftovers => Mutation::SubmoduleLeftovers,
+                A::RemoteChange => Mutation::ChangeRemote,
+                A::RemotePrune => Mutation::PruneBranches,
+                A::DeleteTag => Mutation::DeleteTag,
+                A::DeleteMergedBranches => Mutation::DeleteMergedBranches,
+                A::SetUpstream => Mutation::SetUpstream,
+                A::UnsetUpstream => Mutation::UnsetUpstream,
                 _ => return None,
             },
             _ => return None,
@@ -227,7 +278,11 @@ impl Mutation {
             | M::Abort
             | M::Continue
             | M::Skip
-            | M::DeleteRemoteBranch => StartedKind::Sync,
+            | M::DeleteRemoteBranch
+            | M::PruneCheck
+            | M::BackgroundFetch
+            | M::PushTag
+            | M::DeleteRemoteTag => StartedKind::Sync,
             M::Switch
             | M::CreateBranch
             | M::RenameBranch
@@ -257,7 +312,22 @@ impl Mutation {
             | M::StashApply
             | M::StashPop
             | M::StashDrop
-            | M::StashBranch => StartedKind::Workbench,
+            | M::StashBranch
+            | M::BisectStart
+            | M::BisectMark
+            | M::BisectNext
+            | M::BisectStop
+            | M::SubmoduleAdd
+            | M::SubmoduleSync
+            | M::SubmoduleInit
+            | M::SubmoduleRemove
+            | M::SubmoduleLeftovers
+            | M::ChangeRemote
+            | M::PruneBranches
+            | M::DeleteTag
+            | M::DeleteMergedBranches
+            | M::SetUpstream
+            | M::UnsetUpstream => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -314,6 +384,28 @@ impl Mutation {
             Mutation::StashPop => "Pop stash",
             Mutation::StashDrop => "Drop stash",
             Mutation::StashBranch => "Create branch from stash",
+            // Feature 024 plan.md D11. A `bisect-mark` frame does not name its mark, and D11 has no text for all marks.
+            Mutation::BisectStart => "Start bisect",
+            Mutation::BisectMark => "Mark commit",
+            Mutation::BisectNext => "Check out next commit",
+            Mutation::BisectStop => "Stop bisect",
+            // Feature 025 plan.md "Texts" closeNames.
+            Mutation::SubmoduleAdd => "Add submodule",
+            Mutation::SubmoduleSync => "Synchronize submodule URLs",
+            Mutation::SubmoduleInit => "Initialize submodule",
+            Mutation::SubmoduleRemove => "Remove submodule",
+            Mutation::SubmoduleLeftovers => "Remove leftovers",
+            Mutation::PruneCheck => "Prune",
+            Mutation::ChangeRemote => "Change remote",
+            Mutation::PruneBranches => "Prune branches",
+            Mutation::BackgroundFetch => "Background fetch",
+            // Feature 017 plan.md D12: G8a, G1 and G3 without the ellipsis, G33d, and G51a.
+            Mutation::DeleteTag => "Delete tag",
+            Mutation::PushTag => "Push tag",
+            Mutation::DeleteRemoteTag => "Delete tag on remote",
+            Mutation::DeleteMergedBranches => "Delete branches",
+            Mutation::SetUpstream => "Set upstream",
+            Mutation::UnsetUpstream => "Remove upstream",
         }
     }
 }
@@ -368,8 +460,14 @@ impl Running {
     }
 
     /// The running mutations, sorted and without repeats.
+    /// Feature 027 contract Δ4: a background fetch does not join the close confirmation list.
     pub fn mutations(&self) -> Vec<Mutation> {
-        let mut mutations: Vec<Mutation> = self.lock().values().copied().collect();
+        let mut mutations: Vec<Mutation> = self
+            .lock()
+            .values()
+            .copied()
+            .filter(|mutation| *mutation != Mutation::BackgroundFetch)
+            .collect();
         mutations.sort();
         mutations.dedup();
         mutations
@@ -814,8 +912,18 @@ mod tests {
                 Some(A::DeleteRemoteBranch),
                 "Delete remote branch",
             ),
+            // Feature 022 contract Δ1.
+            (StartedKind::Sync, None, Some(A::PruneCheck), "Prune"),
+            // Feature 017 plan.md D9 and D12: G1 and G3 without the ellipsis.
+            (StartedKind::Sync, None, Some(A::PushTag), "Push tag"),
+            (
+                StartedKind::Sync,
+                None,
+                Some(A::DeleteRemoteTag),
+                "Delete tag on remote",
+            ),
         ] {
-            let mutation = Mutation::of(kind, direction, action).expect("a valid frame");
+            let mutation = Mutation::of(kind, direction, action, None).expect("a valid frame");
             assert_eq!(mutation.kind(), Some(kind), "{name}");
             let text = prompt(&[mutation]).text;
             assert_eq!(
@@ -833,12 +941,18 @@ mod tests {
         let pulls = running(&[
             (
                 OPERATION,
-                Mutation::of(StartedKind::Sync, None, Some(StartedAction::Pull)).expect("pull"),
+                Mutation::of(StartedKind::Sync, None, Some(StartedAction::Pull), None)
+                    .expect("pull"),
             ),
             (
                 OTHER,
-                Mutation::of(StartedKind::Sync, None, Some(StartedAction::Integrate))
-                    .expect("integrate"),
+                Mutation::of(
+                    StartedKind::Sync,
+                    None,
+                    Some(StartedAction::Integrate),
+                    None,
+                )
+                .expect("integrate"),
             ),
         ]);
         assert_eq!(
@@ -888,6 +1002,25 @@ mod tests {
             (A::StashPop, "Pop stash"),
             (A::StashDrop, "Drop stash"),
             (A::StashBranch, "Create branch from stash"),
+            // Feature 024 contract Δ3 and plan.md D11.
+            (A::BisectStart, "Start bisect"),
+            (A::BisectMark, "Mark commit"),
+            (A::BisectNext, "Check out next commit"),
+            (A::BisectStop, "Stop bisect"),
+            // Feature 025 contract Δ1 and plan.md D8. The names are plan.md "Texts" rows.
+            (A::SubmoduleAdd, "Add submodule"),
+            (A::SubmoduleSync, "Synchronize submodule URLs"),
+            (A::SubmoduleInit, "Initialize submodule"),
+            (A::SubmoduleRemove, "Remove submodule"),
+            (A::SubmoduleLeftovers, "Remove leftovers"),
+            // Feature 022 contract Δ1.
+            (A::RemoteChange, "Change remote"),
+            (A::RemotePrune, "Prune branches"),
+            // Feature 017 plan.md D9 and D12: G8a, G33d, and G51a.
+            (A::DeleteTag, "Delete tag"),
+            (A::DeleteMergedBranches, "Delete branches"),
+            (A::SetUpstream, "Set upstream"),
+            (A::UnsetUpstream, "Remove upstream"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))
@@ -902,7 +1035,7 @@ mod tests {
                 ),
             ]);
         for (kind, direction, action, name) in cases {
-            let mutation = Mutation::of(kind, direction, action).expect("a valid frame");
+            let mutation = Mutation::of(kind, direction, action, None).expect("a valid frame");
             assert_eq!(mutation.kind(), Some(kind), "{name}");
             assert_eq!(
                 prompt(&[mutation]).text,
@@ -940,13 +1073,17 @@ mod tests {
             (StartedKind::Sync, None, Some(A::Mergetool)),
             // Feature 011 plan.md D9.
             (StartedKind::Workbench, None, Some(A::DeleteRemoteBranch)),
+            // Feature 022 contract Δ1.
+            (StartedKind::Workbench, None, Some(A::PruneCheck)),
+            (StartedKind::Sync, None, Some(A::RemoteChange)),
+            (StartedKind::Sync, None, Some(A::RemotePrune)),
             (StartedKind::ApplyFiles, None, None),
             (StartedKind::ApplyFiles, Some(Resolve), None),
             (StartedKind::ApplyFiles, Some(Stage), Some(A::Switch)),
             (StartedKind::Commit, None, Some(A::ConfigSave)),
         ] {
             assert_eq!(
-                Mutation::of(kind, direction, action),
+                Mutation::of(kind, direction, action, None),
                 None,
                 "{kind:?} {direction:?} {action:?}"
             );
@@ -961,7 +1098,7 @@ mod tests {
             "Clone is running. Arbareto cannot guarantee a rollback if you interrupt it. The repository can keep a part of the change."
         );
         let fetch =
-            Mutation::of(StartedKind::Sync, None, Some(StartedAction::Fetch)).expect("fetch");
+            Mutation::of(StartedKind::Sync, None, Some(StartedAction::Fetch), None).expect("fetch");
         assert_eq!(
             prompt(&running(&[(OPERATION, Mutation::Clone), (OTHER, fetch)]).mutations()).text,
             "Fetch and Clone are running. Arbareto cannot guarantee a rollback if you interrupt them. The repository can keep a part of the change."
@@ -990,11 +1127,49 @@ mod tests {
             (StartedKind::ApplyHunk, Some(Stage), fetch),
         ] {
             assert_eq!(
-                Mutation::of(kind, direction, action),
+                Mutation::of(kind, direction, action, None),
                 None,
                 "{kind:?} {direction:?} {action:?}"
             );
         }
+    }
+
+    /// Feature 027 contract Δ4: only a `sync` frame with action `fetch` carries `background: true` (`channel.ts` `directionRule`).
+    #[test]
+    fn only_a_sync_fetch_with_background_true_names_a_background_fetch() {
+        use StartedAction as A;
+        let fetch = (StartedKind::Sync, None, Some(A::Fetch));
+        assert_eq!(
+            Mutation::of(fetch.0, fetch.1, fetch.2, Some(true)),
+            Some(Mutation::BackgroundFetch)
+        );
+        assert_eq!(Mutation::BackgroundFetch.kind(), Some(StartedKind::Sync));
+        assert_eq!(Mutation::of(fetch.0, fetch.1, fetch.2, Some(false)), None);
+        for (kind, direction, action) in [
+            (StartedKind::Sync, None, Some(A::FetchAll)),
+            (StartedKind::Sync, None, Some(A::Pull)),
+            (StartedKind::Sync, None, Some(A::Push)),
+            (StartedKind::Workbench, None, Some(A::Switch)),
+            (StartedKind::Commit, None, None),
+        ] {
+            assert_eq!(
+                Mutation::of(kind, direction, action, Some(true)),
+                None,
+                "{kind:?} {direction:?} {action:?}"
+            );
+        }
+    }
+
+    /// Feature 027 contract Δ4: a background fetch does not join the close confirmation list. A close cancels it.
+    #[test]
+    fn a_background_fetch_is_not_in_the_close_list() {
+        let running = running(&[(OPERATION, Mutation::BackgroundFetch)]);
+        assert!(running.mutations().is_empty());
+        for request in CLOSING {
+            assert_eq!(decide(request, &running, &no_prompt()), Decision::Close);
+        }
+        running.started(OTHER, Mutation::Fetch);
+        assert_eq!(running.mutations(), [Mutation::Fetch]);
     }
 
     #[test]
@@ -1064,6 +1239,7 @@ mod tests {
                 kind: "commit",
                 worktree_root: &fixture.path("repo"),
                 common_directory: &common,
+                background: false,
             },
             markers.epoch(),
             &identity,

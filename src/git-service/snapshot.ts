@@ -14,6 +14,7 @@ import { Count, Fingerprint, Identifier } from "../contracts/operations";
 import { IndexFormatError, splitIndexLink, type ObjectFormat } from "./eligibility";
 import type { GitInstallation } from "./git-installation";
 import { noFileId } from "./index-lock";
+import type { StopKind } from "./rebase-state";
 
 export type { ObjectFormat } from "./eligibility";
 
@@ -120,7 +121,7 @@ type FileIdentity = Pick<BigIntStats, "dev" | "ino">;
 // Opens a regular file without following a final link. O_NONBLOCK keeps a file replaced by a FIFO from blocking the open.
 // Bun on Windows defines neither flag, so the open follows a final reparse point. `expected` then detects a swapped path.
 // `no-identity`: a sentinel `ino` on either side makes the compare prove nothing (contract §6). It never retries.
-async function openRegular(path: string | Buffer, expected?: FileIdentity) {
+export async function openRegular(path: string | Buffer, expected?: FileIdentity) {
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   const stat = await handle.stat({ bigint: true });
   if (!stat.isFile()) {
@@ -400,6 +401,8 @@ export interface Observation {
   workingVersions: readonly WorkingVersion[];
   policyFingerprint: string | null;
   operationState: OperationState;
+  // Feature 023 plan.md D8 stop kind. Present only while `operationState` is `rebasing`.
+  rebaseKind?: StopKind;
   completeness: Completeness;
   // Number of status entries in the snapshot, all pages included.
   entryCount: number;
@@ -413,6 +416,7 @@ export interface ChangeSnapshot extends Observation {
 }
 
 // Contract §8 "Token invalidation": HEAD, `indexFingerprint`, `policyFingerprint`, `operationState`, and the bound `workingVersions`.
+// Feature 023 plan.md D10: the stop kind is part of the staging bound.
 function observationDigest(o: Observation): string {
   const d = new Digest()
     .field("headState", o.head.state)
@@ -421,6 +425,7 @@ function observationDigest(o: Observation): string {
     .field("index", o.indexFingerprint?.digest ?? null)
     .field("policy", o.policyFingerprint)
     .field("operationState", o.operationState)
+    .field("rebaseKind", o.rebaseKind ?? null)
     .field("workingVersions", o.workingVersions.length);
   for (const w of o.workingVersions) {
     d.field("path", w.path).field("exists", w.exists);

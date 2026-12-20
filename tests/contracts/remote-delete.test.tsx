@@ -139,14 +139,17 @@ async function progress(run: { args: unknown[] }, phase: string) {
 }
 
 describe("entry points (plan D1, FR-001)", () => {
-  test("the remote-tracking menu holds X1 last in group 2, in the danger style, with the trash icon and the key text Del", async () => {
+  test("the remote-tracking menu holds X1 in group 2 before the 017 G20 item, in the danger style, with the trash icon and the key text Del", async () => {
     await mountWorkbench(workbench, deleteWorld());
     await contextMenu(await sidebarRow("origin/feature"));
     const groups = [...document.querySelectorAll('[data-slot="dropdown-menu-content"] [data-slot="dropdown-menu-group"]')].map((g) => [...g.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(itemLabel));
     expect(groups).toEqual([
       ["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/feature…"],
-      ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…"],
+      // Feature 017 plan D1: G20 follows X1. Feature 016 spec FR-031: the compare item follows Add worktree for this branch….
+      ["Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Delete remote branch…", "Delete branches merged into origin/feature…"],
       ["Copy branch name"],
+      // Feature 019 FR-051.
+      ["Show only this branch's history"],
     ]);
     const item = openMenuItems().find((i) => itemLabel(i) === "Delete remote branch…")!;
     expect(item.getAttribute("data-danger")).toBe("true");

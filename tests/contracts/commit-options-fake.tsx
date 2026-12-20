@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 020 T022, T025, T028, T034: the Commit tray double of the commit options renderer tests. The caller registers the DOM first.
+// Seams that T037 must match: the tray takes `fixup: { value, onChange }` beside `amend` (data-model §1 fields), and its bridge gains the four reads of contract Δ4 to Δ7.
+// `arbareto.signoff.v1` holds a JSON array of `worktreeKey` values. The picker is a listbox of `option` rows that show the summary line only. Add Signed-off-by is a `menuitemcheckbox`.
+// Unavailable items state their reason through `aria-describedby`. The replace confirmation is an `alertdialog`. Enter on the author field applies the value.
+
+import { act } from "react";
+import { ReadCommitIdentityResult, ReadCommitTemplateResult, ReadEarlierMessagesResult } from "../../src/contracts/envelope";
+import { words } from "../../src/contracts/spell-words";
+import type { BridgeResponse } from "../../src/frontend/bridge";
+import type { Amend } from "../../src/frontend/state/workbench";
+import { commitReviewed, contractChecked, fixtureId } from "./bridge-contract";
+import { describedBy, typeInto } from "./commit-fake";
+import { button, click, itemLabel, press, settle, text } from "./sync-fake";
+
+export { describedBy, typeInto };
+
+export const KEY = "a".repeat(64);
+export const OTHER_KEY = "b".repeat(64);
+export const TARGET = { repositoryId: fixtureId(1), repositoryGeneration: 1 };
+export const HEAD = { state: "branch", target: "refs/heads/main", oid: "1".repeat(40) } as const;
+export const COMMIT_LABEL = "Commit (Ctrl+Enter)";
+export const PUSH_LABEL = "Commit and push";
+
+export const ok = (result: unknown): BridgeResponse => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "succeeded", result }) as BridgeResponse;
+export const failed = (code: string, state = "failed", result?: unknown): BridgeResponse => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state, code, ...(result === undefined ? {} : { result }) }) as BridgeResponse;
+// The fixtures pass the contract result schemas, so no test answers with an invented form.
+export const identity = (result: unknown) => ok(ReadCommitIdentityResult.parse(result));
+export const template = (result: unknown) => ok(ReadCommitTemplateResult.parse(result));
+export const earlier = (result: Partial<{ state: string; entries: { oid: string; text: string }[]; scanned: number; partial: boolean; excluded: number; keys: string[] }>) =>
+  ok(ReadEarlierMessagesResult.parse({ state: "listed", entries: [], scanned: 0, partial: false, excluded: 0, ...result }));
+
+// The author and the committer differ, so each test sees which one the tray uses.
+export const AUTHOR = { name: "Lee Sample", email: "lee@example.com", nameKey: "author.name", emailKey: "author.email" };
+export const COMMITTER = { name: "Dana Sample", email: "dana@example.com", nameKey: "user.name", emailKey: "user.email" };
+export const IDENTITY = { author: AUTHOR, committer: COMMITTER };
+const REPORT = { generation: 1, programs: {}, state: "approved", persistence: "repository", approvalRequired: { reads: false, commit: false, sync: false }, entries: [], hooks: [], trustId: "trust-1" };
+
+export type Fixup = { kind: "fixup" | "squash"; oid: string; shortId: string; subject: string };
+type Call = { operation: string; args: unknown[]; payload: Record<string, unknown>; resolve(response: BridgeResponse): void; done: boolean };
+type Answer = ((payload: Record<string, unknown>) => BridgeResponse | undefined) | undefined;
+export type TraySetup = {
+  worktreeKey?: string;
+  head?: typeof HEAD | { state: "unborn"; target: string };
+  operationState?: string;
+  amend?: Amend | null;
+  fixup?: Fixup | null;
+  /** The draft before the first render. */
+  draft?: string;
+  /** Answers by operation. A missing entry keeps the call pending. Defaults: `readCommitIdentity` gives `IDENTITY`, `readCommitTemplate` gives `unset`. */
+  answers?: Record<string, Answer>;
+  spelling?: unknown;
+  onPush?: () => void;
+};
+
+const unmounts: (() => Promise<void>)[] = [];
+/** Unmounts every tray and clears `localStorage`. Call it in `afterEach`. */
+export async function unmountTrays() {
+  for (const unmount of unmounts.splice(0)) await unmount();
+  localStorage.clear();
+}
+
+/** Mounts `CommitTray` alone, as `commit-and-push.test.tsx` does. Each bridge call waits unless `answers` answers it. */
+export async function mountTray(setup: TraySetup = {}) {
+  const { createRoot } = await import("react-dom/client");
+  const { CommitTray } = await import("../../src/frontend/commit/CommitTray");
+  const { createDrafts } = await import("../../src/frontend/state/drafts");
+  const calls: Call[] = [];
+  const answers: Record<string, Answer> = { readCommitIdentity: () => identity(IDENTITY), readCommitTemplate: () => template({ state: "unset" }), ...setup.answers };
+  const bridge = contractChecked(
+    new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          (...args: unknown[]) =>
+            new Promise<BridgeResponse>((resolve) => {
+              const operation = String(name);
+              const payload = (typeof args[1] === "object" && args[1] !== null ? args[1] : {}) as Record<string, unknown>;
+              const call: Call = { operation, args, payload, resolve: (r) => ((call.done = true), resolve(r)), done: false };
+              calls.push(call);
+              const auto = answers[operation]?.(payload);
+              if (auto !== undefined) call.resolve(auto);
+            }),
+      },
+    ),
+  );
+  const drafts = createDrafts({ write: async () => "saved", remove: async () => "saved", read: async () => null } as never);
+  const worktreeKey = setup.worktreeKey ?? KEY;
+  if (setup.draft !== undefined) await drafts.change(worktreeKey, setup.draft);
+  const state = { amend: setup.amend ?? null, fixup: setup.fixup ?? null, worktreeKey, operationState: setup.operationState ?? "normal" };
+  const pushes: number[] = [];
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const props = () => ({
+    bridge,
+    target: TARGET,
+    snapshotId: fixtureId(0x301),
+    worktreeKey: state.worktreeKey,
+    drafts,
+    head: setup.head ?? HEAD,
+    staged: 1,
+    status: null,
+    operationState: state.operationState,
+    requestTrust: async () => true,
+    onPush: setup.onPush ?? (() => void pushes.push(1)),
+    amend: { value: state.amend, onChange: (next: Amend | null) => ((state.amend = next), draw()) },
+    fixup: { value: state.fixup, onChange: (next: Fixup | null) => ((state.fixup = next), draw()) },
+    ...(setup.spelling === undefined ? {} : { spelling: setup.spelling }),
+  });
+  const draw = () => root.render(<CommitTray {...(props() as unknown as Parameters<typeof CommitTray>[0])} />);
+  await act(async () => draw());
+  await settle();
+  unmounts.push(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+  const field = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')!;
+  /** Resolves the oldest open call of `operation`. */
+  const reply = async (operation: string, response: BridgeResponse) => {
+    const call = calls.find((c) => c.operation === operation && !c.done);
+    if (call === undefined) throw new Error(`no open ${operation} call; calls: ${calls.map((c) => c.operation).join(" | ")}`);
+    await act(async () => call.resolve(response));
+    await settle();
+  };
+  const set = async (fields: Partial<typeof state>) => {
+    Object.assign(state, fields);
+    await act(async () => draw());
+    await settle();
+  };
+  const callsOf = (operation: string) => calls.filter((c) => c.operation === operation);
+  return { host, calls, callsOf, reply, set, state, drafts, field, pushes };
+}
+export type Tray = Awaited<ReturnType<typeof mountTray>>;
+
+/** The draft text of `key`, or the empty string. */
+export const draftText = (t: Tray, key = KEY) => t.drafts.draft(key)?.text ?? "";
+
+/** True when a click on the control starts nothing: it is disabled, or it is focusable while disabled. */
+export const unavailable = (element: Element) => element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true";
+
+/** An open menu item of any item role by its label without its reason. */
+export function optionItem(label: string): HTMLElement {
+  const found = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]')].filter((e) => itemLabel(e) === label);
+  if (found.length !== 1) throw new Error(`expected one menu item "${label}", found ${found.length}`);
+  return found[0]!;
+}
+export const openMenu = (t: Tray) => click(button("Commit options", t.host));
+/** Escape on the focused element, then on a menu that stays open, with the house `press` (keydown and keyup with `keyCode`). */
+export async function closeMenus() {
+  await press(document.activeElement ?? document.body, "Escape");
+  const menu = document.querySelector('[role="menu"]');
+  if (menu !== null) await press(menu, "Escape");
+}
+
+export const alertDialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+export const commitReason = (t: Tray) => describedBy(button(COMMIT_LABEL, t.host));
+
+/** Runs Commit up to the `commit` response. */
+export async function commitWith(t: Tray, response: BridgeResponse, label = COMMIT_LABEL) {
+  await click(button(label, t.host));
+  await t.reply("readTrust", ok(REPORT));
+  await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
+  await t.reply("commit", response);
+}
+
+/** A 006 `Spelling` double: the engine marks the listed words with the 006 word split (`words`, contract spell-words.ts). The 006 tests cover the real engine. */
+export function spellingDouble(misspelt: readonly string[]) {
+  const listeners = new Set<() => void>();
+  let view = { text: "", marks: [] as ReturnType<typeof words>, composing: false, limited: false };
+  const engine = {
+    subscribe: (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener)),
+    view: () => view,
+    show: () => {},
+    setComposing: () => {},
+    suggest: async () => [],
+    setText: (value: string) => {
+      view = { ...view, text: value, marks: words(value).filter((w) => misspelt.includes(w.raw)) };
+      for (const listener of listeners) listener();
+    },
+  };
+  const store = { subscribe: () => () => {}, state: () => null, ignore: () => {}, add: () => {} };
+  return { engine, store };
+}
+export const spellMarks = (t: Tray) => [...t.host.querySelectorAll('[data-slot="spell-mark"]')].map((e) => e.textContent);
+
+export { button, click, settle, text };

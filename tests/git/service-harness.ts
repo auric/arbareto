@@ -19,7 +19,11 @@ import {
   ReadCommitFileResult,
   ReadDictionaryResult,
   ReadGitSettingsResult,
+  ReadRebaseRangeResult,
   ReadStashesResult,
+  ReadBisectResult,
+  ReadWorkingFileResult,
+  SearchFilesResult,
   ReadWorktreesResult,
   RemoveDictionaryResult,
   ReviewCommitResult,
@@ -28,6 +32,7 @@ import {
 } from "../../src/contracts/envelope";
 import { PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
 import { isObject } from "../../src/contracts/strict-json";
+import type { TemplateOpener } from "../../src/git-service/commit-options";
 import type { StartedReply, WalkDeadline } from "../../src/git-service/git-runner";
 import type { HunkCheckpoint } from "../../src/git-service/hunk-publish";
 import * as registrationModule from "../../src/git-service/registration";
@@ -38,6 +43,7 @@ import { printOrigin } from "../origin";
 import { createBunRunner, createTrustStore, type BunRunner, type CallMatch, type TrustStore } from "./bun-runner";
 import { FIXTURE_GLOBAL_CONFIG, FIXTURE_HOME, FIXTURE_ROOT, fixtureDir, fixtureEnv, serviceEnv } from "./fixture-root";
 import { fixtureGitPath, GIT } from "./git-binary";
+import { UpdateCheckResult } from "../../src/contracts/update-check";
 import { gitOpenssl } from "./http-401";
 import { sshTools } from "../support/ssh-server";
 
@@ -410,10 +416,17 @@ export interface ServiceSeams {
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
   // The in-process checkpoint observer of `src/git-service/stash.ts` (feature 015 plan.md D8). The service awaits it right before each stash removal step.
   stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
+  // Feature 020 T032: the template file open of `readCommitTemplate`, so a case counts the opens.
+  templateOpener?: TemplateOpener;
+  // The in-process checkpoint observer of `src/git-service/submodule-manage.ts` (feature 025 plan.md D4). The service awaits it before the fresh check of each step.
+  submoduleManageCheckpoint?: (step: number) => Promise<void> | void;
   // Feature 002 contract Δ5 `HISTORY_VIEW_COMMITS`, lowered for a test (T022).
   historyViewCommits?: number;
   // The expected matches of each matching probe run, changed for a probe mismatch (T033).
   historyProbeRuns?: SessionOptions["historyProbeRuns"];
+  // Feature 019 T016: the header and date probe runs, changed for a probe mismatch.
+  historyHeaderRuns?: SessionOptions["historyHeaderRuns"];
+  historyDateRuns?: SessionOptions["historyDateRuns"];
   // Feature 006 plan.md D5 (T019): the owned dictionary folder. Without it, the dictionary operations get SERVICE_UNAVAILABLE.
   dictionaryFolder?: string;
   // A synthetic catalog. The service does not parse it, so a case can name an `http:` URL.
@@ -424,8 +437,14 @@ export interface ServiceSeams {
   dictionaryTimer?: SessionOptions["dictionaryTimer"];
   // Feature 013 plan.md D6: the owned revisions folder. Without it, "Open this version" and Save as get SERVICE_UNAVAILABLE.
   revisionsFolder?: string;
+  // Feature 023 plan.md D15: the observer between the run's observe and Git's start.
+  rebaseCheckpoint?: SessionOptions["rebaseCheckpoint"];
+  // Feature 023 plan.md D5: the double's `<launch>/rebase-plans`. `openService` sets it.
+  rebasePlansFolder?: string;
   // Feature 013: lower bounds for a test (REVISION_FILE_BYTES, SAVE_TOTAL_BYTES).
   fileToolLimits?: SessionOptions["fileToolLimits"];
+  // Feature 027: the injected clock, network facts, and result receiver of the background fetch.
+  background?: SessionOptions["background"];
 }
 
 // Contract §12 "Update protocol" step 5 and "Trust": `folder-check` comes before the folder check of a `reuse` row, `clone-check` before the clone check of a row,
@@ -515,7 +534,11 @@ export interface WorkspaceResult {
   identity: { worktreeRoot: string; gitDirectory: string; commonDirectory: string; indexPath: string; objectFormat: "sha1" | "sha256"; refFormat: "files" | "reftable" };
   head: Head;
   operationState: string;
+  // Feature 017 T041: present only for `cherry-picking` with the sequencer folder.
+  sequence?: true;
   recoveryState: string;
+  // Feature 024 data-model §1.
+  bisect: "none" | "active" | "unknown";
   completeness: Completeness;
   hunkEligibility: { eligible: true } | { eligible: false; reason: "sparse-index" | "split-index" | "index-change-hook" | "executable-monitor" | "unqualified-monitor" };
   location: { kind: "native" } | { kind: "wsl"; distro: string; git: { path: string; version: string } };
@@ -569,6 +592,8 @@ type Registration = ServiceResponse<RegistrationResult | Refusal>;
 
 export interface Service {
   runner: BunRunner;
+  // Feature 027: the schedule inputs that the shell frames of contract Δ1 to Δ3 will carry.
+  background: ReturnType<typeof createSession>["background"];
   trustStore: TrustStore;
   sessionId: string;
   responses: ServiceResponse[];
@@ -636,6 +661,15 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   removeDictionary: RemoveDictionaryResult,
   // Feature 015 contract Δ3 (T028).
   readStashes: ReadStashesResult,
+  // Feature 018 contract Δ4 (T046).
+  checkForUpdate: UpdateCheckResult,
+  // Feature 024 contract Δ2.
+  readBisect: ReadBisectResult,
+  // Feature 023 contract Δ3 (T014).
+  readRebaseRange: ReadRebaseRangeResult,
+  // Feature 026 contract Δ1, Δ2.
+  searchFiles: SearchFilesResult,
+  readWorkingFile: ReadWorkingFileResult,
 };
 
 export async function openService(options: OpenOptions): Promise<Service> {
@@ -739,14 +773,21 @@ export async function openService(options: OpenOptions): Promise<Service> {
     ...(options.submoduleWorkPerTarget === undefined ? {} : { submoduleWorkPerTarget: options.submoduleWorkPerTarget }),
     ...(options.revertCheckpoint === undefined ? {} : { revertCheckpoint: options.revertCheckpoint }),
     ...(options.stashCheckpoint === undefined ? {} : { stashCheckpoint: options.stashCheckpoint }),
+    ...(options.templateOpener === undefined ? {} : { templateOpener: options.templateOpener }),
+    ...(options.submoduleManageCheckpoint === undefined ? {} : { submoduleManageCheckpoint: options.submoduleManageCheckpoint }),
     ...(options.historyViewCommits === undefined ? {} : { historyViewCommits: options.historyViewCommits }),
     ...(options.historyProbeRuns === undefined ? {} : { historyProbeRuns: options.historyProbeRuns }),
+    ...(options.historyHeaderRuns === undefined ? {} : { historyHeaderRuns: options.historyHeaderRuns }),
+    ...(options.historyDateRuns === undefined ? {} : { historyDateRuns: options.historyDateRuns }),
     ...(options.dictionaryFolder === undefined ? {} : { dictionaryFolder: options.dictionaryFolder }),
     ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.dictionaryTimer === undefined ? {} : { dictionaryTimer: options.dictionaryTimer }),
     ...(options.revisionsFolder === undefined ? {} : { revisionsFolder: options.revisionsFolder }),
     ...(options.fileToolLimits === undefined ? {} : { fileToolLimits: options.fileToolLimits }),
+    ...(options.rebaseCheckpoint === undefined ? {} : { rebaseCheckpoint: options.rebaseCheckpoint }),
+    rebasePlansFolder: runner.rebasePlans,
+    ...(options.background === undefined ? {} : { background: options.background }),
   };
   const sessionOptions: SessionOptions & ServiceSeams = {
     writer,
@@ -791,6 +832,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
   const service: Service = {
     runner,
     trustStore,
+    background: session.background,
     sessionId,
     responses,
     progress,

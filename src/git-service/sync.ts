@@ -22,13 +22,14 @@ import type { Workspace } from "./registration";
 import type { Head, OperationState, ReadInstallation } from "./snapshot";
 import { trackStall } from "./stall";
 import { stepStderr } from "./submodule-update";
-import { fetchArgs, lsRemoteArgs, pushArgs, trackingDeleteArgs, upstreamArgs } from "./sync-commands";
+import { backgroundFetchArgs, fetchArgs, lsRemoteArgs, pushArgs, tagPushArgs, trackingDeleteArgs, upstreamArgs } from "./sync-commands";
 import { runIntegration, type StepPhase } from "./sync-integrate";
 import { createFetchParser, FETCH_FLAGS, parseLsRemote, parsePushPorcelain, trackingOf, type FetchFlag, type FetchList, type FetchUpdate, type PushStatus } from "./sync-parsers";
 import { lastValue, listRefs, observeSync, refKey, refText, type Observation, type SyncBinding, type SyncContext } from "./sync-review";
 import type { ConfigEntry, Trust } from "./trust";
 import { deleteRefArgs, removeBranchSectionArgs } from "./workbench-commands";
 import { processEnd } from "./wsl-files";
+import { pruneCheckArgs, prunePlan } from "./remotes-prune";
 
 // Contract Δ3 "Remedies".
 export const STEP_REMEDY_TEXT = "This command runs the step in a terminal, where Git and SSH can ask for input. Then use the action again.";
@@ -64,6 +65,10 @@ export interface SyncerOptions {
   registry: OperationRegistry;
   exclusion: Exclusion;
   respond: (response: Response) => unknown;
+  // Feature 023 plan.md D5: `<launch directory>/rebase-plans`.
+  rebasePlans?: string;
+  // Feature 027 data-model §2: the end of any fetch of a repository, also of a pull.
+  fetchEnded?: (repositoryId: string) => void;
 }
 
 // One network step. `exit` is null when the step started no process or the runner refused it after the start request.
@@ -81,12 +86,18 @@ export interface FetchRemote {
   updates: FetchUpdate[];
   counts: Record<FetchFlag, number>;
   outputTail: string;
+  exitCode: number | null;
+}
+
+// Feature 027 contract Δ4: a service-internal background run. `changed` gets the FR-026 count of all porcelain lines.
+export interface BackgroundRun {
+  changed(count: number): void;
 }
 
 const noCounts = () => Object.fromEntries(FETCH_FLAGS.map((flag) => [flag, 0])) as Record<FetchFlag, number>;
 // A reconciliation read that ended at its deadline: a `Stop`, a listing stop, or the operation-state result `deadline`.
 const isReadDeadline = (read: unknown) => isDeadlineStop(read) || read === "deadline";
-export const notStarted = (name: string): FetchRemote => ({ name, state: "not-started", updates: [], counts: noCounts(), outputTail: "" });
+export const notStarted = (name: string): FetchRemote => ({ name, state: "not-started", updates: [], counts: noCounts(), outputTail: "", exitCode: null });
 
 // The facts of one remote fetch step of fetch, fetch-all, and pull. `end` is null when no fetch process started.
 // `stop`: contract Δ3 `sync` step 6, so no later step starts.
@@ -204,13 +215,19 @@ export function createSyncer(o: SyncerOptions) {
   const owners = new Map<string, string>();
   const connectTargets = new Map<string, ConnectTarget>();
 
-  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, approval: SyncReview): Promise<void> {
+  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, approval: SyncReview, background: BackgroundRun | undefined): Promise<void> {
     const b = approval.binding;
-    const context: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId, signal, workspace: w, installation };
-    await runMarked(o, { operationId, kind: "sync", action: b.payload.action, workspace: w }, context, (m) => steps(m, w, installation, operationId, signal, key, b));
+    const context: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId, signal, workspace: w, installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
+    const yielding = background ? { background: { cancel: () => void registry.cancel(operationId) } } : {};
+    const fetches = b.payload.action === "fetch" || b.payload.action === "fetch-all" || b.payload.action === "pull";
+    // Feature 027 data-model §2: only an entered run counts as a fetch end, and it counts before its slot frees.
+    await runMarked(o, { operationId, kind: "sync", action: b.payload.action, workspace: w, ...yielding }, context, (m) =>
+      steps(m, w, installation, operationId, signal, key, b, background).finally(() => fetches && o.fetchEnded?.(w.repositoryId)),
+    );
   }
 
-  async function steps({ ctx, q, refuse, resolved }: Marked<SyncContext>, w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, b: SyncBinding): Promise<void> {
+  // Feature 027 contract Δ4: a `background` run has no `pageant` step, no stall notice, the `background` policy, and the Δ5 argv.
+  async function steps({ ctx, q, refuse, resolved }: Marked<SyncContext>, w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, b: SyncBinding, background: BackgroundRun | undefined): Promise<void> {
     let lastDescendants = 0;
     // The `pageant` replies of this operation. A reply other than `git` keeps a connect target for a failure (data-model §11).
     const replies: PageantReply["result"][] = [];
@@ -225,7 +242,7 @@ export function createSyncer(o: SyncerOptions) {
 
     // Contract Δ3 `sync` step 3. Null: a WSL Git or a non-Windows service sends no `pageant`.
     const pageant = async (remote: string, counters: Record<string, number>): Promise<PageantReply | null> => {
-      if (!isWindows || w.wsl !== undefined) return null;
+      if (!isWindows || w.wsl !== undefined || background) return null;
       registry.progress(operationId, "pageant", counters);
       const reply = await o.runner.pageant({ operationId, repositoryId: w.repositoryId, remote });
       replies.push(reply.result);
@@ -253,7 +270,7 @@ export function createSyncer(o: SyncerOptions) {
     const stallOf = (remedy: Remedy): StallRemedy => (remedy.command === null ? { text: remedy.text } : { command: remedy.command, text: remedy.text });
 
     // One `remote` or `integrate` policy process with the 001 §12 network limits (contract Δ5, plan.md D2).
-    const networkStep = async (args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: ReturnType<typeof createCollector>, policy: "remote" | "integrate" = "remote"): Promise<StepEnd> => {
+    const networkStep = async (args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: ReturnType<typeof createCollector>, policy: "remote" | "integrate" | "background" = "remote", rebasePlan?: string): Promise<StepEnd> => {
       let percent: number | undefined;
       const report = () => {
         const state = registry.get(operationId)?.state;
@@ -265,17 +282,17 @@ export function createSyncer(o: SyncerOptions) {
         percent = next;
         report();
       });
-      const stall = trackStall(registry, operationId, report, () => stallOf(remedy));
+      const stall = policy === "background" ? null : trackStall(registry, operationId, report, () => stallOf(remedy));
       let exit: GitExit | null = null;
       let refused: ErrorCode | null = null;
       try {
-        exit = await o.runner.run({ operationId, context: contextOf(w), arguments: args, environmentPolicy: policy, limits: PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
+        exit = await o.runner.run({ operationId, context: contextOf(w), arguments: args, environmentPolicy: policy, ...(rebasePlan === undefined ? {} : { rebasePlan }), limits: PROCESS_LIMITS.network, stdout, stderr, signal, ...(stall === null ? {} : { onActivity: stall.onActivity }) });
         lastDescendants = exit.activeDescendants ?? 0;
       } catch (error) {
         if (!signal.aborted && !(error instanceof RunnerRefusal)) throw error;
         if (!signal.aborted) refused = (error as RunnerRefusal).code;
       } finally {
-        stall.end();
+        stall?.end();
       }
       return { exit, canceled: signal.aborted && (exit === null || exit.exitCode === null), refused, outputTail: stderr.outputTail() };
     };
@@ -337,8 +354,11 @@ export function createSyncer(o: SyncerOptions) {
       if (reply !== null && reply.result === "failed") return { ...none, putty: reply };
       if (signal.aborted) return none;
       const out = createCollector({ maxBytes: SYNC_REFS_BYTES });
-      const end = await networkStep(fetchArgs(remote.name), "sync-fetch", counters, fetchRemedy(entries, remote.name), out);
+      const end = background
+        ? await networkStep(backgroundFetchArgs(remote.name), "sync-fetch", counters, fetchRemedy(entries, remote.name), out, "background")
+        : await networkStep(fetchArgs(remote.name), "sync-fetch", counters, fetchRemedy(entries, remote.name), out);
       remote.outputTail = end.outputTail;
+      remote.exitCode = end.exit?.exitCode ?? null;
       const lines = end.exit === null || out.limited ? null : fetchLines(out.take(), w.objectFormat);
       if (lines !== null) {
         remote.updates = lines.updates;
@@ -375,6 +395,8 @@ export function createSyncer(o: SyncerOptions) {
         limit ??= step.limit;
         if (step.stop) break;
       }
+      // Feature 027 FR-026: the remote-tracking refs of all lines with a flag other than `=` (up to date) and `!` (rejected).
+      background?.changed(all.filter((u) => u.flag !== "=" && u.flag !== "!" && u.ref.startsWith("refs/remotes/")).length);
       if (ends.length === 0 && remotes.length > 0) {
         if (putty !== null) return refuse({ code: "PUTTY_UNAVAILABLE", result: { reason: putty.reason, program: putty.program, path: putty.path } });
         if (refusedCode !== null) return refuse({ code: refusedCode });
@@ -530,6 +552,47 @@ export function createSyncer(o: SyncerOptions) {
       return finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, { ...result, remedy });
     };
 
+    // ---- prune-check (feature 022 contract Δ3 `prune-check`, research.md R4, spec FR-018 to FR-020) ----
+    const runPruneCheck = async (entries: readonly ConfigEntry[]) => {
+      const remote = b.remotes[0]!;
+      const action = b.payload.action;
+      const before = await listRefs(ctx);
+      if (!("value" in before)) return refuse(before);
+      const counters = { remoteIndex: 1, remoteCount: 1 };
+      const reply = await pageant(remote, counters).catch((error: unknown) => {
+        if (error instanceof RunnerRefusal) return { result: "refused" as const, code: error.code };
+        throw error;
+      });
+      if (reply !== null && reply.result === "refused") return refuse({ code: reply.code });
+      if (reply !== null && reply.result === "failed") return refuse({ code: "PUTTY_UNAVAILABLE", result: { reason: reply.reason, program: reply.program, path: reply.path } });
+      if (signal.aborted) return refuse({ stop: "canceled" });
+      const userInfo = holdsUserInfo(entries, remote);
+      const remedy = remedyOf("& {git} --no-lazy-fetch -C {root} fetch --prune --no-prune-tags --dry-run --porcelain --no-recurse-submodules -- {remote}", { remote }, userInfo);
+      const out = createCollector({ maxBytes: SYNC_REFS_BYTES });
+      const end = await networkStep(pruneCheckArgs(remote), "sync-fetch", counters, remedy, out);
+      const lines = end.exit === null || out.limited ? null : fetchLines(out.take(), w.objectFormat);
+      enterReconciling(registry, operationId, end.exit?.deadline !== undefined, lastDescendants);
+      const unread = { action };
+      if (!(await processEnded([end]))) return unknown({ code: "GIT_FAILED" }, unread);
+      const after = await listRefs(q);
+      if (!("value" in after)) return unknown(after, unread);
+      // A dry run changes no ref. A changed listing comes from another process.
+      const changed = changes(before.value, after.value).length > 0;
+      if (end.exit?.exitCode !== 0 || lines === null) {
+        keepTarget("remote", remote);
+        const result = { action, remedy };
+        if (changed) return finish({ type: "failed-with-effects" }, result);
+        if (end.canceled) return finish({ type: "no-effects", observed: "canceled" }, result);
+        const deadline = end.exit?.deadline !== undefined;
+        const code: ErrorCode | undefined = deadline ? undefined : (end.refused ?? (out.limited || end.exit?.diagnosticLimit ? "OUTPUT_LIMIT" : end.exit?.exitCode === 0 ? "MALFORMED_GIT_OUTPUT" : "GIT_FAILED"));
+        return finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, result);
+      }
+      const prune = prunePlan(w, remote, lines.all);
+      // Spec FR-019 edge case: above the bound, the result offers `git remote prune <name>`.
+      const terminal = prune.state === "refused" && prune.reason === "prune-too-many" ? { remedy: remedyOf("& {git} --no-lazy-fetch -C {root} remote prune -- {remote}", { remote }, userInfo) } : {};
+      return finish(changed ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, { action, prune, ...terminal });
+    };
+
     // ---- delete-remote-branch (feature 011 plan.md D6 to D8, data-model §4 and §5) ----
     const runDelete = async (entries: readonly ConfigEntry[]) => {
       const d = b.destination!;
@@ -622,6 +685,61 @@ export function createSyncer(o: SyncerOptions) {
       return finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, stated);
     };
 
+    // ---- push-tag and delete-remote-tag (feature 017 plan.md D3 and D4, contract Δ5) ----
+    // Spec FR-023: neither action changes a local ref, so every local change is an effect that the action did not intend.
+    const runTag = async (entries: readonly ConfigEntry[]) => {
+      const d = b.destination!;
+      const tag = b.tag!;
+      const del = b.payload.action === "delete-remote-tag";
+      const before = await listRefs(ctx);
+      if (!("value" in before)) return refuse(before);
+      const refused = await pushPageant(d.remote);
+      if (refused !== null) return refuse(refused);
+      const refspec = del ? `:${d.ref}` : `${d.ref}:${d.ref}`;
+      const userInfo = holdsUserInfo(entries, d.remote, [d.url]);
+      const remedy = del
+        ? remedyOf("& {git} --no-lazy-fetch -C {root} push --no-follow-tags --force-with-lease={lease} -- {remote} {refspec}", { lease: `${d.ref}:${tag.oid}`, remote: d.remote, refspec }, userInfo)
+        : remedyOf("& {git} --no-lazy-fetch -C {root} push --no-follow-tags -- {remote} {refspec}", { remote: d.remote, refspec }, userInfo);
+      const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+      const end = await networkStep(del ? pushArgs(d.remote, null, d.ref, tag.oid, w.objectFormat) : tagPushArgs(d.remote, d.ref), "sync-push", {}, remedy, out);
+      const ends: { exit: GitExit | null }[] = [end];
+      const deadline = end.exit?.deadline !== undefined;
+      const exited = end.exit !== null && end.exit.exitCode !== null && !out.limited && !end.exit.diagnosticLimit && !deadline;
+      // Research.md P1: a refused lease delete prints the source field `(delete):<dst>`.
+      const line = exited ? parsePushPorcelain(out.take(), refspec, end.exit!.exitCode!, del ? `(delete):${d.ref}` : undefined) : null;
+      const status: PushStatus = line?.status ?? "none";
+      // Contract Δ5: the flags that the action intends. Spec FR-014 and FR-022.
+      const intended: readonly PushStatus[] = del ? ["deleted"] : ["created", "up-to-date"];
+      // Spec FR-022 and feature 011 FR-012: after a refused delete, one exact-ref `ls-remote` names the cause when the fetch URL names the push URL byte for byte.
+      let remoteTag: "remote-tag-absent" | "remote-tag-differs" | null = null;
+      if (del && exited && status === "rejected" && b.sameUrl === true && !signal.aborted) {
+        const check = await leaseReread(d, userInfo);
+        ends.push(check.end);
+        if (check.remote !== null && check.remote.objectId !== tag.oid) remoteTag = check.remote.objectId === null ? "remote-tag-absent" : "remote-tag-differs";
+      }
+      enterReconciling(registry, operationId, ends.some((e) => e.exit?.deadline !== undefined), lastDescendants);
+      const push = { status, oldObjectId: null, newObjectId: null, reasonText: line?.reasonText ?? null, lease: del, upstreamWritten: false, upstreamNotSet: false, outputTail: end.outputTail };
+      const result = { action: b.payload.action, push };
+      if (!(await processEnded(ends))) return unknown({ code: "GIT_FAILED" }, result);
+      const read = await readAfter(result);
+      if (read === null) return;
+      const { after, head: observedHead, state } = read;
+      const changed = changes(before.value, after).length > 0 || !Bun.deepEquals(observedHead, b.head, true) || state !== b.operationState;
+      if (exited && intended.includes(status)) return finish(changed ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, result);
+      // Contract Δ5: a flag of another ref update means that the remote changed in another way.
+      if (exited && line !== null && SUCCESS.includes(status)) return finish({ type: "failed-with-effects" }, result);
+      if (end.canceled) {
+        if (changed) return finish({ type: "failed-with-effects" }, result);
+        return finish({ type: "no-effects", observed: "canceled" }, { ...result, remedy: { text: CANCELED_PUSH_TEXT, command: null } });
+      }
+      keepTarget("url", d.url);
+      if (changed) return finish({ type: "failed-with-effects" }, { ...result, remedy });
+      const reason = remoteTag ?? (status === "rejected" || status === "remote-rejected" || status === "remote-failure" ? status : null);
+      if (reason !== null) return finish({ type: "no-effects", observed: "failed", code: "PUSH_REJECTED" }, { ...result, reason });
+      const code: ErrorCode | undefined = deadline ? undefined : end.refused ?? (out.limited || end.exit?.diagnosticLimit ? "OUTPUT_LIMIT" : exited && line === null ? "MALFORMED_GIT_OUTPUT" : "GIT_FAILED");
+      return finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, { ...result, remedy });
+    };
+
     owners.set(operationId, w.repositoryId);
     // Contract Δ3 `sync` step 2: every bound value again, from an own trust listing.
     const again = await observeSync(ctx, b.payload, () => o.trust.listTrust({ operationId, signal, workspace: w }));
@@ -636,6 +754,8 @@ export function createSyncer(o: SyncerOptions) {
     if (b.payload.action === "fetch" || b.payload.action === "fetch-all") await runFetch(entries);
     else if (b.payload.action === "push" || b.payload.action === "force-push") await runPush(entries);
     else if (b.payload.action === "delete-remote-branch") await runDelete(entries);
+    else if (b.payload.action === "prune-check") await runPruneCheck(entries);
+    else if (b.payload.action === "push-tag" || b.payload.action === "delete-remote-tag") await runTag(entries);
     else {
       const enter = (deadline: boolean) => enterReconciling(registry, operationId, deadline, lastDescendants);
       await runIntegration({ ctx, q, binding: b, entries, refuse, finish, unknown, enter, step: networkStep, remedyOf, processEnded, keepTarget, fetchStep, fetchRemedy, notStarted, fetchVerdict, fetchObserved, changes });
@@ -643,7 +763,8 @@ export function createSyncer(o: SyncerOptions) {
   }
 
   // Contract Δ3 `sync`. `installation` is the Git of the workspace.
-  function sync(request: SyncRequest, w: Workspace, installation: ReadInstallation): void {
+  // Feature 027 contract Δ4: only the service starts a `background` run, and only for one-remote `fetch`.
+  function sync(request: SyncRequest, w: Workspace, installation: ReadInstallation, background?: BackgroundRun): void {
     const key: ApprovalKey = { kind: "sync", reviewToken: request.payload.syncReviewToken };
     // Contract §2: a consumed token answers a repeat with its operation, without an accepted event or a process.
     const peek = approvals.accept(key);
@@ -655,11 +776,12 @@ export function createSyncer(o: SyncerOptions) {
     if (!accepted.ok) return void registry.apply(operationId, { type: "invalid-approval", code: "code" in accepted ? accepted.code : "UNKNOWN_TARGET" });
     const approval = accepted.approval;
     if (approval.kind !== "sync" || approval.repositoryId !== request.repositoryId) return void registry.apply(operationId, { type: "invalid-approval", code: "UNKNOWN_TARGET" });
+    if (background && (approval.binding.payload.action !== "fetch" || approval.binding.remotes.length !== 1)) return void registry.apply(operationId, { type: "invalid-approval", code: "INVALID_REQUEST" });
     // Contract Δ7 "Mutation trust": the reviewed listing decides before any process.
     const t = approval.binding.trust;
     const gate = o.trust.gate(w, { approvalRequired: { sync: t.sync }, inputLimited: false }, installation, "sync");
     if (gate !== null) return void registry.apply(operationId, { type: "invalid-approval", code: gate });
-    void execute(w, installation, operationId, signal, key, approval);
+    void execute(w, installation, operationId, signal, key, approval, background);
   }
 
   return {
@@ -681,7 +803,7 @@ function staleOf(b: SyncBinding, again: Observation): { code: ErrorCode; reason?
   if ("code" in again) return again;
   if ("refused" in again && again.refused === "CONFLICTED") return { code: "CONFLICTED", result: { unmerged: again.unmerged } };
   if ("refused" in again) return again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED" ? { code: again.refused } : { code: "STALE_REVIEW" };
-  if ("panel" in again) return { code: "STALE_REVIEW" };
+  if ("panel" in again || "choice" in again) return { code: "STALE_REVIEW" };
   if ((b.trust.sync || again.binding.trust.sync) && again.binding.trust.fingerprint !== b.trust.fingerprint) return { code: "TRUST_CHANGED" };
   const { trust: _bound, ...bound } = b;
   const { trust: _now, ...now } = again.binding;

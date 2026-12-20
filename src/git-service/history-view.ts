@@ -10,6 +10,10 @@ import { filterText } from "../contracts/filter-text";
 import {
   FILTER_TEXT_BYTES,
   HISTORY_FILTER_PATH_BYTES,
+  HISTORY_FIND_DEADLINE_MS,
+  HISTORY_FIND_PAGE_ROWS,
+  HISTORY_REVISION_DEADLINE_MS,
+  HISTORY_REVISION_OUTPUT_BYTES,
   HISTORY_COMMIT_OBJECT_BYTES,
   HISTORY_LOAD_MARGIN,
   HISTORY_PAGE_BYTES,
@@ -21,22 +25,23 @@ import {
   SHALLOW_METADATA_BYTES,
 } from "../contracts/limits";
 import { MATCHING_PROBE_RUNS } from "../contracts/matching-probe";
+import { DATE_PROBE_COMMITS, DATE_PROBE_RUNS, DATE_PROBE_STREAM, DATE_PROBE_TIP, HEADER_PROBE_COMMITS, HEADER_PROBE_RUNS, HEADER_PROBE_STREAM, HEADER_PROBE_TIP, probeMatches, type NavProbeRun } from "../contracts/nav-probes";
 import { NATIVE } from "../contracts/native-path";
 import { buildRemedyCommand } from "../contracts/remedy-command";
 import { isWindows } from "../contracts/native-path";
 import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { repoPathRefusal } from "../contracts/repo-path";
-import { batchCommandArgs, historyLoadArgs, historyRefsArgs, historySearchArgs, isObjectId, replaceRefsArgs, topologyPathArgs, type ObjectFormat } from "./commands";
+import { batchCommandArgs, historyLoadArgs, historyRefsArgs, historySearchArgs, isObjectId, replaceRefsArgs, peelCommitArgs, resolveRevisionArgs, topologyPathArgs, type ObjectFormat, type SearchFields } from "./commands";
 import { createCollector, exitKind, firstEnd, isChannelPath, isDeadlineStop, RunnerRefusal, type Collector, type GitExit, type GitRunner } from "./git-runner";
 import { captureHead, checkFailedRead, CLOSED, commitTextOf, DAMAGED_STORE_REMEDY, isStop, readShallow, readStep, sharedListing, small, type CommitText, type HistoryReaderOptions, type Shallow, type Stop } from "./history";
 import { HistoryLayout } from "./history-layout";
 import { HEADER_BYTES, readHeaders } from "./history-parser";
-import { MATCHING_REMEDY, matchStream, probeMatching, SearchMerge, type ProbeRun } from "./history-search";
+import { MATCHING_REMEDY, matchStream, probeFields, probeMatching, SearchMerge, type ProbeRun } from "./history-search";
 import { HistoryTopology, type TopologyFailure } from "./history-topology";
 import type { DiagnosticCause } from "./log";
 import type { OperationRegistry } from "./operations";
-import { contextOf, encodedBytes, latin1, readBounded } from "./read-steps";
-import { parseHistoryRefs } from "./refs-parser";
+import { contextOf, encodedBytes, latin1, readBounded, runRead } from "./read-steps";
+import { parseHistoryRefs, type BisectLabel } from "./refs-parser";
 import type { Workspace } from "./registration";
 import type { Head, ReadInstallation } from "./snapshot";
 import { hasPromisor, OBJECT_MISSING_REMEDY } from "./status";
@@ -53,7 +58,7 @@ export type ViewOutcome = { result: "succeeded" | "limited" | "failed"; code?: E
 type ViewReason = HistoryChangedReason | HistoryOutputLimitReason | "object-missing" | "REF_LISTING_RECORDS" | "REF_LISTING_BYTES";
 type Remedy = { text: string; command: string | null };
 type Stale = { code: ErrorCode; reason?: ViewReason; remedy?: Remedy };
-type Label = { kind: RefEntry["kind"]; name: string; invalidUtf8: boolean };
+type Label = { kind: RefEntry["kind"] | BisectLabel["kind"]; name: string; invalidUtf8: boolean };
 // Data-model §2 `fingerprint`: the SHA-256 of each file or `absent`, and the SHA-256 of the `refs/replace/` records.
 type Fingerprint = { shallow: string; grafts: string; replace: string };
 
@@ -67,6 +72,9 @@ export interface HistoryViewsOptions {
   viewCommits: number;
   // Contract Δ3 "Matching probe": the probe commits that each run must list. Only tests set other sets.
   probeRuns?: readonly ProbeRun[];
+  // Feature 019 plan.md D6 and D7: the header and date probe runs. Only tests set other runs.
+  headerRuns?: readonly NavProbeRun[];
+  dateRuns?: readonly NavProbeRun[];
   reject(requestId: string, code: ErrorCode): void;
   // Feature 005 contract Δ8: called once when a view ends, so the retained commit listing of that view goes.
   onRelease?: (viewId: string) => void;
@@ -89,7 +97,11 @@ interface View {
   viewId: string;
   workspace: Workspace;
   installation: ReadInstallation;
-  scope: "all" | "current";
+  scope: "all" | "current" | "selected";
+  // Feature 019 contract Δ1.
+  firstParent: boolean;
+  // Feature 019 plan.md D7: the date probe answer of this view.
+  dateProbe: "pass" | "mismatch" | null;
   generation: number;
   head: Head;
   labels: Map<string, Label[]>;
@@ -110,11 +122,15 @@ interface View {
   load: string | null;
   text: string | null;
   search: Search | null;
+  // Feature 019 contract Δ5: the running `findHistoryRow`. A newer one cancels it.
+  find: string | null;
   operations: Set<string>;
   waiters: Set<() => void>;
   released: boolean;
 }
 
+// Feature 019 contract Δ1: the namespaces of a `selected` item, by record kind (refs-parser.ts KINDS).
+const REF_PREFIX = { branch: "refs/heads/", remote: "refs/remotes/", tag: "refs/tags/" } as const;
 const LF = 0x0a;
 const NUL = 0x00;
 const ABSENT = "absent";
@@ -300,7 +316,19 @@ export function objectStream(oids: readonly string[], objectFormat: ObjectFormat
   };
 }
 
-export function createHistoryViews({ runner, trust, listingTuple, markUnavailable, registry, viewCommits, probeRuns = MATCHING_PROBE_RUNS, reject, onRelease }: HistoryViewsOptions) {
+export function createHistoryViews({
+  runner,
+  trust,
+  listingTuple,
+  markUnavailable,
+  registry,
+  viewCommits,
+  probeRuns = MATCHING_PROBE_RUNS,
+  headerRuns = HEADER_PROBE_RUNS,
+  dateRuns = DATE_PROBE_RUNS,
+  reject,
+  onRelease,
+}: HistoryViewsOptions) {
   let current: View | null = null;
   // Contract Δ3: the probe runs before the first search of each `gitInstallationId` in a service session. A failed probe gives no answer to keep.
   const probes = new Map<string, "pass" | "mismatch">();
@@ -581,7 +609,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
         exit = await runner.run({
           operationId: t.operationId,
           context: contextOf(workspace),
-          arguments: historyLoadArgs(),
+          arguments: historyLoadArgs(view.firstParent),
           ...startInput(view.starts),
           environmentPolicy: "read",
           limits: { deadlineMs: HISTORY_PROCESS_DEADLINE_MS },
@@ -682,9 +710,40 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     return result === "pass" ? null : unsupported(MATCHING_REMEDY);
   }
 
+  // Feature 019 plan.md D6 and D7: a header or date probe step. A failed step gives its own code, as in `matching`.
+  function probeStop(view: View, result: Exclude<Awaited<ReturnType<typeof probeFields>>, "pass" | "mismatch">): ViewOutcome {
+    if (!("failed" in result)) return result.stop === "deadline" ? { result: "deadline" } : { result: "canceled" };
+    const code = result.failed;
+    return STALE_PROBE_CODES.has(code) ? failed(code, refusalOf(stale(view, { code }))) : failed(code);
+  }
+  const navProbe = (commits: typeof HEADER_PROBE_COMMITS, runs: readonly NavProbeRun[]) => runs.map((run) => ({ ...run, oids: probeMatches(commits, run) }));
+
+  // Plan.md D6: the header cases run once per `gitInstallationId`, as the 002 matching probe does.
+  // Contract Δ2: the WSL shell has no header probe script yet, so a WSL header search gives WSL_UNSUPPORTED and runs no probe.
+  async function headerProbe(view: View, s: Search, t: ProcessTarget): Promise<ViewOutcome | null> {
+    if (view.workspace.wsl !== undefined) return failed("WSL_UNSUPPORTED");
+    const key = `${view.installation.gitInstallationId}\0header`;
+    const result =
+      probes.get(key) ??
+      (await probeFields(runner, t, { stream: HEADER_PROBE_STREAM, tip: HEADER_PROBE_TIP, runs: navProbe(HEADER_PROBE_COMMITS, headerRuns) }, () => (s.cause = "probe-folder-remove")));
+    if (isStop(result)) return probeStop(view, result);
+    probes.set(key, result);
+    return result === "pass" ? null : failed("SEARCH_UNSUPPORTED", { reason: "matching", remedy: { text: MATCHING_REMEDY, command: null } });
+  }
+
+  // Contract Δ4: the date probe runs before the first date search of each view. The view stays fresh on DATE_FILTER_UNSUPPORTED.
+  // Contract Δ4: the WSL shell has no `dateProbe` script yet, so a WSL date search gives WSL_UNSUPPORTED and runs no probe.
+  async function dateProbe(view: View, s: Search, t: ProcessTarget): Promise<ViewOutcome | null> {
+    if (view.workspace.wsl !== undefined) return failed("WSL_UNSUPPORTED");
+    const result = view.dateProbe ?? (await probeFields(runner, t, { stream: DATE_PROBE_STREAM, tip: DATE_PROBE_TIP, runs: navProbe(DATE_PROBE_COMMITS, dateRuns) }, () => (s.cause = "probe-folder-remove")));
+    if (isStop(result)) return probeStop(view, result);
+    view.dateProbe = result;
+    return result === "pass" ? null : failed("DATE_FILTER_UNSUPPORTED");
+  }
+
   // Contract Δ3 `searchHistory`. A search on an incomplete view loads it to the end inside the search operation (plan.md D4, D5).
   // Feature 014 data-model §3: `filterPaths` holds the checked paths of this search, or null for a text search.
-  async function runSearch(view: View, s: Search, text: string | null, filterPaths: readonly string[] | null, previous: Search | null, t: ProcessTarget): Promise<ViewOutcome> {
+  async function runSearch(view: View, s: Search, text: string | null, filterPaths: readonly string[] | null, fields: SearchFields, previous: Search | null, t: ProcessTarget): Promise<ViewOutcome> {
     // One load runs per view, so an older search ends first.
     if (previous !== null) await previous.done;
     if (t.signal.aborted || view.released) return { result: "canceled" };
@@ -692,8 +751,14 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     if (gate !== null) return failed(gate);
     if (view.stale !== null) return failed(view.stale.code, refusalOf(view.stale));
     if (view.limit !== null) return { result: "limited", code: "OUTPUT_LIMIT", value: { reason: view.limit } };
-    // Feature 014 contract Δ3: the matching probe runs only when text is present.
-    const refused = (await fingerprintCheck(view, t)) ?? (text === null ? null : await matching(view, s, t));
+    // Feature 014 contract Δ3: the matching probe runs only when text is present. Feature 019 contract Δ2: also with author or committer text.
+    const header = fields.author !== undefined || fields.committer !== undefined;
+    const dated = fields.since !== undefined || fields.until !== undefined;
+    const refused =
+      (await fingerprintCheck(view, t)) ??
+      (text === null && !header ? null : await matching(view, s, t)) ??
+      (header ? await headerProbe(view, s, t) : null) ??
+      (dated ? await dateProbe(view, s, t) : null);
     if (refused !== null) return refused;
     if (t.signal.aborted || view.released) return { result: "canceled" };
     // Feature 015 plan.md D9 steps 3 and 7: the filter is known before the grep stream.
@@ -752,7 +817,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
         return await runner.run({
           operationId: t.operationId,
           context: contextOf(view.workspace),
-          arguments: historySearchArgs(text, filterPaths),
+          arguments: historySearchArgs(text, filterPaths, fields, view.firstParent),
           ...startInput(view.starts),
           environmentPolicy: "search",
           limits: { deadlineMs: HISTORY_PROCESS_DEADLINE_MS },
@@ -950,6 +1015,42 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     return { result: "succeeded", value: withBytes({ target: "found", rows: rows.slice(0, kept), cut: kept < rows.length, ...state() }) };
   }
 
+  // Feature 019 contract Δ5: the subject prefix search over rows `from` onward in `direction`, then from the other end, up to `from`.
+  async function findRows(view: View, p: Request<"findHistoryRow">["payload"], count: number, filter: Search | null, t: ProcessTarget): Promise<ViewOutcome> {
+    const gate = gateOf(view);
+    if (gate !== null) return failed(gate);
+    if (view.stale !== null) return failed(view.stale.code, refusalOf(view.stale));
+    const prefix = p.prefix.toLowerCase();
+    const step = p.direction === "down" ? 1 : -1;
+    // The k-th visited index. An index that passes the end of the list wraps to the other end.
+    const indexAt = (k: number) => (((p.from + step * k) % count) + count) % count;
+    const wrappedAt = (k: number) => (step === 1 ? p.from + k >= count : p.from - k < 0);
+    let searched = 0;
+    let last = 0;
+    const started = performance.now();
+    for (let k = 0; k < count; k += HISTORY_FIND_PAGE_ROWS) {
+      if (t.signal.aborted || view.released) return { result: "canceled" };
+      if (performance.now() - started > HISTORY_FIND_DEADLINE_MS) return { result: "deadline" };
+      // The search of a filter-mode list ended without success, so its matches are gone (contract Δ3).
+      if (filter !== null && view.search !== filter) return { result: "canceled" };
+      const page = Array.from({ length: Math.min(HISTORY_FIND_PAGE_ROWS, count - k) }, (_, i) => indexAt(k + i));
+      const rows = filter === null ? page : page.map((q) => filter.merge.rowOf(q));
+      const text = await readText(view, t, rows.map((row) => view.topology.oid(row)));
+      if (!Array.isArray(text)) return text;
+      for (let i = 0; i < page.length; i++) {
+        const found = text[i]!;
+        // Contract Δ5: a row above HISTORY_COMMIT_OBJECT_BYTES has no subject, so it never matches.
+        if (found !== "large" && found.subject.toLowerCase().startsWith(prefix)) return { result: "succeeded", value: { target: "found", row: page[i]!, wrapped: wrappedAt(k + i) } };
+      }
+      searched += page.length;
+      if (performance.now() - last >= PROGRESS_MS && registry.get(t.operationId)?.state === "running") {
+        last = performance.now();
+        registry.progress(t.operationId, "history-find", { searched });
+      }
+    }
+    return { result: "succeeded", value: { target: "none", searched, complete: filter === null ? view.complete : filter.merge.final } };
+  }
+
   // `bytes` is the encoded size of the result that holds it.
   function withBytes<T extends object>(result: T): T & { bytes: number } {
     const plain = encodedBytes({ ...result, bytes: 0 }) - 1;
@@ -963,6 +1064,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     view?.operations.delete(operationId);
     if (view?.load === operationId) view.load = null;
     if (view?.text === operationId) view.text = null;
+    if (view?.find === operationId) view.find = null;
     if (view !== null) notify(view);
     const value = "value" in outcome ? outcome.value : undefined;
     if (registry.get(operationId)?.state === "cancel-requested") return void registry.apply(operationId, { type: "processes-stopped" }, value, cause);
@@ -976,7 +1078,9 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
 
   return {
     // Contract Δ3 `openHistory`, inside its read slot. No captured data leaves before the read gate passes.
-    async open(t: OpenTarget, scope: "all" | "current"): Promise<ViewOutcome> {
+    async open(t: OpenTarget, options: Request<"openHistory">["payload"]): Promise<ViewOutcome> {
+      const { scope } = options;
+      const firstParent = options.firstParent ?? false;
       release(current);
       const steps = new AbortController();
       const stopSteps = () => steps.abort();
@@ -1014,23 +1118,41 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
           list.push({ kind: ref.kind, name: ref.name, invalidUtf8: ref.invalidUtf8 });
           labels.set(ref.commitId, list);
         }
+        // Feature 024 contract Δ4: a bisect label adds no start point and no `stash.others` entry.
+        for (const mark of records.bisect) {
+          const list = labels.get(mark.commitId) ?? [];
+          list.push({ kind: mark.kind, name: mark.name, invalidUtf8: false });
+          labels.set(mark.commitId, list);
+        }
         const tip = head.state === "unborn" ? [] : [head.oid];
+        // Feature 019 contract Δ1: the `selected` start points are the commits of the records with an equal full name. No HEAD OID is added.
+        const selected = options.scope === "selected" ? options.refs : null;
+        // A name with bytes that are no valid UTF-8 has lossy text, so it equals no item.
+        const fullName = (ref: (typeof records.refs)[number]) => (ref.invalidUtf8 || !(ref.kind in REF_PREFIX) ? null : `${REF_PREFIX[ref.kind as keyof typeof REF_PREFIX]}${ref.name}`);
+        const wanted = new Set(selected);
+        const named = selected === null ? [] : records.refs.filter((ref) => wanted.has(fullName(ref) ?? ""));
+        const found = new Set(named.map(fullName));
+        const missingRefs = selected === null ? [] : selected.filter((name) => !found.has(name));
+        const chosen = selected === null ? null : named.flatMap((ref) => (ref.commitId === null ? [] : [ref.commitId]));
         // Contract Δ3 "Start points": ascending lowercase hex.
-        const starts = [...new Set(scope === "all" ? [...commits, ...tip] : tip)].sort();
+        const starts = [...new Set(chosen ?? (scope === "all" ? [...commits, ...tip] : tip))].sort();
         // Feature 015 plan.md D9 step 3: scope `current` has no filter. The first load or search runs the reads.
-        const w = scope === "all" ? (records.refs.find((ref) => ref.kind === "stash")?.commitId ?? null) : null;
+        // Feature 019 research.md R2: a first-parent walk never reaches the stash parents 2 and 3 through the stash ref, so it needs no filter.
+        const w = scope === "all" && !firstParent ? (records.refs.find((ref) => ref.kind === "stash")?.commitId ?? null) : null;
         let stash: View["stash"] = null;
         if (w !== null) {
           const others = new Set(tip);
           for (const ref of records.refs) if (ref.kind !== "stash" && ref.commitId !== null) others.add(ref.commitId);
           stash = { oid: w, others: [...others] };
         }
-        const topology = new HistoryTopology(t.workspace.objectFormat);
+        const topology = new HistoryTopology(t.workspace.objectFormat, firstParent);
         const view: View = {
           viewId: crypto.randomUUID(),
           workspace: t.workspace,
           installation: t.installation,
           scope,
+          firstParent,
+          dateProbe: null,
           generation: t.generation,
           head,
           labels,
@@ -1052,6 +1174,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
           load: null,
           text: null,
           search: null,
+          find: null,
           operations: new Set(),
           waiters: new Set(),
           released: false,
@@ -1060,7 +1183,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
         current = view;
         return {
           result: "succeeded",
-          value: { viewId: view.viewId, scope, generation: t.generation, head, startCount: starts.length, refsDigest: records.refsDigest, shallow: files.shallow.kind === "file" },
+          value: { viewId: view.viewId, scope, generation: t.generation, head, startCount: starts.length, refsDigest: records.refsDigest, shallow: files.shallow.kind === "file", firstParent, missingRefs },
         };
       } finally {
         t.signal.removeEventListener("abort", stopSteps);
@@ -1111,7 +1234,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
 
     // Contract Δ3 `searchHistory`. It takes no read slot. A new search of the view cancels the old one (spec FR-030).
     search(request: Request<"searchHistory">): void {
-      const { text, paths } = request.payload;
+      const { text, paths, author, committer, since, until } = request.payload;
       const view = find(request.repositoryId, request.payload.viewId);
       if (view === null) return reject(request.requestId, "UNKNOWN_TARGET");
       const previous = view.search?.running === true ? view.search : null;
@@ -1123,13 +1246,26 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
       if (checked !== null && checked.kind !== "search") return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, checked.kind === "refused" ? { reason: checked.reason } : {});
       const refusedPath = paths === undefined ? null : pathRefusal(paths, isWindows && view.workspace.wsl === undefined);
       if (refusedPath !== null) return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, { reason: refusedPath });
+      // Feature 019 contract Δ2: the 002 text checks for each header field, with the field name.
+      const fields: SearchFields = {};
+      for (const field of ["author", "committer"] as const) {
+        const value = request.payload[field];
+        if (value === undefined) continue;
+        const header = filterText(value, FILTER_TEXT_BYTES);
+        if (header.kind === "refused") return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, { reason: header.reason, field });
+        if (header.kind === "search") fields[field] = header.text;
+      }
+      if (since !== undefined && until !== undefined && since > until) return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, { reason: "date-range" });
+      if (since !== undefined) fields.since = since;
+      if (until !== undefined) fields.until = until;
       registry.apply(operationId, { type: "valid-read" });
       if (previous !== null) registry.cancel(previous.operationId);
       let settle = () => {};
       const shallow = view.shallow;
       const s: Search = {
         operationId,
-        merge: new SearchMerge(view.topology, (oid) => shallow.kind === "file" && shallow.commits.has(oid), viewCommits, paths !== undefined),
+        // Feature 019 research.md R4: `--since-as-filter` drops commits before the date-order sort, so a date search uses the unordered merge.
+        merge: new SearchMerge(view.topology, (oid) => shallow.kind === "file" && shallow.commits.has(oid), viewCommits, paths !== undefined || since !== undefined || until !== undefined),
         running: true,
         done: new Promise((resolve) => (settle = resolve)),
         update: () => {},
@@ -1142,7 +1278,56 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
         settle();
         finish(view, operationId, outcome, s.cause);
       };
-      runSearch(view, s, checked === null ? null : checked.text, paths ?? null, previous, { operationId, signal, workspace: view.workspace }).then(end, () => end(failed("GIT_FAILED")));
+      runSearch(view, s, checked === null ? null : checked.text, paths ?? null, fields, previous, { operationId, signal, workspace: view.workspace }).then(end, () => end(failed("GIT_FAILED")));
+    },
+
+    // Feature 019 contract Δ3 `resolveRevision`, inside its read slot, after the `reads` trust gate. The text checks ran before.
+    async resolveRevision(t: OpenTarget, text: string): Promise<ViewOutcome> {
+      const listed = await sharedListing({ trust, listingTuple }, t);
+      if (!listed.ok) return "stop" in listed ? { result: listed.stop } : failed(listed.code, listed.text === undefined ? {} : { remedy: { text: listed.text, command: null } });
+      const gate = trust.gate(t.workspace, listed.listing, t.installation, "reads");
+      if (gate !== null) return failed(gate);
+      // Plan.md D2: step 1 resolves the text to one ID. Step 2 peels that exact ID to a commit.
+      let oid = "";
+      for (const args of [resolveRevisionArgs(text), null]) {
+        const out = createCollector({ maxBytes: HISTORY_REVISION_OUTPUT_BYTES });
+        const step = await runRead(runner, t, args ?? peelCommitArgs(oid), out, undefined, HISTORY_REVISION_DEADLINE_MS);
+        if (t.signal.aborted) return { result: "canceled" };
+        if ("refused" in step) return failed(step.refused);
+        if (step.exit.deadline !== undefined) return { result: "deadline" };
+        if (step.exit.diagnosticLimit) return failed("OUTPUT_LIMIT");
+        // A process without an exit code ended by a Job close, not by Git.
+        if (step.exit.exitCode === null) return failed("GIT_FAILED");
+        // Research.md R1: git-rev-parse(1) defines only zero and non-zero for `--verify -q`.
+        if (step.exit.exitCode !== 0) return failed("REVISION_NOT_RESOLVED");
+        const line = out.limited ? null : /^([0-9a-f]+)\n$/.exec(latin1(out.take()));
+        if (line === null || !isObjectId(line[1]!, t.workspace.objectFormat)) return failed("MALFORMED_GIT_OUTPUT");
+        oid = line[1]!;
+      }
+      return { result: "succeeded", value: { oid } };
+    },
+
+    // Feature 019 contract Δ5 `findHistoryRow`. It takes no read slot. A newer find of the view cancels the older one.
+    findRow(request: Request<"findHistoryRow">): void {
+      const p = request.payload;
+      const view = find(request.repositoryId, p.viewId);
+      if (view === null) return reject(request.requestId, "UNKNOWN_TARGET");
+      // Contract Δ3 (002): an ended or unknown `searchId` gives UNKNOWN_TARGET.
+      const s = p.searchId === undefined ? null : view.search;
+      if (p.searchId !== undefined && s?.operationId !== p.searchId) return reject(request.requestId, "UNKNOWN_TARGET");
+      const filter = p.mode === "filter" ? s : null;
+      // The rows that the list holds when the find starts (spec "Edge Cases": later rows stay out).
+      const count = filter === null ? view.rows : filter.merge.count;
+      if (p.from >= count) return reject(request.requestId, "INVALID_REQUEST");
+      const { operationId, signal } = registry.start("findHistoryRow", request.requestId);
+      registry.apply(operationId, { type: "valid-read" });
+      if (view.find !== null) registry.cancel(view.find);
+      view.find = operationId;
+      view.operations.add(operationId);
+      findRows(view, p, count, filter, { operationId, signal, workspace: view.workspace }).then(
+        (outcome) => finish(view, operationId, outcome),
+        () => finish(view, operationId, failed("GIT_FAILED")),
+      );
     },
 
     // Contract Δ3 `closeHistory`: it ends the operations of the view and frees its memory.

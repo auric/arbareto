@@ -6,15 +6,16 @@
 
 import type { MutationStarted, ProcessContext } from "../contracts/channel";
 import type { Phase, Response, ServiceRequest } from "../contracts/envelope";
-import type { ErrorCode } from "../contracts/errors";
+import { TERMINAL_STATES, type ErrorCode } from "../contracts/errors";
 import { APPROVAL_LIFETIME_MS, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, SUBMODULE_UPDATE_CEILING_MS } from "../contracts/limits";
 import type { OperationEvent } from "../contracts/outcome";
 import { buildRemedyCommand, type RemedyValue } from "../contracts/remedy-command";
 import type { StallRemedy } from "../contracts/submodules";
+import type { SubmoduleReviewer } from "./submodule-review";
 import type { CommitChanges } from "./commit-changes";
 import type { ComparisonReader } from "./comparison";
 import type { Exclusion } from "./exclusion";
-import { createCollector, PROCESS_LIMITS, RunnerRefusal, type FileMoveRequest, type FileMoveResult, type FileToolsRunner, type GitExit } from "./git-runner";
+import { createCollector, PROCESS_LIMITS, RunnerRefusal, type FileMoveRequest, type FileMoveResult, type FileToolsRunner, type GitExit, type KeyFilesRequest, type KeyFilesResult, type SyncRunner } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { enterReconciling, isStop, settled, type Failure, type PublishContext, type Stop } from "./hunk-publish";
 import { reviewIgnoreSave, runIgnoreSave, type IgnoreSaveBound } from "./ignore";
@@ -28,7 +29,7 @@ import { stepStderr } from "./submodule-update";
 import { runMarked, STEP_REMEDY_TEXT } from "./sync";
 import { observe, type Observed } from "./sync-integrate";
 import { heldElsewhere, readWorktrees, refTarget, revCount, unavailable, unresolvedRefusal, type Refused } from "./ref-facts";
-import type { ReviewOutcome } from "./sync-review";
+import { readWave, type ReviewOutcome } from "./sync-review";
 import type { ListingOutcome, Trust, TrustListing } from "./trust";
 import { processEnd } from "./wsl-files";
 
@@ -49,12 +50,20 @@ export interface RevertCheckpoint {
 // Feature 008 plan.md D3: `comparisons` gives `revert-lines` the retained comparison.
 // Feature 012 data-model §3: `commits` gives the History actions the retained listing entry and the retained patch.
 export type WorkbenchContext = PublishContext & {
-  reader: Pick<WorkspaceReader, "operationState" | "entry" | "readWorkspace" | "selection">;
+  reader: Pick<WorkspaceReader, "operationState" | "entry" | "readWorkspace" | "selection" | "bisectFiles">;
   comparisons: Pick<ComparisonReader, "get">;
   commits: Pick<CommitChanges, "entry" | "shown" | "listing">;
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
   // Feature 015 plan.md D8: the in-process observer right before a stash removal step. Production passes none.
   stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
+  // Feature 025 plan.md D4 to D6: the 004 row facts, the active fact, and the 001 FR-050 program list of the submodule rows.
+  submodules: Pick<SubmoduleReviewer, "observe">;
+  // Feature 025 plan.md D4: the in-process observer right before the fresh check of each Git step. Production passes none.
+  submoduleManageCheckpoint?: (step: number) => Promise<void> | void;
+  // Feature 023 plan.md D5: `<launch directory>/rebase-plans`. Without it, `interactive-rebase` gets SERVICE_UNAVAILABLE.
+  rebasePlans?: string;
+  // Feature 023 plan.md D15: the in-process observer between the run's observe and Git's start. Production passes none.
+  rebaseCheckpoint?: (step: "before-git") => Promise<void> | void;
 };
 
 // Contract Δ3 "Every review reads": the HEAD capture, the operation markers, and the trust listing.
@@ -78,6 +87,14 @@ export interface StepEnd {
 export interface StepOptions {
   context?: ProcessContext;
   counters?: Record<string, number>;
+  // Feature 025 plan.md D3: the submodule path of a clone step. The step runs under the policy `network` and reports Git's percent with phase `update`.
+  network?: string;
+  // Feature 023 plan.md D13: the plan of a `rebase` policy step.
+  rebasePlan?: string;
+  // Feature 022 contract Δ3 `remote-prune`: the `update-ref --stdin -z` commands.
+  input?: Uint8Array;
+  // Feature 022 spec FR-003: an argument with URL user information keeps the stall command out of the operation view.
+  hideStallCommand?: boolean;
 }
 
 // The step helpers of one `runWorkbench` operation. `q` reads with a signal that never aborts (contract §8).
@@ -99,12 +116,17 @@ export interface WorkbenchRun {
   remedy(template: string, values: Record<string, RemedyValue>): string | null;
   // Feature 013 contract Δ4: the shell passes `fileMove` only under a `started` `rename-file` marker.
   fileMove(request: FileMoveRequest): Promise<FileMoveResult>;
+  // Feature 022 contract Δ5: the shell passes `keyFiles` only under a `started` `remote-change` marker.
+  keyFiles(request: KeyFilesRequest): Promise<KeyFilesResult>;
 }
 
-export interface WorkbenchHandler<A extends WorkbenchAction, B> {
+// Feature 015 T121: an `alone` handler reads no `Common` fact. Its `observe` starts with the HEAD capture and the operation-state read.
+export type WorkbenchHandler<A extends WorkbenchAction, B> = HandlerSteps<A, B> &
+  ({ alone?: false; observe(ctx: WorkbenchContext, payload: PayloadOf<A>, common: Common): Promise<Observation<B>> } | { alone: true; observe(ctx: WorkbenchContext, payload: PayloadOf<A>): Promise<Observation<B>> });
+
+interface HandlerSteps<A extends WorkbenchAction, B> {
   // Contract Δ3 refusals from the payload and the retained comparisons alone. They come before any Git process.
-  precheck?(payload: PayloadOf<A>, w: Workspace, sources: Pick<WorkbenchContext, "comparisons">): Refused | null;
-  observe(ctx: WorkbenchContext, payload: PayloadOf<A>, common: Common): Promise<Observation<B>>;
+  precheck?(payload: PayloadOf<A>, w: Workspace, sources: Pick<WorkbenchContext, "comparisons" | "commits">): Refused | null;
   // Contract Δ6: the `action` of the `started` frame.
   started(payload: PayloadOf<A>): NonNullable<MutationStarted["action"]>;
   // False: the frame skips the `before` read after the run observation, and the run reads no `before`. The run observation of contract Δ3 `runWorkbench` step 2 stays.
@@ -144,26 +166,51 @@ export type HistoryAction = keyof typeof HISTORY_MARKERS;
 const REVERT_ACTIONS = ["revert-lines", "revert-files", "revert-unstaged", ...(Object.keys(HISTORY_MARKERS) as HistoryAction[])] as const;
 const REVERTS: ReadonlySet<string> = new Set(REVERT_ACTIONS);
 // Feature 013 contract Δ2: `rename-file` and `stop-tracking` run no repository program either.
-const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS, "rename-file", "stop-tracking"]);
-const classOf = (action: string): "workbench" | "mergetool" | null => (CLASSLESS.has(action) ? null : action === "mergetool" ? "mergetool" : "workbench");
+// Feature 017 research.md P2: Git runs no hook for an upstream write.
+const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS, "rename-file", "stop-tracking", "set-upstream", "unset-upstream"]);
+// Feature 022 research.md R6: `git remote rename` and `git remote remove` run the `reference-transaction` hook. The other remote changes start no hook.
+const HOOKED_REMOTE_CHANGES: ReadonlySet<string> = new Set(["rename", "remove"]);
+const classOf = (p: { action: string; change?: { kind: string } }): "workbench" | "mergetool" | null => {
+  if (p.action === "remote-change") return HOOKED_REMOTE_CHANGES.has(p.change?.kind ?? "") ? "workbench" : null;
+  return CLASSLESS.has(p.action) ? null : p.action === "mergetool" ? "mergetool" : "workbench";
+};
 // Plan.md O-20: the result of a trust refusal by the trust listing of this repository.
 const REPOSITORY_GATE = { trustGate: "repository" } as const;
 // Feature 005 contract Δ9 `STALE_REVIEW` reasons of each action.
 // Feature 008 contract Δ9: `revert-changed`.
 // Feature 015 contract Δ9 and plan.md D2: `stash-changed`.
 const STASH_ACTIONS: readonly WorkbenchAction[] = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"];
+// Feature 024 contract Δ3 and spec FR-004: any difference of a bisect bound gives `bisect-changed`, a HEAD change too.
+const BISECT_ACTIONS: readonly WorkbenchAction[] = ["bisect-start", "bisect-mark", "bisect-next", "bisect-stop"];
+// Feature 025 contract Δ1.
+const SUBMODULE_MANAGE: ReadonlySet<string> = new Set(["submodule-add", "submodule-sync", "submodule-init", "submodule-remove", "submodule-leftovers"]);
 const STALE_REASONS: Readonly<Record<string, string>> = {
   delete: "files-changed",
   "ignore-save": "ignore-changed",
   ...Object.fromEntries(REVERT_ACTIONS.map((a) => [a, "revert-changed"])),
   ...Object.fromEntries(STASH_ACTIONS.map((a) => [a, "stash-changed"])),
+  ...Object.fromEntries(BISECT_ACTIONS.map((a) => [a, "bisect-changed"])),
+  "interactive-rebase": "range-changed",
+  // Feature 022 data-model §5.
+  "remote-change": "stale-remote",
+  "remote-prune": "prune-stale",
+  // Feature 017 contract Δ6.
+  "delete-tag": "tag-changed",
 };
 // The observation refusals of each feature 005 and 008 action that name a changed bound fact (contract Δ3 review refusals). Another refusal passes through.
 // Feature 008 data-model §2: the reviewed revert passed every file, support, and profile refusal, so such a refusal at the run is a changed bound fact.
 // It also keeps the run result in RunWorkbenchResult, which has no form for a review refusal value.
 const REVERT_FACTS: readonly ErrorCode[] = ["STALE_SELECTION", "WORKBENCH_UNAVAILABLE", "UNSUPPORTED_COMPARISON", "UNSUPPORTED_HUNK_PROFILE"];
 // Feature 013: `rename-file` and `stop-tracking` take the 008 review refusals, so LOCKED keeps its guidance at the run.
-const FACT_REFUSALS: Readonly<Record<string, readonly ErrorCode[]>> = { delete: ["STALE_SELECTION"], "ignore-save": ["STALE_REVIEW"], ...Object.fromEntries([...REVERT_ACTIONS, "rename-file", "stop-tracking"].map((a) => [a, REVERT_FACTS])) };
+// Feature 022 contract `RemoteChangeRun`: a run-time bound-token change gives `stale-remote`. The `remote-prune` plan refusals keep `prune-stale`. Spec FR-013: OPERATION_IN_PROGRESS passes through.
+const FACT_REFUSALS: Readonly<Record<string, readonly ErrorCode[]>> = { delete: ["STALE_SELECTION"], "ignore-save": ["STALE_REVIEW"], "remote-change": ["STALE_REVIEW", "WORKBENCH_UNAVAILABLE"], "remote-prune": ["UNKNOWN_TARGET", "INVALID_REQUEST"], ...Object.fromEntries([...REVERT_ACTIONS, "rename-file", "stop-tracking"].map((a) => [a, REVERT_FACTS])) };
+// Feature 015 contract Δ3 "Run input" (0.1.8): the field that a run of the action can carry, and the WORKBENCH_UNAVAILABLE reasons that this field alone can cause.
+// Any other action takes no field. `reserved-name` comes from the precheck, so it never reaches `staleOf`.
+type RunInput = { field: "message" | "name"; reasons: readonly string[] };
+const RUN_INPUT: Readonly<Record<string, RunInput>> = {
+  "stash-push": { field: "message", reasons: ["message-size"] },
+  "stash-branch": { field: "name", reasons: ["invalid-name", "name-exists"] },
+};
 
 // Contract §8: a step whose process was ended can leave `index.lock`, so the reconciliation read checks it.
 export const killed = (ends: readonly StepEnd[]): boolean => ends.some((end) => end.exit === null || end.exit.exitCode === null);
@@ -230,7 +277,7 @@ type Accepted = { ok: true; entry: Issued } | { ok: false; code: "UNKNOWN_TARGET
 type Full = { common: Common; bound: unknown; plan: Record<string, unknown>; token?: false };
 
 export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTuple"> {
-  runner: PublishContext["runner"] & Pick<FileToolsRunner, "fileMove">;
+  runner: PublishContext["runner"] & Pick<FileToolsRunner, "fileMove"> & Pick<SyncRunner, "keyFiles">;
   trust: Trust;
   reader: WorkbenchContext["reader"];
   comparisons: WorkbenchContext["comparisons"];
@@ -244,6 +291,12 @@ export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTup
   revertCheckpoint?: WorkbenchContext["revertCheckpoint"];
   // Test seam only. Production never sets it.
   stashCheckpoint?: WorkbenchContext["stashCheckpoint"];
+  submodules: WorkbenchContext["submodules"];
+  // Test seam only. Production never sets it.
+  submoduleManageCheckpoint?: WorkbenchContext["submoduleManageCheckpoint"];
+  rebasePlans?: string;
+  // Test seam only. Production never sets it.
+  rebaseCheckpoint?: WorkbenchContext["rebaseCheckpoint"];
 }
 
 export function createWorkbench(o: WorkbenchOptions) {
@@ -253,24 +306,35 @@ export function createWorkbench(o: WorkbenchOptions) {
     reader: o.reader,
     comparisons: o.comparisons,
     commits: o.commits,
+    submodules: o.submodules,
     ...(o.revertCheckpoint === undefined ? {} : { revertCheckpoint: o.revertCheckpoint }),
     ...(o.stashCheckpoint === undefined ? {} : { stashCheckpoint: o.stashCheckpoint }),
+    ...(o.submoduleManageCheckpoint === undefined ? {} : { submoduleManageCheckpoint: o.submoduleManageCheckpoint }),
+    ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }),
+    ...(o.rebaseCheckpoint === undefined ? {} : { rebaseCheckpoint: o.rebaseCheckpoint }),
   };
   const tokens = new Map<string, Issued>();
+
+  // Contract §2: a run that ends before the consumption releases the token. Its terminal response comes before the `finally` of `execute`.
+  // The registry removes only records that sent their terminal response, so a missing record ended too.
+  const ended = (operationId: string): boolean => {
+    const state = registry.get(operationId)?.state;
+    return state === undefined || (TERMINAL_STATES as readonly string[]).includes(state);
+  };
 
   // Contract §9 acceptance order: a consumed token answers the repeat before any other check. So does a token in use by another run.
   function accept(token: string, self: string | null = null): Accepted {
     const e = tokens.get(token);
     if (e === undefined) return { ok: false, code: "UNKNOWN_TARGET" };
-    const holder = e.consumed ?? e.running;
+    const holder = e.consumed ?? (e.running !== null && !ended(e.running) ? e.running : null);
     if (holder !== null && holder !== self) return { ok: false, consumed: holder };
     if (now() - e.issuedAt > APPROVAL_LIFETIME_MS) return { ok: false, code: "APPROVAL_EXPIRED" };
     return { ok: true, entry: e };
   }
 
   // The class flag of an action in a listing. An action without a class needs no approval.
-  const required = (action: string, listing: Pick<TrustListing, "approvalRequired">): boolean => {
-    const cls = classOf(action);
+  const required = (payload: WorkbenchPayload, listing: Pick<TrustListing, "approvalRequired">): boolean => {
+    const cls = classOf(payload);
     return cls !== null && listing.approvalRequired[cls];
   };
 
@@ -280,46 +344,66 @@ export function createWorkbench(o: WorkbenchOptions) {
     const listed = await settled(ctx.signal, list());
     if (!("ok" in listed)) return listed;
     if (!listed.ok) return "stop" in listed ? { stop: listed.stop } : { code: listed.code };
-    const cls = classOf(payload.action);
+    const cls = classOf(payload);
     const gate = cls === null ? null : ctx.trust.gate(ctx.workspace, listed.listing, ctx.installation, cls);
     // Plan.md O-20: a trust refusal names its gate. `worktrees.ts` gives the gate `target`.
     if (gate !== null) return { refused: gate, result: { ...REPOSITORY_GATE } };
-    const head = await settled(ctx.signal, captureHead(ctx.runner, ctx));
+    const capture = () => settled(ctx.signal, captureHead(ctx.runner, ctx));
+    const markers = () => settled(ctx.signal, ctx.reader.operationState(ctx, false));
+    // Feature 015 T121: each result of the wave decides only at its own step below, and a deadline decides first (`readWave`).
+    // A rejection of the observation decides at its own step too. A HEAD, state, or deadline result comes first.
+    const wave = handler.alone ? await readWave([capture(), markers(), handler.observe(ctx, payload).catch((rejected: unknown) => ({ rejected }))]) : null;
+    if (wave !== null && isStop(wave)) return wave;
+    const head = wave === null ? await capture() : wave[0];
     if (isStop(head) || "code" in head) return head;
     if ("failed" in head) return { code: head.failed };
-    const state = await settled(ctx.signal, ctx.reader.operationState(ctx, false));
+    const state = wave === null ? await markers() : wave[1];
     if (typeof state === "object") return "refused" in state ? { code: state.refused } : state;
     if (state === "canceled" || state === "deadline") return { stop: state };
     // Feature 003 plan.md D7: `unknown` is an unreadable marker or `rebase-apply/applying`, so no operation kind is known.
     if (state === "unknown" && !IN_PROGRESS_ALLOWED.has(payload.action)) return unavailable("unknown-operation");
     if (state !== "normal" && !IN_PROGRESS_ALLOWED.has(payload.action)) return { refused: "OPERATION_IN_PROGRESS" };
     const common: Common = { head, operationState: state, listing: listed.listing };
-    const observed = await handler.observe(ctx, payload, common);
+    const observed = handler.alone ? wave![2] : await handler.observe(ctx, payload, common);
+    if ("rejected" in observed) throw observed.rejected;
     return "bound" in observed ? { common, bound: observed.bound, plan: observed.plan, ...(observed.token === false ? { token: false as const } : {}) } : observed;
   }
 
   // Data-model §2: a trust difference gives TRUST_REQUIRED or TRUST_CHANGED, and any other difference STALE_REVIEW. A trust code keeps its gate (plan.md O-20).
   // Feature 005 contract Δ3: a bound fact of `delete` or `ignore-save` that changed gives STALE_REVIEW with the reason of its action.
-  function staleOf(e: Issued, action: WorkbenchPayload["action"], again: Full | Refused | Failure | Stop, generation: number): { code: ErrorCode; result?: unknown } | Stop | null {
+  // Feature 015 contract Δ3 "Run input" rule 6: `carried` is true when the run carries a field.
+  function staleOf(e: Issued, payload: WorkbenchPayload, again: Full | Refused | Failure | Stop, generation: number, carried: boolean): { code: ErrorCode; result?: unknown } | Stop | null {
+    const action = payload.action;
     if (isStop(again) || "code" in again) return again;
-    const factsChanged = Object.hasOwn(STALE_REASONS, action) ? { code: "STALE_REVIEW" as const, result: { action, reason: STALE_REASONS[action] } } : { code: "STALE_REVIEW" as const };
+    // Feature 025 spec FR-005: a changed fact of a submodule action gives STALE_SELECTION.
+    const manage = SUBMODULE_MANAGE.has(action);
+    const factsChanged = manage
+      ? { code: "STALE_SELECTION" as const, result: { action } }
+      : Object.hasOwn(STALE_REASONS, action)
+        ? { code: "STALE_REVIEW" as const, result: { action, reason: STALE_REASONS[action] } }
+        : { code: "STALE_REVIEW" as const };
     if ("refused" in again) {
       if (again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED") return { code: again.refused, result: again.result };
       // Feature 015 contract Δ3: a stash lock at the run start gives LOCKED, as the review does.
       if (again.refused === "CONFLICTED" || again.refused === "LOCKED") return { code: again.refused, result: again.result };
+      const reason = again.result?.reason;
+      if (carried && again.refused === "WORKBENCH_UNAVAILABLE" && typeof reason === "string" && Object.hasOwn(RUN_INPUT, action) && RUN_INPUT[action]!.reasons.includes(reason)) return { code: again.refused, result: again.result };
       if (Object.hasOwn(FACT_REFUSALS, action)) return FACT_REFUSALS[action]!.includes(again.refused) ? factsChanged : { code: again.refused, ...(again.result === undefined ? {} : { result: again.result }) };
       return factsChanged;
     }
-    if ((e.trust.required || required(action, again.common.listing)) && again.common.listing.fingerprint !== e.trust.fingerprint) return { code: "TRUST_CHANGED", result: REPOSITORY_GATE };
+    if ((e.trust.required || required(payload, again.common.listing)) && again.common.listing.fingerprint !== e.trust.fingerprint) return { code: "TRUST_CHANGED", result: REPOSITORY_GATE };
     // Feature 015 plan.md D2: each stash bound holds its exact facts, and a concurrent stash push rewrites the index. So a stash run compares no generation.
-    const same = (STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true);
+    // Feature 022 spec FR-009: `remote-change` refuses only when a bound token differs. So it compares no generation and no HEAD.
+    const same = action === "remote-change" || ((STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true));
     // Feature 008 contract Δ3 `runWorkbench`: any difference of the frame's observation gives `revert-changed`. The 005 contract names no reason for a HEAD change.
     // Feature 015 contract Δ8: a HEAD or operation-state change of a stash action gives `stash-changed`.
-    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) ? factsChanged : { code: "STALE_REVIEW" };
+    // Feature 023 plan.md D4: a HEAD change changes the range, so it gives `range-changed`.
+    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) || BISECT_ACTIONS.includes(action) || manage || action === "interactive-rebase" ? factsChanged : { code: "STALE_REVIEW" };
     return Bun.deepEquals(e.bound, again.bound, true) ? null : factsChanged;
   }
 
-  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, token: string, e: Issued, payload: WorkbenchPayload): Promise<void> {
+  // `payload` is the run payload. `carried` is true when it holds a carried field (feature 015 contract Δ3 "Run input").
+  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, token: string, e: Issued, payload: WorkbenchPayload, carried: boolean): Promise<void> {
     const handler = handlers.get(payload.action)!;
     const context: WorkbenchContext = { runner: o.runner, trust: o.trust, ...sources, operationId, signal, workspace: w, installation };
     await runMarked(o, { operationId, kind: "workbench", action: handler.started(payload), workspace: w }, context, async ({ ctx, q, refuse, resolved }) => {
@@ -349,18 +433,23 @@ export function createWorkbench(o: WorkbenchOptions) {
         async step(args, phase, options = {}) {
           if (signal.aborted) return { exit: null, canceled: true, refused: null, outputTail: "" };
           const tool = phase === "mergetool";
+          const path = options.network;
+          let counters = options.counters;
           const report = () => {
             const state = registry.get(operationId)?.state;
-            if (state === "running" || state === "cancel-requested") registry.progress(operationId, phase, options.counters);
+            if (state === "running" || state === "cancel-requested") registry.progress(operationId, phase, counters, undefined, path);
           };
           report();
           const stdout = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
-          const stderr = stepStderr(() => {});
-          const stall = trackStall(registry, operationId, report, () => stallRemedy(args));
+          // Feature 003 contract Δ2 percent rule: only Git's own counter gives a percent.
+          const stderr = stepStderr(path === undefined ? () => {} : (percent) => ((counters = { percent }), report()));
+          // Feature 025 plan.md D3: a clone step argument holds the URL, so its notice names no command.
+          const stall = trackStall(registry, operationId, report, () => (path !== undefined || options.hideStallCommand ? { text: STEP_REMEDY_TEXT } : stallRemedy(args)));
           let exit: GitExit | null = null;
           let refused: ErrorCode | null = null;
+          const policy = tool ? "mergetool" : path === undefined ? "integrate" : "network";
           try {
-            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: tool ? "mergetool" : "integrate", limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
+            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: policy, ...(options.rebasePlan === undefined ? {} : { rebasePlan: options.rebasePlan }), limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, ...(options.input === undefined ? {} : { input: options.input }), stdout, stderr, signal, onActivity: stall.onActivity });
             lastDescendants = exit.activeDescendants ?? 0;
           } catch (error) {
             if (!signal.aborted && !(error instanceof RunnerRefusal)) throw error;
@@ -388,11 +477,15 @@ export function createWorkbench(o: WorkbenchOptions) {
         },
         remedy,
         fileMove: (request) => o.runner.fileMove(request),
+        keyFiles: (request) => o.runner.keyFiles(request),
       });
 
+      // Feature 015 contract Δ3 "Run input" rule 5: the precheck of a carried field refuses before any Git process.
+      const early = carried ? (handler.precheck?.(payload, w, sources) ?? null) : null;
+      if (early !== null) return refuse({ code: early.refused, ...(early.result === undefined ? {} : { result: early.result }) });
       // Contract Δ3 `runWorkbench` step 2: every bound value again, from an own trust listing.
       const again = await observeAll(ctx, payload, () => o.trust.listTrust({ operationId, signal, workspace: w }));
-      const stale = staleOf(e, payload.action, again, w.generation);
+      const stale = staleOf(e, payload, again, w.generation, carried);
       if (stale !== null) return refuse(stale);
       const later = accept(token, operationId);
       if (!later.ok) return refuse({ code: "code" in later ? later.code : "UNKNOWN_TARGET" });
@@ -441,7 +534,7 @@ export function createWorkbench(o: WorkbenchOptions) {
         payload,
         head,
         operationState,
-        trust: { fingerprint: listing.fingerprint, required: required(payload.action, listing) },
+        trust: { fingerprint: listing.fingerprint, required: required(payload, listing) },
         bound: observed.bound,
         issuedAt: at,
         consumed: null,
@@ -458,22 +551,33 @@ export function createWorkbench(o: WorkbenchOptions) {
       if (!peek.ok && "consumed" in peek && tokens.get(token)!.repositoryId === request.repositoryId) {
         return void o.respond({ requestId: request.requestId, operationId: peek.consumed, state: "succeeded", result: registry.get(peek.consumed) });
       }
+      // Feature 015 contract Δ3 "Run input" rule 2: only an accepted token of this repository gets the field check. A refusal starts no operation, and the token stays unused.
+      const { message, name } = request.payload;
+      const field = message !== undefined ? "message" : name !== undefined ? "name" : null;
+      if (peek.ok && peek.entry.repositoryId === request.repositoryId) {
+        const reviewed = peek.entry.payload!;
+        const fits = field === null ? !(reviewed.action === "stash-branch" && reviewed.name === null) : RUN_INPUT[reviewed.action]?.field === field;
+        if (!fits) return void o.respond({ requestId: request.requestId, state: "rejected", code: "INVALID_REQUEST" });
+      }
       const { operationId, signal } = registry.start("runWorkbench", request.requestId);
       const accepted = accept(token);
       if (!accepted.ok) return void registry.apply(operationId, { type: "invalid-approval", code: "code" in accepted ? accepted.code : "UNKNOWN_TARGET" });
       const e = accepted.entry;
-      // An accepted token is neither consumed nor running, so it keeps its payload.
-      const payload = e.payload!;
+      // An accepted token is neither consumed nor running, so it keeps its payload. Rule 3: the run payload is a local value, and `e.payload` keeps the reviewed payload.
+      const reviewed = e.payload!;
+      const payload: WorkbenchPayload = reviewed.action === "stash-push" && message !== undefined ? { ...reviewed, message } : reviewed.action === "stash-branch" && name !== undefined ? { ...reviewed, name } : reviewed;
       if (e.repositoryId !== request.repositoryId) return void registry.apply(operationId, { type: "invalid-approval", code: "UNKNOWN_TARGET" });
       // Contract Δ7 "Mutation trust": the reviewed listing decides before any process.
-      const cls = classOf(payload.action);
+      const cls = classOf(payload);
       const gate = cls === null ? null : o.trust.gate(w, { approvalRequired: { [cls]: e.trust.required }, inputLimited: false }, installation, cls);
       if (gate !== null) return void registry.apply(operationId, { type: "invalid-approval", code: gate }, REPOSITORY_GATE);
       // Contract §2: the token is in use before the first await. A run that ends before the consumption leaves it to a later run (data-model §2).
       e.running = operationId;
-      void execute(w, installation, operationId, signal, token, e, payload).finally(() => {
-        if (e.consumed === null) e.running = null;
-        else e.payload = null;
+      void execute(w, installation, operationId, signal, token, e, payload, field !== null).finally(() => {
+        // A later run can hold or consume the token before this `finally` runs.
+        if (e.consumed === null) {
+          if (e.running === operationId) e.running = null;
+        } else if (e.consumed === operationId) e.payload = null;
       });
     },
   };

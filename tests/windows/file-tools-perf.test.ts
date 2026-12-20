@@ -9,6 +9,7 @@
 // The cases drive the page through CDP and the native dialogs through UIA. They send no OS input and never move the pointer.
 // The diff tool is the `sh` stub of file-tools-packaged.test.ts without a window. Open and Open this version act on `.bat` files, which `AssocIsDangerous` refuses before `ShellExecuteExW` (open_file.rs `run`), so no handler starts.
 // Edit has no dangerous check, so it would start a real editor. No case sends Edit.
+// Tasks.md T107: B1 is the first status render after the key, which is the spec FR-063 busy line. T103: the Save as case records the B6 split from the 018 command log.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { closeSync, cpSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
@@ -17,15 +18,19 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { processCreationTime, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog } from "./cdp";
+import { FILE_TOOL_TEXT, saving } from "../../src/frontend/history/file-tools-text";
+import { blobFilterProofArgs } from "../../src/git-service/commands";
+import { appRequest } from "./autofetch-app";
+import { connectPage, freePort, heapAfterGc, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { waitEnded, type Member } from "./merge-tool-fixture";
+import { cpuRecord, gitRun } from "./path-tree-perf";
 import { fullWindow, growth, median, mib, perfMemory, RETAIN_MS } from "./perf-memory";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./event-timing.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts", "./merge-tool-fixture.ts", "../git/win32.ts"]) printOrigin(helper, import.meta.dir);
-for (const source of ["../../src/frontend/app/Workbench.tsx", "../../src/frontend/history/file-tools-text.ts", "../../src/git-service/file-tools.ts", "../../src-tauri/src/open_file.rs"]) printOrigin(source, import.meta.dir);
+for (const helper of ["./cdp.ts", "./event-timing.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts", "./merge-tool-fixture.ts", "../git/win32.ts", "./autofetch-app.ts", "./path-tree-perf.ts"]) printOrigin(helper, import.meta.dir);
+for (const source of ["../../src/frontend/app/Workbench.tsx", "../../src/frontend/history/file-tools-text.ts", "../../src/git-service/file-tools.ts", "../../src/git-service/commands.ts", "../../src-tauri/src/open_file.rs"]) printOrigin(source, import.meta.dir);
 
 const TASK = "T069";
 const STEP_MS = MAX_WAIT_MS + MAX_CALL_MS;
@@ -59,6 +64,10 @@ const LARGE_BYTES = 512 * MIB;
 // B6: 1,000 files with 100 MiB in total.
 const SAVE_FILES = 1_000;
 const SAVE_FILE_BYTES = Math.ceil((100 * MIB) / SAVE_FILES);
+// Plan.md "0.1.8 speed and memory" 3a: the Git oracle runs the same `cat-file --filters --path` argv 50 times.
+const ORACLE_RUNS = 50;
+// The 018 command log keeps COMMAND_LOG_RECORDS (1,000) records, and one save adds more. A read every 2 s keeps each record of the save.
+const LOG_POLL_MS = 2_000;
 
 // ---- App texts ----
 
@@ -107,7 +116,8 @@ const footer = `document.querySelector('[data-slot=status-region] footer')`;
 const statusTexts = `[...((${footer})?.querySelectorAll('[role=status]') ?? [])].map((e) => e.textContent.trim())`;
 // A status cell that renders after `arm`, so a text equal to the one of the run before still needs a new render (the 010 T018 method).
 const statusShown = (text: string) => `[...((${footer})?.querySelectorAll('[role=status]') ?? [])].some((e) => e.textContent.trim() === ${js(text)} && window.__t069.changed.has(e))`;
-const anyStatusChange = `[...((${footer})?.querySelectorAll('[role=status]') ?? [])].some((e) => e.textContent.trim() !== '' && window.__t069.changed.has(e))`;
+// Tasks.md T107: B1 holds only on the exact busy text of the action (spec FR-063). The first match goes to `matched`.
+const busyShown = (text: string) => `(() => { const e = [...((${footer})?.querySelectorAll('[role=status]') ?? [])].find((e) => e.textContent.trim() === ${js(text)} && window.__t069.changed.has(e)); if (e === undefined) return false; window.__t069.matched ??= e.textContent.trim(); return true; })()`;
 const CLOSE_TOOLS = `[...((${footer})?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Close') ?? null`;
 const toolsOpen = `(${CLOSE_TOOLS})?.parentElement?.querySelector('span')?.textContent ?? null`;
 const historyList = `document.querySelector('[data-history-list]')`;
@@ -156,6 +166,7 @@ const PAGE = `(() => {
       const onInput = (e) => { if (start === null) start = e.timeStamp; };
       addEventListener('keydown', onInput, { capture: true });
       this.changed = new Set();
+      this.matched = null;
       this.observer?.disconnect();
       const region = document.querySelector('[data-slot=status-region]');
       this.observer = new MutationObserver((records) => { const add = (e) => { if (e) this.changed.add(e); }; for (const r of records) { add((r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest('[role=status]')); for (const n of r.addedNodes) { if (n.nodeType !== 1) continue; add(n.closest('[role=status]')); n.querySelectorAll('[role=status]').forEach(add); } } });
@@ -192,6 +203,9 @@ async function armed(c: Cdp, limit = STEP_LIMIT_MS): Promise<number[]> {
   const r = (await until<{ ok: boolean; why: string | null; times: (number | null)[] } | null>(c, "the timed step", "window.__t069.value", (v) => v !== null, limit + 5_000))!;
   if (!r.ok) throw new Error(`a timed step is not valid: ${js(r)} ${js(await c.evaluate<unknown>(FACTS))}`);
   return r.times as number[];
+}
+async function busyRecord(c: Cdp, action: string, run: number, ms: number): Promise<void> {
+  console.log(`OBSERVATION ${TASK}: ${action} run ${run}: B1 ${r1(ms)} ms on the busy text ${js(await c.evaluate<string | null>("window.__t069.matched"))}`);
 }
 
 // ---- 001 SC-005 inputs (W3C Event Timing, event-timing.ts) ----
@@ -250,6 +264,47 @@ foreach ($p in $tree) {
 ConvertTo-Json -Compress -Depth 4 -InputObject ([ordered]@{ cpu = $cpu; privateBytes = $bytes; processes = $tree.Count; list = @($list) })`) as Usage;
 }
 const processLine = (u: Usage) => u.list.map((p) => `${p.pid} ${p.name}${p.type === null ? "" : `(${p.type})`} ${p.privateBytes}`).join("; ");
+
+// ---- The 018 command log (contract Δ1 `readCommandLog`; src/contracts/command-log.ts) ----
+
+type CommandRecord = { sequence: number; startedAt: number; arguments: string[]; hiddenArguments: number; hiddenCharacters: number[]; end: string; exitCode: number | null; durationMs: number | null };
+type LogPage = { records: CommandRecord[]; cut: boolean; firstSequence: number; lastSequence: number };
+async function readLog(c: Cdp, after: number): Promise<LogPage> {
+  const reply = await appRequest<LogPage>(c, "readCommandLog", { after });
+  if (reply.state !== "succeeded") throw new Error(`readCommandLog: ${js(reply)}`);
+  const page = reply.result!;
+  if (page.cut) throw new Error(`readCommandLog after ${after} is cut: ${js({ first: page.firstSequence, last: page.lastSequence, records: page.records.length })}`);
+  return page;
+}
+// Every record after `after`, read again while it runs. A record leaves the ring only after COMMAND_LOG_RECORDS newer records, so a drop throws.
+function commandRecords(c: Cdp, after: number): { end: () => Promise<CommandRecord[]> } {
+  const seen = new Map<number, CommandRecord>();
+  let cursor = after;
+  const read = async () => {
+    const page = await readLog(c, cursor);
+    if (page.firstSequence > cursor + 1 && page.firstSequence <= page.lastSequence) throw new Error(`the command log dropped records ${cursor + 1} to ${page.firstSequence - 1}`);
+    for (const r of page.records) seen.set(r.sequence, r);
+    const open = [...seen.values()].filter((r) => r.end === "running").map((r) => r.sequence);
+    cursor = open.length > 0 ? Math.min(...open) - 1 : page.lastSequence;
+  };
+  let stop = false;
+  let failure: unknown = null;
+  const loop = (async () => {
+    while (!stop) {
+      await Bun.sleep(LOG_POLL_MS);
+      if (!stop) await read();
+    }
+  })().catch((e: unknown) => void (failure = e));
+  return {
+    end: async () => {
+      stop = true;
+      await loop;
+      if (failure !== null) throw failure;
+      await read();
+      return [...seen.values()].toSorted((a, b) => a.sequence - b.sequence);
+    },
+  };
+}
 
 const { startSampler, samplesWriter, memoryLine } = perfMemory(TASK);
 
@@ -483,7 +538,7 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
           { name: "B1 key to busy (ms)", budget: B1_BUSY_MS, every: true },
           { name: "B2 key to Git start (ms, upper bound)", budget: B2_TOOL_START_MS, every: false },
           { name: "B8 Close to every process gone (ms, upper bound)", budget: B8_GONE_MS, every: true },
-        ], async (_run, probe) => {
+        ], async (run, probe) => {
           await toFile(s, "a.txt");
           await until<string | null>(s.c, "no open tool", toolsOpen, (v) => v === null);
           let keyWall = 0;
@@ -491,10 +546,11 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
           let busy = 0;
           if (probe) inputs = await probing(s.c, "F3", () => press(s.c, "F3"), () => until<string | null>(s.c, "the open tool count", toolsOpen, (v) => v === ONE_TOOL, ACTION_WAIT_MS));
           else {
-            await arm(s.c, [`${toolsOpen} === ${js(ONE_TOOL)}`]);
+            await arm(s.c, [busyShown(FILE_TOOL_TEXT.openingDifftool)]);
             keyWall = Date.now();
             await press(s.c, "F3");
             [busy] = await armed(s.c);
+            await busyRecord(s.c, "F3 difftool", run, busy);
           }
           // The stub record. MSYS `sh` forks new Windows processes, so the Windows parent of the stub can be gone, and no parent walk reaches the app.
           let stub: number | undefined;
@@ -552,20 +608,19 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
         const failures = await series("Shift+Alt+F3 equality", s.app.pid, [
           { name: "B1 key to busy (ms)", budget: B1_BUSY_MS, every: true },
           { name: "B3 key to the equal text (ms)", budget: B3_EQUALITY_MS, every: false },
-        ], async (_run, probe) => {
+        ], async (run, probe) => {
           await toFile(s, "mid.txt", "added");
           const n = s.ipc.finished("open_difftool").length + 1;
           const shown = statusShown(NO_DIFFERENCE);
           let r: RunResult | Inputs;
-          if (probe) {
-            await arm(s.c, [shown]);
-            r = await probing(s.c, "Shift+Alt+F3", () => press(s.c, "F3", MOD.Shift | MOD.Alt), () => until<boolean>(s.c, "the equal text", "window.__t069.value !== null", (v) => v, ACTION_WAIT_MS));
-          } else {
-            await arm(s.c, [shown]);
+          // Check 0 is the busy line, check 1 the equal text.
+          await arm(s.c, [busyShown(FILE_TOOL_TEXT.openingDifftool), shown]);
+          if (probe) r = await probing(s.c, "Shift+Alt+F3", () => press(s.c, "F3", MOD.Shift | MOD.Alt), () => until<boolean>(s.c, "the equal text", "window.__t069.value !== null", (v) => v, ACTION_WAIT_MS));
+          else {
             await press(s.c, "F3", MOD.Shift | MOD.Alt);
-            const [t] = await armed(s.c);
-            // No busy marker renders before the reply, so the equal text is the busy state.
-            r = { "B1 key to busy (ms)": t!, "B3 key to the equal text (ms)": t! };
+            const [busy, t] = await armed(s.c);
+            await busyRecord(s.c, "Shift+Alt+F3 equality", run, busy!);
+            r = { "B1 key to busy (ms)": busy!, "B3 key to the equal text (ms)": t! };
           }
           const reply = await replyOf(s, "open_difftool", n);
           expect({ code: reply.code, reason: reply.result?.reason }).toEqual({ code: "WORKBENCH_UNAVAILABLE", reason: "no-difference" });
@@ -591,16 +646,18 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
         const failures = await series("Shift+F4 open", s.app.pid, [
           { name: "B1 key to busy (ms)", budget: B1_BUSY_MS, every: true },
           { name: "B4 key to the shell refusal text (ms, upper bound)", budget: B4_SHELL_MS, every: false },
-        ], async (_run, probe) => {
+        ], async (run, probe) => {
           await toFile(s, "run.bat");
           const n = s.ipc.finished("open_file").length + 1;
-          await arm(s.c, [statusShown(DANGEROUS_WORKING)]);
+          // Check 0 is the busy line, check 1 the refusal.
+          await arm(s.c, [busyShown(FILE_TOOL_TEXT.openingFile), statusShown(DANGEROUS_WORKING)]);
           let r: RunResult | Inputs;
           if (probe) r = await probing(s.c, "Shift+F4", () => press(s.c, "F4", MOD.Shift), () => until<boolean>(s.c, "the dangerous text", "window.__t069.value !== null", (v) => v, ACTION_WAIT_MS));
           else {
             await press(s.c, "F4", MOD.Shift);
-            const [t] = await armed(s.c);
-            r = { "B1 key to busy (ms)": t!, "B4 key to the shell refusal text (ms, upper bound)": t! };
+            const [busy, t] = await armed(s.c);
+            await busyRecord(s.c, "Shift+F4 open", run, busy!);
+            r = { "B1 key to busy (ms)": busy!, "B4 key to the shell refusal text (ms, upper bound)": t! };
           }
           const reply = await replyOf(s, "open_file", n);
           expect({ code: reply.code, reason: reply.result?.reason }).toEqual({ code: "WORKBENCH_UNAVAILABLE", reason: "dangerous" });
@@ -640,15 +697,16 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
           const failures = await series(`Ctrl+F3 ${mib(size)} MiB`, s.app.pid, measures, async (run, probe) => {
             await toFile(s, name, "added");
             const n = s.ipc.finished("open_file").length + 1;
-            await arm(s.c, [statusShown(DANGEROUS_VERSION)], ACTION_WAIT_MS);
+            // Check 0 is the busy line, check 1 the refusal.
+            await arm(s.c, [busyShown(FILE_TOOL_TEXT.copyingVersion), statusShown(DANGEROUS_VERSION)], ACTION_WAIT_MS);
             const from = Date.now();
             let r: RunResult | Inputs;
             if (probe) r = await probing(s.c, `Ctrl+F3 ${mib(size)} MiB`, () => press(s.c, "F3", MOD.Ctrl), () => until<boolean>(s.c, "the dangerous version text", "window.__t069.value !== null", (v) => v, ACTION_WAIT_MS));
             else {
               await press(s.c, "F3", MOD.Ctrl);
-              const [t] = await armed(s.c, ACTION_WAIT_MS);
-              // No busy marker renders before the reply, so the version text is the busy state.
-              r = { "B1 key to busy (ms)": t!, "B5 key to the version refusal text (ms, upper bound)": t! };
+              const [busy, t] = await armed(s.c, ACTION_WAIT_MS);
+              await busyRecord(s.c, `Ctrl+F3 ${mib(size)} MiB`, run, busy!);
+              r = { "B1 key to busy (ms)": busy!, "B5 key to the version refusal text (ms, upper bound)": t! };
             }
             const to = Date.now();
             const reply = await replyOf(s, "open_file", n);
@@ -672,16 +730,19 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
   // ---- B1, B6: Save as of 1,000 files with 100 MiB ----
 
   test.skipIf(reason !== null)(
-    `SC-010 B1, B6: Ctrl+S on ${SAVE_FILES} files with 100 MiB shows the folder dialog within 100 ms and saves within 20 s (median of ${RUNS}, B1 every run)`,
+    `SC-010 B1, B6: Ctrl+S on ${SAVE_FILES} files with 100 MiB shows the busy line within 100 ms and saves within 20 s (median of ${RUNS}, B1 every run); the Git read time, the hand-off time, and the dialog time are records`,
     async () => {
       const width = String(SAVE_FILES - 1).length;
       const names = Array.from({ length: SAVE_FILES }, (_, i) => `${String(i).padStart(width, "0")}.bin`);
       const w = build("save", Object.fromEntries(names.map((n) => [n, SAVE_FILE_BYTES])), true);
       const s = await session("save", w);
+      // Plan.md "0.1.8 speed and memory" 3a: the split of each timed run. The read time is the sum of the `cat-file` record durations of the save.
+      const splits: { total: number; read: number; handoff: number }[] = [];
+      let logged: string[] | null = null;
       try {
         await trustByOpen(s, "working");
         const failures = await series(`Ctrl+S ${SAVE_FILES} files`, s.app.pid, [
-          { name: "B1 key to the folder dialog (ms, upper bound)", budget: B1_BUSY_MS, every: true },
+          { name: "B1 key to busy (ms)", budget: B1_BUSY_MS, every: true },
           { name: "B6 Select Folder to the save reply (ms, upper bound)", budget: B6_SAVE_MS, every: false },
         ], async (run, probe) => {
           // Home, Enter marks the first row, and Shift+Down extends the range (the 012 T046 `target` steps). Commit cx holds only these files.
@@ -692,25 +753,61 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
           await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v);
           const n = s.ipc.finished("save_files").length + 1;
           const folder = fixtureDir(`save-run-${run}`);
+          // Tasks.md T107: B1 is the busy line, which shows before the dialog opens (plan.md D12 "Busy line").
+          await arm(s.c, [busyShown(saving(SAVE_FILES))]);
           const keyWall = Date.now();
           await press(s.c, "s", MOD.Ctrl);
           const button = await find(s.app.pid, "Select Folder", MAX_WAIT_MS, ControlType.Button);
           const dialog = Date.now() - keyWall;
           button.release();
+          const [busy] = await armed(s.c);
+          await busyRecord(s.c, "Save as", run, busy!);
+          // User decision 2026-12-11 (plan.md "Budgets"): the dialog time is a record, not a budget. It holds the UIA search.
+          console.log(`RECORD ${TASK}: Save as run ${run}: key to the UIA "Select Folder" button ${dialog} ms (upper bound; no budget)`);
           await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, folder));
+          const log = probe ? null : commandRecords(s.c, (await readLog(s.c, Number.MAX_SAFE_INTEGER)).lastSequence);
+          const cpu = probe ? null : cpuRecord(s.app.pid);
           const selectWall = Date.now();
           let inputs: Inputs | null = null;
           if (probe) inputs = await probing(s.c, "Save as", () => uia(s.app.pid, "Select Folder", ControlType.Button, invoke), () => replyOf(s, "save_files", n));
           else await uia(s.app.pid, "Select Folder", ControlType.Button, invoke);
           const call = (await s.ipc.wait("save_files", n, ACTION_WAIT_MS))[n - 1]!;
+          cpu?.(`${TASK} Save as run ${run}, Select Folder to the reply`);
+          const total = replyWall(s, call) - selectWall;
+          if (log !== null) {
+            const reads = (await log.end()).filter((r) => r.arguments.includes("cat-file") && r.arguments.includes("--filters"));
+            const bad = reads.filter((r) => r.end !== "exited" || r.exitCode !== 0 || r.durationMs === null || r.hiddenArguments !== 0);
+            if (reads.length !== SAVE_FILES || bad.length > 0) throw new Error(`the save logged ${reads.length} cat-file records, ${bad.length} not exited 0: ${js(bad.slice(0, 3))}`);
+            const read = reads.reduce((sum, r) => sum + r.durationMs!, 0);
+            const first = reads[0]!;
+            const last = reads.at(-1)!;
+            // `startedAt` is the service `Date.now()` and `durationMs` its rounded monotonic time, so each sum is exact to about 1 ms for each record.
+            const span = last.startedAt + last.durationMs! - first.startedAt;
+            const split = { total, read, handoff: span - read };
+            splits.push(split);
+            logged ??= first.arguments;
+            console.log(`RECORD ${TASK}: Save as run ${run}: B6 ${r1(total)} ms; Git read (sum of ${reads.length} cat-file durations) ${read} ms = ${r1((100 * read) / total)}% of B6; hand-off (first read start to last read end, minus the read sum) ${split.handoff} ms; Select Folder to the first read ${first.startedAt - selectWall} ms; last read end to the reply ${r1(replyWall(s, call) - (last.startedAt + last.durationMs!))} ms`);
+          }
           const reply = await s.ipc.body<Reply>(call);
           expect({ state: reply.state, saved: reply.result?.saved }).toEqual({ state: "succeeded", saved: SAVE_FILES });
           const saved = readdirSync(folder);
           const bytes = saved.reduce((sum, f) => sum + statSync(join(folder, f)).size, 0);
           expect({ files: saved.length, bytes }).toEqual({ files: SAVE_FILES, bytes: SAVE_FILES * SAVE_FILE_BYTES });
           rmSync(folder, { recursive: true });
-          return inputs ?? { "B1 key to the folder dialog (ms, upper bound)": dialog, "B6 Select Folder to the save reply (ms, upper bound)": replyWall(s, call) - selectWall };
+          const heap = await heapAfterGc(s.c);
+          console.log(`RECORD ${TASK}: Save as run ${run}: renderer heap after a forced garbage collection: used ${heap.usedSize} bytes, total ${heap.totalSize} bytes`);
+          return inputs ?? { "B1 key to busy (ms)": busy!, "B6 Select Folder to the save reply (ms, upper bound)": total };
         });
+        const warm = splits.slice(1);
+        const read = median(warm.map((x) => x.read));
+        const b6 = median(warm.map((x) => x.total));
+        console.log(`RECORD ${TASK}: Save as split, warm median of ${warm.length}: B6 ${r1(b6)} ms; Git read ${r1(read)} ms (${r1((100 * read) / b6)}% of the B6 median); hand-off ${r1(median(warm.map((x) => x.handoff)))} ms`);
+        // The oracle: the argv of commands.ts for the first file, equal to the logged argv of the save.
+        const oid = g(w.repo, ["rev-parse", "--verify", "--end-of-options", `${w.cx!}:${names[0]!}`]).trim();
+        const argv = blobFilterProofArgs(names[0]!, oid, g(w.repo, ["rev-parse", "--show-object-format"]).trim() as "sha1" | "sha256");
+        expect(argv).toEqual(logged!);
+        const times = Array.from({ length: ORACLE_RUNS }, () => gitRun(w.repo, argv).ms).toSorted((a, b) => a - b);
+        console.log(`RECORD ${TASK}: Git oracle, ${ORACLE_RUNS} runs of ${js(argv)} from the test process: p10 ${r1(times[4]!)}, median ${r1(median(times))}, p90 ${r1(times[44]!)} ms; ${SAVE_FILES} x median ${r1(SAVE_FILES * median(times))} ms`);
         expect(failures).toEqual([]);
       } finally {
         await end(s);
@@ -804,20 +901,21 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
         const failures = await series("Stop tracking", s.app.pid, [
           { name: "B1 menu item to busy (ms)", budget: B1_BUSY_MS, every: true },
           { name: "B7 menu item to the refreshed Changes (ms)", budget: B7_REFRESH_MS, every: false },
-        ], async (_run, probe) => {
+        ], async (run, probe) => {
           await toFile(s, "a.txt");
           await press(s.c, "F10", MOD.Shift);
           await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
           for (let i = 0; i < 30 && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== STOP_ITEM; i++) await press(s.c, "ArrowDown");
           await until<string | null>(s.c, `the focus on ${STOP_ITEM}`, FOCUSED_ITEM, (v) => v === STOP_ITEM);
           const refreshed = `(${working}) === ${js(after)}`;
-          // The first status render of the run, or the result when it renders in the same frame.
-          await arm(s.c, [`${anyStatusChange} || ${refreshed}`, refreshed]);
+          // Check 0 is the busy line, which holds the menu label (Workbench.tsx `fileMutation`). Check 1 is the result.
+          await arm(s.c, [busyShown(STOP_ITEM), refreshed]);
           let r: RunResult | Inputs;
           if (probe) r = await probing(s.c, "Stop tracking", () => press(s.c, "Enter"), () => until<boolean>(s.c, "the refreshed Changes", "window.__t069.value !== null", (v) => v, ACTION_WAIT_MS));
           else {
             await press(s.c, "Enter");
             const [busy, t] = await armed(s.c);
+            await busyRecord(s.c, "Stop tracking", run, busy!);
             r = { "B1 menu item to busy (ms)": busy!, "B7 menu item to the refreshed Changes (ms)": t! };
           }
           await armed(s.c);

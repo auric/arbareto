@@ -445,8 +445,6 @@ type Act = {
   busy: string;
   reviewed: string;
   ready: string;
-  // Create branch reviews at the confirm press, not at the open (StashActions.tsx `confirmBranch`).
-  reviewAtConfirm: boolean;
   confirm: string;
   outcome(e: DatedEntry): string;
 };
@@ -462,7 +460,6 @@ const ACTS: Act[] = [
     busy: `!!(${STASH_BUTTON})`,
     reviewed: `!!(${STASH_BUTTON}) && ${PANEL_REASON} !== ${js(T.pending)}`,
     ready: enabled(STASH_BUTTON),
-    reviewAtConfirm: false,
     confirm: STASH_BUTTON,
     outcome: () => outcomeMatches(STASHED),
   },
@@ -476,7 +473,6 @@ const ACTS: Act[] = [
       busy: popoverIs((key === "apply" ? T.applyTitle : T.popTitle)("stash@{0}")),
       reviewed: `${popoverIs((key === "apply" ? T.applyTitle : T.popTitle)("stash@{0}"))} && (${enabled(POPOVER_CONFIRM)} || !!(${POPOVER})?.querySelector('[role=alert]'))`,
       ready: `${popoverIs((key === "apply" ? T.applyTitle : T.popTitle)("stash@{0}"))} && ${enabled(POPOVER_CONFIRM)}`,
-      reviewAtConfirm: false,
       confirm: POPOVER_CONFIRM,
       // stash.ts `changedPaths`: from a clean tree, each changed path of W gets a new status record.
       outcome: () => outcomeIs((key === "apply" ? T.applied : T.popped)("stash@{0}", CHANGES)),
@@ -492,7 +488,6 @@ const ACTS: Act[] = [
     busy: `${NOTICE} === ${js(T.pending)} || ${dropIs}`,
     reviewed: dropIs,
     ready: `${dropIs} && ${enabled(DROP_BUTTON)}`,
-    reviewAtConfirm: false,
     confirm: DROP_BUTTON,
     outcome: (e) => outcomeIs(T.dropped("stash@{0}", short(e.w))),
   },
@@ -502,11 +497,10 @@ const ACTS: Act[] = [
     state: "entry",
     hook: "index",
     item: T.branch,
-    // Plan.md does not settle B3 for Create branch: its review starts at the confirm press. B1 and B3 end at the popover.
+    // T118: the review starts at the open. Confirm stays disabled until the review and a name exist, so B1 and B3 end at the popover.
     busy: popoverIs(T.branchTitle("stash@{0}")),
     reviewed: popoverIs(T.branchTitle("stash@{0}")),
     ready: `${popoverIs(T.branchTitle("stash@{0}"))} && document.activeElement === (${POPOVER_FIELD})`,
-    reviewAtConfirm: true,
     confirm: POPOVER_CONFIRM,
     outcome: (e) => outcomeIs(T.branched(PERF_BRANCH, short(e.h), "stash@{0}")),
   },
@@ -797,9 +791,11 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     await until<string | null>(s.c, `the focus on ${a.item}`, FOCUSED_ITEM, (v) => v === a.item);
   }
   const inputKey = (a: Act) => (a.key === "drop" ? "Delete" : "Enter");
+  // T118: Enter does nothing while Confirm is disabled, so the fill waits for the review token.
   async function fillBranch(s: Session): Promise<void> {
     await s.c.send("Input.insertText", { text: PERF_BRANCH });
     await until<string | null>(s.c, "the branch name", `(${POPOVER_FIELD})?.value ?? null`, (v) => v === PERF_BRANCH);
+    await until<boolean>(s.c, "the enabled Create branch button", enabled(POPOVER_CONFIRM), (v) => v, ACTION_WAIT_MS);
   }
 
   // One B1, B3, and B4 run of `a` (the K5 form: the focus on the action button, then Enter). `probe` adds the SC-009e inputs to B4.
@@ -812,6 +808,8 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     await until<boolean>(s.c, `the reviewed ${a.name}`, a.ready, (v) => v, ACTION_WAIT_MS);
     if (a.key === "branch") await fillBranch(s);
     await focusOn(s.c, a.confirm, `the ${a.name} button`);
+    // The SC-009e probe must not start inside the frame that the focus change renders.
+    await s.c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
     const runs = sent(s, "run_workbench");
     const b4 = await timed(s, `${a.name} run ${tag}`, [a.outcome(e)], () => press(s.c, "Enter"), { probe: probes !== null });
     add(recs, "B4", run, sampleOf(b4, b4.done[0]! - b4.start));
@@ -966,6 +964,8 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     let top = listed()[0]!;
     for (let run = -1; run <= RUNS; run++) {
       const drop = (run + 1) % 2 === 0;
+      // A poll chain in flight at the outside change can paint the new list before the F5 arm.
+      await pollQuiet(s, s.ipc.calls().length, `${name} quiet ${tagOf(run)}`);
       const from: Mark = { page: await s.c.evaluate<number>("performance.now()"), job: s.app.accounting(), at: performance.now() };
       if (drop) {
         top = listed()[0]!;
@@ -976,7 +976,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
       const step = await timed(s, `${name} ${drop ? "drop" : "store"} ${tagOf(run)}`, [groupShows(rows)], () => press(s.c, "F5"), { from });
       let b7: ReturnType<typeof b7Start>;
       try {
-        b7 = b7Start(step.ipc, step.done[0]!, rows.map((row) => row.oid));
+        b7 = b7Start(await s.c.evaluate<IpcRecord[]>(`window.__t064Ipc.filter((e) => e[1] <= ${step.done[0]!})`), step.done[0]!, rows.map((row) => row.oid), from.page!);
       } catch (error) {
         throw new Error(`${name} ${tagOf(run)}: ${(error as Error).message}`);
       }
@@ -1130,14 +1130,13 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
             await startAct(s, a);
             await press(s.c, inputKey(a));
             // FR-029: hooks run only after trust. The first review of a session asks once (src/frontend/trust/ask.ts `reviewWithTrust`).
-            if (run === -1 && !a.reviewAtConfirm) await approveTrust(s);
+            if (run === -1) await approveTrust(s);
             await until<boolean>(s.c, `the reviewed ${a.name}`, a.ready, (v) => v, ACTION_WAIT_MS);
             if (a.key === "branch") await fillBranch(s);
             await focusOn(s.c, a.confirm, `the ${a.name} button`);
             const runs = await s.c.evaluate<number>("window.__t064Ipc.filter((e) => e[0] === 'run_workbench').length");
             hooks.arm(a.hook);
             await press(s.c, "Enter");
-            if (run === -1 && a.reviewAtConfirm) await approveTrust(s);
             // The Cancel starts when the hook PID file exists, a file fact. The page sends the run before Git starts the hook.
             let pid: number | null = null;
             for (const end = performance.now() + ACTION_WAIT_MS; (pid = hooks.pid()) === null; await Bun.sleep(IDLE_POLL_MS)) {
@@ -1212,6 +1211,28 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     console.log(`READS ${TASK}: ${label}: ${await reads(s, step.start)}`);
     return { ms: painted - at, workspace: reply === null ? null : painted - reply, step };
   }
+  // User decision 2026-12-15 (T121): B8 waits for idle after the outside change. The 1 s change poll (requests.ts `tick`) ran into a measured open.
+  // Unfocused, requests.ts sends no poll. Focused, the change read is the first `read_workspace` sent after `from` that ended.
+  // requests.ts `onWorkspace`: a `full` reply sends `read_refs`. `onRefs` sends `read_stashes` only when the page list holds an entry or the refs reply holds a `stash` ref.
+  // After the outside drop of the last entry, neither holds, so the chain ends at `read_refs`.
+  // Unverified: the start of the `read_submodule_work` page cycle after the change read. The wait checks only that no page read is in flight.
+  const QUIET = [...IDLE, "read_submodule_work"];
+  async function pollQuiet(s: Session, from: number, label: string): Promise<void> {
+    const end = performance.now() + STEP_LIMIT_MS;
+    const ended = (command: string, after: number) => s.ipc.calls().slice(from).find((t) => t.command === command && t.sent >= after && t.end !== null) ?? null;
+    let full: boolean | null = null;
+    for (;; await Bun.sleep(IDLE_POLL_MS)) {
+      const quiet = QUIET.every((command) => s.ipc.pending(command).length === 0);
+      const focused = await s.c.evaluate<boolean>("document.hasFocus()");
+      const change = ended("read_workspace", -Infinity);
+      if (change !== null && full === null) full = (await s.ipc.body<{ result?: { readKind?: string } }>(change)).result?.readKind === "full";
+      const refs = change !== null && full === true ? ended("read_refs", change.end!) : null;
+      const silent = refs !== null && !(await s.ipc.body<{ result?: { refs?: { kind?: string }[] } }>(refs)).result?.refs?.some((ref) => ref.kind === "stash") && (await s.c.evaluate<boolean>(groupShows([])));
+      const chainEnded = change !== null && (full === false || (refs !== null && (silent || ended("read_stashes", refs.end!) !== null)));
+      if (quiet && (!focused || chainEnded)) return;
+      if (performance.now() >= end) throw new Error(`${label}: the change poll chain did not end within ${STEP_LIMIT_MS} ms: focus ${focused}, change read ${change !== null}, full ${full}, read_refs ${refs !== null}, ${QUIET.map((command) => `${command}=${s.ipc.pending(command).length}`).join(", ")}`);
+    }
+  }
   async function b8(label: string, repo: string, e: DatedEntry, enforce: boolean): Promise<string[]> {
     const git = windowsRun(repo);
     const name = `B8 ${label}`;
@@ -1226,8 +1247,10 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     try {
       for (let run = 0; run <= RUNS; run++) {
         git(["stash", "drop", "-q"]);
+        await pollQuiet(s, s.ipc.calls().length, `${name} A ${tagOf(run)}`);
         const a = await warmOpen(s, [], `${name} A ${tagOf(run)}`);
         git(["stash", "store", "-q", "-m", e.message, e.w]);
+        await pollQuiet(s, s.ipc.calls().length, `${name} B ${tagOf(run)}`);
         const b = await warmOpen(s, stashRows(repo), `${name} B ${tagOf(run)}`);
         console.log(`OBSERVATION ${TASK}: ${name} ${tagOf(run)} pair: A ${r1(a.ms)} ms, B ${r1(b.ms)} ms; read_workspace reply to the mark: A ${a.workspace === null ? "none" : r1(a.workspace)} ms, B ${b.workspace === null ? "none" : r1(b.workspace)} ms`);
         add(recs, name, run, sampleOf(b.step, b.ms - a.ms));

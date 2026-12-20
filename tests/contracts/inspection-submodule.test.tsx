@@ -8,7 +8,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { b64, contextMenu, describedBy, entry, item, menuItem, menuLabels, openCommitView, pressKey, statusBar } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, click, createWorld, mountWorkbench, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, mountWorkbench, settle, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 // tasks.md T050 (feature 005, WP7). Story US6. Spec FR-044, FR-047 to FR-052, FR-067. Plan D11, D15 ("Submodules", "Parent button"), data-model §9, contract Δ3 `openSubmodule`, Δ12.
 
@@ -17,6 +17,7 @@ printOrigin("../../src/frontend/app/ParentButton.tsx", import.meta.dir);
 printOrigin("../../src/frontend/changes/ChangesPane.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/workbench.ts", import.meta.dir);
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+printOrigin("../../src/frontend/state/requests.ts", import.meta.dir);
 
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children?: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
@@ -41,7 +42,7 @@ afterEach(async () => {
 
 const PARENT_ENTRY = fixtureId(0x9e0);
 const CHILD = { repositoryId: fixtureId(2), generation: 1, worktreeKey: "b".repeat(64) };
-type Row = { path: string; depth?: number; parent?: string; action?: string; pathBytes?: string };
+type Row = { path: string; depth?: number; parent?: string; action?: string; pathBytes?: string; active?: boolean | null };
 let rowIds = 0x9f00;
 function rows(list: Row[]) {
   const ids = new Map<string, string>();
@@ -60,6 +61,8 @@ function rows(list: Row[]) {
       target: "1".repeat(40),
       remotes: [],
       action: row.action ?? "none",
+      // Contract Δ7: a nested row has no active fact.
+      active: row.active !== undefined ? row.active : (row.depth ?? 0) === 0 ? true : null,
       notes: [],
       refusal: null,
     };
@@ -68,6 +71,8 @@ function rows(list: Row[]) {
 const listed = (list: Row[]) => () => succeeded({ generation: 1, rows: rows(list), branches: [], programs: [], refusals: [], hosts: [], submoduleReviewToken: fixtureId(0x9e1) });
 const recent = (current: boolean) => () => succeeded({ entries: [{ entryId: PARENT_ENTRY, path: "C:\\repo", location: { kind: "native" }, openedAt: "2026-10-23T10:00:00Z", current }] });
 const rejected = (code: string, result?: unknown) => ({ requestId: fixtureId(0x9e2), state: "rejected", code, ...(result === undefined ? {} : { result }) });
+const STASH = { oid: "5".repeat(40), position: 0, selector: "stash@{0}", message: "On main: sample", invalidUtf8: false, time: 1_700_000_000, parents: ["1".repeat(40), "6".repeat(40)], author: { name: "A", email: "a@example.invalid" } };
+const stashes = (entries: (typeof STASH)[]) => () => succeeded({ entries, complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } });
 const groupRow = (path: string) => document.querySelector<HTMLElement>(`[data-slot="submodules-group"] [role="treeitem"][data-path="${path}"]`)!;
 const parentButton = () => document.querySelector<HTMLElement>('header button[data-slot="parent-button"]');
 
@@ -75,6 +80,7 @@ async function setup(list: Row[], fields: Partial<World> = {}, current = true) {
   const world = createWorld(fields);
   world.answers.reviewSubmodules = listed(list);
   world.answers.listRecentRepositories = recent(current);
+  world.answers.readStashes ??= stashes([]);
   const double = await mountWorkbench(workbench, world);
   await settle();
   return { world, double };
@@ -105,10 +111,11 @@ describe("Submodules group open (FR-047, US6-1)", () => {
     expect(double.pending("openSubmodule")!.args[0]).toEqual({ repositoryId: fixtureId(1), path: "lib" });
   });
 
-  test("the row menu offers Open submodule first, before Update and Copy path", async () => {
+  test("the row menu offers Open submodule first, then Update, Synchronize URL…, Copy path, and Remove submodule…", async () => {
     const { double } = await setup([{ path: "lib" }]);
     await contextMenu(groupRow("lib"));
-    expect(menuLabels()).toEqual(["Open submodule", "Update", "Copy path"]);
+    // Feature 025 plan.md D1 adds Synchronize URL… and the danger group with Remove submodule….
+    expect(menuLabels()).toEqual(["Open submodule", "Update", "Synchronize URL…", "Copy path", "Remove submodule…"]);
     await click(menuItem("Open submodule"));
     await settle();
     expect(double.pending("openSubmodule")!.args[0]).toEqual({ repositoryId: fixtureId(1), path: "lib" });
@@ -163,6 +170,97 @@ describe("availability (SubmoduleOpen board, FR-048, US6-3)", () => {
     await click(menuItem("Open submodule"));
     await settle();
     expect(double.pending("openSubmodule")!.args[0]).toEqual({ repositoryId: fixtureId(1), path: "lib" });
+  });
+});
+
+// Feature 025 spec FR-006: the group shows the new state after a run. Feature 004 plan.md D15 "Rows at rest": the first read after a run or a Refresh lists the rows.
+describe("the list after an Add run and after Refresh (025 FR-006, 004 plan.md D15)", () => {
+  const group = () => document.querySelector<HTMLElement>('[data-slot="submodules-group"]')!;
+  const field = (label: string) => document.getElementById([...document.querySelectorAll("label")].find((l) => text(l) === label)!.htmlFor) as HTMLInputElement;
+  async function typeInto(input: HTMLInputElement, value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+  }
+  const ADDED = [{ path: "lib" }, { path: "vendor/ui" }];
+
+  test("a done Add lists the rows after its reconcile read, and the new row shows", async () => {
+    const { world, double } = await setup([{ path: "lib" }]);
+    world.answers.reviewWorkbench = () => succeeded({ action: "submodule-add", plan: { path: "vendor/ui", relativeUrl: false, storedRepository: ".git/modules/vendor/ui", recordedAbsent: [] }, workbenchToken: fixtureId(0x9e3) });
+    world.answers.runWorkbench = () => succeeded({ action: "submodule-add", added: true, parts: { storedRepository: true, folder: true, modulesSection: true, indexEntry: true, settingsSection: true }, nested: false });
+    world.answers.reviewSubmodules = listed(ADDED);
+    const lists = double.count("reviewSubmodules");
+    await click(button("Add submodule", group()));
+    await typeInto(field("URL"), "https://example.invalid/ui.git");
+    await typeInto(field("Path"), "vendor/ui");
+    await click(button("Add (Ctrl+Enter)"));
+    await settle();
+    expect(double.count("runWorkbench")).toBe(1);
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+    expect(groupRow("vendor/ui")).not.toBeNull();
+  });
+
+  test("Refresh lists the rows again when its read keeps the snapshot ID", async () => {
+    const kept = snapshot(createWorld());
+    const { world, double } = await setup([{ path: "lib" }], { answers: { readWorkspace: () => succeeded(kept) } });
+    world.answers.reviewSubmodules = listed(ADDED);
+    const lists = double.count("reviewSubmodules");
+    const reads = double.count("readWorkspace");
+    await click(button("Refresh"));
+    await settle();
+    expect(double.count("readWorkspace")).toBeGreaterThan(reads);
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+    expect(groupRow("vendor/ui")).not.toBeNull();
+  });
+
+  // Contract §3: a read with a cursor shows its snapshot after the last `readEntries` page. Contract §12: the list names the shown snapshot.
+  test("a paged Refresh read lists the rows after its last page, with the snapshot ID of that read", async () => {
+    const { world, double } = await setup([{ path: "lib" }], { entries: [entry("unstaged", "a.txt")] });
+    const paged = { ...snapshot(world), entryCount: 2, cursor: fixtureId(0x99) };
+    world.answers.readWorkspace = () => succeeded(paged);
+    world.answers.readEntries = undefined;
+    world.answers.reviewSubmodules = listed(ADDED);
+    const lists = double.count("reviewSubmodules");
+    await click(button("Refresh"));
+    await settle();
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    await answer(double.pending("readEntries"), succeeded({ entries: [entry("unstaged", "b.txt")], cursor: null }));
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+    expect(double.calls.findLast((c) => c.operation === "reviewSubmodules")!.args[1]).toEqual({ snapshotId: paged.snapshotId });
+    expect(groupRow("vendor/ui")).not.toBeNull();
+  });
+
+  // Feature 015 plan.md budget B7: the service runs 2 reads per workspace in arrival order, so the Refresh stash read goes out first.
+  for (const reply of ["a list", "a refusal"] as const) {
+    test(`Refresh sends listRemotes and reviewSubmodules after the readStashes reply, also after ${reply}`, async () => {
+      const kept = snapshot(createWorld());
+      const { world, double } = await setup([{ path: "lib" }], { answers: { readWorkspace: () => succeeded(kept), readStashes: stashes([STASH]) } });
+      world.answers.readStashes = undefined;
+      const remotes = double.count("listRemotes");
+      const lists = double.count("reviewSubmodules");
+      const reads = double.count("readStashes");
+      await click(button("Refresh"));
+      await settle();
+      expect({ reads: double.count("readStashes"), remotes: double.count("listRemotes"), lists: double.count("reviewSubmodules") }).toEqual({ reads: reads + 1, remotes, lists });
+      const stash = double.pending("readStashes")!;
+      await answer(stash, reply === "a list" ? stashes([STASH])() : rejected("REPOSITORY_UNAVAILABLE"));
+      expect({ remotes: double.count("listRemotes"), lists: double.count("reviewSubmodules") }).toEqual({ remotes: remotes + 1, lists: lists + 1 });
+      const at = double.calls.indexOf(stash);
+      expect(double.calls.findLastIndex((c) => c.operation === "listRemotes")).toBeGreaterThan(at);
+      expect(double.calls.findLastIndex((c) => c.operation === "reviewSubmodules")).toBeGreaterThan(at);
+    });
+  }
+
+  test("Refresh without stash entries sends no readStashes, and listRemotes and reviewSubmodules once each", async () => {
+    const kept = snapshot(createWorld());
+    const { double } = await setup([{ path: "lib" }], { answers: { readWorkspace: () => succeeded(kept) } });
+    const counts = () => ({ reads: double.count("readStashes"), remotes: double.count("listRemotes"), lists: double.count("reviewSubmodules") });
+    const before = counts();
+    await click(button("Refresh"));
+    await settle();
+    expect(counts()).toEqual({ reads: before.reads, remotes: before.remotes + 1, lists: before.lists + 1 });
   });
 });
 
@@ -253,6 +351,16 @@ describe("refusal texts (plan D15 Submodules, US6-5)", () => {
       expect(statusBar()).toContain(sentence);
     });
   }
+
+  // Feature 025 spec "Changed earlier specs" (005 FR-048): the list row that Git reads as not active names Initialize.
+  test("the submodule-not-initialized refusal of an inactive row gives the 025 text", async () => {
+    const { double } = await setup([{ path: "lib", action: "skip", active: false }]);
+    await act(async () => groupRow("lib").focus());
+    await pressKey(groupRow("lib"), "Enter");
+    await settle();
+    await answer(double.pending("openSubmodule"), rejected("SUBMODULE_UNAVAILABLE", { reason: "submodule-not-initialized" }));
+    expect(statusBar()).toContain("This submodule is not active. Select Initialize, then Update.");
+  });
 
   // Feature 004 tasks.md T142, spec FR-107: Filter references does not filter the Submodules group.
   test("Filter references leaves the Submodules group unchanged", async () => {

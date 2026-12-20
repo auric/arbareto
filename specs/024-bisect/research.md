@@ -104,3 +104,12 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 - Git 2.56.0.windows.2 only. Git 2.55.0 exists only in a WSL distro on this PC, so T010 to T012 stay open for 2.55.0.
 - Confirmed on 2.56.0: R2 paths in a linked worktree, R3 P1 and P2 (with the b2 correction), R4 file bytes (`BISECT_NAMES` LF; path filter `'--' 'f'` LF; `BISECT_FIRST_PARENT` LF; `BISECT_RESET_WHEN_FOUND` `original` LF; custom terms `new` LF `old` LF with `refs/bisect/new` and `refs/bisect/old-<oid>`), R5, R7 half steps (tracked change and untracked file in the way: the ref is written, HEAD stays), and the R7 reset cases.
 - `BISECT_ANCESTORS_OK` is an empty file. Git also writes `BISECT_EXPECTED_REV`. Arbareto does not read it.
+
+## Post-release review 2026-12-20
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 024 parts (4dbd151c, b61ac965, 528f4d47, d61f137b, 20594ac8, merge db78aa23, b2803c4a, be6378bd, 0bc81bdf). Static review, no runs. Skills: `ponytail-review`, `web-design-guidelines`.
+- Not checked (report): the `HistoryList.tsx` mark rendering and the be6378bd fix, `state/history-view.ts`, the workbench mutation lock, and `reconcile`. Not in the report's file list: `state/requests.ts`, `bridge.ts`, and `close.rs`. The bar refresh path in `Workbench.tsx` was not traced. So tasks.md T093 stays open.
+- Verdict: ship (already shipped). 024 counts: must-fix 0, should-fix 0, nit 3, suspicions 1 (not verified). No heuristic found. The review withdrew its early `BISECT_LOG` finding: Git `cmd_bisect__reset` calls `bisect_clean_state()` also after "We are not bisecting.", as R7 and the Git 2.56.0 probe record.
+- Nits 1 to 3 are tasks.md T094. Suspicion S2 (the bar marks an old HEAD) is T095.
+- Verify-fixed, early review 2026-12-10 (must-fix 0, should-fix 3, nit 6): S1 (merge-base bound), S3 (symref bisect record), N6, N7, and N9 are fixed. S2 (lone `BISECT_LOG` remedy) is not needed. N4 (status tuple), N5 (extra `conflicted` read), and N8 (trust ask "switch") are not fixed (T094).
+- Report in local scratch review-0118/024-025.md.

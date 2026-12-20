@@ -138,7 +138,7 @@ A developer turns on "Match case" or "Regular expression" before a search.
 
 ### User Story 5 - Search in a WSL repository (Priority: P3)
 
-Scope note 2026-12-15 (user decision): this story moves to 0.1.9 (tasks T024 and T040). In 0.1.8, a search in a WSL repository refuses with `WSL_UNSUPPORTED` and shows "Find in files is not available for WSL repositories yet." (user decision 2026-12-16). Windows repositories are not affected. The requirements of this story stay.
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9 (tasks T024 and T040; note 2026-12-20: also T014, the WSL route of T022, and the T040 part of T043). In 0.1.8, a search in a WSL repository refuses with `WSL_UNSUPPORTED` and shows "Find in files is not available for WSL repositories yet." (user decision 2026-12-16). Windows repositories are not affected. The requirements of this story stay.
 
 A developer works in a repository inside a WSL distribution. The search works as in a Windows repository.
 
@@ -175,7 +175,7 @@ A developer works in a repository inside a WSL distribution. The search works as
 
 ### Scope Boundaries
 
-Include a search view for the text of one commit tree or of the working tree, opened with Ctrl+Shift+F, from the History file-list row menu, and from the History commit row menu. Include fixed text, "Match case", "Regular expression", and "Include untracked files". Include results grouped by file, the match targets file view, Blame, and diff, the bounds, Cancel, and WSL parity.
+Include a search view for the text of one commit tree or of the working tree, opened with Ctrl+Shift+F, from the History file-list row menu, and from the History commit row menu. Include fixed text, "Match case", "Regular expression", and "Include untracked files". Include results grouped by file, the match targets file view, Blame, and diff, the bounds, Cancel, and WSL parity. Scope note 2026-12-15: WSL parity moves to 0.1.9; 0.1.8 refuses a WSL search with `WSL_UNSUPPORTED` (user decision 2026-12-16).
 
 Exclude a search of the index (`--cached`), of several commits, or of the history (pickaxe `-S` and `-G`). The 002 exclusion of content filters stays. Exclude a path limit, context lines, whole-word matching, `--and`/`--or` expressions, replace, and a search inside submodules. Exclude ignored files. Exclude Blame of working-tree lines. Exclude the Commit view as a start point, and the Linux qualification (feature 009). Exclude the scopes of features 016 to 025.
 
@@ -253,7 +253,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 **Platform, safety, and logs**
 
-- **FR-026**: The search MUST work for WSL repositories under the 001 WSL rules. The results MUST equal Git's own `git grep` inside the distro.
+- **FR-026**: The search MUST work for WSL repositories under the 001 WSL rules. The results MUST equal Git's own `git grep` inside the distro. Scope note 2026-12-15: moves to 0.1.9; 0.1.8 refuses with `WSL_UNSUPPORTED` (user decision 2026-12-16).
 - **FR-027**: The window MUST keep the 001 SC-005 response targets during every search (002 FR-052).
 - **FR-028**: Logs and diagnostics MUST NOT hold the search text, line text, or file content. They MAY hold the operation, the scope OID, the option flags, the counts, the outcomes, and the codes.
 - **FR-029**: The search view, its options, and the results MUST be keyboard accessible, with accessible names, tooltips with their keys, and visible focus. The results list and the file view MUST be selectable regions (004 FR-118). Note 2026-12-11 (late batch): the buttons show "Search", "Cancel", and "Back to History"; the key shows in the tooltip (Clarifications).

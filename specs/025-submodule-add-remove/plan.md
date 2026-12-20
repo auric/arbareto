@@ -29,8 +29,8 @@ Add four submodule mutations to the Submodules group and the repository menu: Ad
 | III. Validated boundaries | Pass | Typed actions, literal paths after `--`, input checks (FR-011 to FR-014), stale checks before each step (FR-005, FR-027). |
 | IV. Real Git state verification | Pass | Tests in real disposable repositories check the index, `.gitmodules` bytes, settings, folders, and the stored repository bytes. Control mutations per refusal (SC-002). |
 | V. Untrusted repositories | Pass | 001 FR-025 trust for Add (R1 clean-filter probe); 001 FR-050 program confirmation for Remove, Sync, and Initialize (R3). No credentials in `.gitmodules` (FR-011) or in logs. |
-| VI. Platform evidence | Pass | Packaged Windows tasks and WSL tasks. The Add panel URL and Path fields are editable targets: full IME evidence. |
-| VII. Accessible and measured | Pass | Keyboard, focus, contrast, forced colors (FR-062). Budgets set below, before tests. |
+| VI. Platform evidence | Not verified (v0.1.8) | Packaged Windows tasks and WSL tasks. Note (2026-12-20): open tasks T038 to T042. T040 forced colors, contrast, and IME moved to 0.1.9 (user decision 2026-12-16). The code has no WSL refusal, so 0.1.8 runs the four actions on WSL repositories untested. Target: 0.1.9 (user decision 2026-12-20). The Add panel URL and Path fields are editable targets: full IME evidence. |
+| VII. Accessible and measured | Not verified (v0.1.8) | Note (2026-12-20): no SC-004 or SC-005 measurement ran (T041, T042 open). T040 forced colors and contrast moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9 (user decision 2026-12-20). Keyboard, focus, contrast, forced colors (FR-062). Budgets set below, before tests. |
 | VIII. Locked dependencies | Pass | No dependency change. |
 | IX. One planning process | Pass | Spec Kit artifacts only. |
 
@@ -258,6 +258,7 @@ The user approved boards M1 to M7 as recommended (local scratch mockup). Each bo
 - Remove confirmation open (observe plus render) for a 10,000-file submodule: 500 ms on the agreed hardware (SC-004). Measured on the packaged build.
 - Add panel and each confirmation: first keyboard input handled within 100 ms after open (SC-005).
 - The observe reads run in the background read scheduler. No UI stall above 50 ms during an observe (025 budget, set here).
+- Release 0.1.8 (2026-12-20): 0.1.8 shipped 025 with no packaged measurement of these budgets (T041, T042 open). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
 
 ## Test strategy
 

@@ -34,11 +34,13 @@ description: "Task list for the Bisect feature"
 - [x] T001 Check every Git citation of research.md against the Git v2.55.0 tag and record any difference in research.md.
   - Open (2026-12-11): needs a review against the Git v2.55.0 tag. The batch test queue checks no citation.
   - Done (2026-12-11): 44 citations checked against the v2.55.0 tag (local scratch report): 36 confirmed, 5 wording fixes (C9, C13, C25, C30, C34), 2 incomplete (C11, C12), 1 not confirmed by the cited document (C33, probe T012 open on 2.55.0). research.md, spec.md, and contracts/operations.md Δ2 record the differences. Probe facts stay with T010 to T012.
-- [ ] T002 Run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/024-bisect` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix each CRITICAL and HIGH finding. Depends on T001.
+- [x] T002 Run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/024-bisect` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix each CRITICAL and HIGH finding. Depends on T001.
   - Open (2026-12-11): the analyze run of 2026-12-11 follows the batch test queue. The orchestrator closes this task.
+  - Done (2026-12-20): the post-0.1.8 analyze (local scratch analyze-0118/024-bisect.md) gave 3 CRITICAL, 3 HIGH, 5 MEDIUM, 4 LOW. The record batch of 2026-12-20 closes them: C1 and C2 move to 0.1.9 (user decision 2026-12-20, T071, T080); C3 changes plan.md rows VI and VII; H1 and H2 are 0.1.9 dispositions on T042 and T041; H3 adds the review task T093.
 - [ ] T003 Add the note "Changed by 024 (<date>): see specs/024-bisect spec.md 'Changes to earlier requirements'." at the end of 002 FR-047, FR-049, FR-050, 010 FR-011, FR-012, and the 004 workspace read line. Change nothing else in those specs.
   - Open (2026-12-11): the notes in the 002, 004, and 010 specs are not written.
   - Dropped part (user decision 2026-12-11): no note at 002 FR-049, because the 024 change to FR-049 is dropped (spec FR-021).
+  - Status (2026-12-20): 0.1.8 shipped the 010 commit menu and 004 workspace read changes, and the notes are still not written. The record batch of 2026-12-20 edits only 022 to 027. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T004 Build the static mockup boards B1 to B4 of plan.md D6 through the `arbareto-ux` skill, with sample data marked as sample. No code. Both themes, both densities, forced colors.
   - Open (2026-12-11): the mockup boards do not exist.
   - Done (2026-12-11): local scratch mockup with boards B1 to B4, both themes, both densities, text scale 100%, 150%, and 225%, and forced colors. The user approved it (T005).
@@ -52,12 +54,15 @@ description: "Task list for the Bisect feature"
 
 - [ ] T010 [P] Probe research R1 to R3 on Git 2.55.0 and Git 2.56 in owned temporary repositories: result at range count 1, HEAD unchanged at the result, only-skipped set, bisect files per worktree, the P2 merge-base cases with and without `BISECT_ANCESTORS_OK`, a bare `git bisect start` without `BISECT_TERMS`, and the exit values of `bisect.h`. Record the facts in research.md with the Git version.
   - Open (2026-12-11): research.md "Probe record" covers Git 2.56.0 only. The Git 2.55.0 probes need a WSL run.
+  - Status (2026-12-20): no Git 2.55 run. 0.1.8 shipped bisect with no bisect fact checked on the Git floor. Target: 0.1.9 (orchestrator default 2026-12-20, with T080).
 - [ ] T011 [P] Probe research R4: each unsupported shape from a terminal (`--term-old`/`--term-new`, a path filter, `--first-parent`, `--no-checkout`, and `--reset-when-found` on Git 2.56). Record the exact file bytes and the `show-ref --exists BISECT_HEAD` exit.
   - Open (2026-12-11): research.md "Probe record" covers Git 2.56.0 only. The Git 2.55.0 probes need a WSL run.
+  - Status (2026-12-20): no Git 2.55 run. Target: 0.1.9 (orchestrator default 2026-12-20, with T080).
 - [ ] T012 [P] Probe research R7: the half step (ref written, checkout failed) with a tracked change and with an untracked file in the way; Cancel during a mark; `git bisect reset` with an empty `BISECT_START`; Git 2.56 `branch -d` of the start branch during a bisect (plan.md R-3).
   - Open (2026-12-11): research.md "Probe record" covers Git 2.56.0 only. The Git 2.55.0 probes need a WSL run.
+  - Status (2026-12-20): no Git 2.55 run. The half step and the Cancel cases also wait for this probe (T041). Target: 0.1.9 (orchestrator default 2026-12-20, with T080).
 - [ ] T013 Dropped by user decision 2026-12-11 (spec FR-021): no scope `bisect`, so no probe. Probe research O-1: the 002 page reader with excluded start points on fixtures L64 and MG. Record whether the paging rule holds. If not, record the gap and keep scope `bisect` as the `range-unavailable` refusal.
-  - Open (2026-12-11): research.md O-1 records an answer from a code reading, not a probe run on fixtures L64 and MG.
+  - Dropped; no further work (note 2026-12-20). research.md O-1 keeps its answer from a code reading.
 
 ## Phase 3: WP1 — contracts
 
@@ -66,6 +71,7 @@ description: "Task list for the Bisect feature"
   - Open (2026-12-11): no case covers scope `bisect` or the three label kinds. The other cases pass in run r1 (2,799 pass, 37 skip, 0 fail), and control c1 (accept a short object ID) turned red.
   - Update (analyze 2026-12-11): scope `bisect` is dropped, so only the three-label-kinds case is missing.
   - Decision 2026-12-11 (H3): the code `UNSUPPORTED_BISECT` is removed (contract Δ5, data-model §6). The test asserts the six reasons of the `readBisect` state field `reason` (data-model §2) and the absence of `UNSUPPORTED_BISECT`.
+  - Status (2026-12-20): `tests/contracts/history-list.test.tsx` "024 bisect labels" (T064) covers the three label kinds in the renderer, not in the contract. Open: the three-label-kinds contract case, or a recorded decision that the T064 case replaces it. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T021 Implement contracts Δ1 to Δ5 in `src/contracts/envelope.ts`, `errors.ts`, `operations.ts`, and regenerate `src/contracts/schemas/`. Depends on T020.
   - Open (2026-12-11): T020 is open.
   - Dropped part (user decision 2026-12-11): contract Δ4 scope `bisect`. Remove scope `bisect` and `range-unavailable` from `src/contracts/envelope.ts` and `src/contracts/errors.ts`, and regenerate the schemas.
@@ -81,6 +87,7 @@ description: "Task list for the Bisect feature"
 - [ ] T031 [P] [US1] Write failing tests in `tests/git/bisect-read.test.ts`: each derived state of data-model §3 on fixtures L64 and MG, compared with the oracle; the only-skipped set; the merge-base `testing` state and `mergeBase` on fixture MG; the inconsistent cases (bad merge base, empty range); `waiting-both` after a bare start; each unsupported reason of T011; reftable and files ref formats; `OUTPUT_LIMIT` above the ref bound. Control mutation: result at `rangeCount === 2`. Depends on T010, T011.
   - Open 2026-12-11: most states do not run on L64 and MG. Only `result` (`tests/git/bisect-read.test.ts:58`) and `testing` (:69, :91) do. Only-skipped, inconsistent, waiting, unsupported, unknown, and none run on `linear(h, "l8", 8, 5)` (:79, :129, :139, :167, :176, :212).
   - Run 2026-12-11: r2 33 pass, 0 fail. Controls c3 (result at range count 2) and c8 turned red.
+  - Status (2026-12-20): 0.1.8 ships `readBisect` with these tests. Open: the states on fixtures L64 and MG, and the unsupported reasons of T011. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ### Implementation
 
@@ -90,6 +97,7 @@ description: "Task list for the Bisect feature"
 - [ ] T033 [US1] Implement `readBisect` in `src/git-service/bisect.ts` (contract Δ2, plan.md D3). Depends on T021, T031, T032.
   - Open 2026-12-11: its test task T031 is open. Most derived states run on fixture l8, not on L64 and MG (`tests/git/bisect-read.test.ts:79-212`).
   - Run 2026-12-11: r2 33 pass, 0 fail. Controls c3 and c8 turned red.
+  - Status (2026-12-20): 0.1.8 ships `readBisect`. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification": two `tests/wsl/autofetch.test.ts` test-fault reds, rerun of the changed files only). Open: T031 only. Target: 0.1.9.
 
 ## Phase 5: WP3 — actions
 
@@ -98,17 +106,22 @@ description: "Task list for the Bisect feature"
 - [ ] T040 [P] [US1] Write failing tests in `tests/git/bisect-actions.test.ts`: start with each mark, marks, skip, next on L64 and MG against the oracle (SC-001); the FR-013 refusals (`already-marked`, `needs-both-marks`, `not-markable`); marks on a good commit that is not an ancestor of the bad commit on MG; `dirty-tree`, `OPERATION_IN_PROGRESS`, `CONFLICTED`, `unborn`; each refusal leaves refs, HEAD, index bytes, and working-file bytes unchanged (SC-003). Control mutation: drop the `already-marked` check. Depends on T010.
   - Open 2026-12-11: no test compares an app `skip` mark with Git on a copy. The only `mark: "skip"` in `tests/git/bisect-actions.test.ts` is the refusal at :95, and `bisectTo` (`tests/git/bisect-harness.ts:138-159`) marks only bad and good. The `next` case runs on `linear(h, "l16", 16, 9)` (:69), not on L64 or MG.
   - Run 2026-12-11: r2 33 pass, 0 fail. Control c4 (drop the `already-marked` check) turned red.
+  - Status (2026-12-20): 0.1.8 ships the actions with these tests. Open: an app `skip` mark against the oracle, and `next` on L64 and MG. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T041 [P] [US4] Write failing tests in `tests/git/bisect-interrupt.test.ts`: the half step of T012; Cancel during each step; a failed step between the two start steps; `STALE_REVIEW` `bisect-changed` after an external mark; the outcome never reports a rollback (SC-004). Control mutation: skip the fresh read after a failure. Depends on T012.
   - Open (2026-12-11): the case "a failed step between the two start steps" is a Cancel between them. Cancel is tested only during a mark and between the start steps. The other cases pass in run r2, and control c5 (skip the fresh read after a failure) turned red.
+  - Status (2026-12-20): 0.1.8 ships bisect with partial interruption cover (constitution IV gap): no failed step between the two start steps, no half step. These cases wait for the T012 probe. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T042 [P] [US3] Write failing tests in `tests/git/bisect-stop.test.ts`: Stop with each choice against `git bisect reset` and `git bisect reset HEAD` (SC-005); `dirty-tree` only for "Return to the start"; Stop from the `unknown` and `unsupported` states; trust refusal before any step. Control mutation: pass `HEAD` for both choices.
   - Open (2026-12-11): no case covers the trust refusal before any step. The other cases pass in run r2, and controls c6 (pass `HEAD` for both choices) and c9 turned red.
+  - Status (2026-12-20): 0.1.8 ships Stop without a test of the trust refusal before any step (constitution V gap). Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ### Implementation
 
 - [ ] T043 [US1] Implement `bisect-start`, `bisect-mark`, and `bisect-next` in `src/git-service/bisect.ts` with `registerWorkbenchAction` and class `workbench` (plan.md D4). Depends on T033, T040, T041.
   - Open (2026-12-11): T041 is open.
+  - Status (2026-12-20): 0.1.8 ships the three actions. The G2 `test:all` at 2c5d2eae ran their tests (007 research.md "v0.1.8 pre-tag verification"). Open: T040 and T041. Target: 0.1.9.
 - [ ] T044 [US3] Implement `bisect-stop` (plan.md D4, D8). Depends on T043, T042.
   - Open (2026-12-11): T042 is open.
+  - Status (2026-12-20): 0.1.8 ships Stop. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T042 and T043. Target: 0.1.9.
 
 ## Phase 6: WP4 — History labels (scope dropped)
 
@@ -129,22 +142,27 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
   - Dropped part (user decision 2026-12-11): the range toggle (spec FR-021).
+  - Status (2026-12-20): `tests/contracts/bisect-bar.test.tsx` exists. The G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"), and the G1 smoke run passed (T070). Open: no recorded run of the named control (show Good in the `result` state). Target: 0.1.9.
 - [ ] T061 [P] [US1] Write failing DOM tests in `tests/contracts/bisect-menu.test.tsx`: the Bisect group per fact value, its order before "Copy commit ID", availability reasons, the start confirmation and Stop dialog first focus on Cancel, keyboard and Escape. Control mutation: give the Stop dialog first focus to Stop bisect. Depends on T005.
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
+  - Status (2026-12-20): `tests/contracts/bisect-menu.test.tsx` exists (45 pass on the trunk, T092 evidence). The G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). Open: no recorded run of the named control (first focus on Stop bisect). Target: 0.1.9.
 - [ ] T062 [US1] Implement `src/frontend/history/BisectBar.tsx` and `bisect-texts.ts` with the plan.md D11 texts. Depends on T043, T044, T060.
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
+  - Status (2026-12-20): 0.1.8 ships `BisectBar.tsx` and `bisect-texts.ts`. The G2 `test:all` at 2c5d2eae and the G1 smoke run (T070) ran them. Open: T043, T044, and T060. Target: 0.1.9.
 - [ ] T063 [US1] Extend `src/frontend/history/CommitActions.tsx` with the Bisect group, the start confirmation, and the Stop dialog. Depends on T061, T062.
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
+  - Status (2026-12-20): 0.1.8 ships the Bisect group, the start confirmation, and the Stop dialog. The G2 `test:all` at 2c5d2eae ran their tests. Open: T061 and T062. Target: 0.1.9.
 - [x] T064 [US2] Extend `src/frontend/history/HistoryList.tsx` with the three labels (scope `bisect` dropped 2026-12-11, see below). Depends on T051, T062.
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
   - Dropped part (user decision 2026-12-11): scope `bisect` (spec FR-021). The labels get the colors of plan.md D5.
   - Done (2026-12-15): the chips show "bad", "good", and "skip", and the row name holds "Bisect mark: bad", "Bisect mark: good", and "Bisect mark: skipped". The colors follow plan.md D5. A label kind that the renderer does not know shows its name without an icon. Before this fix, a bisect label blanked the window in the packaged app (`TypeError` in `LabelChip`). `tests/contracts/history-list.test.tsx` "024 bisect labels" fails before the fix.
-  - Plan gap: plan.md names no icon. The chips use the icons of the bar buttons Bad, Good, and Skip (`BisectBar.tsx`).
+  - Plan gap: plan.md names no icon. The chips use the icons of the bar buttons Bad, Good, and Skip (`BisectBar.tsx`). Closed (2026-12-20): plan.md D5 "Label icons" records this rule.
 - [ ] T065 [US1] Wire the bisect bar into History (main-session decision 2026-12-11). Add `readBisect` to `src/frontend/bridge.ts` and the shell command list. Read `snapshot.bisect` in `src/frontend/state/requests.ts` and run `readBisect` per plan.md D3. Show `BisectBar` above the History list per plan.md D6, with the bar actions of T063. Write DOM tests through the Workbench in `tests/contracts/bisect-wiring.test.tsx`. Control mutation: run `readBisect` for every fact; the "fact none" case must turn red. Depends on T062, T063.
+  - Status (2026-12-20): 0.1.8 ships the wiring, and `tests/contracts/bisect-wiring.test.tsx` exists. The G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"), and the G1 smoke run passed (T070). Open: T062, T063, and no recorded run of the named control. Target: 0.1.9.
 
 ## Phase 8: WP6 — packaged tests (Local: Windows, package)
 
@@ -158,18 +176,22 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Open (2026-12-11): needs a packaged run.
   - Added (analyze 2026-12-11), constitution VII: also record, per run, CPU seconds, process-tree private bytes, the cold time of each measure, and the input response while each run goes (plan.md "Budgets"). These records have no budget.
   - Decision 2026-12-11 (budgets, plan.md "Budgets"): the cold time of each SC-007 measure gets at most 2 times its warm median budget. The input response while each run goes uses the 001 SC-005 targets. CPU seconds and process-tree private bytes stay records with no budget, as in 010 D9. A cold or input-response miss stays a failure.
+  - Status (2026-12-20): no run. 0.1.8 shipped bisect without the SC-007 measurement. Target: 0.1.9 (user decision 2026-12-20).
 
 ## Phase 9: WP7 — WSL (Local: WSL)
 
 - [ ] T080 [US5] Write `tests/wsl/bisect-wsl.test.ts`: start, marks, result, and both Stop choices against Git in `Ubuntu-26.04` on a copy (SC-008). Run alone on the host. Control mutation: run `bisect reset HEAD` for "Return to the start"; the Stop case must turn red.
   - Open (2026-12-11): needs a WSL run.
+  - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/bisect.ts` does not refuse a WSL repository. So start, marks, and Stop run on WSL repositories untested in 0.1.8 (FR-040, SC-008). Target: 0.1.9 (user decision 2026-12-20).
 
 ## Phase 10: WP8 — docs, analyze, converge
 
-- [ ] T090 Update `README.md` features and `CHANGELOG.md` with the user-visible bisect change only.
+- [x] T090 Update `README.md` features and `CHANGELOG.md` with the user-visible bisect change only.
   - Open (2026-12-11): `README.md` and `CHANGELOG.md` have no bisect entry.
+  - Done (0.1.8, 2026-12-20): `README.md` "Features" has the Bisect bullet, and `CHANGELOG.md` section [0.1.8] has three bisect entries. The note above is stale.
 - [ ] T091 Run `/speckit-analyze`, fix CRITICAL and HIGH, then run `/speckit-converge`.
   - Open (2026-12-11): needs the last analyze and converge runs.
+  - Status (2026-12-20): the analyze ran (T002). Open: the converge run after T093 to T095. Target: 0.1.9.
 
 ## Dependencies and parallel work
 
@@ -177,28 +199,41 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 - Contracts (T021) come before every service task.
 - Phases 4 to 6 can run before T005. Note (2026-12-11): moot. T005 is done.
 - T092 (Phase 11) depends on T063 (the commit menu group) and comes before T091.
+- Note (2026-12-20): T093 (Phase 12) waits for no task. T094 and T095 wait for no task. T091 converges after T093 to T095.
 
 ## Requirement coverage
 
 | Requirement | Tasks |
 |---|---|
-| FR-001 | T030, T032 |
+| FR-001 | T030, T032, T094 |
 | FR-002, FR-007 | T041, T043 |
-| FR-003, FR-004, FR-008, FR-009 | T040, T042, T043, T044 |
+| FR-003, FR-004, FR-008, FR-009 | T040, T042, T043, T044, T094, T095 |
 | FR-005, FR-006 | T040, T042 |
 | FR-010 to FR-015 | T040, T043, T061, T063, T092 |
-| FR-020, FR-023 to FR-026 | T031, T033, T060, T062, T065 |
+| FR-020, FR-023 to FR-026 | T031, T033, T060, T062, T065, T095 |
 | FR-021 | dropped by user decision 2026-12-11 (no task) |
 | FR-022 | T050, T051, T064, T070 |
 | FR-030, FR-031 | T042, T044, T063 |
-| FR-040 | T080 |
-| FR-041 | T060, T061, T070 |
+| FR-040 | T080 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
+| FR-041 | T060, T061, T070, T094 |
 | SC-001 to SC-006 | T031, T040, T041, T042, T050 (SC-002 labels only; the range-rows part is dropped by user decision 2026-12-11) |
-| SC-007 | T071 |
-| SC-008 | T080 |
+| SC-007 | T071 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
+| SC-008 | T080 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
 | SC-009 | T070 |
 
 ## Phase 11: Follow-up (user decision 2026-12-14)
 
 - [x] T092 [US1] Hide the Bisect group on a History stash row (user decision 2026-12-14; 015 FR-005). In `src/frontend/history/CommitActions.tsx`, the bisect group is empty when `stash` is set, for every bisect fact, with the same pattern as the 016 `compareGroup` filter. "Create tag here…" and "Create branch here…" stay. Test first in `tests/contracts/bisect-menu.test.tsx`: a stash row menu shows no Bisect item for the facts `none`, `active`, and `unknown`; a commit row still shows the group. Control mutation: drop the `stash` check; the stash case turns red. Agent: frontend-implementer. Per FR-010, FR-011
   - Evidence 2026-12-15: commit b2803c4a. `tests/contracts/bisect-menu.test.tsx` gives 45 pass, 0 fail, and `tests/contracts/compare-dom.test.tsx` gives 51 pass, 0 fail in the trunk checkout. The trunk full run on merge 4220ea08 (`bun run test:all` exit 0, 502 of 502 files) gives the same counts. ORIGIN lines name the checkout under test. Control (drop the `stash` check): 44 pass, 1 fail; the stash row case turns red.
+
+## Phase 12: Post-release review (2026-12-20)
+
+Source: the post-release review 2026-12-20 (research.md "Post-release review 2026-12-20", report in local scratch review-0118/024-025.md). Target: 0.1.9 (orchestrator default 2026-12-20).
+
+- [ ] T093 Independent review of the 024 code of v0.1.7..v0.1.8 with explicit safety scrutiny of start, mark, and Stop (constitution Delivery Gates). Record the result in research.md. Agent: reviewer.
+  - Status (2026-12-20): the post-release review 2026-12-20 read most of the 024 code, with safety scrutiny of start, mark, and Stop. It did not read these 024 parts: The report names as not checked: the `HistoryList.tsx` mark rendering and the be6378bd (T064) fix, `src/frontend/state/history-view.ts`, and the workbench mutation lock (FR-003 busy) and `reconcile`. Its file list also omits `src/frontend/state/requests.ts`, `src/frontend/bridge.ts`, and the shell close names in `close.rs` (d61f137b). It did not trace the bar refresh path in `Workbench.tsx` (T095). The task stays open for these parts. Target: 0.1.9.
+- [ ] T094 [US1] Fix the review nits (one task). Agent: implementer. Target: 0.1.9.
+  - Nit 1: `src/frontend/trust/ask.ts` names the four bisect actions "switch", so the trust ask before Mark as bad says that the user is about to switch. Fix: add a bisect name to `TRUST_ACTIONS`. The new text needs a user approval. FR-041.
+  - Nit 2: `src/git-service/status.ts` `tupleFiles` holds no bisect file. After a terminal `git bisect start` that changes neither HEAD nor the index, the fast reread keeps an old `bisect` fact, and Start refuses `bisect-active` from the fresh review. Fix: add `BISECT_START` and `BISECT_LOG` to the tuple. FR-001.
+  - Nit 3: `src/git-service/bisect.ts` `conflicted(ctx)` repeats the framework gate that already refuses `conflicted`. It costs one Git process per bisect review. Fix: delete it and the `unmerged` checks. FR-003.
+- [ ] T095 [US1] Review suspicion S2, not verified: the bar marks `bisectState.head` (`Workbench.tsx`), the HEAD of the last `readBisect`. If HEAD moves outside Arbareto and no `readBisect` follows, Good or Bad marks the old commit. The service binds the bisect state with that HEAD, so a moved HEAD should give a stale review. Trace the refresh path, and write a failing test if the mark reaches Git. Agent: implementer. FR-008, FR-020. Target: 0.1.9.

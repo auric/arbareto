@@ -226,12 +226,12 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 
 #### PuTTY key file
 
-- **FR-024**: In a Windows repository, each row MUST show the 003 FR-035 key file of that remote, or "No key file", and a link to its setting. After a successful Rename, the application MUST move the key file entries of the old name to the new name for each worktree of the repository. After a successful Remove, it MUST delete them. A failed action MUST keep them. This work needs the shell settings path and is open (tasks.md T013). Rename and Remove MUST NOT ship to users without it.
+- **FR-024**: In a Windows repository, each row MUST show the 003 FR-035 key file of that remote, or "No key file", and a link to its setting. After a successful Rename, the application MUST move the key file entries of the old name to the new name for each worktree of the repository. After a successful Remove, it MUST delete them. A failed action MUST keep them. Note (2026-12-20): 0.1.8 ships this rule: the shell handler of commit 1ffe8f78, contracts/operations.md Δ5, and the T013 cases in `tests/git/remotes.test.ts`.
 
 #### Sidebar and keyboard
 
 - **FR-025**: The References sidebar "Remotes" group and each remote row MUST offer "Manage remotes…". Each remote row MUST also offer Prune…, Rename…, and Remove…, with the same availability and reasons as the page. Note (user decision 2026-12-11): the sidebar MUST NOT split a remote name at "/". It splits only the branch names below a remote (plan.md D11). Note 2026-12-13: plan.md D15 and D16 define the remote nodes, the flat rows for refs that map to no node, and the item reasons.
-- **FR-026**: The page MUST be one list with roving focus and one Tab stop. Each row action MUST be reachable from the keyboard and from the row context menu. Status MUST NOT depend on color alone. Note (user decision 2026-12-11): the page MUST also offer a toolbar for the selected remote, plus a "More actions" menu (plan.md D10). Decision 2026-12-11 (main session): the page MUST have two Tab stops: one for the remotes list and one for the page toolbar. This replaces "one Tab stop" above.
+- **FR-026**: The page MUST be one list with roving focus and two Tab stops: the list and the page toolbar. Each row action MUST be reachable from the keyboard and from the row context menu. Status MUST NOT depend on color alone. Note (user decision 2026-12-11): the page MUST also offer a toolbar for the selected remote, plus a "More actions" menu (plan.md D10). Decision 2026-12-11 (main session): the page MUST have two Tab stops: one for the remotes list and one for the page toolbar. This replaced the earlier "one Tab stop" text (in place since 2026-12-20).
 
 ### Key Entities
 

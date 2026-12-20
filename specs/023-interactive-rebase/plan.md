@@ -10,6 +10,8 @@
 
 **Base**: HEAD c669d6df (014 with 013 and 015, main v0.1.6). Every file:line citation in this plan is for c669d6df.
 
+**Scope note 2026-12-15 (user decision)**: the whole feature moves to 0.1.9. 0.1.8 does not ship interactive rebase. Note (2026-12-20): the 0.1.8 tree holds T001, T028, T057, and T059. The 0.1.8 service allows staging at an Edit stop (T028), and the 0.1.8 renderer blocks it (spec.md scope note).
+
 ## Summary
 
 Add the History commit menu item "Rebase current branch (<branch>) interactively onto here…". It opens a todo editor that lists the later commits of the branch. The user sets Pick, Reword, Edit, Squash, Fixup, "Fixup, use message", or Drop, moves rows by keyboard or drag, and writes reword and group messages. Start is a 004 workbench action (`reviewWorkbench` then `runWorkbench`). The run starts `git rebase --interactive` with explicit options. `GIT_SEQUENCE_EDITOR` and `GIT_EDITOR` name one shell-owned POSIX `sh` program, the rebase editor. The Tauri shell writes it from its embedded contract text. It checks Git's rebase state against the bound facts, marks the rebase as Arbareto's own, and writes the prepared todo. Later it writes each prepared message when Git reaches its line. Stops use the 003 band with a stop kind from Git state files only. Continue and Skip of an own rebase pass the plan again. Every outcome comes from fresh reads.
@@ -49,7 +51,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | One new read and one new workbench action with zod schemas. The renderer sends commit IDs, actions, messages, booleans, and the range digest. The service validates the rows against a fresh range read. Paths come from `rev-parse --path-format=absolute --git-path`. The editor values are constants; only the plan path varies, and the shell checks it. Every read and every plan file is bounded. | Pass |
 | IV. Real Git verification | Oracle tests compare each result with Git's own `git rebase -i` and a test editor (D15). Assertions read refs, commit objects, `ls-files -z --stage`, working-file SHA-256, and the rebase state files. Race fixtures use a seam between the run re-check and Git's start. | Pass |
 | V. Untrusted repositories | The start takes the `workbench` trust class; Continue, Skip, and Abort keep `sync`. Hooks run only after approval. Git state files are compared byte for byte and never run. Commit text shows as plain text. The plan store lies outside the repository. | Pass |
-| VI. Platform evidence: non-editable focus | Up, Down, Home, End, Alt+Up, Alt+Down, P, R, E, S, F, C, D, Enter, and Shift+F10 on the editor list act on a non-editable focus. The packaged IME evidence is the CDP record of constitution 4.1.0 VI (task T046). | Pass, evidence in WP9 |
+| VI. Platform evidence: non-editable focus | Up, Down, Home, End, Alt+Up, Alt+Down, P, R, E, S, F, C, D, Enter, and Shift+F10 on the editor list act on a non-editable focus. The packaged IME evidence is the CDP record of constitution VI (task T046). | Pass, evidence in WP9 |
 | VI. Platform evidence: editable targets | The reword and group message fields are editable. They keep the full packaged IME evidence (task T047). WSL tests on `Ubuntu-26.04` cover the stories (WP8). | Pass, evidence in WP9 |
 | VII. Accessible and measured | One Tab stop with roving focus for the list. Each action shows as text and icon. Moves and action changes are announced. Drag has a keyboard twin (Alt+Up, Alt+Down). B1 to B4 are proposals until the user confirms them. B1 has cold and warm values; B2 and B3 are input latencies; each budget run records UI stalls, CPU, and process-tree memory. | Pass (budgets open for the user) |
 | VIII. Locked dependencies | No dependency change. | Pass |
@@ -377,6 +379,7 @@ One batched user review with the other parity features. Each board shows populat
 - **WP9** Packaged qualification, IME, budgets: T045 to T050.
 - **WP10** Docs and earlier specs: T051, T052.
 - **WP11** Review and converge: T053 to T055.
+- **WP12** Shell wiring (tasks.md Phase 14, 2026-12-11): T056 to T059.
 
 ### Risks
 

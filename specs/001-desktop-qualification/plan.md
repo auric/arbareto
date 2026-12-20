@@ -4,7 +4,7 @@
 
 **Input**: `specs/001-desktop-qualification/spec.md` and the user's planning request.
 
-**Status**: Planning artifacts only. Graph and mutation designs are selected. Implementation, real-Git tests, and packaged qualification remain unverified. This update does not implement application code.
+**Status** (2026-12-20): Implemented and released in v0.1.0 (CHANGELOG.md 0.1.0), and kept in later releases. Packaged qualification (tasks.md batches 5 and 6) stays open behind T149.
 
 ## Summary
 

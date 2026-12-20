@@ -6,7 +6,7 @@
 
 **Created**: 2026-10-12
 
-**Status**: Draft
+**Status**: Released in v0.1.0 (CHANGELOG.md 0.1.0) and kept in later releases. Packaged qualification (tasks.md batch 6) stays open.
 
 **Input**: User description: "Fetch, pull, and push for the open repository, with progress, Cancel, and a bounded deadline. A rejected push offers pull with rebase, pull with merge, force push with lease, and fetch. Show ahead and behind counts for the current branch and its upstream in the history graph and the branch list. Support PuTTY, plink, and Pageant for SSH remotes. Use the credential helpers that the user configured. Never store or log credentials, and never change the user's Git configuration silently. Avoid feature overload."
 

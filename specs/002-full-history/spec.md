@@ -6,7 +6,7 @@
 
 **Created**: 2026-10-11
 
-**Status**: Draft
+**Status**: Released in v0.1.0 (CHANGELOG.md 0.1.0) and kept in later releases. Packaged qualification (tasks.md batch 5) stays open.
 
 **Input**: User description: "Full history with bounded RAM. Commit bodies load only for the details pane. A commit message filter has filter and highlight modes. Compare the speed with Git Extensions and set a RAM budget."
 
@@ -57,7 +57,7 @@ A developer opens a repository with a long history and scrolls to any commit, al
 8. **Given** a repository with several local branches, remote-tracking branches, and tags. **When** history opens. **Then** the commits of all these refs show. Each row shows the labels of its refs, and the current checkout row is marked.
 9. **Given** the all-branches view. **When** I switch to the current branch. **Then** only the commits that the current checkout reaches show, as in feature 001. **When** I switch back. **Then** all branches show again.
 10. **Given** a long load, a scroll, a search, or a refresh. **When** I type, click, scroll, or press Cancel. **Then** the window responds, and Cancel stays available while Git works.
-11. **Given** a long history. **When** I open it and read only the first rows. **Then** no Git process of the view runs after those rows show, and the view uses almost no memory.
+11. **Given** a long history. **When** I open it and read only the first rows. **Then** no Git process of the view runs after those rows show, and the view adds at most 16 MiB (SC-002).
 12. **Given** a repository with thousands of refs. **When** the references sidebar shows them. **Then** it creates elements only for the rows near the visible area, and keyboard navigation reaches every ref.
 
 ---
@@ -248,7 +248,7 @@ Feature 001 rules stay in force unless a requirement here replaces them. FR-008 
 
 ### Measurable Outcomes
 
-These outcomes are qualification targets, not measured results. Only recorded packaged tests can establish whether they pass. The user confirmed the SC-002 budget, its process scope, and the SC-011 ratio. SC-014 reuses the feature 001 SC-005 targets. The SC-002 first-screen bound and the SC-006 and SC-010 values are proposed. The plan fixes the fixtures, hardware, run counts, and timing boundaries before measurement.
+These outcomes are qualification targets, not measured results. Only recorded packaged tests can establish whether they pass. The user confirmed the SC-002 budget, its process scope, and the SC-011 ratio. SC-014 reuses the feature 001 SC-005 targets. The SC-002 first-screen bound and the SC-006 and SC-010 values are set 2026-12-20 (orchestrator default; the user may change it before T053 to T055 run). The plan fixes the fixtures, hardware, run counts, and timing boundaries before measurement.
 
 - **SC-001**: On a 200,000-commit fixture, a scroll to the end shows every row from first to last as in Git's commit list, each commit exactly once. On a 1,000,000-commit fixture, End reaches the last commit, and the last row matches Git's last commit of the same captured ref set.
 - **SC-002**: On a 1,000,000-commit fixture, the history view adds private memory to the Arbareto processes within two bounds. The Arbareto processes are the shell, the service, and the WebView2 processes. Both bounds exclude the Git child processes. After the first load step ends (its `loadHistory` result arrived), no Git process of the view runs, and the view adds at most 16 MiB. After End shows the last commit, after a return to the top, and during a filter search, the view adds at most 128 MiB. The base is the same worktree with a one-commit history. The measurement samples the complete process tree. Each record states the loaded row count. The record also states the peak private memory of each Git process next to the peak of the same Git command run alone. The Git peaks are recorded (research.md R14), but no bound applies to them.
@@ -289,7 +289,7 @@ These outcomes are qualification targets, not measured results. Only recorded pa
 - A history view holds at most 4,000,000 commits (FR-003). That bound costs about 185 to 360 MB (about 46 B per commit when the typed arrays are nearly full, about 90 B just after a doubling) of service memory (unverified, plan.md D3). A larger bound needs a measured memory design. This is a reviewer default, not a user decision.
 - The references sidebar creates an element for every row up to 200 rows (`VIRTUAL_MIN`). Above 200 rows, it creates elements only for the rows near the visible area (FR-055). 004 FR-086 uses the same 200-row value for the Submodules group. This is a reviewer default, not a user decision.
 - The plan review set these rules: the FR-003 view bound and parent exception, the FR-008 Cancel selection, the FR-016 column growth, the FR-028 line-break characters, the FR-047 ref bound, the FR-048 labels, the FR-050 symbolic refs, the SC-011 statistic, the SC-012 WSL timing, the FR-026 byte bound, the FR-038 no-wrap rule, the FR-042 selection move, and the SC-010 values. These are reviewer defaults, not user decisions.
-- The user confirmed the SC-011 ratio. The SC-002 first-screen bound, the SC-006 target, and the SC-010 values are proposed, and the plan confirms them before measurement. Feature 001 speed targets stay in force on the moderate fixture.
+- The user confirmed the SC-011 ratio. The SC-002 first-screen bound, the SC-006 target, and the SC-010 values are set 2026-12-20 (orchestrator default; the user may change it before T053 to T055 run). Feature 001 speed targets stay in force on the moderate fixture.
 - SC-014 reuses the feature 001 SC-005 response targets. It adds no new values.
 - The fixtures are synthetic disposable repositories of 200,000 and 1,000,000 commits, built at test time. They include merges, equal dates, clock skew, a shallow clone, and legacy-encoded messages. The fixture sizes and contents are reviewer defaults, not user decisions. Only the memory and responsiveness records use the 1,000,000-commit fixture: Git memory, End, a search, and the compressed list. Correctness, timings, and the Git Extensions comparison use the 200,000-commit fixture. This split is a reviewer default, not a user decision.
 - The plan selects the Git Extensions workflow that searches the whole history for the message filter comparison. Its quick search covers only loaded rows, so it is not matched work.

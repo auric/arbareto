@@ -19,7 +19,7 @@ Five facts drive the design (research R1, R2, R5, R8, R10):
 
 ## Technical Context
 
-**Language/Version**: The 001 and 002 versions stay: TypeScript `7.0.2`, Bun `1.4.4` (exact, T366, T390), Rust/Cargo `1.98.0`.
+**Language/Version**: The 001 and 002 versions stay: TypeScript `7.0.2`, Bun `1.4.5` (exact, the 001 pin), Rust/Cargo `1.98.0`.
 
 **Primary Dependencies**: No new runtime dependency. The test-only devDependency `ssh2` 1.17.0 follows the O-5 record (T007, T008). User-installed optional programs: PuTTY 0.75 or later (plink, Pageant, PuTTYgen; O-6). The Git floor stays 2.55.0 (001). It covers `fetch --porcelain` (Git 2.41) and `%(push:remoteref)` (Git 2.22).
 
@@ -52,7 +52,7 @@ Checked against `.specify/memory/constitution.md` version 3.0.0, before research
 | V. Untrusted repositories | The trust class `sync` covers the hook events, transport programs, filters, and protocol switches that these commands can run (D11). Remote messages show as plain text. URLs are redacted. PuTTY variables are set only in the child environment. A repository-controlled `remote.<name>.puttykeyfile` is never used without the user's save (O-8). | Pass, note N-1 |
 | VI. Platform evidence | Packaged Windows evidence for PuTTY, Pageant, the terminal, the stall notice, cancel timing, and counts timing. Every case that starts plink, Pageant, or PuTTYgen runs in Windows Sandbox. WSL stays unverified until the distro runs. | Pass |
 | VII. Accessible and measured | Counts have text alternatives and an equal mark, and status never depends on color alone. Force push shows an icon and text, and Cancel has focus. Toolbar icons have tooltips with keys. SC-003, SC-004, and SC-008 budgets are fixed before measurement. Fetch, pull, push, and clone workloads use the 001 CPU and process-tree memory rows. Their budgets are fixed before T078 runs. | Pass, note N-2 |
-| VIII. Locked dependencies | No runtime dependency. One optional test devDependency goes into the lockfile after O-5. | Pass |
+| VIII. Locked dependencies | No runtime dependency. One optional test devDependency goes into the lockfile after O-5. | Not verified (v0.1.8): T011 pins `"ssh2": "1.17.0"` exactly, and VIII asks for a range with a lower bound. T097 changes it to `^1.17.0` (orchestrator default 2026-12-20). |
 | IX. One planning process | All artifacts stay in `specs/003-remote-sync`. The contract lists only deltas to 001 and 002. | Pass |
 
 Notes from the second check:

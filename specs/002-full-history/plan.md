@@ -19,7 +19,7 @@ Git alone uses more than 128 MiB on 1,000,000 commits (research.md R14). The use
 
 ## Technical Context
 
-**Language/Version**: The 001 versions stay: TypeScript `7.0.2`, Bun `1.4.2` (exact), Rust/Cargo `1.98.0` (001 plan.md "Technical Context").
+**Language/Version**: The 001 versions stay: TypeScript `7.0.2`, Bun `1.4.5` (exact, the 001 pin), Rust/Cargo `1.98.0` (001 plan.md "Technical Context").
 
 **Primary Dependencies**: No new dependency. React `19.3.0`, zod `4.6.5`, Tauri `2.12.0` as in 001. ChangesPane and the references sidebar keep `@tanstack/react-virtual`. The history list does not use it (research R8, D6).
 
@@ -33,7 +33,7 @@ Git alone uses more than 128 MiB on 1,000,000 commits (research.md R14). The use
 
 **Performance Goals**: Spec SC-005, SC-006, SC-011, and SC-014. SC-011 uses the 001 statistic: the upper 95% bound of the median ratio (001 plan.md "Matched-condition comparisons").
 
-**Constraints**: SC-002 over the Arbareto processes (shell, service, WebView2), with Git's child processes recorded but not bounded (O-1): 16 MiB after the first load step ends, with no Git process of the view (proposed, O-2), and 128 MiB after End, after a return to the top, and during a search. No renderer work grows with the history size. Every Git process has a deadline and its own Job. Read-only Git with `--no-optional-locks` and `--no-lazy-fetch`.
+**Constraints**: SC-002 over the Arbareto processes (shell, service, WebView2), with Git's child processes recorded but not bounded (O-1): 16 MiB after the first load step ends, with no Git process of the view (set 2026-12-20, O-2), and 128 MiB after End, after a return to the top, and during a search. No renderer work grows with the history size. Every Git process has a deadline and its own Job. Read-only Git with `--no-optional-locks` and `--no-lazy-fetch`.
 
 **Scale/Scope**: Fixtures of 200,000 commits for correctness and timings, and 1,000,000 commits for the memory and responsiveness records. One view per service session. At most 4,000,000 commits per view, 10,000 refs, 64 parents per commit, 24 lanes per row, and 1,024 UTF-8 bytes of filter text. Memory grows with histories above 1,000,000 commits (spec Assumptions).
 
@@ -273,7 +273,7 @@ The reduced graph needs the full topology stream beside the search stream, becau
   - P0.4 result (T006, research.md R14, experiment): on H1M with Git 2.56.0.windows.1, the median peak private bytes of the walking Git process are 166.4 MiB (topology) and 446.5 MiB (search) without a commit-graph, and 145.9 MiB (topology) and 148.2 MiB (search) with one. Five runs vary by at most 0.1 MiB. Each command alone is above 128 MiB.
   - Candidate text (design SI-1, adopted 2026-10-12 into spec.md SC-002): "The view adds at most 128 MiB of private memory to the Arbareto processes: the shell, the service, and the WebView2 processes. The base is the same worktree with a one-commit history. The record states the peak private memory of each Git process next to the peak of the same Git command run alone."
   - Constitution note N-2 applies, and it is closed. Principle VII needs no amendment.
-- **O-2 SC-002 first-screen, SC-006, and SC-010 values.** The spec proposes 16 MiB for the SC-002 first screen and 10% or 500 ms for SC-006. The spec proposes 1 s to stop and 5 s to no remaining process for SC-010. The plan confirms them before measurement (spec Assumptions).
+- **O-2 SC-002 first-screen, SC-006, and SC-010 values.** SC-002 first screen: 16 MiB. SC-006: 10% or 500 ms, whichever is larger. SC-010: 1 s to stop and 5 s to no remaining process. These values are set 2026-12-20 (orchestrator default; the user may change it before T053 to T055 run). T051 holds the user confirmation.
 - **O-3 Unverified facts.** Research R13 lists them, with the step that checks each one.
 - **O-4 Load during a search.** Closed. The service loads to the end itself when a search starts on an incomplete view (D5, contract Δ3 `searchHistory`, data-model §6). The renderer starts nothing extra.
 - **O-5 Limited rows after a wide region.** Closed in batch 0. The 001 lane rules never move a lane. So one open lane at index 24 or above kept each later row limited until that lane ended. On H200K, 2,173 rows were limited, but only 93 needed more than 24 lanes; 2,080 had 9 to 24 open lanes. In octopus-65, 67 of 68 rows were limited. Rule now: a limited row draws no edge, so its output lane array drops the free slots and keeps the lane order. A new lane takes the lowest free slot, so a row is limited exactly when it needs more than 24 lanes (data-model.md §4). T005 asserts this both ways. H200K now has 93 limited rows, and octopus-65 has 43 (research.md R16). Each limited row still states the limit, and the lane count never shrinks (FR-016).

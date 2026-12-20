@@ -987,3 +987,18 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - The rc2 gate is the evidence. The f017 run on `2157e842` does not count, because the code changed after that run.
 - Unverified: the T090 record does not name the commit that the control ran on.
 - T090 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+
+### 0.1.8 release gate G4 (revert-perf), 2026-12-19
+
+- Source: the 0.1.8 gate logs in local scratch `v018-gate`. Freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d… The 0.1.7 comparison copy is c4 (SHA-256 c35a6c76…). Every app `ORIGIN` line names the copy under test.
+- G3 (2026-12-18): `revert-packaged.test.ts` 8 pass, 0 fail, 4 skip. `revert-facts.test.ts` 12 pass, 0 fail.
+- G4 `tests/windows/revert-perf.test.ts`: 3 pass, 3 fail, 131.0 min. The 0.1.7 gate gave 6 pass, 127.1 min.
+- Each fail is the SC-011 input p95 only (budget p95 100 ms, every input 500 ms). Every max stays below 500 ms.
+  - 1 MiB file with a 2,000-line diff, label "a run": 11 inputs, p95 120 ms.
+  - Revert all unstaged changes of 1,000 files, label "the review of all unstaged changes": 7 inputs, p95 136 ms.
+  - Revert file of one 1 GiB binary file, label "a review": 12 inputs, p95 112 ms.
+  - The 0.1.7 gate gave p95 88, 64, and 64 ms for the same labels.
+- Passed: Revert file of 100 files, the 10,000-file limit, and WSL 1,000 files.
+- Same-day comparison on c4, the three cases: 0 pass, 3 fail, p95 112, 112, and 112 ms.
+- One repeat per build: e9c7500d… gave pass, 120 ms, and 112 ms. c4 gave 136, 120, and 104 ms. Both builds miss the same budgets by similar amounts on the same day.
+- Decision (user, 2026-12-19): waive the three SC-011 misses to 0.1.9 as PC drift. 001 tasks.md T436 finds the cause of the drift. This is a waiver for the release, not a changed target (constitution VII). SC-011 stays unchanged.

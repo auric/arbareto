@@ -1984,6 +1984,27 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
   - Full file at e6affbd7 on c4: 12 pass, 0 fail, 205.6 min. B6 action 1: stop median 20.1 ms (budget 1000 ms), outcome 30.0 ms to 39.9 ms (budget 5000 ms), 11 of 11 canceled. B6 action 3: stop median 19.6 ms, outcome 29.8 ms to 42.4 ms, 11 of 11 canceled. One Shift+R B1 run took 167.3 ms; its median of 10.6 ms passes. The test blob at HEAD equals the blob of e6affbd7.
   - Decision (user, 2026-12-13): the harness fix is merged for 0.1.7. The product fix goes to 0.1.8: `latestRead` cancels reads that were not accepted.
 
+### 0.1.8 gate records and user decisions (2026-12-19)
+
+- Source: the 0.1.8 gate logs in local scratch `v018-gate`. Freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d… The 0.1.7 comparison copy is c4 (SHA-256 c35a6c76…). Every app `ORIGIN` line names the copy under test.
+- G3 (2026-12-18): `history-revert-packaged.test.ts` 13 pass, 0 fail, 3 skip. `inspection-packaged.test.ts` 12 pass, 0 fail, 1 skip; the T088, T090, and T093 cases pass.
+- G4 `tests/windows/history-revert-perf.test.ts`, first run: the driver stopped it at its 180 min cap in run 10 of the B7 loop of action 3 (S). 10 of 12 tests had results: 9 pass, 1 fail. The 0.1.7 full runs needed 205.6 min and 225.6 min. A rerun of the 2 open tests with a 300 min cap took 94.6 min: 1 pass, 1 fail. Total: 10 pass, 2 fail.
+- B2, "actions 1 and 3 on 1 files" (budget 500 ms):
+  - Gate run: R median 490.6 ms, S median 548.8 ms (fail). B1, B4, and B5 held.
+  - Same day, c4: R 406.5 ms, S 415.0 ms. 0.1.7 release day: R 347.9 ms and 358.2 ms, S 367.0 ms and 342.4 ms.
+  - Three alternated pairs on the same day: e9c7500d… R medians 524.3, 473.5, and 487.6 ms; S medians 506.3, 462.9, and 451.5 ms (1 of 3 runs red). c4 R medians 420.8, 410.7, and 427.8 ms; S medians 399.1, 413.0, and 400.5 ms (all pass).
+  - Probe (untracked test, gate order): e9c7500d… R 469.3 ms, S 527.9 ms; c4 R 406.4 ms, S 409.4 ms. Plain order: e9c7500d… R 425.3 ms, S 423.6 ms; c4 R 397.9 ms, S 420.3 ms. Only 0.1.8 pays for the gate order.
+  - Proven part: at the key press after F5, `list_remotes` and `review_submodules` hold both workspace read slots. `review_workbench` waits for them, about 40 ms in the low runs.
+  - Not proven: the cause of the high runs.
+  - Decision (user, 2026-12-19): waive B2 to 0.1.9 (plan.md "Budgets", tasks.md T103).
+- B7, "action 3 (S) on 10,000 files" (budget: retained median 32 MiB, max 64 MiB):
+  - Rerun: retained values [43.9, 11.4, 24.6, 21, 41.4, 34.6, 35.8, 12.1, 41.5, 50.4] MiB. Median 35.2 MiB (fail), max 50.4 MiB (pass).
+  - The first gate run on the same app copy gave a median of 15.6 MiB over runs 1 to 9. Action 1 (R) on the same copy gave a median of 22.4 MiB (pass).
+  - The 0.1.7 gate gave 3.5 MiB and 21.1 MiB for action 3 (S). No same-day 0.1.7 run exists.
+  - Other measures of the case held: B4 S median 229824.8 ms (budget 282000 ms), B6 Cancel median 21.5 ms, every-run max 41.8 ms.
+  - Decision (user, 2026-12-19): waive B7 to 0.1.9. The investigator rated the miss as likely noise (about 75 %) (plan.md "Budgets", tasks.md T104).
+- B8 "Shift+R and Shift+S reset one 1 GiB file" passed.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

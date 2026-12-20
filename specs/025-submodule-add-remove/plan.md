@@ -239,7 +239,7 @@ Notes 2026-12-12 (user approval, text pack 3):
 Notes 2026-12-18 (user approval, shorter `treeMenuHint`):
 - The 2026-12-12 text listed every row-menu item. It made the 004 key-hint panel take the noRoom form at 1280×800, comfortable density, 240 DIPs: P_open 561.6 against the limit 544.2 (004 tasks.md T164).
 - The user approved the shorter text on 2026-12-18. Commit e0bb7500 changed the row above. On the test app, the open panel is 461.6 DIPs, and `submodule-tree-packaged.test.ts` gives 15 pass, 1 skip.
-- Gate status: freeze #3 (6660f454) gate found the noRoom form; freeze #4 (31bb570b) runs the full gate again.
+- Gate status: freeze #3 (6660f454) gate found the noRoom form; freeze #4 (31bb570b) gate G3 (app copy e9c7500d…, 2026-12-18) gave 15 pass, 0 fail, 1 skip in `submodule-tree-packaged.test.ts`.
 
 ## Mockup boards (approved by the user 2026-12-11, late batch)
 

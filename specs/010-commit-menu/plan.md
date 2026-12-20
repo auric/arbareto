@@ -311,6 +311,8 @@ The user approved these budgets on 2026-11-04, before any measured run. The runs
 - Fixture M-R is new in `tests/windows/perf-fixtures.ts`. It derives from M and puts the reset target 100 commits back with about 1,000 changed paths.
 - Fixtures L and M come from 001 `plan.md:1134-1135` (research R5 U3).
 
+Release 0.1.8 (user decision of 2026-12-19): two G4 misses are waived to 0.1.9. The 0.1.8 release gate G4 (freeze #4 31bb570b, app copy e9c7500d…) gave SC-011 Soft cold p95 112 ms against 100 ms on M (max 136 ms against 500 ms). It gave SC-010d Hard median 4331.5 ms against 4 s on M-R (every-run max 4662.9 ms against 8 s). The 0.1.7 app copy c4 missed both on the same day: Soft cold p95 112 ms and Hard median 4358.8 ms. The 0.1.7 gate gave 72 ms and 3549.6 ms. So the PC is slower than at the 0.1.7 gate. 001 T436 finds the cause of this drift, and T026 makes Hard reset faster. This is a waiver for the release, not a changed target (constitution VII). The budgets above stay unchanged.
+
 ### D10 Mockup first (arbareto-ux skill §4)
 
 - Boards: Menu, Menu-unavailable, Reset (3 modes), Hard-confirm, and Tag (both kinds and a refusal). More boards: Cherry-pick (plain and merge parents), Revert, Band-cherry-pick, Checkout-confirm, and Forced-colors.

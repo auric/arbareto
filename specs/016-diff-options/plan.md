@@ -52,8 +52,8 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | The view options are a strict zod object with bounded values (contract Δ1). The new operation validates commit IDs and full ref names. Every read has a bound, a deadline, and Cancel. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own patch, word diff, two-tree listing, or working-tree comparison on a copy, in real disposable repositories (D8). The block tests check the index digest and every working byte. | Pass |
 | V. Untrusted repositories | The explicit `--word-diff-regex` keeps repository attributes out (P5). `--no-textconv --no-ext-diff` stay. The working-tree listing takes the 001 read gate, trust class `reads`, as the status read (R5). | Pass, note N-1 |
-| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). The feature adds no keyboard shortcut, so no new IME record applies (spec FR-017). S, U, and R keep their earlier records; T031 checks that they still arrive and now show the reason. WSL tests on `Ubuntu-26.04` (WP7). | Pass, note N-2 |
-| VII. Accessible and measured | Each control has a label, a tooltip, an accessible name, a pressed or checked state, and visible focus. Word-diff marks do not depend on color (D4). Budgets B1 to B7 cover timings, CPU, complete process-tree memory, input latency, and UI stalls. The user fixed them on 2026-12-11, B5 in the late batch. | Pass |
+| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). The feature adds no keyboard shortcut, so no new IME record applies (spec FR-017). S, U, and R keep their earlier records; T031 checks that they still arrive and now show the reason. WSL tests on `Ubuntu-26.04` (WP7). | Not verified (v0.1.8): T031 open parts, T033, T035, T036; note N-2 |
+| VII. Accessible and measured | Each control has a label, a tooltip, an accessible name, a pressed or checked state, and visible focus. Word-diff marks do not depend on color (D4). Budgets B1 to B7 cover timings, CPU, complete process-tree memory, input latency, and UI stalls. The user fixed them on 2026-12-11, B5 in the late batch. | Not verified (v0.1.8): T032 (B1 to B7 not measured), T031 (contrast, forced colors) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/016-diff-options`. The contract lists only deltas. Earlier specs get "Superseded in part by 016" notes (T002). | Pass |
 
@@ -287,7 +287,7 @@ Defaults chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11
 - Q3: Two commits through the mark flow (recommended), or Ctrl+click multi-select in the History list.
 - Q4: Branch comparison as two trees (recommended), or also a merge-base option.
 - Q5: No keys for the options (recommended), or keys after a key and IME review.
-- Q6: Gap G5 (contracts/operations.md): pick option A, B, or C for the working-tree comparison read. No default. G5 blocks T022 and WP3.
+- Closed 2026-12-11: Q6: Gap G5 (contracts/operations.md): pick option A, B, or C for the working-tree comparison read. No default. G5 blocks T022 and WP3.
 - User decision 2026-12-11: approved as stated: Q1, Q2, Q3, Q4, Q5. Q6 stays open; a probe is pending.
 - User decision 2026-12-11 (late batch): Q6 closed with option C2, the read-only listing on the repository index. Technical refinement: the C2-diff step 2 (contract Δ3). G5 no longer blocks T022 or WP3.
 

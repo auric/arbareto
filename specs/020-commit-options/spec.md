@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: User Stories 1, 2, 3, 5, and 6 shipped in 0.1.8; User Story 4 in 0.1.9 (status updated 2026-12-20)
 
 **Input**: User description (2026-12-10, Git Extensions parity, feature 020): commit options in the commit workspace. Pick a message from the user's own earlier commit messages of the current repository, with a bound. Add a Signed-off-by trailer through Git's own sign-off. Set the author for one commit with a validated "Name <email>" value. Start the message from the `commit.template` file that Git configuration names, read with a size bound. Add Commit and push only if features 003 and 004 lack it, and define the state of the Commit and push button. Check and extend 001 (commit), 003 (push), 004 (commit workspace, amend), and 006 (spell check in the message editor). Keep the decision of 2026-11-07: the message editor uses the code font. Scope correction of 2026-12-10 by the orchestrator: drop Skip commit hooks (`--no-verify`), because constitution principle I forbids a hook bypass; add a fixup or squash commit for a selected History commit (`git commit --fixup=<oid>`, `--squash=<oid>`); the autosquash rebase already ships (004 FR-025). Inputs: the Git Extensions gap scan of 2026-12-10 (local scratch), and `docs/project-brief.md` row "Commit" (message composition, author identity).
 
@@ -284,6 +284,8 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 ### Measurable Outcomes
 
 Scope note 2026-12-15 (user decision): SC-005 moves to 0.1.9 with User Story 4. 0.1.8 does not claim it. In 0.1.8, SC-008 and SC-009 exclude the fixup and squash parts.
+
+Scope note 2026-12-20: SC-008 is not verified in 0.1.8. `tests/wsl/commit-options-wsl.test.ts` does not exist, and the T011 WSL probes did not run (T011, T039). SC-002 is not verified in 0.1.8: B1 to B3 were never measured (T041). Target 0.1.9 (user decision 2026-12-20).
 
 - **SC-001**: In each picker fixture, the list equals the expected list from the stated rules over a `git log` read of the same 500 commits, in order and in text, with zero extra and zero missing entries.
 - **SC-002**: On the moderate fixture, the Earlier messages list shows within 300 ms after the button press at the 95th percentile on the packaged build.

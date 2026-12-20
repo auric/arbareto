@@ -83,3 +83,14 @@ Each item names the authoritative signal that a rule uses. Items marked "Probe" 
 - `readCommandLog { after }` returns only records with a higher sequence. A record that was `running` at the last read never comes back with its end. plan.md D4 now gives the panel rule: `after` is the lowest running sequence minus 1.
 - The runner rejects a call before the start (`checkCall`) and after a possible start (a malformed exit reply, a broken channel, a `refused` reply after output). The rejection itself carries no start fact. The log re-runs `checkCall` on a rejected call: a refusal there proves that no frame reached the shell (`notStarted`). Every other rejection gives `unknown`.
 - `wslProbe` starts a Linux Git without a `GitCall`. The log records it with no arguments and the `probe` policy.
+
+## R11 Post-release records (2026-12-20)
+
+- 2026-12-20, budgets and WSL not verified in 0.1.8: User Story 1 shipped in 0.1.8, but the T016 timing test does not exist, and T055 (1,000-record panel, first paint, status refresh) and T058 did not run. FR-009, SC-003, and the US1 rows of plan.md "Budgets" are not verified in 0.1.8. No waiver exists for them; the 0.1.8 release record lists perf waivers only for 001, 008, 010, and 012 to 015. `tests/wsl/tools-wsl.test.ts` does not exist, so the command log part of SC-010 is not verified either. T016, T055, T058, and T059 have Target 0.1.9 (user decision 2026-12-20).
+- 2026-12-20, update check code in 0.1.8: the service `checkUpdate`, the shell `checkForUpdate`, and the `updateCheck` setting (default off) ship in 0.1.8 with no screen. No renderer calls them. The shell answers `skipped` for a local build or the setting off before any service call (`src-tauri/src/update_check.rs:69-92`, `src-tauri/src/service.rs:1105-1123`). So 0.1.8 sends no update request.
+- 2026-12-20, post-release review (orchestrator default 2026-12-20). Report in local scratch review-0118/018-027.md.
+  - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 018 parts: the command log (23f2f59c, 336ae202, 37b5cff8, fd5daf66, f79df8dc, 9a946f86), the update check with no screen (1f4479a6, 4860887f), and the `http.proxy` credentials rule. Static review, no runs.
+  - Verdict: ship (already shipped). Counts for 018: must-fix 0, should-fix 0, nit 1 (nit 4, CommandLogPanel time format: T064), suspicions 0. Nits 1 to 3 and both suspicions of the report belong to 027.
+  - Verify-fixed, early review 2026-12-10 (018): all 9 items fixed (2 must-fix, 4 should-fix, 3 nits).
+  - Not checked: the `update-check.ts` body beyond the early review, the test bodies, and the `DockedPanel` focus return. T062 stays open (Target: 0.1.9).
+  - Cross-reference: the 026 post-release review (local scratch review-0118/026-late.md) found that `cutArguments` in `src/git-service/command-log.ts` keeps working-tree search text after each `-e`, against 026 spec FR-028. The fix lands in this 018 file; the task lives in 026.

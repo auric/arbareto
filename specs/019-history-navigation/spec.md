@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8; the WSL header and date probes and the open verification tasks in 0.1.9 (status updated 2026-12-20)
 
 **Input**: User decision (2026-12-10): implement all missing Git Extensions features, in parallel. Scope of 019: go to a commit by ID or ref, back and forward through the commits the user looked at, quick search by typing in the History list, a first-parent view, author and committer filters, a date range filter, and a history of selected branches. Inputs: the Git Extensions gap scan of 2026-12-10 (local scratch, "grid-window"), specs 002, 004, 005, 014, and 015, and `docs/project-brief.md`.
 
@@ -321,6 +321,8 @@ This feature changes these requirements for builds that include it. Task T003 ap
 ### Measurable Outcomes
 
 Scope note 2026-12-15 (user decision): in 0.1.8, SC-011 excludes the SC-003 author and committer cases and the SC-004 date cases in WSL. These cases move to 0.1.9.
+
+Scope note 2026-12-20: SC-011 is not verified in 0.1.8. `tests/wsl/history-nav-wsl.test.ts` and `tests/wsl/history-nav-facts.test.ts` do not exist, and the T011 WSL fact gate did not run. All of SC-011 has Target 0.1.9 (user decision 2026-12-20). SC-008 and SC-010 are not verified in 0.1.8: B1 to B5 and the SC-010 targets were never measured (T042, T043). Target 0.1.9 (user decision 2026-12-20).
 
 These outcomes are qualification targets, not measured results. SC-008 values are proposed and need the user's approval (plan.md "Budgets" B1 to B5). The user approved them as stated on 2026-12-11.
 

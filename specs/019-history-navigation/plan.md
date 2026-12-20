@@ -39,8 +39,8 @@ Constitution 4.1.0.
 | III. Validated Operation Boundaries | Pass. Typed payloads with bounds (contract Δ1 to Δ6). Argument arrays. `--end-of-options` for the revision text. Dates reach Git only as integers in the app-built form. |
 | IV. Real Git State Verification | Pass. Oracles are Git's own `rev-parse` and `rev-list` on real disposable repositories (D13). |
 | V. Untrusted Repositories | Pass. `rev-parse` and `rev-list` run no repository program. The 001 trust gate `reads` applies. Subjects and ref names are text, not markup. |
-| VI. Platform-Specific Evidence | Pass with tasks. Packaged Windows tests for the keys, the pointer buttons, and the IME record of the History list (constitution VI non-editable rule, T041). WSL runs in `Ubuntu-26.04`. |
-| VII. Accessible and Measured Interface | Pass with tasks. Keyboard access, live regions, non-color merge mark, budgets B1 to B5 fixed by the user before measurement (T005). |
+| VI. Platform-Specific Evidence | Not verified (v0.1.8): T038 open parts, T039, T040, T041, T044, T045. Packaged Windows tests for the keys, the pointer buttons, and the IME record of the History list (constitution VI non-editable rule, T041). WSL runs in `Ubuntu-26.04`. |
+| VII. Accessible and Measured Interface | Not verified (v0.1.8): T042, T043 (B1 to B5 not measured). Keyboard access, live regions, non-color merge mark, budgets B1 to B5 fixed by the user before measurement (T005). |
 
 ## Project Structure
 

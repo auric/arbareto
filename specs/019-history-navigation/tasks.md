@@ -36,11 +36,12 @@ description: "Task list for the History Navigation feature"
 
 ---
 
-Moved to 0.1.9 (user decision 2026-12-15): T022.
+Moved to 0.1.9 (user decision 2026-12-15): T022. Also 0.1.9: T041 (user decision 2026-12-16), T050 (user decision 2026-12-17), T051 (main-session default 2026-12-18), and T052 to T055 (post-release review, added 2026-12-20). The perf and WSL tasks T011, T042, T043, T044, and T045 did not run before the 0.1.8 release: Target 0.1.9 (user decision 2026-12-20).
 
-- T022 holds the WSL header and date probes. It stays open. On a WSL repository, an author, committer, or date search refuses with `SEARCH_UNSUPPORTED` or `DATE_FILTER_UNSUPPORTED`. Windows repositories are not affected.
+- T022 holds the WSL header and date probes. It stays open. Superseded 2026-12-16 (next note): on a WSL repository, an author, committer, or date search refuses with `SEARCH_UNSUPPORTED` or `DATE_FILTER_UNSUPPORTED`. Windows repositories are not affected.
 - Note 2026-12-16: this note replaces the codes above. 0.1.8 refuses a WSL author, committer, or date search with `WSL_UNSUPPORTED` and the approved text "Filter options are not available for WSL repositories yet." (user decision 2026-12-16).
 - Moved in part: T044 and T045 (the header and date cases and the `dateProbe` script). The other WSL cases stay in 0.1.8.
+- Status 2026-12-20: the other WSL cases did not run before the 0.1.8 release. All of T044 and T045 have Target 0.1.9 (user decision 2026-12-20).
 
 ---
 
@@ -52,14 +53,15 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 - [x] T002 Run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/019-history-navigation` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001. Status 2026-12-10: the writer session ran analyze once. It found no CRITICAL item and two HIGH items (the 002 FR-025 and FR-027 changes were missing; the "Clear filter" cause named highlight mode). Both are fixed. A separate session ran analyze on 2026-12-10: no CRITICAL item; five HIGH items, all fixed: SC-001 and SC-003 cited plan.md D9 for the D13 cases; plan.md D2 added `--literal-pathspecs` against contract Δ3; plan.md D5 changed the `historySearchArgs` arity that the 002 and 014 argv tests pin; research.md R2 stated that a second parent never becomes a row; T022 had no shell task for the WSL header and date probe scripts. MEDIUM items fixed: the find rule for a `textLimit` row (contract Δ5), the `tests/groups.json` owner of T015 to T019 (T026), and the `Local: Rust` tag of T013.
 - [ ] T003 Append "Changed by 019 (2026-12-10): <rule>" at the end of each line that spec.md "Changes to earlier requirements" names: 002 FR-001, FR-015, FR-025, FR-027, FR-035, FR-049, 002 contract `openHistory` payload and `searchHistory` command, 004 FR-014, and 014 FR-014. Find each line by its text first; sibling branches edit the same files. Change no test file. Depends on T002.
   - Open 2026-12-11: the notes in the earlier specs are not written.
+  - Status 2026-12-20: 019 shipped in 0.1.8, and the notes are still not written. They go into specs outside 019, so the 2026-12-20 record batch did not write them. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T004 Present the spec Clarifications defaults and plan.md "User decisions" 1 to 7 to the user. Record each answer in spec.md Clarifications and plan.md. Depends on T002.
-  - Open 2026-12-11: needs a user decision.
+  - (closed) Open 2026-12-11: needs a user decision.
   - Done 2026-12-11: the user approved decisions 1 to 7, decision 9, and the spec.md Clarifications defaults as stated (spec.md Clarifications, Session 2026-12-11; plan.md "User decisions").
 - [x] T005 Present budgets B1 to B5 (constitution VII). The user fixes each value. Record them in spec.md SC-008 and plan.md "Budgets". No measurement runs before this task. Depends on T002.
-  - Open 2026-12-11: needs a user decision on the budgets.
+  - (closed) Open 2026-12-11: needs a user decision on the budgets.
   - Done 2026-12-11: the user approved budgets B1 to B5 as stated (plan.md "Budgets", spec.md SC-008).
 - [x] T006 Build the mockup boards M1 to M6 of plan.md through the `arbareto-ux` skill, with clearly marked sample data, in the light, dark, and forced-colors themes. Present them in one batched review. Record the answers in plan.md D12 and "Texts". This task gates T031 to T037. Depends on T004.
-  - Open 2026-12-11: needs the mockup boards and the user review.
+  - (closed) Open 2026-12-11: needs the mockup boards and the user review.
   - Decided 2026-12-11: T004 is done, so the T004 dependency is met. The mockup boards and their review stay open.
   - Done 2026-12-11 (late batch): the user approved boards M1 to M6 as recommended (local scratch mockup), with every proposed text and answer. plan.md D3, D9, D12, and "Texts" record them (spec.md Clarifications, late batch session).
 
@@ -69,10 +71,13 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 
 **Agent**: implementer writes, scout runs.
 
+Note 2026-12-20: task IDs T007 to T009 are not used.
+
 - [x] T010 Write the probes in `tests/git/history-nav-facts.test.ts`, with the facts in `tests/git/history-nav-facts.ts` for reuse by WSL (research.md R1 to R4): (a) `rev-parse --verify -q --end-of-options` for the D13 Go to cases, with the exit code and stdout; (b) `rev-list --first-parent --parents` prints all parents of a merge; (c) `--author` with `--grep` gives AND, two `--author` items give OR, `--author` with `--committer` gives AND; (d) the author timestamp text matches nothing; (e) Ukrainian case pairs of 002 SC-007 in author and committer; (f) a legacy-encoded author (`encoding ISO-8859-5`) matches its UTF-8 text with `-c i18n.logOutputEncoding=UTF-8`; (g) `rev-list --use-mailmap` fails and `.mailmap` does not change the match; (h) the contract Δ4 date probe checks, plus `@5 +0000`, and a skew fixture where plain `--since` hides a commit and `--since-as-filter` shows it; (i) the author, committer, and date match streams are subsequences of the full `rev-list --date-order` order. Add the file to `tests/groups.json` `parallel`. Depends on T002.
   - Evidence 2026-12-11: batch test queue (local scratch), tree 72395639. Run r1: exit 1, 2427 pass, 2 fail. The 2 fails are the knownRed `bridge.test.ts` build.rs checks of T013. Probes a to i of `history-nav-facts.test.ts` passed. ORIGIN lines name files in the worktree under test (`src/git-service/history-view.ts`). The task names no control.
 - [ ] T011 Fact gate: run T010 on Windows and as `tests/wsl/history-nav-facts.test.ts` in `Ubuntu-26.04`. Copy every `OBSERVATION` line into research.md "Observations" with the date and the versions. When a probe contradicts research.md, stop and report before WP2. `Local: Windows`, `Local: WSL`. Depends on T010.
   - Open 2026-12-11: needs the `Local: WSL` run. The Windows part passed in run r1 (T010).
+  - Status 2026-12-20: the WSL part did not run before the 0.1.8 release. Target: 0.1.9 (user decision 2026-12-20).
 
 ---
 
@@ -87,6 +92,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 - [ ] T014 WP1 verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, `bun run test:fast`, `bun run build`, and `cargo check --locked --manifest-path src-tauri/Cargo.toml` (`Local: Rust`). Control mutation: raise the `refs` maximum to 10,001; `test:contracts` turns red. Depends on T013.
   - Done part 2026-12-13: `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
   - Open 2026-12-13: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:fast`, `bun run build`, `cargo check`, and the `refs` 10,001 control have no recorded run on 7cef656e.
+  - Status 2026-12-20: no task record names these runs before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -101,9 +107,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 - [ ] T015 [P] [US1] Write failing tests in `tests/git/history-goto.test.ts`: each D13 Go to case equals the oracle; refusals start no Git process; the argv holds `--end-of-options` before the text; a WSL-route argv test. Depends on T014.
   - Open 2026-12-11: no WSL-route argv test exists. `tests/git/history-goto.test.ts:40` holds only a comment; the tests at :35 and :41 call the native `resolveRevisionArgs`. No file under tests/ references `resolveRevision`.
   - Run 2026-12-11, tree 72395639: r1 2427 pass, 2 fail (the knownRed `bridge.test.ts` build.rs checks of T013); the other `history-goto.test.ts` cases passed. Controls c1, c8, and c9 turned red.
+  - Status 2026-12-20: Go to shipped in 0.1.8 without the WSL-route argv test. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T016 [P] [US3] Write failing tests in `tests/git/history-filter-fields.test.ts`: the match set and order equal `git rev-list` with the contract Δ2 argv for author, committer, dates, each pair, all with text, and each with 014 paths; the matching probe header cases of plan.md D6 refuse with `SEARCH_UNSUPPORTED` when a forced probe answer differs; the date probe refuses with `DATE_FILTER_UNSUPPORTED` when forced to fail; the `date-range` refusal and the field refusals start no Git process; Cancel ends the search as 002 SC-010; the argv tests of 002 and 014 stay unchanged. Depends on T014.
   - Open 2026-12-11: no test shows that Cancel ends the search as 002 SC-010. `tests/git/history-filter-fields.test.ts:263` accepts `canceled` or `succeeded`, with no one-second check and no leftover-process check. Compare `tests/git/history-find.test.ts:151`. No control covers this case.
   - Run 2026-12-11, tree 72395639: r1 2427 pass, 2 fail (knownRed T013); r3 (`history.test.ts`, the 002 argv tests) 37 pass, 0 fail. Controls c2 and c7 turned red.
+  - Status 2026-12-20: the filter fields shipped in 0.1.8 without the Cancel case. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T017 [P] [US4] Write failing tests in `tests/git/history-first-parent.test.ts`: a first-parent load of a history with merges ends without `MALFORMED_GIT_OUTPUT` (no pending second parent); the rows equal `git rev-list --first-parent --date-order` for all, current, and selected scopes; layout edges equal first parents; the reduced graph of a search joins along first parents; the details keep all parents; the 015 stash fixture shows no index or untracked commit; a history of only merges. Depends on T014.
   - Evidence 2026-12-11: run r1 of the batch test queue (local scratch), tree 72395639: exit 1, 2427 pass, 2 fail (the knownRed `bridge.test.ts` build.rs checks of T013). All `history-first-parent.test.ts` tests passed. ORIGIN lines name files in the worktree under test. Control c3 turned red (reused log).
 - [x] T018 [P] [US5] Write failing tests in `tests/git/history-selected.test.ts`: the rows equal `git rev-list --date-order` over the selected commits; labels of all 002 FR-047 refs show; `missingRefs` for a deleted ref; all refs missing gives `startCount` 0; a tag that ends at a tree gives no start point. Depends on T014.
@@ -116,11 +124,14 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 - [ ] T020 [US1] Implement `resolveRevisionArgs` and the `resolveRevision` handler (plan.md D2) in `src/git-service/commands.ts` and `session.ts`. Depends on T015.
   - Open 2026-12-11: its test task T015 is open. No WSL-route argv test exists (`tests/git/history-goto.test.ts:40` holds only a comment).
   - Run 2026-12-11, tree 72395639: r1 2427 pass, 2 fail (knownRed T013). Controls c1, c8, and c9 turned red.
+  - Status 2026-12-20: shipped in 0.1.8 (merge 40b949f8). Open: the T015 gap. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T021 [US3] Implement the contract Δ2 argv in `historySearchArgs` and the field checks (plan.md D5). Depends on T016.
   - Open 2026-12-11: its test task T016 is open. The Cancel case at `tests/git/history-filter-fields.test.ts:263` passes when the search completes.
   - Run 2026-12-11, tree 72395639: r1 2427 pass, 2 fail (knownRed T013). Controls c2 and c7 turned red.
+  - Status 2026-12-20: shipped in 0.1.8 (merge 40b949f8). Open: the T016 gap. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T022 [US3] Extend the matching probe with the header cases (plan.md D6) and add the date probe (plan.md D7, contract Δ4), with the WSL `dateProbe` script and the header runs of the WSL `matchingProbe` script in `src-tauri/src/wsl.rs` (`Local: Rust`). Until the shell has both scripts, the WSL route refuses a header or date search with `WSL_UNSUPPORTED` (decision 2026-12-16) and runs no probe. Depends on T016 and T021.
   - Open 2026-12-11: needs the Rust shell (`src-tauri/src/wsl.rs`, `Local: Rust`).
+  - Status 2026-12-20: the WSL scripts are still not built. 0.1.8 ships the `WSL_UNSUPPORTED` refusal: commit 0834f05e (Filter options refusal and its text) and commit b63a9ae5 (every Filter options field points to the WSL note), merged in 1c128b06. The post-release review found no finding in them (local scratch review-0118/026-late.md). Target: 0.1.9 (user decision 2026-12-15).
 - [x] T023 [US4] Implement `firstParent` in `openHistory`, `historyLoadArgs`, `history-layout.ts`, and `history-reduced.ts` (plan.md D8). Depends on T017.
   - Evidence 2026-12-11: the T017 tests passed in run r1 (exit 1, 2427 pass, 2 fail; the knownRed `bridge.test.ts` build.rs checks of T013). Run r3 (`history.test.ts`): exit 0, 37 pass. Run r4 (`external-changes.test.ts`): exit 0, 58 pass. Batch test queue (local scratch), tree 72395639. ORIGIN lines name files in the worktree under test. Control c3 turned red (reused log).
 - [x] T024 [US5] Implement the `selected` scope capture (plan.md D9, contract Δ1). Depends on T018.
@@ -129,6 +140,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
   - Evidence 2026-12-11: the T019 tests passed in run r2 (exit 0, 3 pass, 0 fail) of the batch test queue (local scratch), tree 72395639. ORIGIN lines name files in the worktree under test. Control c5 turned red (reused log).
 - [ ] T026 WP2 verification: `bun run typecheck`, `bun run test:contracts`, `bun run test:git` for the T015 to T019 files and the 002, 014, and 015 history files. Run each plan.md D13 service control mutation once; each turns its suite red. Depends on T020 to T025.
   - Open 2026-12-11: the queue did not run the full `test:contracts` or the 014 and 015 history files. Controls c1 to c9 turned red.
+  - Status 2026-12-20: no task record names the full runs before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -139,6 +151,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 - [ ] T027 [P] [US2] Write failing tests in `tests/contracts/history-navigation-model.test.ts` for `src/frontend/state/navigation.ts` (data-model §3): the 150-step script of SC-002, the bound of 100, the step replace rule, the forward discard, and `clear`. Depends on T026.
   - Open 2026-12-11: the test file does not exist.
   - Update 2026-12-11: commits f1e9b852 and e89f387d add the file with 7 tests: the SC-002 150-step script, the bound of 100, the forward discard, the same-entry rule, the step replace rule on the current entry, Back and Forward at the ends, and `clear`. The gated test run is pending, so the task stays open.
+  - Status 2026-12-20: the file shipped in the 0.1.8 tree and passes in `test:contracts` (T029 evidence). Not ticked: nobody recorded a per-case check or a control run for this task. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T028 [P] [US1] [US2] [US4] [US5] Write failing DOM tests in `tests/contracts/history-nav-state.test.tsx` for `history-view.ts`: the `source` of each selection, and no entry from the store's own selections (view open, Refresh keep and fallback, mode-switch move, switch keep); Go to and Back with targets found, not in the list, not loaded, and beyond the view limit; the FR-014 causes for each scope, first parent, and filter; the filter-mode running-search notice; scope `selected` transitions of data-model §1; a first-parent switch keeps the selection and runs the search again; the filter fields keep through Refresh, a scope switch, and a first-parent switch; the navigation list stays through them and clears on a repository switch (FR-026); "Current branch only" stays unchecked in the `selected` scope, and checking it selects `current` (FR-054); a stale view selects nothing on Go to and Back. Depends on T026.
   - Evidence 2026-12-13: commit 7a1f5b7c adds `tests/contracts/history-nav-state.test.tsx` with every case of this task. Commit 7cef656e adds the Refresh case at the load limit. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test. T026 stays open for its WP2 runs, which this file does not use.
 - [x] T029 Implement `navigation.ts` and the `history-view.ts` changes (plan.md D3, D4, D7 renderer part, D8, D9). Depends on T027 and T028.
@@ -147,6 +160,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
   - Evidence 2026-12-13: commit 7a1f5b7c builds the `history-view.ts` parts for Back, Forward, Go to, the date bounds, the first-parent switch, and scope `selected`. Commit 7cef656e keeps a loaded commit on Refresh and Go to after the load limit. The T027 tests (`tests/contracts/history-navigation-model.test.ts`) and the T028 tests pass. T027 is not ticked yet, but its tests pass in the same run. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
 - [ ] T030 WP3 verification: `bun run typecheck`, `bun run test:fast`. Control mutation: remove the step replace rule; T027 turns red. Depends on T029.
   - Open 2026-12-13: the WP3 code is built (7a1f5b7c, 7cef656e). `bun run typecheck`, `bun run test:fast`, and the step replace control have no recorded run.
+  - Status 2026-12-20: no record before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -160,9 +174,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 - [ ] T032 [P] [US2] [US6] Write failing DOM tests in `tests/contracts/history-nav-keys.test.tsx`: Alt+Left, Alt+Right, and the mouse buttons 3 and 4 call `preventDefault` and run Back and Forward in the FR-023 regions; the Blame list keeps its Alt+Left; the Back and Forward buttons are unavailable at the ends; find text input, Space rule, Backspace, the Escape precedence of plan.md D11, other keys, pointer selection, and focus leave; Alt+Up and Alt+Down; the live region texts; no single-letter key of 002 to 015 changes meaning. Depends on T006 and T030.
   - Update 2026-12-13: commit 9a096064 adds `tests/contracts/history-nav-keys.test.tsx`. It passes in `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. Nobody checked it against each case of this task yet.
   - Update 2026-12-11 (late batch): T006 is done. It still needs T030 and the T040 probe for T035.
+  - Status 2026-12-20: the per-case check is still not recorded. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T033 [P] [US3] [US4] [US5] Write failing DOM tests in `tests/contracts/history-filter-options.test.tsx`: the Filter options popover fields, Apply, Clear, the date refusal, the chips and their ✕, the merge mark name, the View menu checkbox, the sidebar menu items of FR-051 for each row kind, the "Branches" chip tooltip with a missing ref, and the empty state. Depends on T006 and T030.
   - Update 2026-12-13: commit 9a096064 adds `tests/contracts/history-filter-options.test.tsx`. It passes in `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. Nobody checked it against each case of this task yet.
   - Update 2026-12-11 (late batch): T006 is done. It still needs T030.
+  - Status 2026-12-20: the per-case check is still not recorded. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T034 [US1] Implement `GoToCommit.tsx`, the heading button, and the notice band. Depends on T031.
   - Evidence 2026-12-13: commit 9a096064 adds `src/frontend/history/GoToCommit.tsx`, the heading button, and the notice band. The T031 tests pass. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
 - [x] T035 [US2] [US6] Implement the keys and buttons of plan.md D11 in `HistoryList.tsx`, the details pane, the changed-file list, and `shortcuts.ts`, and the find indicator. Depends on T032 and T040.
@@ -171,9 +187,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 - [ ] T036 [US3] [US4] [US5] Implement `FilterOptions.tsx`, the chips, the View menu checkbox, the merge mark, and the `ReferencesSidebar.tsx` items. Depends on T033.
   - Update 2026-12-13: commit 9a096064 adds `src/frontend/history/FilterOptions.tsx` and the chips. Commit 04eadf70 fixes a stopped or removed Apply. Nobody checked the task parts one by one yet.
   - Update 2026-12-14: the FR-051 items and the 002 current-branch item have the plan.md D12 menu icons (user decision 2026-12-14). `tests/contracts/history-filter-options.test.tsx` and `tests/contracts/history-notices.test.tsx` cover them.
+  - Status 2026-12-20: shipped in 0.1.8. The part-by-part check is still not recorded. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T037 WP4 verification: `bun run typecheck`, `bun run test:fast`, `bun run build`. Control mutation: drop `preventDefault` on Alt+Left; T032 turns red. Depends on T034 to T036.
   - Done part 2026-12-13: commits 9a096064 and 7cef656e build the WP4 code. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
   - Open 2026-12-13: `bun run typecheck`, `bun run test:fast`, `bun run build`, and the Alt+Left `preventDefault` control have no recorded run on 7cef656e.
+  - Status 2026-12-20: no record before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -187,17 +205,23 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
   - Note 2026-12-15: `tests/groups.json` has no `tests/windows` roots by design (001 tasks.md rule: the groups hold `tests/contracts`, `tests/git`, and `tests/wsl`). The groups.json part of this task does not apply.
   - Update 2026-12-16: the smoke part `tests/windows/history-nav-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The IME record of T041 moved to 0.1.9 (user decision 2026-12-16). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The date filters, the sidebar scope, and the SC-012 check stay open.
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 3 pass, 0 fail, 0 skip. The other open parts stay open.
+  - Status 2026-12-20: the date filters, the sidebar scope, and the SC-012 byte-identical check did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T039 Run T038 on a packaged build (`bun run build:service`, `bun run package`, app-folder copy). Record the results in research.md "Observations". Depends on T038.
   - Open 2026-12-11: needs a packaged run.
+  - Status 2026-12-20: only the T038 smoke part ran (G1). Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T040 Probe on the 014 T049 pattern, before WP4; it needs no 019 code: on a packaged build of this branch (app-folder copy), attach a `keydown` and `mousedown` listener through CDP. Record whether WebView2 delivers Ctrl+Shift+G, Alt+Left, Alt+Right, Alt+Up, Alt+Down, and mouse buttons 3 and 4 to the page, and whether a default navigation happens after `preventDefault`. Print `OBSERVATION T040:` with the app, WebView2, and Windows versions. When a key does not arrive, stop and report; spec FR-023 then needs a user decision. End the app by PID with a timeout. Depends on T002. Blocks T035.
   - Open 2026-12-11: needs a packaged build.
+  - Status 2026-12-20: the T038 smoke part sent Ctrl+Shift+G, Alt+Left, and Alt+Right by keys on the packaged app and passed (T038 evidence 2026-12-15 and the G1 gate records). So WebView2 delivers these three keys. Alt+Up, Alt+Down, and mouse buttons 3 and 4 have no packaged record. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T041 IME record (constitution VI): through CDP, `Input.imeSetComposition` with focus in the History list starts no composition, and the find keys arrive with `isComposing` false. Cite the engine source that disables the IME on a non-editable focus. Depends on T037.
   - Open 2026-12-11: needs a packaged build.
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
+  - Status 2026-12-20: the user decision 2026-12-17 moves the IME, forced-colors, theme, density, text-size, and contrast checks of 016 to 027 to 0.1.9. Target: 0.1.9.
 - [ ] T042 Measure B1 to B5 in the packaged app (cold and warm, 001 rules): B1 to B4 on the 200,000-commit fixture, the B5 memory bounds on the 1,000,000-commit fixture, with CPU time and complete process-tree memory in every record, and the 001 SC-005 targets of SC-010. Record every value in research.md. A miss is a failure. Depends on T005 and T039.
   - Open 2026-12-11: needs a packaged run and the T005 budgets.
+  - Status 2026-12-20: B1 to B5 were never measured. 019 shipped in 0.1.8 with SC-008 not verified (research.md "Observations"). Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T043 Responsiveness under slow Git: a delayed `rev-parse` and a slow find search keep the window responsive, and Cancel responds within the 001 targets. Depends on T039.
   - Open 2026-12-11: needs a packaged run.
+  - Status 2026-12-20: not run; SC-010 is not verified in 0.1.8. Target: 0.1.9 (user decision 2026-12-20).
 
 ---
 
@@ -207,8 +231,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 
 - [ ] T044 [US7] Write `tests/wsl/history-nav-wsl.test.ts`: the T015 to T019 oracle cases through the 006 route in `Ubuntu-26.04`, the WSL `dateProbe` script, and Cancel of each new operation ends the distro process. Add the file to `tests/groups.json` `wsl`. Depends on T026.
   - Open 2026-12-11: needs a `Local: WSL` run.
+  - Status 2026-12-20: the file does not exist. All of T044 moves to 0.1.9. Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T045 [US7] Run T044 alone on the host. Record the results in research.md "Observations". Depends on T044.
   - Open 2026-12-11: needs a `Local: WSL` run.
+  - Status 2026-12-20: not run. All of T045 moves to 0.1.9. Target: 0.1.9 (user decision 2026-12-20).
 
 ---
 
@@ -218,12 +244,14 @@ Moved to 0.1.9 (user decision 2026-12-15): T022.
 
 - [ ] T046 Update README "Features" and the CHANGELOG section of the release with the user-visible change only. Depends on T039 and T045.
   - Open 2026-12-11: needs T039 and T045.
+  - Status 2026-12-20: the 0.1.8 part is done: CHANGELOG.md 0.1.8 lines 22 to 27 and 42, and README.md line 56 list the 019 items. The 0.1.9 part is open.
 - [ ] T047 Run `/speckit-analyze` again. Fix every CRITICAL and HIGH finding. Depends on T046.
   - Open 2026-12-11: needs T046.
 - [ ] T048 Run `/speckit-converge`. Depends on T047.
   - Open 2026-12-11: needs T047.
 - [ ] T049 Final check: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:fast`, `bun run test:contracts`, and the history files of `bun run test:git`, with `ORIGIN` lines. Depends on T048.
   - Open 2026-12-11: needs T048.
+  - Status 2026-12-20: no record before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ## Phase 10: 0.1.9 follow-ups
 
@@ -231,11 +259,16 @@ Gate status: freeze #3 (6660f454) gate found no 019 red (`history-nav-packaged.t
 
 - [ ] T050 0.1.9 History End key: a later selection key wins. `end()` in `src/frontend/state/history-view.ts` (about lines 484 to 501) waits for its reads and then selects the last row. A selection key that comes during these reads loses, because End selects after it. User decision 2026-12-17: the later key wins, so a later selection key cancels the pending End select. A fix comes with a failing test first and a control mutation. Moved to 0.1.9 (user decision 2026-12-17).
 - [ ] T051 0.1.9 History: F5 and then ArrowDown within about 160 ms moves the selection to the Index row. While F5 opens the view again, the view has 0 rows, and `go()` in `src/frontend/history/HistoryList.tsx` clamps the step to `lastItem`. With 0 rows, `lastItem` is the last special row. v0.1.7 has the same defect. Fix idea, not decided: ignore move keys while the view is null. A fix comes with a failing test first and a control mutation. Source: the 012 T093 test race (012 tasks.md T093 note, commit 31bb570b). 0.1.9 (main-session default 2026-12-18).
+- [ ] T052 Independent review of the 019 batch (added 2026-12-20 under orchestrator default 2026-12-20; constitution Delivery Gates). A post-release review of v0.1.7..v0.1.8 ran (research.md "Observations", 2026-12-20; report in local scratch review-0118/016-019-020.md). It did not read these 019 parts: `HistoryView.tsx`, the 019 notice and chip UI, the Back and Forward key handlers, `history-topology.ts`, `history-reduced.ts`, `history-search.ts` (first-parent diffs), the 019 contract documents, the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. Dispatch `reviewer` for these parts with `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines`. Record the findings in research.md "Observations". Target: 0.1.9.
+- [ ] T053 [US1] Should-fix from the post-release review (local scratch review-0118/016-019-020.md, S1): Go to commit navigates after Cancel. Case: the user presses Cancel in "Resolving..." or Escape (`cancelResolve`). If the read ends before the cancel reaches the service, or before the first progress event gives the operation ID, the response is `succeeded`. `resolve` in `src/frontend/state/history-view.ts:841-854` returns `resolved`, and `run()` in `src/frontend/history/GoToCommit.tsx:76-87` closes the popover, selects the commit, and adds a navigation entry. `find` already checks `mine.cancel`. Smallest fix: after the bridge call, `if (mine.cancel) return { state: "canceled" };` before the success branch. Write the failing DOM test first, with a control. Target: 0.1.9 (orchestrator default 2026-12-20).
+- [ ] T054 [US3] Nit from the post-release review (local scratch review-0118/016-019-020.md, N2): in `src/frontend/history/FilterOptions.tsx:77-83`, a refusal that comes after Apply (the date probe, `WSL_UNSUPPORTED`) shows under the field without a live region, so screen readers do not announce it. `GoToCommit.tsx` uses `role="alert"` for the same kind of text. Smallest fix: add `role="alert"` to the note `<p>`. Target: 0.1.9 (orchestrator default 2026-12-20).
+- [ ] T055 [US1] Suspicion from the post-release review (local scratch review-0118/016-019-020.md), not verified: from a read of Git `builtin/rev-parse.c` only, Go to `^HEAD` may exit 0 with `^<oid>`. The one-ID regex at `src/git-service/history-view.ts:1304` then gives `MALFORMED_GIT_OUTPUT` instead of `REVISION_NOT_RESOLVED`: a safe typed refusal with the wrong text. Add a `^HEAD` case to the D13 test in `tests/git/history-goto.test.ts`. Smallest fix if it holds: map that output per contract. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ## Dependencies
 
 - WP0 → WPR → WP1 → WP2 → WP3 → WP4 (also after T006) → WP5. WP6 needs only WP2. WP7 needs WP5 and WP6.
 - US1 and US2 are the MVP: T015, T020, T027 to T030, T031, T032, T034, T035.
+- Note 2026-12-20: T052 to T055 (post-release review, 0.1.9) need no other open task. T053 and T055 change the US1 Go to path; run them one after the other.
 
 ## Parallel examples
 

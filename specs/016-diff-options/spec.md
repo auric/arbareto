@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8 (open verification tasks in tasks.md; status updated 2026-12-20)
 
 **Input**: Orchestrator description (2026-12-10), from the Git Extensions gap scan of the commit dialog, diff, and references areas (local scratch). The user decided on 2026-12-10 to implement all missing Git Extensions features in parallel. The orchestrator picks recommended defaults and asks only real product choices. Scope: ignore-whitespace modes in diffs, with line actions blocked while a whitespace mode is on; more and fewer context lines; show the entire file; word diff; compare two arbitrary commits or branches; compare a commit with the working tree. Range diff is out, because Git gives no machine-readable range-diff output.
 
@@ -261,6 +261,7 @@ This feature changes these texts for builds that include it. Each earlier rule g
 #### WSL repositories
 
 - **FR-040**: Every option and comparison MUST work in a WSL repository through the distro's Git, with the same results as on Windows.
+  - Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/diff-options-wsl.test.ts` does not exist (T033, T036). Target 0.1.9 (user decision 2026-12-20).
 
 #### Responsiveness
 
@@ -283,8 +284,11 @@ This feature changes these texts for builds that include it. Each earlier rule g
 - **SC-005**: Each comparison list equals Git's two-tree comparison of the same commits. Each working-tree comparison list equals Git's own comparison on a copy, stat-only fixtures included. The repository index file has the same SHA-256 and the same modification time before and after every comparison read. FR-035 defines Git's own comparison (2026-12-11).
 - **SC-006**: Every refusal test asserts its code and reason, never a message text.
 - **SC-007**: The budgets of plan.md "Budgets" hold on the packaged build on the reference PC, after the user fixed them. The user approved the plan.md values on 2026-12-11. User decision 2026-12-11 (late batch): B5 is ≤ 2.5 s for 2,000 stat-dirty files with the C2-diff method, re-measured on a quiet PC; clean repositories keep the existing B5 budget. Main-session decision 2026-12-11 (T003): the clean B5 fixture is `PERF_L` (fixture "L": 50,000 files, 100,000 commits, 256 refs) of `tests/windows/perf-fixtures.ts`.
+  - Scope note 2026-12-20: not verified in 0.1.8. No 016 perf test exists, and B1 to B7 were never measured (T032). Target 0.1.9 (user decision 2026-12-20).
 - **SC-008**: Every new control passes keyboard access, visible focus, 4.5:1 text contrast, and the forced-colors check. Word-diff marks stay distinct without color.
+  - Scope note 2026-12-20: the 4.5:1 contrast, forced-colors, and 150 % and 225 % text checks moved to 0.1.9 (user decision 2026-12-17). 0.1.8 does not claim them (T031).
 - **SC-009**: The User Story 1 to 5 fixtures give the same results in `Ubuntu-26.04` as the distro Git oracle.
+  - Scope note 2026-12-20: not verified in 0.1.8 (T033, T036). Target 0.1.9 (user decision 2026-12-20).
 
 ## Assumptions
 

@@ -42,8 +42,9 @@ description: "Task list for the Diff View Options and Comparisons feature"
 - [x] T001 Write `specs/016-diff-options/spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/operations.md`, `quickstart.md`, `checklists/requirements.md`, and this file. Done 2026-12-10 (orchestrator dispatch; research.md R2 probes in local scratch).
 - [ ] T002 Append "Superseded in part by 016 (2026-12-10): <one-sentence change from spec.md Supersedes>" at the end of each rule that spec.md "Supersedes" names: `specs/001-desktop-qualification/spec.md` FR-011, `specs/004-workbench-ux/spec.md` FR-014, FR-043, FR-044, `specs/005-inspection-file-actions/spec.md` FR-005, `specs/008-discard-changes/spec.md` FR-013, `specs/010-commit-menu/spec.md` FR-011, `specs/012-revert-from-history/spec.md` FR-030, FR-032, FR-062. Find each rule by its ID; put the note after any earlier note. Change no test file. Depends on T001.
   - Open 2026-12-11: the notes in the earlier specs are not written. No queue test covers this task.
+  - Status 2026-12-20: 016 shipped in 0.1.8, and the notes are still not written. The notes go into specs outside 016, so the 2026-12-20 record batch did not write them. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [X] T003 Fix the budgets (constitution VII): present plan.md "Budgets" B1 to B7 to the user with the 002 CPU and memory rule. Present the product questions Q1 to Q6 of plan.md "Open items" with the recommended answers. Record the fixed budgets in plan.md "Budgets" and spec.md SC-007, the answers in spec.md Clarifications, and the dates in research.md R7. No measurement runs before this task. Depends on T001. Blocks T010 and T030.
-  - Open 2026-12-11: needs a user decision.
+  - (closed) Open 2026-12-11: needs a user decision.
   - Decided 2026-12-11: the user approved budgets B1 to B7 and Q1 to Q5 as stated (research.md R7). Q6 (gap G5) stays open, so T003 stays open. The B5 fixture name is not fixed yet.
   - Decided 2026-12-11 (late batch): Q6 is closed with option C2 (spec.md Clarifications). B5 is ≤ 2.5 s for 2,000 stat-dirty files with the C2-diff method, re-measured on a quiet PC; clean repositories keep the existing B5 budget (plan.md "Budgets", spec.md SC-007). Only the name of the clean B5 fixture stays open.
   - Decided 2026-12-11 (main session): the clean B5 fixture is `PERF_L` (fixture "L": 50,000 files, 100,000 commits, 256 refs) of `tests/windows/perf-fixtures.ts` (plan.md "Budgets", spec.md SC-007, research.md R7). Nothing in T003 stays open.
@@ -52,19 +53,24 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Decided 2026-12-11: the user approved the spec.md Clarifications defaults as stated. The mockup approval stays open.
   - Done 2026-12-11: the user approved boards M1 to M7 (local scratch mockup) as recommended, with every proposed text and the five answers. Texts in plan.md D9 (approved 2026-12-11); answers in spec.md Clarifications "User decision 2026-12-11 (late batch)".
 - [x] T005 Run `/speckit-analyze` for 016 with `SPECIFY_FEATURE_DIRECTORY=specs/016-diff-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding in the 016 documents. Depends on T001. Done 2026-12-10, inline with T001, with `.specify/feature.json` selecting 016: 1 CRITICAL and 6 HIGH fixed; the second pass found none (research.md R7). Rerun after T002 to T004 change the documents.
+  - Rerun 2026-12-20: the post-release analyze (report in local scratch analyze-0118/016-diff-options.md) and the analyze of the 2026-12-20 record batch are the rerun.
 
 ### Probes (write first; no implementation)
 
 - [ ] T006 [P] Probe research.md P1, P3, and P8 on Git 2.56 (Windows) and Git 2.55 (`Ubuntu-26.04`): a whitespace-only rename and a whitespace-only mode change print their header with no hunk; the whitespace-only file prints no record under `--ignore-space-change` and `--ignore-all-space` for `diff-files`, `diff-index --cached`, `diff-tree`, and `diff --no-index`; `--unified=0` and `--unified=20000`; `git apply --cached --check` exit codes for a `-U0` patch and a `--ignore-space-change` patch. Print `OBSERVATION T006` lines and copy them into research.md R7. `Local: WSL` for the 2.55 part. Depends on T001.
   - Open 2026-12-11: the Git 2.56 observations are in research.md R7. The `Local: WSL` Git 2.55 part did not run. The queue does not run probes.
+  - Status 2026-12-20: 016 shipped in 0.1.8 on the Git 2.56 observations. The Git 2.55 part blocks no shipped code. It runs with the WSL work (T033). Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T007 [P] Probe research.md P2 and P5 on both Git versions: `--word-diff=porcelain` on all four read forms; a `~` row with joined lines; a CRLF file; an attribute `wordRegex` with and without the explicit `--word-diff-regex=[^[:space:]]+`. Print `OBSERVATION T007` lines and copy them into research.md R7. Depends on T001.
   - Open 2026-12-11: the Git 2.56 observations are in research.md R7. The Git 2.55 part did not run. The queue does not run probes.
+  - Status 2026-12-20: 016 shipped in 0.1.8 on the Git 2.56 observations. The Git 2.55 part blocks no shipped code. It runs with the WSL work (T033). Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T008 [P] Probe research.md P4 and P6 on Git 2.56: the private index copy with `update-index -q --refresh` and `diff-index -r -z --raw -M -l1000 --ignore-submodules=dirty <commit> --`; the `.git/index` SHA-256 before and after; a stat-only file and a really modified file against `HEAD`; a deleted file; an intent-to-add entry; a registered `post-index-change` hook (it runs on the copy refresh); unmerged entries (refresh exit code); `for-each-ref` with `refs/heads/x` when `refs/heads/x/y` exists. Print `OBSERVATION T008` lines and copy them into research.md R7. Depends on T001.
   - Open 2026-12-11: the observations are in research.md R7. The queue does not run probes.
   - Sub-task "C2 probes" (added 2026-12-11, scout, local scratch, Git 2.56 Windows and Git 2.55 `Ubuntu-26.04`): each case prints the index SHA-256, the index time, and the hook marker. F1 cases A and B (`hash-object --stdin-paths` ID, `diff-index --numstat -z`, porcelain on a copy); numstat for stat-only text, changed text, and stat-only binary; `diff-index -p` for stat-only and changed binary; a stat-only link; a FIFO in place of a file (distro, with a timeout); a path with LF (distro); split index (`index` and `sharedindex.*`); `index.lock` held; unmerged entries; a deleted candidate; an unreadable candidate (exit code); time of steps 1 and 2 for 2,000 stat-dirty files; the `core.fsmonitor` command run count per step.
   - Run 2026-12-11 (research.md R7, C2 probes): F1 cases A and B, binary, text, `core.bigFileThreshold`, links, split and sparse index, hook, `index.lock`, deleted and reverted candidates, and the 2,000-file time. Not run yet: the FIFO, the LF path, unmerged entries, the unreadable candidate, and the `core.fsmonitor` run count.
+  - Status 2026-12-20: WP3 shipped in 0.1.8 (6f5871c3) with the T022 decisions of research.md R7 (batch split on a non-zero exit, `CONFLICTED`, LF path unquote). The C2 cases above still did not run. They block no shipped code. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T009 Close plan.md note N-1 from the code: record in research.md R7 that the status read takes `trust.gate(…, "reads")` (`status.ts`), that class `reads` holds `filter.<driver>.clean`, `filter.<driver>.process`, and a command-valued `core.fsmonitor`, and that a boolean `core.fsmonitor` is no program (`trust.ts`). Gap G4 is retired; no WSL private-index probe runs. Depends on T008. Blocks T022. (Rewritten 2026-12-11 for option C2; the earlier text asked for a `Local: WSL` private-index probe.)
   - Open 2026-12-11: needs a `Local: WSL` probe. Gap G5 (contracts/operations.md) needs a user decision. Updated 2026-12-11: G5 is closed (C2), and no WSL probe is needed. research.md R7 holds the C2 plan code read; T009 confirms it from the code.
+  - Status 2026-12-20: T022 shipped (6f5871c3). research.md R7 (2026-12-11, main-session decisions for T022, item 5) records the shipped gitlink rule: a mode 160000 record is never a step 2 candidate; a zero working ID gives `new: "head"`. The T009 confirmation of the N-1 code facts (`trust.gate(…, "reads")`, class `reads`) is not recorded in R7. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -74,12 +80,16 @@ description: "Task list for the Diff View Options and Comparisons feature"
 
 - [ ] T010 Write failing contract tests `tests/contracts/diff-view-contract.test.ts` and `tests/contracts/compare-contract.test.ts` and the vectors `tests/vectors/valid/diff-view-*.json`, `tests/vectors/invalid/diff-view-*.json`, `tests/vectors/valid/compare-*.json`, `tests/vectors/invalid/compare-*.json` of contract Δ7: `DiffView` with `whitespace` in `"all" | "eol" | "change" | "ignore-all"` and `context` "integer 0 to 20,000"; `context` −1 and 20,001; an unknown field; `readComparison` and `readCommitFile` with and without `view`; `readCompareChanges` with each side pair; `head` on the right; `working-tree` on the left; `ref` `refs/tags/v1` and a ref with `..`; the result states `listed` and `same-commit`; the reason `view-options`. Add both files to `tests/groups.json` `parallel`. Depends on T003 and T005.
   - Open 2026-12-11: `diff-view-contract.test.ts` and the `diff-view-*` vectors passed in run r1 (1649 pass, 0 fail). Control c8 and c9 turned red. `compare-contract.test.ts` and the `compare-*` vectors do not exist (WP3 waited for G5; G5 closed 2026-12-11). Added 2026-12-11: the compare vectors include the `CONFLICTED` failure of `readCompareChanges` (contract Δ7).
+  - Status 2026-12-20: the "do not exist" line above is stale. Commit 692fe264 (2026-12-11) built `tests/contracts/compare-contract.test.ts` and the `compare-*` vectors, and 0.1.8 ships them. Not ticked: no recorded green run with `ORIGIN` lines and a control mutation for the compare part. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T011 Implement the contracts in `src/contracts/envelope.ts` (`DiffView`, `ReadComparison` near line 188, `ReadCommitFile` near line 496, `ReadCompareChanges`), `src/contracts/operations.ts`, `src/contracts/limits.ts` (`DIFF_CONTEXT_DEFAULT`, `DIFF_CONTEXT_MAX`), and `src/contracts/errors.ts` (reason `view-options`). Run `bun run export:schemas`. Depends on T010.
   - Open 2026-12-11: `ReadCompareChanges` and the `operations.ts` entry do not exist (WP3 waited for G5; G5 closed 2026-12-11). Added 2026-12-11: `ReadCompareChanges` carries the `CONFLICTED` failure with the unmerged count. The `DiffView` part passed in run r1.
+  - Status 2026-12-20: the "do not exist" line above is stale. Commit 692fe264 built `ReadCompareChanges` and its `operations.ts` entry, and 0.1.8 ships them. Not ticked: no recorded green run for the compare part. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T012 Add the `read_compare_changes` wrapper to `src-tauri/src/ipc.rs` on the `readCommitChanges` pattern and the bridge function in `src/frontend/bridge.ts`. Extend the existing bridge and Rust operation tests for the new operation. `Local: Rust`. Depends on T011. Scope note 2026-12-11: the main session widened T012 to the 015 T078 precedent (commit b99604e4). T012 also adds `read_compare_changes` to `src-tauri/build.rs`, `src-tauri/src/lib.rs`, `src-tauri/capabilities/main.json`, and its permission file. It adds `readCompareChanges` to the `OPERATIONS` list in `ipc.rs` and `read-compare-changes-result` to the `NOT_READ` list in `src-tauri/src/schema.rs`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+  - Status 2026-12-20: the "needs the Rust shell" line is stale. Commit 33c509d2 (2026-12-11) registered `read_compare_changes` and its bridge call. The post-release review found it in `src-tauri/src/ipc.rs` and `build.rs` (local scratch review-0118/016-019-020.md). The 0.1.8 package ships it. Not ticked: no recorded Rust test run names this task. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T013 WP1 verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, `bun run test:fast`, `bun run build`, `cargo check --locked --manifest-path src-tauri/Cargo.toml`, and `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: raise the `context` maximum to 20,001 in `envelope.ts`; `test:contracts` must turn red. Restore it and rerun green. `Local: Rust`. Depends on T012.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`), `test:fast`, and `bun run build`. The queue did not run them.
+  - Status 2026-12-20: the shell part is built (33c509d2) and shipped in 0.1.8. Open: a recorded run of the listed commands and the control mutation (`context` maximum 20,001). Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -117,11 +127,14 @@ description: "Task list for the Diff View Options and Comparisons feature"
 
 - [ ] T021 [US4] [US5] Write failing tests in the new `tests/git/compare-changes.test.ts` (SC-005): two-commit lists equal `diff-tree -r -z --raw -M -l1000 A B` with renames, binary files, a submodule, a merge, and a list above the 005 bound; swapped sides; the same commit gives `same-commit`; a local and a remote-tracking branch resolve to their tips; `refs/heads/x` with `refs/heads/x/y` present resolves to `x` only; a missing ref and a tag ref give `UNKNOWN_TARGET`; a missing commit gives the 005 FR-011 remedy; the working-tree list equals the FR-035 command on a disposable copy made before the read (compare status, score, modes, left ID, and paths), with these fixtures: staged, unstaged, deleted in the tree and in the index, renamed, type change, intent-to-add, assume-unchanged, skip-worktree, untracked (not listed), submodule dirty (not listed) and with a new commit (listed), stat-only text, stat-only binary, the `autocrlf` size-change file, F1 cases A and B (research.md P4), a stat-only link, a stat-only file above `core.bigFileThreshold` (dropped, as porcelain), and 2,000 stat-dirty files (two batches or more); after each listing and each file read, `.git/index` SHA-256 and modification time are equal, and the `post-index-change` marker file is absent; no refusal for a split index (`sharedindex.*` SHA-256 equal; its times change on each read), a sparse index, a registered `post-index-change` hook, and an approved command-valued `core.fsmonitor`; an unapproved clean filter or command `core.fsmonitor` gives `TRUST_REQUIRED`, no Git process of the read (runner spy), and no program marker; unmerged entries give `CONFLICTED` with the count and no Git process; a candidate deleted between step 1 and step 2 stays listed (text, empty file with the `0 0` record, and binary with the `deleted file mode` section), and every step exits 0; a file reverted after the listing gives `REPOSITORY_CHANGED` from `readCommitFile`; Cancel in step 2 starts no step 3; `readCommitFile` with each view on both listing kinds; the service log of each case holds no fixture file text (spec FR-006). Add the file to `tests/groups.json` `parallel`. Depends on T013.
   - Open 2026-12-11: `compare-changes.test.ts` does not exist. WP3 waits for gap G5. Updated 2026-12-11: G5 is closed (C2). The working-tree part is rewritten for C2-diff; the private-copy and the five index-mode refusal cases are removed.
+  - Status 2026-12-20: the "does not exist" line above is stale. Commit 6f5871c3 (2026-12-11) built `tests/git/compare-changes.test.ts`, and 0.1.8 ships the read. Not ticked: no recorded per-case check of the list above and no recorded green run with `ORIGIN` lines. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T022 [US4] [US5] Implement `readCompareChanges` in the new `src/git-service/compare-changes.ts` with the forms of contract Δ3 and Δ4 in `src/git-service/commands.ts`, the listing dispatch in `commit-changes.ts`, and the operation entry in `src/git-service/operations.ts`. Reuse `numstatRecords`, `splitPatch`, `ownOf`, the batch pattern of `comparison.ts` (`stepUnits`), and `trust.gate`. `parseRawListing` and `recordEnd` accept the zero working ID. Assign file IDs after the step 2 and 3 drops. Depends on T021 and T009.
   - Open 2026-12-11: not built. WP3 waits for gap G5. Updated 2026-12-11: G5 is closed (C2). Open rule: a gitlink row with the zero working ID gives no checked-out commit, so the 005 submodule fact `new` needs a rule (research.md R7).
   - Note 2026-12-11: the gitlink rule waits for the T008 rest probe. That probe runs now.
+  - Status 2026-12-20: the "not built" line above is stale. Commit 6f5871c3 (2026-12-11) built `src/git-service/compare-changes.ts`, merged in 70ab2f0e, and 0.1.8 ships it. The shipped gitlink rule is research.md R7 (2026-12-11, main-session decisions for T022, item 5). Not ticked: its test task T021 is open. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T023 WP3 verification: `bun run typecheck`, `bun run test:fast`, `bun run test:git`. Control mutations 3, 6, and 8 to 12 of plan.md D8 (8 to 12 added 2026-12-11); each turns its named case red; restore and rerun green. Depends on T022.
   - Open 2026-12-11: WP3 is not built.
+  - Status 2026-12-20: the line above is stale. WP3 is built (6f5871c3) and shipped in 0.1.8. Open: a recorded run of the commands and controls 3, 6, and 8 to 12. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -129,14 +142,16 @@ description: "Task list for the Diff View Options and Comparisons feature"
 
 **Agent**: frontend-implementer with `vercel-react-best-practices` and `web-design-guidelines`. Depends on T004, T020.
 
-- [ ] T024 [US1] [US2] [US3] Write failing DOM tests in `tests/contracts/diff-toolbar-dom.test.ts`: toolbar order and names (plan.md D4, D9); Whitespace radio items; Fewer and More at 0 and 20,000 stay focusable with their limit texts; Show entire file sends `context: 20000` and restores the count; Default view; preferences round trip and out-of-range values give defaults; one Tab stop with roving focus; the VIEW_BLOCK reason and Default view on Commit view hunks and on the History hunk group; S, U, and R show the reason and open no modal; no line selection in a non-default view; word rows with the marks, the screen-reader text, and no line numbers; the newest-read rule (control mutation 7). Add the file to `tests/groups.json` `parallel`. Depends on T004 and T020.
+- [ ] T024 [US1] [US2] [US3] Write failing DOM tests in `tests/contracts/diff-toolbar-dom.test.tsx`: toolbar order and names (plan.md D4, D9); Whitespace radio items; Fewer and More at 0 and 20,000 stay focusable with their limit texts; Show entire file sends `context: 20000` and restores the count; Default view; preferences round trip and out-of-range values give defaults; one Tab stop with roving focus; the VIEW_BLOCK reason and Default view on Commit view hunks and on the History hunk group; S, U, and R show the reason and open no modal; no line selection in a non-default view; word rows with the marks, the screen-reader text, and no line numbers; the newest-read rule (control mutation 7). Add the file to `tests/groups.json` `parallel`. Depends on T004 and T020.
   - Open 2026-12-11: WP4 is not built. It needs T004. Updated 2026-12-11: T004 is done; WP4 needs T020.
   - Added 2026-12-11 (approved mockup): TOOLBAR_NAME; DEFAULT_VIEW_ON when the view is already the default; VIEW_BLOCK_S and VIEW_BLOCK_U after S and U; Fewer or More with Entire file on turns it off and steps the stored count by 1.
+  - Status 2026-12-20: the "not built" line above is stale. Commit 1ef7657d (2026-12-11) built `tests/contracts/diff-toolbar-dom.test.tsx` (file name corrected from `.ts` on 2026-12-20), and e0bb7500 added the header cases. Not ticked: no recorded run with control mutation 7. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T025 [US1] [US2] [US3] Implement `Preferences.diffView` in `src/frontend/state/preferences.ts`, the new `src/frontend/changes/DiffToolbar.tsx` in `PatchView.tsx`, the block in `src/frontend/changes/HunkControls.tsx` and the History hunk group in `src/frontend/history/CommitChanges.tsx`, and the word rows in `src/frontend/changes/WordRows.tsx`. Use the D9 texts only. Depends on T024.
-  - Open 2026-12-11: WP4 is not built.
+  - Open 2026-12-11: WP4 is not built. (closed 2026-12-20: built in 1ef7657d, shipped in 0.1.8; see the Gate note.)
   - Gate (2026-12-17/18): on freeze #3 (6660f454), the toolbar row above the diff cost History diff lines at 720 DIPs wide (012 tasks.md T090). Commit e0bb7500 puts the toolbar in the diff header (plan.md D4, user decision 2026-12-17) and adds cases to `tests/contracts/diff-toolbar-dom.test.tsx`. On the test app, the 012 T088 floors and `diff-options-packaged.test.ts` pass. Gate status: freeze #3 (6660f454) gate found the toolbar row line loss; freeze #4 (31bb570b) gate G1 (app copy e9c7500d…, 2026-12-18) gave `diff-options-packaged.test.ts` 1 pass, 0 fail.
 - [ ] T026 WP4 verification: `bun run typecheck`, `bun run test:fast`. Control mutation 7 of plan.md D8 turns its DOM case red; restore and rerun green. Depends on T025.
   - Open 2026-12-11: WP4 is not built.
+  - Status 2026-12-20: the line above is stale. WP4 is built (1ef7657d, e0bb7500) and shipped in 0.1.8. Open: a recorded run with control mutation 7. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -144,13 +159,16 @@ description: "Task list for the Diff View Options and Comparisons feature"
 
 **Agent**: frontend-implementer with `vercel-react-best-practices` and `web-design-guidelines`. Depends on T004, T023, T026.
 
-- [ ] T027 [US4] [US5] Write failing DOM tests in `tests/contracts/compare-dom.test.ts`: the "Compare" group before "Copy commit ID" (spec FR-030); no group on stash rows, the Working directory row, and the Commit index row; Mark and Clear comparison mark; CMP_NO_MARK and CMP_SELF reasons; the row badge name and tooltip; the branch item on local, remote-tracking, current, detached, and unborn states (spec FR-031); the comparison header for two commits, a branch, and the working tree; Swap sides; Close comparison and a row selection end it; CMP_UNTRACKED; CMP_SAME; reading with Cancel; re-read on a status change for the working tree; Refresh reads again and shows a moved branch tip; F3, Alt+F3, and Shift+Alt+F3 do nothing in the pane; no File tree tab, and H, F, and T do nothing (spec FR-036a); the constrained window profile shows the comparison in the "Changes" tab; a branch-menu comparison opens with no History row selected; an active 014 path filter does not filter the comparison list; Copy path works. Add the file to `tests/groups.json` `parallel`. Depends on T004 and T023.
+- [ ] T027 [US4] [US5] Write failing DOM tests in `tests/contracts/compare-dom.test.tsx`: the "Compare" group before "Copy commit ID" (spec FR-030); no group on stash rows, the Working directory row, and the Commit index row; Mark and Clear comparison mark; CMP_NO_MARK and CMP_SELF reasons; the row badge name and tooltip; the branch item on local, remote-tracking, current, detached, and unborn states (spec FR-031); the comparison header for two commits, a branch, and the working tree; Swap sides; Close comparison and a row selection end it; CMP_UNTRACKED; CMP_SAME; reading with Cancel; re-read on a status change for the working tree; Refresh reads again and shows a moved branch tip; F3, Alt+F3, and Shift+Alt+F3 do nothing in the pane; no File tree tab, and H, F, and T do nothing (spec FR-036a); the constrained window profile shows the comparison in the "Changes" tab; a branch-menu comparison opens with no History row selected; an active 014 path filter does not filter the comparison list; Copy path works. Add the file to `tests/groups.json` `parallel`. Depends on T004 and T023.
   - Open 2026-12-11: WP5 is not built. It needs T004 and WP3. Updated 2026-12-11: T004 is done; WP5 needs WP3 and WP4.
   - Added 2026-12-11 (approved mockup): CMP_GROUP label; CMP_MARKED_NONE with CMP_NO_MARK while nothing is marked; no Swap sides for a branch with HEAD; CMP_CANCELED after Cancel; CMP_EMPTY; CMP_LIMIT; the `CONFLICTED` refusal for the working tree.
+  - Status 2026-12-20: the "not built" line above is stale. Commit ec19b709 (2026-12-11) built `tests/contracts/compare-dom.test.tsx` (file name corrected from `.ts` on 2026-12-20). Not ticked: no recorded per-case check and no recorded run with a control. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T028 [US4] [US5] Implement the group in `src/frontend/history/CommitActions.tsx`, the item in `src/frontend/branches/BranchActions.tsx`, the mark in `src/frontend/state/history-view.ts`, the row badge in `src/frontend/history/HistoryList.tsx`, and the new `src/frontend/history/ComparisonPane.tsx` in `HistoryView.tsx`, reusing the `CommitChanges.tsx` regions. Use the D9 texts only. Depends on T027.
   - Open 2026-12-11: WP5 is not built.
+  - Status 2026-12-20: the line above is stale. Commit ec19b709 built WP5, merged in 70ab2f0e, and 0.1.8 ships it (CHANGELOG.md 0.1.8). Not ticked: its test task T027 is open. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T029 WP5 verification: `bun run typecheck`, `bun run test:fast`, `bun run build`. Control mutation: show the group on stash rows; its DOM case turns red; restore and rerun green. Depends on T028.
   - Open 2026-12-11: WP5 is not built.
+  - Status 2026-12-20: the line above is stale. WP5 is built (ec19b709) and shipped in 0.1.8. Open: a recorded run with the stash-row control. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -159,8 +177,8 @@ description: "Task list for the Diff View Options and Comparisons feature"
 **Agent**: implementer writes; scout runs. `Local: Windows`, `Local: package`. Depends on T029.
 
 - [ ] T030 Budget gate: check that research.md R7 holds the T003 approval and that spec.md SC-007 and plan.md "Budgets" hold the fixed values. When any is missing, stop and report. Depends on T003 and T029.
-  - Open 2026-12-11: needs T003 and a packaged build.
-  - Decided 2026-12-11: research.md R7 holds the budget approval (B1 to B7). The B5 fixture name is not fixed yet.
+  - (closed) Open 2026-12-11: needs T003 and a packaged build.
+  - Decided 2026-12-11: research.md R7 holds the budget approval (B1 to B7). (closed) The B5 fixture name is not fixed yet.
   - Decided 2026-12-11 (late batch): B5 stat-dirty is ≤ 2.5 s for 2,000 stat-dirty files (research.md R7). The clean B5 fixture name stays open (T003).
   - Updated 2026-12-11: T003 fixed the clean B5 fixture: `PERF_L` of `tests/windows/perf-fixtures.ts`.
 - [ ] T031 [P] [US1] [US2] [US3] [US4] [US5] Write `tests/windows/diff-options-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: each option by pointer and keyboard; S, U, and R in a non-default view arrive and show the reason with no change (index digest); the commit menu group by right click, Shift+F10, and the Menu key; the branch item; the comparison pane for each kind; text sizes 150% and 225%; 4.5:1 text contrast through `tests/windows/contrast.ts` and the CDP `forced-colors` emulation (SC-008); record "Windows contrast theme: unverified" in research.md R7 unless the user runs one. Check the installed app's uninstall entry and `arbareto.exe` SHA-256 before and after. Depends on T030.
@@ -168,10 +186,12 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Evidence 2026-12-15 (commit 8cd8150c, app copy built from 4220ea08): the smoke part `tests/windows/diff-options-packaged.test.ts` gives 1 pass. Its control build (`DiffToolbar.tsx` `step` drops `+ by`) fails at the mutated step. Open: the other parts of this task (pointer, S/U/R, the commit menu keys, the branch item, the comparison pane, text sizes, contrast, forced colors, the uninstall entry and SHA-256 check).
   - Update 2026-12-16: the smoke part `tests/windows/diff-options-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. Text sizes 150% and 225%, contrast, and forced colors moved to 0.1.9 (user decision 2026-12-16). The Windows contrast theme record needs the user. The other open parts stay open.
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. The other open parts stay open.
+  - Status 2026-12-20: moved in part to 0.1.9: the 150 % and 225 % text sizes, contrast, forced colors, and the Windows contrast theme record (user decision 2026-12-17). The other open parts (pointer, S/U/R, the commit menu keys, the branch item, the comparison pane, the uninstall entry and SHA-256 check) did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T032 [P] Write `tests/windows/diff-options-perf.test.ts` with the T003 budgets B1 to B7, cold and warm (B7 next to Git Extensions 7.2.1 under the 001 SC-015 conditions); for B1 to B5, CPU and complete process-tree memory by the 002 rule; for B6, input latency and UI stalls. Record the results in research.md R7. Depends on T030.
   - Open 2026-12-11: needs a packaged build and the T003 budgets.
   - Decided 2026-12-11: the user approved budgets B1 to B7 as stated. The packaged build is still needed.
   - Added 2026-12-11: measure B5 stat-dirty with 2,000 stat-dirty files and the exact C2-diff method on a quiet PC (no other load), and record the stat-dirty file count.
+  - Status 2026-12-20: 016 shipped in 0.1.8, but `tests/windows/diff-options-perf.test.ts` does not exist. B1 to B7 are not verified in 0.1.8 (research.md R7). Target: 0.1.9 (user decision 2026-12-20).
 
 ---
 
@@ -181,6 +201,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
 
 - [ ] T033 [US6] Write `tests/wsl/diff-options-wsl.test.ts` in `Ubuntu-26.04` (SC-009): the fixtures of T014, T015, T016, and T021 with the oracles inside the distro; the working-tree listing through the wrapper `read` mode with `GIT_INDEX_FILE` unset (changed 2026-12-11, C2: no private index); the index SHA-256 and modification time unchanged. Add the file to `tests/groups.json` `serial` with the reason "016 diff reads and comparisons in the distro". Depends on T029.
   - Open 2026-12-11: needs a `Local: WSL` run.
+  - Status 2026-12-20: not run; 0.1.8 makes no WSL claim for 016 (spec.md FR-040, SC-009 scope notes). Target: 0.1.9 (user decision 2026-12-20).
 
 ---
 
@@ -188,14 +209,24 @@ description: "Task list for the Diff View Options and Comparisons feature"
 
 - [ ] T034 Independent review: dispatch `reviewer` on the WP1 to WP7 diff, with `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines` for the UI diff. Explicit scrutiny: the working-tree read (no index write, no hook; changed 2026-12-11 from "the private index"), the service block, the exact-refname check, and the explicit word regex. Record findings in research.md R7. Fix CRITICAL and HIGH findings before T035. Depends on T031, T032, T033.
   - Open 2026-12-11: needs the independent review.
+  - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran (research.md R7, 2026-12-20; report in local scratch review-0118/016-019-020.md). It did not read these 016 parts: the test bodies, the regenerated JSON schemas, the `Workbench.tsx` wiring, `ComparisonPane.tsx` after line 120, `WordRows.tsx`, `comparison.ts`, `CommitDetails.tsx`, the 016 contract documents, and the src-tauri Rust bodies. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T035 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, run `bun run test:windows` for the T031 and T032 files and the 001, 004, 005, 008, and 012 packaged tests. Each run prints `ORIGIN` with the SHA-256. Record the results in research.md R7. `Local: package`. Depends on T034. Agent: scout.
   - Open 2026-12-11: needs a packaged run.
+  - Status 2026-12-20: the 0.1.8 gate G1 ran only the T031 smoke part (T031 notes). The T032 file does not exist. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T036 WSL run: `bun run test:all` serial group with T033 and the 005 WSL suites, alone on the host. Record the results in research.md R7. `Local: WSL`. Depends on T034. Agent: scout.
   - Open 2026-12-11: needs a `Local: WSL` run.
+  - Status 2026-12-20: not run. Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T037 Run `/speckit-converge` for 016 with `SPECIFY_FEATURE_DIRECTORY=specs/016-diff-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T035, T036.
   - Open 2026-12-11: needs T035 and T036.
 - [ ] T038 Run `/speckit-analyze` for 016 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T037.
   - Open 2026-12-11: needs T037.
+
+### Post-release review findings (added 2026-12-20, Target: 0.1.9)
+
+Source: the post-release review of v0.1.7..v0.1.8 (research.md R7, 2026-12-20). Each task is an unverified suspicion. First prove or refute it, then fix it if it holds.
+
+- [ ] T039 [US1] Suspicion: `PoolReady` in `src/frontend/changes/PatchView.tsx:42-55` (e0bb7500) suspends on `pool.initialize()` with no time limit. A worker start that never settles keeps the Suspense fallback with no message and no retry. Check whether Pierre `@pierre/diffs` 1.5.1 has a start timeout. Smallest fix if it holds: bound the wait and show the diff-worker failure state. Report in local scratch review-0118/016-019-020.md. Target: 0.1.9 (orchestrator default 2026-12-20).
+- [ ] T040 [US1] Suspicion: `PoolReady` in `src/frontend/changes/PatchView.tsx` calls `pool.initialize()` when `isInitialized()` is false. If the Pierre provider starts its own initialize at the same time, a second call must be idempotent in `@pierre/diffs` 1.5.1. Read the library source; smallest fix if it is not idempotent: call `initialize()` from one place only. Report in local scratch review-0118/026-late.md. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -206,6 +237,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
 - WP4 needs WP2 and T004. WP5 needs WP3, WP4, and T004.
 - WP6 and WP7 need WP5. WP8 needs WP6 and WP7.
 - Parallel: T006, T007, T008; T031 and T032.
+- Superseded 2026-12-20: WP1 to WP5 are merged (70ab2f0e, 2026-12-14) and shipped in 0.1.8. The "blocks WP3" and "WP3 and WP5 wait" lines above are history. Open: the verification tasks, WP6 to WP8, and T039, T040 (0.1.9).
 
 ## Requirement coverage
 
@@ -225,6 +257,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
 | SC-007 | T003, T030, T032 |
 | SC-008 | T024, T031 |
 | SC-009 | T033, T036 |
+| Post-release review 2026-12-20 | T039, T040 |
 
 ## Implementation strategy
 

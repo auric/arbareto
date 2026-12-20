@@ -124,8 +124,9 @@ Arbareto has applied for free code signing by [SignPath Foundation](https://sign
 - While some long actions run, keys typed into the History filter can respond late. In the packaged tests, 95% of the keys responded within 104 to 136 ms. The target is 100 ms. The cases are the first Soft reset, Create branch from a stash, and a revert of 1 MiB, 1,000 files, or 1 GiB of working changes.
 - In History, a revert of one file right after Refresh (F5) shows its confirmation after a median of about 0.55 s. The target is 0.5 s. 30 s after a revert of 10,000 files, 35.2 MiB of memory stays in use. The target is 32 MiB.
 - When you start a Git action during a background fetch, Arbareto stops the fetch. Git can then leave a lock file in `.git/refs/remotes`. Fetch and Pull then fail until you delete that file. The failure details name the file. Close other Git programs before you delete it.
+- The Git command log shows the text of a Find in files search. Save as writes that text to the file.
 - In WSL repositories, "Filter options" (author, committer, and date) and "Find in files…" are not available yet. Arbareto shows the reason.
-- Settings ▸ Remotes, Bisect, and submodule Add and Remove are not yet tested in WSL repositories.
+- Settings ▸ Remotes, Bisect, and submodule Add, Remove, Synchronize URL, and Initialize are not yet tested in WSL repositories.
 
 ## Requirements
 

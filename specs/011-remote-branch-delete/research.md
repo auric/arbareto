@@ -309,6 +309,12 @@ Build: code `9fef4a7c` on branch `v0.1.3`. It holds `b2006241` (`git merge-base 
 - T026 (ticked): the 011 rule needs a green Windows run with `ORIGIN` lines. f015 gives both parts on one commit.
 - The green `test:windows` clause holds through the user decisions of 2026-11-17 and 2026-11-18 (007 R7).
 
+### 0.1.8 release gate (2026-12-18)
+
+- Build: freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d… Every app `ORIGIN` line named this copy. Logs: local scratch `v018-gate`, folders `g3` and `g4`.
+- G3: `remote-delete-packaged.test.ts` 7 pass, 0 fail, 2 skip. The skips are the SC-008 cases at 150% and 225% text (T025).
+- G4: `remote-delete-perf.test.ts` 7 pass, 0 fail, 15.7 min, as in the 0.1.7 gate.
+
 ## R8 Lease gap of remote helpers and dumb HTTP (T027, user decision 2026-11-13)
 
 Git source, tag `v2.55.0`. This batch read remote-curl.c on 2026-11-13. The transport-helper.c and transport.c lines come from the T027 finding of 2026-11-10 and from 003 contract Δ7.

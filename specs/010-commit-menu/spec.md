@@ -172,13 +172,13 @@ The no-heuristics rule applies to every requirement. Every decision comes from o
 
 ### Dependencies
 
-- Feature 001 provides the operation registry with Cancel and the outcome reconciliation (FR-023). It also provides the mutation block (FR-015, FR-016), the trust approval, and the WSL rules.
+- Feature 001 provides the operation registry with Cancel and the outcome reconciliation (001 FR-023). It also provides the mutation block (001 FR-015, FR-016), the trust approval, and the WSL rules.
 - Feature 002 provides the History list and its commit rows.
 - Feature 003 provides the Notices band conflict row with Abort and Continue (FR-030), and the sync trust class.
 - Feature 004 provides the branch menu on history labels (FR-014) and the switch with a detached target (FR-009 to FR-013). It also provides Create branch and the review and run frame of workbench actions. It provides the conflict tools too (FR-089 to FR-097, FR-102).
 - Feature 006 provides the WSL route.
 - Feature 008 provides the alert dialog of the destructive confirmation (FR-008, FR-047), and the reserved label "Revert commit…".
-- The first public package, v0.1.0, waits for this feature (user decision, 2026-11-04).
+- The first public package, v0.1.0, waited for this feature (user decision, 2026-11-04). v0.1.0 shipped with it.
 
 ### Changes to earlier requirements
 

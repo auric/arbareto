@@ -168,6 +168,7 @@ description: "Task list for the History Commit Menu feature"
 - Phase 7: T017 and T018 wait for T005 and T015. T019 waits for T016 to T018.
 - Phase 8: T022 waits for T019.
 - Phase 9: T020 waits for T022 and the two merges. T021 waits for T020.
+- Phase 10: T024 to T027 block nothing. T026 runs after 001 T436.
 
 ### Story dependencies
 
@@ -205,6 +206,7 @@ Batch 4:  after the two merges: T020 → T021.
 ## Phase 10: Convergence
 
 - [ ] T024 After v0.1.0 (user decision 2026-11-06): the skip is accepted for v0.1.0. Run the T017 cases "SC-009 at text size 150%" and "225%" on the packaged build with the OS text size set to each value. Record the result in research.md R7. On `22cdcac9` both cases skip, because the OS text size is 100%. Agent: scout. `Local: package`. per SC-009, FR-014 (partial)
+  - Status (2026-12-20): the cases still skip at 100% text. The 0.1.8 gate G3 (freeze #4 31bb570b, 2026-12-18) skipped both in `commit-menu-packaged.test.ts`. Target 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T025 Give a stale review a feature text in BranchActions, CommitActions, WorktreeActions, and IntegratePanel. Today they show the 001 code form. plan.md D11 "Cherry-pick and Revert" names "the existing 004 stale text" for `STALE_REVIEW`, but no such text exists. Moved to 0.1.9 (release lead 2026-12-15).
 - [ ] T026 0.1.9 Hard reset speed. Make SC-010d Hard on M-R meet the 4 s median again. 0.1.8 gate G4: median 4331.5 ms, every-run max 4662.9 ms, cold 4126.5 ms. The 0.1.7 gate gave a median of 3549.6 ms, and the 0.1.7 app copy c4 gave 4358.8 ms on the gate day. Run 001 T436 first, so the PC drift is known. Then record where the Hard run spends its time in research.md R7. A fix comes with a failing test first and a control mutation. `Local: package`. Per plan.md D9 SC-010d. Moved to 0.1.9 (user decision 2026-12-19).
 - [ ] T027 0.1.9 Scope the UIA search of `uiaFocusOnCancel` (`tests/windows/commit-menu-packaged.test.ts`) to the dialog subtree. Today `FindAll` in `tests/windows/uia.ts` searches the whole app process. So an element of another popover, such as a stale Reset popover Cancel, can enter the pass. This explanation of the T017 gate red is not proven. Also test the case of two Cancel buttons (`{cancel:2}`) at the same moment. Today that case throws the plain count error, and no case covers it. A fix comes with a failing test first and a control mutation. Source: T017 cause check, 2026-12-19. `Local: package`. Per FR-044. 0.1.9 (main-session record 2026-12-19).

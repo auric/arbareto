@@ -2005,6 +2005,13 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
   - Decision (user, 2026-12-19): waive B7 to 0.1.9. The investigator rated the miss as likely noise (about 75 %) (plan.md "Budgets", tasks.md T104).
 - B8 "Shift+R and Shift+S reset one 1 GiB file" passed.
 
+### Post-release review (2026-12-20)
+
+- Rule: orchestrator default 2026-12-20, rule 6. Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. The late commit e0bb7500 names 012 T088: the diff toolbar moves into the diff header, so the constrained History Changes tab keeps its diff lines (016 plan.md D4).
+- Verdict: SHIP. Counts of the whole report: must-fix 0, should-fix 1, nit 0, suspicions 2. No finding and no suspicion is in a 012 path.
+- Verify-fixed of the early 2026-12-10 review: none for 012. The early review 026.md covers feature 026 only. Report in local scratch review-0118/026-late.md.
+- Not read by any post-release review: 15fcefe4 (`src/frontend/history/HistoryList.tsx`, the T088 and T090 fix). T105 stays open.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

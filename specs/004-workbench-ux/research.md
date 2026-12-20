@@ -1308,6 +1308,15 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - Not run: the 225% file run and the 225% control without the step. They need Windows Text size 225%, which only the user sets. They run after 001 T422.
 - Still unverified: whether the Keys panel shows at 1280×1300 and 225% with fixture (a). The R31 probe showed a 0-height slot on its own repository.
 
+**0.1.8 release gate (T164), 2026-12-17 and 2026-12-18**
+
+- Source: local scratch `v018-gate`, folders `g3-6660f454` (freeze #3) and `g3` (freeze #4).
+- Freeze #3 6660f454, app SHA-256 229d62ca…, G3 2026-12-17: `submodule-tree-packaged.test.ts` gave 13 pass, 2 fail, 1 skip. Expected: 15 pass, 1 skip.
+- Cases (2) and (4) failed at 1280×800, comfortable, 240 DIPs. The panel showed the noRoom form: P_open 561.6 against the limit 544.2.
+- Cause: the longer 025 row-menu hint (025 plan.md `treeMenuHint`). The user approved the shorter text on 2026-12-18. Commit e0bb7500 changed the `HINT_MENU` row of plan.md D20.
+- Freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d…, G3 2026-12-18: 15 pass, 0 fail, 1 skip. The skip is case (10) at 225%. Every app `ORIGIN` line named this copy.
+- The noRoom fault is fixed. T164 stays open: its 225% part waits for T178 (Target 0.1.9).
+
 ## R32 Review finding M1: Blame focus after a skipped click (2026-11-13)
 
 - Source: the review of the v0.1.2 code (T174), 2026-11-13. Code read, not run.
@@ -1431,3 +1440,12 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - T173 (ticked): Control: `src/frontend/app/Workbench.tsx:1476` `profile === "constrained" && dockSplitter...` became `false && dockSplitter...`. Red: `workbench-mount.test.tsx` gave 95 pass, 1 fail; the T173 case failed at :2036 and :2044 (helper :1051). Green: 96 pass, 0 fail. `ORIGIN`: 1 line per run, in the checkout under test. Dependency note (tasks.md:43): T167 stays open for its packaged step, and T170 for its packaged `shot()` compare at 960x640. Both packaged parts stay unverified.
 - Not run: T124. It needs the packaged app (`tests/windows/keys-cdp.test.ts`). The 2026-12-02 waiver of `inspection-perf` and `spelling-perf` covers only 005 T134 (user decision, 2026-12-03). T124 stays open.
 - The tick commit changes only `specs/`.
+
+## Post-0.1.8 records (2026-12-20)
+
+- SC-007 (100,000 untracked files: open, scroll, expand Untracked, stage one file) is unverified in v0.1.0 to v0.1.8. No release has a full measurement. `tests/windows/workbench-perf.test.ts` (T083) does not exist. 001 T165, T180, T240, T242, and T244 block T083.
+- The only partial input is the Untracked-open step of 005 `tests/windows/inspection-perf.test.ts` Q32. It did not run in the 0.1.8 gate G4 (005 research.md R17 "0.1.8 release gate (T105, SC-009)").
+- T083: Target 0.1.9 (user decision 2026-12-20). plan.md Constitution Check VI states SC-007 as not verified.
+- Post-release review (orchestrator default 2026-12-20, rule 6). Scope: v0.1.7..v0.1.8, `src` and `src-tauri`, the late commits that changed 004 files: e8188d47 (`SubmodulesGroup.tsx`), 0a1b9cfa (`action-menu.tsx`), and e0bb7500 (`TreeKeyHints.tsx`). Verdict: SHIP. Counts of the whole report: must-fix 0, should-fix 1, nit 0, suspicions 2. No finding and no suspicion is in a 004 file.
+- Verify-fixed of the early 2026-12-10 review: none for 004. The early review 026.md covers feature 026 only. Report in local scratch review-0118/026-late.md.
+- T185 stays open. The reviewer did not read the whole 004 scope of v0.1.7..v0.1.8.

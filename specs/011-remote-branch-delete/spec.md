@@ -138,13 +138,13 @@ The no-heuristics rule applies to every requirement. Every decision comes from o
 
 ### Dependencies
 
-- Feature 001 provides the operation registry with Cancel and the outcome reconciliation (FR-023). It also provides the mutation block (FR-015, FR-016), the trust approval, the stall notice (FR-051), and the WSL rules.
+- Feature 001 provides the operation registry with Cancel and the outcome reconciliation (001 FR-023). It also provides the mutation block (001 FR-015, FR-016), the trust approval, the stall notice (001 FR-051), and the WSL rules.
 - Feature 003 provides the sync action frame, the push step, and the `sync` trust class. It also provides Pageant, the remedies, the connect target, and the force-push commit list.
 - Feature 004 provides the References sidebar and the branch menu on rows and History labels (FR-014). It also provides the local Delete dialog (004 FR-017 to FR-019).
 - Feature 006 provides the WSL route.
 - Feature 008 provides the alert dialog pattern of a destructive confirmation (FR-008, FR-047).
 - Feature 010 changes the same files. The 011 code starts on `main` after 010 merges (plan R7).
-- The first public package, v0.1.0, waits for this feature (user decision, 2026-11-06).
+- The first public package, v0.1.0, waited for this feature (user decision, 2026-11-06). v0.1.0 shipped with it.
 
 ### Changes to earlier requirements
 

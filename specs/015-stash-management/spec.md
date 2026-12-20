@@ -224,7 +224,7 @@ The no-heuristics rule applies to every requirement. Every decision comes from o
 - Feature 004 provides the References sidebar and the switch stash protocol (FR-010 to FR-012). It also provides the `workbench` trust class and the Create branch name rules (FR-014).
 - Feature 005 provides the commit details, the changed-file list, and the diff view.
 - Feature 006 provides the WSL route.
-- Feature 008 provides the alert dialog of a destructive confirmation (FR-008, FR-047).
+- Feature 008 provides the alert dialog of a destructive confirmation (008 FR-008, 008 FR-047).
 
 ### Changes to earlier requirements
 
@@ -284,7 +284,7 @@ This feature changes these requirements for builds that include it. The plan nam
 
 #### History rows
 
-- **FR-026**: History MUST NOT show parent 2 or parent 3 of a stash entry commit as a row. This holds only when no ref of the FR-047 set other than `refs/stash` reaches that commit. A parent that another parent of the stash commit reaches also shows. The rule MUST use the exact parent IDs of FR-007, never the commit subject.
+- **FR-026**: History MUST NOT show parent 2 or parent 3 of a stash entry commit as a row. This holds only when no ref of the 002 FR-047 set other than `refs/stash` reaches that commit. A parent that another parent of the stash commit reaches also shows. The rule MUST use the exact parent IDs of FR-007, never the commit subject.
 - **FR-027**: The newest stash commit MUST keep its row and its `stash` label (002 FR-047).
 
 #### Common rules

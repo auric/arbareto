@@ -51,6 +51,11 @@ The main session made these decisions on 2026-11-25. They are not user answers. 
 - User decision 2026-12-14 (T055): the path of the last T request stays the reveal target after a commit whose reveal gives `absent`. The next commit that holds the path reveals it again (FR-025). The target ends when the user picks another path with T, or closes the File tree tab (FR-025, tasks.md T074).
 - User decision 2026-12-14 (B10): the held-after-GC rule of B10 counts the renderer only. The service and the shell keep the 002 private-bytes peak, recorded apart (plan.md "Budgets").
 
+### Session 2026-12-16 and 2026-12-17
+
+- User decision 2026-12-16 (SC-007): the B1 to B3 memory base is the complete History in the same session. The test presses End and waits for the `load_history` reply with `complete: true` (plan.md "Budget rules", tasks.md T065).
+- User decision 2026-12-17 (SC-007): each target (F, H, B3) takes its base from its own session. The test also waits until End selects the last row (plan.md "Budget rules", tasks.md T065).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Feature 002 shows the full history with a commit message filter. Feature 005 shows the changed files and the diff of a History commit. No feature shows only the commits that change one file. No feature shows the files of a commit that it does not change. Git Extensions is the reference. Its file-list menu offers "Filter file in grid", "File history", and "Show in File tree".
@@ -289,9 +294,10 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **SC-005**: In every path fixture, the view shows no no-match text and no final count before Git ends its walk. The order-break fixture ends with the correct set and without a stale view.
 - **SC-006**: In every tree fixture, each folder listing equals Git's own tree listing of that folder. Each content equals the stored blob bytes. A smudge-filter fixture proves that no filter program runs. The fixtures cover the kinds, the binary decision, the size bound, the line bound, and the retained bound.
 - **SC-007**: The user approved the plan.md budgets B1 to B10 as proposed on 2026-11-26 (tasks.md T047). They cover the final count of H and F, the memory of a root-folder filter, Cancel, the File tree, the File tree memory, and the responsiveness. B1, B2, B5 to B8, and B10 also record CPU time and complete process-tree memory by the 002 rule (constitution VII). A path search has no time to the first match, because matches show only at the end. The 002 large fixtures change files only in their first commit, so they cannot measure a path filter. The plan adds two fixtures, H200KP and H1MP, with path changes in every commit. The user fixed the budgets in tasks.md T047, before any implementation task (T007). Tasks T037 (B7) and T040 (the others) measure them after the budget gate T038.
-  - Budget rules (User decision 2026-12-11): B10 counts the held memory after a forced garbage collection, not the peak. The B1 to B3 memory uses a base in the same session. The values do not change (plan.md "Budgets").
+  - Budget rules (User decision 2026-12-11): B10 counts the held memory after a forced garbage collection, not the peak. The B1 to B3 memory uses a base in the same session. The values do not change (plan.md "Budgets"). User decision 2026-12-16: that base is the complete History. User decision 2026-12-17: each target (F, H, B3) takes its base from its own session (plan.md "Budget rules").
 - **SC-008**: Keyboard-only users complete User Stories 1 to 3. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The chip, the tabs, the tree, and the notices stay usable in a Windows contrast theme. They also stay usable at the Windows text sizes 150% and 225%. Ctrl+Shift+H works in the packaged build.
   - Waiver (user, 2026-12-11): 0.1.7 ships without the 150% and 225% text-size checks and the real contrast-theme checks. For the 014 surfaces they stay unverified. Tasks T043 and T056 keep them for a later release. 015 tasks.md T108 holds the 2026-12-11 Windows Sandbox facts.
+  - Status 2026-12-20: the 0.1.8 gate (freeze #4 31bb570b) did not run the 150% and 225% text-size checks or the contrast-theme check. No 0.1.8 waiver is recorded for them. Target: 0.1.9 (orchestrator default 2026-12-20; T043, T056).
 - **SC-009**: In every WSL fixture on `Ubuntu-26.04`, the results equal Git's own commands inside the distro.
 - **SC-010**: A review of the requirement-to-test map finds no outcome that Git message text, timing, retry counts, or a name pattern decides.
 

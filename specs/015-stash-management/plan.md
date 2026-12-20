@@ -527,6 +527,8 @@ Release 0.1.8 (user decision of 2026-12-16): the B4 miss of Stash and Create bra
 
 Release 0.1.8 (user decision of 2026-12-16, late): the SC-009e cold miss of Create branch is waived to 0.1.9 (T125). The gate gave cold p95 104 ms against 100 ms and max 168 ms against 500 ms; warm p95 was 16 ms to 24 ms. The 0.1.7 build on the same PC gave cold p95 40 ms and max 104 ms. The cause is not proven. Since 6660f454, the harness waits two animation frames after it focuses Confirm, because a GPU frame stall after the focus change delayed the Enter. A code review suspects that this wait hides about 80 ms of a real cold Confirm-focus stall that no budget measures. This is a waiver for the release, not a changed target (constitution VII). The budgets above stay unchanged, and T066 stays open.
 
+Release package gate (freeze #4 31bb570b, app copy e9c7500d, G1 2026-12-18; research.md R21): the gate lines above that cite 6660f454 are the freeze #3 gate. On the release package, only waived measures miss: B4 Stash median 1822.7 ms, B4 Create branch median 1759.8 ms, B4 Pop median 1532.6 ms, P7 M B8 median 40.9 ms (max 65.8 ms passes), and SC-009e Create branch cold p95 104 ms. B3 Apply median 290.8 ms and B3 Pop median 290.5 ms pass. T066 stays open.
+
 ## User decisions (decided 2026-12-04)
 
 The user reviewed the T004 mockup (local scratch `stash-mockup`, `review.html` version 3) and replied "do recommendations" on 2026-12-04. So each recommended answer below is the decision. spec.md Clarifications "Session 2026-12-04 (review)" records the same answers.

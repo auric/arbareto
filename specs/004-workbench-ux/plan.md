@@ -51,7 +51,7 @@ Checked against `.specify/memory/constitution.md` version 3.0.0, before research
 | III. Validated boundaries | Typed operations with zod and the strict decoder. Branch names pass Git's own check and the D4 rule. Every name and path passes after `--` or `--end-of-options`. Every output has a bound. Each operation has its own Job. The renderer sends line ordinals, never patch text (contract Δ4). | Pass |
 | IV. Real Git verification | Every action is compared with Git's own command on a copy: refs, HEAD, the index, working bytes, the stash reflog, configuration bytes, and operation state. Tests cover failure, Cancel, external changes, stale tokens, and each safeguard. | Pass |
 | V. Untrusted repositories | Trust classes `workbench` and `mergetool` cover every hook, filter, merge driver, monitor, signing program, and merge tool that the new commands can run (D12). The prompt stays and asks before any repository program runs. Displayed values stay plain text. | Pass, note N-2 |
-| VI. Platform evidence | Packaged Windows evidence for the task dialog, context menus, the merge tool Job, Explorer reveal, and SC-007. WSL stays unverified until the distro runs. | Pass |
+| VI. Platform evidence | Packaged Windows evidence for the task dialog, context menus, the merge tool Job, Explorer reveal, and SC-007. WSL stays unverified until the distro runs. | Pass, except SC-007: Not verified (v0.1.0 to v0.1.8). Open: T083, Target 0.1.9 (user decision 2026-12-20). |
 | VII. Accessible and measured | The keyboard map is checked against 001 to 003 (D15). Every control has a name, focus, and a stated reason when unavailable. Destructive actions use the danger style and stay apart. SC-007 uses the 001 budgets, fixed before measurement. Qualification records CPU and process-tree memory. | Pass, note N-3 |
 | VIII. Locked dependencies | No dependency for P1 and P2. P3 adds two packages with caret ranges and the lockfile (D17). | Pass |
 | IX. One planning process | All artifacts stay in `specs/004-workbench-ux`. The contract lists only deltas to 001, 002, and 003. | Pass |
@@ -675,7 +675,7 @@ Reason text of the noRoom form, not one of the 13 panel texts:
 |---|---|
 | `HINTS_NO_ROOM` | "Make the sidebar wider or the window taller to show the keys." |
 
-Desk heights in DIPs, P_open / P_closed (local scratch measurement, 2026-11-07: Edge 157 headless, the installed Segoe UI and the installed Cascadia Code (the code font before the 001 plan.md note 2026-11-07), the 1 px line included). T164 records the packaged values. At 1280×800 and 100% text without band rows, H is 728 DIPs compact and 720 comfortable. The form in the 100% columns is the form there with the stored state open.
+Desk heights in DIPs, P_open / P_closed (local scratch measurement, 2026-11-07: Edge 157 headless, the installed Segoe UI and the installed Cascadia Code (the code font before the 001 plan.md note 2026-11-07), the 1 px line included). T164 records the packaged values. At 1280×800 and 100% text without band rows, H is 728 DIPs compact and 720 comfortable. The form in the 100% columns is the form there with the stored state open. These heights date from before the shorter `HINT_MENU` text of 2026-12-18 (commit e0bb7500). After that change, the test app gave P_open 461.6 at 1280×800, comfortable, 240 DIPs (tasks.md T164).
 
 | Sidebar | Compact 100% | Comfortable 100% | Compact 225% | Comfortable 225% |
 |---|---|---|---|---|

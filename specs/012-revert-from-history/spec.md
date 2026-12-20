@@ -64,6 +64,8 @@ The main session decided these points on 2026-11-25. They are decisions, not use
 
 The user has not seen the texts of actions 3 and 4, of the forward hunks and lines, of the action 2 no-write refusal, and of the new limit text. They stay pending the user's review. The revert-direction texts that no board shows also stay pending (plan.md D11, "Not shown (pending the user's review)"). research.md R6 gives the state of each forward Git claim.
 
+Superseded: Session 2026-12-03 (texts) approved every text. plan.md D11 holds them.
+
 ### Session 2026-11-25 (analyze)
 
 The analyze pass of tasks.md T055 found gaps. The main session decided these points on 2026-11-25. They are decisions, not user answers.

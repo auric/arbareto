@@ -2220,6 +2220,6 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
   - `DisplayVersion=0.1.8`. About: `Build: 0.1.8 f5b0aec5db0e5fc4562c84f8687a877cc3875f9e`.
 - T039 on the release installer: 34 of 34 checks pass, 0 fail, 0 skip, driver exit 0.
 - The upgrade and uninstall kit ran only on the dry-run installer (32 of 32, pre-tag record), as in v0.1.7.
-- Kit gap of T042: after each run, the kit stopped only its own respawned `WindowsSandboxServer` and recorded its PID.
+- Kit gap of T042: before each run, the runner stopped the `WindowsSandboxServer` that appeared after its own `wsb list` call, and recorded its PID. The runner does not stop a server after the run.
 - `OBSERVATION T030 v0.1.8: release installer 75ed1bd4…, 14 of 14 checks; About Build: 0.1.8 f5b0aec5; DisplayVersion 0.1.8; driver exit 0`
 - `OBSERVATION T039 v0.1.8: 75ed1bd4904529000e47b6e09a2a69f43b8ad6d265424626b3685748f8daa9e5; 34 of 34; driver exit 0`

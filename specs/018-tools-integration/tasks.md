@@ -236,7 +236,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 - [ ] T057 Packaged accessibility run for every new control: keyboard, names, contrast, forced colors, both densities, both themes (SC-009). Depends on T022, T030, T034, T037, T044, T050.
   - Open 2026-12-11: needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): contrast, forced colors, both densities, and both themes. Keyboard and names stay open.
-  - Status 2026-12-20: the moved checks follow the user decision 2026-12-17 (forced colors, themes, densities, contrast for 016 to 027). Keyboard and names did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-20: the moved checks follow the user decision 2026-12-16, commit 8a773c2d (forced colors, themes, densities, contrast for 016 to 027). Keyboard and names did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T058 Packaged budget run for every row of plan.md "Budgets". Record misses as failures. Depends on T052 to T056.
   - Open 2026-12-11: needs a packaged run.
   - Decided 2026-12-11: the user approved the plan.md "Budgets" values as stated. The packaged run is still needed.
@@ -263,6 +263,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Open 2026-12-11: needs T062.
 - [ ] T064 [US1] Nit from the post-release review (local scratch review-0118/018-027.md, nit 4, `web-design-guidelines`): `src/frontend/tools/CommandLogPanel.tsx:63-67` builds the HH:MM:SS Time column by hand, but the background fetch line uses `Intl` (`BackgroundFetchStatus.tsx:23`). Smallest fix: `new Intl.DateTimeFormat(undefined, { timeStyle: "medium" })`, if plan.md D3 allows a locale format; else record the reason to keep it. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T065 [US6] Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md), nit 5: the releases request in `src/git-service/update-check.ts:71` has no `per_page`, so GitHub returns 30 releases. With 30 newer pre-releases or non-matching tags on a stable build, the check does not see the newest stable release and gives `upToDate`. No 0.1.8 caller exists. Smallest fix: add `?per_page=100`, with one test. Spec: FR-032, FR-033. Target: 0.1.9.
+  - Correction (2026-12-20, orchestrator default 2026-12-20; local scratch analyze-0118b/018-tools-integration.md, N1): the fix above is not enough. Rule: the releases request reads every page of the list (GitHub `Link` header `rel="next"`, with a page bound), or the check ends with a typed unknown result when the list is incomplete. The check never gives `upToDate` without proof that it saw every release (CLAUDE.md "No heuristics"). A plain `?per_page=100` keeps the same defect at 100 releases. Add the full-page case to the test.
 
 ## Dependencies and parallel work
 

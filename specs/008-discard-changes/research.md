@@ -969,6 +969,7 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - Service values: arm B 436.1 to 566.5 MiB, arm A 444.2 to 565.3 MiB.
 - Limits: one run per arm. Arm B ran first, so an order effect is not excluded.
 - Proposal, pending user approval: use the 32/16 MiB buffers in `revert-perf.test.ts`, and keep the SC-007 budgets. T072 holds the note. No tick.
+- Approved by the user 2026-12-02 (tasks.md T072).
 
 ### v0.1.5-rc2 gate (T092), 2026-12-02
 
@@ -1003,3 +1004,12 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - Same-day comparison on c4, the three cases: 0 pass, 3 fail, p95 112, 112, and 112 ms.
 - One repeat per build: e9c7500d… gave pass, 120 ms, and 112 ms. c4 gave 136, 120, and 104 ms. Both builds miss the same budgets by similar amounts on the same day.
 - Decision (user, 2026-12-19): waive the three SC-011 misses to 0.1.9 as PC drift. 001 tasks.md T436 finds the cause of the drift. This is a waiver for the release, not a changed target (constitution VII). SC-011 stays unchanged.
+
+### Post-release review (2026-12-20)
+
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+- Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. Two 008 files changed through other features: `src/git-service/revert.ts` (e0359834, feature 016: the non-default-view refusal) and `src/frontend/changes/RevertConfirm.tsx` (5cb95e70, feature 017: the `unavailable` prop of `AlertConfirm`).
+- `revert.ts`: the 016 post-release review read it. Verdict of that report: SHIP. It names no 008 finding. Report in local scratch review-0118/016-019-020.md.
+- `RevertConfirm.tsx`: follow-up review E (2026-12-20) read the whole diff. Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is in `BranchActions.tsx` (017 tasks.md owns it). Without `unavailable`, the 008 Discard dialogs stay unchanged: no live region, and the button stays enabled. Report in local scratch review-0118/followup-E.md.
+- Verify-fixed of the early 2026-12-10 review: none for 008.
+- Of the files that 008 owns (`revert.ts`, `revert-bytes.ts`, `revert-text.ts`, `RevertConfirm.tsx`, `file_replace.rs`, `file_facts.rs`), only `revert.ts` and `RevertConfirm.tsx` changed in v0.1.7..v0.1.8 (`git log --no-merges`). Both are read. Shared files that 008 also edits (`HunkControls.tsx`, `hunk-publish.ts`, `workbench-review.ts`, `process_requests.rs`, `wsl.rs`) changed through other features; their feature reviews own them. T093 is done.

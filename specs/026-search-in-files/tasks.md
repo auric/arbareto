@@ -217,7 +217,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 - [ ] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
-- [ ] T037 Check the T035 record against constitution VI. Record "OBSERVATION T037: IME record meets VI 4.1.0" in research.md R7, or name the missing part and stop. Depends on T035.
+- [ ] T037 Check the T035 record against constitution VI. Record "OBSERVATION T037: IME record meets VI" in research.md R7, or name the missing part and stop. Depends on T035.
   - Open 2026-12-11: needs the T035 record.
   - Status (2026-12-20): the T035 IME record moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9.
 - [ ] T038 Budget gate: check that research.md holds the T005 approval and that plan.md "Budgets" and spec.md SC-005 hold the fixed values. When any is missing, stop and report; no measurement runs.
@@ -295,7 +295,7 @@ Source: the post-release review 2026-12-20 (research.md R9, report in local scra
 | SC-003 | T006, T019 |
 | SC-004 | T018 |
 | SC-005 | T005, T038, T039 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
-| SC-006 | T025, T035 |
+| SC-006 | T025, T035, T048 |
 | SC-007 | T031 |
 | SC-008 | T040, T043 (moved to 0.1.9, user decision 2026-12-15) |
 | SC-009 | T041 |

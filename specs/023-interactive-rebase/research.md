@@ -187,3 +187,14 @@ Run 2026-12-10 in local scratch folders. Windows: Git for Windows 2.56.0.windows
 - "Create fixup!/squash! commit": not in 023. It belongs to feature 020 (commit options).
 - "Continue/skip/abort": shipped by 003. 023 extends it only for its own rebases.
 - "Rebase onto (`--onto` range)": a real gap outside 023 scope (Scope Boundaries). No in-flight feature names it. Reported to the orchestrator.
+
+## Post-release review (2026-12-20)
+
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+- Scope: the 0.1.8-shipped 023 commits 06f91ca7 (interactive-rebase service, contracts, autosquash, FR-044 Continue pre-check), 73592107 (T028, T059, part of T027), and 7acd9d01 (T057, shell), in `src` and `src-tauri`, in the v0.1.8 state. Static review, no runs. The import-cycle fix 93379ec9 was read by follow-up review C.
+- Verdict: fix 1 first. Counts: must-fix 1 (T061), should-fix 1 (T062), nit 2 (T063), suspicions 0. Ordinary staging outside a rebase behaves as in v0.1.7.
+- Reachable in 0.1.8: the FR-044 Continue pre-check for every rebase, also pull --rebase and terminal rebases (T061). `editStop` has no own-rebase check, so the D10 service exception is live for an Edit stop of a terminal `rebase -i`; only the renderer blocks staging. The native runner refuses the `rebase` policy, so no shipped path starts `git rebase -i` with a plan. `readRebaseRange` has no UI caller.
+- No-heuristics check: the stop kind reads Git internal state files (plan D8, R8, R9), a recorded contract gap. The autosquash port follows `todo_list_rearrange_squash`. No message text is parsed.
+- Verify-fixed of the early 2026-12-10 review: follow-up review F gives no result. The early review read the uncommitted tree only: contracts, `rebase-todo.ts`, `rebase-editor.json`, `autosquash.ts`, and `readRebaseRange` (local scratch analyze-0118b/023-interactive-rebase.md, H1).
+- Not read: `src/contracts/rebase-editor.json` after line 75, the 06f91ca7 contracts diff as a diff, the generated schemas against `envelope.ts`, and several 06f91ca7 diffs read as +/- lines only (tasks.md T060). T060 stays open, Target 0.1.9.
+- Report in local scratch review-0118/followup-F.md.

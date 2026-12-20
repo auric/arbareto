@@ -36,7 +36,7 @@ description: "Task list for the History Navigation feature"
 
 ---
 
-Moved to 0.1.9 (user decision 2026-12-15): T022. Also 0.1.9: T041 (user decision 2026-12-16), T050 (user decision 2026-12-17), T051 (main-session default 2026-12-18), and T052 to T055 (post-release review, added 2026-12-20). The perf and WSL tasks T011, T042, T043, T044, and T045 did not run before the 0.1.8 release: Target 0.1.9 (user decision 2026-12-20).
+Moved to 0.1.9 (user decision 2026-12-15): T022. Also 0.1.9: T041 (user decision 2026-12-16), T050 (user decision 2026-12-17), T051 (main-session default 2026-12-18), T052 to T055 (post-release review, added 2026-12-20), and T056 to T059 (follow-up review, added 2026-12-20). The perf and WSL tasks T011, T042, T043, T044, and T045 did not run before the 0.1.8 release: Target 0.1.9 (user decision 2026-12-20).
 
 - T022 holds the WSL header and date probes. It stays open. Superseded 2026-12-16 (next note): on a WSL repository, an author, committer, or date search refuses with `SEARCH_UNSUPPORTED` or `DATE_FILTER_UNSUPPORTED`. Windows repositories are not affected.
 - Note 2026-12-16: this note replaces the codes above. 0.1.8 refuses a WSL author, committer, or date search with `WSL_UNSUPPORTED` and the approved text "Filter options are not available for WSL repositories yet." (user decision 2026-12-16).
@@ -215,7 +215,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
 - [ ] T041 IME record (constitution VI): through CDP, `Input.imeSetComposition` with focus in the History list starts no composition, and the find keys arrive with `isComposing` false. Cite the engine source that disables the IME on a non-editable focus. Depends on T037.
   - Open 2026-12-11: needs a packaged build.
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
-  - Status 2026-12-20: the user decision 2026-12-17 moves the IME, forced-colors, theme, density, text-size, and contrast checks of 016 to 027 to 0.1.9. Target: 0.1.9.
+  - Status 2026-12-20: the user decision 2026-12-16 (commit 8a773c2d) moves the IME, forced-colors, theme, density, text-size, and contrast checks of 016 to 027 to 0.1.9. Target: 0.1.9.
 - [ ] T042 Measure B1 to B5 in the packaged app (cold and warm, 001 rules): B1 to B4 on the 200,000-commit fixture, the B5 memory bounds on the 1,000,000-commit fixture, with CPU time and complete process-tree memory in every record, and the 001 SC-005 targets of SC-010. Record every value in research.md. A miss is a failure. Depends on T005 and T039.
   - Open 2026-12-11: needs a packaged run and the T005 budgets.
   - Status 2026-12-20: B1 to B5 were never measured. 019 shipped in 0.1.8 with SC-008 not verified (research.md "Observations"). Target: 0.1.9 (user decision 2026-12-20).
@@ -267,12 +267,13 @@ Gate status: freeze #3 (6660f454) gate found no 019 red (`history-nav-packaged.t
 - [ ] T056 [US6] Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md), N2: the find indicator span with `aria-live="polite"` in `src/frontend/history/HistoryList.tsx:1099` mounts together with its first text. So screen readers usually do not announce the first "Find: a". Smallest fix: keep an always-mounted screen-reader-only live span for the find text. Target: 0.1.9.
 - [ ] T057 [US2] Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-A.md)): two fast Alt+Left presses start two `goToOid` calls in `move` (`src/frontend/state/history-view.ts:888-894`). If the first target needs a load and ends after the second, its `select` wins. Then the shown commit differs from the navigation position. The review did not reproduce it; it depends on the read order in the bridge. Prove or refute it with a DOM test that orders the two reads. The report gives no fix. Target: 0.1.9.
 - [ ] T058 [US2] Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-A.md)): Back and Forward in `src/frontend/history/HistoryList.tsx` are `IconButton`s with native `disabled`. A keyboard user who presses Enter on Back until position 0 can lose focus to the body when the button disables. `bindLeaving` acts only on unmount. Check it in the packaged app (WebView2). The report gives no fix. Target: 0.1.9.
+- [ ] T059 [US2] Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-A.md), third suspicion; orchestrator default 2026-12-20): `src/frontend/views/HistoryView.tsx:52-57` handles mouse Back and Forward on `mousedown` with `preventDefault`, but Chromium navigates on `mouseup`. React portal events from menus also reach this handler. Prove or refute it with a packaged mouse-button case (buttons 3 and 4 in WebView2), which also closes the T040 gap for buttons 3 and 4. If it holds, write a failing test first, then the fix. Target: 0.1.9.
 
 ## Dependencies
 
 - WP0 → WPR → WP1 → WP2 → WP3 → WP4 (also after T006) → WP5. WP6 needs only WP2. WP7 needs WP5 and WP6.
 - US1 and US2 are the MVP: T015, T020, T027 to T030, T031, T032, T034, T035.
-- Note 2026-12-20: T052 to T055 (post-release review, 0.1.9) and T056 to T058 (follow-up review, 0.1.9) need no other open task. T053 and T055 change the US1 Go to path; run them one after the other.
+- Note 2026-12-20: T052 to T055 (post-release review, 0.1.9) and T056 to T059 (follow-up review, 0.1.9) need no other open task. T053 and T055 change the US1 Go to path; run them one after the other.
 
 ## Parallel examples
 

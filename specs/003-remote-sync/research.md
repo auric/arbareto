@@ -482,3 +482,8 @@ Resolution: acc663d fixes `core.alternateRefsCommand`, the `PUSH_REJECTED` reaso
 - T092 (ticked): Control: `src/git-service/sync.ts:477` (push) and `:558` (delete), `if (exited && status === "rejected"` became `if (false && exited && status === "rejected"`. Red: `sync-rejected.test.ts` gave 12 pass, 6 fail; the stale case failed at :215 (`stale-lease` expected, `rejected` received), and the T092 cases failed at :256, :263, and :268. Red: `remote-delete-gone.test.ts` gave 3 pass, 7 fail; P18 failed at :47. Green: 18 pass, 0 fail and 10 pass, 0 fail. `ORIGIN`: 22 lines per run, all in the checkout under test.
 - T094 (ticked): Control: `src/frontend/clone/CloneDialog.tsx:143` read `stalled` as false (`const event = { ...event0, stalled: false }`). Red: `clone-dialog.test.tsx` gave 22 pass, 6 fail; the 6 cases of the T094 block (:311) failed, the first at :330. Green: 28 pass, 0 fail. `ORIGIN`: 4 lines per run, all in the checkout under test.
 - The tick commit changes only `specs/`.
+
+## Orchestrator defaults (2026-12-20)
+
+- T097 (analyze finding C1, constitution VIII): the exact `ssh2` pin becomes the range `^1.17.0` in 0.1.9. T097 has no task dependency: the T011 code exists since commit 814559e4 (local scratch analyze-0118b/003-remote-sync.md, N2). Plan row VIII records the violation as Fail (v0.1.0 to v0.1.8).
+- T098 (analyze finding H1, FR-056): byte equality of every configuration file is the core case only for `setDefaultPullAction`. The other remote actions follow the SC-006 rule, as T033 and T034 do: Set upstream may write the `branch.<name>.*` keys, and a clone creates `.git/config` (local scratch analyze-0118b/003-remote-sync.md, N1).

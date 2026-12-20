@@ -365,3 +365,12 @@ Known items for after v0.1.0:
 - The resolve view shows no "theirs" name during a cherry-pick or a revert.
 - A bare repository in an ignored folder counts as ignored files.
 - With `core.ignoreStat=true`, the Hard review can refuse with `limit`.
+
+### Post-release review (2026-12-20)
+
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+- Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. 010 files changed through later features (013 to 026) and the import-cycle fix 93379ec9: `src/frontend/history/CommitActions.tsx`, `src/frontend/history/commit-texts.ts`, `src/git-service/commit-actions.ts`, and `src/git-service/submodule-review.ts`.
+- Feature reviews that read 010 parts (local scratch review-0118): 017-022.md (`commit-actions.ts` `observeSeveral`, `runPick`), 013-015.md (`CommitActions.tsx`), 024-025.md (the Bisect parts of `CommitActions.tsx`, and `submodule-review.ts`), followup-B.md (`CommitActions.tsx` lines 240 to 300), and followup-C.md (93379ec9). None of them names a 010 finding.
+- Follow-up review E (2026-12-20) read the whole `commit-texts.ts` diff and the 4d0157c0 part of `CommitActions.tsx`, and `commit-actions.ts` lines 240 to 369 as context only. In 4d0157c0, a single Cherry-pick sends `commits: [oid]` and `recordOrigin: false`, so Git gets no `-x`, as in 010. Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is in `BranchActions.tsx` (017 owns it). Report in local scratch review-0118/followup-E.md.
+- Verify-fixed of the early 2026-12-10 review: none for 010.
+- Not proven read: the other `CommitActions.tsx` commits, the 4d0157c0 and 638dad07 parts of `commit-actions.ts`, and the `submodule-review.ts` commits (tasks.md T028). T028 stays open, Target 0.1.9.

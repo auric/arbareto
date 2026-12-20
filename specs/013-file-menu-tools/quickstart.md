@@ -6,7 +6,7 @@ This guide lists the checks that prove the feature end to end. The test files an
 
 - Windows 11 x64, Git for Windows 2.56.0.windows.2 or Git 2.55.0 or later, Bun 1.4.4.
 - For WSL checks: `Ubuntu-26.04` with Git 2.55. WSL tests run alone on the host.
-- For packaged checks: a built app folder under `%LOCALAPPDATA%`, through the 012 app-folder override (`ARBARETO_APP_DIR`). The installed 0.1.5 package stays untouched.
+- For packaged checks: a built app folder under `%LOCALAPPDATA%`, through the 012 app-folder override (`ARBARETO_APP_DIR`). The installed package stays untouched.
 - App runs set `ARBARETO_PROFILE_ROOT` to a scratch folder.
 - Every Git test uses `GIT_CONFIG_NOSYSTEM=1` and an empty owned `GIT_CONFIG_GLOBAL`.
 

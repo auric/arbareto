@@ -334,7 +334,7 @@ Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/tags-branches-wsl.test.
 
 Scope note 2026-12-15 (user decision): SC-006 and SC-008e move to 0.1.9 with User Story 6. 0.1.8 does not claim them. SC-007 covers stories 1 to 5 in 0.1.8.
 
-Scope note 2026-12-20: the contrast-theme and 150% and 225% text parts of SC-007 moved to 0.1.9 (user decision 2026-12-17). SC-008a to SC-008d and SC-008f are not verified in 0.1.8: no 017 perf test exists (T044, T046). Target 0.1.9 (user decision 2026-12-20).
+Scope note 2026-12-20: the contrast-theme and 150% and 225% text parts of SC-007 moved to 0.1.9 (user decision 2026-12-16, commit 8a773c2d). SC-008a to SC-008d and SC-008f are not verified in 0.1.8: no 017 perf test exists (T044, T046). Target 0.1.9 (user decision 2026-12-20).
 
 - **SC-001**: Each tag delete, tag push, and remote tag delete fixture matches the same Git command on a copy. The check compares local refs, remote refs, and configuration bytes.
 - **SC-002**: In every moved-target fixture (tag, remote tag, batch branch, upstream), no ref and no configuration key changes.

@@ -37,7 +37,7 @@ description: "Task list for the Full History and Commit Message Filter feature"
 - Tests never start a Git maintenance command and never write a commit-graph into a user repository. Only the fixture builder writes the commit-graph variants, in the owned cache.
 - App runs set `ARBARETO_PROFILE_ROOT` to a scratch folder.
 - A task is ticked only after a green full run (`bun run test:all`) on Windows that verifies it, with `ORIGIN` lines in the checkout under test. A `tests/windows` task is ticked only after a green `bun run test:windows` on the reference host.
-- A task may be ticked while a "Depends on" task stays open only when (1) its own pass condition holds on a recorded run, (2) the open task's text names why it stays open, and (3) the ticked task's record names the part of the open task that stays unverified (constitution VI:59). A failed fact of an open fact gate unticks its dependents.
+- A task may be ticked while a "Depends on" task stays open only when (1) its own pass condition holds on a recorded run, (2) the open task's text names why it stays open, and (3) the ticked task's record names the part of the open task that stays unverified (constitution VI:59). A failed fact of an open fact gate unticks its dependents. Recorded exception (2026-12-20): T051 records a user decision, not a run. It is ticked while T050 stays open (T051 row).
 - Batch verification tasks use only the README "Development" commands. A task that needs another command adds it to README "Development" only after it runs green (CLAUDE.md "Tool boundaries").
 
 ## Batch-to-story mapping

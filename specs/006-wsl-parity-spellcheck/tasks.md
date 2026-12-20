@@ -273,6 +273,7 @@ description: "Task list for the WSL Parity and Commit Message Spell Check featur
 - Batch 3 (T040–T046, T058–T061): after T039. T040, then T041 beside T042, then T058, T059, and T060, then T061, then T043, T044, T045, and T046.
 - Phase 10 (T062–T067, convergence of 2026-10-27): T062 and T063 need a 006 package. T065 and T067 wait for user decisions.
 - Phase 11 (T068, 225% session of 2026-11-20): v0.1.6 (moved from v0.1.4 to v0.1.5, then to v0.1.6 at the v0.1.5 release), after T041. Its 225% run follows 001 T422.
+- Phase 12 (T069, 0.1.9 follow-ups): Target 0.1.9. It depends on nothing and blocks nothing.
 
 ### Early facts and the work they gate
 
@@ -336,6 +337,7 @@ Then:          T030
 | FR-017 (catalog, gate, reconcile) | T001, T007, T008, T019, T021, T042, T043, T047, T048, T050, T051, T054, T058, T061, T064 |
 | FR-018 to FR-022 (WSL Global save) | T015, T016, T032 (also FR-022 sentence 2: the exit 255 case of `tests/wsl/workbench-wsl-settings.test.ts`), T033, T036, T038 |
 | FR-023 to FR-025 (double routes, WSL rows, no real global write) | T032, T033, T034 |
+| 004 FR-006, FR-045 (WSL ignore actions of 004 US4, moved from 004 T103) | T069 |
 | FR-026 (controls) | T029, T035, T037, T041, T055, T057, T060, T066 |
 | FR-027 (typed bounded operations) | T010, T013, T019, T022, T048, T051 |
 | FR-028 (response targets) | T042, T061, T062 |
@@ -408,3 +410,7 @@ Then:          T030
 **Source**: the v0.1.3 packaged session at Windows Text size 225%, 2026-11-20 (research.md R13 "v0.1.3 session at Windows Text size 225%"). User decision 2026-11-20: v0.1.3 ships as is, and v0.1.4 holds the fixes. The fixes moved to v0.1.5 at the v0.1.4 release, 2026-11-22. They moved to v0.1.6 at the v0.1.5 release, 2026-12-02.
 
 - [ ] T068 Open the references section before the UIA Tree wait, and stop the app when the open fails. Target v0.1.6. Moved to v0.1.5 at the v0.1.4 release, 2026-11-22. Moved to v0.1.6 at the v0.1.5 release, 2026-12-02. The 225% runs happen after the v0.1.5 release. Source: the 225% session of 2026-11-20 and the user decision of that day. Cause 1: at 225% text, a 1280×800 window is in the constrained profile (001 plan.md about :295). There, References starts collapsed, so the UIA Tree "References" is absent (`src/frontend/app/Workbench.tsx` about :1171). `openRepository` in `tests/windows/spelling-app.ts` waits for that Tree (:242), so F14, N1, and Q24 failed. Cause 2: `session()` in `tests/windows/spelling-packaged.test.ts` (:297) does not stop the app when `openRepository` throws. So the next five cases failed with `ANOTHER_INSTANCE`. Fix 1: when the root `data-profile` is `constrained`, `openRepository` presses "Show references". It then waits for the UIA Tree. Fix 2: when `openRepository` throws, `session()` stops the app, waits for its exit, and throws again. Evidence for fix 1: the 225% probe found the Tree after a click on "Show references". Controls, each alone: without fix 1, F14 at 225% must fail at the Tree wait. Without fix 2, with a forced `openRepository` throw, the next case must fail with `ANOTHER_INSTANCE`. Keep the red output. The 225% run needs Windows Text size 225%, which only the user sets. Run it after 001 T422. Unverified: whether the 225% run passes before 001 T422. Agent: implementer writes it, scout runs it. Spec: SC-001, SC-009. Depends on T041.
+
+## Phase 12: 0.1.9 follow-ups
+
+- [ ] T069 Make the ignore actions of feature 004 US4 work on a WSL repository (moved from 004 tasks.md T103; orchestrator default 2026-12-20). Gap: a WSL `ignore` review refuses with `WORKBENCH_UNAVAILABLE` reason `unreadable`, because no working-file byte crosses from the distro (001 contracts §11). The design is open. Write the failing `tests/wsl` cases first. Run them on `Ubuntu-26.04`, alone on the host. Until this task closes, feature 004 keeps its refusal text. Target: 0.1.9. Spec: 004 FR-006, FR-045. No task dependency.

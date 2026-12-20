@@ -2336,6 +2336,7 @@ Control mutations.
 Open:
 
 - "Stage one hunk with the keyboard only" and its `bun tests/windows/make-fixture.ts --snapshot <fixture path>` check did not run. They need real keyboard input on the installed app. This is a user step. T149 stays open until it passes.
+- User decision 2026-12-20: this step runs by injected keys in the packaged app, through `tests/windows/inject.ts`. No manual step. The run uses `ARBARETO_LIVE_INPUT=1` in an unlocked session, as the other live cases do (T165, T242). A locked session or a skip is no pass. Target: 0.1.9 (tasks.md T149).
 
 **Code font record, 2026-11-09.** The packaged build 763786ec (feature 004, worktree l9) ran the code font case of `tests/windows/workbench-packaged.test.ts`. The rule is the code font note of 2026-11-07 in plan.md:503. Result: 1 pass, `RECORD font: Cascadia Mono` (15 glyphs, not a custom font). WebView2 157.0.4341.42 on OS 10.0.26300. Control: the test's own `windowsFonts` list without "Cascadia Mono" gave `used` false, and the case failed. The hashes are in 004 research.md R31, session 4.
 

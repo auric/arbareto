@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Stories 1 to 5 shipped in 0.1.8; User Story 6 in 0.1.9 (status updated 2026-12-20)
 
 **Input**: User description (2026-12-10): close the Git Extensions gaps for tags and branches, as feature 017. Delete a tag. Push one selected tag. Delete a tag on a remote. Create annotated and signed tags if not already shipped. Delete merged branches as a batch. Set or unset the upstream of any branch. Merge options (no fast-forward, squash, don't commit). Cherry-pick several commits with `-x` and a mainline. User decision 2026-12-10: tag push and remote tag delete are explicit only, from the tag's own menu, with a confirmation. A branch push never sends tags. This amends 010 FR-034. User decision 2026-12-10: implement all missing Git Extensions features in parallel; the orchestrator picks recommended defaults and asks only real product choices. Input: the Git Extensions gap scan of 2026-12-10 (local scratch).
 
@@ -163,6 +163,8 @@ A developer selects "Set upstream…" on a local branch. A docked panel lists th
 
 Scope note 2026-12-15 (user decision): this story moves to 0.1.9. 0.1.8 does not ship it. The requirements of this story stay.
 
+Status 2026-12-20: 0.1.8 contains the service part of this story with no screen (commit 4d0157c0): `PICK_COMMITS`, the `merge-in-selection` reason, the widened `cherry-pick` with `commits`, and the Skip step. The renderer sends one commit only, so no 0.1.8 screen reaches this story.
+
 A developer selects several commits in History with Ctrl or Shift and opens the commit menu. "Cherry-pick 3 commits…" opens a popover. The developer optionally checks "Add a 'cherry picked from' line" and confirms. Git applies the commits oldest first.
 
 **Why this priority**: Backports take several commits. Git Extensions offers it.
@@ -182,6 +184,8 @@ A developer selects several commits in History with Ctrl or Shift and opens the 
 ### User Story 7 - Use the actions in a WSL repository (Priority: P3)
 
 The same actions work with the WSL Git selection with the same results (006).
+
+Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/tags-branches-wsl.test.ts` does not exist (T043). Target 0.1.9 (user decision 2026-12-20).
 
 **Why this priority**: WSL parity is a product rule. It adds no new action.
 
@@ -329,6 +333,8 @@ The same actions work with the WSL Git selection with the same results (006).
 ### Measurable Outcomes
 
 Scope note 2026-12-15 (user decision): SC-006 and SC-008e move to 0.1.9 with User Story 6. 0.1.8 does not claim them. SC-007 covers stories 1 to 5 in 0.1.8.
+
+Scope note 2026-12-20: the contrast-theme and 150% and 225% text parts of SC-007 moved to 0.1.9 (user decision 2026-12-17). SC-008a to SC-008d and SC-008f are not verified in 0.1.8: no 017 perf test exists (T044, T046). Target 0.1.9 (user decision 2026-12-20).
 
 - **SC-001**: Each tag delete, tag push, and remote tag delete fixture matches the same Git command on a copy. The check compares local refs, remote refs, and configuration bytes.
 - **SC-002**: In every moved-target fixture (tag, remote tag, batch branch, upstream), no ref and no configuration key changes.

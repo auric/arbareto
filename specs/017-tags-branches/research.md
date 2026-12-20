@@ -172,3 +172,13 @@ Sources: Git 2.56.0 documentation, githooks(5) and git-push(1). Service code at 
 - Closed 2026-12-12 (plan D9, user decision): `TRUST_ACTIONS` gains no name. The actions reuse the existing trust actions `push`, `branch`, and `tag`.
 - Closed 2026-12-12 (plan D9, user decision): the `tag` sentence is now "Git runs them when you create or delete a tag."
 - Tests: tag-push.test.ts, remote-tag-delete.test.ts, tag-delete.test.ts, and merged-batch.test.ts each get one hook case. A marker hook logs its standard input. Before approval, the review refuses with `TRUST_REQUIRED` and the log stays empty. After approval, the log holds the githooks(5) line.
+
+## Post-release records (2026-12-20)
+
+- 2026-12-20, SC-008 not verified in 0.1.8: stories 1 to 5 shipped in 0.1.8, but `tests/windows/tags-branches-perf.test.ts` does not exist. SC-008a to SC-008d and SC-008f were never measured, and no waiver exists for 017. T044 and T046 have Target 0.1.9 (user decision 2026-12-20). The WSL check (T043) is also not verified in 0.1.8.
+- 2026-12-20, US6 service in 0.1.8: commit 4d0157c0 shipped `PICK_COMMITS`, `merge-in-selection`, the widened `cherry-pick` with `commits`, and the Skip step. No 0.1.8 screen calls them. The US6 UI stays 0.1.9 (tasks.md header correction 2026-12-20).
+- 2026-12-20, post-release review (orchestrator default 2026-12-20). Report in local scratch review-0118/017-022.md.
+  - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 017 parts (merge ace0905d; 5cb95e70, 0fa2582e, 8f8d11f8, af2dd3bc, 2d116045, and the 017 parts of later fixes). Static review with safety scrutiny of the delete and push actions, no runs.
+  - Verdict: ship (already shipped). Counts for 017: must-fix 0, should-fix 1 (T055), nit 0, suspicions 1 (T056). The other nits and suspicions of the report belong to 022.
+  - Verify-fixed, early review 2026-12-10 (017): should-fix 1 (contract drift) fixed; should-fix 2 (moved-branch test) fixed; should-fix 3 (upstream keys outside the local file) fixed; nit 4 (bound holds all rows) kept, safe; nit 5 fixed by a design note; nit 6 (three `refs/tags/` checks) fixed.
+  - Not in the reviewed-file list: `TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, `UpstreamPanel.tsx`, the shell entries of 2d116045 and af2dd3bc, and the test bodies. T050 stays open (Target: 0.1.9).

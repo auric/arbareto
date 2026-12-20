@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Code base**: `014-file-history-tree` `c669d6df` (main v0.1.6 with 013, 014 in progress, and 015). Line references cite `c669d6df`.
+**Code base**: `014-file-history-tree` `c669d6df` (main v0.1.6 with 013, 014 in progress, and 015). Line references cite `c669d6df`. Note 2026-12-20: these line references are historical; tasks.md names the shipped files.
 
 **Mockup**: not yet built. Boards B1 to B4 (D13) wait for the batched user review. Every UI task waits for that approval.
 
@@ -53,8 +53,8 @@ Checked against principles I to IX of `.specify/memory/constitution.md` version 
 | III. Validated boundaries | Typed payloads with zod schemas and the ref-name rules before any Git process. Lists have bounds: `MERGED_BATCH_ROWS`, `PICK_COMMITS`, `SYNC_LEASE_COMMITS`. | Pass |
 | IV. Real Git verification | Every story test compares refs, remote refs, and configuration bytes with Git's own command on a copy (D11). | Pass |
 | V. Untrusted repositories | Hooks run only after approval of the `workbench` or `sync` class (D9). Remote reason text shows as plain text and never decides. | Pass |
-| VI. Platform evidence | Packaged tests for menus, dialogs, focus, multi-select keys, forced colors, text scale, and budgets. The multi-select keys act on a non-editable focus, so the IME record of VI applies (D11). WSL tests on `Ubuntu-26.04`. | Pass |
-| VII. Accessible and measured | Danger style for delete items. Budgets set before measurement (D10). Mockups first (D13). | Pass |
+| VI. Platform evidence | Packaged tests for menus, dialogs, focus, multi-select keys, forced colors, text scale, and budgets. The multi-select keys act on a non-editable focus, so the IME record of VI applies (D11). WSL tests on `Ubuntu-26.04`. | Not verified (v0.1.8): T043, T045 open parts |
+| VII. Accessible and measured | Danger style for delete items. Budgets set before measurement (D10). Mockups first (D13). | Not verified (v0.1.8): T044, T046 (budgets not measured), T045 (contrast, text sizes) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/017-tags-branches`. Earlier specs change only through dated notes in WP9 (D14). | Pass |
 

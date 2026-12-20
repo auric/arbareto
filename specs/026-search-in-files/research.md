@@ -113,9 +113,19 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 - Read problems during a search show only as stderr text (R4). The view shows the text and marks the result as possibly incomplete.
 - Git does not promise the per-file output order (R2). The view keeps the received order.
 - The file facts give no digest above 1 MiB. A working file from 1 MiB to 4 MiB gets the size check only (R6).
+- Note (2026-12-20): the 018 command log keeps the search argv in memory, so the line below does not hold for it (R9, tasks.md T047).
 - FR-028 check: the shell drains the service stderr and keeps no byte (`src-tauri/src/service.rs`). The service writes no log. Git stderr goes only to the result as `stderrText`, and Git can echo the search text there after a bad `-P` expression. **source**
 
 ## Approvals
 
 - 2026-12-11: the user approved budgets B1 to B7 of plan.md "Budgets" as proposed (tasks.md T005).
 - 2026-12-11: the user approved the R4 exit-status rule, the R3 regex flavor, and no working-tree Blame (R6) as stated.
+
+## R9 Post-release review 2026-12-20
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`. Part 1: the 026 code. Part 2: each late app-code commit of 2026-12-16 to freeze #4 31bb570b (e8188d47, 0a1b9cfa, 0834f05e, b63a9ae5, 165dbe6d, 0b7778dd, e0bb7500). Static review, no runs. Skills: `ponytail-review`, `web-design-guidelines`. Explicit scrutiny of tasks.md T041: argv, parser, outcome table, trust gate, and no message-text decision.
+- Not read: the regenerated schemas and the 001 session log path for `stderrText`. So tasks.md T041 stays open.
+- Verdict: ship (already shipped). 026 counts: must-fix 0, should-fix 1, nit 0, suspicions 1 (not verified). No heuristic found.
+- The should-fix is tasks.md T047: the 018 command log records the search text after `-e`, which breaks FR-028. The suspicion (`FileLines` without a role) is T048.
+- Verify-fixed, early review 2026-12-10 (`026.md`): should-fix 1 (`readWorkingFile` compares the facts with the read bytes) is fixed. Nit 2 (`grepProbeArgs` slice) and nit 4 (allowlist and WSL refusal) are fixed. Nit 3 (fixed-mode `\E` with Match case) is resolved as a decision in FR-010. The early suspicion "stderrText in a diagnostic log" was not checked again for the 001 session log.
+- Report in local scratch review-0118/026-late.md.

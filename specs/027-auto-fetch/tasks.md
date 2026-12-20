@@ -248,6 +248,7 @@ description: "Task list for the Auto-fetch feature"
   - Note 2026-12-15: `/speckit-converge` ran on the trunk records and appended T060 (Phase 11). The task stays open until T060 and the other gaps close.
 - [ ] T050 Independent review by `reviewer` of the whole diff: correctness, security (no prompt, no credential in logs), heuristics, and over-engineering. Record findings in this feature's artifacts.
   - Open 2026-12-11: needs the `reviewer` run.
+  - Status (2026-12-20): the post-release review 2026-12-20 read the 027 code of v0.1.7..v0.1.8 (research.md R10). It did not read these 027 parts: the `fetch_yield.rs` and `settings.rs` mutex code beyond the earlier review-l33, and the WSL wrapper script text. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20). The findings are T064 to T066.
 - [ ] T059 Full verification before the ticks: `bun run test:all`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`, `bun run typecheck`, and `bun run export:schemas --check`, each with `ORIGIN` lines in the checkout under test. A missed run stays a failure. Depends on T048 to T050, T055 to T058.
   - Evidence 2026-12-15: trunk full run on merge 4220ea08, ORIGIN in the trunk run worktree. `bun run test:all` exit 0, 502 of 502 files: parallel 12979 pass, 0 fail, 51 skip; serial 1230 pass, 0 fail, 28 skip. Pre-flight: `bun run typecheck` exit 0, `bun run export:schemas --check` exit 0, `cargo test --locked` 854 pass, 0 fail, 16 ignored. Open: T048 to T050 and the packaged proof of T055 are open.
 
@@ -259,6 +260,7 @@ description: "Task list for the Auto-fetch feature"
 - US1 before US2 and US3 (the schedule and the sync path). US4 needs only the schedule.
 - Phases 8 and 9 after the stories. Phase 9 runs alone on the host.
 - Convergence (Phase 11): T060 depends on T037 and T055 and runs in the packaged session of WP-4.
+- Note (2026-12-20): T064 to T066 (Phase 11) wait for no task. T050 closes after its unread parts.
 - Wiring: T053 after T012. T054 after T037 and T012. T052 after T019, T029, T031, T032, T037, and T054.
 - Finish plan of 2026-12-14: land the shell first (WP-1: T034, T037, T054, T055, T056), then the service (WP-2a: T052, T057; WP-2b: the open gaps of T006, T015, T020, T024, T025, T029, T035), then the frontend (WP-3: T017, T021, T036, T039, T058). The packaged runs (WP-4: T007, T008, T010, T041 to T046, T051), WSL (WP-5: T047), and the close (WP-6: T048 to T050, T059) follow. Contract gap G7 is closed (user decision 2026-12-14). T039 also depends on T057.
 
@@ -266,14 +268,14 @@ description: "Task list for the Auto-fetch feature"
 
 | Requirement | Tasks |
 |---|---|
-| FR-001 to FR-003 | T014, T017, T018, T021, T042, T052, T053, T058 |
-| FR-004, FR-005, FR-007 | T015, T019, T022, T052, T053, T058 |
+| FR-001 to FR-003 | T014, T017, T018, T021, T042, T052, T053, T058, T064 |
+| FR-004, FR-005, FR-007 | T015, T019, T022, T052, T053, T058, T064, T065, T066 |
 | FR-006 | T016, T020 |
 | FR-008, FR-009 | T024, T027 |
 | FR-010, FR-011 | T006, T007, T008, T023, T026, T043 |
 | FR-012 to FR-015 | T009, T024, T025, T027 |
 | FR-016, FR-017 | T020, T029 |
-| FR-018 to FR-020a | T010, T029 to T033, T044 |
+| FR-018 to FR-020a | T010, T029 to T033, T044, T064 |
 | FR-021 to FR-023 | T034, T035, T037, T038, T051, T054, T055, T056, T060 |
 | FR-024 to FR-026 | T036, T039, T045, T057, T058, T061 |
 | FR-027 | T025, T052 |
@@ -292,3 +294,6 @@ Ship US1 and US2 together: a schedule without the gate breaks the no-prompt deci
 - [ ] T061 0.1.9 Lock-file hint for a failed background fetch (plan.md P7, research.md R6 probe P5). The failure details of a background fetch add one fixed line. The line tells the user to close other Git programs and to remove the lock file that Git names. The line is not keyed on Git message text. The exact text needs user approval before any code change. After approval, add the line to spec.md FR-025 and plan.md "Texts". Moved to 0.1.9 (user decision 2026-12-17). Per FR-025
 - [ ] T062 0.1.9 Network facts time. Log the network facts request in the service with its start and end, so a packaged test can time the plan.md "Budgets" row "Network facts request, shell" (at most 50 ms). 0.1.8 does not measure it (T045 note). Then assert the budget in `tests/windows/autofetch-perf.test.ts`. A control mutation (a delay above 50 ms) turns the case red. `Local: package`. Moved to 0.1.9 (user decision 2026-12-17). Per SC-006, plan.md "Budgets".
 - [ ] T063 0.1.9 Control for the `WRAPPER_EXPORTS` filter of `tests/wsl/autofetch.test.ts` (F6 commit ffc78390, T047). The export case compares the `differing` keys only against `WRAPPER_EXPORTS`, a set built from the `wrapper` lines of `src/contracts/wsl-process.json`. In the T047 proof, the control mutation turned red at the unchanged `BACKGROUND_ONLY` assertion (line 137), not at the filter. Add a control that proves the filter itself: a case where a wrapper export differs between the two starts turns the compare red, or a unit assertion that `WRAPPER_EXPORTS` holds the exact names that the wrapper exports. Pass condition: the new control turns red when the filter is removed or `WRAPPER_EXPORTS` is empty, and the test prints its `ORIGIN`. Origin: the T047 proof of 2026-12-20. `Local: WSL`. Per FR-028.
+- [ ] T064 0.1.9 Fix the post-release review nits (one task; research.md R10, report in local scratch review-0118/018-027.md). Nit 1: `session.ts` tells a cross-instance BUSY apart by the presence of `remedy`. `exclusion.ts` also sets a remedy for a user yield timeout, and today only a user entry reaches that line. A later remedy on the background BUSY would turn `silent` into `done`. Fix: return an explicit reason (for example `reason: "cross-instance"`) from `exclusion.ts`, and test it. Nit 2: in All remotes mode, the `fetch-all` review issues a sync review token that no run consumes; each remote gets its own review. It is not a leak (refresh deletes it). Fix: pass a flag so that the list read issues no token, or accept it. Nit 3: `validMinutes` in `background-fetch.ts` has only test callers. Fix: delete it, or use it where the service takes the shell signal. Target: 0.1.9 (orchestrator default 2026-12-20). Per FR-003, FR-005, FR-019
+- [ ] T065 0.1.9 Review suspicion, not verified: `run()` in `src/git-service/background-fetch.ts` has no catch. A throw from `attempt` leaves the schedule unarmed and gives an unhandled rejection from `void run()`. The review found no throw path (`scheduleRead` and `networkFacts` catch), but did not prove `syncs.sync` safe. Write a failing test with a throwing `attempt` first. If it fails, catch in `run()` and arm the next attempt. Target: 0.1.9 (orchestrator default 2026-12-20). Per FR-004
+- [ ] T066 0.1.9 Review suspicion, not verified: `Workbench.tsx` sends `setBackgroundTarget` and ignores the reply. A rejected reply (`UNKNOWN_TARGET`) leaves the schedule on the old target until the next repository change. The review found no case where the renderer sends an unregistered ID. Check the reply path, and handle the rejection if a case exists. Target: 0.1.9 (orchestrator default 2026-12-20). Per FR-004

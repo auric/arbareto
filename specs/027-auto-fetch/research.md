@@ -100,3 +100,12 @@ Each entry gives the decision, the authoritative source, and the probes that sti
 | P6 | Does the cross-instance yield meet 5 s? | Two packaged app copies, one repository. | 20 of 20 within 5 s. |
 | P7 | Is the connection profile null without a connection? | Packaged, network adapter disabled on the reference host by the user. | `offline` reason. |
 | P8 | Does Pageant with `--encrypted` keys open a passphrase window on first use through plink? | Local SSH server, app-started Pageant. | Recorded; confirms the `putty` skip. |
+
+## R10 Post-release review 2026-12-20
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 027 parts (611970f4, 6b300e1f, eddc37b8, 1f329fee, 0820d475, f19d362e, ebdd3537, 8f8bbf23, 21fae043, 748abc35, 618e6976). Static review, no runs. Skills: `ponytail-review`, `web-design-guidelines`.
+- Not read: the `fetch_yield.rs` and `settings.rs` mutex code beyond the earlier review-l33, and the WSL wrapper script text. So tasks.md T050 stays open.
+- Verdict: ship (already shipped). 027 counts: must-fix 0, should-fix 0, nit 3, suspicions 2 (not verified). No heuristic found. Focus checks hold: no prompt or window during a background fetch, no credential in the command log, classification by exit codes, porcelain flags, and contract reasons.
+- Nits 1 to 3 are tasks.md T064. The suspicions are T065 (`run()` without a catch) and T066 (`setBackgroundTarget` reply not handled).
+- Verify-fixed, early review 2026-12-10 (`027.md`, 11 items): must-fix 1 and 2, should-fix 3 to 8, and nits 10 and 11 are fixed. Nit 9 is fixed in part; its second part (the unconsumed fetch-all token) is T064 nit 2. The gated-queue items (review-l33 item 1, early yield S2) are closed.
+- Report in local scratch review-0118/018-027.md.

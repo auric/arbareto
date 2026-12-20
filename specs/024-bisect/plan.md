@@ -37,8 +37,8 @@ Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks c
 | III. Validated Operation Boundaries | Pass. Typed payloads with full object IDs, review and run with bound facts, argument arrays, `--stdin` for long lists, bounded output, Cancel. |
 | IV. Real Git State Verification | Pass. Tests in real temporary repositories compare refs, HEAD, index bytes, and working-file bytes with Git's own `git bisect` on a copy (D10). |
 | V. Untrusted Repositories | Pass. Every step that can check out needs the `workbench` trust approval. Reads run no repository program. |
-| VI. Platform Evidence | Pass. Packaged Windows tasks and WSL tasks (Phase 8, Phase 9). |
-| VII. Accessible and Measured Interface | Pass. Labels without color dependence, keyboard, forced colors, densities, text scale, and budgets set before testing (SC-007). |
+| VI. Platform Evidence | Not verified (v0.1.8). Packaged Windows tasks and WSL tasks (Phase 8, Phase 9). Note (2026-12-20): open tasks T070, T080, and the Git 2.55 probes T010 to T012. The T070 visual parts moved to 0.1.9 (user decision 2026-12-16). The code has no WSL refusal, so 0.1.8 runs bisect on WSL repositories untested. Target: 0.1.9 (user decision 2026-12-20). |
+| VII. Accessible and Measured Interface | Not verified (v0.1.8). Note (2026-12-20): no SC-007 measurement ran (T071 open). The T070 forced colors, contrast, themes, densities, and text scale moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9 (user decision 2026-12-20). Labels without color dependence, keyboard, forced colors, densities, text scale, and budgets set before testing (SC-007). |
 | VIII. Locked Dependencies | Pass. No dependency change. |
 | IX. One Upstream Planning Process | Pass. Spec Kit artifacts only. |
 
@@ -111,6 +111,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 - Scope `bisect`: `starts = [bad]`, `excluded = good`. The page reader passes `^<oid>` lines. Probe T013 (research O-1) checks the 002 paging rule first.
 - The scope toggle lives in the bar, not in the View menu. Stop and every state other than `testing` and `only-skipped` set the scope back to the earlier scope.
 - Label colors (user decision 2026-12-11): `bisect-bad` uses the removed red, `bisect-good` the added green, and `bisect-skip` a grey dashed border. The color comes next to the text and the icon, never instead of them. Forced colors: `CanvasText` on `Canvas`, and the skip border stays dashed.
+- Label icons (record 2026-12-20, tasks.md T064): each label uses the icon of the bar button of the same mark (Bad, Good, Skip in `BisectBar.tsx`). A label kind that the renderer does not know shows its name without an icon.
 
 ### D6 Bar states (spec FR-020)
 
@@ -199,6 +200,7 @@ ASD-STE100. Mockup review can change them. Note (2026-12-11): closed. The user a
   - Cold time: the first run after a new app start gets at most 2 times the warm median budget of its SC-007 measure, as in 010 D9.
   - Input response while each run goes: the 001 SC-005 targets, as 010 SC-011 uses them.
   - CPU seconds and process-tree private bytes per run: recorded, no budget, as in 010 D9.
+- Release 0.1.8 (2026-12-20): 0.1.8 shipped 024 with no packaged SC-007 measurement (T071 open). The run moves to 0.1.9 (user decision 2026-12-20). It must close before the 0.1.9 release gate.
 
 ## User decisions
 

@@ -5,6 +5,8 @@
 
 **Tests**: Required. Constitution IV and the project rules ask for tests first, in real disposable repositories, with one control mutation per verification.
 
+**Scope note (2026-12-20)**: 0.1.8 ships Add, Remove, Synchronize, and Initialize. FR-019 "Remove leftovers…" is not in 0.1.8: it is not built, and the renderer hides it (plan.md D7). It moves to 0.1.9 with T010, T011, T017, and T020 (orchestrator default 2026-12-20).
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: Can run in parallel (different files, no dependency on an open task).
@@ -28,6 +30,7 @@
 
 - [ ] T001 Append the plan.md D9 notes "Changed by 025 (2026-12-10): …" at the end of the cited requirement lines in `specs/001-desktop-qualification/spec.md` (FR-051), `specs/003-remote-sync/spec.md` (FR-041), `specs/004-workbench-ux/spec.md` (FR-081), and `specs/005-inspection-file-actions/spec.md` (FR-021, FR-048, FR-073). Change no other line.
   - Open 2026-12-11: no test covers this task. The four specs hold no "Changed by 025" note.
+  - Status (2026-12-20): 0.1.8 shipped 025, and the 001, 003, 004, and 005 specs still hold no "Changed by 025" note. The record batch of 2026-12-20 edits only 022 to 027. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T002 Build the static HTML mockup for boards M1 to M7 of `specs/025-submodule-add-remove/plan.md` "Mockup boards" through the `arbareto-ux` skill, in local scratch `f025-mockup`. Use only marked sample data and only the plan.md texts. Cover light, dark, forced colors, compact and comfortable density.
   - Open 2026-12-11: needs the mockup work. The test queue does not cover it.
   - Done 2026-12-11 (late batch): the local scratch mockup holds boards M1 to M7 with light, dark, both densities, 225% text, and simulated forced colors. The user approved it (T003).
@@ -57,19 +60,25 @@
 - [ ] T008 Write failing contract tests in `tests/contracts/submodule-manage-contract.test.ts`: the 5 action names of contract Δ1 in `WORKBENCH_ACTIONS` and `WORKBENCH_STARTED_ACTIONS`; the payload shapes of Δ2 (URL "1 to 2,048 bytes", `branch: string | null`, `path: string | null` for sync); the refusal reasons of contracts/operations.md; the result shapes of Δ5. Register the file in `tests/groups.json`.
   - Open 2026-12-11: the reasons `inside-submodule`, `folder-not-empty`, `programs`, and `path-link` have no test. `tests/contracts/submodule-manage-contract.test.ts:68-76` omits them; contracts/operations.md:53-55 lists them.
   - Run 2026-12-11, tree 693e335e: r1 163 pass, 0 fail. Control c1 (the T009 control) turned red.
+  - Status (2026-12-20): 0.1.8 ships the contracts. The G2 `test:all` at 2c5d2eae ran this file (007 research.md "v0.1.8 pre-tag verification": two `tests/wsl/autofetch.test.ts` test-fault reds, rerun of the changed files only). Open: the four reasons without a case. Target: 0.1.9.
 - [ ] T009 Add the names, payloads, reasons, and result shapes to `src/contracts/channel.ts` and `src/contracts/submodules.ts`. Run `bun run export:schemas`, `bun run export:schemas --check`, `bun run typecheck`, and `bun run test:contracts`. Control mutation: drop `submodule-remove` from `WORKBENCH_STARTED_ACTIONS`; T008 turns red. Depends on T008.
   - Open 2026-12-11: control c1 (drop `submodule-remove` from `WORKBENCH_STARTED_ACTIONS`) red in queue run r1. The queue did not run `typecheck`, `export:schemas --check`, or the full `test:contracts`.
+  - Status (2026-12-20): 0.1.8 ships the names, payloads, and schemas. The G2 `test:all` at 2c5d2eae ran the contract tests (007 research.md "v0.1.8 pre-tag verification"). Open: T008, and a recorded typecheck and schema check. Target: 0.1.9.
 - [ ] T010 Read 005 contract Δ6 and 005 plan.md D7, then write the tree-mode design into `specs/025-submodule-add-remove/contracts/operations.md` Δ6 and plan.md D7. Write failing tests in `src-tauri/src/schema.rs` (phase and started-action lists), `src-tauri/src/close.rs` (the 5 names), and `src-tauri/src/file_delete.rs` (the tree mode accepts only a folder that the request names below the worktree or below the repository Git folder, with the reviewed identity; it refuses a junction, a path outside, and a changed identity). Depends on T009.
   - Open 2026-12-11: needs the Rust shell. The test queue does not run `cargo test`.
+  - Status (2026-12-20): not in 0.1.8. The tree mode serves Remove leftovers (FR-019), which 0.1.8 does not build and hides (plan.md D7). Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T011 Implement T010 in `schema.rs`, `close.rs`, and `file_delete.rs`. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: accept any folder in the tree mode; the outside-path test turns red. Depends on T010.
   - Open 2026-12-11: needs the Rust shell. The test queue does not run `cargo test`.
+  - Status (2026-12-20): not in 0.1.8 (FR-019, plan.md D7). Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T047 Write a failing test in `src-tauri/src/dialogs.rs` for the trust sentences of the four actions (FR-007, FR-016) and the program dialog sentence for Remove, Sync, and Initialize (004 FR-080), then add the sentences from plan.md "Texts". Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: drop the `submodule-remove` arm; the test turns red. Depends on T003, T011.
   - Open 2026-12-11: needs the Rust shell and the T003 review.
   - Note 2026-12-11 (late batch): T003 is done. Initialize shows no program dialog (research.md R6, plan.md D8), so the program dialog sentence covers Remove and Sync only (plan.md "Texts" `programsRemove`, `programsSync`). Still blocked: `TRUST_ACTIONS` (`src/contracts/channel.ts`) has no 025 names, and `src/frontend/trust/ask.ts` maps the four actions to `submodules`, whose sentence names Update submodules. The `confirmRun` request has no action field, and `run_confirmation` in `dialogs.rs` always names Update submodules.
   - Note 2026-12-11: the user approved the trust sentence "Git runs them when you add, update, synchronize, initialize, or remove submodules." (plan.md "Texts" `trustSubmodules`). T047 now also changes the `submodules` trust sentence in `src-tauri/src/dialogs.rs` and its Rust test. The 025 trust ask then reuses the action `submodules` (`src/frontend/trust/ask.ts`). The open T047 parts are the `TRUST_ACTIONS` names and the `confirmRun` action field.
   - Correction 2026-12-11 (main-session decision): `TRUST_ACTIONS` gets no new name, because the five actions reuse the trust action `submodules`. The open T047 part is the `confirmRun` field `action` (contracts/operations.md Δ4). With it, `run_confirmation` names Update submodules, Remove submodule, or Synchronize submodule URLs. Initialize shows no program dialog.
+  - Status (2026-12-20): the last open part exists. `run_confirmation` in `src-tauri/src/dialogs.rs` takes the `action` field and names "Remove submodule" and "Synchronize submodule URLs" (commit bc5f0c3e), with tests in the same file. The tick needs a recorded `cargo test` run with the named control. Target: 0.1.9.
 - [ ] T048 Update the close-prompt names in `src-tauri/src/close.rs`: `SubmoduleSync` becomes "Synchronize submodule URLs" and `SubmoduleInit` becomes "Initialize submodule" (plan.md "Texts" `closeNames`, approved 2026-12-11), in the name match and in its test table. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: restore "Synchronize"; the close-name test turns red. Depends on T003.
   - Open 2026-12-11: commit dd521282 holds "Synchronize" and "Initialize".
+  - Status (2026-12-20): `src-tauri/src/close.rs` holds "Synchronize submodule URLs" and "Initialize submodule" in the name match and in its test table (commit 4e0ef070). The note above is stale. The tick needs a recorded `cargo test` run with the named control. Target: 0.1.9.
 - [x] T012 Write failing tests in `tests/git/submodule-manage-rows.test.ts` for `SubmoduleRowFacts` (data-model.md §1): path, name, gitlink, active, checkedOut, storedRepository (`null` when absent), urlModules, urlSettings, in a main and a linked worktree. Register the file in `tests/groups.json`.
   - Evidence 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Control c5 (the T013 control) red.
 - [x] T013 Add the argument builders to `src/git-service/commands.ts` (add, sync, init, deinit, rm, `config --local --remove-section`, `check-ignore --stdin -z`, `check-ref-format --branch`, `rev-list --count HEAD --not --remotes`, `ls-files -z --others --ignored --exclude-standard`) and the row-facts read in the new `src/git-service/submodule-manage.ts`. Reuse the `.gitmodules` parse and the active fact of `src/git-service/submodule-review.ts`. Make T012 green. Control mutation: take `storedRepository` from `.git/modules/<name>` by string join; the linked-worktree case turns red. Depends on T009, T012.
@@ -78,6 +87,7 @@
   - Open 2026-12-11: no queued test covers the `check-ref-format --branch` builder. It reuses `branchNameCheckArgs` (`src/git-service/workbench-commands.ts:171-173`), which puts the name after `--branch` with no `--`. Only `tests/contracts/workbench-commands.test.ts:38` tests it, and no queue run includes that file.
   - Code finding 2026-12-11: the `check-ref-format --branch` argument builder has no `--`; a name that starts with `-` reaches Git as an option (`src/git-service/workbench-commands.ts:171-173`). Fix before integration.
   - Run 2026-12-11, tree 693e335e: r1 163 pass, 0 fail. Controls c12 (`-f` in `rm`), c24, and c25 turned red. c25 is counted red by hand: the driver cut the test name at " -- ".
+  - Closed (2026-12-20): the code finding above. The Add review refuses a branch that starts with `-` with reason `branch` before any Git process (`src/git-service/submodule-manage.ts`, since commit 693e335e; commit 69a5bfec adds the same rule to `branch-ops.ts`). So the shipped Add never passes such a name to `branchNameCheckArgs`. Test: `tests/git/submodule-add.test.ts` case "a branch that starts with -". The tick needs a recorded run of `tests/contracts/git-commands.test.ts` with its controls. Target: 0.1.9.
 
 ---
 
@@ -93,31 +103,39 @@
   - Decided 2026-12-11 (late batch): the user approved the `folder-exists` refusal for any entry, an empty folder included (spec.md Clarifications, FR-014).
   - Open 2026-12-11: the order of the Git reads and the folder check is not decided. The code runs Git reads before the folder check (`src/git-service/submodule-manage.ts:700-716`, folder check :719). The `folder-exists` case (`tests/git/submodule-add.test.ts:131`) checks no process count.
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Controls c8 (the T019 control), c11, and c19 turned red.
+  - Status (2026-12-20): 0.1.8 ships Add. The G2 `test:all` at 2c5d2eae ran this file (007 research.md "v0.1.8 pre-tag verification"). Open: the 001 FR-053 notice case and the `path-link` case. The order of the Git reads and the folder check has no decision; T046 carries it as an open item. Target: 0.1.9.
 - [ ] T016 [P] [US1] Write failing tests in `tests/git/submodule-add-interrupt.test.ts`: Cancel during the clone; a time limit; a non-zero exit (unreachable URL). Each result lists exactly the parts that a fresh read finds and claims no rollback. External change between observe and run (a file appears in the folder, `.gitmodules` changes) refuses `STALE_SELECTION` with no Git process. Register the file in `tests/groups.json`.
   - Open 2026-12-11: "no Git process" and "claims no rollback" have no assertion. `tests/git/submodule-add-interrupt.test.ts:91-93` checks only `stepsOf`, not the call count. :52-53 check only `added` and `parts`.
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Control c27 (stall remedy, a case the task does not name) turned red.
+  - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran this file (007 research.md "v0.1.8 pre-tag verification"). Open: the "no Git process" and "claims no rollback" assertions. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T017 [P] [US1] Write failing tests in `tests/git/submodule-leftovers.test.ts`: Remove leftovers offers only folders that the Add review recorded absent; a folder that existed before Add never qualifies; a changed identity refuses; the index entry, `.gitmodules` section, and settings section stay and are named; Windows uses the Recycle Bin mode. Register the file in `tests/groups.json`.
   - Open 2026-12-11: `tests/git/submodule-leftovers.test.ts` does not exist.
+  - Status (2026-12-20): not in 0.1.8. FR-019 "Remove leftovers…" is not built, and the renderer hides it (plan.md D7). Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T018 [P] [US1] Write failing tests in `tests/git/submodule-add-trust.test.ts`: a parent-local clean filter of `.gitmodules` or a command-valued `core.fsmonitor` without trust refuses with the 001 trust refusal and starts no Git process; with trust, Add runs. Register the file in `tests/groups.json`.
   - Open 2026-12-11: "starts no Git process" has no assertion. `tests/git/submodule-add-trust.test.ts:43-46` checks only `stepsOf` and the program marker, not the call count. If FR-014 means "no Git step", reword T015, T016, and T018 instead.
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Control c13 (no trust class for `submodule-add`) turned red.
+  - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran this file (007 research.md "v0.1.8 pre-tag verification"). Open: the "starts no Git process" assertion. The choice between "no Git step" and "no Git process" has no decision; T046 carries it as an open item. Target: 0.1.9.
 
 ### Implementation
 
 - [ ] T019 [US1] Implement the `submodule-add` handler in `src/git-service/submodule-manage.ts` (plan.md D3): `observe` input checks and state refusals, bound facts, `recordedAbsent`; `run` one step under the 003 time limits with the progress percent from `parseSubmoduleProgress`; the fresh read of the five parts. Make T015, T016, and T018 green. Control mutation: skip the `gitmodules-changed` check; T015 turns red.
   - Open 2026-12-11: its test tasks T015, T016, and T018 are open. Gaps: `tests/git/submodule-add.test.ts:68-77` (no notice), `tests/git/submodule-add-interrupt.test.ts:91-93`, and `tests/git/submodule-add-trust.test.ts:43-46` (no call count).
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Control c8 (skip the `gitmodules-changed` check) turned red.
+  - Status (2026-12-20): 0.1.8 ships the Add handler. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T015, T016, and T018. Target: 0.1.9.
 - [ ] T020 [US1] Implement the `submodule-leftovers` handler in `src/git-service/submodule-manage.ts` and the tree-mode use in `src/git-service/file-delete.ts` (plan.md D7). Make T017 green. Control mutation: drop the `recordedAbsent` filter; T017 turns red. Depends on T011, T019.
   - Open 2026-12-11: no test exists (T017), and the tree mode needs the Rust shell (T011).
+  - Status (2026-12-20): not in 0.1.8 (FR-019, plan.md D7). Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ### Frontend (after the T003 gate)
 
 - [ ] T021 [P] [US1] Write failing DOM tests in `tests/contracts/submodule-add-panel.test.tsx`: the header button and the repository menu item (FR-001); the panel fields, the first reason, Add unavailable; inline refusals; running state with Cancel; result line; "Remove leftovers…" and its modal with Cancel as the first focus; keyboard order and Esc; every text from plan.md "Texts". Register the file in `tests/groups.json`. Depends on T003.
   - Open 2026-12-11: waits for the T003 review. No DOM test exists.
   - Unblocked 2026-12-11 (late batch): T003 is done. Use boards M1 and M2 and the approved texts `checking`, `folderExists`, `progressPercent`, and `addPanelClose`. Keep "Remove leftovers…" hidden until T011 and T020 exist (plan.md D7).
+  - Status (2026-12-20): `tests/contracts/submodule-add-panel.test.tsx` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The "No DOM test exists" note above is stale. Open: the "Remove leftovers…" cases (FR-019, not in 0.1.8) and no recorded run of the named control. Target: 0.1.9.
 - [ ] T022 [US1] Implement `src/frontend/submodules/AddSubmodulePanel.tsx`, `src/frontend/submodules/texts.ts`, the header button in `src/frontend/submodules/SubmodulesGroup.tsx`, and the item in `src/frontend/app/RepositoryMenu.tsx` with the `frontend-implementer` agent (skills `arbareto-ux`, `vercel-react-best-practices`, `web-design-guidelines`; shadcn 4.21.0 only). Make T021 green. Control mutation: focus Add first in the leftovers modal; T021 turns red. Depends on T019, T020, T021.
   - Open 2026-12-11: waits for T021.
   - Fixed 2026-12-15 (commit 7b208a7d, merged as dd25b103): the Submodules group did not list an app-added submodule until a restart. Now F5 and a manage run list the Submodules group for their own read (FR-006). Evidence: three cases of "the list after an Add run and after Refresh" in `tests/contracts/inspection-submodule.test.tsx`. The packaged result is under T040.
+  - Status (2026-12-20): 0.1.8 ships the Add panel, the header button, and the menu item. The G2 `test:all` at 2c5d2eae ran their tests. Open: T020 and T021 (the leftovers modal). Target: 0.1.9.
 
 **Checkpoint**: US1 works alone.
 
@@ -131,10 +149,13 @@
 
 - [ ] T023 [P] [US2] Write failing tests in `tests/git/submodule-remove.test.ts`: success facts (`1 D.` gitlink, `1 M.` `.gitmodules`, no section, no settings section, folder gone, stored repository SHA-256 unchanged); a row that is not checked out skips step 1; each refusal (`local-changes` for a modified file, for an untracked file, and for a submodule index entry with the assume-unchanged bit and with the skip-worktree bit (FR-023), `unpushed` with its count, `moved`, `staged` for a modified and for an added gitlink, `gitmodules-changed`, `no-entry`, `nested`, `git-directory`, `gitdir-config`); the ignored list (count, first 20 in tree order); a status or ignored-file read above the 001 output bound refuses `limit`; a second mutation during the run refuses as busy (FR-003); no step argument holds a force option. Register the file in `tests/groups.json`.
   - Open 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Controls c2, c3, c15, c16, and c26 red. Gap: no case for a status or ignored-file read above the output bound (`limit`), no busy case (FR-003), and no `folder-not-empty` case for a row that is not checked out (FR-025).
+  - Status (2026-12-20): 0.1.8 ships Remove without the `limit`, busy, and `folder-not-empty` cases (constitution IV gap). The cases stay open. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T024 [P] [US2] Write failing tests in `tests/git/submodule-remove-interrupt.test.ts`: kill Git in step 1, in step 2, and in step 3; Cancel between steps; each result lists the step states from fresh reads and the commands for the open steps; no rollback claim; mutations stay blocked until reconciliation succeeds (001 FR-023). Register the file in `tests/groups.json`.
   - Open 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Control c14 (step 3 state) red. Gap: no case shows that mutations stay blocked until reconciliation succeeds (001 FR-023).
+  - Status (2026-12-20): 0.1.8 ships Remove without the case that mutations stay blocked until reconciliation succeeds (001 FR-023). Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T025 [P] [US2] Write failing tests in `tests/git/submodule-remove-stale.test.ts`: between the confirmation and each step, create an untracked file in the submodule, commit in the submodule, move its HEAD, edit `.gitmodules`, stage the gitlink, or add an ignored file. Each refuses `STALE_SELECTION` before that step, deletes no file, and the result names the finished steps (SC-003). Register the file in `tests/groups.json`.
   - Open 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Control c4 (the T027 control b) red. Gap: the cases cover a change before step 1 and before step 2, not before step 3.
+  - Status (2026-12-20): 0.1.8 ships Remove without a stale case before step 3. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T026 [P] [US2] Write failing tests in `tests/git/submodule-remove-programs.test.ts`: a submodule `core.fsmonitor` command refuses `programs` before any read inside the submodule (FR-025; the `programs` refusal is a default that awaits the user, spec.md FR-025); a submodule program that the deinit step can start (for example `filter.<x>.smudge`) appears in the plan; a declined confirmation starts nothing; a program that changes after the confirmation stops the run before step 1 (001 FR-050); a parent clean filter of `.gitmodules` without trust refuses before step 1 (FR-007). Register the file in `tests/groups.json`.
   - Evidence 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Controls c9 (`programs` refusal), c10 (declined confirmation), and c20 red.
   - Decided 2026-12-11 (late batch): the user approved the `programs` refusal (spec.md FR-025). The test needs no change.
@@ -143,14 +164,17 @@
 
 - [ ] T027 [US2] Implement the `submodule-remove` handler in `src/git-service/submodule-manage.ts` (plan.md D4, research.md R3 and R4). Make T023 to T026 green. Control mutations: (a) drop the `?` record from the local-changes check; T023 turns red; (b) skip the re-check before step 2; T025 turns red.
   - Open 2026-12-11: controls c3 (control a) and c4 (control b) red in queue run r4. T023, T024, and T025 have gaps.
+  - Status (2026-12-20): 0.1.8 ships the Remove handler. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T023, T024, and T025. Target: 0.1.9.
 
 ### Frontend (after the T003 gate)
 
 - [ ] T028 [P] [US2] Write failing DOM tests in `tests/contracts/submodule-remove-confirm.test.tsx`: the danger group item; refusal lines with remedy; the modal with Cancel as the first focus and Enter acting on Cancel; the change list; "The stored repository <folder> stays. Arbareto does not delete it."; the ignored line with 20 paths and "and <m> more files."; the programs line; step text; incomplete result with step states and copy buttons. Register the file in `tests/groups.json`. Depends on T003.
   - Open 2026-12-11: waits for the T003 review. No DOM test exists.
   - Unblocked 2026-12-11 (late batch): T003 is done. Add these cases: `removeStoredStays` shows above the change list; a step with the state "Unknown" gets its copy command; each refusal line shows under its row with the path in its accessible name; the danger group label `dangerGroup`; the `programs` and `folderNotEmpty` refusal lines.
+  - Status (2026-12-20): `tests/contracts/submodule-remove-confirm.test.tsx` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The "No DOM test exists" note above is stale. Open: no recorded run of the named control. Target: 0.1.9.
 - [ ] T029 [US2] Implement `src/frontend/submodules/SubmoduleConfirm.tsx` (Remove variant) and the row menu items and result lines in `src/frontend/submodules/SubmodulesGroup.tsx` with the `frontend-implementer` agent. Make T028 green. Control mutation: render the confirm button before Cancel in tab order; T028 turns red. Depends on T027, T028.
   - Open 2026-12-11: waits for T028.
+  - Status (2026-12-20): 0.1.8 ships the Remove confirmation and the row items. The G2 `test:all` at 2c5d2eae ran their tests. Open: T027 and T028. Target: 0.1.9.
 
 **Checkpoint**: US1 and US2 work.
 
@@ -160,13 +184,17 @@
 
 - [ ] T030 [P] [US3] Write failing tests in `tests/git/submodule-sync.test.ts`: all and one-row scope; changed, same, inactive, and relative rows; a row whose settings URL equals `.gitmodules` but whose submodule remote URL differs is not "same"; missing parent trust refuses (FR-007); nested rows of checked-out parents; the result lists old and new values from fresh reads, redacted; the 1,024 row bound refuses `limit`; stale refusal when `.gitmodules` changes after the confirmation; the 004 host line compares with the new settings URL after a sync (FR-044). Register the file in `tests/groups.json`.
   - Open 2026-12-11: queue run r5 on committed tree 693e335e: 19 pass, 0 fail; ORIGIN in the feature worktree. Controls c7, c21, c22, c23, c28, and c30 red. Gap: no case for nested rows of checked-out parents, for the 1,024-row `limit`, or for the 004 host line (FR-044).
+  - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran this file (007 research.md "v0.1.8 pre-tag verification"). Open: nested rows of checked-out parents, the 1,024-row `limit`, and the 004 host line (FR-044). Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T031 [US3] Implement the `submodule-sync` handler in `src/git-service/submodule-manage.ts` (plan.md D5), with the remote URL of each checked-out row and the FR-007 trust check. Make T030 green. Control mutation: report the `.gitmodules` value as the new value without the fresh read; a relative-URL case turns red. Depends on T013, T030.
   - Open 2026-12-11: control c7 (no fresh read for the new value) red in queue run r5. T030 has gaps.
+  - Status (2026-12-20): 0.1.8 ships the Sync handler. The G2 `test:all` at 2c5d2eae ran its tests. Open: T030. Target: 0.1.9.
 - [ ] T032 [P] [US3] Write failing DOM tests in `tests/contracts/submodule-sync-confirm.test.tsx` for the menu items, the confirmation rows, and the result line. Register the file in `tests/groups.json`. Depends on T003.
   - Open 2026-12-11: waits for the T003 review. No DOM test exists.
   - Unblocked 2026-12-11 (late batch): T003 is done. Use board M6 and the approved `remoteConfig` text.
+  - Status (2026-12-20): `tests/contracts/submodule-sync-confirm.test.tsx` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The "No DOM test exists" note above is stale. Open: no recorded run of the named control. Target: 0.1.9.
 - [ ] T033 [US3] Implement the Sync variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the repository menu item, and the row item with the `frontend-implementer` agent. Make T032 green. Control mutation: show "No change." when only the remote URL differs; T032 turns red. Depends on T029, T031, T032.
   - Open 2026-12-11: waits for T032.
+  - Status (2026-12-20): 0.1.8 ships the Sync variant and its menu items. The G2 `test:all` at 2c5d2eae ran their tests. Open: T029, T031, and T032. Target: 0.1.9.
 
 ---
 
@@ -179,8 +207,10 @@
 - [ ] T036 [P] [US4] Write failing DOM tests in `tests/contracts/submodule-init-confirm.test.tsx`: Initialize shows only on inactive rows; the confirmation lists the values; the result line; the 005 texts for an inactive row ("This submodule is not active. Select Initialize, then Update.") in the preview and the Open submodule reason; the 005 FR-021 Delete text. Register the file in `tests/groups.json`. Depends on T003.
   - Open 2026-12-11: waits for the T003 review. No DOM test exists.
   - Unblocked 2026-12-11 (late batch): T003 is done. Use board M7 and the approved `activeValue` and `updateMode` texts. Initialize shows no program dialog.
+  - Status (2026-12-20): `tests/contracts/submodule-init-confirm.test.tsx` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The "No DOM test exists" note above is stale. Open: no recorded run of the named control. Target: 0.1.9.
 - [ ] T037 [US4] Implement the Init variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the row item, and the changed texts in `src/frontend/changes/SubmodulePreview.tsx`, `src/frontend/submodules/SubmodulesGroup.tsx`, and `src/frontend/changes/file-actions.ts` with the `frontend-implementer` agent. Make T036 green and keep `tests/contracts/submodule-preview.test.tsx` and `tests/contracts/inspection-delete.test.tsx` green after their text updates. Control mutation: show Initialize on an active row; T036 turns red. Depends on T033, T035, T036.
   - Open 2026-12-11: waits for T036.
+  - Status (2026-12-20): 0.1.8 ships the Init variant and the changed texts. The G2 `test:all` at 2c5d2eae ran their tests. Open: T033 and T036. Target: 0.1.9.
 
 ---
 
@@ -188,8 +218,10 @@
 
 - [ ] T038 [P] [US5] Write `tests/wsl/submodule-manage-wsl.test.ts` on Ubuntu-26.04: the success facts of Add, Remove, Sync, and Initialize; one refusal per action; Remove leftovers deletes inside the distro and the confirmation carries the WSL line; the POSIX path rule. Follow `tests/wsl/submodules.test.ts` for the distro setup. Never set `ORDER_DISTROS`. Depends on T022, T029, T033, T037.
   - Open 2026-12-11: needs a WSL run. The test queue does not run WSL tests.
+  - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/submodule-manage.ts` has only the POSIX path rule for WSL. So Add, Remove, Synchronize, and Initialize run on WSL repositories untested in 0.1.8 (FR-060, SC-006). Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T039 [US5] Run T038 alone (no other WSL or full run at the same time). Record the distro and Git versions. Control mutation: skip the `local-changes` check in the WSL path; the WSL Remove refusal case turns red. Depends on T038.
   - Open 2026-12-11: needs a WSL run.
+  - Status (2026-12-20): no run (see T038). Target: 0.1.9 (user decision 2026-12-20).
 
 ---
 
@@ -202,10 +234,13 @@
   - Remove on a clean, just-added submodule: the outcome text is "Removed submodule sub. Commit the change to finish.". The folder is gone, and `.git/modules/sub` stays. The index shows `.gitmodules` modified and the gitlink deleted. The leftover-folder case (T010, T011) has no packaged coverage. Open: Remove leftovers, forced colors, contrast, and the IME evidence.
   - Update 2026-12-16: the smoke file `tests/windows/submodule-manage-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. Forced colors, contrast, and the IME evidence moved to 0.1.9 (user decision 2026-12-16). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. Remove leftovers stays open.
   - Gate (2026-12-16/17): the smoke file passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. Remove leftovers stays open.
+  - Status (2026-12-20): Remove leftovers is not in 0.1.8 (FR-019, plan.md D7). Its packaged case moves with T017 and T020. Target: 0.1.9.
 - [ ] T041 Write `tests/windows/submodule-manage-perf.test.ts`: SC-004 (Remove confirmation for a 10,000-file submodule within 500 ms) and SC-005 (first key within 100 ms after open), and no UI stall above 50 ms. Record cold and warm timings, CPU, and the complete process-tree memory during the Remove observe and the Add run (constitution VII). Depends on T040.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
+  - Status (2026-12-20): no run. 0.1.8 shipped 025 without the SC-004 and SC-005 measurements. Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T042 Run `bun test ./tests/windows/submodule-manage-packaged.test.ts` and `./tests/windows/submodule-manage-perf.test.ts` with `ARBARETO_APP_DIR` on an app-folder copy and `ARBARETO_PROFILE_ROOT` on a scratch folder. Check that the dry-run `ORIGIN` names the copy. Record build, OS version, architecture, and results in plan.md "Budgets". A missed budget stays a failure. Control mutation: move the first focus of the Remove modal to the confirm button in the app copy; the packaged focus case turns red. Depends on T040, T041.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
+  - Status (2026-12-20): no run. Target: 0.1.9 (user decision 2026-12-20).
 
 ---
 
@@ -213,13 +248,30 @@
 
 - [ ] T043 Run `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, the 025 `tests/git` files, and `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Record counts.
   - Open 2026-12-11: the queue ran the 025 `tests/git` files and two contract files only. It did not run `typecheck`, `export:schemas --check`, the full `test:contracts`, or `cargo test`.
-- [ ] T044 Add the user-visible CHANGELOG lines for Add, Synchronize, Initialize, and Remove (one version section, set at release time) and the README feature bullet.
+  - Status (2026-12-20): the 0.1.8 release record names the G2 `test:all` at 2c5d2eae and the Linux `cargo check` (007 research.md "v0.1.8 pre-tag verification"). It names no typecheck, no schema check, and no `cargo test` count for this feature. Target: 0.1.9.
+- [x] T044 Add the user-visible CHANGELOG lines for Add, Synchronize, Initialize, and Remove (one version section, set at release time) and the README feature bullet.
   - Open 2026-12-11: the version section is set at release time.
+  - Done (0.1.8, 2026-12-20): `CHANGELOG.md` section [0.1.8] has the Add, Remove, and Synchronize entries, with Initialize, and `README.md` "Features" has the Submodules bullet. "Remove leftovers…" (FR-019) has no entry, because 0.1.8 does not ship it.
 - [ ] T045 Dispatch `reviewer` for the batch: `ponytail-review`, correctness, security, heuristics, and `web-design-guidelines` for the UI diff, with destructive-operation scrutiny of Remove and Remove leftovers. Record findings in plan.md.
   - Open 2026-12-11: needs the `reviewer` run.
+  - Status (2026-12-20): the post-release review 2026-12-20 read the 025 service code and most of the 025 UI, with destructive-operation scrutiny of Remove (research.md "Post-release review 2026-12-20"). It did not read these 025 parts: the `SubmodulesGroup.tsx` row-menu gating, `src/frontend/submodules/texts.ts`, `AddSubmodulePanel.tsx` lines 60 to 111 (form labels, inline errors), the workbench mutation lock (FR-003 busy), and `reconcile`. Remove leftovers is not built, so it had no review. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20). The findings are T050 and T051.
 - [ ] T046 Run `/speckit-analyze` and `/speckit-converge` with `SPECIFY_FEATURE_DIRECTORY=specs/025-submodule-add-remove` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix CRITICAL and HIGH findings.
   - Open 2026-12-11: no record of a `/speckit-analyze` run exists. Gap: no case covers the Remove `folder-not-empty` refusal (FR-025). `/speckit-converge` did not run.
-- [ ] T049 Check whether the Submodules group lists again after an update run and after a trust approval. Both keep the old read trigger. Moved to 0.1.9 (release lead 2026-12-15).
+  - Status (2026-12-20): the post-0.1.8 analyze ran (local scratch analyze-0118/025-submodule-add-remove.md): 3 CRITICAL, 3 HIGH, 8 MEDIUM, 5 LOW. The record batch of 2026-12-20 closes the RECORD findings. C1 and C2 move to 0.1.9 (user decision 2026-12-20). H1 (FR-019) moves to 0.1.9 with T010, T011, T017, and T020. H2 is the 0.1.9 disposition on T023 to T025. H4 is the status of T045. Open items: the order of the Git reads and the folder check (T015), and the wording "no Git step" or "no Git process" (T018). The converge did not run. Target: 0.1.9.
+- [ ] T049 [US1] FR-006. Check whether the Submodules group lists again after an update run and after a trust approval in `src/frontend/submodules/SubmodulesGroup.tsx`. Both keep the old read trigger. Moved to 0.1.9 (release lead 2026-12-15).
+
+---
+
+## Phase 11: Post-release review findings (0.1.9)
+
+Source: the post-release review 2026-12-20 (research.md "Post-release review 2026-12-20", report in local scratch review-0118/024-025.md). Target: 0.1.9 (orchestrator default 2026-12-20).
+
+- [ ] T050 [US2] Fix the review nits (one task). Write a failing test first where the nit changes behavior.
+  - Nit 4 (FR-020): `src/git-service/submodule-manage.ts` reads the submodule HEAD twice per Remove review, and the step-1 re-check repeats both. Fix: pass the HEAD of the second read into `insideOf`. Keep `--branch` in `submoduleRemoveStatusArgs`, because its header bytes are inside the status digest that step 1 compares.
+  - Nit 5 (FR-025): `confirmPrograms` in `submodule-manage.ts` copies `confirmRun` of `submodule-update.ts`. Fix: export one helper (about 15 fewer lines).
+  - Nit 6 (FR-021, FR-030): `src/frontend/submodules/SubmoduleConfirm.tsx` always lists "Remove the submodule settings from the repository settings.", also when the review found no section (`RemoveBound.section` false, step 3 skipped). Fix: put `section` into the plan, and show the line only when it is true.
+  - Nit 7 (FR-060): on a Windows host, `componentsOf` (`submodule-review.ts`) applies the Windows name rules to a WSL path, so Add of `lib/a:b` and Remove of an existing WSL submodule at such a path refuse with `path`. The refusal is safe, but the rule is wrong. Fix: record the limit in FR-060, or give `path-name` in WSL.
+- [ ] T051 [US1] [US5] FR-012, FR-060. Review suspicion S1, not verified: `git submodule add` checks the path against the index without `--literal-pathspecs`. In WSL, a path that starts with `:(` passes the POSIX part of `pathReason`. The review expects `componentsOf` to refuse it first, so it found no failing case. Probe it first, then write a failing test if the path reaches Git.
 
 ---
 
@@ -231,6 +283,7 @@
 - US3 and US4 depend on Phase 3. Their frontend tasks build on the Remove confirmation component (T029).
 - US5 and Phase 9 run after all stories.
 - `tests/groups.json` edits are serial.
+- Note (2026-12-20): Phase 11 (T050, T051) waits for no task. FR-019 Remove leftovers (T010, T011, T017, T020) is not in 0.1.8 and moves to 0.1.9.
 
 ## Parallel example: User Story 2
 
@@ -248,18 +301,18 @@ T023, T024, T025, T026 (separate test files) in parallel → T027 → T028 → T
 | FR-004 | T004 to T007, T016, T024, T030 |
 | FR-005, FR-027 | T016, T025, T030, T034 |
 | FR-010 to FR-018 | T015, T016, T018, T019, T021, T022 |
-| FR-019 | T011, T017, T020, T021, T038 |
-| FR-020 to FR-026 | T023, T026, T027, T028, T029 |
-| FR-030 to FR-033 | T023, T024, T027, T029 |
+| FR-019 | T011, T017, T020, T021, T038 (not in 0.1.8; Target 0.1.9, note 2026-12-20) |
+| FR-020 to FR-026 | T023, T026, T027, T028, T029, T050 |
+| FR-030 to FR-033 | T023, T024, T027, T029, T050 |
 | FR-040 to FR-044 | T030 to T033 |
 | FR-050 to FR-052 | T034 to T037 |
-| FR-060 | T038, T039 |
+| FR-060 | T038, T039, T050, T051 (T038 and T039 not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
 | FR-061 | T030 |
 | FR-062, FR-063 | T021, T028, T032, T036, T040, T048 |
 | SC-001, SC-002 | all test tasks with their control mutations |
 | SC-003 | T025 |
-| SC-004, SC-005 | T041, T042 |
-| SC-006 | T038, T039 |
+| SC-004, SC-005 | T041, T042 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
+| SC-006 | T038, T039 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
 
 ## Implementation strategy
 

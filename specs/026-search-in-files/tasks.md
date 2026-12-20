@@ -38,12 +38,13 @@ description: "Task list for the Search in Files feature"
 
 ---
 
-Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
+Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T014 (the WSL probe) and the WSL route of T022. Both are User Story 5 work.
 
-- These tasks are User Story 5 (search in a WSL repository). They stay open. On a WSL repository, a search refuses with `SEARCH_UNSUPPORTED`. Windows repositories are not affected.
+- These tasks are User Story 5 (search in a WSL repository). They stay open. On a WSL repository, a search refuses with `WSL_UNSUPPORTED`. Windows repositories are not affected.
 - T024: only the `grepProbe` shell script moves. At HEAD 603c16b3, the `searchFiles` and `readWorkingFile` command wrappers exist.
 - Moved in part: T043 (the T040 file). The 002, 005, and 014 WSL suites stay in 0.1.8.
-- Note 2026-12-16: this note replaces the codes above. 0.1.8 refuses a WSL search with `WSL_UNSUPPORTED` and the approved text "Find in files is not available for WSL repositories yet." (user decision 2026-12-16).
+- Note 2026-12-16: 0.1.8 refuses a WSL search with `WSL_UNSUPPORTED` and the approved text "Find in files is not available for WSL repositories yet." (user decision 2026-12-16).
+- Record (2026-12-20): 0.1.8 ships this WSL refusal (commit 0834f05e). `src/frontend/history/SearchView.tsx` shows the text. `tests/git/grep-probe.test.ts` checks that a WSL search and a WSL `probeOnly` request refuse with `WSL_UNSUPPORTED` and start no Git process. `tests/contracts/search-view.test.tsx` checks that the probe and the search show the text. The G2 `test:all` at 2c5d2eae ran both files (007 research.md "v0.1.8 pre-tag verification": two `tests/wsl/autofetch.test.ts` test-fault reds, rerun of the changed files only).
 
 ---
 
@@ -51,11 +52,13 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 
 **Agent**: orchestrator-dispatched implementer (T001 to T003); frontend-implementer with the `arbareto-ux` skill, no code (T004); the main session presents the budgets and the user fixes them (T005).
 
-- [x] T001 Write `specs/026-search-in-files/spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/operations.md`, `quickstart.md`, `checklists/requirements.md`, and this file. Depends on nothing. Done 2026-12-10, uncommitted in the working tree.
+- [x] T001 Write `specs/026-search-in-files/spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/operations.md`, `quickstart.md`, `checklists/requirements.md`, and this file. Depends on nothing. Done 2026-12-10.
 - [ ] T002 After 014 task T004 lands (it appends "Ctrl+Shift+F stays reserved" to 013), append "Superseded in part by 026 (2026-12-10): …" at the end of each line of spec.md "Supersedes", after any other note: 002 Scope Boundaries (content filters) and FR-040; 004 FR-118; 005 FR-053, FR-054, and FR-056; 010 FR-011; 012 FR-022 and FR-045; 013 Scope Boundaries, FR-050, plan D11 `commitFileList` reserved keys, and tasks T050; 014 Scope Boundaries, FR-024, and FR-026; `docs/project-brief.md` "File archaeology" row. Find each line by its FR, section, or task ID first. Each cite is a rule line, never a heading. Depends on T001.
   - Open 2026-12-11: no test covers this task. It waits for 014 task T004.
+  - Status (2026-12-20): partly done. The "Superseded in part by 026" notes exist in the 013 and 014 spec, plan, and tasks files. The 002, 004, 005, 010, and 012 specs and `docs/project-brief.md` have none, though 0.1.8 changed them. The record batch of 2026-12-20 edits only 022 to 027. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T003 Run `/speckit-analyze` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001, T002. Agent: separate session.
   - Open 2026-12-11: no record of a `/speckit-analyze` run is cited. T002 is open.
+  - Status (2026-12-20): the post-0.1.8 analyze ran (local scratch analyze-0118/026-search-in-files.md): 2 CRITICAL, 1 HIGH, 13 MEDIUM, 4 LOW. The record batch of 2026-12-20 closes the RECORD findings. C1 moves to 0.1.9 (user decision 2026-12-20). H2 is the status of T041. The task stays open for T002. Target: 0.1.9.
 - [x] T004 Build the mockup through the `arbareto-ux` skill, in the batched review canvas of features 016 to 026: the boards of plan.md D8 (empty, running, results with the File tree line mark, working-tree result with the "Working file" pane and the changed-line notice, no match, canceled, limited, stderr notice, Git failed, text refusal, regex unavailable, constrained profile, row menu with reasons). Use the texts of plan.md D7 and clearly marked sample data. Record the user's answers in spec.md Clarifications and plan.md D7. Depends on T001. Blocks T025 to T034.
   - Open 2026-12-11: needs the mockup and the user review.
   - Decided 2026-12-11: the user approved the product questions and defaults of spec.md Clarifications and "Defaults chosen" as stated (C1 to C6, R4). The mockup review and the D7 texts stay open.
@@ -79,6 +82,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
   - Decided 2026-12-11: the main session accepted the observed result. Exit 128, 0 records, and non-empty stderr give `GIT_FAILED` under research.md R4. spec.md "Edge Cases" and research.md R4 record the fact. The **unverified** mark of R4 is closed with a dated note. No tick: a green run must verify this task.
 - [ ] T014 [P] [US5] Probe on `Ubuntu-26.04` with Git 2.55: the T010 facts inside the distro, `-P` availability, and the folding cases under `LC_ALL=C.UTF-8`. Record the results in research.md R3. `Local: WSL`.
   - Open 2026-12-11: needs a WSL run. The test queue does not run WSL tests.
+  - Status (2026-12-20): moved to 0.1.9 with User Story 5 (moved list, note 2026-12-20).
 
 ### Tests (write first)
 
@@ -90,6 +94,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: 1072 pass, 2 fail (the known-red bridge tests of T024); ORIGIN in the feature worktree. The task names no control.
 - [ ] T015 [P] Write failing tests in `tests/git/grep-args.test.ts` for `grepArgs` (plan.md D1): the exact argv for each scope, mode, and option; `-e` before the text; the full OID; `LC_ALL=C.UTF-8`. Add the hostile configuration fixture of plan.md D9 item 3 and compare its results with a clean fixture. Add a `core.fsmonitor` canary, a `filter.<x>.clean` and `smudge` canary, and a `diff.<x>.textconv` canary for both scopes: no canary runs after the trust approval path refuses, and the textconv canary never runs (spec FR-006).
   - Open 2026-12-11: queue run r1 on committed tree 4538571e: the argv, hostile configuration, and canary tests pass; ORIGIN in the feature worktree. Controls c1, c2, c3, and c6 red. Gap: no queued test asserts `LC_ALL=C.UTF-8` for the search process.
+  - Status (2026-12-20): 0.1.8 ships without the `LC_ALL=C.UTF-8` case for the search process. The fixed-text folding facts depend on that locale (research.md R3). The case stays open. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ### Implementation
 
@@ -102,6 +107,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 - [ ] T016 Implement `grepArgs` in `src/git-service/commands.ts`. Depends on T015, T010.
   - Open 2026-12-11: its test task T015 is open. No queued test asserts `LC_ALL=C.UTF-8` for the search process (T015 names it as a `tests/git/grep-args.test.ts` case).
   - Run 2026-12-11, tree 4538571e: r1, the `grepArgs` argv test passes. Controls c1 (drop `-I`), c2 (drop `--no-color`), and c3 (drop `--no-recurse-submodules`) turned red.
+  - Status (2026-12-20): 0.1.8 ships `grepArgs`. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T015 (the `LC_ALL` case). Target: 0.1.9.
 
 ---
 
@@ -113,6 +119,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 
 - [ ] T017 [P] [US1] [US2] [US4] Write failing oracle tests in `tests/git/file-search.test.ts` (spec SC-001, SC-002), and build fixture T100K for plan.md B2 and B3: commit search; working tree with changed, staged, deleted, untracked, and ignored files, with and without `--untracked`; a submodule; special paths; binary files; CRLF; long lines; the case fixture; regex mode; no match.
   - Open 2026-12-11: queue run r1 on committed tree 4538571e: the oracle tests of both scopes pass; ORIGIN in the feature worktree. Gap: fixture T100K is not built (`tests/git/file-search.test.ts` header).
+  - Status (2026-12-20): fixture T100K is still not built. 0.1.8 shipped without it. Target: 0.1.9 (user decision 2026-12-20).
 - [x] T018 [P] Write failing tests in `tests/git/file-search-bounds.test.ts` (spec FR-014, FR-019, SC-004): 10,001 matches, 65 MiB of output, a result over 8 MiB with long paths, Cancel, and the deadline. Each checks the kept count, the reason, and no Git process 5 s later.
   - Evidence 2026-12-11: queue run r2 on committed tree 4538571e: 4 pass, 0 fail; ORIGIN in the feature worktree. Controls c8 (10,001 matches) and c9 (65 MiB) red.
 - [x] T019 [P] Write failing tests in `tests/git/file-search-outcome.test.ts` (spec FR-015, FR-016, research R4): each outcome row, stderr with exit 0, stderr with exit 1 and no record (`GIT_FAILED`), stderr above 4 KiB, an invalid regex with exit 128, the probe refusals, `REPOSITORY_CHANGED`, `UNKNOWN_TARGET`, the working-tree search in an untrusted repository with `core.fsmonitor` set (refused before Git starts), and service logs that hold no search text, line text, or file content (spec FR-028).
@@ -125,10 +132,13 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 - [ ] T020 Implement `searchFiles` in `src/git-service/file-search.ts` and register it in `src/git-service/operations.ts`. Depends on T017, T018, T019.
   - Open 2026-12-11: its dependency T017 is open. Fixture T100K is not built (`tests/git/file-search.test.ts` header).
   - Run 2026-12-11, tree 4538571e: r1 1072 pass, 2 fail (known-red bridge tests of T024); r2 4 pass, 0 fail. Controls c6, c8, and c9 turned red; they cover T015 and T018 cases, not T017.
+  - Status (2026-12-20): 0.1.8 ships `searchFiles`. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T017 (fixture T100K). Target: 0.1.9.
 - [ ] T022 Implement `readWorkingFile` in `src/git-service/working-file.ts`, with the WSL route of `wsl-files.ts`. Depends on T021.
   - Open 2026-12-11: queue run r1 on committed tree 4538571e: the T021 tests pass; controls c7, c10, and c11 red. Gap: the WSL route needs a WSL run (T040).
+  - Status (2026-12-20): 0.1.8 ships `readWorkingFile` for Windows repositories. The WSL route moves to 0.1.9 with User Story 5 (moved list, note 2026-12-20).
 - [ ] T023 Control mutations (plan.md D9 item 8), one at a time, each with a red run and a restore: drop `-I`, drop `--no-color`, drop `--no-recurse-submodules`, split the name at `:`, remove the `\E` refusal, skip the trust gate, and skip the `changed` compare. Record each red test name in research.md. Depends on T020, T022.
   - Open 2026-12-11: controls c1 to c7 red in queue run r1 on committed tree 4538571e. research.md does not yet hold the red test names.
+  - Status (2026-12-20): research.md still does not hold the red test names of controls c1 to c7. The record batch of 2026-12-20 did not copy them. Target: 0.1.9 (orchestrator default 2026-12-20).
 
 ---
 
@@ -136,6 +146,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 
 - [ ] T024 Add command wrappers for `searchFiles` and `readWorkingFile` in `src-tauri/src/` on the 014 `readTree` pattern, and regenerate the schema export. Add the `grepProbe` WSL script to the shell script allow-list (plan.md D4). `Local: Rust`. Depends on T007.
   - Open 2026-12-11: needs the Rust shell. Queue run r1 has 2 known-red bridge tests until this task: "the command list in build.rs covers each operation" and "each operation function sends a valid envelope to its snake_case command".
+  - Status (2026-12-20): the `searchFiles` and `readWorkingFile` wrappers exist (`src-tauri/build.rs`, `src-tauri/src/ipc.rs`). The "needs the Rust shell" note is stale. Open part: the `grepProbe` WSL script only, moved to 0.1.9.
 
 ---
 
@@ -148,20 +159,26 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 - [ ] T025 [P] [US1] [US2] [US4] Write failing DOM tests in `tests/contracts/search-view.test.tsx`: each plan.md D8 state and D7 text; the options and the scope picker; the field refusals; the summary count is not final while running; the late response of an older search changes nothing; the results list is one Tab stop with roving focus; group expand and collapse; accessible names and tooltips.
   - Open 2026-12-11: waits for T004 and T024. No DOM test exists.
   - Update 2026-12-11 (late batch): T004 is done (plan.md D7, D8). T024 still blocks.
+  - Status (2026-12-20): `tests/contracts/search-view.test.tsx` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The "No DOM test exists" note and the T024 block are stale. Open: a recorded run that names this task. Target: 0.1.9.
 - [ ] T026 [P] [US1] Write failing tests in `tests/contracts/shortcuts-026.test.ts`: Ctrl+Shift+F opens the view on each non-editable History focus and does nothing in an editable field or during a composition; Enter in the field during a composition starts no search; Escape cancels a running search in the field and returns to History outside it; F3 and Shift+F3 move between match rows; B and D act only in the results list; "Find in files…" shows in the 013 group 2 slot and in the commit row menu.
   - Open 2026-12-11: waits for T004 and T024.
   - Update 2026-12-11 (late batch): T004 is done (plan.md D7a). T024 still blocks.
+  - Status (2026-12-20): `tests/contracts/shortcuts-026.test.ts` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The T024 block is stale. Open: a recorded run that names this task. Target: 0.1.9.
 
 ### Implementation
 
 - [ ] T027 Implement `src/frontend/state/file-search.ts`. Depends on T025.
   - Open 2026-12-11: waits for T025.
+  - Status (2026-12-20): 0.1.8 ships `src/frontend/state/file-search.ts`. The G2 `test:all` at 2c5d2eae ran its tests. Open: T025. Target: 0.1.9.
 - [ ] T028 Implement `src/frontend/history/SearchView.tsx` and its place in `HistoryView.tsx`, as `BlameView` replaces the History list. Depends on T025, T027.
   - Open 2026-12-11: waits for T025.
+  - Status (2026-12-20): 0.1.8 ships `SearchView.tsx` in History. The G2 `test:all` at 2c5d2eae ran its tests. Open: T025 and T027. Target: 0.1.9.
 - [ ] T029 Add Ctrl+Shift+F, B, D, and F3 in the results scope to `src/frontend/keyboard/shortcuts.ts`, and the menu items. Remove Ctrl+Shift+F from the 013 reserved keys. Depends on T026, T028.
   - Open 2026-12-11: waits for T026.
+  - Status (2026-12-20): 0.1.8 ships the keys and the menu items. The G2 `test:all` at 2c5d2eae ran their tests. Open: T026 and T028. Target: 0.1.9.
 - [ ] T030 Add the 026 test files to `tests/groups.json`. Not `[P]`. Depends on T025, T026.
   - Open 2026-12-11: waits for T025 and T026.
+  - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran the 026 test files through `tests/groups.json` (007 research.md "v0.1.8 pre-tag verification"). Open: T025 and T026. Target: 0.1.9.
 
 ---
 
@@ -179,6 +196,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
   - Open 2026-12-11: waits for T031.
   - Partly done (2026-12-15): B shows "Blame shows committed lines. Search a commit to blame this line.". D selects the first status row of the path and opens the Commit view. Without that row in a complete status read, D shows "This file has no working changes.". An incomplete status read gives no reason. Open part: plan.md D5 note asks T033 to replace the stand-in `WorkingFilePane` with the 014 content renderer. 014 is merged, but the stand-in stays, so T033 stays open.
   - Closed 2026-12-15: the user approved the three D7 texts. A commit that the shown History list does not hold shows the 019 notice with its actions in the search view (`goToOid`). A limited listing gives "This commit lists too many files. Arbareto cannot open this match.". An incomplete or absent status read gives "The list of changed files is not complete. Arbareto cannot show this diff.". Evidence: `tests/contracts/search-targets.test.tsx`, one case per reason, red before the change and green after it. A control that removes the status reason turns its case red.
+  - Status (2026-12-20): the "Closed" line closes the D7 reason texts only. The remaining part is the stand-in `WorkingFilePane` (`src/frontend/history/SearchView.tsx`), which plan.md D5 asks T033 to replace with the 014 content renderer. The stand-in ships in 0.1.8. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T046 Mark the match line for assistive technology and forced colors (plan.md D5 note 2026-12-15, D7 "Match line") in `TreeFileView.tsx`, `SearchView.tsx`, and `index.css`.
   - Done (2026-12-15): the marked line has `aria-current="true"`, a visually hidden "Match line" name, and a left bar that forced colors draw in `Highlight`. Evidence: two cases in `tests/contracts/search-targets.test.tsx` (File tree content and Working file pane), red before the change and green after it.
 - [ ] T034 Control mutation: compare the line bytes always as `same` in the renderer path, then restore. T031 must turn red. Depends on T032, T033.
@@ -190,20 +208,24 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 
 **Agent**: implementer writes; scout runs. `Local: Windows`, `Local: package`. Depends on T034 and the 012 app-folder override.
 
-- [ ] T035 [P] [US1] [US3] [US4] Write `tests/windows/file-search-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: Ctrl+Shift+F delivery to the page (`keydown`, `ctrlKey`, `shiftKey`, `repeat` false) on each focus scope of plan.md D7a; the IME record of constitution 4.1.0 VI for Ctrl+Shift+F on each D7a scope, and for B, D, F3, and Shift+F3 on the results list (`Input.imeSetComposition` starts no composition, keys arrive with `isComposing` false, the engine source cited); the menu items by right click, Shift+F10, and the Menu key; the search, Cancel, and targets on a fixture.
+- [ ] T035 [P] [US1] [US3] [US4] Write `tests/windows/file-search-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: Ctrl+Shift+F delivery to the page (`keydown`, `ctrlKey`, `shiftKey`, `repeat` false) on each focus scope of plan.md D7a; the IME record of constitution VI for Ctrl+Shift+F on each D7a scope, and for B, D, F3, and Shift+F3 on the results list (`Input.imeSetComposition` starts no composition, keys arrive with `isComposing` false, the engine source cited); the menu items by right click, Shift+F10, and the Menu key; the search, Cancel, and targets on a fixture.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Evidence 2026-12-15: the smoke part `tests/windows/file-search-packaged.test.ts` (commit 8cd8150c) gives 2 pass on the app copy built from be6378bd. On the app copy from 4220ea08 the B and D case failed: the results list opened nothing (fixed by T031, T032). Open: the IME records, the menu by right click, Shift+F10, and the Menu key, each D7a scope, and a packaged control run.
   - Update 2026-12-16: the smoke part `tests/windows/file-search-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The IME records of this task and of T036 moved to 0.1.9 (user decision 2026-12-16). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The menu keys, each D7a scope, and the packaged control run stay open.
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 2 pass, 0 fail, 0 skip. The other open parts stay open.
-- [ ] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution 4.1.0 VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
+  - Status (2026-12-20): open parts: the menu keys, each D7a scope, and the packaged control run. Target: 0.1.9 (orchestrator default 2026-12-20).
+- [ ] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
-- [ ] T037 Check the T035 record against constitution 4.1.0 VI. Record "OBSERVATION T037: IME record meets VI 4.1.0" in research.md R7, or name the missing part and stop. Depends on T035.
+- [ ] T037 Check the T035 record against constitution VI. Record "OBSERVATION T037: IME record meets VI 4.1.0" in research.md R7, or name the missing part and stop. Depends on T035.
   - Open 2026-12-11: needs the T035 record.
+  - Status (2026-12-20): the T035 IME record moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9.
 - [ ] T038 Budget gate: check that research.md holds the T005 approval and that plan.md "Budgets" and spec.md SC-005 hold the fixed values. When any is missing, stop and report; no measurement runs.
   - Open 2026-12-11: needs the T005 budget decision. Update 2026-12-11 (late batch): T005 is done; research.md "Approvals", plan.md "Budgets", and spec.md SC-005 hold the approval. The gate check itself has not run.
+  - Status (2026-12-20): the gate check did not run. Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T039 Write `tests/windows/file-search-perf.test.ts` with the T005 budgets B1 to B7: cold and warm, next to Git's own `git grep` time, CPU and memory by the 002 rule. Depends on T038.
   - Open 2026-12-11: needs packaged runs and the T005 budgets. Update 2026-12-11 (late batch): T005 is done. Packaged runs and T038 still block.
+  - Status (2026-12-20): no run. 0.1.8 shipped 026 without the B1 to B7 measurement (SC-005, FR-027). Target: 0.1.9 (user decision 2026-12-20).
 
 ---
 
@@ -220,6 +242,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 
 - [ ] T041 Independent review: dispatch `reviewer` on the WP1 to WP7 diff. It runs `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines` for the UI diff. Explicit scrutiny: the argv against repository configuration, the record parser, the outcome table, the trust gate, and that no outcome rests on message text. Record the findings in research.md.
   - Open 2026-12-11: needs the `reviewer` run.
+  - Status (2026-12-20): the post-release review 2026-12-20 read the 026 code of v0.1.7..v0.1.8 with the explicit scrutiny of this task (research.md R9). It did not read the regenerated schemas in `src/contracts/schemas/` and the 001 session log path for `stderrText`. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20). The findings are T047 and T048.
 - [ ] T042 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, and run `bun run test:windows` for the T035 and T039 files and the 005, 013, and 014 packaged tests. Each run prints `ORIGIN` with the SHA-256. Depends on T041.
   - Open 2026-12-11: needs packaged runs.
 - [ ] T043 WSL run: the T040 file and the 002, 005, and 014 WSL suites, alone on the host. Record the results in research.md. Depends on T041. Agent: scout.
@@ -231,11 +254,21 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 
 ---
 
+## Phase 10: Post-release review findings (0.1.9)
+
+Source: the post-release review 2026-12-20 (research.md R9, report in local scratch review-0118/026-late.md). Target: 0.1.9 (orchestrator default 2026-12-20).
+
+- [ ] T047 Review should-fix (spec FR-028): the 018 command log records the search text. The 018 runner proxy (`recordCalls`) keeps the grep argv `... -e <text> --untracked --` in memory, and Save as writes it to a file. 018 redacts only URL user information. Case: a working-tree search for `sk_live_abc123` puts that text in the command log. Smallest fix: in `src/git-service/command-log.ts` `cutArguments`, show the argument after each `-e` of a search call (`environmentPolicy` `search`) as `<search text>`, with one test. This also hides the History `--grep` text. In the same task, fix the false comment at `src/git-service/file-search.ts:5` ("No log entry, cause, or diagnostic holds it."). Alternative: amend FR-028 by user decision so that it allows the in-memory 018 command log. Cross-reference: 018 tools integration owns the command log (specs/018-tools-integration). Agent: implementer.
+- [ ] T048 Review suspicion, not verified (spec FR-029, SC-006): `FileLines` in `src/frontend/history/SearchView.tsx` is a focusable `div` (`tabIndex=0`, `aria-labelledby`) without a role. Some screen readers ignore the name of a `div` without a role. Check it with Narrator in the packaged app. If the name is not read, give the region a role (for example `region` or `document`) and add a DOM test. Agent: frontend-implementer.
+
+---
+
 ## Dependencies and parallel work
 
 - WP0 → WP1 → WP2 → WP3 → WP4 → WP5 → WP6 → WP8. WP7 runs after WP2 and before WP8.
 - T004 (mockup) gates every UI task (T025 to T034). T005 (budgets) gates every measurement. Update 2026-12-11 (late batch): T004 and T005 are done.
 - Inside each "Tests" group, `[P]` tasks run in parallel. Implementation tasks run one at a time.
+- Note (2026-12-20): Phase 10 (T047, T048) waits for no task. T044 and T045 run after T047 and T048.
 
 ## Requirement coverage
 
@@ -251,18 +284,18 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040.
 | FR-015, FR-016 | T011, T019, T020 |
 | FR-017 to FR-019 | T018, T025, T026, T027 |
 | FR-020 to FR-025 | T021, T022, T031 to T034, T046 |
-| FR-026 | T014, T022, T040, T043 |
-| FR-027 | T039 |
-| FR-028 | T019 (log check), T041 |
-| FR-029 | T025, T035 |
+| FR-026 | T014, T022, T040, T043 (moved to 0.1.9, user decision 2026-12-15; 0.1.8 ships the `WSL_UNSUPPORTED` refusal, see the moved list record) |
+| FR-027 | T039 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
+| FR-028 | T019 (log check), T041, T047 |
+| FR-029 | T025, T035, T048 |
 | SC-001 | T017 |
 | SC-002 | T010, T014, T017 |
 | SC-003 | T006, T019 |
 | SC-004 | T018 |
-| SC-005 | T005, T038, T039 |
+| SC-005 | T005, T038, T039 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
 | SC-006 | T025, T035 |
 | SC-007 | T031 |
-| SC-008 | T040, T043 |
+| SC-008 | T040, T043 (moved to 0.1.9, user decision 2026-12-15) |
 | SC-009 | T041 |
 
 ## Implementation strategy

@@ -6,6 +6,8 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
+**Scope note 2026-12-15 (user decision)**: User Story 5 (search in a WSL repository) moves to 0.1.9. 0.1.8 refuses a WSL search and a WSL `probeOnly` request with `WSL_UNSUPPORTED` and the text "Find in files is not available for WSL repositories yet." (user decision 2026-12-16). Moved tasks: T014, T024 (`grepProbe` only), the WSL route of T022, T040, and the T040 part of T043 (tasks.md moved list).
+
 **Mockup**: approved by the user 2026-12-11 (late batch): local scratch mockup, boards S1 to S8 (task T004). The texts of D7 and the answers in D7a and D8 are approved. The user approved the defaults of spec.md on 2026-12-11.
 
 ## Summary
@@ -51,8 +53,8 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | Two new read operations with zod schemas (contract Δ1, Δ2). The service validates the scope, the text, and the flags before any Git process. Each read has a bound, a deadline, and Cancel. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own `git grep -z -n --column -I` in real disposable repositories (D8). | Pass |
 | V. Untrusted repositories | Fixed flags override color, submodule recursion, textconv, and pattern type (research R2). The commit search reads raw blobs. The working-tree search ran a `core.fsmonitor` canary (research R2), so it needs the trust approval of the `reads` class first (`src/git-service/trust.ts`). Paths and lines show as plain text. Stderr shows as plain text without classification. | Pass |
-| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). WSL tests on `Ubuntu-26.04` (WP7). Ctrl+Shift+F acts only on a non-editable focus: T035 records the CDP evidence of constitution 4.1.0 VI, and T037 checks it. The text field is editable: T036 keeps the full IME evidence for Enter. | Open until T035 to T037 |
-| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 are approved by the user 2026-12-11 (T005), before any measurement. | Pass |
+| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). WSL tests on `Ubuntu-26.04` (WP7). Ctrl+Shift+F acts only on a non-editable focus: T035 records the CDP evidence of constitution VI, and T037 checks it. The text field is editable: T036 keeps the full IME evidence for Enter. Note (2026-12-20): 0.1.8 refuses WSL repositories with `WSL_UNSUPPORTED` (user decision 2026-12-16), so the WP7 WSL tests (T040, T043) move to 0.1.9. The IME evidence of T035 and T036 is waived for 0.1.8 (user decision 2026-12-16). | Not verified (v0.1.8): open T035 to T037, T040, T043. Target: 0.1.9 |
+| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 are approved by the user 2026-12-11 (T005), before any measurement. Note (2026-12-20): no B1 to B7 measurement ran, and fixture T100K is not built (T017, T038, T039 open). | Not verified (v0.1.8): open T038, T039. Target: 0.1.9 (user decision 2026-12-20) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/026-search-in-files`. The contract lists only deltas. Earlier specs get "Superseded in part by 026" notes (T002). | Pass |
 
@@ -257,6 +259,8 @@ Proposed values. The user approves or changes them in T005, before any measureme
 | B6 | Memory of a limited result (10,000 matches) | the view adds at most 64 MiB to the Arbareto processes |
 | B7 | Responsiveness | the 001 SC-005 targets during every search (spec FR-027, 002 FR-052) |
 
+Release 0.1.8 (2026-12-20): 0.1.8 shipped 026 with no packaged measurement of B1 to B7, and fixture T100K is not built (T017, T039 open). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
+
 ## Open items and orchestrator defaults
 
 - The defaults of spec.md "Defaults chosen" are approved by the user 2026-12-11.
@@ -286,4 +290,4 @@ No agent context file changes.
 |---|---|---|
 | Grep probe | No Git signal reports PCRE2 or the case folding (research R3) | Trusting `-P` and `-i` gives wrong answers on another Git build |
 | Working-file read | Commit content reads cannot show a working file | Mapping to HEAD lines is wrong after an edit (research R6) |
-| Rows VI and VII open | They close in T035 to T037 and T005 | Constitution 4.1.0 VI and VII require the evidence before release Update 2026-12-11 (late batch): row VII passes after T005; only row VI stays open until T035 to T037. |
+| Rows VI and VII open | They close in T035 to T037 and T005 | Constitution 4.1.0 VI and VII require the evidence before release Update 2026-12-11 (late batch): row VII passes after T005; only row VI stays open until T035 to T037. Note (2026-12-20): row VII is not verified (v0.1.8): T005 approved the budgets, but no measurement ran (T038, T039). Row VI also waits for T040 and T043. Target: 0.1.9. |

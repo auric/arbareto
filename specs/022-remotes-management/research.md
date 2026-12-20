@@ -82,3 +82,12 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 - **Tracking count**: builtin/remote.c `rm` keeps a reference that another remote also fetches into. So the row count and the Remove review count only the references that no other remote's fetch refspec matches. With remotes `a` and `a/b`, `refs/remotes/a/b/y` counts for neither.
 - **Repository file entries**: The `-z` listing gives no "included" flag. A second read, `config list --local --no-includes`, gives the origin of the repository configuration file itself (004 plan.md D11).
 - **Legacy remotes**: Probe on Git 2.56.0.windows.2: `git remote` lists no `.git/remotes` or `.git/branches` remote. Git reads such a file only on a lookup by name, with a removal warning. So the list never holds a legacy remote, and `legacy-remote` stays only for a name without a configuration section. R1 "Legacy remotes" does not hold on this Git.
+
+## R9. Post-release review 2026-12-20
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 022 commits (merge bbf06876 and the later fixes). Static review, no runs. Files read: `remotes.ts`, `remotes-prune.ts`, `workbench-review.ts`, `sync.ts`, `command-log.ts`, `session.ts`, `settings.rs`, `process_requests.rs`, `RemotesPage.tsx`, `trust/ask.ts`, `envelope.ts`, and the 022 contracts.
+- Not in the report's file list (the report has no "not checked" list): `ReferencesSidebar.tsx`, `remote-texts.ts`, `state/workbench.ts`, `requests.ts`, `bridge.ts`, `Workbench.tsx`, `SettingsView.tsx`, `SettingsDialog.tsx`, `OperationStatus.tsx`, `sync-review.ts`, `worktrees.ts`, `git-runner.ts`, `native-runner.ts`, and the shell files `close.rs`, `ipc.rs`, `lib.rs`, `schema.rs`, and `service.rs`. So tasks.md T033 stays open.
+- Verdict: ship (already shipped). 022 counts: must-fix 0, should-fix 0, nit 2, suspicions 3 (not verified). No heuristic found.
+- Nit 2 (stale FR-024 sentences) is fixed in spec.md on 2026-12-20. Nit 3 (dead `legacy-remote` path) is tasks.md T044. The suspicions are T045 (partial `update-ref --stdin` result), T046 (Rename `a` to `a/b`), and T047 (stale key file entries).
+- Verify-fixed, early review 2026-12-10 (14 items): must-fix 1 to 3 fixed, should-fix 4 to 10 fixed, nits 13 and 14 fixed. Nit 12 (dead legacy path) is not fixed (T044). Nit 11 (row tracking count) was not checked against the spec text.
+- Report in local scratch review-0118/017-022.md.

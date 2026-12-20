@@ -8,7 +8,7 @@
 
 **Status**: Draft
 
-Scope note 2026-12-15 (user decision): the whole feature moves to 0.1.9. 0.1.8 does not ship interactive rebase. The Integrate panel keeps its "Interactive" option with the reason "Not in this version". The requirements stay.
+Scope note 2026-12-15 (user decision): the whole feature moves to 0.1.9. 0.1.8 does not ship interactive rebase. The Integrate panel keeps its "Interactive" option with the reason "Not in this version". The requirements stay. Note (2026-12-20): T028 (commit 73592107) put the D10 service rule into 0.1.8. The 0.1.8 service allows file, hunk, and line staging at an Edit stop of any rebase (`file-publish.ts`, `hunk-publish.ts`, `editStop`). The 0.1.8 renderer blocks staging in every rebasing state (`src/frontend/changes/HunkControls.tsx:54-57`), so users cannot reach it until 0.1.9. No 0.1.8 CHANGELOG line and no 001 FR-016 note record the service rule (T051).
 
 **Input**: User description (2026-12-10, Git Extensions parity decision): "Interactive rebase from a History commit. An in-app todo editor with pick, reword, edit, squash, fixup, and drop, and reorder by keyboard and drag. Then run `git rebase -i` with `GIT_SEQUENCE_EDITOR` set to an app-owned program that writes the prepared todo, never a user shell string. Reword through a `GIT_EDITOR` that the app controls. Autosquash support. The stop states: conflict (reuse the 004 conflict guidance), `edit` stop, and failed `exec` (out of scope: no exec lines), with Continue, Skip, and Abort. State detection comes only from authoritative facts. Refuse a range with merges unless the user selects Rebase merges. Rewrite published commits only after an explicit confirmation. Read Git state again after any interruption."
 

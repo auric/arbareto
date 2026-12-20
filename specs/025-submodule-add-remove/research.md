@@ -104,3 +104,12 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 8. `errors.ts` has no `INVALID_INPUT`. An input refusal of Add uses `UNSUPPORTED_SUBMODULE` with the input reason (`url-*`, `path`, `path-name`, `branch`). A URL above 2,048 bytes gets `INVALID_REQUEST` from the payload schema.
 9. Phases: Remove, Sync, and Initialize steps use the new phase `integrate` (counters `step`, `stepCount`). Add uses phase `update` with the row path and the percent, so its step runs under the `network` policy.
 10. Probed (R1 "Trust class"): the clone reads no parent-local `core.sshCommand`, `credential.*`, `protocol.*.allow`, or `url.*.insteadOf` setting. Not probed: `http.*` settings.
+
+## R10. Post-release review 2026-12-20
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 025 parts (693e335e, 69a5bfec, dd521282, 4e0ef070, bc5f0c3e, 6e9056df, 9bc6a0ab, abe73c68, 38a00490, merge 2d79594a, 7b208a7d, dd25b103, e0bb7500). Static review, no runs. Skills: `ponytail-review`, `web-design-guidelines`. Destructive-operation scrutiny of Remove.
+- Not read: the `SubmodulesGroup.tsx` row-menu gating, `src/frontend/submodules/texts.ts`, `AddSubmodulePanel.tsx` lines 60 to 111, the workbench mutation lock (FR-003 busy), and `reconcile`. Remove leftovers (FR-019) is not built, so the review did not count it. So tasks.md T045 stays open.
+- Verdict: ship (already shipped). 025 counts: must-fix 0, should-fix 0, nit 4, suspicions 1 (not verified). No heuristic found.
+- Nits 4 to 7 are tasks.md T050. Suspicion S1 (a WSL path that starts with `:(`) is T051.
+- Verify-fixed, early review 2026-12-10 (must-fix 2, should-fix 9, nit 3): M1, M2, S3, S5, S6, S7, S9, S11, N12, N13, and N14 are fixed. S4 is resolved by the R1 probe; `http.*` is not probed. S8 holds in the shipped code (`READ_OPTIONS` carries `--literal-pathspecs`). S10 is mitigated: the renderer never offers Remove leftovers. The lean `confirmPrograms` copy is not fixed (T050 nit 5).
+- Report in local scratch review-0118/024-025.md.

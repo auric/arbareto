@@ -37,8 +37,8 @@ Add a Remotes page to the 004 Settings view and remote row actions to the Refere
 | III. Validated Boundaries | Pass | Typed operations (contracts Δ3). Argument arrays with `--`. Snapshot token stale check (FR-009). Bounds D6. |
 | IV. Real Git State | Pass | Oracle tests on copies (SC-001), external-change and interruption tests (T010, T014, T017). |
 | V. Untrusted Repos, Credentials | Pass | Redaction at the service boundary (FR-003, contracts Δ4). Helper URLs named (FR-005, FR-008). Trust for the Prune check, and workbench trust for Rename, Remove, and the Prune apply step (R6). Names and URLs render as plain text. |
-| VI. Platform Evidence | Pass | Packaged tasks T025 to T030. WSL tasks T031, T032. |
-| VII. Accessible, Measured | Pass | Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). Decision 2026-12-11 (main session): "Budgets" B1 to B11 cover input latency, UI stalls, cold and warm timings, CPU, and process-tree memory, fixed before T025 runs. The page has two Tab stops (FR-026, D10). Note (2026-12-13): B11 records the sidebar `listRemotes` read (D14). |
+| VI. Platform Evidence | Not verified (v0.1.8) | Packaged tasks T025 to T030. WSL tasks T031, T032. Note (2026-12-20): open tasks T025 to T029, T031, T032. T026 forced colors and contrast and T030 IME moved to 0.1.9 (user decision 2026-12-16). The code has no WSL refusal, so 0.1.8 runs the Remotes actions on WSL repositories untested. Target: 0.1.9 (user decision 2026-12-20). |
+| VII. Accessible, Measured | Not verified (v0.1.8) | Note (2026-12-20): no SC-008 measurement ran (T025, T029 open). T026 forced colors and contrast and T030 IME moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9 (user decision 2026-12-20). Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). Decision 2026-12-11 (main session): "Budgets" B1 to B11 cover input latency, UI stalls, cold and warm timings, CPU, and process-tree memory, fixed before T025 runs. The page has two Tab stops (FR-026, D10). Note (2026-12-13): B11 records the sidebar `listRemotes` read (D14). |
 | VIII. Locked Dependencies | Pass | No dependency change. |
 | IX. One Process | Pass | Spec Kit artifacts only. |
 
@@ -200,6 +200,8 @@ Open (2026-12-11): SC-008 names no M or L base fixture, so B8 has no selected ce
 Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB. The Remotes page reads only the Git configuration, the `git remote` list, and the `refs/remotes/` refs. This closes the open B8 item and unblocks T025.
 
 A missed budget stays a failure unless an explicit product trade-off approves a changed target (constitution VII).
+
+Release 0.1.8 (2026-12-20): 0.1.8 shipped 022 with no packaged measurement of B1 to B11 (T025, T029 open). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
 
 ## Mockup needed
 

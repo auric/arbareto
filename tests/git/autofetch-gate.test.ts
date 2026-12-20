@@ -496,7 +496,9 @@ caseTest(TASK, "`helper`: a path, arguments, a shell snippet, and a URL section 
     expect(JSON.stringify([ran.results, ran.service.log()])).not.toContain("s3cr3t");
   });
   await gateCase("t027-helper-url", { global: '[credential "https://h.example"]\n\thelper = osxkeychain\n' }, noFetch("helper", "osxkeychain"));
-}, 240_000);
+  // XCU 2.2.1: the backslash quotes the space, so the program word is the full path.
+  await gateCase("t027-helper-escaped-space", { setup: (h, clone) => gitRun(h, clone, ["config", "credential.helper", "C:/Program\\ Files/Git/mingw64/bin/git-credential-manager.exe"]) }, noFetch("helper", "C:/Program Files/Git/mingw64/bin/git-credential-manager.exe"));
+}, 320_000);
 
 caseTest(TASK, "default 2026-12-14: a `credential.helper` key without a value skips with `helper` and the event has no value", ["shell-double"], async () => {
   // git-config(1): a key without `=` is a boolean true. The listing gives it no value.

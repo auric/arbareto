@@ -8,9 +8,10 @@
 // Control: drop `GCM_INTERACTIVE` from the `background` export of src/contracts/wsl-process.json. The export case must turn red.
 
 import { expect } from "bun:test";
+import wslProcess from "../../src/contracts/wsl-process.json";
 import type { BackgroundResult, NetworkFacts } from "../../src/git-service/background-fetch";
 import { serviceEnv } from "../git/fixture-root";
-import { gitRun, type GitHost } from "../git/remote-fixtures";
+import { gitOut, gitRun, type GitHost } from "../git/remote-fixtures";
 import { openService, type Service } from "../git/service-harness";
 import { gitExe, reviewed, sendSync, until } from "../git/sync-harness";
 import { printOrigin } from "../origin";
@@ -28,6 +29,8 @@ const METERED: NetworkFacts = { ...FACTS, costType: "fixed" };
 const BACKGROUND_ONLY = ["GCM_INTERACTIVE", "SSH_ASKPASS_REQUIRE"];
 // Contract Δ5: only the background argv carries `-c credential.interactive=never`, and Git exports `-c` values to its children in this variable.
 const FROM_ARGV = "GIT_CONFIG_PARAMETERS";
+// The names that an `export` of the wrapper text sets. Each wsl.exe start has its own INVOCATION_ID and WSL_INTEROP, so the compare uses only these.
+const WRAPPER_EXPORTS = new Set(wslProcess.wrapper.flatMap((line) => [...(line.split(/\bexport /)[1] ?? "").matchAll(/\b([A-Z_][A-Z0-9_]*)=/g)].map((m) => m[1]!)));
 const EVENT_MS = 60_000;
 
 function fakeClock() {
@@ -132,7 +135,8 @@ W("the `background` wrapper mode exports GCM_INTERACTIVE and SSH_ASKPASS_REQUIRE
     console.log(`OBSERVATION ${TASK}: background ${BACKGROUND_ONLY.map((k) => `${k}=${background[k]}`).join(" ")} GIT_TERMINAL_PROMPT=${background.GIT_TERMINAL_PROMPT}; user GIT_TERMINAL_PROMPT=${user.GIT_TERMINAL_PROMPT}; differing ${JSON.stringify(differing)}`);
     expect([background.GIT_TERMINAL_PROMPT, user.GIT_TERMINAL_PROMPT]).toEqual(["0", "0"]);
     expect(BACKGROUND_ONLY.map((k) => background[k])).toEqual(["never", "never"]);
-    expect(differing.filter((k) => k !== FROM_ARGV)).toEqual(BACKGROUND_ONLY.toSorted());
+    expect(BACKGROUND_ONLY.map((k) => k in user)).toEqual([false, false]);
+    expect(differing.filter((k) => k !== FROM_ARGV && WRAPPER_EXPORTS.has(k))).toEqual(BACKGROUND_ONLY.toSorted());
   });
 });
 
@@ -148,8 +152,11 @@ W("gate reasons in a WSL repository: an SSH URL gives `ssh-program`, the `/mnt/c
   gitRun(h, ssh.clone, ["remote", "set-url", "origin", "ssh://git@127.0.0.1:1/r.git"]);
   const helper = remote(h, "helper");
   const GCM = "/mnt/c/Program Files/Git/mingw64/bin/git-credential-manager.exe";
+  // gitcredentials(7): Git runs an absolute helper path through the shell, so the space needs a backslash (GCM WSL docs form).
+  const GCM_VALUE = "/mnt/c/Program\\ Files/Git/mingw64/bin/git-credential-manager.exe";
   gitRun(h, helper.clone, ["remote", "set-url", "origin", "http://127.0.0.1:1/r.git"]);
-  gitRun(h, helper.clone, ["config", "credential.helper", GCM]);
+  gitRun(h, helper.clone, ["config", "credential.helper", GCM_VALUE]);
+  expect(gitOut(h, helper.clone, ["config", "--get", "credential.helper"]).trim()).toBe(GCM_VALUE);
   const trust = remote(h, "trust");
   gitRun(h, trust.clone, ["config", "remote.origin.uploadpack", "git-upload-pack"]);
   await withBackground(w, "t047-gates", FACTS, async (s, fire, results) => {

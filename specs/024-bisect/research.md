@@ -113,3 +113,12 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 - Nits 1 to 3 are tasks.md T094. Suspicion S2 (the bar marks an old HEAD) is T095.
 - Verify-fixed, early review 2026-12-10 (must-fix 0, should-fix 3, nit 6): S1 (merge-base bound), S3 (symref bisect record), N6, N7, and N9 are fixed. S2 (lone `BISECT_LOG` remedy) is not needed. N4 (status tuple), N5 (extra `conflicted` read), and N8 (trust ask "switch") are not fixed (T094).
 - Report in local scratch review-0118/024-025.md.
+
+## Follow-up review 2026-12-20
+
+- Scope: the 024 parts of v0.1.7..v0.1.8 that the first review did not read. The follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read the be6378bd diffs of `HistoryList.tsx` and `history-view.ts`, `Workbench.tsx` lines 2225-2340 (bar path), `BisectBar.tsx`, parts of `requests.ts`, `bisect.ts` lines 243-260, and the bisect part of `refs-parser.ts`. The follow-up review 2026-12-20 (local scratch review-0118/followup-A.md) read the `CommitDetails.tsx` diff. Static review, no runs.
+- Not read: the workbench mutation lock and `reconcile`, `bridge.ts`, the `close.rs` names of d61f137b, and the rest of `requests.ts`. So tasks.md T093 stays open.
+- Verdict: ship stays (already shipped); T095 and T096 are 0.1.9 first items. 024 counts: must-fix 0, should-fix 1 (T095), nit 1 (N3, T096), suspicions 1 (T097).
+- Should-fix 1 confirms suspicion S2 (T095): a Good or Bad click can mark the HEAD of the last `readBisect`, not the checked-out commit. The `bisect-mark` review never compares the commit with HEAD. N3 (T096) classifies a label kind by prefix, which breaks the no-heuristics rule.
+- Checked with no defect: the be6378bd icon table is keyed by kind, an unknown kind shows its name, bisect chips get no menu, and forced colors keep the dashed skip border.
+- Reports in local scratch review-0118/followup-A.md and review-0118/followup-B.md.

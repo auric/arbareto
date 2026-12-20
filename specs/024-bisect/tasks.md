@@ -199,7 +199,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 - Contracts (T021) come before every service task.
 - Phases 4 to 6 can run before T005. Note (2026-12-11): moot. T005 is done.
 - T092 (Phase 11) depends on T063 (the commit menu group) and comes before T091.
-- Note (2026-12-20): T093 (Phase 12) waits for no task. T094 and T095 wait for no task. T091 converges after T093 to T095.
+- Note (2026-12-20): T093 (Phase 12) waits for no task. T094 and T095 wait for no task. T096 and T097 wait for no task. T091 converges after T093 to T097.
 
 ## Requirement coverage
 
@@ -212,7 +212,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 | FR-010 to FR-015 | T040, T043, T061, T063, T092 |
 | FR-020, FR-023 to FR-026 | T031, T033, T060, T062, T065, T095 |
 | FR-021 | dropped by user decision 2026-12-11 (no task) |
-| FR-022 | T050, T051, T064, T070 |
+| FR-022 | T050, T051, T064, T070, T096, T097 |
 | FR-030, FR-031 | T042, T044, T063 |
 | FR-040 | T080 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
 | FR-041 | T060, T061, T070, T094 |
@@ -232,8 +232,11 @@ Source: the post-release review 2026-12-20 (research.md "Post-release review 202
 
 - [ ] T093 Independent review of the 024 code of v0.1.7..v0.1.8 with explicit safety scrutiny of start, mark, and Stop (constitution Delivery Gates). Record the result in research.md. Agent: reviewer.
   - Status (2026-12-20): the post-release review 2026-12-20 read most of the 024 code, with safety scrutiny of start, mark, and Stop. It did not read these 024 parts: The report names as not checked: the `HistoryList.tsx` mark rendering and the be6378bd (T064) fix, `src/frontend/state/history-view.ts`, and the workbench mutation lock (FR-003 busy) and `reconcile`. Its file list also omits `src/frontend/state/requests.ts`, `src/frontend/bridge.ts`, and the shell close names in `close.rs` (d61f137b). It did not trace the bar refresh path in `Workbench.tsx` (T095). The task stays open for these parts. Target: 0.1.9.
+  - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read the be6378bd diffs of `HistoryList.tsx` and `history-view.ts` (mark rendering), the bar path in `Workbench.tsx` (lines 2225-2340), `BisectBar.tsx`, `requests.ts` in parts (lines 320-362, 485-552, 600-720), and `git-service/bisect.ts` lines 243-260. It found the T095 case. Still not read: the workbench mutation lock (FR-003 busy) and `reconcile`, `bridge.ts`, the `close.rs` names of d61f137b, and the rest of `requests.ts`. The task stays open. Target: 0.1.9.
 - [ ] T094 [US1] Fix the review nits (one task). Agent: implementer. Target: 0.1.9.
   - Nit 1: `src/frontend/trust/ask.ts` names the four bisect actions "switch", so the trust ask before Mark as bad says that the user is about to switch. Fix: add a bisect name to `TRUST_ACTIONS`. The new text needs a user approval. FR-041.
   - Nit 2: `src/git-service/status.ts` `tupleFiles` holds no bisect file. After a terminal `git bisect start` that changes neither HEAD nor the index, the fast reread keeps an old `bisect` fact, and Start refuses `bisect-active` from the fresh review. Fix: add `BISECT_START` and `BISECT_LOG` to the tuple. FR-001.
   - Nit 3: `src/git-service/bisect.ts` `conflicted(ctx)` repeats the framework gate that already refuses `conflicted`. It costs one Git process per bisect review. Fix: delete it and the `unmerged` checks. FR-003.
-- [ ] T095 [US1] Review suspicion S2, not verified: the bar marks `bisectState.head` (`Workbench.tsx`), the HEAD of the last `readBisect`. If HEAD moves outside Arbareto and no `readBisect` follows, Good or Bad marks the old commit. The service binds the bisect state with that HEAD, so a moved HEAD should give a stale review. Trace the refresh path, and write a failing test if the mark reaches Git. Agent: implementer. FR-008, FR-020. Target: 0.1.9.
+- [ ] T095 [US1] Should-fix 1 from the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md); it confirms review suspicion S2. The bisect bar Good or Bad can mark an old HEAD. `src/frontend/app/Workbench.tsx:2287` sends `bisectState.head`, the HEAD of the last `readBisect`. `readBisect` runs only after a full workspace read (`state/requests.ts:336`). An unfocused window sends no poll, and focus return starts both reads async. `BisectBar.tsx:47` does not block marks while busy. The `bisect-mark` review (`git-service/bisect.ts:243-256`) accepts any unmarked commit and never compares it with HEAD. Case: bisect waits at C1. In a terminal, the user runs `git checkout C3`, tests, and clicks Bad in Arbareto before the reads end. Arbareto marks C1 bad, not C3, so the bisect result is wrong. Only the outcome line "Marked <C1> as bad." shows it. Fix: the bar sends its expected HEAD (`expectHead`), and the `bisect-mark` observe refuses `stale` when `r.common.head.oid` differs. Write the failing test first, with a control. Agent: implementer. FR-008, FR-020. Target: 0.1.9, first items (user decision 2026-12-20).
+- [ ] T096 [US2] Nit N3 from the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md): `src/frontend/history/CommitDetails.tsx:123` classifies the label kind by prefix (`l.kind.startsWith("bisect-")`). This breaks the CLAUDE.md "No heuristics" rule: never classify by substrings. `HistoryList.tsx` already has the exact `BISECT_KINDS` list (`isBisect`). Smallest fix: reuse that exact set, with one DOM test. Agent: frontend-implementer. FR-022. Target: 0.1.9, first items (user decision 2026-12-20).
+- [ ] T097 [US2] Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-B.md)): `refs-parser.ts:53` keeps `refs/bisect/` out of the refs digest, and a mark that ends the bisect does not move HEAD. The review did not trace whether the History view reloads its bisect labels then. Prove or refute it with a test that ends the bisect by a mark. FR-022. Target: 0.1.9.

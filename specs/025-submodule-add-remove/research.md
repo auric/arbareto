@@ -113,3 +113,12 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Nits 4 to 7 are tasks.md T050. Suspicion S1 (a WSL path that starts with `:(`) is T051.
 - Verify-fixed, early review 2026-12-10 (must-fix 2, should-fix 9, nit 3): M1, M2, S3, S5, S6, S7, S9, S11, N12, N13, and N14 are fixed. S4 is resolved by the R1 probe; `http.*` is not probed. S8 holds in the shipped code (`READ_OPTIONS` carries `--literal-pathspecs`). S10 is mitigated: the renderer never offers Remove leftovers. The lean `confirmPrograms` copy is not fixed (T050 nit 5).
 - Report in local scratch review-0118/024-025.md.
+
+## R11. Follow-up review 2026-12-20
+
+- Scope: the 025 parts that R10 did not read: the `SubmodulesGroup.tsx` diff (row-menu gating), and `src/frontend/submodules/texts.ts`, `AddSubmodulePanel.tsx`, and `manage.tsx` in full. Static review, no runs.
+- Not read: the workbench mutation lock (FR-003 busy) and `reconcile`. So tasks.md T045 stays open.
+- Verdict: ship stays (already shipped); T052 is a 0.1.9 first item. 025 counts: must-fix 0, should-fix 1 (T052), nit 1 (T053), suspicions 1 (T054). No heuristic found.
+- Should-fix 2 (T052): a nested row offers Synchronize URL… and Remove submodule… with no reason up front, against FR-002. Nit 4 of the report (the Cancel focus return of the Add step in `docked-panel.tsx`) belongs to 004 (004 T186).
+- Checked with no defect: the list rule after a refresh, the busy ref around `run`, the Add panel labels, `aria-invalid`, and the percent `role="status"`.
+- Report in local scratch review-0118/followup-B.md.

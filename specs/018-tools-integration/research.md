@@ -94,3 +94,9 @@ Each item names the authoritative signal that a rule uses. Items marked "Probe" 
   - Verify-fixed, early review 2026-12-10 (018): all 9 items fixed (2 must-fix, 4 should-fix, 3 nits).
   - Not checked: the `update-check.ts` body beyond the early review, the test bodies, and the `DockedPanel` focus return. T062 stays open (Target: 0.1.9).
   - Cross-reference: the 026 post-release review (local scratch review-0118/026-late.md) found that `cutArguments` in `src/git-service/command-log.ts` keeps working-tree search text after each `-e`, against 026 spec FR-028. The fix lands in this 018 file; the task lives in 026.
+- 2026-12-20, follow-up review (orchestrator default 2026-12-20). Report in local scratch review-0118/followup-B.md.
+  - Scope: `src/git-service/update-check.ts`, `src/contracts/update-check.ts`, and `src/frontend/components/docked-panel.tsx` in full. Static review, no runs.
+  - Verdict: ship (already shipped). Counts for 018: must-fix 0, should-fix 0, nit 1 (nit 5, T065), suspicions 0. Nit 4 of the report (the Cancel focus return of `DockedPanel`) belongs to 004 (004 T186).
+  - Checked with no defect: the update check uses manual redirects, no proxy, system roots, a 1 MiB stream cut, a fatal UTF-8 decode, and BigInt order, and it removes the cancel and deadline listeners. `DockedPanel` captures the opener once, and unmount restores focus only when focus was inside the panel or on the body.
+  - Still not read: the test bodies. T062 stays open (Target: 0.1.9).
+  - 026 T047 fix text (user decision 2026-12-20): the command log shows the search text as "(search text)", so a line reads `git grep … -e (search text)`.

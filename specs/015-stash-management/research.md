@@ -413,6 +413,14 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Earlier review of e8188d47 and 6660f454 (2026-12-16, transcript only; local scratch `rev-notifs.txt` and `analyze-0118/reviews-found.md`): no must-fix finding. On F5, the remotes read and the submodule list go out after the stash reply, and 022 D14 and the 025 list-after-Refresh behavior hold. Its lower findings became T126 to T129 (user decision 2026-12-17). No report file holds its full scope or its unverified claims. The 2026-12-20 review did not report T126 to T129 again.
 - Reports in local scratch `review-0118/013-015.md` and `review-0118/026-late.md`.
 
+### R23 Follow-up review (T130, 2026-12-20)
+
+- Scope: `git show 93379ec9 -- src/git-service/interactive-rebase.ts src/git-service/merge-rebase.ts src/git-service/sync-review.ts`. `git log 93379ec9..v0.1.8` and `git diff 93379ec9 v0.1.8` on these paths are empty. Static review, no runs.
+- Verdict: ship. 015 counts: must-fix 0, should-fix 0, nit 0, suspicions 0.
+- Checked with no defect: 93379ec9 is pure moves. `lastBool` moved to `trust.ts` byte for byte, with `import type` for `ConfigSource`, so no runtime cycle returns. `trackedChanges` moved to `sync-review.ts` byte for byte with its imports. No importer still asks `merge-rebase.ts` for either name.
+- With R22, the whole 015 scope of T130 is read. T130 is done.
+- Report in local scratch review-0118/followup-C.md.
+
 ## Open after the probe run
 
 - Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. The D5 part reads also pass it (plan O-8).

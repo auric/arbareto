@@ -184,6 +184,7 @@ The user approved every text below with the T004 mockup on 2026-12-11 (late batc
 | Matching unavailable | This Git cannot search text with the required case rules. Search is not available. (approved 2026-12-11) |
 | WSL unavailable (`WSL_UNSUPPORTED`) | Find in files is not available for WSL repositories yet. (approved by the user 2026-12-16) |
 | Text refusals | the 002 FR-026 and FR-028 texts (approved 2026-12-11) |
+| Command log search text (018 command log, tasks.md T047) | (search text); a search line reads `git grep … -e (search text)` (approved by the user 2026-12-20) |
 | Shortened line | Line shortened to 1,024 bytes. (approved 2026-12-11) |
 | Working-file pane heading | Working file (approved 2026-12-11) |
 | Line changed | This line changed after the search. Search again. (approved 2026-12-11) |

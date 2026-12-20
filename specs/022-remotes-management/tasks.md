@@ -198,6 +198,7 @@ description: "Task list for the Remotes Management feature"
 - [ ] T033 [WP8, reviewer] Independent review of the full diff with explicit safety scrutiny for Remove and Prune, redaction, and no heuristics. Record findings in plan.md.
   - Open (2026-12-11): needs a review.
   - Status (2026-12-20): the post-release review 2026-12-20 read the 022 code of v0.1.7..v0.1.8 (research.md R9 holds the record). The report has no "not checked" list, but its file list omits these files of the 022 commits: `src/frontend/refs/ReferencesSidebar.tsx`, `src/frontend/settings/remote-texts.ts`, `src/frontend/state/workbench.ts`, `requests.ts`, `bridge.ts`, `Workbench.tsx`, `SettingsView.tsx`, `SettingsDialog.tsx`, `OperationStatus.tsx`, `src/git-service/sync-review.ts`, `worktrees.ts`, `git-runner.ts`, `native-runner.ts`, the 022 parts of `src/contracts/limits.ts`, `errors.ts`, and `operations.ts`, and the shell files `close.rs`, `ipc.rs`, `lib.rs`, `schema.rs`, and `service.rs`. The early nit 11 (row tracking count) was not checked against the spec text. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md) read the whole v0.1.7..v0.1.8 diff of `ReferencesSidebar.tsx`, `remote-texts.ts`, `SettingsView.tsx`, and `SettingsDialog.tsx`. It read the 022 hunks of `Workbench.tsx`, `state/workbench.ts`, `requests.ts`, `GitSettingsPage.tsx`, and `bridge.ts`. It read the 022 commit diffs of `close.rs`, `lib.rs`, `build.rs`, `capabilities/main.json`, `ipc.rs`, `schema.rs`, `service.rs`, `channel.ts`, `git-runner.ts`, `native-runner.ts`, and `worktrees.ts` (research.md R10). Still not read: the generated schema JSON files, and the d8fa0bdc hunks in `envelope.ts`, `errors.ts`, `limits.ts`, `operations.ts`, `sync-review.ts`, `OperationStatus.tsx`, and `trust/ask.ts`. The early nit 11 (row tracking count) is still not checked against the spec text. The task stays open. Target: 0.1.9.
 - [ ] T034 [WP8, implementer] Fix the T033 findings with their own failing tests first.
   - Open (2026-12-11): needs T033.
   - Note (2026-12-20): the 2026-12-20 review findings are the open tasks T044 to T047. Target: 0.1.9.
@@ -232,6 +233,7 @@ Source: the post-release review 2026-12-20 (research.md R9, report in local scra
 - [ ] T045 [WP4, implementer-xhigh] FR-021, FR-022. Review suspicion, not verified: the prune result (`remotes.ts`, near line 575) assumes zero deletions after any nonzero `update-ref --stdin` exit. A failure in the commit phase (packed-refs rewrite) can be partial, and the result then says 0 deleted. Probe it first. Smallest fix: count the deletions from the re-read in all cases.
 - [ ] T046 [WP3, implementer] FR-010, FR-014. Review suspicion, not verified: Rename `a` to `a/b` passes the overlap check (`remotes.ts`, `overlaps` with `except`). If `a` has a branch `b`, `refs/remotes/a/b` and `refs/remotes/a/b/*` conflict during the Git rename. The outcome can be failed-with-effects. The report gives no fix. Probe it first, then fix or record the outcome.
 - [ ] T047 [WP3, implementer] FR-024. Review suspicion, not verified: key file entries of a remote that a user removes outside the app stay in settings. A later Add with that name, or a Rename to that name from a source without an entry (`settings.rs` keeps it), applies the old key. The app cannot see the outside removal. The report gives no fix ("report only"). Decide a fix, or record the limit in FR-024.
+- [ ] T048 [WP5, frontend-implementer] Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md), nit 1: a remote node in `src/frontend/refs/ReferencesSidebar.tsx:465` announces as "origin, folder, 3". It is a remote with a menu (`aria-haspopup`), not a folder. The report proposes the name `${node.label}, remote, ${node.count}` when `node.remote !== undefined`. Gate: the user must approve the new text word for word before any code change. After the approval, add the text to plan.md. Target: 0.1.9.
 
 ## Dependencies
 
@@ -244,6 +246,7 @@ Source: the post-release review 2026-12-20 (research.md R9, report in local scra
 - T040 waits for T033.
 - Note (2026-12-20): T022, T023, and T024 are ticked while T011, T013, T018, T020, and T021 are open. The ticks rest on the full `test:contracts` run on the tree of a74f05d2 (7,921 pass, 0 fail, `ORIGIN` lines, local scratch), which ran the code and tests of those open tasks. The open tasks wait only for their own test gaps and named controls.
 - Note (2026-12-20): T044 to T047 wait for no other task. T034 closes when T044 to T047 close.
+- Note (2026-12-20): T048 (follow-up review, 0.1.9) waits only for the user text approval.
 
 ## Parallel examples
 

@@ -831,3 +831,11 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - Not read: `src/frontend/history/file-tools-text.ts` and `src/frontend/history/file-menu.ts` (changed by 9ac93958, ce281dbd, a90b3d2b, 74b16279, and 9528a3af). No report in local scratch `review-0118` names them. Also not read: the WP6 test diff (T068, T069; tests are outside the scope), a line-by-line read of the Rust shell after 616ef501, and an environment-policy check. T074 and T110 stay open.
 - Earlier reviewer run without a tracked record (local scratch `analyze-0118/reviews-found.md`, transcript only): the 2026-12-16 review of trunk 52c25570..1c128b06 gave no must-fix finding. Its one should-fix suspicion is about the B1 arming of the T069 cases (T107). No report file holds its scope or the outcome of that suspicion. Status: unverified.
 - Reports in local scratch `review-0118/013-015.md` and `review-0118/026-late.md`.
+
+### 2026-12-20: follow-up review (T074, T110)
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src/frontend/history/file-menu.ts src/frontend/history/file-tools-text.ts` (9ac93958, ce281dbd, a90b3d2b, 74b16279, 9528a3af). Context read: the `CommitChanges.tsx` tool groups and the `Workbench.tsx` `historyRevert` and `historyTools` parts. Static review, no runs.
+- Verdict: ship. 013 counts: must-fix 0, should-fix 0, nit 0, suspicions 0. The whole listed scope was read.
+- Checked with no defect: `running` is a required field of the Save as menu input, and both callers pass `tools.quiet`. A folder or limit reason still wins over the running reason. `saveText` gives the saved text for `canceled` with a numeric `saved`. Each new text has a caller.
+- Still not read: the WP6 test diff (T068, T069), a line-by-line read of the Rust shell after 616ef501, and an environment-policy check. T074 stays open. T110 waits for its heap cases.
+- Report in local scratch review-0118/followup-C.md.

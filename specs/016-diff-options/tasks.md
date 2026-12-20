@@ -210,6 +210,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
 - [ ] T034 Independent review: dispatch `reviewer` on the WP1 to WP7 diff, with `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines` for the UI diff. Explicit scrutiny: the working-tree read (no index write, no hook; changed 2026-12-11 from "the private index"), the service block, the exact-refname check, and the explicit word regex. Record findings in research.md R7. Fix CRITICAL and HIGH findings before T035. Depends on T031, T032, T033.
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran (research.md R7, 2026-12-20; report in local scratch review-0118/016-019-020.md). It did not read these 016 parts: the test bodies, the regenerated JSON schemas, the `Workbench.tsx` wiring, `ComparisonPane.tsx` after line 120, `WordRows.tsx`, `comparison.ts`, `CommitDetails.tsx`, the 016 contract documents, and the src-tauri Rust bodies. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md) read `WordRows.tsx`, all of `ComparisonPane.tsx`, the `comparison.ts` diff, the `CommitDetails.tsx` diff, and the 016 `Workbench.tsx` wiring (research.md R7). Still not read for a tick: the test bodies, the regenerated JSON schemas, the 016 contract documents, and the src-tauri Rust bodies. T034 stays open. Target: 0.1.9.
 - [ ] T035 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, run `bun run test:windows` for the T031 and T032 files and the 001, 004, 005, 008, and 012 packaged tests. Each run prints `ORIGIN` with the SHA-256. Record the results in research.md R7. `Local: package`. Depends on T034. Agent: scout.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-20: the 0.1.8 gate G1 ran only the T031 smoke part (T031 notes). The T032 file does not exist. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -228,6 +229,12 @@ Source: the post-release review of v0.1.7..v0.1.8 (research.md R7, 2026-12-20). 
 - [ ] T039 [US1] Suspicion: `PoolReady` in `src/frontend/changes/PatchView.tsx:42-55` (e0bb7500) suspends on `pool.initialize()` with no time limit. A worker start that never settles keeps the Suspense fallback with no message and no retry. Check whether Pierre `@pierre/diffs` 1.5.1 has a start timeout. Smallest fix if it holds: bound the wait and show the diff-worker failure state. Report in local scratch review-0118/016-019-020.md. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T040 [US1] Suspicion: `PoolReady` in `src/frontend/changes/PatchView.tsx` calls `pool.initialize()` when `isInitialized()` is false. If the Pierre provider starts its own initialize at the same time, a second call must be idempotent in `@pierre/diffs` 1.5.1. Read the library source; smallest fix if it is not idempotent: call `initialize()` from one place only. Report in local scratch review-0118/026-late.md. Target: 0.1.9 (orchestrator default 2026-12-20).
 
+### Follow-up review findings (added 2026-12-20)
+
+Source: the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md); research.md R7.
+
+- [ ] T041 [US4] Should-fix S1: a working-tree comparison loses the selected file on every status change. Rule: FR-035 asks for a re-read on each status change, and FR-033 keeps the 005 file and diff regions. Nothing asks to drop the selection. Case: compare a commit with the working tree, select the fifth file, and save any file in an editor. `statusKey` changes, and `readCompare` sets `compare: loading, file: null` (`src/frontend/state/history-view.ts:1210`). The list and the diff unmount, and the effect in `src/frontend/history/ComparisonPane.tsx:89-91` selects the first file. So each status refresh moves the user back to file 1 and the diff to the top. Smallest fix: remember `selected.pathBytes` in the pane, and after the load reselect the entry with the same `pathBytes` (fall back to the first file). Also keep the old listing until the new one arrives. Write the failing DOM test first, with a control. Agent: frontend-implementer. Target: 0.1.9, first items (user decision 2026-12-20).
+
 ---
 
 ## Dependencies and parallel work
@@ -237,7 +244,7 @@ Source: the post-release review of v0.1.7..v0.1.8 (research.md R7, 2026-12-20). 
 - WP4 needs WP2 and T004. WP5 needs WP3, WP4, and T004.
 - WP6 and WP7 need WP5. WP8 needs WP6 and WP7.
 - Parallel: T006, T007, T008; T031 and T032.
-- Superseded 2026-12-20: WP1 to WP5 are merged (70ab2f0e, 2026-12-14) and shipped in 0.1.8. The "blocks WP3" and "WP3 and WP5 wait" lines above are history. Open: the verification tasks, WP6 to WP8, and T039, T040 (0.1.9).
+- Superseded 2026-12-20: WP1 to WP5 are merged (70ab2f0e, 2026-12-14) and shipped in 0.1.8. The "blocks WP3" and "WP3 and WP5 wait" lines above are history. Open: the verification tasks, WP6 to WP8, and T039 to T041 (0.1.9). T041 waits for no task.
 
 ## Requirement coverage
 
@@ -246,7 +253,7 @@ Source: the post-release review of v0.1.7..v0.1.8 (research.md R7, 2026-12-20). 
 | FR-001 to FR-006 | T014, T015, T021, T034 |
 | FR-010 to FR-018 | T014, T016, T017, T019, T024, T025, T031 |
 | FR-020, FR-021 | T015, T018, T024, T025, T031 |
-| FR-030 to FR-038 | T021, T022, T027, T028, T031 |
+| FR-030 to FR-038 | T021, T022, T027, T028, T031, T041 |
 | FR-040 | T033, T036 |
 | FR-045 | T003, T032 |
 | SC-001, SC-002 | T014 |

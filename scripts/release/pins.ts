@@ -4,9 +4,9 @@
 // T008: the pinned release tools (data-model §5, plan.md D2). tests/contracts/release-pins.test.ts compares each value with the files that use it.
 
 export const PINS = {
-  bun: "1.4.5",
-  // https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/SHASUMS256.txt, line `bun-windows-x64.zip`.
-  bunWindowsZipSha256: "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30",
+  bun: "1.5.0",
+  // https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/SHASUMS256.txt, line `bun-windows-x64.zip`.
+  bunWindowsZipSha256: "a0d14cdac6a3b97cb232fa0786fd371f2634241067e3e6b7f0ed73dcb3054511",
   rust: "1.99.0",
   tauriCli: "2.13.0",
   // GitHub asset digest of `cargo-tauri-x86_64-pc-windows-msvc.zip` in release `tauri-cli-v2.13.0`. tauri-apps publishes no checksum file.

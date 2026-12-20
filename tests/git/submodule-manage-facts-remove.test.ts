@@ -125,7 +125,7 @@ describe("T005 research.md R4: the remove steps", () => {
     g(w, w.sup.dir, ["config", "--local", "filter.m.clean", `printf x >> '${slash(clean)}'; cat`]);
     g(w, w.sup.dir, ["config", "--local", "core.fsmonitor", `printf x >> '${slash(fsmonitor)}'`]);
     writeFileSync(join(w.sup.dir, ".git", "info", "attributes"), ".gitmodules filter=m\n");
-    const ran: Record<string, [number, boolean, boolean]> = {};
+    const ran: Record<string, [number | null, boolean, boolean]> = {};
     const step = (name: string, args: string[]) => {
       const [c, f] = [size(clean), size(fsmonitor)];
       const code = probeGit(w, w.sup.dir, args).code;

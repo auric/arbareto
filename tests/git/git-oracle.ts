@@ -37,7 +37,7 @@ export interface RefState {
 // `config` holds `-c` arguments, such as the `disarm` list of a fixture.
 function git(gitPath: string, repo: string, args: string[], allowExit: number[] = [0], config: string[] = [], env: Record<string, string> = {}): Uint8Array {
   const proc = Bun.spawnSync([fixtureGitPath(gitPath), "--no-optional-locks", ...config, ...args], { cwd: repo, env: fixtureEnv(env), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  if (!allowExit.includes(proc.exitCode)) throw new Error(`oracle git ${args.join(" ")} exited ${proc.exitCode}: ${proc.stderr.toString()}`);
+  if (proc.exitCode === null || !allowExit.includes(proc.exitCode)) throw new Error(`oracle git ${args.join(" ")} exited ${proc.exitCode}: ${proc.stderr.toString()}`);
   return proc.stdout;
 }
 
@@ -147,7 +147,7 @@ export function historyRows(gitExe: string, repo: string): string[] {
 }
 
 export interface SubmoduleUpdateResult {
-  exitCode: number;
+  exitCode: number | null;
   // Keys are display paths relative to the superproject, nested ones included.
   heads: Record<string, string>;
   // Absolute Git folders, relative to the copy, with `/`.

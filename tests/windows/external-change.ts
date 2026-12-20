@@ -39,7 +39,7 @@ interface Host {
   join(rel: string): string;
   // Refuses with LINK when the path or a folder on it below the fixture is a link or a reparse point.
   plain(rel: string): void;
-  git(args: string[], input?: Uint8Array, allow?: number[]): { exitCode: number; stdout: Buffer };
+  git(args: string[], input?: Uint8Array, allow?: number[]): { exitCode: number | null; stdout: Buffer };
   read(path: string): Buffer | null;
   write(path: string, bytes: Uint8Array): void;
   append(path: string, bytes: Uint8Array): void;
@@ -48,7 +48,7 @@ interface Host {
 
 function spawn(argv: string[], env: Record<string, string> | undefined, cwd: string | undefined, input: Uint8Array | undefined, allow: number[], what: string) {
   const proc = Bun.spawnSync(argv, { cwd, env, stdin: input ?? "ignore", stdout: "pipe", stderr: "pipe" });
-  if (!allow.includes(proc.exitCode)) throw new ChangeError("GIT_FAILED", `${what} exited ${proc.exitCode}: ${proc.stderr.toString().trim()}`);
+  if (proc.exitCode === null || !allow.includes(proc.exitCode)) throw new ChangeError("GIT_FAILED", `${what} exited ${proc.exitCode}: ${proc.stderr.toString().trim()}`);
   return { exitCode: proc.exitCode, stdout: proc.stdout };
 }
 

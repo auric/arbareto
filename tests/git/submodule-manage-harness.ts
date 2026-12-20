@@ -30,7 +30,7 @@ export function world(name: string, o: { checkout?: boolean; subs?: readonly Min
 }
 
 // One Git process with the owned environment. It returns the exit code also for a nonzero exit.
-export function probeGit(w: MiniWorld, cwd: string, args: string[], env: Record<string, string> = {}, input?: string): { code: number; out: string; err: string } {
+export function probeGit(w: MiniWorld, cwd: string, args: string[], env: Record<string, string> = {}, input?: string): { code: number | null; out: string; err: string } {
   const p = Bun.spawnSync([fixtureGitPath(gitPath()), ...args], { cwd, env: fixtureEnv({ ...w.env, ...env }), stdin: input === undefined ? "ignore" : Buffer.from(input), stdout: "pipe", stderr: "pipe" });
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }

@@ -27,7 +27,7 @@ console.log("READY");
 await Bun.stdin.text();
 `;
 
-function run(args: string[]): { exitCode: number; out: string } {
+function run(args: string[]): { exitCode: number | null; out: string } {
   const proc = Bun.spawnSync([process.execPath, HELPER, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: TIMEOUT_MS });
   const out = proc.stdout.toString() + proc.stderr.toString();
   console.log(out.trimEnd());

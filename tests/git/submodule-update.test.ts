@@ -1283,7 +1283,7 @@ describe("quoting (contract §4 \"Quoting rule\", §12 \"Remedies\")", () => {
   const QUOTE = "it's";
   // Runs a remedy command in each PowerShell that the host has. The environment holds the owned global file.
   // Each run starts only when the loop asks for it, so the loop body resets the state before the next shell runs.
-  function* inPowerShell(w: MiniWorld, command: string): Generator<{ shell: string; exitCode: number; stdout: string }> {
+  function* inPowerShell(w: MiniWorld, command: string): Generator<{ shell: string; exitCode: number | null; stdout: string }> {
     for (const shell of ["pwsh", "powershell"].filter((s) => Bun.which(s) !== null)) {
       const p = Bun.spawnSync([shell, "-NoProfile", "-NonInteractive", "-Command", command], { cwd: w.root, env: fixtureEnv(w.env), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
       yield { shell, exitCode: p.exitCode, stdout: p.stdout.toString() };

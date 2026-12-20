@@ -3,8 +3,8 @@
 
 use std::ffi::{OsStr, OsString};
 
-/// Bun 1.4.5 reads each name at startup or at exit. Research R7 lists each read site.
-const STARTUP_CONTROLS: [&str; 33] = [
+/// Bun 1.5.0 reads each name at startup, at exit, or at its first ICU data load. Research R7 lists each read site.
+const STARTUP_CONTROLS: [&str; 36] = [
     "BUN_BE_BUN",
     "BUN_OPTIONS",
     "BUN_FEATURE_FLAG_NO_ORPHANS",
@@ -38,12 +38,15 @@ const STARTUP_CONTROLS: [&str; 33] = [
     "BUN_BYTECODE_ORDER_OUT",
     "BUN_BYTECODE_DIGEST_OUT",
     "SIMDUTF_FORCE_IMPLEMENTATION",
+    "ICU_DATA",
+    "ICU_TIMEZONE_FILES_DIR",
+    "ICU_ENABLE_TENTATIVE_ERA",
 ];
 
 /// Each name after `BUN_JSC_` sets one JSC option.
 const STARTUP_CONTROL_PREFIX: &str = "BUN_JSC_";
 
-/// Removes each runtime-control variable that the pinned Bun 1.4.5 reads at startup or at exit (contract §7). Names match without case.
+/// Removes each runtime-control variable that the pinned Bun 1.5.0 reads at startup, at exit, or at its first ICU data load (contract §7). Names match without case.
 pub fn sanitize(environment: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
     environment
         .into_iter()
@@ -74,8 +77,8 @@ pub(crate) fn name_starts_with(name: &OsStr, ascii: &str) -> bool {
 mod tests {
     use super::*;
 
-    // Bun a7733435cf40429e3b35c36072769df2052b80f1 reads these names in a compiled executable on Windows. It reads `BUN_BYTECODE_DIGEST_OUT` at exit and the others before the entry module.
-    const STARTUP_CONTROLS: [&str; 41] = [
+    // Bun a7733435cf40429e3b35c36072769df2052b80f1 reads these names in a compiled executable on Windows. It reads `BUN_BYTECODE_DIGEST_OUT` at exit and the others before the entry module. Bun 9749a871ac9f4fec0bc51eea60116890314e5e37 also reads the `ICU_` names at its first ICU data load (`src/icu/common/udata.rs:158-166`, `src/icu/i18n/gregocal.rs:116`).
+    const STARTUP_CONTROLS: [&str; 44] = [
         "BUN_BE_BUN",
         "BUN_OPTIONS",
         "BUN_FEATURE_FLAG_NO_ORPHANS",
@@ -109,6 +112,9 @@ mod tests {
         "BUN_BYTECODE_ORDER_OUT",
         "BUN_BYTECODE_DIGEST_OUT",
         "SIMDUTF_FORCE_IMPLEMENTATION",
+        "ICU_DATA",
+        "ICU_TIMEZONE_FILES_DIR",
+        "ICU_ENABLE_TENTATIVE_ERA",
         // `BUN_JSC_` is a prefix: each name after it sets one JSC option (jsc/bindings/ZigGlobalObject.cpp:385-399).
         "BUN_JSC_useJIT",
         "BUN_JSC_enableRestrictedOptions",

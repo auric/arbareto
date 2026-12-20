@@ -42,8 +42,8 @@ State transitions: absent → draft (created by the publish job) → published. 
 
 | Key | Value |
 | --- | --- |
-| `bun` | `1.4.5` |
-| `bunWindowsZipSha256` | `815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30` |
+| `bun` | `1.5.0` |
+| `bunWindowsZipSha256` | `a0d14cdac6a3b97cb232fa0786fd371f2634241067e3e6b7f0ed73dcb3054511` |
 | `rust` | `1.99.0` |
 | `tauriCli` | `2.13.0` |
 | `tauriCliWindowsZipSha256` | `bc23ef46bd4fa12d8492a7b47c671b3da91aaff1599d127a39782d6fbd87d154` |

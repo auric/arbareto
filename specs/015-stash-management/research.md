@@ -386,6 +386,33 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Fix: T121. The order of the checks and the refusal codes do not change.
 - B8 (investigator finding, not rerun): the 1 s change poll (`requests.ts` `tick`, `POLL_MS`) ran into the measured History open of one P7 M pair. User decision 2026-12-15: B8 waits for idle, and the 100 ms max stays.
 
+### R21 Release package gate G1, freeze #4 (T066, T119, 2026-12-18)
+
+- Build: freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d…9abca. This is the v0.1.8 release package. Every app `ORIGIN` line of the stash runs names this app copy. Logs: local scratch `v018-gate`, g1 (stash-perf.log, stash-packaged.log, results.md) and runbook.md section 5.
+- The tasks.md "Gate (2026-12-16/17)" notes are the freeze #3 gate (6660f454, app copy 229d62ca), not the release package.
+- `tests/windows/stash-perf.test.ts`: 14 pass, 4 fail, 0 skip, 2745.1 s. Each fail is a waived measure only.
+- B4 Stash: median 1822.7 ms (max 2027.5 ms, cold 1819.3 ms) against 1500 ms. Waived to 0.1.9 (T124).
+- B4 Create branch: median 1759.8 ms (max 1797.3 ms, cold 1737.3 ms) against 1500 ms. Waived to 0.1.9 (T124).
+- B4 Pop: median 1532.6 ms (max 1714.5 ms, cold 1471.5 ms) against 1500 ms. Waived to 0.1.9 (T122).
+- B3 Apply: median 290.8 ms (max 334.1 ms, cold 308.2 ms) against 300 ms. Pass.
+- B3 Pop: median 290.5 ms (max 311 ms, cold 323.9 ms) against 300 ms. Pass.
+- P7 M B8 (History open with a stash, B minus A): median 40.9 ms against 40 ms, max 65.8 ms against 100 ms, cold 10.3 ms against 80 ms. Only the median misses. Waived to 0.1.9 (T123).
+- SC-009e Create branch cold: p95 104 ms against 100 ms, max 176 ms. Waived to 0.1.9 (T125).
+- Pass: P2 B7, SC-009e of Stash, Apply, Pop, and Drop, P6, and the WSL records P8 S200 and P8 M.
+- `tests/windows/stash-packaged.test.ts`: 14 pass, 0 fail, 3 skip (K11, K13, and K14 need the user Windows settings). K7 passes. `stash-perf-start`: 15 pass.
+- The waivers are in plan.md "Budgets" Release 0.1.8 (2026-12-15 and 2026-12-16).
+
+### R22 Post-release review (T130, 2026-12-20)
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, read only, no runs. 015 commits: 914da532 (selector from the push result, T120), d39cd515 (F6 service, T110, T114 to T116), cb5136b4 (F6 renderer, T117, T118), 93379ec9 (import cycle), 2c19caa9 and 32ac41b7 (B3 one-wave reads, T121), and e8188d47 (Refresh read order). A listing of `src/git-service/stash.ts` and `src/frontend/stash` over v0.1.7..v0.1.8 shows only 914da532, d39cd515, cb5136b4, and 2c19caa9. The report "Files read" list does not name `interactive-rebase.ts`, `merge-rebase.ts`, or `sync-review.ts` of 93379ec9, and no other report in local scratch `review-0118` names them. The other 93379ec9 files and `requests.ts` are named in the 016-019-020, 017-022, 024-025, and 026-late reports.
+- Verdict: ship. Counts: 0 must-fix, 0 should-fix, 2 nits, 0 suspicions. The 015 nit: T110 and T114 to T120 stay unticked, but their code shipped in v0.1.8 (f1874fa2). The tasks.md status notes of 2026-12-20 record the open part of each task.
+- F6 completeness check (the 2026-12-11 block, which found the F6 half missing): the merged F6 code is complete. `runWorkbench` carries `message` (stash-push) or `name` (stash-branch), never both. A field that does not fit the reviewed action gives `INVALID_REQUEST` before any operation starts, and the token stays unused. The `execute()` precheck runs before any Git process. `staleOf` passes `message-size`, `invalid-name`, and `name-exists` through as `WORKBENCH_UNAVAILABLE` before `accept`, so the token stays usable. `stashOf` takes the OID and `%gd` from one `log -g -n 2` record and proves the new entry by the second record.
+- Checked with no defect: the B3 one wave keeps the check order and the refusal codes. `parseStashHeads` refuses a bad field count, OID, `%gD`, or empty `%gd`. Every decision uses `-z` format fields, exit codes, or contract values. `web-design-guidelines` on `StashPanel.tsx` and `StashActions.tsx`: no finding.
+- e8188d47 (late-commit part): no finding. Every path through `readWorkspace`, `onWorkspace`, `requestRefs`, `onRefs`, and `requestStashes` calls `onFollowed`, so `followed` always resolves, and `readRemotes` always runs.
+- Verify-fixed: the report holds no early 2026-12-10 review item for 015.
+- Earlier review of e8188d47 and 6660f454 (2026-12-16, transcript only; local scratch `rev-notifs.txt` and `analyze-0118/reviews-found.md`): no must-fix finding. On F5, the remotes read and the submodule list go out after the stash reply, and 022 D14 and the 025 list-after-Refresh behavior hold. Its lower findings became T126 to T129 (user decision 2026-12-17). No report file holds its full scope or its unverified claims. The 2026-12-20 review did not report T126 to T129 again.
+- Reports in local scratch `review-0118/013-015.md` and `review-0118/026-late.md`.
+
 ## Open after the probe run
 
 - Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. The D5 part reads also pass it (plan O-8).

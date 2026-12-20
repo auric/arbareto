@@ -424,6 +424,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **SC-011**: In every WSL fixture on `Ubuntu-26.04`, the results equal Git's own commands in the distro. A rename keeps the mode bits and the owner.
 - **SC-012**: Keyboard-only users complete User Stories 1 to 6. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The menus and the rename dialog stay usable in a Windows contrast theme and at the Windows text sizes 150% and 225%.
   - Waiver (user, 2026-12-11): 0.1.7 ships without the 150% and 225% text-size checks and the real contrast-theme checks. For the 013 surfaces they stay unverified. Task T068 keeps them for a later release. 015 tasks.md T108 holds the 2026-12-11 Windows Sandbox facts.
+  - Status 2026-12-20: the 0.1.8 gate (freeze #4 31bb570b) did not run the 150% and 225% text-size checks or the contrast-theme check. No 0.1.8 waiver is recorded for them. Target: 0.1.9 (orchestrator default 2026-12-20; T068).
 - **SC-013**: A review of the requirement-to-test map finds no outcome that Git message text, timing, retry counts, or a name pattern decides.
 
 ## Assumptions

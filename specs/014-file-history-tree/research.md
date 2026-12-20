@@ -113,6 +113,16 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `OBSERVATION` lines with the date and the versions.
 
+### 2026-12-20: post-release review (T042, T063)
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, read only, no runs. 014 commits read: 165dbe6d (lazy name decode, row keys on demand), 0b7778dd (union memory), 35879245 and 130da9db (path search step, filter layout on demand), 3e02352b and b2803c4a (reveal target), and c85293ec (focus on a too-large root).
+- Not read: a1191027 (T062 exact folder byte count in `src/git-service/commit-tree.ts`, T072 decode loop) and 9528a3af (T067 widths). A path listing of the 014 files over v0.1.7..v0.1.8 shows both, and no report in local scratch `review-0118` names them. The WP7 and WP8 test files are outside the scope.
+- Verdict: ship. Counts: 0 must-fix, 0 should-fix, 2 nits, 0 suspicions. 014 nit: `rowIndex` in `TreeBrowser.tsx` is a linear scan. Each render runs it three times over the whole row list, about 300,000 compares at 100,000 rows. No miss is measured. Task T077 holds it.
+- Checked with no defect: `commit-tree.ts` resets `tPath` and `tabClosed` on `reset`, on a non-tree tab, and on a reveal limit. Lazy `nameOf` decodes only the shown rows and the selection. The early return in `step` is safe, because `childOf` is set only with a `pending` entry. The two-pass `union` result equals the old one. `lanes` grows only with the requested pages. The late-commit part read 165dbe6d and 0b7778dd with no finding.
+- Verify-fixed: the report holds no early 2026-12-10 review item for 014.
+- Earlier reviewer runs without a tracked record (local scratch `analyze-0118/reviews-found.md`, transcript only): the 2026-12-16 review of trunk 52c25570..1c128b06 gave no must-fix finding, one should-fix suspicion, and two nice-to-have items. Task T076 cites "a reviewer finding of 2026-12-16". No report file holds the scope or the unverified claims of these runs.
+- Reports in local scratch `review-0118/013-015.md` and `review-0118/026-late.md`.
+
 ### 2026-12-16 and 2026-12-17: 0.1.8 release gate G1 (T039, T040, T065)
 
 - Build: freeze #3 6660f454, app copy `arbareto.exe` SHA-256 229d62ca… The gate results give only this prefix and no WebView2 or Git version. G1 found no `ORIGIN` mismatch.

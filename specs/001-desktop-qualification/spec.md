@@ -6,7 +6,7 @@
 
 **Created**: 2026-09-28
 
-**Status**: Draft
+**Status**: Released in v0.1.0 (CHANGELOG.md 0.1.0) and kept in later releases. Packaged qualification (tasks.md batches 5 and 6) stays open.
 
 **Input**: User description: "Build the first installable Windows qualification slice of Arbareto, a local-first Git client."
 

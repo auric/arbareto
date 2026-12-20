@@ -2182,5 +2182,44 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - Sandbox runs of the dry-run installer, logs in local scratch (`v018-t030-dry`, `v018-t039-dry`, `v018-upgrade-dry`): T030 passed 14 of 14 checks; T039 passed 34 of 34; the upgrade from the v0.1.7 release installer (`a4706a64…`) passed 32 of 32.
 - The branch `release-dry-run` was deleted after T5.
 - T026 did not run for 0.1.8, as for 0.1.6 and 0.1.7. The Actions dry-run build of M is the build evidence.
-- OPEN: Sandbox T030 and T039 on the release installer.
-- `OBSERVATION v0.1.8 pre-tag: M b5146c47 has the tree of records 9b407a95; since freeze #4 31bb570b only the test-only fixes 2c5d2eae and ffc78390 changed files outside specs; every functional test green after the test-only fixes, perf misses waived to 0.1.9 in the feature records; WSL final and Linux check exit 0; P2 0 new hits; R3 exit 0; R5 as expected; dry run 50616480352 on M build success, publish skipped, ARCHIVE RESULT EQUAL; dry-run installer 292ef0fb… T030 14 of 14, T039 34 of 34, upgrade from 0.1.7 32 of 32; T026 not run; Sandbox T030 and T039 on the release installer open`
+- Sandbox T030 and T039 on the release installer: passed on 2026-12-20, see "v0.1.8 Sandbox runs".
+- `OBSERVATION v0.1.8 pre-tag: M b5146c47 has the tree of records 9b407a95; since freeze #4 31bb570b only the test-only fixes 2c5d2eae and ffc78390 changed files outside specs; every functional test green after the test-only fixes, perf misses waived to 0.1.9 in the feature records; WSL final and Linux check exit 0; P2 0 new hits; R3 exit 0; R5 as expected; dry run 50616480352 on M build success, publish skipped, ARCHIVE RESULT EQUAL; dry-run installer 292ef0fb… T030 14 of 14, T039 34 of 34, upgrade from 0.1.7 32 of 32; T026 not run; Sandbox T030 and T039 on the release installer passed (v0.1.8 Sandbox runs)`
+
+### v0.1.8 release (2026-12-20, GitHub, tag commit f5b0aec5)
+
+- Logs in local scratch (`v018-gate`, steps T7 and T8).
+- The annotated tag `v0.1.8` (tag object 1c00c4e8) points to f5b0aec5db0e5fc4562c84f8687a877cc3875f9e. f5b0aec5 is the head of `origin/main`. No `release-dry-run` branch exists.
+- Run https://github.com/auric/arbareto/actions/runs/50619225709, head f5b0aec5. It is the only run for f5b0aec5.
+- `build`: 11:28:40Z to 11:37:51Z, 9 min 11 s. The SC-006 limit is 90 min.
+- The user `auric` approved the `publish` job. The record does not give the approval time. `publish` waited for the approval from 11:37:51Z and ran from 15:17:55Z to 15:18:26Z.
+- Release "Arbareto Preview v0.1.8": published 2026-12-20T15:18:22Z, `isDraft` false, `isPrerelease` true, `isImmutable` true. The release was published 27 s after the publish job start. The approval time is not recorded, so the record gives no approval-to-published bound for SC-006.
+- `releases/latest` gives HTTP 404. So no release is latest.
+- The publish log has no `RELEASE_CHECK` refusal. `GH_TOKEN` occurs only in the step "Publish the release".
+- The release body holds the SmartScreen note (body line 79) and the attestation command with `--signer-workflow` (body line 97).
+- Against v0.1.7, the release differs only in version strings, dates, sizes, and digests. The notices file has the same SHA-256 as in v0.1.7.
+- Release files, size in bytes, and SHA-256 (API digest):
+  - `Arbareto_0.1.8_x64-setup.exe`: 46,729,764, `75ed1bd4904529000e47b6e09a2a69f43b8ad6d265424626b3685748f8daa9e5`.
+  - `arbareto-0.1.8-hunspell-source.tar.gz`: 2,211,104, `e2937c23bd4bac3da88399ffba2c8d7a7a1871d88849e7249122ef73c445159e`.
+  - `arbareto-0.1.8-third-party-notices.txt`: 650,553, `fb44124538c2b08f4791b92e362ce14a028180a0f1d799172adcac4469e41eeb`.
+  - `SHA256SUMS.txt`: 304, `905168802ae7064e423fd62730f60cd9ce1858f437960fe26c08bfce99fd2586`.
+- The four downloads without a token have the SHA-256 of the API digests.
+- `sha256sum --ignore-missing --check SHA256SUMS.txt` exit 0 with OK for the three listed files. `sums.ts verify` exit 0.
+- `gh attestation verify --signer-workflow auric/arbareto/.github/workflows/release.yml` on each of the four files exit 0. Each attestation record names the signer `release.yml@refs/tags/v0.1.8` and the source digest f5b0aec5db0e5fc4562c84f8687a877cc3875f9e.
+- Controls: a copy of the installer with one changed byte gives exit 1. The real installer with the signer workflow `other.yml` gives exit 1.
+- The About URLs give HTTP 200: `tree/f5b0aec5…` and `releases/download/v0.1.8/arbareto-0.1.8-hunspell-source.tar.gz`.
+- The release installer hash differs from the dry-run hash (292ef0fb…). The two are separate builds.
+- T026 did not run for 0.1.8, as for 0.1.6 and 0.1.7. The dry-run Actions build is the build evidence (pre-tag record).
+- `OBSERVATION v0.1.8 release: v0.1.8 at f5b0aec5 (tag object 1c00c4e8), prerelease, immutable, not latest, four files; build 9 min 11 s; publish approved by the user, published 27 s after the publish start, approval time not recorded; downloads equal the API digests; sha256sum and sums verify OK; attestation exit 0 on four files with the release.yml signer, tamper and wrong-signer controls exit 1`
+
+### v0.1.8 Sandbox runs (2026-12-20, reference host)
+
+- Source: `v018-t030-rel` and `v018-t039-rel`, and the T8 record of `v018-gate`, in local scratch.
+- Installer: the downloaded release installer, SHA-256 75ed1bd4904529000e47b6e09a2a69f43b8ad6d265424626b3685748f8daa9e5, commit f5b0aec5.
+- Before each run, `wsb list` was empty and no Sandbox process ran.
+- T030 on the release installer (`75ed1bd4…`): 14 of 14 checks pass, 0 fail, 0 skip, driver exit 0.
+  - `DisplayVersion=0.1.8`. About: `Build: 0.1.8 f5b0aec5db0e5fc4562c84f8687a877cc3875f9e`.
+- T039 on the release installer: 34 of 34 checks pass, 0 fail, 0 skip, driver exit 0.
+- The upgrade and uninstall kit ran only on the dry-run installer (32 of 32, pre-tag record), as in v0.1.7.
+- Kit gap of T042: after each run, the kit stopped only its own respawned `WindowsSandboxServer` and recorded its PID.
+- `OBSERVATION T030 v0.1.8: release installer 75ed1bd4…, 14 of 14 checks; About Build: 0.1.8 f5b0aec5; DisplayVersion 0.1.8; driver exit 0`
+- `OBSERVATION T039 v0.1.8: 75ed1bd4904529000e47b6e09a2a69f43b8ad6d265424626b3685748f8daa9e5; 34 of 34; driver exit 0`

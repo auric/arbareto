@@ -42,7 +42,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 
 | Principle | How the design meets it | Status |
 |---|---|---|
-| I. Preserve user data | Picker and template never replace a non-empty draft or amend text without a confirmation with Cancel focused (data-model §5). No Git config write. Fixup and squash add a commit and rewrite nothing. Commit and push never pushes a rewritten amend (FR-031). "Operations MUST NOT bypass Git hooks": no argument array holds `--no-verify` or `-n`, and a contract test proves it (T013). | Pass |
+| I. Preserve user data | Picker and template never replace a non-empty draft or amend text without a confirmation with Cancel focused (data-model §5). No Git config write. Fixup and squash add a commit and rewrite nothing. Commit and push never pushes a rewritten amend (FR-031). "Operations MUST NOT bypass Git hooks": no argument array holds `--no-verify` or `-n`, and a contract test proves it (T013). | Not verified (v0.1.8): Commit and push never sends `push: true`, so the FR-031 refusal never runs (T036; follow-up review 2026-12-20, local scratch review-0118/followup-A.md, M1). |
 | II. TypeScript/Bun | All logic in the service and the renderer. Rust gains four allow-list entries. | Pass |
 | III. Validated boundaries | `CommitOptions` and `validAuthor` are shared zod schemas. The service validates again. Every read is bounded. The review binds the options and the fixup target; the run checks the target again. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own `commit --signoff`, `--author`, `--fixup`, `--squash`, and `rebase --autosquash` on a copy, in a disposable repository. | Pass |

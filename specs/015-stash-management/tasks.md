@@ -560,8 +560,9 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 
 ### Post-release review
 
-- [ ] T130 Independent review of the 0.1.8 015 changes (constitution Delivery Gates): the F6 change (T110, T114 to T120), the B3 one-wave reads (T121), and the Refresh read order (e8188d47). Dispatch `reviewer` on `git diff v0.1.7 v0.1.8 -- src src-tauri`. It runs `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines` for the UI diff. Record the findings, the unverified claims, and the read scope in research.md. Traces: FR-011, FR-023, SC-009b, SC-009c.
+- [x] T130 Independent review of the 0.1.8 015 changes (constitution Delivery Gates): the F6 change (T110, T114 to T120), the B3 one-wave reads (T121), and the Refresh read order (e8188d47). Dispatch `reviewer` on `git diff v0.1.7 v0.1.8 -- src src-tauri`. It runs `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines` for the UI diff. Record the findings, the unverified claims, and the read scope in research.md. Traces: FR-011, FR-023, SC-009b, SC-009c.
   - Status 2026-12-20: the review ran (research.md R22). Verdict ship, 0 must-fix, 0 should-fix, 2 nits, 0 suspicions. Its scope lists every 015 commit of the `stash.ts` and `src/frontend/stash` listing. No report in local scratch `review-0118` names `interactive-rebase.ts`, `merge-rebase.ts`, or `sync-review.ts` of 93379ec9. It ran no tests (not asked). T130 stays open until a record shows that these parts were read. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done (2026-12-20): the follow-up review 2026-12-20 (local scratch review-0118/followup-C.md) read the 93379ec9 diff of `interactive-rebase.ts`, `merge-rebase.ts`, and `sync-review.ts` in full. No later commit changed them up to v0.1.8. Verdict: pure moves, no finding (research.md R23). With R22, every 015 part of `git diff v0.1.7 v0.1.8 -- src src-tauri` is read. R22 names the reports that read the other 93379ec9 files.
 
 ## Phase 23: Open plan items
 

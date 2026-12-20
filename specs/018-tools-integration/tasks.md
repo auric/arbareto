@@ -105,6 +105,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Note 2026-12-11 (result bound): `read()` keeps the newest records within `COMMAND_LOG_RESULT_BYTES` and sets `cut` (plan.md D2). Tests in `tests/git/command-log.test.ts`: exactly the bound, 1 byte more, the `"cut":true` window, a 9 MiB record, and the full ring. Controls: return the whole result; measure the fixed fields with `"cut":false`; keep the oldest records. Open: no run yet. (closed 2026-12-20: the 2026-12-15 run above, 30 pass, 0 fail, covers these tests.)
   - Status 2026-12-20: open only for the T016 timing test. Target: 0.1.9 (user decision 2026-12-20).
   - Cross-reference 2026-12-20: the post-release review of 026 found that `cutArguments` in `src/git-service/command-log.ts` keeps the search text after each `-e` of a working-tree search, against 026 spec FR-028 (local scratch review-0118/026-late.md). The fix lands in this file, but the task lives in 026.
+  - Cross-reference 2026-12-20 (user decision 2026-12-20): the approved fix text for the search text is "(search text)". The command log line reads `git grep … -e (search text)`. 026 T047 holds the fix.
 - [x] T018 [US1] Hook `begin` and `end` into `src/git-service/git-runner.ts`, and add the `readCommandLog` and `clearCommandLog` operations. Depends on T015, T017.
   - Evidence 2026-12-15: `recordCalls` in `src/git-service/command-log.ts` wraps the runner, and `src/git-service/session.ts` applies it. `git-runner.ts` does not change. `session.ts` registers `readCommandLog` and `clearCommandLog`. `tests/contracts/tools-contracts.test.ts` and `tests/git/command-log.test.ts` passed. The ORIGIN lines name the worktree under test.
 - [ ] T019 [P] [US1] Failing Rust tests for `saveTextFile` with an injected dialog: saved, canceled, failed, and the size bound. `Local: Rust`.
@@ -257,9 +258,11 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 - [ ] T062 Dispatch `reviewer` for the batch: ponytail-review, correctness, security (redaction, URL check, process start), heuristics, and `web-design-guidelines` for UI. Depends on T061.
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran on the 018 code (research.md R11; report in local scratch review-0118/018-027.md). It did not check the `update-check.ts` body beyond the early review, the test bodies, or the `DockedPanel` focus return. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read `src/git-service/update-check.ts`, `src/contracts/update-check.ts`, and `src/frontend/components/docked-panel.tsx` in full, with the `DockedPanel` focus return (research.md R11). Still not read for a tick: the test bodies. T062 stays open. Target: 0.1.9.
 - [ ] T063 Run `/speckit-converge`. Depends on T062.
   - Open 2026-12-11: needs T062.
 - [ ] T064 [US1] Nit from the post-release review (local scratch review-0118/018-027.md, nit 4, `web-design-guidelines`): `src/frontend/tools/CommandLogPanel.tsx:63-67` builds the HH:MM:SS Time column by hand, but the background fetch line uses `Intl` (`BackgroundFetchStatus.tsx:23`). Smallest fix: `new Intl.DateTimeFormat(undefined, { timeStyle: "medium" })`, if plan.md D3 allows a locale format; else record the reason to keep it. Target: 0.1.9 (orchestrator default 2026-12-20).
+- [ ] T065 [US6] Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md), nit 5: the releases request in `src/git-service/update-check.ts:71` has no `per_page`, so GitHub returns 30 releases. With 30 newer pre-releases or non-matching tags on a stable build, the check does not see the newest stable release and gives `upToDate`. No 0.1.8 caller exists. Smallest fix: add `?per_page=100`, with one test. Spec: FR-032, FR-033. Target: 0.1.9.
 
 ## Dependencies and parallel work
 
@@ -268,7 +271,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 - Phase 3 before every implementation task.
 - Phases 4 to 9 are independent of each other after Phase 3, except the shared settings file `src-tauri/src/settings.rs`: T029, T032, and T048 change it in that order. Run one implementer at a time.
 - Phases 10 and 11 run alone on the host.
-- Note 2026-12-20: T064 (post-release nit, 0.1.9) needs no other open task.
+- Note 2026-12-20: T064 (post-release nit, 0.1.9) and T065 (follow-up nit, 0.1.9) need no other open task.
 
 ## Requirement coverage
 
@@ -285,7 +288,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 | FR-017 to FR-020 | T031 to T034, T054 |
 | FR-021 to FR-023 | T035 to T037 |
 | FR-024 to FR-029 | T010, T038 to T044, T059 |
-| FR-030 to FR-035 | T045 to T051, T056 |
+| FR-030 to FR-035 | T045 to T051, T056, T065 |
 | FR-036 | T001, T005, every DOM test task |
 | FR-037 | T057 |
 | FR-038 | T023, T024, T027, T028 (Windows code in `src-tauri/src/` only), T062 |

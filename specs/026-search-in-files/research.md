@@ -129,3 +129,13 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 - The should-fix is tasks.md T047: the 018 command log records the search text after `-e`, which breaks FR-028. The suspicion (`FileLines` without a role) is T048.
 - Verify-fixed, early review 2026-12-10 (`026.md`): should-fix 1 (`readWorkingFile` compares the facts with the read bytes) is fixed. Nit 2 (`grepProbeArgs` slice) and nit 4 (allowlist and WSL refusal) are fixed. Nit 3 (fixed-mode `\E` with Match case) is resolved as a decision in FR-010. The early suspicion "stderrText in a diagnostic log" was not checked again for the 001 session log.
 - Report in local scratch review-0118/026-late.md.
+
+## R10 Follow-up review 2026-12-20
+
+- Scope: one question of the follow-up review: can the search text or a Git error text reach the session log or a file? Static review, no runs.
+- Answer: no app path other than the 018 command log (T047). The 001 session log (`src/git-service/log.ts`) accepts only allowlisted fields and writes no file. `stderrText` goes only into the reply to the renderer. The shell drains and drops the service stderr. The service writes no console output and no log file. Renderer storage holds no search text.
+- So the R9 gap "the 001 session log path for `stderrText`" is closed. tasks.md T041 stays open for the regenerated schemas.
+- Git tracing (user decision 2026-12-20): the `search` environment policy keeps the user's `GIT_TRACE` and trace2 settings. With `GIT_TRACE=<file>` or `trace2.eventTarget` set, Git writes the grep argv with the search text to that file. The user accepts this. Arbareto keeps the user's trace settings (spec.md FR-028 note). No task.
+- T047 fix text (user decision 2026-12-20): the command log shows the search text as "(search text)". A search line reads `git grep … -e (search text)` (plan.md D7).
+- 026 counts: must-fix 0, should-fix 0, nit 0, suspicions 1 (Git tracing, accepted by the user).
+- Report in local scratch review-0118/followup-D.md.

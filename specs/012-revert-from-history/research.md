@@ -2012,6 +2012,13 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - Verify-fixed of the early 2026-12-10 review: none for 012. The early review 026.md covers feature 026 only. Report in local scratch review-0118/026-late.md.
 - Not read by any post-release review: 15fcefe4 (`src/frontend/history/HistoryList.tsx`, the T088 and T090 fix). T105 stays open.
 
+### Follow-up review (2026-12-20)
+
+- Rule: orchestrator default 2026-12-20, rule 6. Scope: 15fcefe4 (`src/frontend/history/HistoryList.tsx`, the T088 and T090 fix). Static review, no runs.
+- Verdict: correct. 012 counts: must-fix 0, should-fix 0, nit 0, suspicions 0.
+- With e0bb7500, every 012 change of v0.1.7..v0.1.8 in `src` and `src-tauri` is now read. f589b00c and 31bb570b change only `tests/windows/inspection-packaged.test.ts`. T105 is done.
+- Report in local scratch review-0118/followup-A.md.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

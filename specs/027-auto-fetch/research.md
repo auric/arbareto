@@ -109,3 +109,11 @@ Each entry gives the decision, the authoritative source, and the probes that sti
 - Nits 1 to 3 are tasks.md T064. The suspicions are T065 (`run()` without a catch) and T066 (`setBackgroundTarget` reply not handled).
 - Verify-fixed, early review 2026-12-10 (`027.md`, 11 items): must-fix 1 and 2, should-fix 3 to 8, and nits 10 and 11 are fixed. Nit 9 is fixed in part; its second part (the unconsumed fetch-all token) is T064 nit 2. The gated-queue items (review-l33 item 1, early yield S2) are closed.
 - Report in local scratch review-0118/018-027.md.
+
+## R11 Follow-up review 2026-12-20
+
+- Scope: the 027 shell lock, the yield event, and the WSL wrapper: `fetch_yield.rs` in full, `settings.rs` lines 1520-2006, `service.rs` lines 345-357, the `git_env.rs` and `wsl.rs` diffs, the `wsl-process.json` `wrapper` array, the `process_requests.rs` mode map, and `background-fetch.ts` lines 30-121. Static review, no runs.
+- Not read: `src-tauri/src/network.rs` and the `process_requests.rs` side of the `started` frame beyond the mode map. So tasks.md T050 stays open.
+- Verdict: ship (already shipped). 027 counts: must-fix 0, should-fix 0, nit 0, suspicions 1 (T067). No heuristic found.
+- Checked with no defect: a background take creates the event before the mutex and drops it when the take fails. One thread owns all mutexes, and a full wait set gives BUSY, never a lost wait. A service exit during a yield wait fails the waiting take. The WSL wrapper sets `GIT_TERMINAL_PROMPT=0` in every mode, and `background` adds `GCM_INTERACTIVE=never` and `SSH_ASKPASS_REQUIRE=never`. So no Windows GCM window opens from a WSL background fetch.
+- Report in local scratch review-0118/followup-D.md.

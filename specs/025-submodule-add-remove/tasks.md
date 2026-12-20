@@ -255,6 +255,7 @@
 - [ ] T045 Dispatch `reviewer` for the batch: `ponytail-review`, correctness, security, heuristics, and `web-design-guidelines` for the UI diff, with destructive-operation scrutiny of Remove and Remove leftovers. Record findings in plan.md.
   - Open 2026-12-11: needs the `reviewer` run.
   - Status (2026-12-20): the post-release review 2026-12-20 read the 025 service code and most of the 025 UI, with destructive-operation scrutiny of Remove (research.md "Post-release review 2026-12-20"). It did not read these 025 parts: the `SubmodulesGroup.tsx` row-menu gating, `src/frontend/submodules/texts.ts`, `AddSubmodulePanel.tsx` lines 60 to 111 (form labels, inline errors), the workbench mutation lock (FR-003 busy), and `reconcile`. Remove leftovers is not built, so it had no review. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20). The findings are T050 and T051.
+  - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read the `SubmodulesGroup.tsx` diff (row-menu gating), and `src/frontend/submodules/texts.ts`, `AddSubmodulePanel.tsx`, and `manage.tsx` in full (research.md R11). Still not read: the workbench mutation lock (FR-003 busy) and `reconcile`. Remove leftovers is not built. The task stays open. Target: 0.1.9.
 - [ ] T046 Run `/speckit-analyze` and `/speckit-converge` with `SPECIFY_FEATURE_DIRECTORY=specs/025-submodule-add-remove` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix CRITICAL and HIGH findings.
   - Open 2026-12-11: no record of a `/speckit-analyze` run exists. Gap: no case covers the Remove `folder-not-empty` refusal (FR-025). `/speckit-converge` did not run.
   - Status (2026-12-20): the post-0.1.8 analyze ran (local scratch analyze-0118/025-submodule-add-remove.md): 3 CRITICAL, 3 HIGH, 8 MEDIUM, 5 LOW. The record batch of 2026-12-20 closes the RECORD findings. C1 and C2 move to 0.1.9 (user decision 2026-12-20). H1 (FR-019) moves to 0.1.9 with T010, T011, T017, and T020. H2 is the 0.1.9 disposition on T023 to T025. H4 is the status of T045. Open items: the order of the Git reads and the folder check (T015), and the wording "no Git step" or "no Git process" (T018). The converge did not run. Target: 0.1.9.
@@ -272,6 +273,9 @@ Source: the post-release review 2026-12-20 (research.md "Post-release review 202
   - Nit 6 (FR-021, FR-030): `src/frontend/submodules/SubmoduleConfirm.tsx` always lists "Remove the submodule settings from the repository settings.", also when the review found no section (`RemoveBound.section` false, step 3 skipped). Fix: put `section` into the plan, and show the line only when it is true.
   - Nit 7 (FR-060): on a Windows host, `componentsOf` (`submodule-review.ts`) applies the Windows name rules to a WSL path, so Add of `lib/a:b` and Remove of an existing WSL submodule at such a path refuse with `path`. The refusal is safe, but the rule is wrong. Fix: record the limit in FR-060, or give `path-name` in WSL.
 - [ ] T051 [US1] [US5] FR-012, FR-060. Review suspicion S1, not verified: `git submodule add` checks the path against the index without `--literal-pathspecs`. In WSL, a path that starts with `:(` passes the POSIX part of `pathReason`. The review expects `componentsOf` to refuse it first, so it found no failing case. Probe it first, then write a failing test if the path reaches Git.
+- [ ] T052 [US2] [US3] FR-002. Should-fix 2 from the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md): the row menu offers Synchronize URL… and Remove submodule… on nested rows. In `src/frontend/submodules/SubmodulesGroup.tsx:797-808`, Initialize is gated on `depth === 0`, but Sync and Remove are not. A nested path is not in the top `.gitmodules`, so the review refuses with `no-entry` (`submodule-manage.ts:285`) only after the user picks the item. Case: a repository with `lib/a` that holds `lib/a/b`. Right-click `lib/a/b`, then select Remove submodule…. The line says ".gitmodules does not name this path." The item looked available. FR-002 asks for the reason up front. Smallest fix: for `row.row.depth > 0`, give Sync and Remove the existing `Open <parent> first.` reason (as `openSubmoduleReason`), or omit them. Write the failing DOM test first, with a control. Agent: frontend-implementer. Target: 0.1.9, first items (user decision 2026-12-20).
+- [ ] T053 [US1] FR-014, FR-062. Nit 3 from the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md): an Add review refusal in `src/frontend/submodules/AddSubmodulePanel.tsx:57`, `:82-86` shows in the field and the foot. But focus stays on Add, the field text has no live region, and the foot span is only an `aria-describedby`. So a screen-reader user hears nothing after Add. Smallest fix: focus the refused field when `refusal` changes, or wrap the foot reason in `role="status"`. Target: 0.1.9.
+- [ ] T054 FR-003. Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-B.md)): `run` in `src/frontend/submodules/manage.tsx:101-102` calls `setLines([line])` without a repository check, and `ParentButton` (`Workbench.tsx:3071`) has no busy gate. If the service allows `openRecentRepository` during a run, the outcome line of a submodule shows in the group of the parent. Probe it first. Smallest fix if it holds: skip `setLines` when `target()?.repositoryId !== t.repositoryId`. Target: 0.1.9.
 
 ---
 
@@ -284,6 +288,7 @@ Source: the post-release review 2026-12-20 (research.md "Post-release review 202
 - US5 and Phase 9 run after all stories.
 - `tests/groups.json` edits are serial.
 - Note (2026-12-20): Phase 11 (T050, T051) waits for no task. FR-019 Remove leftovers (T010, T011, T017, T020) is not in 0.1.8 and moves to 0.1.9.
+- Note (2026-12-20): T052 to T054 (follow-up review, 0.1.9) wait for no task.
 
 ## Parallel example: User Story 2
 
@@ -295,12 +300,12 @@ T023, T024, T025, T026 (separate test files) in parallel → T027 → T028 → T
 
 | Requirement | Tasks |
 |---|---|
-| FR-001, FR-002 | T021, T022, T028, T029, T032, T033, T036, T037 |
-| FR-003, FR-006 | T016, T023, T024, T043 |
+| FR-001, FR-002 | T021, T022, T028, T029, T032, T033, T036, T037, T052 |
+| FR-003, FR-006 | T016, T023, T024, T043, T054 |
 | FR-007 | T005, T006, T018, T026, T030, T034, T047 |
 | FR-004 | T004 to T007, T016, T024, T030 |
 | FR-005, FR-027 | T016, T025, T030, T034 |
-| FR-010 to FR-018 | T015, T016, T018, T019, T021, T022 |
+| FR-010 to FR-018 | T015, T016, T018, T019, T021, T022, T053 |
 | FR-019 | T011, T017, T020, T021, T038 (not in 0.1.8; Target 0.1.9, note 2026-12-20) |
 | FR-020 to FR-026 | T023, T026, T027, T028, T029, T050 |
 | FR-030 to FR-033 | T023, T024, T027, T029, T050 |
@@ -308,7 +313,7 @@ T023, T024, T025, T026 (separate test files) in parallel → T027 → T028 → T
 | FR-050 to FR-052 | T034 to T037 |
 | FR-060 | T038, T039, T050, T051 (T038 and T039 not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |
 | FR-061 | T030 |
-| FR-062, FR-063 | T021, T028, T032, T036, T040, T048 |
+| FR-062, FR-063 | T021, T028, T032, T036, T040, T048, T053 |
 | SC-001, SC-002 | all test tasks with their control mutations |
 | SC-003 | T025 |
 | SC-004, SC-005 | T041, T042 (not run in 0.1.8; Target 0.1.9, user decision 2026-12-20) |

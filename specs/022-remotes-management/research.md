@@ -91,3 +91,12 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 - Nit 2 (stale FR-024 sentences) is fixed in spec.md on 2026-12-20. Nit 3 (dead `legacy-remote` path) is tasks.md T044. The suspicions are T045 (partial `update-ref --stdin` result), T046 (Rename `a` to `a/b`), and T047 (stale key file entries).
 - Verify-fixed, early review 2026-12-10 (14 items): must-fix 1 to 3 fixed, should-fix 4 to 10 fixed, nits 13 and 14 fixed. Nit 12 (dead legacy path) is not fixed (T044). Nit 11 (row tracking count) was not checked against the spec text.
 - Report in local scratch review-0118/017-022.md.
+
+## R10. Follow-up review 2026-12-20
+
+- Scope: the 022 files that R9 did not list, by per-commit diff or `git diff v0.1.7 v0.1.8` per file: `ReferencesSidebar.tsx`, `remote-texts.ts`, `SettingsView.tsx`, and `SettingsDialog.tsx`; the 022 hunks of `Workbench.tsx`, `state/workbench.ts`, `requests.ts`, `GitSettingsPage.tsx`, and `bridge.ts`; and the 022 shell, contract, and runner files. Static review, no runs. The review found four 022 commits that the R9 commit list missed (d8fa0bdc, 1c2c1a83, 7b208a7d, 629dc842). R9 read their main files.
+- Not read: the generated schema JSON files, and the d8fa0bdc hunks in `envelope.ts`, `errors.ts`, `limits.ts`, `operations.ts`, `sync-review.ts`, `OperationStatus.tsx`, and `trust/ask.ts`. So tasks.md T033 stays open.
+- Verdict: ship (already shipped). 022 counts: must-fix 0, should-fix 0, nit 1, suspicions 0. No heuristic found.
+- Nit 1 (a remote node announces as "folder") is tasks.md T048. Its new text needs a user approval.
+- Checked with no defect: `trackingMapOf` gives a prefix only when it is exactly `refs/remotes/<name>/` with no overlap, so at most one node owns a ref. `KeyMoves.moved` refuses when the move log lost moves, and both callers keep the same lock order. The close prompt kinds match, and `listRemotes` is forwarded.
+- Report in local scratch review-0118/followup-D.md.

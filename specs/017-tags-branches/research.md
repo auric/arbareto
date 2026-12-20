@@ -182,3 +182,8 @@ Sources: Git 2.56.0 documentation, githooks(5) and git-push(1). Service code at 
   - Verdict: ship (already shipped). Counts for 017: must-fix 0, should-fix 1 (T055), nit 0, suspicions 1 (T056). The other nits and suspicions of the report belong to 022.
   - Verify-fixed, early review 2026-12-10 (017): should-fix 1 (contract drift) fixed; should-fix 2 (moved-branch test) fixed; should-fix 3 (upstream keys outside the local file) fixed; nit 4 (bound holds all rows) kept, safe; nit 5 fixed by a design note; nit 6 (three `refs/tags/` checks) fixed.
   - Not in the reviewed-file list: `TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, `UpstreamPanel.tsx`, the shell entries of 2d116045 and af2dd3bc, and the test bodies. T050 stays open (Target: 0.1.9).
+- 2026-12-20, follow-up review (orchestrator default 2026-12-20). Report in local scratch review-0118/followup-B.md.
+  - Scope: the 017 files that the first review did not read: `TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, and `UpstreamPanel.tsx` in full; the `close.rs` and `schema.rs` diff of 2d116045; and the `dialogs.rs`, `UpstreamPanel.tsx`, and `branches/texts.ts` diff of af2dd3bc. Static review, no runs.
+  - Verdict: ship (already shipped). Counts for 017: must-fix 0, should-fix 0, nit 1 (nit 6, T057), suspicions 1 (T058).
+  - Checked with no defect: the TagMenu reasons and the Del key path, the TagPushPopover radio group with Cancel first, and the refusal map keyed by contract reason. UpstreamPanel: latest-wins review, the FR-044 compare before the run, and the FR-045 outcome from a fresh `%(upstream)` read. The close.rs names match the channel action lists.
+  - Still not read: the test bodies. T050 stays open (Target: 0.1.9).

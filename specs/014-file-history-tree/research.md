@@ -123,6 +123,14 @@ Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `
 - Earlier reviewer runs without a tracked record (local scratch `analyze-0118/reviews-found.md`, transcript only): the 2026-12-16 review of trunk 52c25570..1c128b06 gave no must-fix finding, one should-fix suspicion, and two nice-to-have items. Task T076 cites "a reviewer finding of 2026-12-16". No report file holds the scope or the unverified claims of these runs.
 - Reports in local scratch `review-0118/013-015.md` and `review-0118/026-late.md`.
 
+### 2026-12-20: follow-up review (T042, T063)
+
+- Scope: `git show a1191027 -- src src-tauri` (`src/frontend/state/commit-tree.ts`, `src/frontend/state/history-view.ts`, `src/git-service/commit-tree.ts`) and `git show 9528a3af -- src src-tauri` (`HistoryFilter.tsx`, `HistoryList.tsx`, `file-tools-text.ts`, `SettingsView.tsx`). Neither commit changes src-tauri. Static review, no runs.
+- Verdict: ship. 014 counts: must-fix 0, should-fix 0, nit 0, suspicions 0. The whole listed scope was read.
+- Checked with no defect: the fixed 36 bytes of `folderBytes` match the record keys, and `tests/git/commit-tree-bytes.test.ts` compares the count with `encodedBytes`. The `bytesOf` loop gives the same bytes as before. `--text-scale` is defined and set. The filter parents get `min-w-0`, and the author column keeps `truncate`.
+- Not checked: the rendered layout at 225% text (no app run). Still not read: the WP7 and WP8 test files (T042). T063 waits for the T069 and T070 heap cases and T059 to T061.
+- Report in local scratch review-0118/followup-C.md.
+
 ### 2026-12-16 and 2026-12-17: 0.1.8 release gate G1 (T039, T040, T065)
 
 - Build: freeze #3 6660f454, app copy `arbareto.exe` SHA-256 229d62ca… The gate results give only this prefix and no WebView2 or Git version. G1 found no `ORIGIN` mismatch.

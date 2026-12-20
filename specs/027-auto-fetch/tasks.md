@@ -249,6 +249,7 @@ description: "Task list for the Auto-fetch feature"
 - [ ] T050 Independent review by `reviewer` of the whole diff: correctness, security (no prompt, no credential in logs), heuristics, and over-engineering. Record findings in this feature's artifacts.
   - Open 2026-12-11: needs the `reviewer` run.
   - Status (2026-12-20): the post-release review 2026-12-20 read the 027 code of v0.1.7..v0.1.8 (research.md R10). It did not read these 027 parts: the `fetch_yield.rs` and `settings.rs` mutex code beyond the earlier review-l33, and the WSL wrapper script text. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20). The findings are T064 to T066.
+  - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md) read `fetch_yield.rs` in full, the `settings.rs` mutex and yield code (lines 1520-2006), the `wsl-process.json` `wrapper` array in full, and the `git_env.rs` and `wsl.rs` diffs (research.md R11). Still not read: `src-tauri/src/network.rs` (c3c8ce8d) and the `process_requests.rs` side of the `started` frame beyond the mode map (6b300e1f, c3c8ce8d, d48dadaf). The task stays open. Target: 0.1.9.
 - [ ] T059 Full verification before the ticks: `bun run test:all`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`, `bun run typecheck`, and `bun run export:schemas --check`, each with `ORIGIN` lines in the checkout under test. A missed run stays a failure. Depends on T048 to T050, T055 to T058.
   - Evidence 2026-12-15: trunk full run on merge 4220ea08, ORIGIN in the trunk run worktree. `bun run test:all` exit 0, 502 of 502 files: parallel 12979 pass, 0 fail, 51 skip; serial 1230 pass, 0 fail, 28 skip. Pre-flight: `bun run typecheck` exit 0, `bun run export:schemas --check` exit 0, `cargo test --locked` 854 pass, 0 fail, 16 ignored. Open: T048 to T050 and the packaged proof of T055 are open.
 
@@ -260,7 +261,7 @@ description: "Task list for the Auto-fetch feature"
 - US1 before US2 and US3 (the schedule and the sync path). US4 needs only the schedule.
 - Phases 8 and 9 after the stories. Phase 9 runs alone on the host.
 - Convergence (Phase 11): T060 depends on T037 and T055 and runs in the packaged session of WP-4.
-- Note (2026-12-20): T064 to T066 (Phase 11) wait for no task. T050 closes after its unread parts.
+- Note (2026-12-20): T064 to T067 (Phase 11) wait for no task. T050 closes after its unread parts.
 - Wiring: T053 after T012. T054 after T037 and T012. T052 after T019, T029, T031, T032, T037, and T054.
 - Finish plan of 2026-12-14: land the shell first (WP-1: T034, T037, T054, T055, T056), then the service (WP-2a: T052, T057; WP-2b: the open gaps of T006, T015, T020, T024, T025, T029, T035), then the frontend (WP-3: T017, T021, T036, T039, T058). The packaged runs (WP-4: T007, T008, T010, T041 to T046, T051), WSL (WP-5: T047), and the close (WP-6: T048 to T050, T059) follow. Contract gap G7 is closed (user decision 2026-12-14). T039 also depends on T057.
 
@@ -275,7 +276,7 @@ description: "Task list for the Auto-fetch feature"
 | FR-010, FR-011 | T006, T007, T008, T023, T026, T043 |
 | FR-012 to FR-015 | T009, T024, T025, T027 |
 | FR-016, FR-017 | T020, T029 |
-| FR-018 to FR-020a | T010, T029 to T033, T044, T064 |
+| FR-018 to FR-020a | T010, T029 to T033, T044, T064, T067 |
 | FR-021 to FR-023 | T034, T035, T037, T038, T051, T054, T055, T056, T060 |
 | FR-024 to FR-026 | T036, T039, T045, T057, T058, T061 |
 | FR-027 | T025, T052 |
@@ -297,3 +298,4 @@ Ship US1 and US2 together: a schedule without the gate breaks the no-prompt deci
 - [ ] T064 0.1.9 Fix the post-release review nits (one task; research.md R10, report in local scratch review-0118/018-027.md). Nit 1: `session.ts` tells a cross-instance BUSY apart by the presence of `remedy`. `exclusion.ts` also sets a remedy for a user yield timeout, and today only a user entry reaches that line. A later remedy on the background BUSY would turn `silent` into `done`. Fix: return an explicit reason (for example `reason: "cross-instance"`) from `exclusion.ts`, and test it. Nit 2: in All remotes mode, the `fetch-all` review issues a sync review token that no run consumes; each remote gets its own review. It is not a leak (refresh deletes it). Fix: pass a flag so that the list read issues no token, or accept it. Nit 3: `validMinutes` in `background-fetch.ts` has only test callers. Fix: delete it, or use it where the service takes the shell signal. Target: 0.1.9 (orchestrator default 2026-12-20). Per FR-003, FR-005, FR-019
 - [ ] T065 0.1.9 Review suspicion, not verified: `run()` in `src/git-service/background-fetch.ts` has no catch. A throw from `attempt` leaves the schedule unarmed and gives an unhandled rejection from `void run()`. The review found no throw path (`scheduleRead` and `networkFacts` catch), but did not prove `syncs.sync` safe. Write a failing test with a throwing `attempt` first. If it fails, catch in `run()` and arm the next attempt. Target: 0.1.9 (orchestrator default 2026-12-20). Per FR-004
 - [ ] T066 0.1.9 Review suspicion, not verified: `Workbench.tsx` sends `setBackgroundTarget` and ignores the reply. A rejected reply (`UNKNOWN_TARGET`) leaves the schedule on the old target until the next repository change. The review found no case where the renderer sends an unregistered ID. Check the reply path, and handle the rejection if a case exists. Target: 0.1.9 (orchestrator default 2026-12-20). Per FR-004
+- [ ] T067 0.1.9 Review suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-D.md)): in `src-tauri/src/settings.rs:1626-1655`, a background take in instance C creates the event and then fails the mutex that a user operation of instance A holds. In that short window, a user take in instance B can `set` the event of C and wait up to `BACKGROUND_YIELD_MS`. It then gets a `yield` timeout instead of an immediate BUSY. Both end as a refusal; only the delay differs. Probe it first. The report gives no fix. Target: 0.1.9. Per FR-020

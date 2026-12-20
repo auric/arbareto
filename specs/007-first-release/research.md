@@ -2164,3 +2164,23 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - Kit gap (from the orchestrator's report): after each run, Windows started a new idle `WindowsSandboxServer` within 2 s, and `wsb list` was empty. The driver refuses to start while any `WindowsSandbox*` process runs (exit 10). The orchestrator stopped each server before the next run. Task T042 holds the fix.
 - `OBSERVATION T030 v0.1.7: release installer a4706a64…, 14 of 14 checks; About Build: 0.1.7 74aecb8b, Preview; DisplayVersion 0.1.7; uninstall exit 0`
 - `OBSERVATION T039 v0.1.7: a4706a646567623a62b3e220af2c6be4acf1314aa23e5a9119b8fea66e4cf736; 34 of 34; app owner arbstd; About source and Hunspell lines equal; tag-source URL equal, HTTP 200; hunspell-source URL equal, HTTP 200; uninstall exit 0`
+
+### v0.1.8 pre-tag verification (2026-12-20, merge b5146c47)
+
+- Source: the gate logs in local scratch (`v018-gate`) and read-only Git commands. This record follows the v0.1.7 record.
+- Package: freeze #4 31bb570b. Release package app copy, `arbareto.exe` SHA-256 e9c7500d25a20662ad5840ad18e683b4a09f402862969fcbedbdd4595e29abca. The `ORIGIN` dry run names this copy.
+- Test-only fixes after the freeze: 2c5d2eae (T017, `tests/windows/commit-menu-packaged.test.ts`) and ffc78390 (027 T047, `tests/wsl/autofetch.test.ts` and `tests/git/autofetch-gate.test.ts`). Records commit: 9b407a95.
+- M = b5146c47, the merge of `origin/main` 1252f684 and 9b407a95. The tree of M equals the tree of 9b407a95.
+- Tag-tree delta: `git diff --name-only 31bb570b b5146c47 -- src src-tauri scripts package.json bun.lock .github` lists nothing. `-- tests` lists only the three files of the two test-only fixes.
+- Gate: every functional test is green on the release package. G3 had one red (010 T017, a UIA read race in the test); the test-only fix 2c5d2eae passed 10 of 10 loop runs. G2 `test:all` at 2c5d2eae had two reds, both in `tests/wsl/autofetch.test.ts` and both test faults; the test-only fix ffc78390 passed the rerun of the changed files (WSL 4 of 4, gate file 30 of 30, each with a red control). The user chose this rerun of the changed files instead of a full G2 rerun (2026-12-19).
+- The perf misses that the user waived to 0.1.9 are in the feature records of 001 (T425, WebView2 158), 008, 010, 012, 013, 014, and 015.
+- WSL final at ffc78390 (2026-12-20): `tests/wsl/autofetch.test.ts` on Ubuntu-26.04 4 pass, 0 fail; its control mutation gave 1 fail. `tests/git/autofetch-gate.test.ts` 30 pass, 0 fail. `tests/wsl/registration.test.ts` on Ubuntu-24.04 46 pass, 5 skip, 0 fail; both F24 cases pass. Linux check `cargo check --locked` in Ubuntu-26.04 `EXIT=0`.
+- T3 on M: the P2 private-path scan has 0 new hits. `scripts/pre-push.ts` exit 0. The tree grep has 0 new hits against 1252f684. The message grep on 1252f684..M has 0 hits.
+- T3 R3: all steps exit 0. Groups 1 pass, 0 fail. Release tests 86 pass, 0 fail.
+- T3 R5 read-back: releases v0.1.7 to v0.1.0 each `false true true`. `main` is 1252f684. No v0.1.8 ref exists.
+- Release dry run (2026-12-20): run 50616480352 on M. `build` success, `publish` skipped. Only `release.yml` runs on that branch. `sums.ts verify` exit 0. `sha256sum --check` exit 0. Archive check `ARCHIVE RESULT EQUAL`: hunspell 721 of 721, hunspell-wasm 51 of 51. Dry-run installer SHA-256 292ef0fb….
+- Sandbox runs of the dry-run installer, logs in local scratch (`v018-t030-dry`, `v018-t039-dry`, `v018-upgrade-dry`): T030 passed 14 of 14 checks; T039 passed 34 of 34; the upgrade from the v0.1.7 release installer (`a4706a64…`) passed 32 of 32.
+- The branch `release-dry-run` was deleted after T5.
+- T026 did not run for 0.1.8, as for 0.1.6 and 0.1.7. The Actions dry-run build of M is the build evidence.
+- OPEN: Sandbox T030 and T039 on the release installer.
+- `OBSERVATION v0.1.8 pre-tag: M b5146c47 has the tree of records 9b407a95; since freeze #4 31bb570b only the test-only fixes 2c5d2eae and ffc78390 changed files outside specs; every functional test green after the test-only fixes, perf misses waived to 0.1.9 in the feature records; WSL final and Linux check exit 0; P2 0 new hits; R3 exit 0; R5 as expected; dry run 50616480352 on M build success, publish skipped, ARCHIVE RESULT EQUAL; dry-run installer 292ef0fb… T030 14 of 14, T039 34 of 34, upgrade from 0.1.7 32 of 32; T026 not run; Sandbox T030 and T039 on the release installer open`

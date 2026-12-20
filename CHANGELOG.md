@@ -2,7 +2,7 @@
 
 Each section lists the changes that a user of Arbareto sees in that release.
 
-## [0.1.8] - UNRELEASED
+## [0.1.8] - 2026-12-20
 
 A preview release for Windows 11 x64.
 
@@ -50,12 +50,14 @@ A preview release for Windows 11 x64.
 - "Save N files…" shows its progress in the status bar, with Cancel. Other Git actions wait until the save ends.
 - When you step through commits with the arrow keys, the focus stays in History. Only T moves the focus into the File tree.
 - After a commit that does not have the chosen file, the File tree shows that file again at the next commit that has it.
+- The File tree opens very large folders faster and uses less memory.
 
 ### Fixed
 
 - The History list now keeps the selected row in view when the list height changes.
 - The Settings page list, the History filter, and the author column now follow the Windows text size.
 - Submodule reviews now ignore include.path settings in .gitmodules, as Git does. Before, a review could show a URL that Git does not use.
+- A row menu that you open with the keyboard now shows at once.
 
 ## [0.1.7] - 2026-12-13
 

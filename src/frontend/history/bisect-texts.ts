@@ -29,6 +29,7 @@ export const REASON = {
   running: RUNNING_REASON,
   refreshing: "Arbareto is reading the bisect state. Wait for the result.",
   "stop-dirty-tree": "You have changes to tracked files. Git cannot check out the start commit.",
+  "bisect-changed": "The current commit changed outside Arbareto. Arbareto marked nothing. Check the bisect bar, then mark again.",
 } as const;
 
 /** `OPERATION_IN_PROGRESS` for every bisect item, or null in the `normal` state. Spec FR-006: the state `unknown` gets the NoticeBand sentence alone. */

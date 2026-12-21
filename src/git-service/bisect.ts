@@ -241,7 +241,9 @@ registerWorkbenchAction<"bisect-start", BisectBound>("bisect-start", {
 });
 
 registerWorkbenchAction<"bisect-mark", BisectBound>("bisect-mark", {
-  async observe(ctx, p) {
+  async observe(ctx, p, { head }) {
+    // Tasks.md T095: a bar mark names the HEAD that the bar showed. A HEAD that moved outside Arbareto gives no mark.
+    if (p.expectHead !== undefined && (head.state === "unborn" || head.oid !== p.expectHead)) return { refused: "STALE_REVIEW", result: { reason: "bisect-changed" } };
     const [reads, target] = await Promise.all([reviewReads(ctx), detachCommit(ctx, p.commit)]);
     if (!("value" in reads)) return reads;
     const r = reads.value;

@@ -308,7 +308,7 @@ describe("marks (spec FR-011)", () => {
     test(`an expired review from the bar button ${label} names ${label}`, async () => {
       const double = await mountWorkbench(workbench, bisectWorld("active", state()));
       await click(button(label, document.querySelector<HTMLElement>('section[aria-label="Bisect"]')!));
-      expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark });
+      expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark, expectHead: B });
       await answer(double.pending("runWorkbench"), { requestId: "r", state: "rejected", code: "APPROVAL_EXPIRED" });
       expect(statusBar()).toContain(EXPIRED(label));
       expect(statusBar()).not.toContain(EXPIRED("Mark commit"));

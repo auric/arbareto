@@ -475,7 +475,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     overlays,
     /** Feature 024 spec FR-012, FR-014: the bisect bar actions. They are the menu actions with HEAD as the commit. */
     bisect: {
-      mark: (oid: string, mark: Mark) => markCommit(oid, mark, BUTTON[mark]),
+      mark: (oid: string, mark: Mark) => reviewRun({ action: "bisect-mark", commit: oid, mark, expectHead: oid }, BUTTON[mark], OUTCOME.marked(oid, mark), onNotice),
       next: () => reviewRun({ action: "bisect-next" }, BUTTON.next, null, onNotice),
       stop: openStop,
     },
@@ -488,6 +488,8 @@ const said = (action: RunAction): readonly [string, string] => [CLOSE_NAMES[acti
 function bisectRefusal(response: BridgeResponse, stop: boolean, branch: string): string {
   const reason = response.code === "WORKBENCH_UNAVAILABLE" ? reasonOf(response) : null;
   if (stop && reason === "dirty-tree") return REASON["stop-dirty-tree"];
+  // Tasks.md T095: the review of a bar mark refuses when HEAD moved.
+  if (response.code === "STALE_REVIEW" && reasonOf(response) === "bisect-changed") return REASON["bisect-changed"];
   return reason !== null && Object.hasOwn(REASON, reason) ? REASON[reason as keyof typeof REASON] : refusalText(response, branch);
 }
 

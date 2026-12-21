@@ -78,12 +78,25 @@ describe("the bisect bar in History (plan.md D3, D6)", () => {
     const world = bisectWorld("active", () => succeeded(state()));
     const double = await mountWorkbench(workbench, world);
     await click(button("Good", bar()!));
-    expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark: "good" });
+    // Tasks.md T095: the bar sends the HEAD that it shows as `expectHead`.
+    expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark: "good", expectHead: B });
     expect(double.count("runWorkbench")).toBe(1);
     world.fact = "none";
     const before = reads(double);
     await answer(double.pending("runWorkbench"), succeeded({ action: "bisect-mark", head: world.head, refs: [], bisect: state({ state: "none", bad: null, good: [], head: B, rangeCount: null }) }));
     expect(bar()).toBeNull();
     expect(reads(double)).toBe(before);
+  });
+
+  // Tasks.md T095 (text approved by the user 2026-12-21). Control: remove the `bisect-changed` case in `bisectRefusal`; this case must fail.
+  test("a bar mark that the review refuses with STALE_REVIEW bisect-changed shows the approved text, not the code, and runs nothing", async () => {
+    const world = bisectWorld("active", () => succeeded(state()));
+    world.answers.reviewWorkbench = () => ({ requestId: crypto.randomUUID(), state: "failed", code: "STALE_REVIEW", result: { reason: "bisect-changed" } });
+    const double = await mountWorkbench(workbench, world);
+    await click(button("Bad", bar()!));
+    expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark: "bad", expectHead: B });
+    expect(text(document.body)).toContain("The current commit changed outside Arbareto. Arbareto marked nothing. Check the bisect bar, then mark again.");
+    expect(text(document.body)).not.toContain("STALE_REVIEW");
+    expect(double.count("runWorkbench")).toBe(0);
   });
 });

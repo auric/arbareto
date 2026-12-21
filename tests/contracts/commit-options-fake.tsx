@@ -36,7 +36,7 @@ export const earlier = (result: Partial<{ state: string; entries: { oid: string;
 export const AUTHOR = { name: "Lee Sample", email: "lee@example.com", nameKey: "author.name", emailKey: "author.email" };
 export const COMMITTER = { name: "Dana Sample", email: "dana@example.com", nameKey: "user.name", emailKey: "user.email" };
 export const IDENTITY = { author: AUTHOR, committer: COMMITTER };
-const REPORT = { generation: 1, programs: {}, state: "approved", persistence: "repository", approvalRequired: { reads: false, commit: false, sync: false }, entries: [], hooks: [], trustId: "trust-1" };
+export const REPORT = { generation: 1, programs: {}, state: "approved", persistence: "repository", approvalRequired: { reads: false, commit: false, sync: false }, entries: [], hooks: [], trustId: "trust-1" };
 
 export type Fixup = { kind: "fixup" | "squash"; oid: string; shortId: string; subject: string };
 type Call = { operation: string; args: unknown[]; payload: Record<string, unknown>; resolve(response: BridgeResponse): void; done: boolean };

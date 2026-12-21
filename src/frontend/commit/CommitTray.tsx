@@ -33,6 +33,8 @@ import { SpellMirror } from "../spelling/SpellMirror";
 import { CommitOptionsMenu, readSignoff, writeSignoff } from "./CommitOptionsMenu";
 import { EarlierMessages } from "./EarlierMessages";
 import {
+  AMEND_PUSH_HELD,
+  AMEND_PUSH_UNKNOWN,
   AUTHOR_LABEL,
   AUTHOR_PLACEHOLDER,
   AUTHOR_REFUSAL,
@@ -141,6 +143,11 @@ export const rewriteText = (a: AmendReview) =>
   a.rewritesUpstream === true
     ? `Amend rewrites commit ${shortId(a.headOid)}, which ${upstreamName(a.upstream)} already has. The next push needs Force push with lease.`
     : `Arbareto cannot check whether ${upstreamName(a.upstream)} holds this commit. Amend rewrites it if it was pushed.`;
+/** FR-031, contract Δ2: `AMEND_PUSH_REFUSED` names the upstream fact in `rewritesUpstream`. */
+function amendPushText(result: unknown): string {
+  const r = isObject(result) ? result.rewritesUpstream : undefined;
+  return r === true ? AMEND_PUSH_HELD : r === "unknown" ? AMEND_PUSH_UNKNOWN : unknownFormText("Commit");
+}
 /** FR-098: the box is unavailable for an unborn branch and while a merge, a rebase, a cherry-pick, or a revert is in progress (feature 010 plan.md D6). The second reason is quiet (FR-105). */
 export function amendReason(head: Head | null, operationState: WorkspaceSnapshot["operationState"] | undefined): string | null {
   if (head?.state === "unborn") return AMEND_UNBORN;
@@ -422,14 +429,16 @@ export function CommitTray(props: CommitTrayProps) {
       if (current === null) return focusField();
       // The commit sends the message that the disable rules checked. An edit during the review stays as the draft.
       const submission = amended ? null : drafts.submit(worktreeKey);
-      let review = await bridge.reviewCommit(current.reviewed, amended ? { snapshotId: current.snapshotId, amend: true, ...options } : { snapshotId: current.snapshotId, ...options });
+      // Plan.md D3: only the review reads `push`. It refuses an amend that rewrites the upstream, or one that cannot tell (FR-031).
+      const pushed = push ? { push: true as const } : {};
+      let review = await bridge.reviewCommit(current.reviewed, amended ? { snapshotId: current.snapshotId, amend: true, ...options, ...pushed } : { snapshotId: current.snapshotId, ...options, ...pushed });
       let parsed = review.state === "succeeded" ? commitReviewOf(review.result) : null;
       if (amended && parsed !== null && amendNeedsTrust(parsed)) {
         if (!(await trusted(() => true))) return focusField();
         // The approval runs a new full read, so the review names the snapshot that shows then.
         current = shown();
         if (current === null) return focusField();
-        review = await bridge.reviewCommit(current.reviewed, { snapshotId: current.snapshotId, amend: true, ...options });
+        review = await bridge.reviewCommit(current.reviewed, { snapshotId: current.snapshotId, amend: true, ...options, ...pushed });
         parsed = review.state === "succeeded" ? commitReviewOf(review.result) : null;
       }
       const { reviewed } = current;
@@ -438,7 +447,7 @@ export function CommitTray(props: CommitTrayProps) {
       if (token === undefined) {
         // Contract §3 `reviewCommit`: a result without `reviewToken` reviewed an empty staged scope, so the shown Staged list is stale.
         const malformed = review.state === "succeeded" && parsed === null;
-        setNotice(malformed ? unknownFormText("Commit") : review.state === "succeeded" || review.code === "STALE_REVIEW" ? STALE_TEXT : codeText("Commit did not start: ", review.code ?? review.state));
+        setNotice(malformed ? unknownFormText("Commit") : review.code === "AMEND_PUSH_REFUSED" ? amendPushText(review.result) : review.state === "succeeded" || review.code === "STALE_REVIEW" ? STALE_TEXT : codeText("Commit did not start: ", review.code ?? review.state));
         props.onEnded?.(review);
         return focusField();
       }

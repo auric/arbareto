@@ -95,6 +95,7 @@
     "tests/contracts/command-log-panel.test.tsx",
     "tests/contracts/commit-actions-contract.test.ts",
     "tests/contracts/commit-actions.test.tsx",
+    "tests/contracts/commit-amend-push.test.tsx",
     "tests/contracts/commit-args.test.ts",
     "tests/contracts/commit-author.test.tsx",
     "tests/contracts/commit-changes-parts.test.tsx",

@@ -59,6 +59,9 @@ export const REPLACE_TITLE = "Replace the message?"; // T-replace-title
 export const REPLACE_BODY = "The message box holds other text. The selected message replaces it."; // T-replace-body
 export const REPLACE_CONFIRM = "Replace"; // T-replace-confirm
 
+export const AMEND_PUSH_HELD = "Commit and push cannot push an amend of a pushed commit. Select Commit, then use Force push with lease."; // T-amend-push-held
+export const AMEND_PUSH_UNKNOWN = "Arbareto cannot check whether the upstream has this commit. Select Commit, then push."; // T-amend-push-unknown
+
 // Contract Δ3 `result.changed`: `expected` and `actual` are `name <email>`.
 export const changedSignoff = (expected: string) => `The new commit has no Signed-off-by trailer for ${expected}. The result differs from the request.`; // T-changed-signoff
 export const changedAuthor = (actual: string, expected: string) => `The new commit has the author ${actual}, not ${expected}. The result differs from the request.`; // T-changed-author

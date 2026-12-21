@@ -60,13 +60,9 @@ export function commandLine(r: CommandRecord): string {
   return parts.join(" ");
 }
 
-const two = (n: number) => String(n).padStart(2, "0");
-const timeOf = (ms: number) => {
-  const d = new Date(ms);
-  return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
-};
+const TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 /** The shown cells of one row. Copy, Copy all, and Save as… join them with tabs, so the copied text equals the shown text (FR-006). */
-const cellsOf = (r: CommandRecord) => [timeOf(r.startedAt), r.repository ?? "", commandLine(r), r.exitCode === null ? "" : String(r.exitCode), TEXTS.ends[r.end], r.durationMs === null ? "" : TEXTS.duration(r.durationMs)];
+const cellsOf = (r: CommandRecord) => [TIME.format(r.startedAt), r.repository ?? "", commandLine(r), r.exitCode === null ? "" : String(r.exitCode), TEXTS.ends[r.end], r.durationMs === null ? "" : TEXTS.duration(r.durationMs)];
 const rowText = (r: CommandRecord) => cellsOf(r).join("\t");
 
 // One grid for the head and the rows. The command takes the rest and wraps, so no text is cut.

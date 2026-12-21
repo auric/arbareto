@@ -75,6 +75,8 @@ describe("author field (FR-007, FR-008, plan.md D8)", () => {
       const field = (await openField(t))!;
       await typeInto(field, value);
       expect(describedBy(field)).toContain(reason);
+      // T050, FR-035: the refusal is announced while the field keeps the focus.
+      expect([...t.host.querySelectorAll('[role="alert"]')].map((e) => text(e))).toEqual([reason]);
       expect(commitReason(t)).toBe(reason);
       expect(unavailable(button(COMMIT_LABEL, t.host))).toBe(true);
       expect(unavailable(button(PUSH_LABEL, t.host))).toBe(true);

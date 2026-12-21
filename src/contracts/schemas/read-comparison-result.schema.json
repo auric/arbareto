@@ -343,7 +343,6 @@
                     "UNAVAILABLE_LOCAL_BUILD",
                     "AMEND_PUSH_REFUSED",
                     "FIXUP_NOT_CONTAINED",
-                    "IDENTITY_MISSING",
                     "WSL_UNSUPPORTED"
                   ]
                 }
@@ -1062,7 +1061,6 @@
                     "UNAVAILABLE_LOCAL_BUILD",
                     "AMEND_PUSH_REFUSED",
                     "FIXUP_NOT_CONTAINED",
-                    "IDENTITY_MISSING",
                     "WSL_UNSUPPORTED"
                   ]
                 }

@@ -42,10 +42,12 @@ export type DockedPanelProps = {
   opener?: Element | null;
   /** Removes the panel. Focus then returns to the opener. */
   onClose(): void;
+  /** Cancel, Close, and Escape run this in place of `onClose` while a step runs. The panel stays open and keeps the focus. */
+  onStop?: (() => void) | undefined;
   children: ReactNode;
 };
 
-export function DockedPanel({ title, icon, closeLabel, primary, actions, secondary, cancelLabel = "Cancel", opener: given, onClose, children }: DockedPanelProps) {
+export function DockedPanel({ title, icon, closeLabel, primary, actions, secondary, cancelLabel = "Cancel", opener: given, onClose, onStop, children }: DockedPanelProps) {
   const ids = { heading: useId(), reason: useId(), secondReason: useId() };
   const [opener] = useState(() => given ?? (typeof document === "undefined" ? null : document.activeElement));
   const section = useRef<HTMLElement>(null);
@@ -61,6 +63,7 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
     };
   }, []);
   const close = () => {
+    if (onStop !== undefined) return onStop();
     flushSync(onClose);
     restore();
   };

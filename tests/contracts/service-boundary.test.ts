@@ -29,7 +29,7 @@ const TERMINAL = ["succeeded", "limited", "failed", "canceled", "completed-with-
 // Contract §9 codes, the feature 002 to 006 contract Δ9 codes, the feature 007 contracts/release.md §5 codes, the feature 018 contract Δ3 code, the feature 020 contract Δ8 codes, and the feature 019 contract codes, with the 2026-12-16 code WSL_UNSUPPORTED.
 const ERROR_CODES = new Set(
   (
-    "AMEND_PUSH_REFUSED FIXUP_NOT_CONTAINED IDENTITY_MISSING " +
+    "AMEND_PUSH_REFUSED FIXUP_NOT_CONTAINED " +
     "HISTORY_CHANGED UNSUPPORTED_FILTER_TEXT SEARCH_UNSUPPORTED " +
     "SYNC_UNAVAILABLE PUSH_REJECTED PUTTY_UNAVAILABLE DESTINATION_NOT_EMPTY " +
     "WORKBENCH_UNAVAILABLE UNTRACKED_IN_WAY STASH_KEPT " +

@@ -847,6 +847,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       if (mine.cancel) void bridge.cancel({ operationId: event.operationId });
     });
     if (resolving === mine) resolving = null;
+    if (mine.cancel) return { state: "canceled" };
     const result = response.result as { oid?: string; reason?: string } | undefined;
     if (response.state === "succeeded") return typeof result?.oid === "string" ? { state: "resolved", oid: result.oid } : { state: "refused", code: null };
     if (response.state === "canceled") return { state: "canceled" };
@@ -1083,7 +1084,8 @@ export type CompareRequest = Pick<Parameters<InspectionBridge["readCompareChange
 // `unknown`: the failed side and check of an UNKNOWN_TARGET (contract Δ3).
 export type CompareUnknown = { side: "left" | "right"; cause: CompareUnknownCause };
 export type CompareRead = { viewId: string; request: CompareRequest } & (
-  | { state: "loading" }
+  // `previous`: 016 T041. A status re-read of the same comparison keeps the shown listing until the new one arrives.
+  | { state: "loading"; previous?: z.infer<typeof CompareChanges> }
   | { state: "loaded"; result: z.infer<typeof CompareChanges> }
   | { state: "canceled" }
   | { state: "conflicted"; unmerged: number }
@@ -1206,8 +1208,11 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
    */
   async function readCompare(viewId: string, request: CompareRequest) {
     fileRead.drop();
-    const loading: CompareRead = { viewId, request, state: "loading" };
-    set({ compare: loading, changes: null, file: null });
+    const c = state.compare;
+    const same = c !== null && c.viewId === viewId && c.request === request;
+    const previous = !same ? undefined : c.state === "loaded" ? c.result : c.state === "loading" ? c.previous : undefined;
+    const loading: CompareRead = { viewId, request, state: "loading", ...(previous === undefined ? {} : { previous }) };
+    set(previous === undefined ? { compare: loading, changes: null, file: null } : { compare: loading, changes: null });
     const send = () => changesRead.run((onProgress) => bridge.readCompareChanges(target(), { viewId, ...request }, onProgress));
     let response = await send();
     // Feature 001 contract §9 rule, as `readChanges`.

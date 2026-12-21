@@ -34,6 +34,7 @@ import {
   candidateRefusal,
   canonicalIndex,
   checkpointRefusal,
+  editStop,
   isStop,
   missingObject,
   observePolicy,
@@ -94,7 +95,7 @@ export interface FileItem {
 
 export interface Admitted {
   // A file set binds no single entry. Reconciliation reads no working version, so the empty path names no file.
-  approval: { binding: { head: Snapshot["head"]; index: NonNullable<Snapshot["indexFingerprint"]>; operationState: Snapshot["operationState"]; policyFingerprint: string; entry: { pathBytes: ""; category: "unstaged" } } };
+  approval: { binding: { head: Snapshot["head"]; index: NonNullable<Snapshot["indexFingerprint"]>; operationState: Snapshot["operationState"]; rebaseKind?: Snapshot["rebaseKind"]; policyFingerprint: string; entry: { pathBytes: ""; category: "unstaged" } } };
   direction: "stage" | "unstage";
   items: FileItem[];
   snapshot: Snapshot;
@@ -231,7 +232,7 @@ export async function prepareFiles(o: PrepareOptions, a: Admitted, { ctx, rec, r
   const checkpoint = async (step7: boolean): Promise<Refusal | Stop | null> => {
     const policy = await observePolicy(ctx, null);
     if ("listing" in policy) run.listing = policy.listing;
-    const state = await observeState(ctx, EMPTY, false, canonicalIndex(ctx, binding.index));
+    const state = await observeState(ctx, EMPTY, false, canonicalIndex(ctx, binding.index), editStop(binding));
     const refused = checkpointRefusal({ ...binding, working: null, attributes: {} }, policy, state, w.objectFormat, w.wsl !== undefined);
     if (refused !== null) return refused;
     const attributes = await attributesOf(ctx, paths);
@@ -389,7 +390,7 @@ export function createMultiPublisher(o: MultiPublisherOptions) {
     }
     // Data-model §7: an unfinished operation refuses at acceptance. `unknown` decides at the checkpoints.
     if (s.operationState === "conflicted") return { code: "CONFLICTED" };
-    if (s.operationState !== "normal" && s.operationState !== "unknown") return { code: "OPERATION_IN_PROGRESS" };
+    if (s.operationState !== "normal" && s.operationState !== "unknown" && !editStop(s)) return { code: "OPERATION_IN_PROGRESS" };
     return { snapshot: s, entries };
   }
 
@@ -555,7 +556,7 @@ export function createMultiPublisher(o: MultiPublisherOptions) {
       }
       const s = selected.snapshot;
       const admitted: Admitted = {
-        approval: { binding: { head: s.head, index: s.indexFingerprint!, operationState: s.operationState, policyFingerprint: s.policyFingerprint!, entry: { pathBytes: "", category: "unstaged" } } },
+        approval: { binding: { head: s.head, index: s.indexFingerprint!, operationState: s.operationState, ...(s.rebaseKind === undefined ? {} : { rebaseKind: s.rebaseKind }), policyFingerprint: s.policyFingerprint!, entry: { pathBytes: "", category: "unstaged" } } },
         direction,
         items,
         snapshot: s,

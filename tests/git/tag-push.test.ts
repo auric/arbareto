@@ -10,7 +10,7 @@ import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
 import { buildBase, copyOf, isPush, logHook, NETWORK_LIMITS, outcome, phasesOf, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
-import { gitRun, refMap, revParse } from "./remote-fixtures";
+import { gitOut, gitRun, refMap, revParse } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
 import { callsFrom, refusalOf, register, remoteCalls, reviewed, reviewSync, sendSync, sync, TIMEOUT_MS, until, withSync, type SyncResult } from "./sync-harness";
 
@@ -19,7 +19,7 @@ useFixtureRoot();
 
 const TASK = "T016";
 const SHELL = ["shell-double"] as const;
-const PUSH_ARGS = (remote: string, oid: string, ref: string) => ["--no-lazy-fetch", "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", remote, `${oid}:${ref}`];
+const PUSH_ARGS = (remote: string, oid: string, ref: string) => ["--no-lazy-fetch", "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", remote, `${oid}^{object}:${ref}`];
 
 let base: Base | null = null;
 // A copy with `vA` (annotated, on `origin/feature`), `vOld` (annotated, on `main`), and `v1` (lightweight, on `main`). The remote holds no tag.
@@ -185,6 +185,29 @@ describeGit("one-tag push (017 T016)", () => {
     }
   }, TIMEOUT_MS);
 
+  // Git matches a push source against ref names before object IDs, so `<oid>` alone sends the ref with that name.
+  caseTest(TASK, "T056: a branch or a tag named like the reviewed object ID never replaces the pushed object; a tag object stays a tag object", SHELL, async () => {
+    const a = own();
+    gitRun(a.h, a.repo, ["tag", "-a", "-m", "nested", "vNested", "vA"]);
+    const other = revParse(a.h, a.repo, "refs/tags/vOld");
+    await withSync("t056-hex", async (service) => {
+      const r = await register(service, a.repo);
+      for (const under of ["refs/heads", "refs/tags"]) {
+        for (const [name, type] of [["v1", "commit"], ["vA", "tag"], ["vNested", "tag"]] as const) {
+          const ref = `refs/tags/${name}`;
+          const bound = revParse(a.h, a.repo, ref);
+          const hex = `${under}/${bound}`;
+          gitRun(a.h, a.repo, ["update-ref", hex, under === "refs/heads" ? `${other}^{commit}` : other]);
+          const response = await sync(service, r, (await reviewed(service, r, payloadOf(name, "origin"))).syncReviewToken);
+          const remote = stateOf(a).remote[ref]!;
+          expect({ hex, ...outcome(response), remote, type: gitOut(a.h, a.origin, ["cat-file", "-t", remote]).trim() }).toEqual({ hex, ...SUCCEEDED, remote: bound, type });
+          gitRun(a.h, a.repo, ["update-ref", "-d", hex]);
+          gitRun(a.h, a.origin, ["update-ref", "-d", ref]);
+        }
+      }
+    });
+  }, TIMEOUT_MS);
+
   // Spec FR-015: git-push(1) runs the pre-push hook (githooks(5)), so the tag push waits for the `sync` approval.
   caseTest(TASK, "FR-015: the pre-push hook of a tag push runs only after sync approval and gets the tag line; before it the review refuses with TRUST_REQUIRED, contacts no remote, and the hook log stays empty", SHELL, async () => {
     const a = own();
@@ -204,6 +227,6 @@ describeGit("one-tag push (017 T016)", () => {
       expect(outcome(await sync(service, r, (await reviewed(service, r, payloadOf("vA", "origin"))).syncReviewToken))).toEqual(SUCCEEDED);
     });
     const tip = revParse(a.h, a.repo, ref);
-    expect(a.h.read(log)!.toString("utf8")).toBe(`${tip} ${tip} ${ref} ${"0".repeat(tip.length)}\nrun\n`);
+    expect(a.h.read(log)!.toString("utf8")).toBe(`${tip}^{object} ${tip} ${ref} ${"0".repeat(tip.length)}\nrun\n`);
   }, TIMEOUT_MS);
 });

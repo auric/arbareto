@@ -230,5 +230,6 @@ export const UPSTREAM = {
   removed: (branch: string) => `${branch} has no upstream now.`,
   stale: "The upstream changed after the review. Nothing changed.",
   empty: "No remote-tracking branch. Fetch first.",
+  select: "Select a remote-tracking branch.",
   include: (branch: string) => `A Git config file outside this repository sets the upstream of ${branch}. Arbareto changes only the repository config file. Change the upstream in that file.`,
 } as const;

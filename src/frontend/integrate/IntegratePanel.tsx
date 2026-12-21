@@ -14,7 +14,7 @@ import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { staleOutcome, staleText, TEXTS, type ConfigSource } from "./texts";
+import { staleText, TEXTS, type ConfigSource } from "./texts";
 
 // Feature 004 spec FR-021 to FR-028, plan.md D5, D6, D15 "Docked panel", contract Δ3 `reviewWorkbench` and `runWorkbench` merge and rebase.
 
@@ -196,7 +196,7 @@ export function IntegratePanel(props: IntegratePanelProps) {
     }
     const token = again.token;
     const texts = merge ? TEXTS.runMerge : TEXTS.runRebase;
-    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: target.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts, ...staleOutcome(op.response) }));
+    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: target.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts }));
     onEnded(response);
     setRunning(false);
     const state = isObject(response.result) ? response.result.operationState : undefined;

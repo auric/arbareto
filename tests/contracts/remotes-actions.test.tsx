@@ -131,6 +131,21 @@ describe("URL forms (FR-007, FR-009 to FR-011)", () => {
     expect((payloadOf(double).change as { kind: string }).kind).toBe("set-push-url");
   });
 
+  test.each([
+    ["stale-remote", "The remote changed outside Arbareto. Review the new values."],
+    ["remote-exists", "A remote with this name exists."],
+  ])("a run that ends with %s shows the same text in the page and the status bar", async (reason, expected) => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool("Change URL…"));
+    await type(field("URL"), "https://git.example.invalid/n.git");
+    await click(button("Change URL", page()));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-change", plan: {}, workbenchToken: fixtureId(0x78) }));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "STALE_REVIEW", result: { action: "remote-change", view: THREE(), reason } });
+    expect(text(page())).toContain(expected);
+    expect(mounted.operations.at(-1)!.outcome).toBe(expected);
+  });
+
   test("a stale refusal shows the stale text and reads the list again", async () => {
     const double = createRemotesDouble(THREE());
     await mountPage(RemotesPage, double);
@@ -349,14 +364,14 @@ describe("Prune (FR-018 to FR-022)", () => {
     expect(text(page())).toContain("Pruned 3 remote-tracking branches of origin.");
   });
 
-  test("a stale apply result without prune-stale shows the general text in the page and the status bar", async () => {
+  test("a stale apply result without prune-stale shows the general text in the page and leaves the status bar to its default", async () => {
     const double = createRemotesDouble(THREE());
     const mounted = await mountPage(RemotesPage, double);
     await click(button("Prune branches", await ready(double)));
     await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-prune", plan: { remote: "origin", count: 3 }, workbenchToken: fixtureId(0x78) }));
     await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "STALE_REVIEW" });
     expect(text(page())).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
-    expect(mounted.operations.at(-1)!.outcome).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(mounted.operations.at(-1)!.outcome).toBeUndefined();
   });
 
   test("a stale apply result shows the stale text", async () => {

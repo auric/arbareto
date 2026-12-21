@@ -12,7 +12,6 @@ import type { BridgeResponse, createBridge } from "../bridge";
 import { OUTCOME, T as B } from "../branches/texts";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
-import { staleOutcome } from "../integrate/texts";
 import { splitPath, WINDOWS_SEPARATORS } from "../lib/path";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
@@ -157,7 +156,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
     const t = target();
     if (t === null) return null;
     onNotice(null);
-    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts: RUN_TEXTS[action], ...staleOutcome(op.response) }));
+    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts: RUN_TEXTS[action] }));
     workbench.ended("runWorkbench", response);
     read();
     // Plan O-20: a run refusal of the target gate asks nothing and names the worktree, as the review refusal does.

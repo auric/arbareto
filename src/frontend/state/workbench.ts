@@ -7,7 +7,7 @@ import type { IgnoreFile, PreviewIgnoreResult, ReadBranchesResult } from "../../
 import type { BridgeResponse, createBridge } from "../bridge";
 import type { Layout } from "../changes/file-tree";
 import type { HistoryAction } from "../history/history-revert-text";
-import { staleOutcome, staleText } from "../integrate/texts";
+import { staleText } from "../integrate/texts";
 import type { RemoteRow, RemoteStart } from "../settings/remote-texts";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -365,7 +365,7 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
     const plan = reviewed.plan;
     if (review.state !== "succeeded" || reviewed.action !== "ignore-save" || typeof token !== "string" || plan === undefined) return refused(review);
     const texts = SAVE_TEXTS(e.target);
-    const report = (op: StatusOperation) => deps.onOperation({ ...op, texts, ...(op.response?.state === "succeeded" ? { outcome: `Saved ${IGNORE_FILE[e.target]}.` } : op.response !== null && fileChanged(op.response) ? { outcome: IGNORE_CHANGED(e.target) } : staleOutcome(op.response)) });
+    const report = (op: StatusOperation) => deps.onOperation({ ...op, texts, ...(op.response?.state === "succeeded" ? { outcome: `Saved ${IGNORE_FILE[e.target]}.` } : op.response !== null && fileChanged(op.response) ? { outcome: IGNORE_CHANGED(e.target) } : {}) });
     const response = await trackOperation("runWorkbench", undefined, (onProgress) => deps.bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
     deps.ended(response);
     const now = state.editor;

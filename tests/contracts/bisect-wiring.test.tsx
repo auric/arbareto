@@ -99,4 +99,12 @@ describe("the bisect bar in History (plan.md D3, D6)", () => {
     expect(text(document.body)).not.toContain("STALE_REVIEW");
     expect(double.count("runWorkbench")).toBe(0);
   });
+
+  test("a bar mark that the run refuses with bisect-changed shows the same text in the status bar", async () => {
+    const double = await mountWorkbench(workbench, bisectWorld("active", () => succeeded(state())));
+    await click(button("Bad", bar()!));
+    await answer(double.pending("runWorkbench"), { requestId: crypto.randomUUID(), state: "failed", code: "STALE_REVIEW", result: { action: "bisect-mark", reason: "bisect-changed" } });
+    expect(text(document.body)).toContain("The current commit changed outside Arbareto. Arbareto marked nothing. Check the bisect bar, then mark again.");
+    expect(text(document.body)).not.toContain("The repository changed before the action started.");
+  });
 });

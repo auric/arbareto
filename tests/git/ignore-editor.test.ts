@@ -192,7 +192,7 @@ describe("ignore-save (plan.md D10, contract Δ3 and Δ6)", () => {
     TIMEOUT_MS,
   );
 
-  caseTest(TASK, "T138: another commit after the review gives STALE_REVIEW without ignore-changed and no fileReplace, and a new review saves the text", SHELL, () =>
+  caseTest(TASK, "service rule (T138): another commit after the review gives STALE_REVIEW without ignore-changed and no fileReplace, and a new review saves the text", SHELL, () =>
     withService({ name: "t138-ignore-head" }, async (service) => {
       const f = form("lf");
       const r = await service.register(f.repo);

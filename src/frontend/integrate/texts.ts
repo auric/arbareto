@@ -81,8 +81,3 @@ export const TEXTS = {
 export function staleText(response: BridgeResponse): string | null {
   return (response.state === "rejected" || response.state === "failed") && (response.code === "STALE_REVIEW" || response.code === "REPOSITORY_CHANGED") ? TEXTS.stale : null;
 }
-/** The status bar outcome of a stale run. Any other response adds nothing. */
-export function staleOutcome(response: BridgeResponse | null): { outcome?: string } {
-  const outcome = response === null ? null : staleText(response);
-  return outcome === null ? {} : { outcome };
-}

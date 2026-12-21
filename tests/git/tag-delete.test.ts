@@ -120,7 +120,7 @@ caseTest(TASK, "FR-005: Delete runs one update-ref with the reviewed object ID a
   }
 }, TIMEOUT_MS);
 
-caseTest(TASK, "T053: another commit after the review gives STALE_REVIEW without tag-changed, the tag stays, and a new review deletes it", SHELL, async () => {
+caseTest(TASK, "service rule (T053): another commit after the review gives STALE_REVIEW without tag-changed, the tag stays, and a new review deletes it", SHELL, async () => {
   const f = build();
   await withSync("t053-head", async (service) => {
     const r = await open(service, f.repo);

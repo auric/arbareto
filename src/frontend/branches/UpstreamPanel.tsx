@@ -9,7 +9,6 @@ import type { BridgeResponse, createBridge } from "../bridge";
 import { DockedPanel } from "../components/docked-panel";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { isObject } from "../lib/utils";
-import { staleText } from "../integrate/texts";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { OUTCOME, refusalText, T, UPSTREAM } from "./texts";
@@ -85,8 +84,8 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
 
   const plan = review?.plan ?? null;
   const listed = (ref: string | null) => (remotes.some((r) => r.ref === ref) ? ref : null);
-  // The selection rule needs no text: the picked row while it is listed, else the current upstream, else the first row.
-  const chosen = listed(selected) ?? listed(plan?.upstream ?? null) ?? remotes[0]?.ref ?? null;
+  // Without a pick: the current upstream, else the first row. A pick that left the list selects no other row, because the user did not pick that one (T058).
+  const chosen = selected !== null ? listed(selected) : (listed(plan?.upstream ?? null) ?? remotes[0]?.ref ?? null);
   const folded = filter.toLocaleLowerCase();
   // Spec FR-043: the button acts on the selected row, so the filter never hides it.
   const visible = folded === "" ? remotes : remotes.filter((r) => r.ref === chosen || r.name.toLocaleLowerCase().includes(folded));
@@ -95,7 +94,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
   const hasUpstream = plan !== null && plan.remote !== null && plan.merge !== null;
 
   const common = running ? RUNNING_REASON : (blockedReason ?? (review === null ? UPSTREAM.reading(name) : (review.error ?? null)));
-  const setReason = common ?? (chosen === null ? UPSTREAM.empty : null);
+  const setReason = common ?? (remotes.length === 0 ? UPSTREAM.empty : chosen === null ? UPSTREAM.select : null);
   // remote.c `set_merge`: Git keeps an upstream only with a remote and a merge value (the service rule of `unset-upstream`).
   const removeReason = common ?? (hasUpstream ? null : UPSTREAM.none(name));
   const quiet = running || operationRunning;
@@ -104,7 +103,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
     setFilter(value);
     const next = value.toLocaleLowerCase();
     const shown = remotes.filter((r) => r.name.toLocaleLowerCase().includes(next));
-    if (shown.length > 0 && !shown.some((r) => r.ref === chosen)) setSelected(shown[0]!.ref);
+    if (chosen !== null && shown.length > 0 && !shown.some((r) => r.ref === chosen)) setSelected(shown[0]!.ref);
   }
 
   function move(event: KeyboardEvent) {
@@ -150,17 +149,13 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
       undefined,
       (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
       (op) => {
-        const outcome = op.response === null ? null : (outcomeOf(op.response) ?? (op.response.code === "STALE_REVIEW" ? UPSTREAM.stale : staleText(op.response)));
+        const outcome = op.response === null ? null : outcomeOf(op.response);
         onOperation({ ...op, texts, ...(outcome === null ? {} : { outcome }) });
       },
     );
     onEnded(response);
     setRunning(false);
     if (outcomeOf(response) !== null) return onClose();
-    if (response.code === "STALE_REVIEW") {
-      setStale(true);
-      return setEpoch((e) => e + 1);
-    }
     setFailure(OUTCOME.failed(label, response));
     setEpoch((e) => e + 1);
   }

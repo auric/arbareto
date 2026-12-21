@@ -22,7 +22,7 @@ import type { Workspace } from "./registration";
 import type { Head, OperationState, ReadInstallation } from "./snapshot";
 import { trackStall } from "./stall";
 import { stepStderr } from "./submodule-update";
-import { backgroundFetchArgs, fetchArgs, lsRemoteArgs, pushArgs, tagPushArgs, trackingDeleteArgs, upstreamArgs } from "./sync-commands";
+import { backgroundFetchArgs, fetchArgs, lsRemoteArgs, pushArgs, tagPushArgs, tagRefspec, trackingDeleteArgs, upstreamArgs } from "./sync-commands";
 import { runIntegration, type StepPhase } from "./sync-integrate";
 import { createFetchParser, FETCH_FLAGS, parseLsRemote, parsePushPorcelain, trackingOf, type FetchFlag, type FetchList, type FetchUpdate, type PushStatus } from "./sync-parsers";
 import { copyRefs, dropRef, lastValue, listRefs, observeSync, refKey, refText, type Observation, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
@@ -701,7 +701,7 @@ export function createSyncer(o: SyncerOptions) {
       if (!("value" in before)) return refuse(before);
       const refused = await pushPageant(d.remote);
       if (refused !== null) return refuse(refused);
-      const refspec = del ? `:${d.ref}` : `${tag.oid}:${d.ref}`;
+      const refspec = del ? `:${d.ref}` : tagRefspec(d.ref, tag.oid, w.objectFormat);
       const userInfo = holdsUserInfo(entries, d.remote, [d.url]);
       const remedy = del
         ? remedyOf("& {git} --no-lazy-fetch -C {root} push --no-follow-tags --force-with-lease={lease} -- {remote} {refspec}", { lease: `${d.ref}:${tag.oid}`, remote: d.remote, refspec }, userInfo)

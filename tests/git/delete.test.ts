@@ -588,7 +588,7 @@ describe("the run (plan.md D6, contract Δ3 `runWorkbench`)", () => {
     TIMEOUT_MS,
   );
 
-  caseTest(TASK, "T138: another commit after the review gives STALE_REVIEW without files-changed and no fileDelete request, and a new review deletes the file", SHELL, () =>
+  caseTest(TASK, "service rule (T138): another commit after the review gives STALE_REVIEW without files-changed and no fileDelete request, and a new review deletes the file", SHELL, () =>
     withService({ name: "t138-delete-head" }, async (service) => {
       const f = files();
       const { r, read } = await open(service, f);

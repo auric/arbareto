@@ -31,6 +31,7 @@ const REMOVE = "Remove upstream";
 const G52 = "feature/login now tracks origin/main.";
 const G53 = "feature/login has no upstream now.";
 const G54 = "The upstream changed after the review. Nothing changed.";
+const G55a = "Select a remote-tracking branch.";
 const G55 = "No remote-tracking branch. Fetch first.";
 const G54a = "A Git config file outside this repository sets the upstream of feature/login. Arbareto changes only the repository config file. Change the upstream in that file.";
 
@@ -187,26 +188,39 @@ describe("Upstream panel (T033, FR-040 to FR-046)", () => {
     expect(reasonOf(button(SET))).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");
   });
 
-  test("a stale run gives G54 in the panel and the status bar, without the code", async () => {
+  test("a stale run without a reason gives the general text, not G54: another commit gives it too", async () => {
     const { double, ops } = await mount();
     await answer(double.pending("reviewWorkbench"), reviewed("set-upstream", SET_UP));
     await click(button(SET));
     await answer(double.pending("reviewWorkbench"), reviewed("set-upstream", { ...SET_UP, chosen: SET_UP.upstream }, true));
     await answer(double.pending("runWorkbench"), { requestId: fixtureId(22), operationId: fixtureId(23), state: "failed", code: "STALE_REVIEW" });
-    expect(text(panel())).toContain(G54);
-    expect(ops.at(-1)!.outcome).toBe(G54);
+    expect(text(panel())).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(text(panel())).not.toContain(G54);
+    // The status bar gives the general text of a response without its own outcome (status-area.test.tsx).
+    expect(ops.at(-1)!.outcome).toBeUndefined();
   });
 
-  test("a selected row that a newer read drops gives its place to the default row, so Set upstream acts on a listed row (T058)", async () => {
+  test("a picked row that a newer read drops leaves no pick: Set upstream is unavailable with G55a until the user selects a row (T058)", async () => {
     const { double, show } = await mount();
     await answer(double.pending("reviewWorkbench"), reviewed("set-upstream", SET_UP));
     await click(options()[2]!);
     expect(selected()).toBe("upstream-fork/main");
     await show(REMOTES.slice(0, 2));
     expect(options()).toHaveLength(2);
-    expect(selected()).toBe(`origin/feature/login ${G50a}`);
+    expect(document.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
+    expect(reasonOf(button(SET))).toBe(G55a);
     await click(button(SET));
-    expect(payloads(double).at(-1)).toEqual({ action: "set-upstream", branch: BRANCH.ref, upstream: SET_UP.upstream });
+    expect(payloads(double)).toHaveLength(1);
+    // A filter text selects no row in place of the dropped pick.
+    const filter = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(filter, "main");
+      filter.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(reasonOf(button(SET))).toBe(G55a);
+    await click(options()[0]!);
+    await click(button(SET));
+    expect(payloads(double).at(-1)).toEqual({ action: "set-upstream", branch: BRANCH.ref, upstream: "refs/remotes/origin/main" });
   });
 
   test("the filter names the selected row for assistive technology while the arrow keys move it (T057, FR-040)", async () => {

@@ -25,7 +25,6 @@ import type { useSync } from "../sync/useSync";
 import { LeaseCommits } from "../sync/ForcePushConfirm";
 import { MergedBranchesPanel } from "./MergedBranchesPanel";
 import { RemoteDeleteConfirm, type RemoteDeletePlan } from "./RemoteDeleteConfirm";
-import { staleOutcome } from "../integrate/texts";
 import { MERGED, OUTCOME, RD, refusalText, remoteRefusalText, STASH, T, UPSTREAM } from "./texts";
 import { UpstreamPanel } from "./UpstreamPanel";
 
@@ -170,7 +169,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     onNotice(null);
     onRefusal(null);
     const texts = RUN_TEXTS[action]!;
-    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts, ...staleOutcome(op.response) }));
+    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts }));
     workbench.ended("runWorkbench", response);
     onNotice(outcomeText(action, display, response, detached));
   }

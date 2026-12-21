@@ -166,7 +166,7 @@ describeGit("prune apply (T017)", () => {
     });
   }, TIMEOUT_MS);
 
-  caseTest("T042", "FR-009: another commit after the review gives STALE_REVIEW without prune-stale and deletes none; a new check prunes", SHELL, async () => {
+  caseTest("T042", "service rule (022 T042, FR-009): another commit after the review gives STALE_REVIEW without prune-stale and deletes none; a new check prunes", SHELL, async () => {
     const f = fixture("t042-head");
     await withSync("t042-head", async (service) => {
       const r = await register(service, f.repo);

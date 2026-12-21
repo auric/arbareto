@@ -16,7 +16,7 @@ import { ConfirmPopover } from "../components/confirm-popover";
 import { Button } from "../components/ui/button";
 import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { AlertConfirm } from "../changes/RevertConfirm";
-import { staleOutcome, TEXTS } from "../integrate/texts";
+import { TEXTS } from "../integrate/texts";
 import { FIND_IN_FILES_KEYS, KEYS } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
@@ -146,7 +146,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
         "runWorkbench",
         undefined,
         (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
-        (op) => onOperation({ ...op, texts, ...(op.response === null ? {} : op.response.code === "APPROVAL_EXPIRED" ? { outcome: EXPIRED(control) } : { ...staleOutcome(op.response), ...done(op.response) }) }),
+        (op) => onOperation({ ...op, texts, ...(op.response === null ? {} : op.response.code === "APPROVAL_EXPIRED" ? { outcome: EXPIRED(control) } : done(op.response)) }),
       );
       workbench.ended("runWorkbench", response);
     } finally {
@@ -266,7 +266,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       const reviewed = reviewedOf(response);
       if (reviewed === null || reviewed.token === null) return refused(bisectRefusal(response, payload.action === "bisect-stop", current ?? ""));
       if (payload.action === "bisect-start" || payload.action === "bisect-stop") close();
-      void run(reviewed.token, RUN[payload.action], (r) => bisectDone(r, succeeded), control);
+      void run(reviewed.token, RUN[payload.action], (r) => (payload.action === "bisect-mark" && isBisectChanged(r) ? { outcome: REASON["bisect-changed"] } : bisectDone(r, succeeded)), control);
     });
   }
 
@@ -484,12 +484,14 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
 
 const said = (action: RunAction): readonly [string, string] => [CLOSE_NAMES[action], RUNNING[action]];
 
+const isBisectChanged = (response: BridgeResponse) => response.code === "STALE_REVIEW" && reasonOf(response) === "bisect-changed";
+
 /** Plan.md D11 "Reasons" for a bisect refusal. Stop refuses `dirty-tree` only for "Return to the start". Other codes use the 004 text. */
 function bisectRefusal(response: BridgeResponse, stop: boolean, branch: string): string {
   const reason = response.code === "WORKBENCH_UNAVAILABLE" ? reasonOf(response) : null;
   if (stop && reason === "dirty-tree") return REASON["stop-dirty-tree"];
   // Tasks.md T095: the review of a bar mark refuses when HEAD moved.
-  if (response.code === "STALE_REVIEW" && reasonOf(response) === "bisect-changed") return REASON["bisect-changed"];
+  if (isBisectChanged(response)) return REASON["bisect-changed"];
   return reason !== null && Object.hasOwn(REASON, reason) ? REASON[reason as keyof typeof REASON] : refusalText(response, branch);
 }
 

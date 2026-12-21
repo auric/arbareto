@@ -362,6 +362,9 @@ function operationText(op: StatusOperation, worktreeRoot: string, head: Head | n
   }
   if (op.outcome !== undefined) return { lead: op.outcome, tail: "" };
   const outcome = outcomeOf(response);
+  // Two stale responses do not fit the text: a pull that ran its fetch, and a submodule host that needs a confirmation (004 contract Δ12).
+  const stale = outcome.remotes === undefined && outcome.reason !== "hosts" ? staleText(response) : null;
+  if (stale !== null) return { lead: stale, tail: "" };
   const tag = op.sync?.tag;
   const sync = op.kind !== "sync" ? null : tag !== undefined && op.sync!.remotes[0] !== undefined ? tagOutcome(op.sync!.action, response, outcome, tag, op.sync!.remotes[0]) : syncOutcome(name, response, outcome, head, op.sync?.names);
   if (sync !== null) return sync;
@@ -456,8 +459,6 @@ function tagOutcome(action: SyncAction, response: BridgeResponse, outcome: Outco
   if (response.state === "canceled") return line(TAG_PUSH.stopped);
   // Feature 017 G57: the service does not hold the review token, for example after a service restart.
   if (response.code === "UNKNOWN_TARGET") return line(EXPIRED(SYNC_NAMES[action]));
-  const stale = staleText(response);
-  if (stale !== null) return line(stale);
   const status = outcome.push?.status;
   const refused = response.code === "PUSH_REJECTED" ? outcome.reason : undefined;
   if (action === "push-tag") {

@@ -13,7 +13,6 @@ import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { staleOutcome } from "../integrate/texts";
 import { MERGED, OUTCOME, REASONS, refusalText } from "./texts";
 
 // Feature 017 spec FR-030 to FR-039, plan.md D5 and D12 (G20, G31 to G36, G31a, G31b, G33a to G33e, G34a, G34b, G35a), data-model §3, board B3.
@@ -177,7 +176,7 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
       (op) => {
         if (op.response !== null) {
           const done = outcomeOf(op.response);
-          return onOperation({ ...op, texts, ...(done === null ? staleOutcome(op.response) : { outcome: done.line }) });
+          return onOperation({ ...op, texts, ...(done === null ? {} : { outcome: done.line }) });
         }
         step = deleteProgress(op.progress) ?? step;
         onOperation({ ...op, texts, ...(step === null ? {} : { running: MERGED.progress(step.i, step.n) }) });

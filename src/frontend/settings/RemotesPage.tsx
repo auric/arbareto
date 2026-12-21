@@ -12,7 +12,6 @@ import { OutputTail, useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { refusalText as fallbackText } from "../branches/texts";
 import { ActionMenu, type ActionItem } from "../components/action-menu";
-import { staleOutcome } from "../integrate/texts";
 import { IconButton } from "../components/icon-button";
 import { RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
@@ -150,6 +149,12 @@ const reasonOf = (response: BridgeResponse) => {
   const reason = resultOf(response).reason;
   return typeof reason === "string" ? reason : null;
 };
+// The run refusals that name their own cause: the page and the status bar state the same text.
+const RUN_REASON: ReadonlyMap<string, string> = new Map([
+  ["remote-missing", T.missing],
+  ["remote-exists", T.exists],
+  ["stale-remote", T.stale],
+]);
 const viewOf = (response: BridgeResponse): View | null => {
   const view = resultOf(response).view;
   return isObject(view) && Array.isArray(view.rows) ? (view as View) : null;
@@ -271,8 +276,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       undefined,
       (onProgress) => bridge.runWorkbench({ repositoryId: target!.repositoryId }, { workbenchToken: token, start: true }, onProgress),
       (op) => {
-        const text = op.response === null ? undefined : outcome(op.response);
-        onOperation({ ...op, texts, ...(text === undefined ? staleOutcome(op.response) : { outcome: text }) });
+        const text = op.response === null ? undefined : (outcome(op.response) ?? RUN_REASON.get(reasonOf(op.response) ?? ""));
+        onOperation({ ...op, texts, ...(text === undefined ? {} : { outcome: text }) });
       },
     ).finally(() => setRunning(null));
     onEnded(response);
@@ -285,9 +290,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     if (response.state === "succeeded" || response.state === "canceled") return null;
     const reason = reasonOf(response);
     if (response.code === "OPERATION_IN_PROGRESS") return { remote, text: T.inProgress };
-    if (reason === "remote-missing") return { remote, text: T.missing };
-    if (reason === "remote-exists") return { remote, text: T.exists };
-    if (reason === "stale-remote") return { remote, text: T.stale };
+    const known = RUN_REASON.get(reason ?? "");
+    if (known !== undefined) return { remote, text: known };
     const output = resultOf(response).outputTail;
     if (response.code === "GIT_FAILED" || typeof output === "string") return { remote, text: T.failed, ...(typeof output === "string" ? { output } : {}) };
     return { remote, text: fallbackText(response, "") };

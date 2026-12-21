@@ -2029,6 +2029,16 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - With this review, every 012 change of v0.1.7..v0.1.8 in `src` and `src-tauri` is read: e0bb7500, 15fcefe4, e0359834, and 5cb95e70. T105 stays done.
 - Report in local scratch review-0118/followup-E.md.
 
+### Windows contrast theme in a Sandbox run (2026-12-21)
+
+- Run 20261221-154610 with the Windows Sandbox kit in local scratch `sb-tests`. User decision 2026-12-21: a Sandbox pass can tick the contrast and live-input cases.
+- Sandbox: Windows 10 Enterprise 24H2, build 26100.10251. WebView2 159.0.4402.72, Git 2.56.0.windows.2, Bun 1.5.0.
+- Repository: trunk commit 19d84d53, clean. The guest copy matched HEAD with 0 path or blob differences.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this Sandbox app copy.
+- Settings: the Windows contrast theme was on. The read-back gave `dwFlags=1 HCF_HIGHCONTRASTON=1`. Text size was 100%.
+- "SC-012 in a Windows contrast theme" of `tests/windows/history-revert-packaged.test.ts`: 1 pass. The case logged `(forced-colors: active) true`.
+- This repeats the T045 contrast result of copy m5 (t045-contrastc) on a 0.1.9 trunk build. No open 012 task names this case.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

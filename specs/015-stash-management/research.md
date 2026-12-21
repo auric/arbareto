@@ -421,6 +421,16 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - With R22, the whole 015 scope of T130 is read. T130 is done.
 - Report in local scratch review-0118/followup-C.md.
 
+### R24 T131 K11 Sandbox run (2026-12-21)
+
+- Run 20261221-154610 with the Windows Sandbox kit in local scratch `sb-tests`. User decision 2026-12-21: a Sandbox pass can tick the contrast and live-input cases. The record names the Sandbox build.
+- Sandbox: Windows 10 Enterprise 24H2, build 26100.10251. WebView2 159.0.4402.72, Git 2.56.0.windows.2, Bun 1.5.0.
+- Repository: trunk commit 19d84d53, clean. The guest copy matched HEAD with 0 path or blob differences.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this Sandbox app copy.
+- Settings: the Windows contrast theme was on. The read-back gave `dwFlags=1 HCF_HIGHCONTRASTON=1`. Text size was 100%.
+- K11 of `tests/windows/stash-packaged.test.ts`: 1 pass. The case logged `(forced-colors: active) true`.
+- K13 and K14 did not run. They stay open for a host run at 150% and 225% Text size with the T438 `RECORD` line.
+
 ## Open after the probe run
 
 - Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. The D5 part reads also pass it (plan O-8).

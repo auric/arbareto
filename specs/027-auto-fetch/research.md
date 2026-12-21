@@ -117,3 +117,13 @@ Each entry gives the decision, the authoritative source, and the probes that sti
 - Verdict: ship (already shipped). 027 counts: must-fix 0, should-fix 0, nit 0, suspicions 1 (T067). No heuristic found.
 - Checked with no defect: a background take creates the event before the mutex and drops it when the take fails. One thread owns all mutexes, and a full wait set gives BUSY, never a lost wait. A service exit during a yield wait fails the waiting take. The WSL wrapper sets `GIT_TERMINAL_PROMPT=0` in every mode, and `background` adds `GCM_INTERACTIVE=never` and `SSH_ASKPASS_REQUIRE=never`. So no Windows GCM window opens from a WSL background fetch.
 - Report in local scratch review-0118/followup-D.md.
+
+## R12 T046 Windows contrast theme in a Sandbox run (2026-12-21)
+
+- Run 20261221-154610 with the Windows Sandbox kit in local scratch `sb-tests`. User decision 2026-12-21: a Sandbox pass can tick the contrast and live-input cases.
+- Sandbox: Windows 10 Enterprise 24H2, build 26100.10251. WebView2 159.0.4402.72, Git 2.56.0.windows.2, Bun 1.5.0.
+- Repository: trunk commit 19d84d53, clean. The guest copy matched HEAD with 0 path or blob differences.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this Sandbox app copy.
+- Settings: the Windows contrast theme was on. The read-back gave `dwFlags=1 HCF_HIGHCONTRASTON=1`. Text size was 100%.
+- "T046 B1 in a Windows contrast theme" of `tests/windows/autofetch-settings-packaged.test.ts`: 1 pass. The case asserts `(forced-colors: active)` true, no unnamed control, 4.5:1 texts, and the keyboard walk.
+- The case covers B1 in the default density only. B2 and the Comfortable density have no real-theme case.

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // T082: the feature 004 checks in the installed package (SC-003, SC-010, SC-014, FR-070, FR-085, research.md R21 N1 to N6).
+// The live case "T149" also covers the 001 T149 step "Stage one hunk with the keyboard only".
 // The cases without input use UI Automation patterns only. They send no keyboard or pointer input.
 // The cases with keyboard or pointer input run only with ARBARETO_LIVE_INPUT=1 in the measurement account. Otherwise they print SKIP with the reason live-input.
 // Injected input reaches the foreground window, so each send first checks that the app owns the foreground.
@@ -11,10 +12,11 @@ import { CFunction, dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
-import { KEYS } from "../../src/frontend/keyboard/shortcuts";
+import { KEYS, sectionOrder } from "../../src/frontend/keyboard/shortcuts";
 import { REPO } from "../groups";
 import { printOrigin } from "../origin";
-import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
+import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
+import { buildF02 } from "../git/fixtures";
 import { GIT } from "../git/git-binary";
 import { processCreationTime, terminateRecorded } from "../git/win32";
 import { buildWorkbench, repoOf, wb, type WbFixture, type WbFixtureName } from "../git/workbench-fixtures";
@@ -53,7 +55,7 @@ import {
   type Rect,
 } from "./uia";
 
-for (const helper of ["./uia.ts", "./installed-app.ts", "./inject.ts", "./capture.ts", "./contrast.ts", "./cdp.ts", "./merge-tool-fixture.ts", "./native-facts.test.ts", "../git/win32.ts", "../git/workbench-fixtures.ts", "../../src/frontend/keyboard/shortcuts.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./uia.ts", "./installed-app.ts", "./inject.ts", "./capture.ts", "./contrast.ts", "./cdp.ts", "./merge-tool-fixture.ts", "./native-facts.test.ts", "../git/win32.ts", "../git/workbench-fixtures.ts", "../git/fixtures.ts", "./make-fixture.ts", "../../src/frontend/keyboard/shortcuts.ts"]) printOrigin(helper, import.meta.dir);
 
 const TASK = "T082";
 console.log(`OS ${TASK}: os=${release()}`);
@@ -254,6 +256,23 @@ function addHook(f: WbFixture): string {
   return marker;
 }
 const hookRuns = (marker: string) => (existsSync(marker) ? readFileSync(marker, "utf8").split("\n").filter((l) => l !== "").length : 0);
+
+// 001 T149: the `SNAPSHOT` line of `bun tests/windows/make-fixture.ts --snapshot <fixture path>`.
+interface Snapshot {
+  entries: { path: string; stage: number; mode: string; oid: string }[];
+  files: Record<string, string>;
+  refs: Record<string, string>;
+  headTarget: unknown;
+  history: unknown;
+}
+const SNAPSHOT_MS = 60_000;
+function snapshot(repo: string): Snapshot {
+  const proc = Bun.spawnSync([process.execPath, join(import.meta.dir, "make-fixture.ts"), "--snapshot", repo], { cwd: REPO, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: SNAPSHOT_MS });
+  const lines = proc.stdout.toString().split(/\r?\n/).filter((l) => l.startsWith("SNAPSHOT "));
+  if (proc.exitCode !== 0 || lines.length !== 1) throw new Error(`make-fixture.ts --snapshot exited ${proc.exitCode} with ${lines.length} SNAPSHOT lines: ${proc.stderr.toString()}`);
+  console.log(`T149 ${lines[0]}`);
+  return JSON.parse(lines[0]!.slice("SNAPSHOT ".length)) as Snapshot;
+}
 
 async function waitFor<T>(what: string, ms: number, probe: () => T | null | undefined | false): Promise<T> {
   for (const end = performance.now() + ms; ; await Bun.sleep(POLL_MS)) {
@@ -677,7 +696,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     return { f, paths };
   }
 
-  async function cdpStart(fixture: WbFixture, label: string): Promise<{ app: OwnedProcess; c: Cdp }> {
+  async function cdpStart(fixture: WbFixture | { repo: string; top: string }, label: string): Promise<{ app: OwnedProcess; c: Cdp }> {
     const env = appEnv(fixtureDir(`${label}-app`), false);
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
@@ -688,7 +707,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     await found(app.pid, OPEN_FOLDER, undefined, invoke);
     await found(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, fixture.repo));
     await found(app.pid, "Select Folder", ControlType.Button, invoke);
-    const top = git(fixture, ["rev-parse", "--show-toplevel"]);
+    const top = "top" in fixture ? fixture.top : git(fixture, ["rev-parse", "--show-toplevel"]);
     await found(app.pid, `${basename(top)}, ${top}`, ControlType.Button);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
@@ -1183,5 +1202,96 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       }
     },
     caseTimeout(20) + 3 * GIT_WAIT_MS,
+  );
+
+  // A Windows Sandbox probe (2026-12-21) found that injected keys reach the page only after a UIA SetFocus. The CDP fact `document.hasFocus()` proves the page focus.
+  async function pageFocus(pid: number, c: Cdp, name: string, controlType?: number): Promise<void> {
+    await found(pid, name, controlType, focus);
+    await waitFocus(pid, name, MAX_WAIT_MS);
+    await until<boolean>(c, "the page focus", "document.hasFocus()", (v) => v);
+    requireForeground(pid);
+  }
+
+  interface Focused {
+    label: string | null;
+    section: string | null;
+    moved: boolean;
+  }
+  // `window.__t149` holds the element that had focus before the last stroke. The label is the accessible name: `aria-label`, else the text.
+  const FOCUSED = `(() => { const a = document.activeElement; return { label: a?.getAttribute('aria-label') ?? a?.textContent?.trim() ?? null, section: a?.closest('[data-section]')?.dataset.section ?? null, moved: a !== window.__t149 }; })()`;
+
+  // Sends `stroke` until `done` holds for the focused element. Each stroke must move the DOM focus. `bound` caps the strokes.
+  async function walk(pid: number, c: Cdp, stroke: string, bound: number, done: (f: Focused) => boolean): Promise<void> {
+    if (done(await c.evaluate<Focused>(FOCUSED))) return;
+    for (let i = 0; i < bound; i++) {
+      await c.evaluate("window.__t149 = document.activeElement; true");
+      keys(pid, stroke);
+      const now = await until<Focused>(c, `the focus move after ${stroke}`, FOCUSED, (f) => f.moved);
+      console.log(`FOCUS T149: ${stroke} -> ${js(now)}`);
+      if (done(now)) return;
+    }
+    throw new Error(`${bound} strokes of ${stroke} did not reach the target`);
+  }
+
+  // The `navButton` labels and the HunkControls `label` in src/frontend/changes/HunkControls.tsx.
+  const PREVIOUS_HUNK = "Previous hunk";
+  const NEXT_HUNK = "Next hunk";
+  const STAGE_SELECTED_HUNK = "Stage selected hunk";
+  // The `disabled` or `aria-disabled` state of the comparison buttons with the label, in DOM order. HunkButton sets `focusableWhenDisabled`.
+  const hunkButtons = (label: string) =>
+    `[...document.querySelectorAll('[data-section=comparison] button')].filter((b) => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${js(label)}).map((b) => b.disabled || b.getAttribute('aria-disabled') === 'true')`;
+
+  test.skipIf(liveReason !== null)(
+    "T149: injected keys stage one hunk of F02, and --snapshot shows only that hunk in the index and no working-file change",
+    async () => {
+      const built = buildF02(GIT!, "t149-f02", "base");
+      const repo = join(built.root, "repo");
+      const top = fixtureGit(GIT!, repo, ["rev-parse", "--show-toplevel"]).trimEnd();
+      // tests/git/fixtures.ts `buildF02`: 40 lines, each change is its own hunk. The index holds the `staged` lines, the working file all lines.
+      const { staged: inIndex, unstaged } = (built.facts.notes.hunks as Record<string, { staged: number[]; unstaged: number[] }>)["multi.txt"]!;
+      // HunkControls.tsx `stepTarget`: from no selection, Next hunk selects the first hunk of the Unstaged diff.
+      const changed = [...inIndex, unstaged[0]!];
+      const text = Array.from({ length: 40 }, (_, i) => (changed.includes(i + 1) ? `line ${i + 1} changed\n` : `line ${i + 1}\n`)).join("");
+      const expected = fixtureGit(GIT!, repo, ["hash-object", "--no-filters", "--stdin"], text).trimEnd();
+      const before = snapshot(repo);
+      expect(before.entries.find((e) => e.path === "multi.txt")?.oid).not.toBe(expected);
+      const { app, c } = await cdpStart({ repo, top }, "t149");
+      try {
+        await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        await pageFocus(app.pid, c, COMMIT_VIEW, ControlType.Button);
+        // Keys only from here. The Unstaged list holds one row, multi.txt. F6 gives it the focus, and Enter selects it.
+        const stops = sectionOrder("commit").length;
+        await walk(app.pid, c, "F6", stops, (f) => f.section === "workingChanges" && f.label === "multi.txt");
+        keys(app.pid, "Enter");
+        // keys-cdp.test.ts T124: the first diff of a session remounts the comparison view, and the focus can go to BODY. So the row state comes from the DOM.
+        const row = `[...document.querySelectorAll('[data-section=workingChanges] [role=treeitem]')].filter((e) => e.getAttribute('aria-label') === 'multi.txt').map((e) => e.getAttribute('aria-selected') === 'true')`;
+        await until<boolean[]>(c, "the selection of the Unstaged multi.txt row", row, (v) => v.length === 1 && v[0] === true);
+        await until<boolean[]>(c, "the hunk controls", hunkButtons(NEXT_HUNK), (v) => v.length === 1 && v[0] === false);
+        await walk(app.pid, c, "F6", stops, (f) => f.section === "comparison");
+        // `TABBABLE` in src/frontend/app/Workbench.tsx, the selector of the F6 focus target. A test import of Workbench.tsx would load the whole app.
+        const TABBABLE = 'input:not([disabled]), button:not([disabled]), textarea, [tabindex="0"]:not([disabled]), [role="option"][tabindex="0"]';
+        const stopsIn = (section: string) => c.evaluate<number>(`document.querySelectorAll(${js(TABBABLE.split(", ").map((s) => `[data-section=${section}] ${s}`).join(", "))}).length`);
+        await walk(app.pid, c, "Tab", await stopsIn("comparison"), (f) => f.section === "comparison" && f.label === NEXT_HUNK);
+        await waitFocus(app.pid, NEXT_HUNK, MAX_WAIT_MS);
+        keys(app.pid, "Enter");
+        // Previous hunk is unavailable only at the first hunk.
+        await until<boolean[]>(c, "the selection of the first hunk", `[${hunkButtons(PREVIOUS_HUNK)}, ${hunkButtons(STAGE_SELECTED_HUNK)}].flat()`, (v) => v.length === 2 && v[0] === true && v[1] === false);
+        await walk(app.pid, c, "Tab", await stopsIn("comparison"), (f) => f.section === "comparison" && f.label === STAGE_SELECTED_HUNK);
+        await waitFocus(app.pid, STAGE_SELECTED_HUNK, MAX_WAIT_MS);
+        keys(app.pid, "Enter");
+        await waitGit("the hunk stage", () => fixtureGit(GIT!, repo, ["ls-files", "-s", "-z", "--", "multi.txt"]).startsWith(`100644 ${expected} 0\t`));
+        // The line 36 hunk stays unstaged. The section is the scope: ChangesPane.tsx rows carry no scope attribute.
+        const rows = `['staged', 'workingChanges'].map((s) => document.querySelectorAll('[data-section=' + s + '] [role=treeitem][aria-label="multi.txt"]').length)`;
+        await until<number[]>(c, "multi.txt in Staged and in Unstaged", rows, (v) => v[0] === 1 && v[1] === 1);
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+      const after = snapshot(repo);
+      const pick = (s: Snapshot) => ({ entries: s.entries, files: s.files, refs: s.refs, headTarget: s.headTarget, history: s.history });
+      expect(pick(after)).toEqual({ ...pick(before), entries: before.entries.map((e) => (e.path === "multi.txt" ? { ...e, oid: expected } : e)) });
+    },
+    caseTimeout(50) + GIT_WAIT_MS + 2 * SNAPSHOT_MS,
   );
 });

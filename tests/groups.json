@@ -73,6 +73,8 @@
     "tests/wsl/workbench-wsl-staging.test.ts": "runs Git fact cases inside the distro"
   },
   "parallel": [
+    "tests/contracts/pull-request-vectors.test.ts",
+    "tests/git/pull-request.test.ts",
     "tests/contracts/about-dialog.test.tsx",
     "tests/contracts/action-menu-submenu.test.tsx",
     "tests/contracts/admission.test.ts",

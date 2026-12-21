@@ -169,7 +169,7 @@ export function trackingOf(entries: readonly ConfigValue[], remote: string, dst:
     const prefix = src.slice(0, star);
     const suffix = src.slice(star + 1);
     if (dst.length < prefix.length + suffix.length || !dst.startsWith(prefix) || !dst.endsWith(suffix)) return null;
-    return dstPattern === null ? "" : dstPattern.replace("*", dst.slice(prefix.length, dst.length - suffix.length));
+    return dstPattern === null ? "" : dstPattern.replace("*", () => dst.slice(prefix.length, dst.length - suffix.length));
   };
   if (specs.some((s) => s.startsWith("^") && match(s.slice(1), null) !== null)) return null;
   for (const spec of specs) {

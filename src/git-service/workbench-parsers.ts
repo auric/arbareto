@@ -536,6 +536,15 @@ export function localNameOf(remoteRef: string, config: ConfigLines, objectFormat
   return sources.length === 1 && sources[0]!.startsWith(HEADS) && sources[0]!.length > HEADS.length ? sources[0]!.slice(HEADS.length) : null;
 }
 
+// The branch on `remote` that `trackingRef` tracks. Several refspecs with the same source count once.
+// Null: another remote also maps to the ref, or the sources are not one `refs/heads/` name.
+export function remoteBranchOf(trackingRef: string, remote: string, config: ConfigLines, objectFormat: ObjectFormat): string | null {
+  const mapped = [...(fetchRefspecs(config, objectFormat) ?? [])].flatMap(([name, specs]) => remoteSources(trackingRef, specs).map((source) => ({ name, source })));
+  const source = mapped[0]?.source;
+  if (source === undefined || mapped.some((m) => m.name !== remote || m.source !== source)) return null;
+  return source.startsWith(HEADS) && source.length > HEADS.length ? source.slice(HEADS.length) : null;
+}
+
 // branch.c `dwim_branch_start` and `setup_tracking`: `--track` needs exactly one remote whose fetch refspecs map the start point (remote.c `query_refspecs`).
 // Returns those remotes in configuration order. Null: Git refuses a fetch refspec.
 export function trackingRemotes(remoteRef: string, config: ConfigLines, objectFormat: ObjectFormat): string[] | null {
@@ -565,7 +574,13 @@ export function urlHost(url: string, rules: { hasDrivePrefix(path: string): bool
   // transport.c `transport_get`: a remote helper URL (`urlHelper`) has no host that Git connects to, and `rsync:` stops Git.
   if (urlHelper(url) !== null || url.startsWith("rsync:")) return null;
   const scheme = /^[A-Za-z0-9][A-Za-z0-9+.-]*:\/\//.exec(url);
-  if (scheme) return url.startsWith("file://") ? { local: true } : { host: authorityHost(/^[^/?#]*/.exec(url.slice(scheme[0].length))![0]) };
+  if (scheme) {
+    if (url.startsWith("file://")) return { local: true };
+    const authority = /^[^/?#]*/.exec(url.slice(scheme[0].length))![0];
+    // connect.c `parse_connect_url` percent-decodes an `ssh://` URL first, so an escape can hold the `@` or the `/` that ends the user information or the host.
+    // Git splits an `https` URL before it decodes. The refusal is the safe side there.
+    return authority.includes("%") ? null : { host: authorityHost(authority) };
+  }
   // connect.c `url_is_local_not_ssh`: the scp form holds only when no slash comes before the first colon.
   const colon = url.indexOf(":");
   const slash = url.indexOf("/");

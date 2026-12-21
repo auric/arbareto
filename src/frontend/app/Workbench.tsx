@@ -814,6 +814,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
         comparison={comparison}
         bridge={staging.bridge}
         target={staging.target}
+        liveTarget={requests.target}
         blocked={staging.blocked}
         trust={staging.trust}
         eligibility={staging.eligibility}

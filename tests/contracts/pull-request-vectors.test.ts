@@ -76,6 +76,24 @@ describe("push URL vectors (research.md R5)", () => {
     expect(windows(url)).toEqual(FORM);
   });
 
+  // Git percent-decodes a URL before it finds the host (connect.c `parse_connect_url`, `git fetch-pack --diag-url`).
+  // Control mutation: `urlHost` accepts a `%` in the authority.
+  test.each([
+    "ssh://ghp_TOKEN%40github.com/o/r",
+    "ssh://evil.example%2F@github.com/o/r",
+    "ssh://github.com%2Fx/o/r",
+    "ssh://alice:TOKEN%40gitlab.com/o/r",
+    "https://alice:TOKEN%40github.com/o/r",
+    "https://alice:p%40ss@github.com/o/r",
+    "git://ghp_TOKEN%40github.com/o/r",
+    "http://ghp_TOKEN%40gitlab.com/o/r",
+  ])("a percent sign in the authority of %p gives UNKNOWN_URL_FORM without a host", (url) => {
+    expect(windows(url)).toEqual(FORM);
+    expect(githubRepository(url, PATH_RULES.posix)).toEqual(FORM);
+  });
+
+  test.each(["https://github.com/o/r\t", "git@github.com:o/r\r", "https://gitlab.com/o\n/r"])("the control character in %j gives UNKNOWN_URL_FORM", (url) => expect(windows(url)).toEqual(FORM));
+
   test("a drive prefix is a path only for Git for Windows", () => {
     expect(githubRepository("C:o/r", PATH_RULES.posix)).toEqual({ code: "UNKNOWN_HOST", host: "c" });
   });
@@ -99,9 +117,11 @@ describe("page URL (contract Δ5)", () => {
   });
 
   test("a URL path part cannot add a path, a query, or a host", () => {
-    const parsed = windows("https://github.com/o%2Fx/r%3Fy%23z");
-    expect(parsed).toEqual({ owner: "o/x", repository: "r?y#z" });
-    expect(pullRequestUrl(parsed as typeof OR, "main", "x")).toBe("https://github.com/o%2Fx/r%3Fy%23z/compare/main...x?quick_pull=1");
+    const parsed = windows("https://github.com/o/r%3Fy%23z");
+    expect(parsed).toEqual({ owner: "o", repository: "r?y#z" });
+    expect(pullRequestUrl(parsed as typeof OR, "main", "x")).toBe("https://github.com/o/r%3Fy%23z/compare/main...x?quick_pull=1");
+    // Git decodes the path before it splits it, so this is the path `/o/x/r`.
+    expect(windows("ssh://git@github.com/o%2Fx/r")).toEqual(FORM);
   });
 });
 

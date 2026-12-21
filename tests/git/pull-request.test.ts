@@ -69,7 +69,7 @@ async function review({ h, repo }: { h: GitHost; repo: string }, branch = "topic
 const FORK: Config = [["remote.fork.url", "git@github.com:me/r.git"], ["remote.fork.fetch", "+refs/heads/*:refs/remotes/fork/*"]];
 function withFork(name: string, config: Config) {
   const f = fixture(name, [...TRACKS, ...FORK, ...config]);
-  gitRun(f.h, f.repo, ["update-ref", "refs/remotes/fork/topic", "refs/heads/main"]);
+  for (const ref of ["main", "topic"]) gitRun(f.h, f.repo, ["update-ref", `refs/remotes/fork/${ref}`, "refs/heads/main"]);
   gitRun(f.h, f.repo, ["symbolic-ref", "refs/remotes/fork/HEAD", "refs/remotes/fork/main"]);
   return f;
 }
@@ -106,8 +106,14 @@ describeGit("create pull request on real repositories", () => {
 
     const g = fixture("fetch-map", TRACKS);
     gitRun(g.h, g.repo, ["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/x/*"]);
-    gitRun(g.h, g.repo, ["update-ref", "refs/remotes/origin/x/topic", "refs/heads/main"]);
+    for (const ref of ["main", "topic"]) gitRun(g.h, g.repo, ["update-ref", `refs/remotes/origin/x/${ref}`, "refs/heads/main"]);
+    // No fetch refspec maps the present target of `origin/HEAD`.
+    expect(await review(g)).toEqual({ code: "NO_REMOTE_HEAD", remote: "origin" });
+    gitRun(g.h, g.repo, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/x/main"]);
     expect(await review(g)).toMatchObject({ url: page("topic") });
+    expect(await review(g, "main")).toEqual({ code: "NO_PUSH_TARGET" });
+    setConfig(g.h, g.repo, [["branch.main.remote", "origin"], ["branch.main.merge", "refs/heads/main"]]);
+    expect(await review(g, "main")).toEqual({ code: "SAME_BRANCH", remote: "origin" });
   }, TIMEOUT_MS);
 
   test("a fork as the push remote for each push.default value", async () => {
@@ -150,10 +156,57 @@ describeGit("create pull request on real repositories", () => {
     expect(await review(g)).toEqual({ code: "NO_PUSH_TARGET", remote: "origin" });
   }, TIMEOUT_MS);
 
+  // Control mutation: skip the read of `refs/remotes/<remote>/HEAD`.
+  test("a default branch that is gone after a prune gives NO_REMOTE_HEAD", async () => {
+    const f = fixture("dangling");
+    gitRun(f.h, f.repo, ["update-ref", "-d", "refs/remotes/origin/main"]);
+    expect(await review(f)).toEqual({ code: "NO_REMOTE_HEAD", remote: "origin" });
+  }, TIMEOUT_MS);
+
+  // Control mutation: count each refspec in `remoteBranchOf`.
+  test("two fetch refspecs that map one branch are one source", async () => {
+    const f = fixture("set-branches");
+    for (const ref of ["topic", "main"]) gitRun(f.h, f.repo, ["remote", "set-branches", "--add", "origin", ref]);
+    expect(await review(f)).toEqual({ url: page("topic"), remote: "origin", pushUrlCount: 1 });
+  }, TIMEOUT_MS);
+
+  // Control mutations: refuse each U+FFFD, and skip the line feed check.
+  test("U+FFFD is a valid character, and an invalid UTF-8 name is not a branch name", async () => {
+    const name = "a\uFFFDb";
+    const f = fixture("replacement", []);
+    gitRun(f.h, f.repo, ["branch", "-q", name]);
+    setConfig(f.h, f.repo, [[`branch.${name}.remote`, "origin"], [`branch.${name}.merge`, `refs/heads/${name}`]]);
+    gitRun(f.h, f.repo, ["update-ref", `refs/remotes/origin/${name}`, "refs/heads/main"]);
+    expect(await review(f, name)).toMatchObject({ url: page("a%EF%BF%BDb") });
+    const oid = gitOut(f.h, f.repo, ["rev-parse", "main"]).trim();
+    f.h.write(`${f.repo}/.git/packed-refs`, Buffer.from(`${oid} refs/remotes/origin/b\xff\n`, "latin1"));
+    f.h.write(`${f.repo}/.git/refs/remotes/origin/HEAD`, Buffer.from("ref: refs/remotes/origin/b\xff\n", "latin1"));
+    expect(await review(f, name)).toEqual({ code: "MALFORMED_GIT_OUTPUT" });
+  }, TIMEOUT_MS);
+
+  test("a line feed in a push URL gives UNKNOWN_URL_FORM", async () => {
+    for (const key of ["url", "pushurl"]) {
+      const f = fixture(`line-feed-${key}`);
+      gitRun(f.h, f.repo, ["config", `remote.origin.${key}`, "https://github.com/o/r\nhttps://github.com/x/y"]);
+      expect(await review(f)).toEqual({ code: "UNKNOWN_URL_FORM", remote: "origin" });
+    }
+  }, TIMEOUT_MS);
+
   test("pushInsteadOf, insteadOf, and several push URLs", async () => {
-    for (const key of ["pushInsteadOf", "insteadOf"]) expect(await review(fixture(key, [...TRACKS, [`url.git@github.com:.${key}`, "gh:"]], "gh:o/r"))).toMatchObject({ url: page("topic") });
-    const f = fixture("several");
+    const urls = (f: { h: GitHost; repo: string }, label: string) => {
+      const lines = gitOut(f.h, f.repo, ["remote", "get-url", "--push", "--all", "--", "origin"]).trimEnd().split("\n");
+      console.log(`OBSERVATION T010: get-url --push --all ${label} ${JSON.stringify(lines)}`);
+      return lines;
+    };
+    for (const key of ["pushInsteadOf", "insteadOf"]) {
+      const f = fixture(key, [...TRACKS, [`url.git@github.com:.${key}`, "gh:"]], "gh:o/r");
+      expect(urls(f, key)).toEqual(["git@github.com:o/r"]);
+      expect(await review(f)).toMatchObject({ url: page("topic") });
+    }
+    // Git applies `pushInsteadOf` only to a remote without `pushurl`.
+    const f = fixture("several", [...TRACKS, ["url.git@github.com:x/.pushInsteadOf", "https://github.com/"]]);
     for (const url of ["https://github.com/a/b", "https://gitlab.com/c/d"]) gitRun(f.h, f.repo, ["config", "--add", "remote.origin.pushurl", url]);
+    expect(urls(f, "two pushurl values and pushInsteadOf")).toEqual(["https://github.com/a/b", "https://gitlab.com/c/d"]);
     expect(await review(f)).toEqual({ url: page("topic", "main", "a/b"), remote: "origin", pushUrlCount: 2 });
   }, TIMEOUT_MS);
 

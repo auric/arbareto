@@ -12,7 +12,7 @@ These deltas extend 001 contracts/operations.md. Section numbers there stay vali
 | `openRepositoryFolder` | envelope `repositoryId` | `started`, or refusal `FOLDER_MISSING`, `START_FAILED` |
 | `reviewPullRequest` | envelope `repositoryId`, `{ branch: string }` | data-model §3, without the opened URL side effect |
 
-`branch` is a local branch name that `git check-ref-format --branch` accepts. The service reads `refs/heads/<branch>` only. The service never answers `DETACHED`, because the request always names a branch. The Repository menu gives `DETACHED` from the HEAD state that it shows, and sends no request.
+`branch` is a local branch name that `git check-ref-format --branch` accepts. The service reads `refs/heads/<branch>` only. The service never answers `DETACHED`, because the request always names a branch. The Repository menu gives `DETACHED` from the HEAD state that it shows, and sends no request. The push destination, and so the answer for `matching` and for a remote-tracking reference that no fetch refspec maps, follows the Push panel.
 
 Note 2026-12-11: the `readCommandLog` result has a bound of 8 MiB (8,388,608 bytes) of encoded JSON, `COMMAND_LOG_RESULT_BYTES` in `src/contracts/command-log.ts`. It is equal to `HISTORY_PAGE_BYTES`. It is not in `limits.ts`, because each `limits.ts` name is an OUTPUT_LIMIT reason.
 
@@ -61,8 +61,8 @@ Note 2026-12-11: the service operation is `checkForUpdate` (the saveFiles patter
 
 `https://github.com/{owner}/{repository}/compare/{base}...{branch}?quick_pull=1`
 
-- `{owner}`, `{repository}`: the two path parts of the parsed URL, a trailing `.git` removed from the repository, each percent-encoded by RFC 3986 (unreserved characters stay). The path of an `https` or `ssh` URL is percent-decoded first. The scp form is not.
-- `{base}`: the target of `refs/remotes/<remote>/HEAD` without `refs/remotes/<remote>/`. `{branch}`: the push reference of FR-025 without `refs/heads/`. Each `/`-separated part is percent-encoded by RFC 3986, and `/` stays.
+- `{owner}`, `{repository}`: the two path parts of the parsed URL, a trailing `.git` removed from the repository, each percent-encoded by RFC 3986 (unreserved characters stay). The path of an `https` or `ssh` URL is percent-decoded first. The scp form is not. A `%` in the authority of a URL with a scheme gives `UNKNOWN_URL_FORM` without a host, because Git decodes the URL before it finds the host. A control character in a push URL also gives `UNKNOWN_URL_FORM`.
+- `{base}`: the branch on the remote that the fetch refspecs of the push remote map to the target of `refs/remotes/<remote>/HEAD`. The target must exist. `{branch}`: the push reference of FR-025 without `refs/heads/`. Each `/`-separated part is percent-encoded by RFC 3986, and `/` stays.
 - The shell opens a URL only when it starts with `https://github.com/` and passes the character check of plan.md D6.
 
 ## Δ6 `http.proxy` in Git settings

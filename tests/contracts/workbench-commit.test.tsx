@@ -8,6 +8,7 @@ import type { Amend } from "../../src/frontend/state/workbench";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
+import { NO_SESSION } from "./commit-options-fake";
 import { stubLayout } from "./history-fake";
 import { answer, button, buttons, click, createWorld, expectChromiumFocus, hoverTooltip, itemLabel, keyboardFocus, mountWorkbench, press, settle, snapshot as snapshotOf, succeeded, text, tooltipText, unmountAll, type World } from "./sync-fake";
 
@@ -913,6 +914,7 @@ describe("message editor (FR-047) and Amend last commit (FR-098)", () => {
           staged: 2,
           status: null,
           requestTrust: () => new Promise(() => {}),
+          session: NO_SESSION,
           ...fields,
         } as unknown as Parameters<typeof CommitTray>[0])}
       />,

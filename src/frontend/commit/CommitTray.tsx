@@ -21,7 +21,7 @@ import { REVIEW_PENDING } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { createDrafts } from "../state/drafts";
-import type { Amend } from "../state/workbench";
+import type { Amend, AuthorState, CommitViewState } from "../state/workbench";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { isObject } from "../lib/utils";
 import { GuideLines, guideStyle, SummaryCounter } from "./MessageGuide";
@@ -101,7 +101,10 @@ export type CommitTrayProps = {
   spelling?: Spelling;
   /** Feature 020 data-model §1: the fixup or squash target of the window session. */
   fixup?: { value: FixupTarget | null; onChange(next: FixupTarget | null): void };
+  /** Feature 020 data-model §1 and §4: the author override and the loaded template text of the shown worktree for the window session. `onChange` names the worktree, because a commit or a read can end after a worktree switch. */
+  session: { value: CommitSession; onChange(key: string, patch: Partial<CommitSession>): void };
 };
+type CommitSession = Pick<CommitViewState, "author" | "loaded">;
 
 /** Feature 020 data-model §1 `fixup`. */
 export type FixupTarget = { kind: "fixup" | "squash"; oid: string; shortId: string; subject: string };
@@ -230,7 +233,6 @@ function changedText(result: unknown): string | null {
 // `failed` keeps the override, because a preflight refusal ends `failed`. `canceled` resets it.
 const STARTED_STATES: readonly string[] = ["succeeded", "canceled", "completed-with-effects", "failed-with-effects", "unknown"];
 
-type AuthorState = { applied: { name: string; email: string } | null; field: string | null };
 const NO_AUTHOR: AuthorState = { applied: null, field: null };
 
 export function CommitTray(props: CommitTrayProps) {
@@ -264,18 +266,16 @@ export function CommitTray(props: CommitTrayProps) {
   // Plan.md D9: the worktree keys with sign-off on.
   const [signoffKeys, setSignoffKeys] = useState(readSignoff);
   const signoff = worktreeKey !== null && signoffKeys.includes(worktreeKey);
-  // Data-model §1: the author override of each worktree for the window session.
-  const [authors, setAuthors] = useState<Record<string, AuthorState>>({});
-  const author = worktreeKey === null ? NO_AUTHOR : (authors[worktreeKey] ?? NO_AUTHOR);
-  const setAuthor = (key: string, next: AuthorState) => setAuthors((all) => ({ ...all, [key]: next }));
+  // Data-model §1: the author override of the worktree.
+  const author = worktreeKey === null ? NO_AUTHOR : props.session.value.author;
+  const setAuthor = (key: string, next: AuthorState) => live.current.session.onChange(key, { author: next });
   const authorParsed = author.field === null ? null : parseAuthor(author.field);
   const authorReason = typeof authorParsed === "string" ? AUTHOR_REFUSAL[authorParsed] : null;
-  // Data-model §4: the open template read, and for each worktree the text that went into the editor last, with its path and scope.
+  // Data-model §4: the open template read, and the text of the worktree that went into the editor last, with its path and scope.
   const [template, setTemplate] = useState<TemplateRead>({ state: "pending" });
-  const [loaded, setLoaded] = useState<Record<string, { text: string; path: string; scope: string } | null>>({});
-  const inserted = worktreeKey === null ? null : (loaded[worktreeKey] ?? null);
+  const inserted = worktreeKey === null ? null : props.session.value.loaded;
   const loadedText = inserted?.text ?? null;
-  const setInserted = (key: string, next: { text: string; path: string; scope: string } | null) => setLoaded((all) => ({ ...all, [key]: next }));
+  const setInserted = (key: string, next: CommitSession["loaded"]) => live.current.session.onChange(key, { loaded: next });
 
   // Feature 006 plan.md D8 and D15: the engine sees every text change, and the editor shows from the first mount.
   const spelling = props.spelling;
@@ -297,9 +297,10 @@ export function CommitTray(props: CommitTrayProps) {
 
   const focusField = () => field.current?.focus();
 
-  /** Contract Δ1: the options of the next review and commit. No option gives no `options` field. */
+  /** Contract Δ1: the options of the next review and commit. No option gives no `options` field. A valid value that the user typed in the open author field counts as applied (user decision 2026-12-21). An untouched prefill does not. */
   function optionsOf(): { options: CommitOptions } | Record<string, never> {
-    const options: CommitOptions = { ...(signoff ? { signoff: true as const } : {}), ...(author.applied === null ? {} : { author: author.applied }) };
+    const used = author.edited === true && authorParsed !== null && typeof authorParsed === "object" ? authorParsed : author.applied;
+    const options: CommitOptions = { ...(signoff ? { signoff: true as const } : {}), ...(used === null ? {} : { author: used }) };
     return Object.keys(options).length === 0 ? {} : { options };
   }
 
@@ -533,10 +534,13 @@ export function CommitTray(props: CommitTrayProps) {
   const templateLine = inserted !== null ? templateNote(inserted.path, inserted.scope) : template.state === "repositoryScoped" ? templateRepository(template.path, template.scope) : null;
   const committer = identity?.committer ?? null;
   const signoffText = !signoff || committer === null ? null : "keys" in committer ? signoffNoIdentity(committer.keys[0]!) : signoffLine(committer.name, committer.email);
+  // Plan.md D8 "Focus": only Set author… focuses the field. A field that the window session restores takes no focus.
+  const authorFocus = useRef(false);
   function openAuthor() {
     if (worktreeKey === null) return;
     const prefill = author.applied ?? (identity?.author != null && !("keys" in identity.author) ? identity.author : null);
-    setAuthor(worktreeKey, { ...author, field: prefill === null ? "" : authorValue(prefill) });
+    authorFocus.current = author.field === null;
+    setAuthor(worktreeKey, { applied: author.applied, field: prefill === null ? "" : authorValue(prefill) });
   }
   function applyAuthor() {
     if (worktreeKey === null || authorParsed === null || typeof authorParsed === "string") return;
@@ -684,7 +688,8 @@ export function CommitTray(props: CommitTrayProps) {
               <AuthorField
                 value={author.field}
                 error={authorReason}
-                onChange={(value) => worktreeKey !== null && setAuthor(worktreeKey, { ...author, field: value })}
+                focusRequest={authorFocus}
+                onChange={(value) => worktreeKey !== null && setAuthor(worktreeKey, { ...author, field: value, edited: true })}
                 onApply={applyAuthor}
                 onCancel={() => {
                   if (worktreeKey !== null) setAuthor(worktreeKey, { ...author, field: null });
@@ -760,10 +765,29 @@ export function CommitTray(props: CommitTrayProps) {
 }
 
 /** Plan.md D8 "Focus": the inline author field. Enter applies a valid value. Escape restores the earlier value. */
-function AuthorField({ value, error, onChange, onApply, onCancel }: { value: string; error: string | null; onChange(value: string): void; onApply(): void; onCancel(): void }) {
+function AuthorField({
+  value,
+  error,
+  focusRequest,
+  onChange,
+  onApply,
+  onCancel,
+}: {
+  value: string;
+  error: string | null;
+  /** True after Set author…. The mount takes the focus once and clears it. */
+  focusRequest: { current: boolean };
+  onChange(value: string): void;
+  onApply(): void;
+  onCancel(): void;
+}) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => input.current?.focus(), []);
+  useLayoutEffect(() => {
+    if (!focusRequest.current) return;
+    focusRequest.current = false;
+    input.current?.focus();
+  }, []);
   return (
     <div className="flex flex-col gap-1 self-stretch">
       <label htmlFor={id}>{AUTHOR_LABEL}</label>

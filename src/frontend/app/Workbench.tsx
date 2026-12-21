@@ -2703,6 +2703,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             pushReason={commitPushReason}
             operationState={workspace?.operationState}
             amend={{ value: commitState.amend, onChange: (amend) => store.setCommitView(viewKey, { amend }) }}
+            session={{ value: commitState, onChange: (key, patch) => store.setCommitView(key, patch) }}
             spelling={spelling}
           />
         </div>

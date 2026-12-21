@@ -8,6 +8,7 @@ import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { commitReviewed, contractChecked } from "./bridge-contract";
+import { NO_SESSION } from "./commit-options-fake";
 
 // tasks.md T239. plan.md "Task flow and command placement" (Compose a commit, Commit, Commit outcome) and "Keyboard and focus" (Message, Unavailable control).
 
@@ -70,6 +71,7 @@ async function mount(fields: Record<string, unknown> = {}) {
     status: null,
     requestTrust: () => new Promise<boolean>((resolve) => trustRequests.push(resolve)),
     onEnded: (response: BridgeResponse) => void ended.push(response),
+    session: NO_SESSION,
     ...fields,
   };
   await act(async () => root.render(<CommitTray {...(props as unknown as Parameters<typeof CommitTray>[0])} />));

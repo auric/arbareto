@@ -9,6 +9,7 @@ import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, createWorld, itemLabel, mountWorkbench, oid, press, settle, snapshot, succeeded, text, unmountAll } from "./sync-fake";
 import { commitReviewed, contractChecked, fixtureId } from "./bridge-contract";
+import { NO_SESSION } from "./commit-options-fake";
 
 // tasks.md T061 (feature 003). Spec FR-038. Plan D12 "Commit and push".
 
@@ -51,7 +52,7 @@ async function tray() {
   const pushes: number[] = [];
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const props = { bridge, target: TARGET, snapshotId: fixtureId(0x301), worktreeKey: KEY, drafts, head: HEAD, staged: 1, status: null, requestTrust: async () => true, onPush: () => void pushes.push(1) };
+  const props = { bridge, target: TARGET, snapshotId: fixtureId(0x301), worktreeKey: KEY, drafts, head: HEAD, staged: 1, status: null, requestTrust: async () => true, onPush: () => void pushes.push(1), session: NO_SESSION };
   await act(async () => root.render(<CommitTray {...(props as unknown as Parameters<typeof CommitTray>[0])} />));
   await typeInto(host.querySelector("textarea")!, "Fix the parser");
   const reply = async (operation: string, response: BridgeResponse) => {

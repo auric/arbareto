@@ -79,6 +79,8 @@ const T = {
   signIn: "The stored URL holds sign-in data. Arbareto does not show it. Enter the full new URL.",
   exists: "A remote with this name exists.",
   overlap: (name: string) => `This name overlaps the remote ${name}. Git cannot keep their remote-tracking branches apart.`,
+  nameCase: (name: string) => `This file system can treat both names as the same name. Rename the remote to a temporary name first, then to ${name}.`,
+  refsExist: "Existing remote-tracking branches can conflict with this name. Select another name.",
   badName: "Git does not accept this name for a remote.",
   enterUrl: "Enter a URL.",
   urlControl: "The URL has a control character.",
@@ -111,6 +113,7 @@ const T = {
   pruneOutside: "Prune is not available. The fetch settings of this remote write outside remote-tracking branches. Use a terminal.",
   pruneTooMany: "More than 5,000 branches to prune. Use the command in a terminal.",
   pruneCommand: (remote: string) => `git remote prune -- ${remote}`,
+  prunePartial: (n: number, total: number) => `Git did not finish. ${count(n)} of ${count(total)} branches are gone.`,
   pruneApplying: (remote: string) => `Deleting remote-tracking branches of ${remote}…`,
   pruneFailed: (remote: string) => `Arbareto cannot check ${remote}. No branch is deleted. Select Details for the Git output.`,
   pruneCanceled: "The check stopped. No branch is deleted.",
@@ -171,6 +174,8 @@ function refusalOf(response: BridgeResponse, names: readonly string[], name: str
   if (response.code === "WORKBENCH_UNAVAILABLE") {
     const overlap = reason === "remote-name-overlap" ? overlapOf(names, name) : null;
     if (overlap !== null) return T.overlap(overlap);
+    if (reason === "remote-name-case") return T.nameCase(name);
+    if (reason === "remote-refs-exist") return T.refsExist;
     if (reason === "invalid-remote-name") return T.badName;
     if (reason === "credentials-in-url") return T.password;
     if (reason === "multiple-values") return T.multiple;
@@ -418,6 +423,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const done = (r: BridgeResponse) => (r.state === "succeeded" && typeof resultOf(r).deleted === "number" ? T.pruned(resultOf(r).deleted as number, p.remote) : undefined);
       const response = await run(token, T.pruneName, p.remote, T.pruneApplying(p.remote), done);
       setPrune(null);
+      const { deleted, outputTail } = resultOf(response);
+      if (response.state === "failed-with-effects" && typeof deleted === "number") return setNotice({ remote: p.remote, text: T.prunePartial(deleted, p.candidates.length), ...(typeof outputTail === "string" ? { output: outputTail } : {}) });
       const text = done(response);
       setNotice(text !== undefined ? { remote: p.remote, text } : reasonOf(response) === "prune-stale" ? { remote: p.remote, text: T.pruneStale } : runNotice(response, p.remote));
     });

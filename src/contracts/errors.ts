@@ -189,6 +189,8 @@ export const REMOTE_REASONS = [
   "remote-missing",
   "remote-exists",
   "remote-name-overlap",
+  "remote-name-case",
+  "remote-refs-exist",
   "invalid-remote-name",
   "invalid-url",
   "credentials-in-url",

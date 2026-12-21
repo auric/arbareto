@@ -168,6 +168,12 @@ Wording open (2026-12-11): the mockup marks these texts but draws no wording. Th
 - The Prune check failure. The board asks whether the 003 network failure texts apply. → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
 - The cancelled Prune check result ("nothing deleted"). → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
 
+Wording open (2026-12-22): these texts wait for the user approval (T045, T046).
+
+- Rename refusal `remote-name-case`: "This file system can treat both names as the same name. Rename the remote to a temporary name first, then to <name>."
+- Rename refusal `remote-refs-exist`: "Existing remote-tracking branches can conflict with this name. Select another name."
+- Prune that Git did not finish, above the bounded Git output: "Git did not finish. <n> of <m> branches are gone."
+
 ## UI states
 
 - Page: loading (no rows, "Reading remotes…"), ready, empty, over bound, read error (bounded output and Retry), busy (actions unavailable with the busy reason; list stays).

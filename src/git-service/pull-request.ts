@@ -36,7 +36,9 @@ export function githubRepository(url: string, rules: UrlRules): { owner: string;
   if (found.host !== GITHUB) {
     // Git ends the authority at the first `/`. An `@` after it can end a password with a `/`, and then the host is a user name.
     const rest = hasScheme ? url.replace(/^[^/?#]*:\/\/[^/?#]*/, "") : url.slice(url.indexOf(":") + 1);
-    return rest.includes("@") ? unknownForm : { code: "UNKNOWN_HOST", host: found.host };
+    // The same holds for an encoded `@` and for a port that is not a number (RFC 3986 section 3.2.3).
+    const validPort = !hasScheme || /^[^/?#]*:\/\/(?:[^/?#]*@)?(?:\[[^/?#\]]*\]|[^/?#@:]*)(?::\d*)?(?:[/?#]|$)/.test(url);
+    return found.host.includes("%") || /@|%40/.test(rest) || !validPort ? unknownForm : { code: "UNKNOWN_HOST", host: found.host };
   }
   let path = (hasScheme ? (/^https:\/\/(?:[^/?#]*@)?[^/?#@:]+(?::443)?\/([^?#]*)$/.exec(url) ?? /^ssh:\/\/(?:[^/?#]*@)?[^/?#@:]+(?::\d+)?\/(.*)$/.exec(url)) : /^[^:]*:(.*)$/.exec(url))?.[1];
   if (path === undefined) return unknownForm;

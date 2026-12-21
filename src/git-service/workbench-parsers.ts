@@ -577,7 +577,8 @@ export function urlHost(url: string, rules: { hasDrivePrefix(path: string): bool
   if (scheme) {
     if (url.startsWith("file://")) return { local: true };
     const authority = /^[^/?#]*/.exec(url.slice(scheme[0].length))![0];
-    // connect.c `parse_connect_url` percent-decodes the URL first, so an escape can hold the `@` or the `/` that ends the user information or the host.
+    // connect.c `parse_connect_url` percent-decodes an `ssh://` URL first, so an escape can hold the `@` or the `/` that ends the user information or the host.
+    // Git splits an `https` URL before it decodes. The refusal is the safe side there.
     return authority.includes("%") ? null : { host: authorityHost(authority) };
   }
   // connect.c `url_is_local_not_ssh`: the scp form holds only when no slash comes before the first colon.

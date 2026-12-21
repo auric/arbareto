@@ -76,7 +76,24 @@ describe("push URL vectors (research.md R5)", () => {
     expect(windows(url)).toEqual(FORM);
   });
 
-  // Git percent-decodes a URL before it finds the host (connect.c `parse_connect_url`, `git fetch-pack --diag-url`).
+  // Control mutation: `githubRepository` checks only `@` in the rest of the URL.
+  test.each([
+    "ghp_SECRET%40github.com:o/r",
+    "https://alice:SEC/RET%40github.com/o/r",
+    "https://alice:12/RET%40github.com/o/r",
+    "https://alice:SECRET/o/r",
+    "ssh://alice:SECRET/o/r",
+    "alice:SECRET%40github.com/o/r",
+  ])("the malformed URL %p gives UNKNOWN_URL_FORM without a host", (url) => {
+    expect(windows(url)).toEqual(FORM);
+    expect(githubRepository(url, PATH_RULES.posix)).toEqual(FORM);
+  });
+
+  test.each([["https://gitlab.com:/o/r", "gitlab.com"], ["https://u:pw@[::1]:8443/o/r", "[::1]"], ["https://gitlab.com/o/a%20b", "gitlab.com"]])("the valid URL %p keeps its host", (url, host) => {
+    expect(windows(url)).toEqual({ code: "UNKNOWN_HOST", host });
+  });
+
+  // Git percent-decodes an `ssh://` URL before it finds the host (connect.c `parse_connect_url`, `git fetch-pack --diag-url`).
   // Control mutation: `urlHost` accepts a `%` in the authority.
   test.each([
     "ssh://ghp_TOKEN%40github.com/o/r",

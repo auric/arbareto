@@ -103,10 +103,11 @@ export function pushArgs(remote: string, branch: string | null, dst: string, lea
 }
 
 // Feature 017 research.md R3: one explicit refspec replaces `remote.<name>.push` and `push.default`, and `--no-follow-tags` overrides `push.followTags`.
+// The source is the reviewed object ID, so a tag that moves before the push never sends its new value (T056).
 // No force option: Git refuses a remote tag that differs. A remote tag delete takes `pushArgs` with a null branch and the tag object ID as its lease.
-export function tagPushArgs(remote: string, tag: string): string[] {
+export function tagPushArgs(remote: string, tag: string, tagOid: string, objectFormat: ObjectFormat): string[] {
   if (!isTagRef(tag)) throw new TypeError("ref name refused");
-  return [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", item(remote), `${tag}:${tag}`];
+  return [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", item(remote), `${oid(tagOid, objectFormat)}:${tag}`];
 }
 
 // Feature 011 plan.md D4 read 6: the local symref of the remote default branch. No read contacts the remote.

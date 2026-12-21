@@ -193,6 +193,7 @@ describe("017 T021 Push tag run and outcomes (FR-014, FR-015, plan D3, G14 to G1
     ["a remote rejection gives G16", syncEnded("push-tag", "failed", { push: push("remote-rejected", false), reason: "remote-rejected" }, "PUSH_REJECTED"), G16],
     ["Cancel gives G17", syncEnded("push-tag", "canceled", { push: push("none", false) }), G17],
     ["a failed push without a flag states the code", syncEnded("push-tag", "failed", { push: push("none", false) }, "GIT_FAILED"), "Push tag did not complete: GIT_FAILED"],
+    ["a stale push gives the general text", { requestId: crypto.randomUUID(), state: "failed", code: "STALE_REVIEW" }, "The repository changed before the action started. Arbareto changed nothing. Try again."],
     ["a token that the service does not hold gives G57", { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" }, G57],
   ])("%s", async (_, response, expected) => {
     const { run } = await pushed();

@@ -16,7 +16,7 @@ import { ConfirmPopover } from "../components/confirm-popover";
 import { Button } from "../components/ui/button";
 import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { AlertConfirm } from "../changes/RevertConfirm";
-import { TEXTS } from "../integrate/texts";
+import { staleOutcome, TEXTS } from "../integrate/texts";
 import { FIND_IN_FILES_KEYS, KEYS } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
@@ -146,7 +146,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
         "runWorkbench",
         undefined,
         (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
-        (op) => onOperation({ ...op, texts, ...(op.response === null ? {} : op.response.code === "APPROVAL_EXPIRED" ? { outcome: EXPIRED(control) } : done(op.response)) }),
+        (op) => onOperation({ ...op, texts, ...(op.response === null ? {} : op.response.code === "APPROVAL_EXPIRED" ? { outcome: EXPIRED(control) } : { ...staleOutcome(op.response), ...done(op.response) }) }),
       );
       workbench.ended("runWorkbench", response);
     } finally {

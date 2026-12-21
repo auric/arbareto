@@ -260,6 +260,14 @@ describe("Merged branches panel (T029, FR-030 to FR-039)", () => {
     expect(text(panel())).toContain("Delete branches did not complete: STATE_UNKNOWN.");
   });
 
+  test("a stale run whose fresh rows name no move states the change, without the code (T054)", async () => {
+    const { double, ops } = await confirmRun(ROWS, CHECKED);
+    await answer(double.pending("runWorkbench"), { requestId: fixtureId(22), operationId: fixtureId(23), state: "failed", code: "STALE_REVIEW", repositoryGeneration: 1 });
+    await answer(double.pending("reviewWorkbench"), reviewed(ROWS));
+    expect(text(panel())).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(ops.at(-1)!.outcome).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");
+  });
+
   test("a target moved before the dialog gives G36 and no dialog (FR-035)", async () => {
     const { double } = await mount();
     await answer(double.pending("reviewWorkbench"), reviewed(ROWS));

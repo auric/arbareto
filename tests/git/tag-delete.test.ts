@@ -120,6 +120,23 @@ caseTest(TASK, "FR-005: Delete runs one update-ref with the reviewed object ID a
   }
 }, TIMEOUT_MS);
 
+caseTest(TASK, "T053: another commit after the review gives STALE_REVIEW without tag-changed, the tag stays, and a new review deletes it", SHELL, async () => {
+  const f = build();
+  await withSync("t053-head", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, "refs/tags/v1");
+    git(f, ["commit", "-q", "--allow-empty", "-m", "later"]);
+    const before = stateOf(f);
+    const from = service.runner.calls.length;
+    const response = await service.response(sendRun(service, r, rv.workbenchToken));
+    expect({ ...outcome(response), result: response.result }).toEqual({ state: "failed", code: "STALE_REVIEW", result: undefined });
+    expect(steps(service, from)).toEqual([]);
+    expect(stateOf(f)).toEqual(before);
+    const again = await reviewed(service, r, "refs/tags/v1");
+    expect(outcome(await service.response(sendRun(service, r, again.workbenchToken)))).toEqual(SUCCEEDED);
+  });
+}, TIMEOUT_MS);
+
 caseTest(TASK, "FR-005: a tag that moved after the review is never deleted; before the run it gives STALE_REVIEW tag-changed, during the run update-ref refuses", SHELL, async () => {
   const f = build();
   await withSync("t011-moved-before", async (service) => {

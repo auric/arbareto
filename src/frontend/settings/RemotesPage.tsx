@@ -12,6 +12,7 @@ import { OutputTail, useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { refusalText as fallbackText } from "../branches/texts";
 import { ActionMenu, type ActionItem } from "../components/action-menu";
+import { staleOutcome } from "../integrate/texts";
 import { IconButton } from "../components/icon-button";
 import { RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
@@ -271,7 +272,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       (onProgress) => bridge.runWorkbench({ repositoryId: target!.repositoryId }, { workbenchToken: token, start: true }, onProgress),
       (op) => {
         const text = op.response === null ? undefined : outcome(op.response);
-        onOperation({ ...op, texts, ...(text === undefined ? {} : { outcome: text }) });
+        onOperation({ ...op, texts, ...(text === undefined ? staleOutcome(op.response) : { outcome: text }) });
       },
     ).finally(() => setRunning(null));
     onEnded(response);
@@ -415,11 +416,11 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const reviewed = await review({ action: "remote-prune", planId: p.planId, count: p.candidates.length });
       const token = tokenOf(reviewed);
       if (token === null) return (setPrune(null), setNotice({ remote: p.remote, text: reasonOf(reviewed) === "prune-stale" ? T.pruneStale : reviewed.code === "OPERATION_IN_PROGRESS" ? T.inProgress : fallbackText(reviewed, "") }));
-      const done = (r: BridgeResponse) => (r.state === "succeeded" && typeof resultOf(r).deleted === "number" ? T.pruned(resultOf(r).deleted as number, p.remote) : undefined);
+      const done = (r: BridgeResponse) => (r.state === "succeeded" && typeof resultOf(r).deleted === "number" ? T.pruned(resultOf(r).deleted as number, p.remote) : reasonOf(r) === "prune-stale" ? T.pruneStale : undefined);
       const response = await run(token, T.pruneName, p.remote, T.pruneApplying(p.remote), done);
       setPrune(null);
       const text = done(response);
-      setNotice(text !== undefined ? { remote: p.remote, text } : reasonOf(response) === "prune-stale" ? { remote: p.remote, text: T.pruneStale } : runNotice(response, p.remote));
+      setNotice(text !== undefined ? { remote: p.remote, text } : runNotice(response, p.remote));
     });
 
   // ---- Actions (plan.md D10, D12, D13) ----

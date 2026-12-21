@@ -13,7 +13,7 @@ import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { scopedAction } from "../keyboard/shortcuts";
 import { Splitter } from "../layout/Splitter";
-import { IGNORE_FILE, type IgnoreEditor as IgnoreStore, type IgnoreEditorState, type IgnorePreview, type LineEnding } from "../state/workbench";
+import { IGNORE_CHANGED, IGNORE_FILE, type IgnoreEditor as IgnoreStore, type IgnoreEditorState, type IgnorePreview, type LineEnding } from "../state/workbench";
 import { ReadsTrustNotice } from "../trust/TrustChip";
 
 // Feature 005 spec FR-034 to FR-046, FR-068, plan.md D8 to D10, D15 ("Ignore editor", "Ignore editor keys", "Ignore editor texts"), the IgnoreEditor board.
@@ -126,7 +126,7 @@ export function IgnoreEditor({ store, onTrust }: IgnoreEditorProps) {
       {editor.stale ? (
         <div className="flex shrink-0 items-center gap-2 bg-warning-fill p-2">
           <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 text-warning" />
-          <span className="min-w-0 flex-1">{`${file} changed on disk after Arbareto loaded it. Arbareto did not save your text.`}</span>
+          <span className="min-w-0 flex-1">{IGNORE_CHANGED(editor.target)}</span>
           <Button variant="outline" size="sm" onClick={store.reload}>
             Reload
           </Button>

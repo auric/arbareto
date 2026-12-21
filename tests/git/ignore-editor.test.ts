@@ -192,6 +192,26 @@ describe("ignore-save (plan.md D10, contract Δ3 and Δ6)", () => {
     TIMEOUT_MS,
   );
 
+  caseTest(TASK, "T138: another commit after the review gives STALE_REVIEW without ignore-changed and no fileReplace, and a new review saves the text", SHELL, () =>
+    withService({ name: "t138-ignore-head" }, async (service) => {
+      const f = form("lf");
+      const r = await service.register(f.repo);
+      const read = await readIgnore(service, r, "gitignore");
+      const before = readFileSync(join(f.repo, ".gitignore"));
+      const review = await reviewSave(service, r, "gitignore", "/y/\n", read.result!.expected);
+      expect(outcome(review)).toEqual(SUCCEEDED);
+      faGit(gitPath(), f.repo, ["commit", "-q", "--allow-empty", "-m", "later"]);
+      const response = await service.response(sendRun(service, r, review.result!.workbenchToken));
+      expect(refusal(response)).toEqual({ state: "failed", code: "STALE_REVIEW", result: undefined });
+      expect(replaceFrames(service)).toEqual([]);
+      expect(readFileSync(join(f.repo, ".gitignore"))).toEqual(before);
+      const again = await reviewSave(service, r, "gitignore", "/y/\n", read.result!.expected);
+      expect(outcome(await service.response(sendRun(service, r, again.result!.workbenchToken)))).toEqual(SUCCEEDED);
+      expect(readFileSync(join(f.repo, ".gitignore"), "utf8")).toBe("/y/\n");
+    }),
+    TIMEOUT_MS,
+  );
+
   // Plan.md D10 and the user request of 2026-10-25: the request form applies to all lines, and a mixed file requires it.
   async function saveForm(service: Service, r: RegistrationResult, path: string, text: string, lineEnding: "lf" | "crlf", want: string) {
     const read = await readIgnore(service, r, "gitignore");

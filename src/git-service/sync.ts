@@ -701,13 +701,13 @@ export function createSyncer(o: SyncerOptions) {
       if (!("value" in before)) return refuse(before);
       const refused = await pushPageant(d.remote);
       if (refused !== null) return refuse(refused);
-      const refspec = del ? `:${d.ref}` : `${d.ref}:${d.ref}`;
+      const refspec = del ? `:${d.ref}` : `${tag.oid}:${d.ref}`;
       const userInfo = holdsUserInfo(entries, d.remote, [d.url]);
       const remedy = del
         ? remedyOf("& {git} --no-lazy-fetch -C {root} push --no-follow-tags --force-with-lease={lease} -- {remote} {refspec}", { lease: `${d.ref}:${tag.oid}`, remote: d.remote, refspec }, userInfo)
         : remedyOf("& {git} --no-lazy-fetch -C {root} push --no-follow-tags -- {remote} {refspec}", { remote: d.remote, refspec }, userInfo);
       const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
-      const end = await networkStep(del ? pushArgs(d.remote, null, d.ref, tag.oid, w.objectFormat) : tagPushArgs(d.remote, d.ref), "sync-push", {}, remedy, out);
+      const end = await networkStep(del ? pushArgs(d.remote, null, d.ref, tag.oid, w.objectFormat) : tagPushArgs(d.remote, d.ref, tag.oid, w.objectFormat), "sync-push", {}, remedy, out);
       const ends: { exit: GitExit | null }[] = [end];
       const deadline = end.exit?.deadline !== undefined;
       const exited = end.exit !== null && end.exit.exitCode !== null && !out.limited && !end.exit.diagnosticLimit && !deadline;

@@ -527,6 +527,17 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
     ["cherry-pick", "Cherry-pick commit…", "Cherry-pick"],
     ["revert-commit", "Revert commit…", "Revert commit"],
   ] as const) {
+    test(`a stale ${action} run states the change, without the code (T025)`, async () => {
+      const double = await mountWorkbench(workbench, menuWorld());
+      await keyMenu(B);
+      await click(menuItem(item));
+      await answer(double.pending("reviewWorkbench"), reviewed(action, pickPlan({}, action)));
+      await click(button(action === "cherry-pick" ? "Cherry-pick" : "Revert", popover()!));
+      await answer(run(double), { requestId: "r", state: "failed", code: "STALE_REVIEW" });
+      expect(statusBar()).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+      expect(statusBar()).not.toContain("STALE_REVIEW");
+    });
+
     test(`an expired ${action} review states that nothing changed`, async () => {
       const double = await mountWorkbench(workbench, menuWorld());
       await keyMenu(B);

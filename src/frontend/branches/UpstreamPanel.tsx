@@ -9,6 +9,7 @@ import type { BridgeResponse, createBridge } from "../bridge";
 import { DockedPanel } from "../components/docked-panel";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { isObject } from "../lib/utils";
+import { staleText } from "../integrate/texts";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { OUTCOME, refusalText, T, UPSTREAM } from "./texts";
@@ -64,7 +65,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
   const [failure, setFailure] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const ids = { list: useId(), keys: useId() };
+  const ids = { list: useId() };
   const seq = useRef(0);
   const latest = useRef(target);
   latest.current = target;
@@ -83,11 +84,14 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
   useLayoutEffect(() => (field.current ?? body.current)?.focus(), []);
 
   const plan = review?.plan ?? null;
-  // The selection rule needs no text: the picked row, else the current upstream, else the first row.
-  const chosen = selected ?? (plan !== null && remotes.some((r) => r.ref === plan.upstream) ? plan.upstream : (remotes[0]?.ref ?? null));
+  const listed = (ref: string | null) => (remotes.some((r) => r.ref === ref) ? ref : null);
+  // The selection rule needs no text: the picked row while it is listed, else the current upstream, else the first row.
+  const chosen = listed(selected) ?? listed(plan?.upstream ?? null) ?? remotes[0]?.ref ?? null;
   const folded = filter.toLocaleLowerCase();
   // Spec FR-043: the button acts on the selected row, so the filter never hides it.
   const visible = folded === "" ? remotes : remotes.filter((r) => r.ref === chosen || r.name.toLocaleLowerCase().includes(folded));
+  const at = visible.findIndex((r) => r.ref === chosen);
+  const active = at < 0 ? undefined : `${ids.list}-${at}`;
   const hasUpstream = plan !== null && plan.remote !== null && plan.merge !== null;
 
   const common = running ? RUNNING_REASON : (blockedReason ?? (review === null ? UPSTREAM.reading(name) : (review.error ?? null)));
@@ -105,7 +109,6 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
 
   function move(event: KeyboardEvent) {
     if (visible.length === 0) return;
-    const at = visible.findIndex((r) => r.ref === chosen);
     const to = event.key === "ArrowDown" ? Math.min(at + 1, visible.length - 1) : event.key === "ArrowUp" ? Math.max(at - 1, 0) : event.key === "Home" ? 0 : event.key === "End" ? visible.length - 1 : null;
     if (to === null) return;
     event.preventDefault();
@@ -147,7 +150,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
       undefined,
       (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
       (op) => {
-        const outcome = op.response === null ? null : outcomeOf(op.response);
+        const outcome = op.response === null ? null : (outcomeOf(op.response) ?? (op.response.code === "STALE_REVIEW" ? UPSTREAM.stale : staleText(op.response)));
         onOperation({ ...op, texts, ...(outcome === null ? {} : { outcome }) });
       },
     );
@@ -158,7 +161,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
       setStale(true);
       return setEpoch((e) => e + 1);
     }
-    setFailure(OUTCOME.failed(label, response.code ?? response.state));
+    setFailure(OUTCOME.failed(label, response));
     setEpoch((e) => e + 1);
   }
 
@@ -199,9 +202,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
                 </>
               )}
             </dl>
-            <p id={ids.keys} className="text-muted-text">
-              {UPSTREAM.keys(name)}
-            </p>
+            <p className="text-muted-text">{UPSTREAM.keys(name)}</p>
           </>
         )}
         {remotes.length === 0 ? (
@@ -213,6 +214,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
               type="search"
               aria-label={UPSTREAM.filter}
               aria-controls={ids.list}
+              aria-activedescendant={active}
               placeholder={UPSTREAM.filter}
               spellCheck={false}
               autoComplete="off"
@@ -226,7 +228,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
               role="listbox"
               tabIndex={0}
               aria-label={UPSTREAM.title(name)}
-              aria-activedescendant={visible.some((r) => r.ref === chosen) ? `${ids.list}-${visible.findIndex((r) => r.ref === chosen)}` : undefined}
+              aria-activedescendant={active}
               className="flex max-h-60 flex-col overflow-auto rounded-sm border border-divider bg-surface py-1"
               onKeyDown={move}
             >

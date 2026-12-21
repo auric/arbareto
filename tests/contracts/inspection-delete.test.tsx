@@ -26,6 +26,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+const { deleteReason } = await import("../../src/frontend/changes/file-actions");
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));
@@ -367,6 +368,29 @@ describe("Delete confirmation (DeleteConfirm board, FR-026 to FR-029)", () => {
     expect(double.count("runWorkbench")).toBe(0);
   });
 
+  // 014 T076: a leading U+FEFF is a part of the name, as in the service `strictUtf8`.
+  test("a leading U+FEFF stays in the name: the request and the shown path name that entry, not its neighbor", async () => {
+    const files = [entry("untracked", "\uFEFFbom"), entry("untracked", "bom")];
+    const { double } = await setup(files);
+    const review = async (file: ChangeEntry) => {
+      const row = [...document.querySelectorAll<HTMLElement>('[role="treeitem"], [role="option"]')].find((r) => (r.textContent ?? "").includes("\uFEFFbom") === (file === files[0]) && (r.textContent ?? "").includes("bom"))!;
+      await deleteBy(row);
+      const call = double.pending("reviewWorkbench")!;
+      expect((call.args[1] as { entryIds: string[] }).entryIds).toEqual([file.entryId]);
+      await answer(call, reviewed(plan([file])));
+      const shown = [...dialog()!.querySelectorAll("li")].map((li) => li.textContent);
+      await click(button("Cancel", dialog()!));
+      return shown;
+    };
+    expect(await review(files[0]!)).toEqual(["\uFEFFbom"]);
+    expect(await review(files[1]!)).toEqual(["bom"]);
+  });
+
+  test("a leading U+FEFF decides the Windows name rule: U+FEFF con.txt is no device name, as in the service", () => {
+    expect(deleteReason([entry("untracked", "con.txt")])).toBe("Windows does not allow this file name.");
+    expect(deleteReason([entry("untracked", "\uFEFFcon.txt")])).toBeNull();
+  });
+
   test("the review refusal path states the Windows name text", async () => {
     const files = [entry("untracked", "a.txt")];
     const { double } = await setup(files);
@@ -378,6 +402,7 @@ describe("Delete confirmation (DeleteConfirm board, FR-026 to FR-029)", () => {
   const refusalTexts: [unknown, string][] = [
     [rejected("WORKBENCH_UNAVAILABLE", { reason: "unreadable" }), "Arbareto cannot read one of these files, so Delete is unavailable."],
     [rejected("WORKBENCH_UNAVAILABLE", { reason: "no-recycle-bin" }), "Files in a WSL distro have no Recycle Bin. Use Delete permanently…"],
+    [rejected("REPOSITORY_CHANGED"), "The repository changed before the action started. Arbareto changed nothing. Try again."],
     [rejected("STALE_SELECTION"), "The files changed after the status read. Select Refresh (F5), then delete again."],
   ];
   for (const [response, sentence] of refusalTexts) {
@@ -467,6 +492,20 @@ describe("Delete run (plan D15 Delete run texts, FR-033, contract Δ8)", () => {
     const { runCall } = await run(files, plan(files));
     await answer(runCall, { ...succeeded(result([outcome(files[0]!, "stopped"), outcome(files[1]!, "absent")])), state: "canceled", code: "CANCELED" });
     expect(statusBar()).toContain("Delete stopped: 1 not on disk, 1 stopped.");
+  });
+
+  test("a stale run without files-changed gives the general text, and the next Delete reviews again and succeeds (T138)", async () => {
+    const files = [entry("untracked", "a.txt")];
+    const { double, runCall } = await run(files, plan(files));
+    await answer(runCall, { requestId: fixtureId(0x7d4), state: "failed", code: "STALE_REVIEW" });
+    expect(statusBar()).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(statusBar()).not.toContain("STALE_REVIEW");
+    await deleteBy(item("Changes", "a.txt"));
+    expect(double.count("reviewWorkbench")).toBe(2);
+    await answer(double.pending("reviewWorkbench"), reviewed(plan(files)));
+    await click(button("Move to Recycle Bin", dialog()!));
+    await answer(double.pending("runWorkbench"), succeeded(result([outcome(files[0]!, "recycled")])));
+    expect(statusBar()).toContain("Moved 1 file to the Recycle Bin.");
   });
 
   test("STALE_REVIEW files-changed and APPROVAL_EXPIRED take their texts (US2-5)", async () => {

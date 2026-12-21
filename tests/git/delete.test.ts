@@ -588,6 +588,22 @@ describe("the run (plan.md D6, contract Δ3 `runWorkbench`)", () => {
     TIMEOUT_MS,
   );
 
+  caseTest(TASK, "T138: another commit after the review gives STALE_REVIEW without files-changed and no fileDelete request, and a new review deletes the file", SHELL, () =>
+    withService({ name: "t138-delete-head" }, async (service) => {
+      const f = files();
+      const { r, read } = await open(service, f);
+      const plan = await reviewOk(service, r, read, [idOf(read, "u1.txt")], "permanent");
+      git(f.repo, ["commit", "-q", "--allow-empty", "-m", "later"]);
+      expect(refusal(await run(service, r, plan.workbenchToken))).toEqual({ state: "failed", code: "STALE_REVIEW", result: undefined });
+      expect(deleteFrames(service)).toEqual([]);
+      expect(existsSync(join(f.repo, "u1.txt"))).toBe(true);
+      const again = await reviewOk(service, r, read, [idOf(read, "u1.txt")], "permanent");
+      expect(outcome(await run(service, r, again.workbenchToken))).toEqual({ state: "succeeded", code: undefined });
+      expect(existsSync(join(f.repo, "u1.txt"))).toBe(false);
+    }),
+    TIMEOUT_MS,
+  );
+
   caseTest(TASK, "an operation that starts between the review and the run gives OPERATION_IN_PROGRESS, not STALE_REVIEW", SHELL, () =>
     withService({ name: "t032-run-in-progress" }, async (service) => {
       const f = files();

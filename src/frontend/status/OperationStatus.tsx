@@ -17,6 +17,7 @@ import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
 import { Button } from "../components/ui/button";
 import { EXPIRED } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
+import { staleText } from "../integrate/texts";
 import { isEditable, type Panel } from "../keyboard/shortcuts";
 import { cn, isObject } from "../lib/utils";
 import { TAG_PUSH, TAG_REMOTE_DELETE } from "../tags/texts";
@@ -455,6 +456,8 @@ function tagOutcome(action: SyncAction, response: BridgeResponse, outcome: Outco
   if (response.state === "canceled") return line(TAG_PUSH.stopped);
   // Feature 017 G57: the service does not hold the review token, for example after a service restart.
   if (response.code === "UNKNOWN_TARGET") return line(EXPIRED(SYNC_NAMES[action]));
+  const stale = staleText(response);
+  if (stale !== null) return line(stale);
   const status = outcome.push?.status;
   const refused = response.code === "PUSH_REJECTED" ? outcome.reason : undefined;
   if (action === "push-tag") {

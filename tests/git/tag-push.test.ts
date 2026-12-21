@@ -19,7 +19,7 @@ useFixtureRoot();
 
 const TASK = "T016";
 const SHELL = ["shell-double"] as const;
-const PUSH_ARGS = (remote: string, ref: string) => ["--no-lazy-fetch", "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", remote, `${ref}:${ref}`];
+const PUSH_ARGS = (remote: string, oid: string, ref: string) => ["--no-lazy-fetch", "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", remote, `${oid}:${ref}`];
 
 let base: Base | null = null;
 // A copy with `vA` (annotated, on `origin/feature`), `vOld` (annotated, on `main`), and `v1` (lightweight, on `main`). The remote holds no tag.
@@ -52,7 +52,7 @@ describeGit("one-tag push (017 T016)", () => {
       const response = await service.response<SyncResult>(requestId);
       expect(outcome(response)).toEqual(SUCCEEDED);
       expect(response.result).toEqual({ action: "push-tag", push: { status: "created", oldObjectId: null, newObjectId: null, reasonText: null, lease: false, upstreamWritten: false, upstreamNotSet: false, outputTail: expect.any(String) } });
-      expect(remoteCalls(service, from).map((c) => [c.arguments, c.environmentPolicy, c.limits])).toEqual([[PUSH_ARGS("origin", ref), "remote", NETWORK_LIMITS]]);
+      expect(remoteCalls(service, from).map((c) => [c.arguments, c.environmentPolicy, c.limits])).toEqual([[PUSH_ARGS("origin", revParse(a.h, a.repo, ref), ref), "remote", NETWORK_LIMITS]]);
       expect(phasesOf(service, requestId)).toContain("sync-push");
       // Spec FR-014: flag `=` gives "already on the remote".
       const again = await sync(service, r, (await reviewed(service, r, payloadOf("vA", "origin"))).syncReviewToken);
@@ -75,7 +75,7 @@ describeGit("one-tag push (017 T016)", () => {
       const response = await sync(service, r, (await reviewed(service, r, payloadOf("v1", "origin"))).syncReviewToken);
       expect(outcome(response)).toEqual({ state: "failed", code: "PUSH_REJECTED" });
       expect({ status: response.result!.push!.status, reason: response.result!.reason }).toEqual({ status: "rejected", reason: "rejected" });
-      expect(remoteCalls(service, from).map((c) => c.arguments)).toEqual([PUSH_ARGS("origin", "refs/tags/v1")]);
+      expect(remoteCalls(service, from).map((c) => c.arguments)).toEqual([PUSH_ARGS("origin", revParse(a.h, a.repo, "refs/tags/v1"), "refs/tags/v1")]);
     });
     expect(stateOf(a)).toEqual(before);
   }, TIMEOUT_MS);
@@ -160,6 +160,31 @@ describeGit("one-tag push (017 T016)", () => {
     expect(stateOf(a)).toEqual(before);
   }, TIMEOUT_MS);
 
+  caseTest(TASK, "T056: a tag that moves between the run check and the push sends the reviewed object ID, not the new one", SHELL, async () => {
+    for (const name of ["v1", "vA"]) {
+      const a = own();
+      const ref = `refs/tags/${name}`;
+      const bound = revParse(a.h, a.repo, ref);
+      const moved = revParse(a.h, a.repo, "refs/tags/vOld");
+      await withSync(`t056-${name}`, async (service) => {
+        const r = await register(service, a.repo);
+        const review = await reviewed(service, r, payloadOf(name, "origin"));
+        const release = service.runner.holdStart(isPush);
+        const requestId = sendSync(service, r, review.syncReviewToken);
+        try {
+          await until(() => service.runner.calls.some(isPush), "held push");
+          gitRun(a.h, a.repo, ["update-ref", ref, moved]);
+        } finally {
+          release();
+        }
+        const response = await service.response<SyncResult>(requestId);
+        expect({ name, remote: stateOf(a).remote[ref] }).toEqual({ name, remote: bound });
+        // The fresh reads see the external move of the local tag.
+        expect({ ...outcome(response), status: response.result!.push!.status }).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS", status: "created" });
+      });
+    }
+  }, TIMEOUT_MS);
+
   // Spec FR-015: git-push(1) runs the pre-push hook (githooks(5)), so the tag push waits for the `sync` approval.
   caseTest(TASK, "FR-015: the pre-push hook of a tag push runs only after sync approval and gets the tag line; before it the review refuses with TRUST_REQUIRED, contacts no remote, and the hook log stays empty", SHELL, async () => {
     const a = own();
@@ -179,6 +204,6 @@ describeGit("one-tag push (017 T016)", () => {
       expect(outcome(await sync(service, r, (await reviewed(service, r, payloadOf("vA", "origin"))).syncReviewToken))).toEqual(SUCCEEDED);
     });
     const tip = revParse(a.h, a.repo, ref);
-    expect(a.h.read(log)!.toString("utf8")).toBe(`${ref} ${tip} ${ref} ${"0".repeat(tip.length)}\nrun\n`);
+    expect(a.h.read(log)!.toString("utf8")).toBe(`${tip} ${tip} ${ref} ${"0".repeat(tip.length)}\nrun\n`);
   }, TIMEOUT_MS);
 });

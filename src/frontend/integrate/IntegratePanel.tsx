@@ -14,7 +14,7 @@ import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { TEXTS, type ConfigSource } from "./texts";
+import { staleOutcome, staleText, TEXTS, type ConfigSource } from "./texts";
 
 // Feature 004 spec FR-021 to FR-028, plan.md D5, D6, D15 "Docked panel", contract Δ3 `reviewWorkbench` and `runWorkbench` merge and rebase.
 
@@ -64,6 +64,8 @@ const factsOf = (plan: MergePlan | RebasePlan | null) =>
 function refusalText(review: Review, action: "Merge" | "Rebase", current: string, source: string, plan: MergePlan | RebasePlan | null): string {
   const ff = plan !== null && "facts" in plan ? plan.facts.mergeFf.source : "default";
   if (review.response?.state === "succeeded") return unknownFormText(action);
+  const stale = review.response === null ? null : staleText(review.response);
+  if (stale !== null) return stale;
   if (review.code === "TRUST_REQUIRED" || review.code === "TRUST_CHANGED") return TEXTS.trust;
   if (review.code === "CONFLICTED" && review.unmerged !== null) return TEXTS.conflicted(review.unmerged);
   if (review.code === "OPERATION_IN_PROGRESS") return TEXTS.operationInProgress;
@@ -194,13 +196,13 @@ export function IntegratePanel(props: IntegratePanelProps) {
     }
     const token = again.token;
     const texts = merge ? TEXTS.runMerge : TEXTS.runRebase;
-    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: target.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts }));
+    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: target.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts, ...staleOutcome(op.response) }));
     onEnded(response);
     setRunning(false);
     const state = isObject(response.result) ? response.result.operationState : undefined;
     // A success, or a stop that leaves the merge or rebase in progress for the 003 conflict row.
     if (response.state === "succeeded" || response.state === "completed-with-effects" || state === "merging" || state === "rebasing") onClose();
-    else setFailure(codeText(TEXTS.failed(action), response.code ?? response.state));
+    else setFailure(staleText(response) ?? codeText(TEXTS.failed(action), response.code ?? response.state));
   }
 
   const ids = { result: useId(), message: useId(), bytes: useId(), branches: useId() };

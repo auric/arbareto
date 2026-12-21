@@ -8,7 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
-import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, settle, succeeded, text, tooltipText, unmountAll, type Call } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, settle, snapshot, succeeded, text, tooltipText, unmountAll, type Call } from "./sync-fake";
 import type { ResolveViewProps } from "../../src/frontend/resolve/ResolveView";
 import type { StatusOperation } from "../../src/frontend/status/OperationStatus";
 
@@ -107,6 +107,7 @@ async function mount(fields: Partial<ResolveViewProps> = {}): Promise<Mount> {
         comparison={COMPARISON as never}
         bridge={double.bridge}
         target={TARGET}
+        liveTarget={() => TARGET}
         blocked="operation"
         onOperation={(op) => m.ops.push(op)}
         onEnded={(r) => m.ended.push(r)}
@@ -421,14 +422,61 @@ describe("Trust ask of the resolve items (plan D12 \"Ask\", spec US6 scenario 5)
     await click(button("Choose ours (main)", view()));
     await answer(m.double.pending("reviewWorkbench"), refused("TRUST_CHANGED"));
     expect(asks).toEqual(["resolve"]);
-    // The full read after the approval shows the same entry in a new snapshot and generation.
-    await m.rerender({ snapshotId: fixtureId(41), entry: { ...conflicted(), entryId: fixtureId(31) }, target: NEW_TARGET });
+    // The full read after the approval shows the same entry in a new snapshot and generation. It clears the comparison capability.
+    await m.rerender({ snapshotId: fixtureId(41), entry: { ...conflicted(), entryId: fixtureId(31) }, target: null, liveTarget: () => NEW_TARGET });
     await act(async () => approve(true));
     await settle();
     const second = m.double.of("reviewWorkbench").at(-1)!;
     expect(second.args.slice(0, 2)).toEqual([NEW_TARGET, { action: "choose-side", snapshotId: fixtureId(41), entryId: fixtureId(31), side: "ours" }]);
     await answer(second, chosen("ours"));
     expect(text(document.querySelector('[role="dialog"]')!)).toContain("Replace");
+  });
+
+  // tasks.md T187. The approval ends before the next comparison read, so no comparison capability exists at the second review.
+  test.each([
+    { item: "Open in merge tool", action: "mergetool" },
+    { item: "Choose ours (main)", action: "choose-side" },
+  ])("$item: the second review takes the generation of the full read while the comparison read is pending, and the run starts", async ({ item, action }) => {
+    const file = conflicted();
+    const world = createWorld({ operationState: "merging", entries: [file] });
+    let generation = 1;
+    let approved = false;
+    let snapshotId = "";
+    Object.assign(world.answers, {
+      readWorkspace: () => {
+        const read = { ...snapshot(world), generation };
+        snapshotId = read.snapshotId;
+        return succeeded(read, { repositoryGeneration: generation });
+      },
+      readComparison: (args: unknown[]) => {
+        const payload = args[1] as { snapshotId: string; entryId: string };
+        return { ...succeeded({ ...COMPARISON, comparisonId: crypto.randomUUID(), snapshotId: payload.snapshotId, entryId: payload.entryId }, { repositoryGeneration: generation }), entryId: payload.entryId };
+      },
+      reviewWorkbench: (args: unknown[]) => {
+        const target = args[0] as { repositoryGeneration: number };
+        const payload = args[1] as { action: string; side?: "ours" | "theirs" };
+        if (target.repositoryGeneration !== generation) return refused("REPOSITORY_CHANGED");
+        if (payload.action === action && payload.side !== "theirs" && !approved) return refused("TRUST_REQUIRED");
+        return payload.action === "mergetool" ? tooled() : chosen(payload.side!);
+      },
+    });
+    const d = await mountWorkbench(workbench, world);
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    await click(document.querySelector<HTMLElement>(`[role="treeitem"][data-entry-id="${file.entryId}"]`)!);
+    await settle();
+    await click(button(item, view()));
+    await settle();
+    approved = true;
+    generation = 2;
+    world.answers.readComparison = undefined;
+    await answer(d.pending("approveTrust"), succeeded({ trustId: crypto.randomUUID(), persistence: "stored", saveFailed: false }));
+    await settle();
+    const second = d.calls.filter((c) => c.operation === "reviewWorkbench" && (c.args[1] as { action: string }).action === action).at(-1)!;
+    expect((second.args[0] as { repositoryGeneration: number }).repositoryGeneration).toBe(2);
+    expect((second.args[1] as { snapshotId: string }).snapshotId).toBe(snapshotId);
+    if (action === "choose-side") await click(button("Choose ours", document.querySelector('[role="dialog"]')!));
+    expect(d.pending("readComparison") !== undefined).toBe(true);
+    expect(d.pending("runWorkbench")?.args[1]).toEqual({ workbenchToken: TOKEN, start: true });
   });
 
   test("Not now keeps the D15 trust text and starts no run", async () => {

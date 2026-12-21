@@ -494,6 +494,23 @@ describe("one turn rule for each action that selects after a read (review of T05
     expect(selected(view)).toBe(oid(3));
   });
 
+  for (const [name, act] of [
+    ["a find without a match", async (v: HistoryView) => expect(await v.find("no such commit", 0)).toMatchObject({ state: "none" })],
+    ["a Go to with a bad name", async (v: HistoryView) => expect(await v.resolve("no-such-ref")).toMatchObject({ state: "refused" })],
+  ] as const)
+    test(`${name} during the fallback reads of a Refresh keeps the fallback`, async () => {
+      const { fake, view } = await opened();
+      view.select(oid(50), 50);
+      const release = hold(fake, "readHistoryRows", (p: { at: { oid?: string } }) => p.at.oid === oid(0));
+      const refresh = view.refresh();
+      await settle();
+      await act(view);
+      expect(selected(view)).toBe(oid(50));
+      release();
+      await refresh;
+      expect(selected(view)).toBe(oid(0));
+    });
+
   test("End during a Go to load waits for it, and then selects the last row", async () => {
     const { fake, view } = await opened({ total: 5000, loaded: 10, hold: { load: true } });
     const go = view.goToOid(oid(500));

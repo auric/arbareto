@@ -524,13 +524,13 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** Spec FR-008: the checkout commit when the view holds it, else the first commit row. */
   async function selectFallback() {
-    const mine = turn;
+    const kept = state.selection;
     const head = state.view?.head;
     const checkout = head === undefined || head.state === "unborn" ? null : await readAt({ oid: head.oid }, "full", "none");
-    if (mine !== turn) return;
+    if (state.selection !== kept) return;
     if (checkout?.target === "found") return select(checkout.rows[0]!.oid, checkout.rows[0]!.index, "full", true, "store");
     const first = await readAt({ row: 0 }, "full", "none");
-    if (mine !== turn) return;
+    if (state.selection !== kept) return;
     if (first?.target === "found") select(first.rows[0]!.oid, 0, "full", true, "store");
     // Contract Δ3 `none`: the view holds no commit row, so no commit stays selected.
     else if (first?.target === "none") set({ selection: null });

@@ -134,7 +134,7 @@ contracts/operations.md lists each new operation and process request with its fi
 
 ### D9 `http.proxy` (FR-021 to FR-023)
 
-- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value whose 001 §7 parse finds user information is read-only in its scope with the reason `credentials-in-value`. Save refuses such a new value with `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }`, as for the 004 reasons `multi-value` and `included`, before Git runs.
+- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value that holds an `@` is read-only (contract Δ6) in its scope with the reason `credentials-in-value`. Save refuses such a new value with `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }`, as for the 004 reasons `multi-value` and `included`, before Git runs.
 
 ### D10 Earlier spec notes
 

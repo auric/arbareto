@@ -20,7 +20,7 @@ import type { GitHost } from "../git/remote-fixtures";
 import { holdFile, type HeldFile } from "../git/win32";
 import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslHost, type WslCapability, type WslHost } from "../wsl/wsl-host";
-import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, keyEvents, MOD, showReferences, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, UiaError, waitFocus, type Element } from "./uia";
@@ -418,6 +418,7 @@ describe.skipIf(process.platform !== "win32")("T047 packaged revert", () => {
       }
     }
     try {
+      await showReferences(c, ms);
       await uia(app.pid, "References", ControlType.Tree, () => {}, ms);
     } catch (error) {
       // The page text and the IPC replies name the state that the app shows in place of the repository.

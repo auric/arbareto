@@ -50,6 +50,7 @@ const open = () => ({
     SystemParametersInfoW: { args: [u32, u32, P, u32], returns: i32 },
     FindWindowExW: { args: [P, P, P, P], returns: P },
     GetWindowThreadProcessId: { args: [P, P], returns: u32 },
+    IsWindow: { args: [P], returns: i32 },
     OpenInputDesktop: { args: [u32, i32, u32], returns: P },
     GetUserObjectInformationW: { args: [P, i32, P, u32, P], returns: i32 },
     CloseDesktop: { args: [P], returns: i32 },
@@ -342,13 +343,16 @@ function length(array: Pointer): number {
 }
 
 // The UIA ProcessId property reads 0 for every element in Windows Sandbox 26100, so the owner comes from the window handle.
-function windowProcessId(self: Pointer): number {
+// Null means that the window closed after UI Automation gave its handle (Microsoft Learn `IsWindow`), so it has no owner.
+function windowProcessId(self: Pointer): number | null {
   const hwnd = new BigUint64Array(1);
   hr("get_CurrentNativeWindowHandle", slotCall(self, SLOT.get_CurrentNativeWindowHandle, [P], [ptr(hwnd)]));
   if (hwnd[0] === 0n) throw new UiaError("COM_FAILED", "the top-level element has no native window handle");
   const owner = new Uint32Array(1);
-  if (lib().user32.GetWindowThreadProcessId(Number(hwnd[0]) as Pointer, ptr(owner)) === 0 || owner[0] === 0) throw new UiaError("COM_FAILED", `GetWindowThreadProcessId gave no owner (error ${lib().kernel32.GetLastError()})`);
-  return owner[0]!;
+  const window = Number(hwnd[0]) as Pointer;
+  if (lib().user32.GetWindowThreadProcessId(window, ptr(owner)) !== 0 && owner[0] !== 0) return owner[0]!;
+  if (lib().user32.IsWindow(window) === 0) return null;
+  throw new UiaError("COM_FAILED", "GetWindowThreadProcessId gave no owner for an open window");
 }
 
 // Calls `search` with each top-level window of the process in Z order until it returns a value. A UI Automation search of all desktop children reads every window of every process, so the process windows come from `FindWindowExW`.

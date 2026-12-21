@@ -15,7 +15,7 @@ import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { languageFixture } from "../support/language-fixture";
-import { MOD, type Cdp } from "./cdp";
+import { MOD, showReferences, type Cdp } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { appEnv, COMMIT_VIEW } from "./installed-app";
 import {
@@ -312,6 +312,7 @@ describe.skipIf(process.platform !== "win32")("T042 packaged spell check budgets
     prepare?.(env.set.ARBARETO_PROFILE_ROOT);
     const s = await startWith(installed!, env, label, TASK);
     sessions.add(s);
+    await showReferences(s.c, ACTION_WAIT_MS);
     await uia(s.app.pid, "References", ControlType.Tree, () => {});
     return s;
   }

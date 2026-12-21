@@ -471,6 +471,14 @@ describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () =>
 ${persianLine}`;
       const marks = persianLine === null ? N4_MARKS : [...N4_MARKS, persian!.negatives[0]!];
       await marked(s, text, marks);
+      // T439: the message field keeps two lines, and the composer shows the whole field at scroll 0. Chromium clips the UIA rects to that box, so N4 needs both.
+      const box = await s.c.evaluate<{ client: number; line: string; field: { x: number; y: number; right: number; bottom: number }; composer: { x: number; y: number; right: number; bottom: number } }>(
+        `(() => { const f = ${FIELD}; const p = f.closest('[data-section=composer]'); p.scrollTop = 0; const r = f.getBoundingClientRect(); const b = p.getBoundingClientRect(); const x = b.left + p.clientLeft; const y = b.top + p.clientTop; return { client: f.clientHeight, line: getComputedStyle(f).lineHeight, field: { x: r.left, y: r.top, right: r.right, bottom: r.bottom }, composer: { x, y, right: x + p.clientWidth, bottom: y + p.clientHeight } }; })()`,
+      );
+      const least = Math.floor(2 * Number.parseFloat(box.line) + 8);
+      console.log(`RECORD T439 ${scale}%: field clientHeight=${box.client} least=${least} lineHeight=${box.line} field=${js(box.field)} composer=${js(box.composer)}`);
+      const inside = box.field.x >= box.composer.x && box.field.y >= box.composer.y && box.field.right <= box.composer.right && box.field.bottom <= box.composer.bottom;
+      expect({ scale, twoLines: box.client >= least, inside }).toEqual({ scale, twoLines: true, inside: true });
       await physical(async () => {
         const field = await find(s.app.pid, MESSAGE, MAX_WAIT_MS, ControlType.Edit);
         try {

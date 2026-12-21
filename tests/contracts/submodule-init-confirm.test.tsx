@@ -141,7 +141,7 @@ async function group(rows: Fields[], blockedReason: string | null = null) {
       blockedReason={blockedReason}
       onCancel={() => {}}
       onTrustReads={() => {}}
-      manage={{ onAdd: () => {}, onInit: (r) => void inits.push(r), onSync: () => {}, onRemove: () => {}, lines: [] }}
+      manage={{ onAdd: () => {}, onInit: (r) => void inits.push(r), onSync: (r) => void inits.push(r), onRemove: (r) => void inits.push(r), lines: [] }}
     />,
   );
   return inits;
@@ -177,6 +177,39 @@ describe("the row item Initialize… (plan.md D1, contract Δ7)", () => {
       { path: "lib/inner", active: null, depth: 1, parent: "lib" },
     ]);
     expect(await menuLabels("lib/inner")).not.toContain("Initialize…");
+  });
+
+  test("025 T052: a nested row shows Synchronize URL… and Remove submodule… unavailable with Open <parent> first., also when busy", async () => {
+    for (const busy of [null, BUSY]) {
+      const calls = await group(
+        [
+          { path: "lib", active: true },
+          { path: "lib/inner", active: true, depth: 1, parent: "lib" },
+        ],
+        busy,
+      );
+      expect(await menuLabels("lib/inner")).toEqual(["Update", "Synchronize URL…", "Copy path", "Remove submodule…"]);
+      const items = [menuItem("Synchronize URL…"), menuItem("Remove submodule…")];
+      for (const item of items) {
+        expect(item.getAttribute("aria-disabled")).toBe("true");
+        expect(text(item)).toContain("Open lib first.");
+        expect(text(item)).not.toContain(BUSY);
+      }
+      for (const item of items) await click(item);
+      expect(calls).toEqual([]);
+      for (const unmount of roots.splice(0)) await unmount();
+    }
+  });
+
+  test("025 T052: a top-level row keeps Synchronize URL… and Remove submodule… available", async () => {
+    const calls = await group([
+      { path: "lib", active: true },
+      { path: "lib/inner", active: true, depth: 1, parent: "lib" },
+    ]);
+    await menuLabels("lib");
+    for (const label of ["Synchronize URL…", "Remove submodule…"]) expect(menuItem(label).getAttribute("aria-disabled")).not.toBe("true");
+    await click(menuItem("Synchronize URL…"));
+    expect(calls).toEqual([{ path: "lib", name: "lib" }]);
   });
 
   test("a busy repository shows Initialize… unavailable with the reason", async () => {

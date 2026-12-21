@@ -8,8 +8,8 @@ import { type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, expectChromiumFocus, mountWorkbench, press, text, unmountAll } from "./sync-fake";
-import { alertDialog, choiceReviewed, footer, push, remoteReviewed, reviews, syncEnded, syncRefused, SYNC_TOKEN, tagItem, tagWorld, TAG_OID } from "./tag-fake";
+import { answer, button, click, expectChromiumFocus, mountWorkbench, oid, press, text, unmountAll } from "./sync-fake";
+import { alertDialog, choiceReviewed, footer, push, remoteReviewed, reviews, syncEnded, syncRefused, SYNC_TOKEN, tagItem, tagWorld, TAG_OID, target } from "./tag-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/tags/TagActions.tsx", import.meta.dir);
@@ -78,8 +78,6 @@ describe("017 T025 Delete tag on remote confirmation (FR-020, FR-024, plan D4)",
     expect(title(dialog)).toBe(G21);
     expect(radios().map((r) => r.checked)).toEqual([true, false]);
     expect(reviews(double, "reviewSync")[1]).toEqual({ action: "delete-remote-tag", ref: "refs/tags/v1.0", remote: "origin" });
-    expect(text(dialog)).toContain(G22);
-    expect([...dialog.querySelectorAll("code")].map((c) => text(c))).toContain(TAG_OID);
     expect([...dialog.querySelectorAll("button")].map((b) => text(b))).toEqual(["Cancel", G23]);
     expect(confirmButton().getAttribute("data-danger")).toBe("true");
     expect(document.activeElement).toBe(button("Cancel", dialog));
@@ -88,6 +86,28 @@ describe("017 T025 Delete tag on remote confirmation (FR-020, FR-024, plan D4)",
     await answer(double.pending("reviewSync"), remoteReviewed("delete-remote-tag", "origin"));
     expect(confirmButton().getAttribute("aria-disabled")).not.toBe("true");
     expect(document.activeElement).toBe(button("Cancel", alertDialog()!));
+    expect(text(alertDialog()!)).toContain(G22);
+    expect([...alertDialog()!.querySelectorAll("code")].map((c) => text(c))).toContain(TAG_OID);
+  });
+
+  test("T055: G22 shows no object ID while the remote review runs, then the object ID of the remote review", async () => {
+    const double = await opened(["origin", "backup"], null);
+    const live = () => alertDialog()!.querySelector<HTMLElement>('[aria-live="polite"]');
+    expect(live()).not.toBeNull();
+    expect(text(live()!)).toBe("");
+    await click(radios()[0]!);
+    expect(alertDialog()!.querySelectorAll("code")).toHaveLength(0);
+    expect(text(alertDialog()!)).not.toContain("Git deletes the remote tag only when it points to");
+    const region = live()!;
+    expect(text(region)).toBe("");
+    const moved = oid(0x7b0);
+    await answer(double.pending("reviewSync"), remoteReviewed("delete-remote-tag", "origin", target({ oid: moved })));
+    expect(live()).toBe(region);
+    expect(text(region)).toBe(`Git deletes the remote tag only when it points to ${moved}. The local tag stays.`);
+    expect(text(alertDialog()!)).not.toContain(TAG_OID);
+    // The radios keep their place when the line comes and goes.
+    expect(alertDialog()!.querySelector("fieldset")!.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.getElementById(alertDialog()!.getAttribute("aria-describedby")!)).toBe(region);
   });
 
   test("without a preselection the title is G21a, G23 stays unavailable with G13, and a click runs nothing", async () => {

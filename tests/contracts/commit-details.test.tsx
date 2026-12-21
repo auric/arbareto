@@ -181,6 +181,17 @@ describe("Selected commit", () => {
     expect(labels).toEqual(["Copy message", "Copy commit ID", fakeOid(5), `Copy parent ID ${fakeOid(5).slice(0, 12)}`]);
   });
 
+  test("024 T096: References name the three bisect kinds by mark only; another kind with the bisect- prefix keeps its name", async () => {
+    const marks = [
+      { kind: "bisect-bad", name: "bisect/bad", invalidUtf8: false },
+      { kind: "bisect-good", name: "bisect/good-1", invalidUtf8: false },
+      { kind: "bisect-skip", name: "bisect/skip-1", invalidUtf8: false },
+      { kind: "bisect-new", name: "bisect/new-1", invalidUtf8: false },
+    ] as unknown as ViewRow["labels"];
+    const host = await details(2, (i) => (i === 2 ? { labels: marks } : {}));
+    expect(text(field(host, "References"))).toBe("bisect mark: bad; bisect mark: good; bisect mark: skipped; bisect/new-1");
+  });
+
   test("the declared encoding and the invalid-bytes sentences follow the plan.md text", async () => {
     expect(text(await details(1, () => ({ encoding: "ISO-8859-1", invalidUtf8: true })))).toContain(
       "Declared encoding: ISO-8859-1. Arbareto shows the subject and the author as UTF-8 without conversion. Bytes that are not valid UTF-8 show as replacement characters. Some bytes of this commit are not valid UTF-8 and show as replacement characters.",

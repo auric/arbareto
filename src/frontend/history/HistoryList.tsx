@@ -21,7 +21,7 @@ import { GoToCommit } from "./GoToCommit";
 import { fieldRefusal, NAV } from "./nav-texts";
 import { BOUNDARY_TEXT, columnWidth, LANE_SPACING, ViewCell, WorkingLineCell } from "./AncestryCell";
 import { INVALID_UTF8_TEXT, LOCAL_DATE } from "./CommitDetails";
-import { LABEL as BISECT_LABEL, LABEL_NAME as BISECT_LABEL_NAME } from "./bisect-texts";
+import { BISECT_KINDS, isBisect, LABEL as BISECT_LABEL, LABEL_NAME as BISECT_LABEL_NAME } from "./bisect-texts";
 import { CMP, COMMIT_ANNOUNCE } from "./commit-texts";
 import { countText, HistoryFilter } from "./HistoryFilter";
 import { branchName, INDEX_ROW, LIMIT_TEXT, specialParts, WORKING_ROW, type Counted } from "./HistoryView";
@@ -193,8 +193,6 @@ const LABEL_ICON: Record<ViewRow["labels"][number]["kind"], IconSvgElement> = {
   "bisect-good": ThumbsUpIcon,
   "bisect-skip": NextIcon,
 };
-const BISECT_KINDS = ["bisect-bad", "bisect-good", "bisect-skip"] as const;
-const isBisect = (kind: string): kind is (typeof BISECT_KINDS)[number] => (BISECT_KINDS as readonly string[]).includes(kind);
 /** A kind from a newer service has no icon here. Its label still shows its name. */
 const iconOf = (kind: string): IconSvgElement | undefined => (Object.hasOwn(LABEL_ICON, kind) ? LABEL_ICON[kind as keyof typeof LABEL_ICON] : undefined);
 const chipText = (label: { kind: string; name: string }) => (isBisect(label.kind) ? BISECT_LABEL[label.kind] : label.name);

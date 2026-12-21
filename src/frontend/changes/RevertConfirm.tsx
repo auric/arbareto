@@ -40,6 +40,7 @@ export function RevertConfirm({ plan, hidden = 0, onConfirm, onCancel, finalFocu
 
 export type AlertConfirmProps = {
   title: string;
+  /** The dialog description. Null: no description here, and `children` can hold one. */
   body: ReactNode;
   /** Feature 011 plan.md D2: content after the body, such as a commit list. */
   children?: ReactNode;
@@ -77,7 +78,7 @@ export function AlertConfirm({ title, body, children, paths, more, notices, butt
           <DialogTitle className="text-sm/5 font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
         </div>
         <div className="flex flex-col gap-2 px-4 pb-3">
-          <DialogDescription className="text-xs/relaxed text-foreground">{body}</DialogDescription>
+          {body === null ? null : <DialogDescription className="text-xs/relaxed text-foreground">{body}</DialogDescription>}
           {children}
           {paths === null ? null : (
             <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">

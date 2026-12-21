@@ -424,6 +424,15 @@ async function localFiles(ctx: SyncContext): Promise<Fact<{ index: IndexState; f
   if (!("value" in facts)) return facts;
   return { value: { index: index.value, files: paths.map((path, i) => ({ path, fact: facts.value.facts[i]! })) } };
 }
+
+// The 001 `sequencer` marker. Null: the marker gives no fact.
+export async function sequencerMarker(ctx: SyncContext): Promise<Fact<boolean | null>> {
+  const facts = await settled(ctx.signal, ctx.reader.markers(ctx));
+  if (facts === "canceled" || facts === "deadline") return { stop: facts };
+  if ("stop" in facts || "code" in facts) return facts;
+  return "refused" in facts ? { code: facts.refused } : { value: facts.sequencer };
+}
+
 const STOPPED: readonly OperationState[] = ["merging", "rebasing", "cherry-picking", "reverting"];
 const PICKS: readonly OperationState[] = ["cherry-picking", "reverting"];
 
@@ -436,15 +445,13 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
   if (action === "skip" && state !== "rebasing" && state !== "cherry-picking") return unavailable("not-rebasing");
   // Feature 010 plan.md D6: another tool started a sequence. Its Abort moves HEAD back, which the confirmation does not state.
   if (PICKS.includes(state)) {
-    const facts = await settled(ctx.signal, ctx.reader.markers(ctx));
-    if (facts === "canceled" || facts === "deadline") return { stop: facts };
-    if ("stop" in facts || "code" in facts) return facts;
-    if ("refused" in facts) return { code: facts.refused };
-    if (facts.sequencer === null) return unavailable("unknown-operation");
+    const sequencer = await sequencerMarker(ctx);
+    if (!("value" in sequencer)) return sequencer;
+    if (sequencer.value === null) return unavailable("unknown-operation");
     // Feature 017 plan.md D8: a revert sequence keeps the 010 refusal. Skip acts only on a sequence.
-    if (facts.sequencer && state === "reverting") return unavailable("sequence");
-    if (!facts.sequencer && action === "skip") return unavailable("not-rebasing");
-    if (facts.sequencer) none = { ...none, sequence: true };
+    if (sequencer.value && state === "reverting") return unavailable("sequence");
+    if (!sequencer.value && action === "skip") return unavailable("not-rebasing");
+    if (sequencer.value) none = { ...none, sequence: true };
   }
   let guard: { index: IndexState; files: { path: string; fact: FileFact }[] } | Record<string, never> = {};
   if (state === "cherry-picking" && action !== "continue") {

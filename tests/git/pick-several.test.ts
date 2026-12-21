@@ -8,7 +8,9 @@
 import { expect } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { printOrigin } from "../origin";
+import { historyLoadArgs } from "../../src/git-service/commands";
 import { useFixtureRoot } from "./fixture-root";
+import { fiCommit, type FiCommit } from "./fixtures";
 import { describeGit } from "./git-binary";
 import { fc, gitOut, gitPaths, gitRun, importStream, markers, refMap, type GitHost } from "./remote-fixtures";
 import { caseTest, keepConfigs, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
@@ -30,6 +32,8 @@ const outcome = (r: { state: string; code?: string }) => ({ state: r.state, code
 const refusal = (r: ServiceResponse<unknown>) => ({ ...outcome(r), result: r.result });
 // The schema rejects the payload before any read.
 const INVALID = { state: "rejected", code: "INVALID_REQUEST", result: undefined };
+// The review refuses the payload after its reads.
+const UNORDERED = { state: "failed", code: "INVALID_REQUEST", result: undefined };
 const unavailable = (reason: string, extra: object = {}) => ({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason, ...extra } });
 
 interface Reviewed {
@@ -74,6 +78,9 @@ interface Fixture {
   ten: string[];
 }
 
+// A later topic commit has an older commit time, so the commit times alone give the wrong order.
+const skewed = (c: Omit<FiCommit, "time">): Buffer => fiCommit({ ...c, time: 1_700_000_000 - c.mark * 100 });
+
 // main: base → m1. topic: t1 → t2 → t3. side: s1, then the merge of x1. ten: n1 … n10. `bulk` holds `bulk` commits.
 function build(h: GitHost, name: string, bulk = 0): Fixture {
   const repo = `${h.root}/${name}`;
@@ -82,9 +89,9 @@ function build(h: GitHost, name: string, bulk = 0): Fixture {
   const marks = importStream(h, repo, [
     fc({ mark: 1, message: "base\n", files: { "a.txt": "a\n" } }),
     fc({ mark: 2, message: "m1\n", from: 1, files: { "b.txt": "b\n" } }),
-    fc({ mark: 3, ref: "refs/heads/topic", message: "t1\n", from: 1, files: { "t.txt": "1\n" } }),
-    fc({ mark: 4, ref: "refs/heads/topic", message: "t2\n", from: 3, files: { "t.txt": "1\n2\n" } }),
-    fc({ mark: 5, ref: "refs/heads/topic", message: "t3\n", from: 4, files: { "t.txt": "1\n2\n3\n" } }),
+    skewed({ mark: 3, ref: "refs/heads/topic", message: "t1\n", from: 1, files: { "t.txt": "1\n" } }),
+    skewed({ mark: 4, ref: "refs/heads/topic", message: "t2\n", from: 3, files: { "t.txt": "1\n2\n" } }),
+    skewed({ mark: 5, ref: "refs/heads/topic", message: "t3\n", from: 4, files: { "t.txt": "1\n2\n3\n" } }),
     fc({ mark: 6, ref: "refs/heads/side", message: "s1\n", from: 1, files: { "s.txt": "s\n" } }),
     fc({ mark: 7, ref: "refs/heads/xbr", message: "x1\n", from: 1, files: { "x.txt": "x\n" } }),
     fc({ mark: 8, ref: "refs/heads/side", message: "merge x1\n", from: 6, merge: [7], files: { "x.txt": "x\n" } }),
@@ -130,11 +137,12 @@ describeGit("cherry-pick of several commits (T034)", () => {
 
   caseTest(TASK, "SC-006 and FR-053: three clean commits picked oldest first equal Git's own cherry-pick on a copy", SHELL, () => oracle(hostFor("t034-three"), "three", (f) => f.topic, false), TIMEOUT_MS);
 
-  caseTest(TASK, "FR-053: the reverse History row order gives the step order, and Git applies the commits in that order", SHELL, async () => {
+  caseTest(TASK, "FR-053: the reverse row order of the History walk gives the step order under clock skew, and Git applies the commits in that order", SHELL, async () => {
     const h = hostFor("t034-order");
     await oracle(h, "order", (f) => {
-      // History rows are newest first, so the renderer sends their reverse.
-      const rows = gitOut(h, f.repo, ["rev-list", "-n", "3", "topic"]).trim().split("\n");
+      // The app's own History walk shows no parent before its child (git-rev-list(1) `--date-order`), so the renderer sends the reverse rows.
+      const rows = gitOut(h, f.repo, historyLoadArgs(), { input: Buffer.from("topic\n^main\n") }).trim().split("\n").map((line) => line.split(" ")[0]!);
+      expect(gitOut(h, f.repo, ["rev-list", "--no-walk=sorted", ...f.topic]).trim().split("\n")).toEqual(f.topic);
       expect(rows).toEqual([...f.topic].reverse());
       return [...rows].reverse();
     }, false);
@@ -161,6 +169,10 @@ describeGit("cherry-pick of several commits (T034)", () => {
         ["101 commits", bulk, unavailable("limit")],
         ["no commit", [], INVALID],
         ["duplicate", [f.topic[0]!, f.topic[0]!], INVALID],
+        // Git's ancestry decides the order: a commit after its descendant refuses.
+        ["newest first", [...f.topic].reverse(), UNORDERED],
+        ["a parent after an unrelated commit and its child", [f.topic[1]!, f.ten[0]!, f.topic[0]!], UNORDERED],
+        ["a parent and its child after their descendant", [f.topic[2]!, f.topic[0]!, f.topic[1]!], UNORDERED],
       ];
       for (const [name, commits, want] of cases) expect({ name, ...refusal(await review(service, r, PICK(commits))) }).toEqual({ name, ...want });
       // The 100 oldest commits stay inside the bound.

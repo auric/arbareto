@@ -298,6 +298,12 @@ export function commitIsAncestorArgs(commit: string, objectFormat: ObjectFormat)
   return read("merge-base", "--is-ancestor", oid(commit, objectFormat), "HEAD");
 }
 
+// git-merge-base(1) `--independent`: the listed commits that no other listed commit reaches.
+export function independentArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 2 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");
+  return read("merge-base", "--independent", ...commits.map((c) => oid(c, objectFormat)));
+}
+
 // Plan.md D5 read 4: grafts, replace refs, and the shallow boundary apply, as in the sequencer.
 export function parentsArgs(commit: string, objectFormat: ObjectFormat): string[] {
   return read("rev-list", "--parents", "-n", "1", oid(commit, objectFormat), "--");

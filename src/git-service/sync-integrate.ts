@@ -16,7 +16,7 @@ import type { Head, OperationState } from "./snapshot";
 import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, rebaseArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
 import { rebaseFacts, removePlan, type PlanMeta, type RebaseFacts } from "./rebase-state";
-import { copyRefs, gitPathExists, indexState, listRefs, refKey, type IndexState, type RefListing, type SyncBinding } from "./sync-review";
+import { copyRefs, gitPathExists, indexState, listRefs, refKey, sequencerMarker, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
 import { mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
 import type { ConfigEntry } from "./trust";
@@ -28,7 +28,7 @@ export type StepPhase = "sync-fetch" | "sync-merge" | "sync-rebase" | "sync-push
 // The step helpers of one `sync` operation (`sync.ts` `execute`). `q` reads with a signal that never aborts (contract §8).
 export interface SyncSteps {
   ctx: ObserveContext & { rebasePlans?: string };
-  q: ObserveContext;
+  q: SyncContext;
   binding: SyncBinding;
   entries: readonly ConfigEntry[];
   refuse(ending: { code: ErrorCode; reason?: Failure["reason"]; result?: unknown } | Stop): void;
@@ -347,6 +347,9 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const read = await observe(q, killed);
   if (!("value" in read)) return s.unknown(read, { action });
   const o = read.value;
+  // sequencer.c `sequencer_rollback`: after an outside move of HEAD, Abort drops the sequence, exits 0, and keeps HEAD, the index, and CHERRY_PICK_HEAD.
+  const sequencer = b.sequence && o.state === "cherry-picking" ? await sequencerMarker(q) : { value: true };
+  if (!("value" in sequencer)) return s.unknown(sequencer, { action });
   const plans = ctx.rebasePlans;
   // Feature 023 plan.md D8: Continue and Skip of an own rebase give the 023 outcome in place of `integration`.
   const own = b.plan !== undefined && action !== "abort" ? await ownOutcome(q, b.plan, o, plans, end) : null;
@@ -355,7 +358,7 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   if (own !== null && !("value" in own)) return s.unknown(own, { action });
   const integration = own === null ? integrationOf(end, o) : null;
   const result = { action, ...(integration === null ? {} : { integration }), ...own?.value };
-  const changed = s.changes(listed.value, o.refs).length > 0 || !Bun.deepEquals(o.head, b.head, true) || o.state !== b.operationState || o.index.fingerprint !== index.value.fingerprint || o.lock;
+  const changed = s.changes(listed.value, o.refs).length > 0 || !Bun.deepEquals(o.head, b.head, true) || o.state !== b.operationState || o.index.fingerprint !== index.value.fingerprint || o.lock || sequencer.value !== true;
   // Data-model §8: Git exited 0 and no merge or rebase remains. Only the branch of the final HEAD may move.
   // Plan.md D8: no outcome of an own rebase reads the `rebase` exit code.
   if (own !== null ? own.value.outcome !== "stopped" : integration?.state === "done" && o.state === "normal") {

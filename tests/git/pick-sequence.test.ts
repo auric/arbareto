@@ -21,6 +21,7 @@ useFixtureRoot();
 const TASK = "T035";
 const SHELL = ["shell-double"] as const;
 const L = "--no-lazy-fetch";
+const MAIN = "refs/heads/main";
 const outcome = (r: { state: string; code?: string }) => ({ state: r.state, code: r.code });
 const SUCCEEDED = { state: "succeeded", code: undefined };
 const WITH_EFFECTS = { state: "failed-with-effects", code: "FAILED_WITH_EFFECTS" };
@@ -51,7 +52,7 @@ function build(h: GitHost, name: string, s3Conflicts = false): Fixture {
   gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
   for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, repo, ["config", key, value]);
   const marks = importStream(h, repo, [
-    fc({ mark: 1, message: "base\n", files: { "f.txt": "base\n" } }),
+    fc({ mark: 1, message: "base\n", files: { "f.txt": "base\n", "keep.txt": "keep\n" } }),
     fc({ mark: 2, message: "m1\n", from: 1, files: { "f.txt": "main\n" } }),
     fc({ mark: 3, message: "m2\n", from: 2, files: { "f.txt": "main2\n" } }),
     fc({ mark: 4, ref: "refs/heads/side", message: "s1\n", from: 1, files: { "h1.txt": "1\n" } }),
@@ -161,6 +162,62 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     expect(gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim()).toBe(f.old);
     expect(stateOf(h, f.repo)).toEqual(stateOf(h, oracle));
     expect(markers(h, f.repo)).toEqual([]);
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "constitution I: Abort keeps an unstaged edit of a file outside the sequence, and Git refuses an edit of a file that the sequence changed with no effects", SHELL, async () => {
+    const h = hostFor("t035-abort-edits");
+    const f = build(h, "abort-edits");
+    await withSync("t035-abort-edits", async (service) => {
+      const { r } = await appStop(h, service, f);
+      // git-reset(1) `--merge`: Git aborts when a file that differs between the two commits has unstaged changes.
+      h.write(`${f.repo}/h1.txt`, "edit of h1\n");
+      const before = stateOf(h, f.repo);
+      const refused = await reviewed(service, r, { action: "abort" });
+      const response = await service.response<SyncResult>(sendSync(service, r, refused.syncReviewToken));
+      expect({ ...outcome(response), integration: response.result!.integration }).toEqual({ state: "failed", code: "GIT_FAILED", integration: { state: "stopped", operation: "cherry-picking", unmerged: 1 } });
+      expect(stateOf(h, f.repo)).toEqual(before);
+      h.write(`${f.repo}/h1.txt`, "1\n");
+      // Git compares the stat data, not the bytes. The unmerged f.txt gives exit 1.
+      gitRun(h, f.repo, ["update-index", "-q", "--refresh"], { allowExit: [0, 1] });
+      h.write(`${f.repo}/keep.txt`, "edit of keep\n");
+      await finish(service, r, "abort", { remotes: [], operationState: "cherry-picking", sequence: true });
+    });
+    expect(gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim()).toBe(f.old);
+    expect(gitOut(h, f.repo, ["status", "--porcelain"])).toBe(" M keep.txt\n");
+    expect(h.read(`${f.repo}/keep.txt`)?.toString()).toBe("edit of keep\n");
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-061: an outside move of HEAD, or an outside Skip, after the review gives STALE_REVIEW; an Abort after the move never reports success", SHELL, async () => {
+    const h = hostFor("t035-moved");
+    const skipped = build(h, "outside-skip", true);
+    await withSync("t035-outside-skip", async (service) => {
+      const { r } = await appStop(h, service, skipped);
+      const review = await reviewed(service, r, { action: "skip" });
+      // The stop moves from s2 to s3. The review named s2.
+      gitRun(h, skipped.repo, ["cherry-pick", "--skip"], { allowExit: [1], env: INTEGRATE_ENV });
+      expect(markers(h, skipped.repo)).toEqual(["CHERRY_PICK_HEAD", "sequencer"]);
+      const before = stateOf(h, skipped.repo);
+      const from = service.runner.calls.length;
+      expect(outcome(await service.response(sendSync(service, r, review.syncReviewToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+      expect(integrateCalls(service, from)).toEqual([]);
+      expect(stateOf(h, skipped.repo)).toEqual(before);
+    });
+    const f = build(h, "moved");
+    await withSync("t035-moved", async (service) => {
+      const { r } = await appStop(h, service, f);
+      const stale = await reviewed(service, r, { action: "abort" });
+      const oid = gitOut(h, f.repo, ["commit-tree", "-p", "HEAD", "-m", "outside", "HEAD^{tree}"], { env: INTEGRATE_ENV }).trim();
+      gitRun(h, f.repo, ["update-ref", MAIN, oid]);
+      const from = service.runner.calls.length;
+      expect(outcome(await service.response(sendSync(service, r, stale.syncReviewToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+      expect(integrateCalls(service, from)).toEqual([]);
+      // Git exits 0 and does not rewind a moved HEAD. The markers show that the cherry-pick did not end.
+      const again = await reviewed(service, r, { action: "abort" });
+      const response = await service.response<SyncResult>(sendSync(service, r, again.syncReviewToken));
+      expect({ ...outcome(response), integration: response.result!.integration }).toEqual({ ...WITH_EFFECTS, integration: { state: "stopped", operation: "cherry-picking", unmerged: 1 } });
+      expect(gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim()).toBe(oid);
+      expect(h.read(`${f.repo}/h1.txt`)?.toString()).toBe("1\n");
+    });
   }, TIMEOUT_MS);
 
   caseTest(TASK, "FR-061: Continue after Mark resolved runs cherry-pick --continue, applies the rest, and equals Git's own --continue on a copy", SHELL, async () => {

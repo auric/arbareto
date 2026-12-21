@@ -20,7 +20,7 @@ import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
 import { copyRefs, indexMatches, indexState, readOut, refKey, trackedChanges } from "./sync-review";
 import { lastBool, type ConfigEntry } from "./trust";
-import { cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, parentsArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
+import { cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, independentArgs, parentsArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
 
 type Branch = Extract<Head, { state: "branch" }>;
@@ -239,6 +239,18 @@ async function onBranchRead(ctx: ObserveContext, commit: string): Promise<Fact<b
   return step.exit.exitCode === 0 ? { value: true } : step.exit.exitCode === 1 ? { value: false } : { code: "GIT_FAILED" };
 }
 
+// Git's ancestry decides the order. True: an earlier commit of the list reaches the last one, so Git would apply a commit after its descendant.
+async function afterDescendant(ctx: ObserveContext, commits: string[]): Promise<Fact<boolean>> {
+  const of = ctx.workspace.objectFormat;
+  const out = await readOut(ctx, independentArgs(commits, of), commits.length * (commits[0]!.length + 1));
+  if ("limited" in out) return { code: "MALFORMED_GIT_OUTPUT" };
+  if (!("value" in out)) return out;
+  const text = latin1(out.value);
+  const ids = text.endsWith("\n") ? text.slice(0, -1).split("\n") : null;
+  if (ids === null || !ids.every((id) => isObjectId(id, of))) return { code: "MALFORMED_GIT_OUTPUT" };
+  return { value: !ids.includes(commits.at(-1)!) };
+}
+
 // SC-010b: at most 4 review reads run at once, so the reads of several commits run in groups.
 async function inGroups<T, R>(items: readonly T[], size: number, read: (item: T) => Promise<R>[]): Promise<R[][]> {
   const out: R[][] = [];
@@ -290,19 +302,26 @@ async function observeSeveral(ctx: ObserveContext, picked: string[], branch: Bra
   }
   // Two IDs of one commit, for example a tag object and its commit.
   if (new Set(commits).size !== commits.length) return { refused: "INVALID_REQUEST" };
-  let merge = false;
+  const parents: string[][] = [];
   let held: string | null = null;
   const groups = await inGroups<string, Fact<unknown> | Refused>(commits, 2, (c) => [parentsRead(ctx, c), onBranchRead(ctx, c)]);
   for (const [g, group] of groups.entries()) {
     const end = fault(group);
     if (end !== null) return end;
     for (let k = 0; k < group.length; k += 2) {
-      merge ||= (group[k] as { value: string[] }).value.length >= 2;
+      parents.push((group[k] as { value: string[] }).value);
       if (held === null && (group[k + 1] as { value: boolean }).value) held = commits[g * 2 + k / 2]!;
     }
   }
-  if (merge) return unavailable("merge-in-selection");
+  if (parents.some((ids) => ids.length >= 2)) return unavailable("merge-in-selection");
   if (held !== null) return unavailable("already-on-branch", { commit: held });
+  // A child of the commit before it needs no read: an earlier commit that reaches the child also reaches that parent, and the check of the parent finds it.
+  const unproved = commits.flatMap((_, i) => (i === 0 || parents[i]![0] === commits[i - 1] ? [] : [commits.slice(0, i + 1)]));
+  for (const group of await inGroups(unproved, 4, (c) => [afterDescendant(ctx, c)])) {
+    const end = fault(group);
+    if (end !== null) return end;
+    if (group.some((f) => (f as { value: boolean }).value)) return { refused: "INVALID_REQUEST" };
+  }
   const dirty = await trackedChanges(ctx);
   if (!("value" in dirty)) return dirty;
   if (dirty.value) return unavailable("dirty-tree");

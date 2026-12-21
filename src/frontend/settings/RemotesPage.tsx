@@ -152,6 +152,12 @@ const reasonOf = (response: BridgeResponse) => {
   const reason = resultOf(response).reason;
   return typeof reason === "string" ? reason : null;
 };
+// The run refusals that name their own cause: the page and the status bar state the same text.
+const RUN_REASON: ReadonlyMap<string, string> = new Map([
+  ["remote-missing", T.missing],
+  ["remote-exists", T.exists],
+  ["stale-remote", T.stale],
+]);
 const viewOf = (response: BridgeResponse): View | null => {
   const view = resultOf(response).view;
   return isObject(view) && Array.isArray(view.rows) ? (view as View) : null;
@@ -275,7 +281,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       undefined,
       (onProgress) => bridge.runWorkbench({ repositoryId: target!.repositoryId }, { workbenchToken: token, start: true }, onProgress),
       (op) => {
-        const text = op.response === null ? undefined : outcome(op.response);
+        const text = op.response === null ? undefined : (outcome(op.response) ?? RUN_REASON.get(reasonOf(op.response) ?? ""));
         onOperation({ ...op, texts, ...(text === undefined ? {} : { outcome: text }) });
       },
     ).finally(() => setRunning(null));
@@ -289,9 +295,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     if (response.state === "succeeded" || response.state === "canceled") return null;
     const reason = reasonOf(response);
     if (response.code === "OPERATION_IN_PROGRESS") return { remote, text: T.inProgress };
-    if (reason === "remote-missing") return { remote, text: T.missing };
-    if (reason === "remote-exists") return { remote, text: T.exists };
-    if (reason === "stale-remote") return { remote, text: T.stale };
+    const known = RUN_REASON.get(reason ?? "");
+    if (known !== undefined) return { remote, text: known };
     const output = resultOf(response).outputTail;
     if (response.code === "GIT_FAILED" || typeof output === "string") return { remote, text: T.failed, ...(typeof output === "string" ? { output } : {}) };
     return { remote, text: fallbackText(response, "") };
@@ -420,13 +425,13 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const reviewed = await review({ action: "remote-prune", planId: p.planId, count: p.candidates.length });
       const token = tokenOf(reviewed);
       if (token === null) return (setPrune(null), setNotice({ remote: p.remote, text: reasonOf(reviewed) === "prune-stale" ? T.pruneStale : reviewed.code === "OPERATION_IN_PROGRESS" ? T.inProgress : fallbackText(reviewed, "") }));
-      const done = (r: BridgeResponse) => (r.state === "succeeded" && typeof resultOf(r).deleted === "number" ? T.pruned(resultOf(r).deleted as number, p.remote) : undefined);
+      const done = (r: BridgeResponse) => (r.state === "succeeded" && typeof resultOf(r).deleted === "number" ? T.pruned(resultOf(r).deleted as number, p.remote) : reasonOf(r) === "prune-stale" ? T.pruneStale : undefined);
       const response = await run(token, T.pruneName, p.remote, T.pruneApplying(p.remote), done);
       setPrune(null);
       const { deleted, outputTail } = resultOf(response);
       if (response.state === "failed-with-effects" && typeof deleted === "number") return setNotice({ remote: p.remote, text: T.prunePartial(deleted, p.candidates.length), ...(typeof outputTail === "string" ? { output: outputTail } : {}) });
       const text = done(response);
-      setNotice(text !== undefined ? { remote: p.remote, text } : reasonOf(response) === "prune-stale" ? { remote: p.remote, text: T.pruneStale } : runNotice(response, p.remote));
+      setNotice(text !== undefined ? { remote: p.remote, text } : runNotice(response, p.remote));
     });
 
   // ---- Actions (plan.md D10, D12, D13) ----

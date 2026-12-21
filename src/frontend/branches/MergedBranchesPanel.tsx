@@ -187,7 +187,7 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
     const line = done !== null ? null : response.code === "STALE_REVIEW" ? await staleLine(plan, refs) : null;
     setRunning(false);
     // Only a rejected run did not start. Any other run without its lists states its code.
-    const failed = response.state === "rejected" ? refusalText(response, name) : OUTCOME.failed(MERGED.confirm, response.code ?? response.state);
+    const failed = response.state === "rejected" ? refusalText(response, name) : OUTCOME.failed(MERGED.confirm, response);
     setOutcome(done ?? { line: line ?? failed, lists: null });
     setEpoch((e) => e + 1);
   }

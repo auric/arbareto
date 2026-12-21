@@ -168,6 +168,25 @@ describeGit("prune apply (T017)", () => {
     });
   }, TIMEOUT_MS);
 
+  caseTest("T042", "service rule (022 T042, FR-009): another commit after the review gives STALE_REVIEW without prune-stale and deletes none; a new check prunes", SHELL, async () => {
+    const f = fixture("t042-head");
+    await withSync("t042-head", async (service) => {
+      const r = await register(service, f.repo);
+      await approve(service, r);
+      const { prune } = await check(service, r);
+      const review = await service.request<{ workbenchToken: string }>("reviewWorkbench", { action: "remote-prune", planId: prune!.planId!, count: 2 }, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
+      expect(review.state).toBe("succeeded");
+      const before = refs(f);
+      gitRun(f.h, f.repo, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "later"]);
+      const remotesOf = (text: string) => text.split("\n").filter((line) => line.includes("refs/remotes/"));
+      const response = await service.response<{ reason?: string }>(service.send("runWorkbench", { workbenchToken: review.result!.workbenchToken, start: true }, { repositoryId: r.repositoryId }));
+      expect({ state: response.state, code: response.code, reason: response.result?.reason }).toEqual({ state: "failed", code: "STALE_REVIEW", reason: undefined });
+      expect(remotesOf(refs(f))).toEqual(remotesOf(before));
+      const again = await check(service, r);
+      expect((await apply(service, r, again.prune!.planId!, 2)).state).toBe("succeeded");
+    });
+  }, TIMEOUT_MS);
+
   // Control mutation: drop the `remote-prune` entry of FACT_REFUSALS. The run then gives STALE_REVIEW prune-stale.
   caseTest("T017", "spec FR-013: a merge that starts after the review refuses the run with OPERATION_IN_PROGRESS; the refs stay", SHELL, async () => {
     const f = fixture("t017-merge");

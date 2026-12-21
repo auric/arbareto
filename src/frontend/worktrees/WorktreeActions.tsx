@@ -160,7 +160,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
     workbench.ended("runWorkbench", response);
     read();
     // Plan O-20: a run refusal of the target gate asks nothing and names the worktree, as the review refusal does.
-    if (response.state !== "succeeded") onNotice(worktree !== null && needsTrust(response) && trustGate(response) === "target" ? W.targetTrust(worktree) : OUTCOME.failed(RUN_TEXTS[action][0], response.code ?? response.state));
+    if (response.state !== "succeeded") onNotice(worktree !== null && needsTrust(response) && trustGate(response) === "target" ? W.targetTrust(worktree) : OUTCOME.failed(RUN_TEXTS[action][0], response));
     return response;
   }
 

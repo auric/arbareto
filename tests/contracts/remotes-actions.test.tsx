@@ -223,6 +223,36 @@ describe("Rename (FR-014, FR-017)", () => {
     expect(mounted.operations.at(-1)!.outcome).toBe("Rename canceled. Use Refresh to see the remote names.");
   });
 
+  for (const [reason, expected] of [
+    ["remote-name-case", "This file system can treat both names as the same name. Rename the remote to a temporary name first, then to Origin."],
+    ["remote-refs-exist", "Existing remote-tracking branches can conflict with this name. Select another name."],
+  ] as const) {
+    test(`the refusal ${reason} shows its text, not the code form`, async () => {
+      const double = createRemotesDouble(THREE());
+      await mountPage(RemotesPage, double);
+      await click(tool("Rename…"));
+      await type(field("New name"), "Origin");
+      await click(button("Rename", page()));
+      await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason }));
+      const form = text(page().querySelector('[data-slot="remote-form"]')!);
+      expect(form).toContain(expected);
+      expect(form).not.toContain(reason);
+    });
+  }
+
+  // T046. Control mutation: skip the renamed remote in `overlapOf`.
+  test("Rename of origin to origin/app: the refusal remote-name-overlap names origin, not the code form", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "origin/app");
+    await click(button("Rename", page()));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }));
+    const form = text(page().querySelector('[data-slot="remote-form"]')!);
+    expect(form).toContain("This name overlaps the remote origin. Git cannot keep their remote-tracking branches apart.");
+    expect(form).not.toContain("remote-name-overlap");
+  });
+
   test("a remote with custom fetch settings shows the refusal and the copyable command, and sends no request", async () => {
     const double = createRemotesDouble(view([MIRROR]));
     await mountPage(RemotesPage, double);
@@ -359,6 +389,18 @@ describe("Prune (FR-018 to FR-022)", () => {
   });
 
   // Spec FR-013. Control mutation: drop the OPERATION_IN_PROGRESS branch of the prune review notice. The review half turns red.
+  // T045. Control mutation: drop the `failed-with-effects` branch in `confirmPrune`.
+  test("a prune that Git did not finish shows how many of the reviewed branches are gone, with the Git output", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(button("Prune branches", await ready(double)));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-prune", plan: { remote: "origin", count: 3 }, workbenchToken: fixtureId(0x79) }));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "remote-prune", deleted: 1, view: THREE(), outputTail: "fatal: sample" } });
+    expect(text(page())).toContain("Git did not finish. 1 of 3 branches are gone.");
+    expect(text(page())).toContain("fatal: sample");
+    expect(text(page())).not.toContain("Git could not change the remote.");
+  });
+
   test("a prune review or run refused with OPERATION_IN_PROGRESS shows the in-progress text, not the code", async () => {
     const IN_PROGRESS = "Wait for the merge, rebase, cherry-pick, or revert to end.";
     const double = createRemotesDouble(THREE());

@@ -16,6 +16,8 @@ import { readWorktrees, unavailable, type Refused } from "./ref-facts";
 import { worktreeKey } from "./registration";
 import { plans, pruneApplyArgs, pruneInput } from "./remotes-prune";
 import { keyParts, parseConfigListing, urlHelper, type ConfigEntry } from "./trust";
+import { ignoreCase } from "./status";
+import { refKey } from "./sync-review";
 import { conclude, killed, registerWorkbenchAction, type StepEnd, type WorkbenchRun } from "./workbench-review";
 import { locate } from "./worktrees";
 
@@ -38,6 +40,7 @@ export const localFileArgs = (): string[] => read("config", "list", "--local", "
 // The entries of the files of each scope itself, without included files. `editable.source` compares each origin with them.
 // Probe on Git 2.56: `--global --no-includes` lists only one global file and `--worktree` prints scope `local`, so no scope option is given.
 export const scopeFileArgs = (): string[] => read("config", "list", "--no-includes", "--show-scope", "--show-origin", "-z");
+export const refFormatArgs = (): string[] => read("rev-parse", "--show-ref-format");
 export const remoteNamesArgs = (): string[] => read("remote");
 export const trackingRefsArgs = (): string[] => read("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "refs/remotes/");
 // remote.c `valid_remote_name` checks this string with `check_refname_format` (research.md R2).
@@ -330,9 +333,33 @@ export function renameBlocked(s: RemotesState, name: string): boolean {
   return entriesOf(s, name).some((e) => variableOf(e) === "fetch" && (e.value === null || !e.value.includes(`:refs/remotes/${name}/`)));
 }
 
-// Spec FR-012: N = M + "/" + text or M = N + "/" + text.
-export function overlaps(names: readonly string[], name: string, except?: string): boolean {
-  return names.some((m) => m !== except && (name.startsWith(`${m}/`) || m.startsWith(`${name}/`)));
+// Spec FR-012: N = M + "/" + text or M = N + "/" + text. For Rename, M can also be the remote itself.
+// builtin/remote.c `mv` renames the config section first. A ref name conflict then leaves half a rename.
+export function overlaps(names: readonly string[], name: string): boolean {
+  return names.some((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`));
+}
+
+// Spec FR-012: true when a case-insensitive file system can store both names at one path.
+// NTFS compares names as binary UTF-16 units, except for case (Microsoft Learn "Handling Sorting in Your Applications", `CompareStringOrdinal`), so the lengths must be equal.
+// Only ASCII letters fold here. A non-ASCII unit against another unit is undecided and counts as true.
+// shortcut: Windows only. A file system that also folds names of different lengths needs another rule before macOS support.
+export function samePath(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase())) as [string, string];
+  return x.length === y.length && x.split("").every((c, i) => c === y[i] || c > "\x7f" || y[i]! > "\x7f");
+}
+
+// Spec FR-012: the refs that stop Git's Rename halfway, or that Git adopts without a message. The `files` backend locks a ref at its path.
+function renameConflict(s: RemotesState, refFormat: string, from: string, to: string): "remote-name-case" | "remote-refs-exist" | null {
+  const same = refFormat === "files" && ignoreCase(s.entries) ? samePath : (a: string, b: string) => a === b;
+  if (same(from, to)) return "remote-name-case";
+  const wanted = to.split("/");
+  // A ref at, below, or above the new name.
+  const taken = s.refs.some((r) => {
+    const parts = r.ref.slice("refs/remotes/".length).split("/");
+    const depth = Math.min(parts.length, wanted.length);
+    return same(parts.slice(0, depth).join("/"), wanted.slice(0, depth).join("/"));
+  });
+  return taken ? "remote-refs-exist" : null;
 }
 
 const pushDefaults = (s: RemotesState) => s.entries.filter(isPushDefault);
@@ -393,9 +420,9 @@ interface ChangeBound {
 
 const stale = (): Refused => ({ refused: "STALE_REVIEW", result: { reason: "stale-remote" } });
 
-async function nameRefusal(ctx: ObserveContext, s: RemotesState, name: string, except?: string): Promise<Fact<null> | Refused> {
+async function nameRefusal(ctx: ObserveContext, s: RemotesState, name: string): Promise<Fact<null> | Refused> {
   if (s.names.includes(name)) return unavailable("remote-exists");
-  if (overlaps(s.names, name, except)) return unavailable("remote-name-overlap");
+  if (overlaps(s.names, name)) return unavailable("remote-name-overlap");
   const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
   const step = await stepOf(ctx, remoteNameCheckArgs(name), out);
   if (!("exit" in step)) return step;
@@ -429,8 +456,13 @@ export async function observeChange(ctx: ObserveContext, p: ChangePayload): Prom
     if ((c.kind === "set-push-url" || c.kind === "clear-push-url") && own.filter((e) => variableOf(e) === "pushurl").length > 1) return unavailable("multiple-values");
     if (c.kind === "rename") {
       if (renameBlocked(s, target)) return unavailable("custom-fetch-refspec");
-      const checked = await nameRefusal(ctx, s, c.name, target);
+      const checked = await nameRefusal(ctx, s, c.name);
       if (!("value" in checked)) return checked;
+      // `git refs migrate` can change the format after the registration.
+      const format = await readBytes(ctx, refFormatArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+      if (!("value" in format)) return format;
+      const conflict = renameConflict(s, Buffer.from(format.value).toString("latin1").trim(), target, c.name);
+      if (conflict !== null) return unavailable(conflict);
     }
     const local = localPushDefaults(s);
     if (c.kind === "push-default") {
@@ -571,10 +603,12 @@ registerWorkbenchAction<"remote-prune", PruneBound>("remote-prune", {
     const view = viewOf(after.value);
     const code = end.exit?.exitCode;
     const exited = code !== null && code !== undefined;
-    // git-update-ref(1): without a lock on every ref with its old object ID, Git changes none. So after an exit, only exit 0 deletes.
-    const deleted = exited && code !== 0 ? 0 : plan.candidates.filter((c) => !now.has(c.ref)).length;
+    // A nonzero exit can follow some deletions: refs/files-backend.c `files_transaction_finish` stops at the first loose ref that it cannot unlink.
+    // `deleted` then counts each missing ref that had its old object ID in the read before the run.
+    // Limit: it includes a ref that another program deletes between that read and Git's lock. Git gives no documented signal for its own deletions.
+    const deleted = plan.candidates.filter((c) => !now.has(c.ref) && (code === 0 || r.before.refs.oids.get(refKey(c.ref)) === c.oldOid)).length;
     // The re-read shows a candidate that moved or went after the check (spec FR-021).
-    if (exited && code !== 0 && plan.candidates.some((c) => now.get(c.ref) !== c.oldOid)) {
+    if (exited && code !== 0 && deleted === 0 && plan.candidates.some((c) => now.get(c.ref) !== c.oldOid)) {
       return r.finish({ type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, { action, deleted, view, reason: "prune-stale" });
     }
     conclude(r, { done: code === 0, intended: deleted === plan.candidates.length, changed: deleted > 0, canceled: settled.canceled, failed: code === 0 ? null : { ...end, outputTail: redactUrlUserInfo(end.outputTail) } }, { action, deleted, view });

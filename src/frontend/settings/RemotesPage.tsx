@@ -79,6 +79,8 @@ const T = {
   signIn: "The stored URL holds sign-in data. Arbareto does not show it. Enter the full new URL.",
   exists: "A remote with this name exists.",
   overlap: (name: string) => `This name overlaps the remote ${name}. Git cannot keep their remote-tracking branches apart.`,
+  nameCase: (name: string) => `This file system can treat both names as the same name. Rename the remote to a temporary name first, then to ${name}.`,
+  refsExist: "Existing remote-tracking branches can conflict with this name. Select another name.",
   badName: "Git does not accept this name for a remote.",
   enterUrl: "Enter a URL.",
   urlControl: "The URL has a control character.",
@@ -111,6 +113,7 @@ const T = {
   pruneOutside: "Prune is not available. The fetch settings of this remote write outside remote-tracking branches. Use a terminal.",
   pruneTooMany: "More than 5,000 branches to prune. Use the command in a terminal.",
   pruneCommand: (remote: string) => `git remote prune -- ${remote}`,
+  prunePartial: (n: number, total: number) => `Git did not finish. ${count(n)} of ${count(total)} branches are gone.`,
   pruneApplying: (remote: string) => `Deleting remote-tracking branches of ${remote}…`,
   pruneFailed: (remote: string) => `Arbareto cannot check ${remote}. No branch is deleted. Select Details for the Git output.`,
   pruneCanceled: "The check stopped. No branch is deleted.",
@@ -158,19 +161,21 @@ const tokenOf = (response: BridgeResponse): string | null => {
   return response.state === "succeeded" && typeof token === "string" ? token : null;
 };
 
-/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. `except` is the remote that a rename changes (service `overlaps`). */
-const overlapOf = (names: readonly string[], name: string, except: string | undefined) => names.find((m) => m !== except && (name.startsWith(`${m}/`) || m.startsWith(`${name}/`))) ?? null;
+/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. For a rename, M can be the renamed remote (service `overlaps`). */
+const overlapOf = (names: readonly string[], name: string) => names.find((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`)) ?? null;
 
 /** The approved text of a `remote-change` refusal (plan.md "Refusals"), or the 004 code form. `url` is the URL that the request sent. */
-function refusalOf(response: BridgeResponse, names: readonly string[], name: string, row: Row | null, url?: string): string {
+function refusalOf(response: BridgeResponse, names: readonly string[], name: string, url?: string): string {
   const reason = reasonOf(response);
   if (response.code === "OPERATION_IN_PROGRESS") return T.inProgress;
   if (response.code === "STALE_REVIEW" && reason === "stale-remote") return T.stale;
   if (reason === "remote-exists") return T.exists;
   if (reason === "remote-missing") return T.missing;
   if (response.code === "WORKBENCH_UNAVAILABLE") {
-    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name, row?.name) : null;
+    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name) : null;
     if (overlap !== null) return T.overlap(overlap);
+    if (reason === "remote-name-case") return T.nameCase(name);
+    if (reason === "remote-refs-exist") return T.refsExist;
     if (reason === "invalid-remote-name") return T.badName;
     if (reason === "credentials-in-url") return T.password;
     if (reason === "multiple-values") return T.multiple;
@@ -328,7 +333,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.remote, f.kind === "rename" ? undefined : f.url), output: null });
+        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.kind === "rename" ? undefined : f.url), output: null });
       }
       setForm(null);
       const subject = f.kind === "add" ? f.name : f.remote!.name;
@@ -344,7 +349,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name, r) });
+        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name) });
       }
       setNotice(runNotice(await run(token, T.changeName, r.name, T.changing(r.name), () => undefined), r.name));
     });
@@ -357,7 +362,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const plan = resultOf(reviewed).plan;
       if (token === null || !isObject(plan)) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name, r) });
+        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name) });
       }
       const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
       setRemoval({ row: r, token, trackingCount: typeof plan.trackingCount === "number" ? plan.trackingCount : r.trackingCount, upstreamOf: strings(plan.upstreamOf), pushDefault: plan.pushDefault === true, otherPushDefault: strings(plan.otherPushDefault) });
@@ -418,6 +423,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const done = (r: BridgeResponse) => (r.state === "succeeded" && typeof resultOf(r).deleted === "number" ? T.pruned(resultOf(r).deleted as number, p.remote) : undefined);
       const response = await run(token, T.pruneName, p.remote, T.pruneApplying(p.remote), done);
       setPrune(null);
+      const { deleted, outputTail } = resultOf(response);
+      if (response.state === "failed-with-effects" && typeof deleted === "number") return setNotice({ remote: p.remote, text: T.prunePartial(deleted, p.candidates.length), ...(typeof outputTail === "string" ? { output: outputTail } : {}) });
       const text = done(response);
       setNotice(text !== undefined ? { remote: p.remote, text } : reasonOf(response) === "prune-stale" ? { remote: p.remote, text: T.pruneStale } : runNotice(response, p.remote));
     });

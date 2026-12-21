@@ -223,6 +223,19 @@ describe("Rename (FR-014, FR-017)", () => {
     expect(mounted.operations.at(-1)!.outcome).toBe("Rename canceled. Use Refresh to see the remote names.");
   });
 
+  // T046. Control mutation: skip the renamed remote in `overlapOf`.
+  test("Rename of origin to origin/app: the refusal remote-name-overlap names origin, not the code form", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "origin/app");
+    await click(button("Rename", page()));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }));
+    const form = text(page().querySelector('[data-slot="remote-form"]')!);
+    expect(form).toContain("This name overlaps the remote origin. Git cannot keep their remote-tracking branches apart.");
+    expect(form).not.toContain("remote-name-overlap");
+  });
+
   test("a remote with custom fetch settings shows the refusal and the copyable command, and sends no request", async () => {
     const double = createRemotesDouble(view([MIRROR]));
     await mountPage(RemotesPage, double);

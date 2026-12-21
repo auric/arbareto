@@ -158,18 +158,18 @@ const tokenOf = (response: BridgeResponse): string | null => {
   return response.state === "succeeded" && typeof token === "string" ? token : null;
 };
 
-/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. `except` is the remote that a rename changes (service `overlaps`). */
-const overlapOf = (names: readonly string[], name: string, except: string | undefined) => names.find((m) => m !== except && (name.startsWith(`${m}/`) || m.startsWith(`${name}/`))) ?? null;
+/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. For a rename, M can be the renamed remote (service `overlaps`). */
+const overlapOf = (names: readonly string[], name: string) => names.find((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`)) ?? null;
 
 /** The approved text of a `remote-change` refusal (plan.md "Refusals"), or the 004 code form. `url` is the URL that the request sent. */
-function refusalOf(response: BridgeResponse, names: readonly string[], name: string, row: Row | null, url?: string): string {
+function refusalOf(response: BridgeResponse, names: readonly string[], name: string, url?: string): string {
   const reason = reasonOf(response);
   if (response.code === "OPERATION_IN_PROGRESS") return T.inProgress;
   if (response.code === "STALE_REVIEW" && reason === "stale-remote") return T.stale;
   if (reason === "remote-exists") return T.exists;
   if (reason === "remote-missing") return T.missing;
   if (response.code === "WORKBENCH_UNAVAILABLE") {
-    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name, row?.name) : null;
+    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name) : null;
     if (overlap !== null) return T.overlap(overlap);
     if (reason === "invalid-remote-name") return T.badName;
     if (reason === "credentials-in-url") return T.password;
@@ -328,7 +328,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.remote, f.kind === "rename" ? undefined : f.url), output: null });
+        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.kind === "rename" ? undefined : f.url), output: null });
       }
       setForm(null);
       const subject = f.kind === "add" ? f.name : f.remote!.name;
@@ -344,7 +344,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name, r) });
+        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name) });
       }
       setNotice(runNotice(await run(token, T.changeName, r.name, T.changing(r.name), () => undefined), r.name));
     });
@@ -357,7 +357,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const plan = resultOf(reviewed).plan;
       if (token === null || !isObject(plan)) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name, r) });
+        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name) });
       }
       const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
       setRemoval({ row: r, token, trackingCount: typeof plan.trackingCount === "number" ? plan.trackingCount : r.trackingCount, upstreamOf: strings(plan.upstreamOf), pushDefault: plan.pushDefault === true, otherPushDefault: strings(plan.otherPushDefault) });

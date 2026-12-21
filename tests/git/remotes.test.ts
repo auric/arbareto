@@ -98,7 +98,7 @@ describe("refspec and URL rules (research.md R1, R2, R5)", () => {
   });
 
   test("names overlap by one slash step either way (spec FR-012)", () => {
-    expect([overlaps(["a"], "a/b"), overlaps(["x/y"], "x"), overlaps(["a"], "ab"), overlaps(["a"], "a/b", "a")]).toEqual([true, true, false, false]);
+    expect([overlaps(["a"], "a/b"), overlaps(["x/y"], "x"), overlaps(["a"], "ab"), overlaps(["a/b"], "a/c")]).toEqual([true, true, false, false]);
   });
 
   // Text pack 3 `editable.source` for the scopes that the real-repository case cannot build: the fixture sets GIT_CONFIG_NOSYSTEM=1, and the service gets no `-c`.
@@ -524,6 +524,27 @@ describeGit("remote-change: Rename and Remove (T012)", () => {
     });
   }, TIMEOUT_MS);
 
+  // T046. Git moves the config section before it prepares the ref transaction, so its exit 128 leaves half a rename (builtin/remote.c `mv`).
+  // Control mutation: skip the renamed remote in `overlaps`.
+  caseTest("T046", "spec FR-012: Rename a to a/b with a branch b, and a/b to a, refuse with remote-name-overlap and change nothing; Git's own command on a copy stops halfway", SHELL, async () => {
+    for (const [name, from, to] of [["nest", "a", "a/b"], ["unnest", "a/b", "a"]] as const) {
+      const f = fixture(`t046-${name}`);
+      git(f, ["remote", "add", "--", from, "https://example.invalid/a.git"]);
+      for (const branch of ["b", "c"]) git(f, ["update-ref", `refs/remotes/${from}/${branch}`, head(f)]);
+      const before = state(f);
+      const c = copyOf(f);
+      expect(gitRun(c.h, c.repo, ["remote", "rename", "--", from, to], { allowExit: [128] }).exitCode).toBe(128);
+      expect(refs(c)).toBe(before.refs);
+      expect(config(c)).not.toBe(before.config);
+      await withSync(`t046-${name}`, async (service) => {
+        const r = await register(service, f.repo);
+        const token = rowOf(await list(service, r), from).token;
+        expect(refusal(await review(service, r, { action: "remote-change", remote: from, token, change: { kind: "rename", name: to } }))).toEqual(unavailable("remote-name-overlap"));
+        expect(state(f)).toEqual(before);
+      });
+    }
+  }, TIMEOUT_MS);
+
   caseTest("T012", "spec FR-009: a ref change after the Remove review stops the run with stale-remote", SHELL, async () => {
     const f = tracked("t012-ref-stale");
     await withSync("t012-ref-stale", async (service) => {
@@ -638,6 +659,20 @@ describeGit("remote-change: key file entries (T012, T013)", () => {
       });
       expect(config(f)).toEqual(config(c));
       expect(keyFrames(service)).toHaveLength(1);
+      expect(service.runner.inject.keyFiles).toEqual(seeded);
+    });
+  }, TIMEOUT_MS);
+
+  // T047: an entry holds no URL, and Settings accepts an entry for a name without a remote. So no fact tells an old entry from a prepared one.
+  caseTest("T047", "spec FR-024 limit: after a removal outside Arbareto, Add with the old name sends no keyFiles request and keeps the entry", WINDOWS_SHELL, async () => {
+    const { f } = linked("t047-add");
+    await withSync("t047-add", async (service) => {
+      const r = await register(service, f.repo);
+      const seeded = [entry(r.worktreeKey, "fork")];
+      service.runner.inject.keyFiles = structuredClone(seeded);
+      git(f, ["remote", "remove", "--", "fork"]);
+      expect((await changed(service, r, null, { kind: "add", name: "fork", url: "https://example.invalid/other.git" })).response.state).toBe("succeeded");
+      expect(keyFrames(service)).toEqual([]);
       expect(service.runner.inject.keyFiles).toEqual(seeded);
     });
   }, TIMEOUT_MS);

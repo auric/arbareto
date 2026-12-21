@@ -39,9 +39,9 @@ export const SYNC_TRUST: Record<(typeof SYNC_ACTIONS)[number], TrustAction> = {
   "delete-remote-tag": "push",
 };
 
-/** Feature 010 plan.md D6: Abort and Continue of a stopped cherry-pick or revert ask with that action. Every other sync action keeps `SYNC_TRUST`. */
+/** Feature 010 plan.md D6: Abort, Continue, and the feature 017 Skip of a stopped cherry-pick or revert ask with that action. Every other sync action keeps `SYNC_TRUST`. */
 export function syncTrust(action: (typeof SYNC_ACTIONS)[number], operationState: string | undefined): TrustAction {
-  if (action === "abort" || action === "continue") {
+  if (action === "abort" || action === "continue" || action === "skip") {
     if (operationState === "cherry-picking") return "cherry-pick";
     if (operationState === "reverting") return "revert";
   }

@@ -3280,6 +3280,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                     <ConflictRow
                       key={`${workspace.operationState}:${workspace.head.state === "unborn" ? "" : workspace.head.oid}`}
                       operationState={workspace.operationState as ConflictRowProps["operationState"]}
+                      sequence={workspace.sequence}
                       conflicted={conflicted}
                       reason={syncBlock}
                       running={waiting}

@@ -20,6 +20,8 @@ type Track = { state: "none" } | { state: "gone" } | { state: "counts"; ahead: n
 export type World = {
   head: Head;
   operationState: WorkspaceSnapshot["operationState"];
+  /** Feature 017 contract Δ4: a stopped cherry-pick of several commits. */
+  sequence?: true;
   entries: WorkspaceSnapshot["entries"];
   /** History commits, newest first. Row 0 is the checkout. */
   oids: string[];
@@ -61,6 +63,7 @@ export function snapshot(world: World): WorkspaceSnapshot {
     identity: { worktreeRoot: "C:\\repo", gitDirectory: "C:\\repo\\.git", commonDirectory: "C:\\repo\\.git", indexPath: "C:\\repo\\.git\\index", objectFormat: "sha1", refFormat: "files" },
     head: world.head,
     operationState: world.operationState,
+    ...(world.sequence === undefined ? {} : { sequence: world.sequence }),
     bisect: "none",
     recoveryState: "ready",
     completeness: { state: "complete" },

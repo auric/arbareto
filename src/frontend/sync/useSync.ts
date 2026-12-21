@@ -47,6 +47,8 @@ const isReviewed = (value: unknown): value is Reviewed => isObject(value) && isO
 const PUSHING: readonly SyncAction[] = ["push", "force-push"];
 type Confirmed = "abort" | "skip";
 type Stopped = NonNullable<ConflictPlan["operationState"]>;
+/** Feature 017 FR-061: the status text of a sequence action that the service refused as stale. */
+const SEQUENCE_CHANGED = "The cherry-pick changed after the review. Nothing changed.";
 const CLEARS_MODE: readonly SyncAction[] = ["pull", "integrate", "abort", "continue", "skip"];
 
 export type UseSyncOptions = {
@@ -99,16 +101,18 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
   const oid = useRef(headOid);
   oid.current = headOid;
 
-  async function start(action: SyncAction, plan: Plan, token: string, fromNotice: boolean) {
+  /** Resolves with true when a stale Skip or Abort of a cherry-pick sequence needs a new review. */
+  async function start(action: SyncAction, plan: Plan, token: string, fromNotice: boolean): Promise<boolean> {
     const t = target();
-    if (t === null) return;
+    if (t === null) return false;
     let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan) }, progress: null, response: null };
     onOperation(op);
     const response = await bridge.sync({ repositoryId: t.repositoryId }, { syncReviewToken: token, start: true }, (event) => {
       op = { ...op, progress: event };
       onOperation(op);
     });
-    onOperation({ ...op, response });
+    const stale = response.code === "STALE_REVIEW" && plan.sequence === true && (action === "skip" || action === "abort");
+    onOperation({ ...op, response, ...(stale ? { outcome: SEQUENCE_CHANGED } : {}) });
     const result = (isObject(response.result) ? response.result : {}) as Result;
     const status = result.push?.status;
     const current = head.current;
@@ -124,10 +128,12 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
     // Data-model §7: only `mode-required` asks. Its outcome is `succeeded`, and no integration ran.
     if (action === "pull" && response.state === "succeeded" && result.integration?.state === "mode-required" && oid.current !== undefined) setModeChoice({ oid: oid.current });
     onEnded(response);
+    // Another repository can open while the action runs. Its state gets no review.
+    return stale && target()?.repositoryId === t.repositoryId;
   }
 
-  /** Resolves with the review response when the review refused, else with null. */
-  async function run(payload: ReviewPayload, fromNotice = false): Promise<BridgeResponse | null> {
+  /** Resolves with the review response when the review refused, else with null. `ask`: Skip of a sequence also asks. */
+  async function run(payload: ReviewPayload, fromNotice = false, ask = false): Promise<BridgeResponse | null> {
     const t = target();
     if (t === null || busy.current) return null;
     busy.current = true;
@@ -164,12 +170,14 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
         setConfirm({ plan: plan as Plan & ForcePlan, token });
         return null;
       }
-      if (confirmed !== null) {
+      // Feature 017 FR-061: Skip of a sequence runs at once. After a stale review it asks, because the commit can be another one.
+      if (confirmed !== null && (ask || confirmed === "abort" || plan.sequence !== true)) {
         setConflictConfirm({ action: confirmed, plan: plan as Plan & { operationState: Stopped }, token });
         return null;
       }
-      await start(payload.action, plan, token, fromNotice);
-      return null;
+      const again = await start(payload.action, plan, token, fromNotice);
+      busy.current = false;
+      return again ? await run(payload, false, true) : null;
     } finally {
       busy.current = false;
     }
@@ -201,7 +209,10 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
       if (conflictConfirm === null) return;
       setConflictConfirm(null);
       busy.current = true;
-      void start(conflictConfirm.action, conflictConfirm.plan, conflictConfirm.token, false).finally(() => void (busy.current = false));
+      const { action, plan, token } = conflictConfirm;
+      void start(action, plan, token, false)
+        .finally(() => void (busy.current = false))
+        .then((again) => (again ? run({ action }, false, true) : null));
     },
     cancelConflict: () => setConflictConfirm(null),
     panel,

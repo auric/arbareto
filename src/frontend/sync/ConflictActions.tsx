@@ -26,6 +26,12 @@ type Remedy = { text?: string; command?: string | null };
 type Refusal = { reason: string; remedy?: Remedy };
 
 export const SKIP_TOOLTIP = "Skip leaves the current commit out of the rebased branch.";
+// Feature 017 plan.md D12 G47, G47a, and G48: a stopped cherry-pick of several commits.
+const SKIP_COMMIT = "Skip commit";
+const SEQUENCE_SKIP = "Skip leaves the current commit out. Git goes on with the next commit.";
+const SEQUENCE_ABORT = "Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch.";
+const SEQUENCE_NO_SKIP = "Skip is unavailable: Git names no commit at this stop.";
+const SEQUENCE_NOTHING = "This commit makes no change. Select Skip commit to go on.";
 export const NO_SKIP_TEXT = "Skip is unavailable: Git names no commit at this rebase stop.";
 export const RESOLVE_CONFLICTS = "Resolve conflicts";
 export const RESOLVE_TOOLTIP = "Open the Commit view and select the first conflicted file.";
@@ -52,6 +58,8 @@ const KINDS: Record<Kind, { abort: string; button: string; title: string; body: 
 
 export type ConflictRowProps = {
   operationState: Kind;
+  /** Feature 017 contract Δ4: `sequence` of the latest `readWorkspace`. Only a cherry-pick of several commits has it. */
+  sequence?: boolean;
   /** The Conflicted entry count of the latest complete `readWorkspace`. */
   conflicted: number;
   /** The unavailable reason of every action, or null. */
@@ -79,8 +87,9 @@ function refusalOf(response: BridgeResponse | null): Refusal | null {
  * The conflict row of a merge, a rebase, a cherry-pick, or a revert in progress. A refused review hides the refused actions for this stop.
  * An `unstaged-changes` refusal does not hide Continue: staging or a revert outside the app can clear it during the stop (feature 023 T061).
  * The caller keys the row by the operation state and HEAD, so a new stop shows every action again.
+ * A Skip of a sequence can stop again at the same HEAD, so it clears the refusals here.
  */
-export function ConflictRow({ operationState, conflicted, reason: given, running = false, reconciling = false, loading = false, onAction, onResolve, bindControl }: ConflictRowProps) {
+export function ConflictRow({ operationState, sequence = false, conflicted, reason: given, running = false, reconciling = false, loading = false, onAction, onResolve, bindControl }: ConflictRowProps) {
   const quiet = quietReason(running, reconciling);
   const reason = quiet ?? given;
   const reasonId = useId();
@@ -90,11 +99,11 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
   const unknown = all.some((r) => r.reason === "unknown-operation");
   const exec = refusals.continue?.reason === "rebase-exec" ? refusals.continue : refusals.skip?.reason === "rebase-exec" ? refusals.skip : undefined;
   const hidden = (action: ConflictAction) =>
-    unknown || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing");
+    unknown || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing" && !sequence);
 
   async function activate(action: ConflictAction) {
     const refusal = refusalOf(await onAction(action));
-    setRefusals(({ [action]: _, ...r }) => (refusal === null ? r : { ...r, [action]: refusal }));
+    setRefusals(({ [action]: _, ...r }) => (refusal !== null ? { ...r, [action]: refusal } : sequence && action === "skip" ? {} : r));
   }
 
   // FR-102: the count is known only when every entry page arrived. Resolve conflicts opens a view, so no reason blocks it.
@@ -136,7 +145,7 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
       </TooltipContent>
     </Tooltip>
   );
-  const skip = tip("skip", action("skip", "Skip…", NextIcon, reason, reasonId), SKIP_TOOLTIP);
+  const skip = tip("skip", action("skip", sequence ? SKIP_COMMIT : "Skip…", NextIcon, reason, reasonId), sequence ? SEQUENCE_SKIP : SKIP_TOOLTIP);
   // Refusals other than `rebase-exec` and `unknown-operation` name their action and reason.
   const lines = (Object.entries(refusals) as [ConflictAction, Refusal][]).filter(([, r]) => r.reason !== "rebase-exec" && r.reason !== "unknown-operation");
   return (
@@ -175,9 +184,9 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
       )}
       {lines.map(([name, r]) =>
         name === "skip" && r.reason === "no-skip-commit" ? (
-          <span key={name}>{NO_SKIP_TEXT}</span>
+          <span key={name}>{sequence ? SEQUENCE_NO_SKIP : NO_SKIP_TEXT}</span>
         ) : REFUSAL_TEXT.has(r.reason) || (r.reason === "nothing-to-commit" && KINDS[operationState].nothing !== undefined) ? (
-          <span key={name}>{REFUSAL_TEXT.get(r.reason) ?? KINDS[operationState].nothing}</span>
+          <span key={name}>{REFUSAL_TEXT.get(r.reason) ?? (sequence ? SEQUENCE_NOTHING : KINDS[operationState].nothing)}</span>
         ) : (
           <span key={name}>
             {`${SYNC_NAMES[name]} is unavailable: `}
@@ -202,7 +211,7 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
 }
 
 /** Contract Δ3 `SyncPlan`: the fields of the abort and skip confirmations. */
-export type ConflictPlan = { operationState?: Kind; skippedCommit?: { objectId: string; subject: string | null } };
+export type ConflictPlan = { operationState?: Kind; sequence?: true; skippedCommit?: { objectId: string; subject: string | null } };
 
 export type ConflictConfirmProps = {
   action: "abort" | "skip";
@@ -212,7 +221,7 @@ export type ConflictConfirmProps = {
   finalFocus?: () => HTMLElement | null;
 };
 
-/** The modal confirmation of Abort (FR-042) and Skip (FR-044). Cancel has the initial focus. */
+/** The modal confirmation of Abort (FR-042) and Skip (FR-044). Cancel has the initial focus. Skip of a sequence asks only after a stale review (feature 017 FR-061). */
 export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus }: ConflictConfirmProps) {
   const cancel = useRef<HTMLButtonElement>(null);
   const kind = KINDS[plan.operationState];
@@ -223,13 +232,13 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
         {action === "abort" ? (
           <>
             <DialogTitle>{kind.title}</DialogTitle>
-            <p>{kind.body}</p>
+            <p>{plan.sequence ? SEQUENCE_ABORT : kind.body}</p>
             {plan.operationState === "merging" ? <p>Git can fail to restore uncommitted changes from before the merge.</p> : null}
           </>
         ) : (
           <>
             <DialogTitle>Skip this commit?</DialogTitle>
-            <p>{`Skip leaves commit ${shortId(commit!.objectId)} out of the rebased branch.`}</p>
+            <p>{plan.sequence ? SEQUENCE_SKIP : `Skip leaves commit ${shortId(commit!.objectId)} out of the rebased branch.`}</p>
             <ul>
               <li className="flex gap-2">
                 <code className="shrink-0">{shortId(commit!.objectId)}</code>
@@ -244,7 +253,7 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
         )}
         <div className="flex justify-end gap-2">
           <Button className="bg-removed text-surface hover:bg-removed/80" onClick={onConfirm}>
-            {action === "abort" ? kind.button : "Skip commit"}
+            {action === "abort" ? kind.button : SKIP_COMMIT}
           </Button>
           <Button ref={cancel} variant="outline" onClick={onCancel}>
             Cancel

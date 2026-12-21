@@ -764,8 +764,30 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (search.state === "finished") await keepSelection(oid, state.selection);
   }
 
-  /** Spec FR-037, FR-038: Next match and Previous match. A target that is not loaded waits for the search with progress and Cancel. */
-  async function match(direction: "next" | "previous") {
+  type MatchRun = { turn: number; view: HistoryState["view"]; last: Promise<void> };
+  let matching: MatchRun | null = null;
+
+  /** Spec FR-037, FR-038: Next match and Previous match. Fast presses share one turn and run in order, so each press moves once. */
+  function match(direction: "next" | "previous"): Promise<void> {
+    if (matching === null || matching.turn !== turn || matching.view !== state.view) matching = { turn: takeTurn(), view: state.view, last: Promise.resolve() };
+    const run = matching;
+    const step = () => matchStep(direction, run);
+    return (run.last = run.last.then(step, step));
+  }
+
+  /** One match move. A target that is not loaded waits for the search with progress and Cancel. */
+  async function matchStep(direction: "next" | "previous", run: MatchRun) {
+    const wins = () => run.turn === turn && run.view === state.view;
+    const move = (oid: string, index: number, mode: Selection["mode"]) => {
+      select(oid, index, mode);
+      run.turn = turn;
+    };
+    // A newer match run owns the waiting state.
+    const waited = () => {
+      if (matching === run) set({ waiting: false });
+      return wins();
+    };
+    if (!wins()) return;
     const search = liveSearch();
     if (search === null) return;
     const selection = state.selection;
@@ -777,8 +799,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       if (to >= search.matches && search.state === "finished") return set({ matchEnd: "last" });
       set({ waiting: searching() });
       const found = await readAt({ row: to }, "filter", "none");
-      set({ waiting: false });
-      if (found?.target === "found") select(found.rows[0]!.oid, to, "filter");
+      if (!waited()) return;
+      if (found?.target === "found") move(found.rows[0]!.oid, to, "filter");
       else if (found?.target === "none") set({ matchEnd: end });
       return;
     }
@@ -786,7 +808,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     let index = selection?.index ?? null;
     if (selection !== null && index !== null && selection.mode === "filter") {
       const full = await readAt({ oid: selection.id }, "full", "none");
-      if (full?.target !== "found") return;
+      if (full?.target !== "found" || !wins()) return;
       index = full.rows[0]!.index;
     }
     const from = direction === "next" ? (index === null ? 0 : index + 1) : index === null ? -1 : index - 1;
@@ -794,16 +816,16 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     set({ waiting: searching() });
     const found = await readAt({ match: direction, from }, "full", "none");
     if (found?.target !== "found" || search.mode === "highlight") {
-      set({ waiting: false });
-      if (found?.target === "found") select(found.rows[0]!.oid, found.rows[0]!.index, "full");
+      if (!waited()) return;
+      if (found?.target === "found") move(found.rows[0]!.oid, found.rows[0]!.index, "full");
       else if (found?.target === "none") set({ matchEnd: end });
       return;
     }
     // A filter list with a selection from the full list: the match position comes from its OID.
     const oid = found.rows[0]!.oid;
     const position = await readAt({ oid }, "filter", "none");
-    set({ waiting: false });
-    if (position?.target === "found") select(oid, position.rows[0]!.index, "filter");
+    if (!waited()) return;
+    if (position?.target === "found") move(oid, position.rows[0]!.index, "filter");
   }
 
   /** Cancels the running search. The loaded rows stay (contract Δ3). Before the first progress event, the cancel waits for the operation ID. */

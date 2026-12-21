@@ -159,17 +159,20 @@ describeGit("create pull request on real repositories", () => {
 
   test("a branch name and a default branch with special characters", async () => {
     const f = fixture("names", []);
-    const name = "гілка/a#b%c&d+e";
+    const name = "гілка/a#b%c&d+e$&f";
     const base = "dévelop!";
     gitRun(f.h, f.repo, ["branch", "-q", name]);
     setConfig(f.h, f.repo, [[`branch.${name}.remote`, "origin"], [`branch.${name}.merge`, `refs/heads/${name}`]]);
     for (const ref of [name, base]) gitRun(f.h, f.repo, ["update-ref", `refs/remotes/origin/${ref}`, "refs/heads/main"]);
     gitRun(f.h, f.repo, ["symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${base}`]);
-    expect(await review(f, name)).toMatchObject({ url: page("%D0%B3%D1%96%D0%BB%D0%BA%D0%B0/a%23b%25c%26d%2Be", "d%C3%A9velop%21") });
+    expect(await review(f, name)).toMatchObject({ url: page("%D0%B3%D1%96%D0%BB%D0%BA%D0%B0/a%23b%25c%26d%2Be%24%26f", "d%C3%A9velop%21") });
   }, TIMEOUT_MS);
 
   test("each refusal code", async () => {
     expect(await review(fixture("no-target", []))).toEqual({ code: "NO_PUSH_TARGET" });
+    // Git refuses a `simple` push to an upstream with another name.
+    expect(await review(fixture("other-name", [["branch.topic.remote", "origin"], ["branch.topic.merge", "refs/heads/main"]]))).toEqual({ code: "NO_PUSH_TARGET", remote: "origin" });
+    expect(await review(fixture("mirror", [...TRACKS, ["remote.origin.mirror", "true"]]))).toEqual({ code: "NO_PUSH_TARGET", remote: "origin" });
     expect(await review(fixture("not-a-branch", [...TRACKS, ["remote.origin.push", "refs/heads/topic:refs/for/topic"]]))).toEqual({ code: "NOT_A_BRANCH", remote: "origin", ref: "refs/for/topic" });
 
     const mapped = fixture("not-a-branch-upstream", [["branch.topic.remote", "origin"], ["branch.topic.merge", "refs/for/x"], ["push.default", "upstream"]]);

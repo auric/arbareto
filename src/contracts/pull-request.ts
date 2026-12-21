@@ -12,8 +12,8 @@ export const ReviewPullRequestRequest = z
   .meta({ title: "ReviewPullRequestPayload" });
 export type ReviewPullRequestRequest = z.infer<typeof ReviewPullRequestRequest>;
 
-// `DETACHED` has no source in the service: the request always names a branch. The caller that knows HEAD gives it.
-export const PULL_REQUEST_REFUSALS = ["DETACHED", "NO_PUSH_TARGET", "NOT_PUSHED", "NOT_A_BRANCH", "NO_REMOTE_HEAD", "SAME_BRANCH", "UNKNOWN_HOST", "UNKNOWN_URL_FORM"] as const;
+// Contract Δ1: `DETACHED` comes from the Repository menu, not from the service.
+export const PULL_REQUEST_REFUSALS = ["NO_PUSH_TARGET", "NOT_PUSHED", "NOT_A_BRANCH", "NO_REMOTE_HEAD", "SAME_BRANCH", "UNKNOWN_HOST", "UNKNOWN_URL_FORM"] as const;
 
 // Contract Δ5 and plan.md D6: only RFC 3986 unreserved characters, percent escapes, and the `/` of a branch name.
 export const PULL_REQUEST_URL = /^https:\/\/github\.com\/(?:[\w.~-]|%[0-9A-F]{2})+\/(?:[\w.~-]|%[0-9A-F]{2})+\/compare\/(?:[\w.~/-]|%[0-9A-F]{2})+\?quick_pull=1$/;

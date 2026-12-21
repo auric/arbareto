@@ -112,8 +112,8 @@ describe("schemas (data-model §3)", () => {
     for (const bad of [{}, { branch: "" }, { branch: "a\0b" }, { branch: "\ud800" }, { branch: "é".repeat(128) }, { branch: "x", url: "https://github.com/" }]) expect(ReviewPullRequestRequest.safeParse(bad).success).toBe(false);
   });
   test("results", () => {
-    for (const good of [ok, { code: "DETACHED" }, { code: "UNKNOWN_HOST", remote: "origin", host: "gitlab.com" }]) expect(ReviewPullRequestResult.safeParse(good).success).toBe(true);
+    for (const good of [ok, { code: "NO_PUSH_TARGET" }, { code: "UNKNOWN_HOST", remote: "origin", host: "gitlab.com" }]) expect(ReviewPullRequestResult.safeParse(good).success).toBe(true);
     const urls = ["http://github.com/o/r/compare/a...b?quick_pull=1", "https://u@github.com/o/r/compare/a...b?quick_pull=1", "https://github.com/o/r/compare/a...b?quick_pull=1&x", "https://github.com/o/r/compare/a...b c?quick_pull=1", "https://github.com/o/r/compare/a...b?quick_pull=1\n"];
-    for (const bad of [...urls.map((url) => ({ ...ok, url })), { ...ok, pushUrlCount: 0 }, { ...ok, code: "DETACHED" }, { code: "OTHER" }]) expect(ReviewPullRequestResult.safeParse(bad).success).toBe(false);
+    for (const bad of [...urls.map((url) => ({ ...ok, url })), { ...ok, pushUrlCount: 0 }, { ...ok, code: "NO_PUSH_TARGET" }, { code: "DETACHED" }]) expect(ReviewPullRequestResult.safeParse(bad).success).toBe(false);
   });
 });

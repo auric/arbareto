@@ -256,6 +256,21 @@ describeGit("sync push (T034)", () => {
     });
   }, TIMEOUT_MS);
 
+  // Control mutation: `trackingOf` passes the name to `replace` as a string. The successful push then ends with differing effects.
+  caseTest(TASK, "a triangular push of a branch name with $& reports success and the new tracking ref", SHELL, async () => {
+    const name = "a$&b";
+    const a = own("topic", [[`branch.${name}.remote`, "origin"], [`branch.${name}.merge`, "refs/heads/topic"], [`branch.${name}.pushRemote`, "second"]]);
+    gitRun(a.h, a.repo, ["checkout", "-q", "-b", name, "--no-track"]);
+    await withSync("t034-dollar", async (service) => {
+      const r = await register(service, a.repo);
+      const review = await reviewed(service, r, { action: "push" });
+      const response = await sync(service, r, review.syncReviewToken);
+      const head = revParse(a.h, a.repo, "HEAD");
+      expect(refMap(a.h, a.remotes.second!)[`refs/heads/${name}`]).toBe(head);
+      expect({ ...outcome(response), newObjectId: response.result?.push?.newObjectId }).toEqual({ ...SUCCEEDED, newObjectId: head });
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "matching gives the panel; a chosen destination pushes only the current branch with one full refspec and --no-follow-tags", SHELL, async () => {
     const a = own("topic", [["push.default", "matching"]]);
     const origin = refMap(a.h, a.remotes.origin!);

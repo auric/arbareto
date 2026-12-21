@@ -115,7 +115,7 @@ contracts/operations.md lists each new operation and process request with its fi
 ### D6 Create pull request (FR-024 to FR-029)
 
 - Renderer → shell command `openPullRequest { repositoryId, branch }`. The shell asks the service `resolvePullRequest`, gets `{ url, pushUrlCount }` or a refusal, checks that `url` starts with `https://github.com/` and holds only RFC 3986 unreserved, `%`, `/`, `.`, `?`, `=`, and the literal `...`, and then opens it through `links.rs`. The renderer never supplies a URL.
-- Service steps, each a `read` policy Git process: (1) `for-each-ref --format=%(push:remotename)%00%(push:remoteref)%00%(push) refs/heads/<branch>`; (2) `for-each-ref --format=%(refname) <push ref>` for existence; (3) `symbolic-ref --quiet refs/remotes/<remote>/HEAD` (exit 1 gives `NO_REMOTE_HEAD`); (4) `remote get-url --push --all <remote>`. The parse of research R5 then builds the URL.
+- Service steps, each a `read` policy Git process: (1) the 003 push record `for-each-ref`, `config list --show-scope --show-origin -z`, and `remote`, then the 003 push destination rule; (2) `for-each-ref` of the remote-tracking reference for existence; (3) `symbolic-ref --quiet refs/remotes/<remote>/HEAD` (exit 1 gives `NO_REMOTE_HEAD`); (4) `remote get-url --push --all <remote>`. The parse of research R5 then builds the URL.
 - The References sidebar local-branch menu and the Repository menu both call it. The menu item shows its unavailable reason from a `reviewPullRequest` read when the menu opens, so the user sees the reason before a selection.
 
 ### D7 Fonts (FR-017 to FR-020)

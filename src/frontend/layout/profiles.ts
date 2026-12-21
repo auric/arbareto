@@ -58,6 +58,8 @@ export function metrics(density: Density, textScale: number) {
     statusAreaMin: bar + 2 * row,
     trayMin: (c ? 144 : 160) + g,
     trayDefault: c ? 168 : 192,
+    // plan.md "Section minima", the constrained tray: the composer border (1) and padding (16), the heading line, the row gap (4), the field border (2), and two message lines with the field padding (8).
+    trayFieldMin: 31 + 3 * helpLine,
     wideComparisonMin: 240 + 2 * g,
     narrowComparisonMin: 220 + 2 * g,
     // The constrained comparison region grows through its heading and toolbar, as the narrow minimum does.
@@ -79,20 +81,18 @@ export function metrics(density: Density, textScale: number) {
   };
 }
 
-/** plan.md has no header row count for this width and text size. T157 measures it. */
+/** plan.md has no header row reserve for a width below 720 DIPs or a text scale outside 1 to 2.25. */
 export class UnmeasuredLayoutError extends RangeError {
   readonly code = "HEADER_ROWS_UNMEASURED";
   constructor(readonly width: number, readonly textScale: number) {
-    super(`No measured header row count for width ${width} at text scale ${textScale}.`);
+    super(`No header row reserve for width ${width} at text scale ${textScale}.`);
   }
 }
 
-/** Only the plan.md header row estimates: one row from 960 DIPs at 100% text, two at 720 DIPs, and two at 225% text. */
+/** The plan.md "Height budget" header row reserve, not the live row count: one row at 100% text from 960 DIPs, and two at every other width and text size. */
 export function headerRows(width: number, textScale: number): number {
-  if (textScale === 1 && width >= NARROW_WIDTH) return 1;
-  if (textScale === 1 && width === NATIVE_MINIMUM.width) return 2;
-  if (textScale === 2.25 && width >= NATIVE_MINIMUM.width) return 2;
-  throw new UnmeasuredLayoutError(width, textScale);
+  if (!(width >= NATIVE_MINIMUM.width && textScale >= 1 && textScale <= 2.25)) throw new UnmeasuredLayoutError(width, textScale);
+  return textScale === 1 && width >= NARROW_WIDTH ? 1 : 2;
 }
 
 const fixedRows = (m: Metrics, rows: number) => rows * m.header + m.statusBar;
@@ -112,15 +112,7 @@ export function layoutFloor(profile: "wide" | "narrow", textScale: number, densi
 export function chooseProfile(client: Size, textScale: number, density: Density): Profile {
   if (client.width < NARROW_WIDTH) return "constrained";
   const profile = client.width >= WIDE_WIDTH ? "wide" : "narrow";
-  let rows: number;
-  try {
-    rows = headerRows(client.width, textScale);
-  } catch (error) {
-    // plan.md "Height budget": a measurement can require the constrained profile above the nominal floor.
-    if (error instanceof UnmeasuredLayoutError) return "constrained";
-    throw error;
-  }
-  return client.height >= layoutFloor(profile, textScale, density, rows) ? profile : "constrained";
+  return client.height >= layoutFloor(profile, textScale, density, headerRows(client.width, textScale)) ? profile : "constrained";
 }
 
 /** The work area height between the header rows and the status bar. */
@@ -183,7 +175,7 @@ export type ClampInput = FitInput & { fileBand: number; tray: number; dock?: num
 /** `list` and `dock` exist in the wide and narrow profiles. `scrolls` is true only when the constrained work area cannot hold the reduced pane minima. */
 export type ClampResult = { list?: number; dock?: number; fileBand?: number; tray: number; comparison: number; scrolls?: boolean };
 
-/** The constrained pane height: the work area less the band rows and the status area. A size without a plan.md header row count takes two rows. */
+/** The constrained pane height: the work area less the band rows and the status area. A width below 720 DIPs, which has no header row reserve, takes two rows. */
 function constrainedContent(input: FitInput, m: Metrics): number {
   let rows = 2;
   try {
@@ -209,7 +201,7 @@ export function clampPanes(input: ClampInput): ClampResult {
     // The references heading row, the history list, and the commit panel heading come first. The file band shrinks first, then the tray, then the comparison.
     const rest = constrainedContent(input, m) - m.referencesCollapsed - m.historyListMin - m.paneHeading;
     const fileBand = clamp(rest - m.constrainedRegionMin - m.trayMin, m.reducedPaneMin, bandMin);
-    const tray = clamp(rest - m.constrainedRegionMin - fileBand, m.reducedPaneMin, m.trayMin);
+    const tray = clamp(rest - m.constrainedRegionMin - fileBand, m.trayFieldMin, m.trayMin);
     const comparison = Math.max(m.reducedPaneMin, rest - fileBand - tray);
     return { fileBand, tray, comparison, scrolls: fileBand + tray + comparison > rest };
   }

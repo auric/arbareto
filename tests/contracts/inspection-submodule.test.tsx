@@ -296,6 +296,26 @@ describe("the list after an Add run and after Refresh (025 FR-006, 004 plan.md D
     expect(double.count("reviewSubmodules")).toBe(lists + 1);
   });
 
+  // The run arms a list for the next snapshot ID. The Refresh lists the rows itself, after its stash reply.
+  test("an update run that ends during a Refresh sends reviewSubmodules once, after the readStashes reply", async () => {
+    const { world, double } = await setup([{ path: "lib", action: "move" }], { answers: { readStashes: stashes([STASH]) } });
+    await click(button("Update submodules"));
+    await settle();
+    world.answers.readWorkspace = undefined;
+    world.answers.readStashes = undefined;
+    await click(button("Refresh"));
+    const refresh = double.pending("readWorkspace")!;
+    await answer(double.pending("updateSubmodules"), succeeded({ rows: [] }));
+    const lists = double.count("reviewSubmodules");
+    const shown = snapshot(world);
+    await answer(refresh, succeeded(shown));
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    for (const read of double.calls.filter((c) => c.operation === "readWorkspace" && !c.done)) await answer(read, succeeded(shown));
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    for (const read of double.calls.filter((c) => c.operation === "readStashes" && !c.done)) await answer(read, stashes([STASH])());
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+  });
+
   // Tasks.md T129 (feature 015): the last page shows the snapshot while the stash read is pending.
   test("a paged Refresh whose last page comes before the readStashes reply lists the rows once, after that reply", async () => {
     const { world, double } = await setup([{ path: "lib" }], { entries: [entry("unstaged", "a.txt")], answers: { readStashes: stashes([STASH]) } });

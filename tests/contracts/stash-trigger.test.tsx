@@ -176,6 +176,10 @@ describe("the `followed` wait of a Refresh (budget B7)", () => {
   test("a repository open does not take the wait: the reply of the old read ends it", async () => {
     const s = await waiting();
     s.requests.open({ repositoryId: crypto.randomUUID(), generation: 1, worktreeKey: "f".repeat(64) });
+    await s.resolve(s.of("readWorkspace")[2], next());
+    expect(s.of("readRefs")).toHaveLength(3);
+    expect(s.wait.ended).toBe(false);
+    // The refs read of the new repository stays pending.
     await s.resolve(s.of("readRefs")[1], reply("canceled", undefined));
     expect(s.wait.ended).toBe(true);
   });

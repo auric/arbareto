@@ -127,6 +127,8 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
   // The snapshot ID after which the next read lists the rows again. Undefined: no list waits.
   const listAfter = useRef<string | null | undefined>(undefined);
   const listedFor = useRef<string | null>(null);
+  // The newest `refreshed` read whose list waits for `followed`. No armed list goes out before it.
+  const refreshing = useRef<object | null>(null);
 
   const same = (target: Target) => latest.current.current()?.target.repositoryId === target.repositoryId;
   const patch = (target: Target, change: (s: GroupState) => GroupState) => setState((s) => (s.repositoryId === target.repositoryId ? change(s) : s));
@@ -186,13 +188,14 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
   // FR-077: the rows show at rest. The first read of a registration lists them, and so does the first read after a run or a Refresh.
   const { repositoryId, snapshotId } = options;
   useEffect(() => {
-    if (repositoryId === null || snapshotId === null) return;
+    // A service restart can leave the read without a reply, so the wait ends here.
+    if (repositoryId === null || snapshotId === null) return void (refreshing.current = null);
     if (listedFor.current !== repositoryId) {
       listedFor.current = repositoryId;
       listAfter.current = undefined;
       return list();
     }
-    if (listAfter.current !== undefined && listAfter.current !== snapshotId) {
+    if (refreshing.current === null && listAfter.current !== undefined && listAfter.current !== snapshotId) {
       listAfter.current = undefined;
       list();
     }
@@ -273,18 +276,21 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
       if (read === undefined) return void (listAfter.current = shownId());
       // An equal full read keeps the snapshot ID (contract §8), so the end of the read itself starts the list. A paged read shows its snapshot after the last page.
       const id = latest.current.repositoryId;
-      // This read replaces a list that still waits. An early list of its new snapshot ID would go out before `followed`.
-      const waiting = listAfter.current;
-      listAfter.current = undefined;
+      const token = {};
+      refreshing.current = token;
       void read.then((snapshotId) => {
         if (latest.current.repositoryId !== id) return;
         const before = shownId();
-        // A failed read lists nothing by itself. A new snapshot ID since `waiting` then still needs its list.
-        const missed = snapshotId === null && waiting !== undefined && waiting !== before;
         void followed.then(() => {
           if (latest.current.repositoryId !== id) return;
-          if (missed || (snapshotId !== null && before === snapshotId) || shownId() !== before) list();
-          else listAfter.current = before;
+          if (refreshing.current === token) refreshing.current = null;
+          const now = shownId();
+          // A new snapshot ID came after an armed list. The list below replaces it, also when this read failed.
+          const owed = listAfter.current !== undefined && listAfter.current !== now;
+          if ((snapshotId === null && owed) || (snapshotId !== null && before === snapshotId) || now !== before) {
+            if (owed) listAfter.current = undefined;
+            list();
+          } else listAfter.current = before;
         });
       });
     },

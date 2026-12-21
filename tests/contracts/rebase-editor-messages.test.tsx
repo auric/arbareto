@@ -68,6 +68,65 @@ test("a typed group message stays when the group end changes, and a typed Reword
   expect(field()!.value).toBe("Kept\n");
 });
 
+test("a typed Reword message is part of the group message", async () => {
+  const m = await mount();
+  await press(list(), "r");
+  await type("Better title\n");
+  await press(list(), "ArrowDown");
+  await press(list(), "s");
+  expect(field()!.value).toBe("Better title\n\nTitle 2\n\nBody 2\n");
+  await click(button(START));
+  expect(m.started[0]!.messages).toEqual([{ oid: id(2), text: "Better title\n\nTitle 2\n\nBody 2\n" }]);
+  // Without the Reword, Git uses the original message.
+  await press(list(), "Home");
+  await press(list(), "p");
+  expect(field()!.value).toStartWith("Title 1\n");
+});
+
+test("a typed group message never moves to other commits, and comes back with the same group", async () => {
+  const m = await mount();
+  await press(list(), "ArrowDown");
+  await press(list(), "s");
+  await type("One and two\n");
+  await press(list(), "p");
+  await press(list(), "ArrowDown");
+  await press(list(), "s");
+  await press(list(), "ArrowUp");
+  await press(list(), "d");
+  const other = "Title 1\n\nBody 1\n\nTitle 3\n\nBody 3\n";
+  await click(option(3));
+  expect(field()!.value).toBe(other);
+  await click(button(START));
+  expect(m.started[0]!.messages).toEqual([{ oid: id(3), text: other }]);
+  await press(list(), "f");
+  await click(option(2));
+  await press(list(), "s");
+  expect(field()!.value).toBe("One and two\n");
+  // "Fixup, use message" gives its message too, so the group is another one.
+  await click(option(3));
+  await press(list(), "c");
+  expect(field()!.value).not.toBe("One and two\n");
+});
+
+test("a new range during a composition keeps the focus in the panel and Start available", async () => {
+  const auto = (digest: string, ...rest: number[]) => range({ digest: digest.repeat(64), commits: [1, 2, ...rest].map((n) => commit(n)), autoSquash: { value: true, scope: "local", file: ".git/config" }, autosquashOrder: order([1, "pick"], [2, "squash"], ...rest.map((n) => [n, "squash"] as [number, "squash"])) });
+  const m = await mount(auto("a"));
+  await press(list(), "Enter");
+  await act(async () => void field()!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
+  expect(reasons()).toEqual(["Text input is still composing."]);
+  await m.update({ state: { kind: "ready", range: auto("b", 3) } });
+  expect(focused()).toBe(1);
+  expect(reasons()).toEqual([]);
+});
+
+test("the message field is read-only while the rebase runs", async () => {
+  const m = await mount();
+  await press(list(), "r");
+  expect(field()!.readOnly).toBe(false);
+  await m.update({ running: true });
+  expect(field()!.readOnly).toBe(true);
+});
+
 test("a hidden typed message still counts as a change, so Close asks first", async () => {
   const m = await mount();
   await press(list(), "r");

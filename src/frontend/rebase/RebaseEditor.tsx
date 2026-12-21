@@ -6,7 +6,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 // Type-only imports keep zod out of the renderer bundle.
 import type { RebaseRange, RebaseRowAction } from "../../contracts/envelope";
-import { countsOf, nothingToChange } from "../../contracts/rebase-todo";
+import { PUBLIC_REQUEST_BYTES } from "../../contracts/limits";
+import { countsOf, MERGES_ACTIONS, nothingToChange } from "../../contracts/rebase-todo";
 import type { createBridge } from "../bridge";
 import { DockedPanel } from "../components/docked-panel";
 import { RunningTooltip } from "../components/running-tooltip";
@@ -16,7 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import { Splitter } from "../layout/Splitter";
 import { shortRef } from "../refs/ReferencesSidebar";
-import { actionReason, createFields, editorReducer, fitsMerges, isFixed, listChanged, listEdited, MERGES_ACTIONS, openEditor, paneOf, reviewEditor, type EditorEvent, type EditorState } from "./editor-state";
+import { actionReason, createFields, editorReducer, fitsMerges, isFixed, listChanged, listEdited, openEditor, paneOf, reviewEditor, type EditorEvent, type EditorState } from "./editor-state";
 import { ACTION_TEXTS, ACTIONS, TEXTS } from "./texts";
 import { ACTION_ICONS, TodoList, type MenuRequest } from "./TodoList";
 
@@ -46,10 +47,14 @@ export type RebaseEditorProps = {
   operationRunning: boolean;
   /** `metrics(density, textScale).row`. */
   rowHeight: number;
+  /** The `repositoryGeneration` of the start request. The editor needs it for the exact request size. */
+  generation: number;
   /** The Windows text size factor. */
   textScale: number;
   /** Start is the confirmation (FR-022). */
   onStart(payload: StartPayload): void;
+  /** True while the list has changes that an unmount loses, and false after the unmount. The dock asks before it replaces the panel. */
+  onEdited(edited: boolean): void;
   /** Reads the range again. The user already confirmed the discard. */
   onReload(): void;
   /** Removes the panel. The user already confirmed the discard. */
@@ -65,12 +70,21 @@ const PANE_MIN = 260;
 /** Approved board M2: at 225% the rows take two lines at every width. */
 const STACKED_SCALE = 2.25;
 
+/** The UTF-8 bytes of the request that `bridge.ts` `send` encodes. The session and request IDs are UUIDs. */
+function requestBytes(payload: StartPayload, generation: number): number {
+  // JSON takes at most 6 bytes for a UTF-16 unit. Each row and each message key takes less than 200 bytes.
+  const most = 1_000 + (payload.rows.length + payload.messages.length) * 200 + payload.messages.reduce((sum, { text }) => sum + text.length * 6, 0);
+  if (most <= PUBLIC_REQUEST_BYTES) return most;
+  const id = "0".repeat(36);
+  return new TextEncoder().encode(JSON.stringify({ version: 1, sessionId: id, repositoryId: id, repositoryGeneration: generation, payload, requestId: id, operation: "reviewWorkbench" })).length;
+}
+
 type Confirm = { event: EditorEvent; rebuilds: boolean; then?: "close" | "reload" };
 
-const reduce = (state: EditorState | null, event: EditorEvent) => (event.type === "open" ? openEditor(event.range) : state === null ? null : editorReducer(state, event));
+const reduce = (state: EditorState | null, event: EditorEvent | { type: "open"; range: RebaseRange }) => (event.type === "open" ? openEditor(event.range) : state === null ? null : editorReducer(state, event));
 
 /** The docked todo editor. */
-export function RebaseEditor({ branch, base, state, running, stale: staleRun, failure, blockedReason, operationRunning, rowHeight, textScale, onStart, onReload, onClose, opener }: RebaseEditorProps) {
+export function RebaseEditor({ branch, base, state, running, stale: staleRun, failure, blockedReason, operationRunning, rowHeight, generation, textScale, onStart, onEdited, onReload, onClose, opener }: RebaseEditorProps) {
   const read = state.kind === "ready" ? state.range : null;
   const [editor, dispatch] = useReducer(reduce, read, (range) => (range === null ? null : openEditor(range)));
   const moved = read !== null && editor !== null && read.digest !== editor.range.digest;
@@ -82,19 +96,38 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
   const range = s?.range ?? null;
   const byId = useMemo(() => new Map(range?.commits.map((commit) => [commit.oid, commit])), [range]);
   const fieldsOf = useMemo(() => createFields(byId), [byId]);
-  const fields = useMemo(() => (s === null ? [] : fieldsOf(s.rows)), [fieldsOf, s?.rows]);
+  const fields = useMemo(() => (s === null ? [] : fieldsOf(s.rows, s.drafts)), [fieldsOf, s?.rows, s?.drafts]);
   // The digest leaves out `clean`, so the newest read of the same range gives it.
   const clean = read !== null && !moved ? read.clean : (range?.clean ?? true);
   const review = useMemo(() => (s === null ? null : reviewEditor(s, clean, fields, byId)), [s, clean, fields, byId]);
 
+  const edited = editor !== null && listChanged(editor);
+  const report = useRef(onEdited);
+  report.current = onEdited;
+  useLayoutEffect(() => {
+    if (!edited) return;
+    report.current(true);
+    return () => report.current(false);
+  }, [edited]);
+
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
-  const [said, setSaid] = useState("");
+  // The count makes a new element, so a repeated text is announced again.
+  const [said, announce] = useReducer((last: { n: number; text: string }, text: string) => ({ n: last.n + 1, text }), { n: 0, text: "" });
   const [composing, setComposing] = useState(false);
   const [width, setWidth] = useState(0);
   const [paneWidth, setPaneWidth] = useState<number | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  const fieldRef = useCallback((element: HTMLTextAreaElement) => {
+    field.current = element;
+    return () => {
+      field.current = null;
+      // A field that leaves during a composition sends no end event, and its focus would fall to the body.
+      setComposing(false);
+      if (document.activeElement === element) list.current?.focus();
+    };
+  }, []);
   const closeButton = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLDivElement>(null);
@@ -110,8 +143,6 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
     // A later phase takes the focus only when the replaced content held it.
     if (!mounted.current || at === null || at === document.body || at === closeButton.current) (phase === "ready" ? list.current : closeButton.current)?.focus();
     mounted.current = true;
-    // A field that leaves during a composition sends no end event.
-    setComposing(false);
   }, [phase]);
   useEffect(() => {
     const element = main.current;
@@ -124,6 +155,14 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
     return () => observer.disconnect();
   }, [phase]);
 
+  const payload = useMemo<StartPayload | null>(
+    () => (s === null || review === null ? null : { action: "interactive-rebase", base: s.range.base, digest: s.range.digest, rows: [...s.rows], messages: review.messages, rebaseMerges: s.rebaseMerges, confirmPublished: s.confirmPublished }),
+    [s, review],
+  );
+  const ready = useMemo(() => {
+    const reasons = review?.reasons ?? [];
+    return reasons.length > 0 || payload === null || requestBytes(payload, generation) <= PUBLIC_REQUEST_BYTES ? reasons : [TEXTS.requestSize];
+  }, [review, payload, generation]);
   const reasons = running
     ? [TEXTS.running]
     : stale
@@ -132,12 +171,11 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
         ? [blockedReason]
         : composing
           ? [TEXTS.composing]
-          : (review?.reasons ?? []);
+          : ready;
   const quiet = running || (!stale && blockedReason !== null && operationRunning);
 
   function start() {
-    if (s === null || review === null || reasons.length > 0) return;
-    onStart({ action: "interactive-rebase", base: s.range.base, digest: s.range.digest, rows: s.rows.map((row) => ({ ...row })), messages: review.messages, rebaseMerges: s.rebaseMerges, confirmPublished: s.confirmPublished });
+    if (payload !== null && reasons.length === 0) onStart(payload);
   }
 
   function ask(next: Confirm, from = document.activeElement) {
@@ -150,11 +188,10 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
     if (then === "reload") onReload();
   }
   function requestClose() {
-    const at = document.activeElement;
     // `DockedPanel` gives the focus to the opener after a close request, also when the panel stays.
-    if (running) queueMicrotask(() => at instanceof HTMLElement && at.focus());
+    const at = document.activeElement;
     // A dialog that opens inside the Escape event gets the same event at `document` and closes again, so it opens in the next task.
-    else if (s !== null && listChanged(s)) setTimeout(() => ask({ event: { type: "reset" }, rebuilds: false, then: "close" }, at));
+    if (edited) setTimeout(() => ask({ event: { type: "reset" }, rebuilds: false, then: "close" }, at));
     else onClose();
   }
   const discard = (next: Confirm, needed: boolean) => (needed ? ask(next) : apply(next));
@@ -166,22 +203,22 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
     if (s === null || running) return;
     const index = s.rows.findIndex((row) => row.oid === oid);
     const reason = actionReason(s, index, action, byId);
-    if (reason !== null) return setSaid(reason);
+    if (reason !== null) return announce(reason);
     dispatch({ type: "action", oid, action });
-    setSaid(TEXTS.changed(oid, action));
+    announce(TEXTS.changed(oid, action));
   }, []);
   const move = useCallback((from: number, to: number) => {
     const { s, running } = live.current;
     if (s === null || running) return;
-    if (s.rebaseMerges) return setSaid(TEXTS.rebaseMergesNote);
+    if (s.rebaseMerges) return announce(TEXTS.rebaseMergesNote);
     dispatch({ type: "move", from, to });
-    setSaid(TEXTS.moved(s.rows[from]!.oid, to + 1, s.rows.length));
+    announce(TEXTS.moved(s.rows[from]!.oid, to + 1, s.rows.length));
   }, []);
   const focusRow = useCallback((oid: string) => dispatch({ type: "focus", oid }), []);
   const openMenu = useCallback((request: MenuRequest) => {
     const { s, byId, running } = live.current;
     if (s === null || running) return;
-    if (isFixed(s, byId.get(request.oid)!)) return setSaid(TEXTS.mergeRow);
+    if (isFixed(s.rebaseMerges, byId.get(request.oid)!)) return announce(TEXTS.mergeRow);
     setMenu(request);
   }, []);
   const enter = useCallback(() => field.current?.focus(), []);
@@ -206,7 +243,7 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
           if (!event.repeat) start();
         }}
       >
-        <DockedPanel title={TEXTS.title(branch, base.oid, base.title)} icon={ArrangeIcon} closeLabel={TEXTS.closePanel} opener={opener} onClose={requestClose}>
+        <DockedPanel title={TEXTS.title(branch, base.oid, base.title)} icon={ArrangeIcon} closeLabel={TEXTS.closePanel} opener={opener} closeReason={running ? TEXTS.running : null} onClose={requestClose}>
           {state.kind === "loading" ? (
             <p role="status" className="flex items-center gap-1.5">
               <HugeiconsIcon icon={Loading03Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 animate-spin text-muted-text motion-reduce:animate-none" />
@@ -299,7 +336,7 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
                       <textarea
                         key={shown.field.draft}
                         id={ids.message}
-                        ref={field}
+                        ref={fieldRef}
                         value={text}
                         readOnly={running}
                         spellCheck={false}
@@ -377,7 +414,7 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
             )}
           </div>
           <p role="status" data-slot="rebase-live" className="sr-only">
-            {said}
+            <span key={said.n}>{said.text}</span>
           </p>
         </DockedPanel>
       </div>

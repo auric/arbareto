@@ -5,27 +5,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { reviewRule } from "../../src/contracts/rebase-todo";
 import type { RebaseRowAction } from "../../src/contracts/envelope";
-import { accepts, commit, dialog, field, focused, id, list, live, mount, off, option, options, order, range, reasons, rows, short, slot, slotText } from "./rebase-editor-fake";
+import { accepts, commit, dialog, field, focused, id, list, live, mount, off, option, options, order, range, reasons, rows, short, sizeList, slot, slotText, type } from "./rebase-editor-fake";
 import { button, click, press, settle, text } from "./sync-fake";
 
 // tasks.md T019 (feature 023) without the commit menu item and the FR-003 reason. Spec FR-010 to FR-012, FR-015 to FR-017, FR-021 to FR-024, FR-047, FR-063, FR-064.
 
+const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
+const { createBridge } = await import("../../src/frontend/bridge");
 const { RANGE_REFUSAL_TEXTS, TEXTS } = await import("../../src/frontend/rebase/texts");
 const { createFields, editorReducer, openEditor, reviewEditor } = await import("../../src/frontend/rebase/editor-state");
 
 const START = "Start rebase (Ctrl+Enter)";
-/** happy-dom has no layout. Gives each element a height and a box at the top of the page, and returns the restore function. */
-function sizeList(height: number): () => void {
-  const proto = HTMLElement.prototype;
-  const box = proto.getBoundingClientRect;
-  const saved = (["offsetHeight", "clientHeight"] as const).map((key) => [key, Object.getOwnPropertyDescriptor(proto, key)] as const);
-  for (const [key] of saved) Object.defineProperty(proto, key, { configurable: true, get: () => height });
-  proto.getBoundingClientRect = () => new DOMRect(0, 0, 400, height);
-  return () => {
-    proto.getBoundingClientRect = box;
-    for (const [key, descriptor] of saved) descriptor === undefined ? Reflect.deleteProperty(proto, key) : Object.defineProperty(proto, key, descriptor);
-  };
-}
 const ctrlEnter = (element: Element) => press(element, "Enter", { ctrlKey: true });
 
 describe("rows and keys (FR-010 to FR-012)", () => {
@@ -67,6 +57,22 @@ describe("rows and keys (FR-010 to FR-012)", () => {
     expect(rows()[0]).toBe("2:pick");
     expect(focused()).toBe(2);
     expect(live()).toBe(`Moved ${short(2)} to position 1 of 5.`);
+  });
+
+  test("the same move after Reset list is announced again, once for each change", async () => {
+    await mount();
+    let added = 0;
+    const observer = new MutationObserver((records) => void (added += records.reduce((n, r) => n + r.addedNodes.length, 0)));
+    observer.observe(slot("rebase-live")!, { childList: true, subtree: true });
+    await press(list(), "ArrowDown", { altKey: true });
+    expect(added).toBe(1);
+    const first = live();
+    await click(button("Reset list"));
+    await click(button("Discard"));
+    await press(list(), "ArrowDown", { altKey: true });
+    expect(live()).toBe(first);
+    expect(added).toBe(2);
+    observer.disconnect();
   });
 
   test("P, R, E, S, F, C, and D set the action and announce it. A modifier or a composition does not", async () => {
@@ -165,6 +171,61 @@ describe("drag (FR-012)", () => {
   });
 });
 
+describe("a new range during a drag (FR-012)", () => {
+  test("the drop moves the dragged commit, and a commit that is gone ends the drag", async () => {
+    const restore = sizeList(260);
+    const pointer = async (target: Element, name: string, clientY: number) => {
+      await act(async () => void target.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerId: 7, button: 0, clientY })));
+      await settle();
+    };
+    const handle = (n: number) => option(n).querySelector('[data-slot="todo-handle"]')!;
+    const next = (digest: string, ...ns: number[]) => ({ state: { kind: "ready" as const, range: range({ digest: digest.repeat(64), commits: ns.map((n) => commit(n)), autosquashOrder: order(...ns.map((n) => [n, "pick"] as [number, "pick"])) }) } });
+    const m = await mount();
+    await pointer(handle(4), "pointerdown", 90);
+    await pointer(list(), "pointermove", 28);
+    await m.update(next("b", 9, 1, 2, 3, 4, 5));
+    await pointer(list(), "pointerup", 28);
+    expect(rows()).toEqual(["9:pick", "4:pick", "1:pick", "2:pick", "3:pick", "5:pick"]);
+    expect(live()).toBe(`Moved ${short(4)} to position 2 of 6.`);
+    await click(button("Reset list"));
+    await click(button("Discard"));
+    await pointer(handle(4), "pointerdown", 116);
+    await pointer(list(), "pointermove", 28);
+    expect(slot("drop-line")).not.toBeNull();
+    await m.update(next("c", 1, 2, 3));
+    expect(slot("drop-line")).toBeNull();
+    await pointer(list(), "pointerup", 28);
+    expect(rows()).toEqual(["1:pick", "2:pick", "3:pick"]);
+    // The next drag works.
+    await pointer(handle(3), "pointerdown", 64);
+    await pointer(list(), "pointermove", 2);
+    await pointer(list(), "pointerup", 2);
+    expect(rows()).toEqual(["3:pick", "1:pick", "2:pick"]);
+    restore();
+  });
+
+  test("the active row scrolls into view, and the drop line follows the scroll", async () => {
+    const restore = sizeList(260);
+    await mount(range({}, 40));
+    await press(list(), "End");
+    expect(list().scrollTop).toBe(40 * 26 - 260);
+    await press(list(), "Home");
+    expect(list().scrollTop).toBe(0);
+    for (let i = 0; i < 10; i++) await press(list(), "ArrowDown", { altKey: i % 2 === 1 });
+    expect(list().scrollTop).toBe(26);
+    list().scrollTop = 0;
+    await act(async () => void option(2).querySelector('[data-slot="todo-handle"]')!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 7, button: 0, clientY: 40 })));
+    await act(async () => void list().dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 7, clientY: 130 })));
+    expect(slot("drop-line")!.style.top).toBe(`${5 * 26 - 1}px`);
+    await act(async () => {
+      list().scrollTop = 52;
+      list().dispatchEvent(new Event("scroll"));
+    });
+    expect(slot("drop-line")!.style.top).toBe(`${7 * 26 - 1}px`);
+    restore();
+  });
+});
+
 describe("Start (FR-015, FR-016, FR-022, FR-023)", () => {
   test("an unchanged list hides the summary, keeps Reset list off, and gives Nothing to change", async () => {
     const m = await mount();
@@ -194,6 +255,61 @@ describe("Start (FR-015, FR-016, FR-022, FR-023)", () => {
     // The key also works outside the list, such as on the close button of the head.
     await ctrlEnter(button("Close interactive rebase panel"));
     expect(m.started).toEqual([payload, payload, payload]);
+  });
+
+  test("Start sends the rows in the order on the screen, after key moves and a drag of an autosquash list", async () => {
+    const restore = sizeList(260);
+    const m = await mount(range({ autoSquash: { value: true, scope: "local", file: ".git/config" }, autosquashOrder: order([1, "pick"], [4, "fixup"], [2, "pick"], [3, "pick"], [5, "pick"]) }));
+    const sent = async () => {
+      await click(button(START));
+      return m.started.at(-1)!.rows.map((row) => `${Number.parseInt(row.oid.slice(0, 4), 16)}:${row.action}`);
+    };
+    expect(await sent()).toEqual(["1:pick", "4:fixup", "2:pick", "3:pick", "5:pick"]);
+    await press(list(), "End");
+    await press(list(), "ArrowUp", { altKey: true });
+    expect(await sent()).toEqual(["1:pick", "4:fixup", "2:pick", "5:pick", "3:pick"]);
+    const pointer = (target: Element, name: string, clientY: number) => act(async () => void target.dispatchEvent(new PointerEvent(name, { bubbles: true, pointerId: 7, button: 0, clientY })));
+    await pointer(option(2).querySelector('[data-slot="todo-handle"]')!, "pointerdown", 64);
+    await pointer(list(), "pointermove", 130);
+    await pointer(list(), "pointerup", 130);
+    expect(await sent()).toEqual(["1:pick", "4:fixup", "5:pick", "3:pick", "2:pick"]);
+    expect(await sent()).toEqual(rows());
+    restore();
+  });
+
+  test("the reason for a request above 2 MiB shows at the exact size that the bridge encodes", async () => {
+    let bytes = 0;
+    mockIPC((command, args) => {
+      if (command === "current_session") return { requestId: null, state: "succeeded", result: { sessionId: crypto.randomUUID() } };
+      if (command === "review_workbench") bytes = (args as unknown as Uint8Array).length;
+      return { requestId: null, state: "rejected", code: "SERVICE_UNAVAILABLE" };
+    });
+    const bridge = createBridge();
+    // The quotes and the euro signs take more bytes than characters.
+    const m = await mount(range({ commits: Array.from({ length: 40 }, (_, i) => commit(i + 1, { message: `"\u20ac${"x".repeat(60_000)}\n` })) }, 40), { generation: 12_345 });
+    const send = async () => {
+      await click(button(START));
+      await bridge.reviewWorkbench({ repositoryId: crypto.randomUUID(), repositoryGeneration: 12_345 }, m.started.at(-1)!);
+      return bytes;
+    };
+    for (let i = 0; i < 34; i++) {
+      await press(list(), "r");
+      await press(list(), "ArrowDown");
+    }
+    const left = 2 * 1024 * 1024 - (await send());
+    expect(left).toBeGreaterThan(300);
+    await press(list(), "r");
+    // The new field starts with its own message, so the sample text gives the size of the key.
+    await type("y");
+    const small = await send();
+    await type("y".repeat(1 + 2 * 1024 * 1024 - small));
+    expect(await send()).toBe(2 * 1024 * 1024);
+    const count = m.started.length;
+    await type("y".repeat(2 + 2 * 1024 * 1024 - small));
+    expect(reasons()).toEqual(["Arbareto sends at most 2 MiB to start a rebase. Shorten a message, or use fewer Reword and Squash actions."]);
+    await click(button(START));
+    expect(m.started).toHaveLength(count);
+    clearMocks();
   });
 
   test("a first kept row that folds keeps Start off and marks the row", async () => {
@@ -246,10 +362,10 @@ describe("Start (FR-015, FR-016, FR-022, FR-023)", () => {
       const byId = new Map(r.commits.map((c) => [c.oid, c]));
       let s = openEditor(r);
       for (let k = next(6); k > 0; k--) s = editorReducer(s, next(3) === 0 ? { type: "move", from: next(4), to: next(4) } : { type: "action", oid: id(1 + next(4)), action: actions[next(7)]! });
-      for (const f of createFields(byId)(s.rows)) if (next(3) === 0) s = editorReducer(s, { type: "message", draft: f.draft, text: texts[next(texts.length)]!, prefill: f.prefill });
+      for (const f of createFields(byId)(s.rows, s.drafts)) if (next(3) === 0) s = editorReducer(s, { type: "message", draft: f.draft, text: texts[next(texts.length)]!, prefill: f.prefill });
       if (next(2) === 0) s = editorReducer(s, { type: "confirmPublished", on: true });
       if (merges && next(2) === 0) s = editorReducer(s, { type: "rebaseMerges", on: true });
-      const review = reviewEditor(s, r.clean, createFields(byId)(s.rows), byId);
+      const review = reviewEditor(s, r.clean, createFields(byId)(s.rows, s.drafts), byId);
       const sent = accepts({ action: "interactive-rebase", base: r.base, digest: r.digest, rows: [...s.rows], messages: review.messages, rebaseMerges: s.rebaseMerges, confirmPublished: s.confirmPublished });
       const rule = sent ? reviewRule(r, { ...s, messages: review.messages }) : "schema";
       refused.add(rule);
@@ -277,6 +393,36 @@ describe("discard (FR-017)", () => {
     expect(rows()[0]).toBe("1:pick");
     expect(off(button("Reset list"))).toBe(true);
     expect(m.events).toEqual([]);
+  });
+
+  test("onEdited reports each change of the state, and false at the unmount", async () => {
+    const m = await mount();
+    expect(m.edits).toEqual([]);
+    await press(list(), "d");
+    await press(list(), "e");
+    expect(m.edits).toEqual([true]);
+    await press(list(), "p");
+    expect(m.edits).toEqual([true, false]);
+    await press(list(), "d");
+    await m.update({ state: { kind: "loading" } });
+    expect(m.edits).toEqual([true, false, true]);
+    await m.unmount();
+    expect(m.edits).toEqual([true, false, true, false]);
+  });
+
+  test("Close asks first while a read runs or after a refusal", async () => {
+    const m = await mount();
+    await press(list(), "d");
+    for (const state of [{ kind: "loading" as const }, { kind: "refused" as const, text: "No." }]) {
+      await m.update({ state });
+      await click(button("Close"));
+      await settle();
+      expect(dialog()).not.toBeNull();
+      await click(button("Cancel"));
+      expect(m.events).toEqual([]);
+    }
+    await m.update({ state: { kind: "ready", range: range() } });
+    expect(rows()[0]).toBe("1:drop");
   });
 
   test("Close of an unchanged list closes at once and returns the focus to the opener", async () => {
@@ -381,6 +527,13 @@ describe("states (FR-002, FR-021, FR-024)", () => {
     await press(list(), "ArrowDown", { altKey: true });
     await press(list(), "Escape");
     await ctrlEnter(list());
+    const head = button("Close interactive rebase panel");
+    expect(off(head)).toBe(true);
+    expect(head.getAttribute("aria-description")).toBe(TEXTS.running);
+    await click(head);
+    await click(document.querySelector('[role="switch"]')!);
+    expect(document.querySelector('[role="switch"]')!.getAttribute("aria-checked")).toBe("false");
+    expect(off(document.querySelector('[role="switch"]')!)).toBe(true);
     expect(rows()[0]).toBe("1:drop");
     expect(m.events).toEqual([]);
     expect(m.started).toEqual([]);
@@ -401,8 +554,8 @@ test("the refusal and result texts follow plan.md (FR-047, FR-064)", () => {
     "at-head": "No commits come after this commit.",
     "not-ancestor": "This commit is not on the current branch.",
     "range-limit": "The range is too large for the editor. Arbareto edits at most 1,000 commits and 4 MiB of commit data.",
-    "invalid-config": "A Git setting has a value that Git cannot read, so Git stops the rebase. Correct the setting first.",
-    "unknown-operation": "A Git operation is in progress. Finish it first.",
+    "invalid-config": "rebase.autoSquash holds an invalid value. Correct the setting first.",
+    "unknown-operation": "Arbareto cannot tell which operation is in progress. Finish it in a terminal.",
     OPERATION_IN_PROGRESS: "A Git operation is in progress. Finish it first.",
   });
   expect(TEXTS.done("topic", id(1), id(2))).toBe(`Rebased topic. It moved from ${short(1)} to ${short(2)}. The reflog keeps the old commits.`);
@@ -410,4 +563,34 @@ test("the refusal and result texts follow plan.md (FR-047, FR-064)", () => {
   expect(TEXTS.notStarted).toBe("Git stopped before the rebase started. The branch did not move.");
   expect(TEXTS.output).toBe("Git output");
   expect(field()).toBeNull();
+});
+
+test("DockedPanel: a close reason turns off Cancel, Close, and Escape, and the panel keeps the focus", async () => {
+  const { createRoot } = await import("react-dom/client");
+  const { DockedPanel } = await import("../../src/frontend/components/docked-panel");
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  let closed = 0;
+  const show = (closeReason: string | null) =>
+    act(async () =>
+      root.render(
+        <DockedPanel title="Sample" closeLabel="Close sample" primary={{ label: "Run", reason: null, onRun() {} }} closeReason={closeReason} onClose={() => void closed++}>
+          <p>Sample</p>
+        </DockedPanel>,
+      ),
+    );
+  await show("Busy.");
+  for (const label of ["Cancel", "Close sample"]) {
+    expect(off(button(label))).toBe(true);
+    expect(button(label).getAttribute("aria-description")).toBe("Busy.");
+    button(label).focus();
+    await click(button(label));
+    await press(button(label), "Escape");
+    expect(document.activeElement).toBe(button(label));
+  }
+  expect(closed).toBe(0);
+  await show(null);
+  await click(button("Cancel"));
+  expect(closed).toBe(1);
+  await act(async () => root.unmount());
 });

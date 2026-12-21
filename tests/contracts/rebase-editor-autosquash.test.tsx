@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { expect, test } from "bun:test";
-import { dialog, list, mount, off, order, range, reasons, rows, slot, slotText } from "./rebase-editor-fake";
+import { dialog, field, list, mount, off, order, range, reasons, rows, slot, slotText, type } from "./rebase-editor-fake";
 import { button, click, press, text } from "./sync-fake";
 
 // tasks.md T033 (feature 023). Spec FR-017, FR-018, FR-022.
@@ -63,6 +63,20 @@ test("the switch asks first on an edited list", async () => {
   await click(toggle());
   await click(button("Discard"));
   expect(rows()).toEqual(SORTED);
+});
+
+test("Reset list and the switch drop typed messages after the confirmation", async () => {
+  const m = await mount(range({ autosquashOrder: AUTO }, 3));
+  for (const change of [() => click(button("Reset list")), () => click(toggle())]) {
+    await press(list(), "r");
+    await type("Typed\n");
+    await change();
+    await click(button("Discard"));
+    expect(m.edits.at(-1)).toBe(toggle().getAttribute("aria-checked") === "true");
+    await press(list(), "r");
+    expect(field()!.value).toBe("Title 1\n\nBody 1\n");
+    await press(list(), "p");
+  }
 });
 
 test("without an order from Git, the switch is off and unavailable with its reason", async () => {

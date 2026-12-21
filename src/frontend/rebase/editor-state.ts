@@ -3,7 +3,7 @@
 
 import type { RebaseRange, RebaseRowAction } from "../../contracts/envelope";
 import { COMMIT_MESSAGE_BYTES } from "../../contracts/limits";
-import { foldsFirst, groupMessage, groupsOf, reviewRule, type Group, type RebaseRow } from "../../contracts/rebase-todo";
+import { BLANK, foldsFirst, groupMessage, groupsOf, MERGES_ACTIONS, reviewRule, type Group, type RebaseRow } from "../../contracts/rebase-todo";
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { TEXTS } from "./texts";
 
@@ -28,7 +28,6 @@ export type EditorState = {
 };
 
 export type EditorEvent =
-  | { type: "open"; range: RebaseRange }
   | { type: "reset" }
   | { type: "focus"; oid: string }
   | { type: "move"; from: number; to: number }
@@ -53,16 +52,14 @@ export const listChanged = (s: EditorState) => s.drafts.size > 0 || !sameRows(s.
 /** The user edited the list that the switches built (FR-018). */
 export const listEdited = (s: EditorState) => s.drafts.size > 0 || !sameRows(s.rows, s.baseline);
 
-export const MERGES_ACTIONS: ReadonlySet<RebaseRowAction> = new Set(["pick", "reword", "edit", "drop"]);
-const isMerge = (commit: Commit) => commit.parents.length > 1;
+/** A merge row in Rebase merges mode keeps Pick. */
+export const isFixed = (rebaseMerges: boolean, commit: Commit) => rebaseMerges && commit.parents.length > 1;
 
 /** Plan.md D3 "Rebase merges": the range order, the four actions, and fixed merge rows. */
-export const fitsMerges = (s: EditorState) => s.rows.every((row, i) => row.oid === s.range.commits[i]!.oid && MERGES_ACTIONS.has(row.action) && (row.action === "pick" || !isMerge(s.range.commits[i]!)));
+export const fitsMerges = (s: EditorState) => s.rows.every((row, i) => row.oid === s.range.commits[i]!.oid && MERGES_ACTIONS.has(row.action) && (row.action === "pick" || !isFixed(true, s.range.commits[i]!)));
 
 export function editorReducer(s: EditorState, event: EditorEvent): EditorState {
   switch (event.type) {
-    case "open":
-      return openEditor(event.range);
     case "reset":
       return { ...openEditor(s.range), active: s.active };
     case "focus":
@@ -99,19 +96,23 @@ export function editorReducer(s: EditorState, event: EditorEvent): EditorState {
 export type Field = { oid: string; draft: string; group: Group; prefill: string };
 
 /** The message fields of the rows. Each call keeps only the prefills of its own groups, so a key press rebuilds at most the changed groups. */
-export function createFields(byId: CommitMap): (rows: Rows) => Field[] {
+export function createFields(byId: CommitMap): (rows: Rows, drafts: EditorState["drafts"]) => Field[] {
   let kept = new Map<string, string>();
   const messageOf = (oid: string) => byId.get(oid)!.message;
-  return (rows) => {
+  return (rows, drafts) => {
     const next = new Map<string, string>();
     const fields: Field[] = [];
     for (const group of groupsOf(rows)) {
       const head = rows[group.head]!;
       if (group.squash) {
-        const signature = [group.head, ...group.folds].map((i) => `${rows[i]!.action} ${rows[i]!.oid}`).join();
-        const prefill = kept.get(signature) ?? groupMessage(rows, group, messageOf);
+        // Git combines the reworded message of a Reword head.
+        const reworded = head.action === "reword" ? drafts.get(`reword ${head.oid}`) : undefined;
+        const signature = JSON.stringify([reworded, ...[group.head, ...group.folds].map((i) => rows[i])]);
+        const prefill = kept.get(signature) ?? groupMessage(rows, group, (oid) => (oid === head.oid ? (reworded ?? messageOf(oid)) : messageOf(oid)));
         next.set(signature, prefill);
-        fields.push({ oid: rows[group.end]!.oid, draft: `group ${head.oid}`, group, prefill });
+        // A typed text belongs to the commits that give it, in any order. A Fixup gives no message.
+        const giving = group.folds.filter((i) => rows[i]!.action !== "fixup").map((i) => rows[i]!.oid);
+        fields.push({ oid: rows[group.end]!.oid, draft: `group ${[head.oid, ...giving.sort()].join(" ")}`, group, prefill });
       } else if (head.action === "reword") fields.push({ oid: head.oid, draft: `reword ${head.oid}`, group, prefill: messageOf(head.oid) });
     }
     kept = next;
@@ -130,7 +131,7 @@ const cutAt = (rows: Rows, index: number, byId: CommitMap) => {
 /** The reason that the row cannot take the action, or null. */
 export function actionReason(s: Pick<EditorState, "rows" | "rebaseMerges">, index: number, action: RebaseRowAction, byId: CommitMap): string | null {
   const row = s.rows[index]!;
-  if (s.rebaseMerges && isMerge(byId.get(row.oid)!)) return TEXTS.mergeRow;
+  if (isFixed(s.rebaseMerges, byId.get(row.oid)!)) return TEXTS.mergeRow;
   if (s.rebaseMerges && !MERGES_ACTIONS.has(action)) return TEXTS.rebaseMergesNote;
   if (action === "pick" || action === "edit" || action === "drop") return null;
   // A row that already sits in such a group keeps every action, so the user can repair the group.
@@ -138,10 +139,7 @@ export function actionReason(s: Pick<EditorState, "rows" | "rebaseMerges">, inde
   return !cutAt(s.rows, index, byId) && cutAt(next, index, byId) ? TEXTS.messageCut : null;
 }
 
-export const isFixed = (s: Pick<EditorState, "rebaseMerges">, commit: Commit) => s.rebaseMerges && isMerge(commit);
-
-// The `rebase-todo.ts` rule for an empty message, and the envelope.ts `RebaseMessage` bounds.
-const BLANK = /^[ \t\n\r]*$/;
+// The envelope.ts `RebaseMessage` bounds.
 const unsendable = (text: string) =>
   text.includes("\u0000") || !text.isWellFormed() || text.length > COMMIT_MESSAGE_BYTES || (text.length * 3 > COMMIT_MESSAGE_BYTES && new TextEncoder().encode(text).length > COMMIT_MESSAGE_BYTES);
 
@@ -177,7 +175,7 @@ export type Pane = { kind: "field"; field: Field; source: Commit | null } | { ki
 export function paneOf(s: EditorState, fields: readonly Field[], byId: CommitMap): Pane {
   const index = s.rows.findIndex((row) => row.oid === s.active);
   const commit = byId.get(s.active)!;
-  if (isFixed(s, commit)) return { kind: "text", text: TEXTS.mergeRow };
+  if (isFixed(s.rebaseMerges, commit)) return { kind: "text", text: TEXTS.mergeRow };
   const group = groupAt(s.rows, index);
   if (commit.messageCut || cutAt(s.rows, index, byId)) return { kind: "text", text: TEXTS.messageCut };
   if (group === undefined) {

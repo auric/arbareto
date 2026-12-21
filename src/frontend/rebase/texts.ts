@@ -68,6 +68,8 @@ export const TEXTS = {
   foldFirst: (oid: string) => `A squash or a fixup needs an earlier commit. Change the action of ${shortId(oid)}.`,
   messageEmpty: (oid: string) => `The message of ${shortId(oid)} is empty.`,
   messageSize: (oid: string) => `The message of ${shortId(oid)} is longer than 64 KiB or holds a NUL character.`,
+  // Not approved yet: `PUBLIC_REQUEST_BYTES`.
+  requestSize: "Arbareto sends at most 2 MiB to start a rebase. Shorten a message, or use fewer Reword and Squash actions.",
   publishedFirst: "Select Rewrite published commits first.",
   mergesFirst: "Select Rebase merges first.",
   running: INTEGRATE.rebaseRuns,
@@ -101,8 +103,8 @@ export const RANGE_REFUSAL_TEXTS: Record<(typeof RANGE_REFUSALS)[number] | "OPER
   "at-head": "No commits come after this commit.",
   "not-ancestor": "This commit is not on the current branch.",
   "range-limit": "The range is too large for the editor. Arbareto edits at most 1,000 commits and 4 MiB of commit data.",
-  // The refusal carries no scope and no file, so the plan.md text with both cannot show.
-  "invalid-config": INTEGRATE.invalidConfig,
-  "unknown-operation": INTEGRATE.operationInProgress,
+  // Not approved yet. The refusal carries no scope and no file, so the plan.md text with both cannot show.
+  "invalid-config": "rebase.autoSquash holds an invalid value. Correct the setting first.",
+  "unknown-operation": INTEGRATE.unknownOperation,
   OPERATION_IN_PROGRESS: INTEGRATE.operationInProgress,
 };

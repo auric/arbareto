@@ -53,6 +53,7 @@ afterEach(async () => {
 export async function mount(first: RebaseRange | RebaseEditorProps["state"] = range(), over: Partial<RebaseEditorProps> = {}) {
   const started: StartPayload[] = [];
   const events: string[] = [];
+  const edits: boolean[] = [];
   const opener = document.body.appendChild(document.createElement("button"));
   opener.focus();
   const host = document.body.appendChild(document.createElement("div"));
@@ -67,6 +68,8 @@ export async function mount(first: RebaseRange | RebaseEditorProps["state"] = ra
     blockedReason: null,
     operationRunning: false,
     rowHeight: 26,
+    generation: 1,
+    onEdited: (edited) => void edits.push(edited),
     textScale: 1,
     // A payload outside the contract is missing here, so each start test fails on it.
     onStart: (payload) => void (accepts(payload) && started.push(payload)),
@@ -88,7 +91,20 @@ export async function mount(first: RebaseRange | RebaseEditorProps["state"] = ra
     await act(async () => root.unmount());
     host.remove();
   });
-  return { started, events, opener, update };
+  return { started, events, edits, opener, update, unmount: () => act(async () => root.unmount()) };
+}
+
+/** happy-dom has no layout. Gives each element a height and a box at the top of the page, and returns the restore function. */
+export function sizeList(height: number): () => void {
+  const proto = HTMLElement.prototype;
+  const box = proto.getBoundingClientRect;
+  const saved = (["offsetHeight", "clientHeight"] as const).map((key) => [key, Object.getOwnPropertyDescriptor(proto, key)] as const);
+  for (const [key] of saved) Object.defineProperty(proto, key, { configurable: true, get: () => height });
+  proto.getBoundingClientRect = () => new DOMRect(0, 0, 400, height);
+  return () => {
+    proto.getBoundingClientRect = box;
+    for (const [key, descriptor] of saved) descriptor === undefined ? Reflect.deleteProperty(proto, key) : Object.defineProperty(proto, key, descriptor);
+  };
 }
 
 export const list = () => document.querySelector<HTMLElement>('[role="listbox"]')!;

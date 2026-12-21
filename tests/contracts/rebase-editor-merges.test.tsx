@@ -73,3 +73,12 @@ test("the mode turns Autosquash off, and an edit that does not fit asks first", 
   await click(box());
   expect(off(toggle())).toBe(false);
 });
+
+test("while the rebase runs, both check boxes are off and keep their value", async () => {
+  await mount(merged({ published: { count: 1, ids: [id(1)] } }), { running: true });
+  for (const label of ["Rebase merges", "Rewrite published commits"]) {
+    expect(off(checkbox(label))).toBe(true);
+    await click(checkbox(label));
+    expect(checkbox(label).checked).toBe(false);
+  }
+});

@@ -10,7 +10,7 @@ import { groupsOf, type RebaseRow } from "../../contracts/rebase-todo";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { shortId } from "../status/OperationStatus";
-import type { Commit, CommitMap } from "./editor-state";
+import { isFixed, type Commit, type CommitMap } from "./editor-state";
 import { ACTION_TEXTS, ACTIONS, TEXTS } from "./texts";
 
 // Feature 023 spec FR-010 to FR-012, plan.md D12 "Keys" and "Drag".
@@ -53,12 +53,14 @@ export type TodoListProps = {
   onEnter(): void;
 };
 
-type Drag = { oid: string; from: number; pointerId: number; at: number | null };
+type Drag = { oid: string; pointerId: number; at: number | null };
 
 /** The todo list. The listbox is the only Tab stop, and `aria-activedescendant` names the active row, so a move never loses the focus. */
 export const TodoList = memo(function TodoList({ rows, byId, active, marks, rebaseMerges, off, rowHeight, stacked, listRef, onFocusRow, onMove, onAction, onMenu, onEnter }: TodoListProps) {
   const base = useId();
-  const [drag, setDrag] = useState<Drag | null>(null);
+  const [held, setDrag] = useState<Drag | null>(null);
+  // A new range can replace the rows during a drag. A row that is gone ends its drag.
+  const drag = held !== null && rows.some((row) => row.oid === held.oid) ? held : null;
   const pointerY = useRef(0);
   const index = rows.findIndex((row) => row.oid === active);
   const height = stacked ? rowHeight * 2 : rowHeight;
@@ -145,17 +147,17 @@ export const TodoList = memo(function TodoList({ rows, byId, active, marks, reba
   }
   function endDrag() {
     const list = listRef.current;
-    const pointerId = drag?.pointerId;
+    const pointerId = held?.pointerId;
     setDrag(null);
     if (pointerId !== undefined && list?.hasPointerCapture(pointerId)) list.releasePointerCapture(pointerId);
   }
   function startDrag(oid: string, event: PointerEvent) {
-    if (event.button !== 0 || off || rebaseMerges || drag !== null) return;
+    if (event.button !== 0 || off || rebaseMerges || held !== null) return;
     // The list takes the capture, because a scroll can unmount the dragged row.
     listRef.current!.setPointerCapture(event.pointerId);
     pointerY.current = event.clientY;
     onFocusRow(oid);
-    setDrag({ oid, from: rows.findIndex((row) => row.oid === oid), pointerId: event.pointerId, at: null });
+    setDrag({ oid, pointerId: event.pointerId, at: null });
   }
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     if (drag === null || event.pointerId !== drag.pointerId) return;
@@ -167,10 +169,11 @@ export const TodoList = memo(function TodoList({ rows, byId, active, marks, reba
     follow();
   }
   function onPointerUp(event: PointerEvent<HTMLDivElement>) {
-    if (drag === null || event.pointerId !== drag.pointerId) return;
-    const { from, at } = drag;
+    if (held === null || event.pointerId !== held.pointerId) return;
     endDrag();
-    if (at === null || off) return;
+    if (drag === null || drag.at === null || off) return;
+    const from = rows.findIndex((row) => row.oid === drag.oid);
+    const at = dropAt(event.clientY);
     const to = at > from ? at - 1 : at;
     if (to !== from) onMove(from, to);
   }
@@ -199,7 +202,7 @@ export const TodoList = memo(function TodoList({ rows, byId, active, marks, reba
         folded={folded.has(i)}
         mark={marks.get(row.oid) ?? null}
         dragging={drag?.oid === row.oid}
-        fixed={rebaseMerges && byId.get(row.oid)!.parents.length > 1}
+        fixed={isFixed(rebaseMerges, byId.get(row.oid)!)}
         still={rebaseMerges}
         off={off}
         stacked={stacked}
@@ -241,7 +244,7 @@ export const TodoList = memo(function TodoList({ rows, byId, active, marks, reba
       <div role="presentation" className="relative" style={{ height: rows.length * height }}>
         {virtual ? virtualizer.getVirtualItems().map((item) => rowView(item.index, item.start)) : rows.map((_, i) => rowView(i))}
         {drag === null || drag.at === null ? null : (
-          <div data-slot="drop-line" aria-hidden="true" className="pointer-events-none absolute inset-x-1 z-10 h-0.5 bg-accent-role forced-color-adjust-none forced-colors:bg-[Highlight]" style={{ top: Math.max(drag.at * height - 1, 0) }} />
+          <div data-slot="drop-line" aria-hidden="true" className="pointer-events-none absolute inset-x-1 z-10 h-0.5 bg-accent-role forced-color-adjust-none forced-colors:bg-[Highlight]" style={{ top: Math.max(Math.min(drag.at, rows.length) * height - 1, 0) }} />
         )}
       </div>
     </div>

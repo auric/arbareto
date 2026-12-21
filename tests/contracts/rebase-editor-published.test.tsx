@@ -27,6 +27,14 @@ test("published commits show the count, the force note, and an unchecked box tha
   expect(m.started[0]!.confirmPublished).toBe(true);
 });
 
+test("the box is unchecked on a new range", async () => {
+  const published = { count: 1, ids: [id(1)] };
+  const m = await mount(range({ published }));
+  await click(checkbox(BOX));
+  await m.update({ state: { kind: "ready", range: range({ published, digest: "b".repeat(64) }) } });
+  expect(checkbox(BOX).checked).toBe(false);
+});
+
 test("one published commit uses the singular text, and no published commit shows no box", async () => {
   const m = await mount(range({ published: { count: 1, ids: [id(1)] } }));
   expect(slotText("rebase-facts")).toBe(`1 of these commits is on a remote-tracking branch.${BOX}`);

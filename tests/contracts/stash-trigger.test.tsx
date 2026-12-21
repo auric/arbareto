@@ -133,6 +133,54 @@ describe("readStashes trigger (plan.md D3)", () => {
   });
 });
 
+// Tasks.md T127, plan.md budget B7: `followed` ends after the stash reply of the newest refs read.
+describe("the `followed` wait of a Refresh (budget B7)", () => {
+  const next = () => reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() });
+  /** A Refresh whose refs read is pending. `ended` tells whether `followed` resolved. */
+  async function waiting() {
+    const s = await opened(reply("succeeded", list(W0)));
+    const wait = { ended: false };
+    void s.requests.refresh().followed.then(() => (wait.ended = true));
+    await s.resolve(s.of("readWorkspace")[1], next());
+    expect(s.of("readRefs")).toHaveLength(2);
+    return { ...s, wait };
+  }
+
+  for (const order of ["first", "last"] as const) {
+    test(`a newer refs read takes the wait; the reply of the older read comes ${order}`, async () => {
+      const s = await waiting();
+      s.requests.refresh();
+      await s.resolve(s.of("readWorkspace")[2], next());
+      expect(s.of("readRefs")).toHaveLength(3);
+      const older = () => s.resolve(s.of("readRefs")[1], reply("canceled", undefined));
+      if (order === "first") await older();
+      expect(s.wait.ended).toBe(false);
+      await s.resolve(s.of("readRefs")[2], reply("succeeded", refs(true)));
+      if (order === "last") await older();
+      expect(s.of("readStashes")).toHaveLength(2);
+      expect(s.wait.ended).toBe(false);
+      await s.resolve(s.of("readStashes")[1], reply("succeeded", list(W1)));
+      expect(s.wait.ended).toBe(true);
+    });
+  }
+
+  test("a failed newest refs read ends the wait", async () => {
+    const s = await waiting();
+    s.requests.refresh();
+    await s.resolve(s.of("readWorkspace")[2], next());
+    await s.resolve(s.of("readRefs")[1], reply("canceled", undefined));
+    await s.resolve(s.of("readRefs")[2], reply("failed", undefined, "GIT_FAILED"));
+    expect(s.wait.ended).toBe(true);
+  });
+
+  test("a repository open does not take the wait: the reply of the old read ends it", async () => {
+    const s = await waiting();
+    s.requests.open({ repositoryId: crypto.randomUUID(), generation: 1, worktreeKey: "f".repeat(64) });
+    await s.resolve(s.of("readRefs")[1], reply("canceled", undefined));
+    expect(s.wait.ended).toBe(true);
+  });
+});
+
 describe("a failed readStashes (decisions gap 6)", () => {
   test("a failed, limited, or canceled read keeps the last list", async () => {
     const s = await opened(reply("succeeded", list(W0)));

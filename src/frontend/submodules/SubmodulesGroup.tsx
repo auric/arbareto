@@ -273,12 +273,17 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
       if (read === undefined) return void (listAfter.current = shownId());
       // An equal full read keeps the snapshot ID (contract §8), so the end of the read itself starts the list. A paged read shows its snapshot after the last page.
       const id = latest.current.repositoryId;
+      // This read replaces a list that still waits. An early list of its new snapshot ID would go out before `followed`.
+      const waiting = listAfter.current;
+      listAfter.current = undefined;
       void read.then((snapshotId) => {
         if (latest.current.repositoryId !== id) return;
         const before = shownId();
+        // A failed read lists nothing by itself. A new snapshot ID since `waiting` then still needs its list.
+        const missed = snapshotId === null && waiting !== undefined && waiting !== before;
         void followed.then(() => {
           if (latest.current.repositoryId !== id) return;
-          if ((snapshotId !== null && before === snapshotId) || shownId() !== before) list();
+          if (missed || (snapshotId !== null && before === snapshotId) || shownId() !== before) list();
           else listAfter.current = before;
         });
       });

@@ -3058,17 +3058,112 @@ mod tests {
         found
     }
 
+    /// The re-executed test process sees only owned configuration homes. So a handler that writes Git configuration cannot reach the files of the user.
+    const CONFIG_HOME: &str = "ARBARETO_T098_HOME";
+
     #[test]
     fn set_default_pull_action_writes_only_the_settings_file_and_no_git_configuration() {
+        if let Some(home) = std::env::var_os(CONFIG_HOME) {
+            return default_pull_action_keeps_configuration(Path::new(&home));
+        }
+        let fixture = Fixture::new();
+        let home = fixture.path("home");
+        let repo = home.join("repo");
+        std::fs::create_dir_all(&repo).expect("repo");
+        let mut command = std::process::Command::new(std::env::current_exe().expect("test binary"));
+        // An inherited `GIT_DIR` or `GIT_CONFIG_*` would send the writes of the fixture Git to a repository of the user.
+        for (name, _) in std::env::vars_os() {
+            if crate::env_sanitize::name_starts_with(&name, "GIT_") {
+                command.env_remove(name);
+            }
+        }
+        let mut child = command
+            .args([
+                "--exact",
+                "service::tests::set_default_pull_action_writes_only_the_settings_file_and_no_git_configuration",
+                "--nocapture",
+            ])
+            .current_dir(&repo)
+            .env(CONFIG_HOME, &home)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("XDG_CONFIG_HOME", home.join("xdg"))
+            .env("GIT_CONFIG_SYSTEM", home.join("system.gitconfig"))
+            .env("GIT_CONFIG_GLOBAL", home.join("global.gitconfig"))
+            .spawn()
+            .expect("start the test process");
+        let mut status = None;
+        eventually(Duration::from_secs(60), || {
+            status = child.try_wait().expect("status");
+            status.is_some()
+        });
+        if status.is_none() {
+            child.kill().expect("end the test process");
+            child.wait().expect("the end of the test process");
+        }
+        assert!(status.is_some_and(|status| status.success()), "{status:?}");
+        // libtest exits with 0 when `--exact` matches no test.
+        assert!(home.join("done").is_file(), "the child ran no check");
+    }
+
+    /// FR-056: the configuration files of each scope keep their bytes, and an absent file stays absent.
+    fn default_pull_action_keeps_configuration(home: &Path) {
         let shell = Shell::new();
-        std::fs::write(
-            shell.fixture.path("global.gitconfig"),
-            "[pull]\n\trebase = false\n",
-        )
-        .expect("global");
-        let git = shell.folder(r"repo\.git");
-        std::fs::write(git.join("config"), "[core]\n\tbare = false\n").expect("local");
-        let before = files(&shell.fixture.0);
+        let repo = home.join("repo");
+        let program = std::env::var_os("ARBARETO_TEST_GIT").unwrap_or_else(|| "git".into());
+        let git = |arguments: &[&str]| -> Option<Vec<u8>> {
+            let output = match std::process::Command::new(&program)
+                .arg("-C")
+                .arg(&repo)
+                .args(arguments)
+                .output()
+            {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    println!("SKIP: Git executable absent");
+                    return None;
+                }
+                output => output.expect("git"),
+            };
+            assert!(output.status.success(), "{arguments:?}: {output:?}");
+            Some(output.stdout)
+        };
+        for (path, text) in [
+            ("system.gitconfig", "[core]\n\tlongpaths = true\n"),
+            ("global.gitconfig", "[pull]\n\trebase = false\n"),
+            (".gitconfig", "[pull]\n\trebase = true\n"),
+            (r"xdg\git\config", "[pull]\n\tff = only\n"),
+        ] {
+            let path = home.join(path);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+            std::fs::write(path, text).expect("configuration");
+        }
+        if git(&["init", "-q"]).is_some() {
+            git(&["config", "extensions.worktreeConfig", "true"]);
+            git(&["config", "--worktree", "core.quotePath", "false"]);
+            let listed = git(&["config", "list", "--show-scope", "--show-origin", "-z"])
+                .map(|bytes| String::from_utf8(bytes).expect("UTF-8"))
+                .expect("list");
+            let owned: Vec<PathBuf> = files(home)
+                .iter()
+                .map(|(path, _)| std::fs::canonicalize(path).expect("owned file"))
+                .collect();
+            let mut found = std::collections::BTreeSet::new();
+            let fields: Vec<&str> = listed.split_terminator('\0').collect();
+            for entry in fields.chunks(3) {
+                // Git gives the origin of a repository file relative to the `-C` folder.
+                let path = repo.join(entry[1].strip_prefix("file:").expect("a file origin"));
+                let path = std::fs::canonicalize(path).expect("origin");
+                assert!(owned.contains(&path), "{} is not owned", path.display());
+                found.insert((entry[0], path));
+            }
+            let scopes: Vec<&str> = found.iter().map(|(scope, _)| *scope).collect();
+            assert_eq!(scopes, ["global", "local", "system", "worktree"]);
+        } else {
+            std::fs::create_dir(repo.join(".git")).expect("folder");
+            std::fs::write(repo.join(r".git\config"), "[core]\n\tbare = false\n").expect("local");
+        }
+        let before = files(home);
+        let settings_files = files(&shell.fixture.0);
         for action in settings::PULL_ACTIONS {
             let answered = answer(
                 &shell.stores,
@@ -3087,8 +3182,17 @@ mod tests {
                     .default_pull_action,
                 action
             );
+            assert!(
+                files(home) == before,
+                "{action}: a Git configuration file changed"
+            );
         }
-        assert_eq!(files(&shell.fixture.0), before, "no other file changed");
+        assert_eq!(
+            files(&shell.fixture.0),
+            settings_files,
+            "no other file changed"
+        );
+        std::fs::write(home.join("done"), "").expect("marker");
     }
 
     #[test]

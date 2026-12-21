@@ -8,8 +8,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
-import { git, gitText, putHook, withService } from "./hunk-harness";
-import { commitsAfter, ownRebase, startRebase, twin, type Row } from "./rebase-oracle";
+import { git, gitText, putHook, repoState, withService } from "./hunk-harness";
+import { commitsAfter, ownRebase, reviewRebase, sendRun, startRebase, twin, type Row } from "./rebase-oracle";
 import { caseTest, keepConfigs } from "./service-harness";
 
 for (const module of ["interactive-rebase", "rebase-state", "workbench-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -83,6 +83,21 @@ describe("interactive-rebase run (plan.md D8 Start table)", () => {
       expect({ state: started.run?.state, outcome: (started.run?.result as { outcome?: string }).outcome }).toEqual({ state: "failed", outcome: "not-started" });
       expect(gitText(t.app, ["rev-parse", "HEAD"]).trim()).toBe(b);
       expect(readdirSync(service.runner.rebasePlans)).toEqual([]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // A regular file at the plans path makes every plan write fail.
+  caseTest("T063", "a plan that the file system refuses gives not-started with GIT_FAILED, starts no rebase, and changes nothing", SHELL, () =>
+    withService({ name: "f023-plan-write" }, async (service) => {
+      const t = twin("plan-write", FIVE.slice(0, 2));
+      const [a, b] = t.ids as [string, string];
+      const { repositoryId, review } = await reviewRebase(service, t.app, t.base, [{ oid: b, action: "pick" }, { oid: a, action: "pick" }]);
+      writeFileSync(service.runner.rebasePlans, "in the way");
+      const before = repoState(t.app);
+      expect(refusal(await service.response(sendRun(service, repositoryId, review)))).toEqual({ state: "failed", code: "GIT_FAILED", result: { action: "interactive-rebase", outcome: "not-started" } });
+      expect(service.runner.calls.filter((call) => call.arguments.includes("rebase"))).toEqual([]);
+      expect(repoState(t.app)).toEqual(before);
     }),
     TIMEOUT_MS,
   );

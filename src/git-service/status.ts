@@ -47,7 +47,7 @@ import { commandLineUnits, createCollector, isChannelPath, RunnerRefusal, type C
 import { HEADER_BYTES, parseCommitObjects } from "./history-parser";
 import { sameIdentity } from "./identity";
 import { contextOf, encodedBytes, isMissing, latin1, objectCheckInput, objectCheckOutcome, readBounded, runRead } from "./read-steps";
-import { stopKind } from "./rebase-state";
+import { REBASE_FACT_FILES, stopFacts, stopKind, type RebaseFacts } from "./rebase-state";
 import type { Workspace } from "./registration";
 import {
   createSnapshotStore,
@@ -116,6 +116,8 @@ export interface WorkspaceReaderOptions {
   unknown?(w: Workspace): boolean;
   // Data-model §2: true while a mutation of the same common identity is in registry state `reconciling`.
   reconciling?(w: Workspace): boolean;
+  // Feature 023 plan.md D5: `<launch directory>/rebase-plans`.
+  rebasePlans?: string;
 }
 
 // Contract §5 "Status page": each page holds whole entries. `starts[i]` is the first entry of page i, and `cursors[i]` names page i from 1 on.
@@ -168,6 +170,8 @@ interface WorkspaceState {
   // The contract §8 candidate files of the last trust listing of this workspace.
   changeFiles: ChangeFiles | null;
   markers: Promise<Record<MarkerName, string> | null> | null;
+  // The settled value of `markers`. It names the state files of the stat tuple.
+  markerPaths: Record<MarkerName, string> | null;
   // The start number of the read whose observation the snapshot store holds.
   recorded: number;
   // Contract §11 "Change polling": the raw-index part of the last index that a WSL read parsed.
@@ -335,10 +339,13 @@ export async function readRawIndex(path: string): Promise<Uint8Array | null | "o
 const branchRef = (w: Workspace, head: Head) => (w.refFormat === "files" && head.state !== "detached" ? head.target : null);
 
 // Contract §8 "Change check": the index, the `files` ref files of `head` or the two `reftable/tables.list` files, and the configuration files of a listing.
-// Null: Git has not resolved the branch ref file of `head` yet.
+// The state files give the facts that a command can change without a change of HEAD or the index: `bisect` (feature 024 T094) and `rebase` (feature 023 data-model §7).
+// Null: Git has not resolved the marker paths or the branch ref file of `head` yet.
 function tupleFiles(w: Workspace, st: WorkspaceState, head: Head, paths: readonly string[]): TupleFile[] | null {
   const file = (path: string, content = false): TupleFile => ({ path, content });
-  const candidates = paths.map((path) => file(path));
+  if (st.markerPaths === null) return null;
+  const { BISECT_START, BISECT_LOG, "rebase-merge": rebaseDir } = st.markerPaths;
+  const candidates = [BISECT_START, BISECT_LOG, ...REBASE_FACT_FILES.map((name) => NATIVE.path.join(rebaseDir, name)), ...paths].map((path) => file(path));
   if (w.refFormat === "reftable") return [file(w.indexPath), ...[...new Set([w.gitDirectory, w.commonDirectory])].map((dir) => file(NATIVE.path.join(dir, "reftable", "tables.list"), true)), ...candidates];
   const files = [file(w.indexPath), file(NATIVE.path.join(w.gitDirectory, "HEAD")), file(NATIVE.path.join(w.commonDirectory, "packed-refs"))];
   const ref = branchRef(w, head);
@@ -447,13 +454,13 @@ export function policyOf(trust: Trust, w: Workspace, listing: TrustListing, inst
   return policyFingerprint({ ...input, git: installation });
 }
 
-export function createWorkspaceReader({ runner, trust, workingVersion = {}, readRawIndex: readIndex = readRawIndex, unknown, reconciling }: WorkspaceReaderOptions) {
+export function createWorkspaceReader({ runner, trust, workingVersion = {}, readRawIndex: readIndex = readRawIndex, unknown, reconciling, rebasePlans }: WorkspaceReaderOptions) {
   const snapshots = createSnapshotStore<StatusSnapshot>();
   const states = new Map<string, WorkspaceState>();
   const stateOfWorkspace = (repositoryId: string): WorkspaceState => {
     let found = states.get(repositoryId);
     if (found === undefined) {
-      found = { hints: 0, hinted: { base: 0, paths: new Set() }, unwatched: false, head: null, refFiles: new Map(), kept: null, refreshing: 0, unavailable: false, changeFiles: null, markers: null, recorded: 0, parsed: null, bound: new Map() };
+      found = { hints: 0, hinted: { base: 0, paths: new Set() }, unwatched: false, head: null, refFiles: new Map(), kept: null, refreshing: 0, unavailable: false, changeFiles: null, markers: null, markerPaths: null, recorded: 0, parsed: null, bound: new Map() };
       states.set(repositoryId, found);
     }
     return found;
@@ -494,7 +501,9 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     })().catch(() => null);
     const pending = st.markers;
     void pending.then((paths) => {
-      if (paths === null && st.markers === pending) st.markers = null;
+      if (st.markers !== pending) return;
+      if (paths === null) st.markers = null;
+      else st.markerPaths = paths;
     });
     return pending;
   }
@@ -543,6 +552,12 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
   async function markerState(t: ProcessTarget): Promise<Record<OperationMarker, boolean | null> | { refused: ErrorCode } | "canceled" | "deadline"> {
     const facts = await markerEnds(t);
     return typeof facts === "string" || "refused" in facts ? facts : facts.present;
+  }
+
+  // Data-model §2 `operationState` from the marker facts. `unmerged`: the index holds an entry above stage 0.
+  async function stateNow(t: ProcessTarget, unmerged: boolean): Promise<OperationState | { refused: ErrorCode } | "canceled" | "deadline"> {
+    const facts = await markerState(t);
+    return typeof facts === "string" || "refused" in facts ? facts : stateOf(facts, unmerged);
   }
 
   async function markerEnds(t: ProcessTarget): Promise<{ present: Record<OperationMarker, boolean | null>; bisect: BisectFiles } | { refused: ErrorCode } | "canceled" | "deadline"> {
@@ -994,8 +1009,19 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     const unmerged = parsed.records.some((r) => r.kind === "unmerged");
     const operationState = stateOf(markers.present, unmerged);
     // Feature 023 plan.md D10: the stop kind binds the staging approvals of this snapshot. Without a kind, staging stays refused.
-    const kind = operationState === "rebasing" && markers.paths !== null ? await stopKind(markers.paths["rebase-merge"], unmerged) : null;
+    const rebaseDir = operationState === "rebasing" && markers.paths !== null ? markers.paths["rebase-merge"] : null;
+    const kind = rebaseDir === null ? null : await stopKind(rebaseDir, unmerged);
     const rebaseKind = kind !== null && "value" in kind ? kind.value : undefined;
+    // Feature 023 data-model §7. A failed fact leaves the object out.
+    let rebase: RebaseFacts | undefined;
+    if (rebaseDir !== null && rebaseKind !== undefined) {
+      const facts = await stopFacts({ ...t, runner, trust, reader: { operationState: stateNow } }, rebaseDir, rebaseKind, rebasePlans);
+      if ("stop" in facts) return end({ result: facts.stop });
+      if ("value" in facts) {
+        const { planId: _, ...value } = facts.value;
+        rebase = value;
+      }
+    }
     finish();
     st.unavailable = false;
     const summary = {
@@ -1007,6 +1033,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       bisect: bisectFactOf(markers.bisect.files),
       // Feature 017 T041: the `sequencer` marker fact that `observeConflictAction` also reads.
       ...(operationState === "cherry-picking" && markers.present.sequencer === true ? { sequence: true as const } : {}),
+      ...(rebase === undefined ? {} : { rebase }),
       recoveryState: recoveryOf(st, w),
       completeness,
       hunkEligibility: eligibility,
@@ -1215,11 +1242,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     // Contract §8 "Change check": the tuple fact of one working file. A comparison takes it before it reads the file. Null: the fact is unknown.
     workingFact: async (w: Workspace, path: Uint8Array): Promise<string | null> => (await workingFacts(w, [path]))?.get(latin1(path)) ?? null,
 
-    // Data-model §2 `operationState` from the marker facts. `unmerged`: the index holds an entry above stage 0.
-    async operationState(t: ProcessTarget, unmerged: boolean): Promise<OperationState | { refused: ErrorCode } | "canceled" | "deadline"> {
-      const facts = await markerState(t);
-      return typeof facts === "string" || "refused" in facts ? facts : stateOf(facts, unmerged);
-    },
+    operationState: stateNow,
 
     // Feature 010 plan.md D6: the marker facts of `operationState`, for the `sequence` refusal. A null fact is unknown.
     markers: (t: ProcessTarget) => markerState(t),

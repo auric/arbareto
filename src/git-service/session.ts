@@ -300,6 +300,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readRawIndex,
     unknown: (w) => recovery.unknown(w),
     reconciling: (w) => exclusion.running(w.commonIdentity).some((operationId) => registry.get(operationId)?.state === "reconciling"),
+    ...(rebasePlansFolder === undefined ? {} : { rebasePlans: rebasePlansFolder }),
   });
   const refs = createRefsReader({ runner, trust, listingTuple: reader.listingTuple });
   const tracking = createTrackingReader({ runner, trust, listingTuple: reader.listingTuple });

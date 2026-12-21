@@ -99,9 +99,17 @@ export function markerPlan(marker: Uint8Array | null | "unreadable"): Fact<strin
 export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: string | undefined): Promise<Fact<RebaseFacts & { planId: string | null }>> {
   const dir = await gitPathOf(ctx, "rebase-merge");
   if (!("value" in dir)) return dir;
-  const read = (name: string) => readBounded(join(dir.value, name), REBASE_STATE_LINE_BYTES);
-  const [kind, msgnum, end, marker] = await Promise.all([stopKind(dir.value, unmerged > 0), read("msgnum"), read("end"), read("arbareto-plan")]);
-  if (!("value" in kind)) return kind;
+  const kind = await stopKind(dir.value, unmerged > 0);
+  return "value" in kind ? stopFacts(ctx, dir.value, kind.value, plans) : kind;
+}
+
+// The files of `rebase-merge` that decide a stop fact.
+export const REBASE_FACT_FILES = ["amend", "done", "msgnum", "end", "arbareto-plan"] as const;
+
+// The stop facts of a known kind. `dir` is the absolute `rebase-merge` path.
+export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind, plans: string | undefined): Promise<Fact<RebaseFacts & { planId: string | null }>> {
+  const read = (name: (typeof REBASE_FACT_FILES)[number]) => readBounded(join(dir, name), REBASE_STATE_LINE_BYTES);
+  const [msgnum, end, marker] = await Promise.all([read("msgnum"), read("end"), read("arbareto-plan")]);
   const head = await rebaseHead(ctx);
   if (!("value" in head) && !("refused" in head)) return head;
   const stopped = "value" in head ? { oid: head.value.objectId, title: head.value.subject ?? "" } : null;
@@ -109,7 +117,7 @@ export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: 
   if (!("value" in own)) return own;
   const planId = own.value;
   const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace)) !== null;
-  return { value: { kind: kind.value, stopped, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId } };
+  return { value: { kind, stopped, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId } };
 }
 
 // Plan.md D5 "Removal" at service start: a plan stays only while its worktree holds a marker with its ID. Only UUID-named children of `plans` go.

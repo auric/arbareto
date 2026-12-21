@@ -4,17 +4,17 @@
 // T026 and T059: Continue and Skip of a rebase (plan.md D8 Continue and Skip table, D9), the Edit-stop staging of plan.md D10, and the plan removal of plan.md D5.
 
 import { describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stopKind, sweepPlans } from "../../src/git-service/rebase-state";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { applyHunk, blobOf, compare, git, gitText, outcome, readOk, selectHunks, SUCCEEDED, withService } from "./hunk-harness";
+import { applyHunk, blobOf, compare, copyRepo, git, gitText, outcome, readOk, selectHunks, SUCCEEDED, withService } from "./hunk-harness";
 import { commitsAfter, ownRebase, reviewRebase, sendRun, startRebase, twin, type Row } from "./rebase-oracle";
 import { caseTest, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { reviewed, reviewSync, sendSync, until } from "./sync-harness";
 
-for (const module of ["interactive-rebase", "rebase-state", "sync-review", "sync-integrate", "file-publish", "hunk-publish", "commit-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
+for (const module of ["interactive-rebase", "rebase-state", "sync-review", "sync-integrate", "file-publish", "hunk-publish", "multi-publish", "commit-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 
 useFixtureRoot();
 
@@ -180,6 +180,82 @@ describe("Edit-stop staging (plan.md D10, FR-043)", () => {
     }
     expect(kinds).toEqual({ none: { value: "edit" }, amend: { code: "GIT_FAILED" }, done: { code: "GIT_FAILED" } });
   });
+
+  // T062: file sets. Git's own `add` and `reset` in a copy are the oracle.
+  type FileSet = { direction: "stage" | "unstage"; kind: string; paths: string[]; folder?: string };
+  async function sendSet(service: Service, repositoryId: string, set: FileSet, before: () => void = () => {}) {
+    const read = await readOk(service, repositoryId);
+    const ids = read.entries.filter((e) => (e.category === "staged") === (set.direction === "unstage") && set.paths.includes(e.path)).map((e) => e.entryId);
+    expect({ set, entries: ids.length }).toEqual({ set, entries: set.paths.length });
+    before();
+    const folder = set.folder === undefined ? {} : { folder: Buffer.from(set.folder).toString("base64") };
+    return service.request("applyFiles", { snapshotId: read.snapshotId, entryIds: ids, direction: set.direction, kind: set.kind, ...folder }, { repositoryId });
+  }
+  const FOLDERS = [{ file: "a.txt", text: "a\n", message: "a\n" }, { file: "b.txt", text: "b\n", message: "b\n" }, { file: "src/c.txt", text: "c\n", message: "c\n" }, { file: "src/d.txt", text: "d\n", message: "d\n" }];
+  const withSource = (repo: string) => mkdirSync(join(repo, "src"));
+  const staged = (repo: string) => gitText(repo, ["ls-files", "-s", "-z"]);
+  function changeFiles(repo: string): void {
+    for (const name of ["a.txt", "b.txt", "src/c.txt"]) writeFileSync(join(repo, name), `${name} changed\n`);
+    rmSync(join(repo, "src/d.txt"));
+    writeFileSync(join(repo, "src/new.txt"), "new\n");
+  }
+  const ALL = ["a.txt", "b.txt", "src/c.txt", "src/d.txt", "src/new.txt"];
+  const SOURCE = ALL.filter((path) => path.startsWith("src/"));
+
+  caseTest("T062", "at an Edit stop, Stage and Unstage of several files, a folder, and all files equal Git's add and reset, and keep the working files", SHELL, () =>
+    withService({ name: "f023-edit-sets" }, async (service) => {
+      const t = twin("edit-sets", FOLDERS, withSource);
+      const [a, b, c, d] = t.ids as [string, string, string, string];
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "pick" }, { oid: b, action: "pick" }, { oid: c, action: "pick" }, { oid: d, action: "edit" }]))).toBe("edit");
+      changeFiles(t.app);
+      const { repositoryId } = await service.register(t.app);
+      const files = () => Object.fromEntries(ALL.map((path) => [path, existsSync(join(t.app, path)) ? readFileSync(join(t.app, path), "utf8") : null]));
+      const before = files();
+      const sets: [FileSet, string[]][] = [
+        [{ direction: "stage", kind: "selected", paths: ["a.txt", "b.txt"] }, ["add", "--", "a.txt", "b.txt"]],
+        [{ direction: "unstage", kind: "selected", paths: ["a.txt", "b.txt"] }, ["reset", "-q", "--", "a.txt", "b.txt"]],
+        [{ direction: "stage", kind: "folder", folder: "src", paths: SOURCE }, ["add", "-A", "--", "src"]],
+        [{ direction: "unstage", kind: "folder", folder: "src", paths: SOURCE }, ["reset", "-q", "--", "src"]],
+        [{ direction: "stage", kind: "all-changes", paths: ALL }, ["add", "-A"]],
+        [{ direction: "unstage", kind: "all-staged", paths: ALL }, ["reset", "-q"]],
+      ];
+      for (const [i, [set, oracle]] of sets.entries()) {
+        const copy = copyRepo(t.app, `f023-edit-sets-oracle-${i}`);
+        git(copy, oracle);
+        expect({ set, ...outcome(await sendSet(service, repositoryId, set)) }).toEqual({ set, ...SUCCEEDED });
+        expect({ set, index: staged(t.app) }).toEqual({ set, index: staged(copy) });
+        expect({ set, files: files() }).toEqual({ set, files: before });
+      }
+      expect(rebasing(t.app)).toBe(true);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T062", "a file set refuses at a conflict stop and at a Stopped stop, and a kind change after the selection gives STALE_SELECTION", SHELL, () =>
+    withService({ name: "f023-edit-sets-refuse" }, async (service) => {
+      const t = twin("sets-kind", FOLDERS, withSource);
+      const [a, b, c, d] = t.ids as [string, string, string, string];
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "pick" }, { oid: b, action: "pick" }, { oid: c, action: "pick" }, { oid: d, action: "edit" }]))).toBe("edit");
+      changeFiles(t.app);
+      const { repositoryId } = await service.register(t.app);
+      const index = staged(t.app);
+      const set: FileSet = { direction: "stage", kind: "selected", paths: ["a.txt", "b.txt"] };
+      const amend = join(gitText(t.app, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]).trim(), "amend");
+      expect(outcome(await sendSet(service, repositoryId, set, () => rmSync(amend)))).toEqual({ state: "failed", code: "STALE_SELECTION" });
+      // Without `rebase-merge/amend`, the D8 kind is `stopped`.
+      expect(outcome(await sendSet(service, repositoryId, set))).toEqual({ state: "rejected", code: "OPERATION_IN_PROGRESS" });
+      expect(staged(t.app)).toBe(index);
+
+      const x = twin("sets-conflict", [...files(["a", "b"]), { file: "f.txt", text: "x\n", message: "x\n" }, { file: "f.txt", text: "y\n", message: "y\n" }]);
+      const [xa, xb, xx, xy] = x.ids as [string, string, string, string];
+      expect(stopOf(await startRebase(service, x.app, x.base, [{ oid: xa, action: "pick" }, { oid: xb, action: "pick" }, { oid: xx, action: "drop" }, { oid: xy, action: "pick" }]))).toBe("conflict");
+      for (const name of ["a.txt", "b.txt"]) writeFileSync(join(x.app, name), "changed\n");
+      const conflict = staged(x.app);
+      expect(outcome(await sendSet(service, (await service.register(x.app)).repositoryId, set))).toEqual({ state: "rejected", code: "OPERATION_IN_PROGRESS" });
+      expect(staged(x.app)).toBe(conflict);
+    }),
+    TIMEOUT_MS,
+  );
 
   // Plan.md D10: the kind is part of the staging bound. Without `rebase-merge/amend`, the D8 kind is `stopped`.
   caseTest(TASK, "a kind change between the selection and the stage gives STALE_SELECTION", SHELL, () =>

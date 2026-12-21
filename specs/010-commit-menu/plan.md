@@ -134,7 +134,7 @@ Opening:
 - The confirm popover never extends past the window. Its height is at most the available height, and its body scrolls.
 - Focus: a refusal of the named Create tag review, such as a tag that exists, puts the focus on Tag name. The last Mark resolved removes its row button. When the focus was on that button, Continue in the band takes the focus. This applies in all four in-app states: merge, rebase, cherry-pick, and revert.
 
-Items and groups: the labels, order, and groups of D11 "Menu". Create branch here keeps `KEYS.createBranch` (Ctrl+B, `shortcuts.ts:180`). No item gets a new key. Git Extensions has none for these items. A new key needs the 004 R13 collision check. `ITEM_REVERT` is the label that 008 reserved (008 `spec.md:358`). Reset has its own group (constitution VII). The Reset item has no danger color. The Hard option in the popover has it, as Discard does (`BranchActions.tsx:556`). On a detached or unborn HEAD, the Reset label drops the branch name, as `T.merge(null)` does (`branches/texts.ts:55`).
+Items and groups: the labels, order, and groups of D11 "Menu". Create branch here keeps `KEYS.createBranch` (Ctrl+B, `shortcuts.ts:180`). No item gets a new key. Git Extensions has none for these items. A new key needs the 004 R13 collision check. `ITEM_REVERT` is the label that 008 reserved (008 `spec.md:358`). Reset has its own group (constitution VII). The Reset item has no danger color. The Hard option in the popover has it, as Discard does (`BranchActions.tsx:556`). On a detached or unborn HEAD, the Reset label drops the branch name, as `T.merge(null)` does (`branches/texts.ts:55`). User decision 2026-12-22: the menu of the newest commit (HEAD) gains `ITEM_UNDO`. It opens the reset popover for the first parent, with Soft selected (T029).
 
 Availability: the client reads the latest `readWorkspace` head and operation state, and `mutationReason` (`Workbench.tsx:1773`). The service review checks every rule again.
 
@@ -217,7 +217,7 @@ Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`
 - Effects per mode (git-reset(1) and the probes):
   - Soft: the index and the working files stay. The difference between the old tip and the target shows as staged changes. Untracked files stay.
   - Mixed: the working files stay. The index equals the target. Staged new files become untracked (P4e). Untracked files stay.
-  - Hard: the index and the tracked working files equal the target. Unstaged and staged changes go, also staged new files (P4d). Untracked files that are not in the way stay. An untracked file in the way refuses (read 7). Git replaces ignored files in the way (P4c). Submodule worktrees stay. The 001 submodule notice then offers Update submodules.
+  - Hard: the index and the tracked working files equal the target. Unstaged and staged changes go, also staged new files (P4d). Untracked files that are not in the way stay. An untracked file in the way refuses (read 7). Git replaces ignored files in the way (P4c). Submodule worktrees stay. The 001 submodule notice then offers Update submodules. User decision 2026-12-22: it does not count a submodule that is ahead of the recorded commit (004 T188).
   - Every mode: the commits of `<target>..HEAD` leave the branch. Git sets ORIG_HEAD. With `reflogOnly > 0`, only the reflog keeps them, for a limited time.
 - Confirmation: the popover is the explicit confirmation of Soft and Mixed (constitution I). For Hard, the popover button opens the 008-style alert dialog (D13 `AlertConfirm`). Its danger button runs.
 
@@ -335,6 +335,7 @@ Menu:
 | `ITEM_REVERT` (group 2) | "Revert commit…" |
 | `ITEM_RESET` (group 3) | "Reset current branch (<branch>) to here…" |
 | `ITEM_RESET_NO_BRANCH` (group 3) | "Reset current branch to here…" |
+| `ITEM_UNDO` (group 3, only on the HEAD commit; user decision 2026-12-22, T029) | "Undo last commit…" |
 | `ITEM_COPY` (group 4) | "Copy commit ID" |
 | `AT_COMMIT` | "HEAD is at this commit." |
 | `BLOCKED_TEXT.operation` (changed) | "A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band." |
@@ -371,7 +372,7 @@ Create tag:
 | `TAG_REASON.tag-signing` | "Your Git configuration signs every tag, and a signed tag needs a message. Select Annotated tag." |
 | `TAG_REASON.message-size` | "The message is too long. Use at most 8 KiB." |
 | `TAG_REASON.invalid-config` | "A tag setting in your Git configuration is not valid, so Git stops." |
-| `TAG_DONE` | "Created tag <name> at <short ID>. Arbareto does not push tags." |
+| `TAG_DONE` | "Created tag <name> at <short ID>." User decision 2026-12-22: the false sentence about the push of tags goes (T030). |
 
 Reset:
 

@@ -574,3 +574,9 @@ Then:          T027
 - Run `/speckit-converge` at the end of each batch.
 - The orchestrator commits after each task or logical group.
 - IDs T088 and T089 are not used in this feature. "T088, T089, T090" in tasks.md names test cases of feature 012.
+
+## Phase 9: 0.1.9 UX changes (user decision 2026-12-22)
+
+**Source**: the UX audit of 2026-12-22 (local scratch ux-audit). The user approved the list UX1 to UX20i on 2026-12-22. A text marked "Draft" is not approved.
+
+- [ ] T141 [US7] UX9: open Blame at the line that the user reads, and start its tooltip with the commit title. Files: `src/frontend/history/CommitChanges.tsx`, `src/frontend/state/history-view.ts` (`openBlame` takes a line), and `src/frontend/blame/BlameView.tsx`. The line is the selected diff line. Without one, it is the first line of the selected hunk, or of the first hunk. A removed line has no line in the new file, so its hunk decides. The title is the `summary` value of the blame result. Red test first in `tests/contracts/inspection-blame.test.tsx`: each line source, and the first tooltip line. Spec: FR-053, FR-055. Plan: D15 "Blame texts". Agent: frontend-implementer. Target: 0.1.9.

@@ -81,17 +81,8 @@ export function metrics(density: Density, textScale: number) {
   };
 }
 
-/** plan.md has no header row reserve for a width below 720 DIPs or a text scale outside 1 to 2.25. */
-export class UnmeasuredLayoutError extends RangeError {
-  readonly code = "HEADER_ROWS_UNMEASURED";
-  constructor(readonly width: number, readonly textScale: number) {
-    super(`No header row reserve for width ${width} at text scale ${textScale}.`);
-  }
-}
-
 /** The plan.md "Height budget" header row reserve, not the live row count: one row at 100% text from 960 DIPs, and two at every other width and text size. */
 export function headerRows(width: number, textScale: number): number {
-  if (!(width >= NATIVE_MINIMUM.width && textScale >= 1 && textScale <= 2.25)) throw new UnmeasuredLayoutError(width, textScale);
   return textScale === 1 && width >= NARROW_WIDTH ? 1 : 2;
 }
 
@@ -172,18 +163,12 @@ export function dockBounds(panel: Panel, input: PaneInput): Bounds {
 export type FitInput = { client: Size; textScale: number; density: Density; bandRows: number; statusArea: number; referencesShown?: boolean };
 /** `dock` is the remembered commit panel height. Without it, the commit panel default applies. */
 export type ClampInput = FitInput & { fileBand: number; tray: number; dock?: number };
-/** `list` and `dock` exist in the wide and narrow profiles. `scrolls` is true only when the constrained work area cannot hold the reduced pane minima. */
+/** `list` and `dock` exist in the wide and narrow profiles. `scrolls` is true only when the constrained work area cannot hold the pane minima. The tray stops at `trayFieldMin`, and the other panes stop at `reducedPaneMin`. */
 export type ClampResult = { list?: number; dock?: number; fileBand?: number; tray: number; comparison: number; scrolls?: boolean };
 
-/** The constrained pane height: the work area less the band rows and the status area. A width below 720 DIPs, which has no header row reserve, takes two rows. */
+/** The constrained pane height: the work area less the band rows and the status area. */
 function constrainedContent(input: FitInput, m: Metrics): number {
-  let rows = 2;
-  try {
-    rows = headerRows(input.client.width, input.textScale);
-  } catch (error) {
-    if (!(error instanceof UnmeasuredLayoutError)) throw error;
-  }
-  return input.client.height - fixedRows(m, rows) - input.bandRows * m.bandRow - input.statusArea;
+  return workAreaHeight(input.client, input.textScale, input.density) - input.bandRows * m.bandRow - input.statusArea;
 }
 
 /**

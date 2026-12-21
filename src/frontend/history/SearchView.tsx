@@ -15,7 +15,7 @@ import type { FileSearch, FileSearchState, MatchRef, SearchScope, WorkingRead } 
 import { contentText, textOf, type HistoryView } from "../state/history-view";
 import { shortId } from "./CommitDetails";
 import { NavNoticeNote, refusedText } from "./HistoryList";
-import { MATCH_LINE } from "./TreeFileView";
+import { CONTENT_TEXT, Lines } from "./TreeFileView";
 
 // Feature 026 plan.md D7 texts, D7a keys, D8 states. Spec FR-001 to FR-019. The view takes the place of the History list, as the 005 blame view does.
 
@@ -52,9 +52,6 @@ const T = {
   shortened: "Line shortened to 1,024 bytes.",
   working: "Working file",
   lineChanged: "This line changed after the search. Search again.",
-  // Feature 014 plan.md D9 "Content" texts: the 014 content renderer shows the working file (plan.md D5).
-  tooLarge: "This file is larger than 4 MiB. Arbareto shows no content.",
-  tooManyLines: "This file has more than 100,000 lines. Arbareto shows no content.",
   path: "This path name is not supported.",
   blameWorking: "Blame shows committed lines. Search a commit to blame this line.",
   notChanged: "This commit does not change this file.",
@@ -360,13 +357,17 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
     if (scroller.current?.contains(document.activeElement)) element?.focus();
   }, [selected]);
 
+  // Only a click and Enter read an open match again.
+  function selectOther(row: Row) {
+    if (selected?.group !== row.group || selected.match !== row.match) void search.select({ group: row.group, match: row.match });
+  }
   function move(to: number) {
     const row = rows[Math.min(rows.length - 1, Math.max(0, to))]!;
     setActive(row);
     focusWanted.current = true;
     if (virtual) virtualizer.scrollToIndex(rows.indexOf(row));
     // arbareto-ux: an arrow key that selects an item shows it at once.
-    if (row.match >= 0) void search.select({ group: row.group, match: row.match });
+    if (row.match >= 0) selectOther(row);
   }
   function toggle(group: number, open: boolean) {
     setCollapsed((c) => {
@@ -384,7 +385,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
   }
   function openMenu(row: Row, anchor: HTMLElement, byKey: boolean) {
     setActive(row);
-    void search.select({ group: row.group, match: row.match });
+    selectOther(row);
     setMenu({ row, anchor, byKey });
   }
   /** Plan.md D7 "Row menu" and D8 board 8: Show diff, Blame, Copy path, and Copy line, with the reasons of unavailable items. */
@@ -548,19 +549,19 @@ export function WorkingFilePane({ search }: { search: FileSearch }) {
           <code className="min-w-0 truncate">{pathOf(group)}</code>
         </TextTooltip>
       </div>
-      <WorkingBody w={w} line={line} headingId={headingId} />
+      <WorkingBody w={w} line={line} />
     </section>
   );
 }
 
-function WorkingBody({ w, line, headingId }: { w: WorkingRead; line: number; headingId: string }) {
+function WorkingBody({ w, line }: { w: WorkingRead; line: number }) {
   if (w.state === "loading") return <p className="p-2">Loading…</p>;
   if (w.state === "path") return <p className="p-2">{T.path}</p>;
   if (w.state === "changed") return <p className="p-2">{codeText("Working file did not load: ", `WORKTREE_CHANGING ${w.reason}`)}</p>;
   if (w.state === "failed") return <p className="p-2">{w.code === null ? failureText("Working file", { state: "succeeded" }) : codeText("Working file did not load: ", w.code)}</p>;
   const r = w.result;
-  if (r.state === "tooLarge") return <p className="p-2">{T.tooLarge}</p>;
-  if (r.state === "tooManyLines") return <p className="p-2">{T.tooManyLines}</p>;
+  if (r.state === "tooLarge") return <p className="p-2">{CONTENT_TEXT.size}</p>;
+  if (r.state === "tooManyLines") return <p className="p-2">{CONTENT_TEXT.lines}</p>;
   if (r.state !== "text" || r.content === undefined) return <p className="p-2">{codeText("Working file did not load: ", r.state)}</p>;
   return (
     <>
@@ -569,45 +570,7 @@ function WorkingBody({ w, line, headingId }: { w: WorkingRead; line: number; hea
           {T.lineChanged}
         </p>
       )}
-      <FileLines content={r.content} line={line} headingId={headingId} />
+      <Lines result={r} mark={line} />
     </>
-  );
-}
-
-/** The working-file lines. The match line has the `--selected-row` mark, which is no text selection (plan.md D5). */
-function FileLines({ content, line, headingId }: { content: string; line: number; headingId: string }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const lines = useMemo(() => contentText(content).split("\n"), [content]);
-  const total = lines.length > 1 && lines.at(-1) === "" ? lines.length - 1 : lines.length;
-  const virtual = total > VIRTUAL_MIN;
-  const virtualizer = useVirtualizer({ count: total, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => ROW_HEIGHT, overscan: 8 });
-  useLayoutEffect(() => {
-    if (line <= total) virtual ? virtualizer.scrollToIndex(line - 1, { align: "center" }) : scroller.current?.querySelector(`[data-line="${line}"]`)?.scrollIntoView?.({ block: "center" });
-  }, [content, line]);
-  const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: total }, (_, index) => ({ index, start: index * ROW_HEIGHT }));
-  return (
-    <div ref={scroller} tabIndex={0} aria-labelledby={headingId} className="relative min-h-0 flex-1 overflow-auto font-mono">
-      <div className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : total * ROW_HEIGHT }}>
-        {items.map((item) => {
-          const n = item.index + 1;
-          return (
-            <div
-              key={n}
-              data-line={n}
-              data-marked={n === line ? "" : undefined}
-              aria-current={n === line ? "true" : undefined}
-              className="flex"
-              style={{ position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${item.start}px)`, background: n === line ? "var(--selected-row)" : undefined }}
-            >
-              <span aria-hidden="true" className="num w-14 shrink-0 pr-2 text-right text-muted-text">
-                {n}
-              </span>
-              {n === line ? <span className="sr-only select-none">{MATCH_LINE}</span> : null}
-              <span className="min-w-0 whitespace-pre select-text">{lines[item.index]}</span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }

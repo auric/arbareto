@@ -108,6 +108,106 @@ test("a typed group message never moves to other commits, and comes back with th
   expect(field()!.value).not.toBe("One and two\n");
 });
 
+const REMADE = "The commits of this message changed. Arbareto made the message again.";
+const full = (n: number) => `Title ${n}\n\nBody ${n}\n`;
+const set = async (n: number, key: string) => {
+  await click(option(n));
+  await press(list(), key);
+};
+const noted = () => [1, 2, 3, 4, 5].filter((n) => option(n).querySelector('[data-slot="todo-note"]') !== null);
+
+test("a typed group message grows by each joining commit", async () => {
+  const m = await mount();
+  await set(2, "s");
+  await type("Typed\n");
+  await set(4, "s");
+  await set(3, "d");
+  await click(button(START));
+  expect(m.started[0]!.messages).toEqual([{ oid: id(4), text: `Typed\n\n${full(4)}` }]);
+  // "Fixup, use message" adds its message below the typed text and never replaces it. A Fixup adds none.
+  await set(5, "c");
+  await set(3, "f");
+  await click(button(START));
+  expect(m.started[1]!.messages).toEqual([{ oid: id(5), text: `Typed\n\n${full(4)}\n${full(5)}` }]);
+  expect(noted()).toEqual([]);
+  // The old group comes back with its text.
+  await set(5, "p");
+  await set(4, "p");
+  await click(option(2));
+  expect(field()!.value).toBe("Typed\n");
+  expect(noted()).toEqual([]);
+  // The typed text also stays when the only joining commit is a "Fixup, use message".
+  await set(3, "c");
+  expect(field()!.value).toBe(`Typed\n\n${full(3)}`);
+});
+
+test("a group message that the user types back to the made message is no change", async () => {
+  await mount(range({ commits: [1, 2].map((n) => commit(n)), autoSquash: { value: true, scope: "local", file: ".git/config" }, autosquashOrder: order([1, "pick"], [2, "squash"]) }, 2));
+  const made = field()!.value;
+  await type("Typed\n");
+  expect(off(button("Reset list"))).toBe(false);
+  await type(made);
+  expect(off(button("Reset list"))).toBe(true);
+});
+
+test("a typed group message that loses a commit is made again with a note, until the user opens the field", async () => {
+  const m = await mount();
+  await set(2, "s");
+  await set(3, "s");
+  await type("All three\n");
+  await set(2, "d");
+  expect(live()).toBe(`${short(2)}: Drop. ${REMADE}`);
+  expect(noted()).toEqual([1]);
+  expect(option(1).getAttribute("aria-description")).toBe(REMADE);
+  expect(option(1).querySelector('[data-slot="todo-note"]')!.getAttribute("aria-label")).toBe(REMADE);
+  expect(option(1).dataset.invalid).toBeUndefined();
+  await click(option(1));
+  expect(document.getElementById(field()!.getAttribute("aria-describedby")!)!.textContent).toContain(REMADE);
+  await click(button(START));
+  expect(m.started[0]!.messages).toEqual([{ oid: id(3), text: `${full(1)}\n${full(3)}` }]);
+  // Another change does not announce the note again.
+  await set(5, "e");
+  expect(live()).toBe(`${short(5)}: Edit.`);
+  expect(noted()).toEqual([1]);
+  await click(option(1));
+  await press(list(), "Enter");
+  expect(document.activeElement).toBe(field());
+  expect(noted()).toEqual([]);
+  expect(slotText("rebase-message")).not.toContain(REMADE);
+  // The old group comes back with its text, and the next loss gives the note again.
+  await set(2, "s");
+  expect(field()!.value).toBe("All three\n");
+  expect(noted()).toEqual([]);
+  await set(2, "d");
+  expect(noted()).toEqual([1]);
+  await click(option(1));
+  await type("New\n");
+  expect(noted()).toEqual([]);
+});
+
+test("a commit that joins while another leaves, a new head, and two typed groups that join give the note", async () => {
+  const m = await mount();
+  await set(2, "s");
+  await type("One and two\n");
+  // The Pick makes no group with a message. The next Squash gives another group.
+  await set(2, "p");
+  await set(3, "s");
+  expect(noted()).toEqual([2]);
+  expect(field()!.value).toBe(`${full(2)}\n${full(3)}`);
+  await type("Two and three\n");
+  await set(5, "s");
+  await type("Four and five\n");
+  // The text of the head stays, and the note tells that the other text is not in it.
+  await set(4, "s");
+  expect(noted()).toEqual([2]);
+  expect(field()!.value).toBe(`Two and three\n\n${full(4)}\n${full(5)}`);
+  // A row above becomes the head.
+  await set(2, "s");
+  expect(noted()).toEqual([1]);
+  await click(button(START));
+  expect(m.started.at(-1)!.messages).toEqual([{ oid: id(5), text: [1, 2, 3, 4, 5].map(full).join("\n") }]);
+});
+
 test("a new range during a composition keeps the focus in the panel and Start available", async () => {
   const auto = (digest: string, ...rest: number[]) => range({ digest: digest.repeat(64), commits: [1, 2, ...rest].map((n) => commit(n)), autoSquash: { value: true, scope: "local", file: ".git/config" }, autosquashOrder: order([1, "pick"], [2, "squash"], ...rest.map((n) => [n, "squash"] as [number, "squash"])) });
   const m = await mount(auto("a"));

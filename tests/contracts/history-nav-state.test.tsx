@@ -252,6 +252,151 @@ describe("Go to commit (FR-013, FR-014, plan.md D3)", () => {
   });
 });
 
+describe("the newest selection action wins (T050, T057)", () => {
+  for (const mode of ["full", "filter"] as const)
+    test(`a selection during the last read of End in the ${mode} list wins`, async () => {
+      const { view } = await opened({ matches: () => true });
+      if (mode === "filter") await view.search("Commit", "filter");
+      await settle();
+      const end = view.end();
+      view.select(oid(3), 3, undefined, false, "step");
+      await end;
+      await settle();
+      expect(selected(view)).toBe(oid(3));
+      await view.end();
+      expect(selected(view)).toBe(oid(9));
+    });
+
+  test("a selection during the End load wins, the load goes on, and a second End during that load selects the last row", async () => {
+    const { fake, view } = await opened({ total: 1000, hold: { load: true } });
+    void view.end();
+    await settle();
+    view.select(oid(3), 3, undefined, false, "step");
+    fake.release();
+    await settle();
+    expect(selected(view)).toBe(oid(3));
+    expect(view.getState().complete).toBe(true);
+
+    const again = await opened({ total: 1000, hold: { load: true } });
+    void again.view.end();
+    await settle();
+    again.view.select(oid(3), 3, undefined, false, "step");
+    void again.view.end();
+    await settle();
+    expect(again.fake.of("loadHistory")).toHaveLength(1);
+    again.fake.release();
+    await settle();
+    expect(selected(again.view)).toBe(oid(999));
+  });
+
+  // Rows 0, 2, 4, 6, and 8 match. In the filter list, row k is commit 2k.
+  for (const mode of ["highlight", "filter"] as const)
+    describe(`Next and Previous match in the ${mode === "filter" ? "filter" : "full"} list`, () => {
+      const index = (i: number) => (mode === "filter" ? i / 2 : i);
+      async function searched() {
+        const o = await opened({ matches: (i) => i % 2 === 0 });
+        await o.view.search("Commit", mode);
+        await settle();
+        o.view.select(oid(2), index(2));
+        return o;
+      }
+
+      test("a click during the match read wins, and the match that ends later changes nothing", async () => {
+        const { fake, view } = await searched();
+        const read = fake.bridge.readHistoryRows;
+        let release = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+        fake.bridge.readHistoryRows = async (target, payload) => (await held, read(target, payload));
+        const match = view.match("next");
+        await settle();
+        view.select(oid(8), index(8));
+        release();
+        await match;
+        await settle();
+        expect(selected(view)).toBe(oid(8));
+        expect(view.getState()).toMatchObject({ waiting: false, matchEnd: null });
+      });
+
+      test("two fast match keys move twice, and a match wins over an earlier End", async () => {
+        const { view } = await searched();
+        await Promise.all([view.match("next"), view.match("next")]);
+        expect(selected(view)).toBe(oid(6));
+        await Promise.all([view.match("previous"), view.match("previous")]);
+        expect(selected(view)).toBe(oid(2));
+        await Promise.all([view.end(), view.match("next")]);
+        await settle();
+        expect(selected(view)).toBe(oid(4));
+      });
+    });
+
+  /** The entries `first`, `second`, and row 1 in a view that holds 10 rows again. */
+  async function twoTargets(first: number, second: number) {
+    const o = await opened({ total: 5000, hold: { load: true } });
+    for (const i of [first, second, 1]) o.view.select(oid(i), i);
+    return o;
+  }
+
+  test("two fast Back moves: a first target that ends after the second does not win", async () => {
+    const { fake, view } = await twoTargets(2, 4000);
+    const first = view.back();
+    await settle();
+    expect(fake.held()).toBe(1);
+    const second = view.back();
+    await settle();
+    fake.release();
+    expect([await first, await second]).toEqual([null, "found"]);
+    await settle();
+    expect(position(view)).toBe(0);
+    expect(selected(view)).toBe(oid(2));
+  });
+
+  test("two fast Back moves that both need a load select the second target", async () => {
+    const { fake, view } = await twoTargets(4000, 500);
+    void view.back();
+    await settle();
+    const second = view.back();
+    await settle();
+    // The second move waits for the running load. Its own load starts after it.
+    expect(fake.of("loadHistory")).toHaveLength(1);
+    fake.release();
+    await settle();
+    expect(fake.of("loadHistory")).toHaveLength(2);
+    fake.release();
+    expect(await second).toBe("found");
+    expect(position(view)).toBe(0);
+    expect(selected(view)).toBe(oid(4000));
+  });
+
+  test("a selection during the first read of Back wins", async () => {
+    const { view } = await opened();
+    for (const i of [1, 2]) view.select(oid(i), i);
+    const back = view.back();
+    view.select(oid(5), 5);
+    expect(await back).toBeNull();
+    expect(selected(view)).toBe(oid(5));
+  });
+
+  test("a selection during a Back load wins, and Cancel of the load ends a waiting move", async () => {
+    const { fake, view } = await twoTargets(4000, 500);
+    void view.back();
+    await settle();
+    view.select(oid(3), 3);
+    fake.release();
+    await settle();
+    expect(selected(view)).toBe(oid(3));
+
+    const other = await twoTargets(4000, 500);
+    void other.view.back();
+    await settle();
+    const second = other.view.back();
+    await settle();
+    other.view.stopLoad();
+    expect(await second).toBe("unknown");
+    expect(other.fake.of("loadHistory")).toHaveLength(1);
+    expect(selected(other.view)).toBe(oid(1));
+  });
+});
+
 describe("Back and Forward targets (FR-024, FR-025)", () => {
   test("a target that the shown list does not hold moves the position, keeps the selection, and shows the notice", async () => {
     const { view } = await opened({ matches: (i) => i % 2 === 0 });

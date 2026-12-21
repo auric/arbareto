@@ -27,8 +27,8 @@ const SUBJECTS = ["Alpha", "Beta", "Fix one", "Fix two", "Gamma"];
 const BASE: FakeOptions = { total: 10, loaded: 10, text: (i) => ({ subject: SUBJECTS[i % 5]! }) };
 const entries = (view: { getState(): { navigation: { entries: readonly { oid: string; step: boolean }[] } } }) => view.getState().navigation.entries.map((e) => [e.oid, e.step] as const);
 const find = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-slot="find"]');
-const mouse = async (target: HTMLElement, buttonIndex: number) => {
-  const event = new MouseEvent("mousedown", { button: buttonIndex, bubbles: true, cancelable: true });
+const mouse = async (target: HTMLElement, buttonIndex: number, type = "mousedown") => {
+  const event = new MouseEvent(type, { button: buttonIndex, bubbles: true, cancelable: true });
   await act(async () => void target.dispatchEvent(event));
   await settle();
   return event;
@@ -83,21 +83,50 @@ describe("FR-023: Back and Forward keys and pointer buttons", () => {
     expect((await mouse(list, 0)).defaultPrevented).toBe(false);
   });
 
+  test("mouse buttons 3 and 4 also cancel mouseup, where Chromium starts the page navigation, and act once (T059)", async () => {
+    const { view, list } = await mountNav(BASE);
+    for (const i of [1, 2, 3]) view.select(oid(i), i);
+    await mouse(list, 3);
+    expect((await mouse(list, 3, "mouseup")).defaultPrevented).toBe(true);
+    expect(selected(view)).toBe(oid(2));
+    expect((await mouse(list, 4, "mouseup")).defaultPrevented).toBe(true);
+    expect(selected(view)).toBe(oid(2));
+    expect((await mouse(list, 0, "mouseup")).defaultPrevented).toBe(false);
+  });
+
+  test("Enter on Back at the list start keeps focus on the unavailable button (T058)", async () => {
+    const { view, host } = await mountNav(BASE);
+    await act(async () => {
+      view.select(oid(1), 1);
+      view.select(oid(2), 2);
+    });
+    const back = button(host, "Back")!;
+    back.focus();
+    await click(back);
+    expect(back.getAttribute("aria-disabled")).toBe("true");
+    // Chromium moves focus to the body when the focused button gets the native `disabled`. happy-dom does not, so the test reads the attribute.
+    expect(back.disabled).toBe(false);
+    expect(document.activeElement).toBe(back);
+    await click(back);
+    expect(selected(view)).toBe(oid(1));
+  });
+
   test("the Back and Forward buttons name their keys and are unavailable at their ends", async () => {
     const { view, host } = await mountNav(BASE);
     const back = button(host, "Back")!;
     const forward = button(host, "Forward")!;
     expect(back.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowLeft");
     expect(forward.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowRight");
-    expect([back.disabled, forward.disabled]).toEqual([true, true]);
+    const unavailable = () => [back, forward].map((b) => b.getAttribute("aria-disabled") === "true");
+    expect(unavailable()).toEqual([true, true]);
     await act(async () => {
       view.select(oid(1), 1);
       view.select(oid(2), 2);
     });
-    expect([back.disabled, forward.disabled]).toEqual([false, true]);
+    expect(unavailable()).toEqual([false, true]);
     await click(back);
     expect(selected(view)).toBe(oid(1));
-    expect([back.disabled, forward.disabled]).toEqual([true, false]);
+    expect(unavailable()).toEqual([true, false]);
     await keyboardFocus(forward);
     expect(tooltipText()).toBe("Forward (Alt+Right)");
   });
@@ -144,6 +173,55 @@ describe("FR-021: the source of a list selection", () => {
   });
 });
 
+describe("the newest key wins when its row or the last row still loads (T050)", () => {
+  /** Holds the page reads and the End read. The first page is loaded, and the active row moves to a row near its end. */
+  async function held() {
+    const m = await mountNav({ total: 1000, loaded: 1000 });
+    m.list.focus();
+    const queue: { end: boolean; go(): void }[] = [];
+    const read = m.fake.bridge.readHistoryRows;
+    m.fake.bridge.readHistoryRows = async (target, payload) => {
+      const end = "end" in payload.at;
+      if (end || payload.text === "rows") await new Promise<void>((resolve) => queue.push({ end, go: resolve }));
+      return read(target, payload);
+    };
+    const release = async (end: boolean) => {
+      const at = queue.findIndex((q) => q.end === end);
+      expect(at).toBeGreaterThanOrEqual(0);
+      await act(async () => queue.splice(at, 1)[0]!.go());
+      await settle();
+    };
+    const toUnloaded = async () => {
+      const before = selected(m.view);
+      await press(m.list, "PageDown");
+      expect(selected(m.view)).toBe(before);
+    };
+    while (m.view.row(Number(m.list.getAttribute("aria-activedescendant")!.split("-").at(-1)) - 2 + 33) !== undefined || selected(m.view) === null) await press(m.list, "PageDown");
+    return { ...m, release, toUnloaded };
+  }
+
+  test("Page Down to a row that is not loaded cancels the select of an earlier End", async () => {
+    const { view, list, release, toUnloaded } = await held();
+    await press(list, "End");
+    await toUnloaded();
+    const before = selected(view);
+    await release(true);
+    expect(selected(view)).toBe(before);
+    await release(false);
+    expect(selected(view)).not.toBe(before);
+    expect(selected(view)).not.toBe(oid(999));
+  });
+
+  test("End wins over an earlier Page Down whose row loads during the End read", async () => {
+    const { view, list, release, toUnloaded } = await held();
+    await toUnloaded();
+    await press(list, "End");
+    await release(false);
+    await release(true);
+    expect(selected(view)).toBe(oid(999));
+  });
+});
+
 describe("FR-060 to FR-065: find by typing", () => {
   test("a character finds from the selected row, and Alt+Down and Alt+Up move with wrap texts", async () => {
     const { fake, view, host, list } = await mountNav(BASE);
@@ -152,7 +230,6 @@ describe("FR-060 to FR-065: find by typing", () => {
     expect(typed.defaultPrevented).toBe(true);
     expect(fake.of("findHistoryRow").at(-1)).toMatchObject({ mode: "full", prefix: "f", from: 0, direction: "down" });
     expect(selected(view)).toBe(oid(2));
-    expect(find(host)!.getAttribute("aria-live")).toBe("polite");
     expect(text(find(host))).toBe("Find: f");
     await press(list, "ArrowDown", { altKey: true });
     expect(fake.of("findHistoryRow").at(-1)).toMatchObject({ prefix: "f", from: 3, direction: "down" });
@@ -168,6 +245,21 @@ describe("FR-060 to FR-065: find by typing", () => {
     expect(fake.of("findHistoryRow").at(-1)).toMatchObject({ from: 1, direction: "up" });
     expect(selected(view)).toBe(oid(8));
     expect(text(find(host))).toContain("Search continued from the bottom.");
+  });
+
+  test("the live region of the find text exists before the first character and follows the text (T056)", async () => {
+    const { host, list } = await mountNav(BASE);
+    const live = host.querySelector<HTMLElement>('[data-slot="find-live"]')!;
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    expect(text(live)).toBe("");
+    list.focus();
+    await press(list, "z");
+    expect(host.querySelector('[data-slot="find-live"]')).toBe(live);
+    expect(text(live)).toBe('Find: z No loaded row starts with "z".');
+    // One live region only, so a screen reader announces the text once.
+    expect(find(host)!.closest("[aria-live]")).toBeNull();
+    await press(list, "Escape");
+    expect(text(live)).toBe("");
   });
 
   test("a match is a user entry", async () => {

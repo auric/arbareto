@@ -1300,9 +1300,11 @@ export function createHistoryViews({
         if (step.exit.exitCode === null) return failed("GIT_FAILED");
         // Research.md R1: git-rev-parse(1) defines only zero and non-zero for `--verify -q`.
         if (step.exit.exitCode !== 0) return failed("REVISION_NOT_RESOLVED");
-        const line = out.limited ? null : /^([0-9a-f]+)\n$/.exec(latin1(out.take()));
-        if (line === null || !isObjectId(line[1]!, t.workspace.objectFormat)) return failed("MALFORMED_GIT_OUTPUT");
-        oid = line[1]!;
+        const line = out.limited ? null : /^(\^?)([0-9a-f]+)\n$/.exec(latin1(out.take()));
+        if (line === null || !isObjectId(line[2]!, t.workspace.objectFormat)) return failed("MALFORMED_GIT_OUTPUT");
+        // gitrevisions(7): `^<rev>` excludes commits. Git prints it as `^<oid>` with exit 0, and it names no commit to go to.
+        if (line[1] === "^") return failed("REVISION_NOT_RESOLVED");
+        oid = line[2]!;
       }
       return { result: "succeeded", value: { oid } };
     },

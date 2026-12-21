@@ -9,7 +9,7 @@ import { REFUSAL } from "../blame/BlameView";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import type { CommitTree } from "../state/commit-tree";
-import { textOf, type Inspection } from "../state/history-view";
+import { contentText, type Inspection } from "../state/history-view";
 import { readFailureText, TREE_LOADING } from "./TreeBrowser";
 
 // Feature 014 plan.md D5 "Content" and D9 texts, spec FR-026, FR-027, FR-034. The lines follow `BlameView.tsx`.
@@ -81,7 +81,7 @@ export const MATCH_LINE = "Match line";
 /** Plain, selectable lines of the stored bytes (spec FR-026, FR-034). TanStack Virtual renders only the lines near the view. Feature 026 plan.md D5: `mark` is no text selection. */
 function Lines({ result, mark }: { result: TreeFile; mark: number | null }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const text = useMemo(() => textOf(result.content!).split("\n"), [result]);
+  const text = useMemo(() => contentText(result.content!).split("\n"), [result]);
   const count = result.lines!;
   const virtual = count > VIRTUAL_MIN;
   const virtualizer = useVirtualizer({ count, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => LINE_HEIGHT, overscan: 16 });

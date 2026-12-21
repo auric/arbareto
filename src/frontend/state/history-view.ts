@@ -222,7 +222,10 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   let reading = false;
   // True when a pump came while a row read was in flight. Plan.md D6: the latest request wins.
   let pumpMissed = false;
-  let loading: Promise<unknown> | null = null;
+  let loading: Promise<BridgeResponse | null> | null = null;
+  // The newest selection action wins (019 T050 and T057). An older action that still waits for its reads selects nothing.
+  let turn = 0;
+  const takeTurn = () => ++turn;
   let cancelWanted = false;
 
   const set = (next: Partial<HistoryState>) => {
@@ -265,6 +268,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const item = id === "working-directory" ? 0 : id === "index" ? 1 : index === null ? null : SPECIAL_ROWS + index;
     // Feature 019 FR-020 and FR-021: the Working directory and Index rows are no entries.
     const entry = item !== 0 && item !== 1 && (source === "user" || source === "step");
+    if (source !== "store") takeTurn();
     const navigation = entry ? nav.select(state.navigation, id, source === "step") : state.navigation;
     set({ selection: { id, index, mode }, selectedIn: state.view?.viewId ?? null, matchEnd: null, moved: null, notice: null, navigation, ...(reveal && item !== null ? { reveal: { item, seq: ++revealSeq } } : {}) });
   }
@@ -480,24 +484,28 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     demand(visible.first, visible.last, moreShown, needed);
   }
 
-  /** Spec FR-009: End loads to the last commit, then selects it. */
+  /** Spec FR-009: End loads to the last commit, then selects it. A later selection action cancels only the select, not the load (user decision 2026-12-17). */
   async function end() {
     if (state.view === null) return;
     if (filterMode()) {
       if (state.search!.matches > 0) {
+        const mine = takeTurn();
         const found = await readAt({ end: true }, "filter", "none");
-        if (found?.target === "found") select(found.rows[0]!.oid, found.rows[0]!.index);
+        if (found?.target === "found" && mine === turn) select(found.rows[0]!.oid, found.rows[0]!.index);
       }
       return;
     }
-    if (!state.complete && state.stale === null && state.limit === null && !searching()) {
-      if (state.load !== null && state.load.kind !== "scroll") return;
-      await settleLoad();
-      const response = await runLoad({ end: true }, "end");
+    const loads = !state.complete && state.stale === null && state.limit === null && !searching();
+    if (loads && state.load?.kind === "oid") return;
+    const mine = takeTurn();
+    if (loads) {
+      // A second End waits for the End load that runs.
+      if (state.load?.kind !== "end") await settleLoad();
+      const response = await (state.load?.kind === "end" ? loading : runLoad({ end: true }, "end"));
       if (response?.state !== "succeeded") return;
     }
     const found = await readAt({ end: true }, "full", "none");
-    if (found?.target === "found") select(found.rows[0]!.oid, found.rows[0]!.index, "full");
+    if (found?.target === "found" && mine === turn) select(found.rows[0]!.oid, found.rows[0]!.index, "full");
   }
 
   // ---- Views ----
@@ -756,8 +764,30 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (search.state === "finished") await keepSelection(oid, state.selection);
   }
 
-  /** Spec FR-037, FR-038: Next match and Previous match. A target that is not loaded waits for the search with progress and Cancel. */
-  async function match(direction: "next" | "previous") {
+  type MatchRun = { turn: number; view: HistoryState["view"]; last: Promise<void> };
+  let matching: MatchRun | null = null;
+
+  /** Spec FR-037, FR-038: Next match and Previous match. Fast presses share one turn and run in order, so each press moves once. */
+  function match(direction: "next" | "previous"): Promise<void> {
+    if (matching === null || matching.turn !== turn || matching.view !== state.view) matching = { turn: takeTurn(), view: state.view, last: Promise.resolve() };
+    const run = matching;
+    const step = () => matchStep(direction, run);
+    return (run.last = run.last.then(step, step));
+  }
+
+  /** One match move. A target that is not loaded waits for the search with progress and Cancel. */
+  async function matchStep(direction: "next" | "previous", run: MatchRun) {
+    const wins = () => run.turn === turn && run.view === state.view;
+    const move = (oid: string, index: number, mode: Selection["mode"]) => {
+      select(oid, index, mode);
+      run.turn = turn;
+    };
+    // A newer match run owns the waiting state.
+    const waited = () => {
+      if (matching === run) set({ waiting: false });
+      return wins();
+    };
+    if (!wins()) return;
     const search = liveSearch();
     if (search === null) return;
     const selection = state.selection;
@@ -769,8 +799,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       if (to >= search.matches && search.state === "finished") return set({ matchEnd: "last" });
       set({ waiting: searching() });
       const found = await readAt({ row: to }, "filter", "none");
-      set({ waiting: false });
-      if (found?.target === "found") select(found.rows[0]!.oid, to, "filter");
+      if (!waited()) return;
+      if (found?.target === "found") move(found.rows[0]!.oid, to, "filter");
       else if (found?.target === "none") set({ matchEnd: end });
       return;
     }
@@ -778,7 +808,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     let index = selection?.index ?? null;
     if (selection !== null && index !== null && selection.mode === "filter") {
       const full = await readAt({ oid: selection.id }, "full", "none");
-      if (full?.target !== "found") return;
+      if (full?.target !== "found" || !wins()) return;
       index = full.rows[0]!.index;
     }
     const from = direction === "next" ? (index === null ? 0 : index + 1) : index === null ? -1 : index - 1;
@@ -786,16 +816,16 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     set({ waiting: searching() });
     const found = await readAt({ match: direction, from }, "full", "none");
     if (found?.target !== "found" || search.mode === "highlight") {
-      set({ waiting: false });
-      if (found?.target === "found") select(found.rows[0]!.oid, found.rows[0]!.index, "full");
+      if (!waited()) return;
+      if (found?.target === "found") move(found.rows[0]!.oid, found.rows[0]!.index, "full");
       else if (found?.target === "none") set({ matchEnd: end });
       return;
     }
     // A filter list with a selection from the full list: the match position comes from its OID.
     const oid = found.rows[0]!.oid;
     const position = await readAt({ oid }, "filter", "none");
-    set({ waiting: false });
-    if (position?.target === "found") select(oid, position.rows[0]!.index, "filter");
+    if (!waited()) return;
+    if (position?.target === "found") move(oid, position.rows[0]!.index, "filter");
   }
 
   /** Cancels the running search. The loaded rows stay (contract Δ3). Before the first progress event, the cancel waits for the operation ID. */
@@ -812,23 +842,26 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return state.selectedIn === viewId ? viewId : null;
   }
 
-  /** Selects a commit of the shown list by OID, as a details link or a reference does. It gives the contract Δ3 target, or null without a result. */
-  async function selectOid(oid: string, source: SelectSource = "user"): Promise<"found" | "none" | "unknown" | null> {
+  /** Selects a commit of the shown list by OID, as a details link or a reference does. It gives the contract Δ3 target, or null without a result or after a later selection action. */
+  async function selectOid(oid: string, source: SelectSource = "user", mine = takeTurn()): Promise<"found" | "none" | "unknown" | null> {
     const found = await readAt({ oid }, filterMode() ? "filter" : "full", "none");
+    if (mine !== turn) return null;
     if (found?.target === "found") select(oid, found.rows[0]!.index, undefined, true, source);
     return found?.target ?? null;
   }
 
   /** Feature 005 spec FR-056: selects a commit, and first loads the full list up to it when the view has not loaded it, as `open` does. */
-  async function revealOid(oid: string, source: SelectSource = "user"): Promise<"found" | "none" | "unknown" | null> {
-    const target = await selectOid(oid, source);
+  async function revealOid(oid: string, source: SelectSource = "user", mine = takeTurn()): Promise<"found" | "none" | "unknown" | null> {
+    const target = await selectOid(oid, source, mine);
     if (target !== "unknown" || state.view === null || filterMode() || state.stale !== null || state.limit !== null || searching()) return target;
-    // plan.md D6: a running End or OID load keeps its turn. A scroll load is canceled first, as End does.
-    if (state.load !== null && state.load.kind !== "scroll") return target;
-    await settleLoad();
-    const loaded = await runLoad({ oid }, "oid");
-    if (loaded?.state !== "succeeded" && !(loaded?.state === "limited" && loaded.code === "OUTPUT_LIMIT")) return target;
+    // plan.md D6: a running End or OID load keeps its turn, so this action waits for it (019 T057). A scroll load is canceled first, as End does.
+    if (state.load?.kind === "scroll") await settleLoad();
+    const waits = state.load !== null;
+    const loaded = await (waits ? loading : runLoad({ oid }, "oid"));
+    if (loaded?.state !== "succeeded" && !(loaded?.state === "limited" && loaded.code === "OUTPUT_LIMIT")) return mine === turn ? target : null;
+    if (waits) return revealOid(oid, source, mine);
     const found = await readAt({ oid }, "full", "none");
+    if (mine !== turn) return null;
     if (found?.target === "found") select(oid, found.rows[0]!.index, "full", true, source);
     return found?.target ?? null;
   }
@@ -877,9 +910,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   /** FR-013, FR-014, FR-024, FR-025: selects a resolved commit or a navigation target, else shows the notice and keeps the selection. A stale view selects nothing. */
   async function goToOid(oid: string, source: "user" | "back" | "forward" = "user"): Promise<"found" | "none" | "unknown" | null> {
     if (state.view === null || state.stale !== null) return null;
-    const before = state.selection;
     const target = await revealOid(oid, source);
-    if (target === "found" || target === null || state.selection !== before) return target;
+    if (target === "found" || target === null) return target;
     const notice = noticeFor(oid, target);
     if (notice !== null) set({ notice });
     return target;
@@ -1024,6 +1056,9 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     listComplete,
     filterMode,
     select,
+    /** A selection action takes the turn. `hasTurn` is false after a later action of any kind. */
+    takeTurn,
+    hasTurn: (mine: number) => mine === turn,
     search,
     clearSearch,
     setPaths,
@@ -1099,9 +1134,12 @@ export type Inspection = ReturnType<typeof createInspection>;
 /** Spec FR-057 and FR-059: the toggles start off, and the ignore list starts on. */
 export const BLAME_START: BlameOptions = { ignoreWhitespace: false, detectMoves: false, detectCopies: false, ignoreList: true };
 const TRUST_CODES = new Set(["TRUST_REQUIRED", "TRUST_CHANGED"]);
-const utf8 = new TextDecoder("utf-8");
-/** The display text of base64 bytes. Bytes that are not valid UTF-8 show as replacement characters. */
-export const textOf = (base64: string) => utf8.decode(bytesOf(base64));
+const nameUtf8 = new TextDecoder("utf-8", { ignoreBOM: true });
+const contentUtf8 = new TextDecoder("utf-8");
+/** The display text of a path or a name in base64 bytes. A leading U+FEFF is part of the name (014 T076). Bytes that are not valid UTF-8 show as replacement characters. */
+export const textOf = (base64: string) => nameUtf8.decode(bytesOf(base64));
+/** The display text of file content or a blame author. A leading U+FEFF is a byte order mark, and it does not show. */
+export const contentText = (base64: string) => contentUtf8.decode(bytesOf(base64));
 
 /** The group of the final line `line` (1-based). The groups cover the lines 1 to N in order (contract `Blame`). */
 export function groupAt(blame: Pick<Blame, "groups">, line: number): Blame["groups"][number] | undefined {

@@ -178,6 +178,17 @@ const lines = (host: HTMLElement) => [...view(host).querySelectorAll<HTMLElement
 const line = (host: HTMLElement, n: number) => lines(host).find((e) => e.dataset.line === String(n))!;
 const button = (host: HTMLElement, name: string) => [...view(host).querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? text(b)) === name)!;
 
+test("the blame requests keep a leading U+FEFF of the path, and the content and the author drop it (014 T076)", async () => {
+  const name = b64("\ufeffbom");
+  const base = blameResult([{ oid: C1, author: "\ufeffAnn", time: NOW_S - DAY }], [{ commit: 0, count: 1 }], { pathBytes: name, content: b64("\ufeffline 1\n") });
+  const m = await answered({ ...base, commits: base.commits.map((c) => ({ ...c, filenameBytes: name, previous: { oid: P, pathBytes: name } })) });
+  const shown = view(m.host).textContent!;
+  expect([shown.includes("\ufeffbom"), shown.includes("Ann"), shown.includes("\ufeffAnn"), shown.includes("line 1"), shown.includes("\ufeffline 1")]).toEqual([true, true, false, true, false]);
+  expect(m.inspection.previousOf()?.path).toBe("\ufeffbom");
+  await act(async () => m.inspection.setBlameOptions({ ignoreWhitespace: true }));
+  expect(m.inspection.getState().blame?.request.path).toBe("\ufeffbom");
+});
+
 describe("blame-time.ts (plan.md D12 Relative date text)", () => {
   const ago = (seconds: number) => relativeDate(NOW_S - seconds, NOW);
   test("every range, with the singular for 1", () => {

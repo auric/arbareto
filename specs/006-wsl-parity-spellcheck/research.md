@@ -930,6 +930,23 @@ Independent batch 3 review, reviewer agent, read-only. Verdict: passes after fix
 - SC-004 first open to English marks: median 193.2 ms in f017, 154.9 ms in f016. That case passed.
 - 001 research.md R10 "WebView2 158 input delay" holds the A/B runs. On 158, v0.1.4 and v0.1.5 were both slow. 001 T425 holds the follow-up.
 
+### Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- 150%, the two N4 cases only: 0 pass, 2 fail. Each printed its `RECORD T041 N4 … 150%: text-scale registry=150 css=1.5` line.
+- 225%, whole `spelling-packaged.test.ts`: 4 pass, 4 skip, 2 fail, exit 1. Passed: "F14, N1, Q24", "N2, N3, Q8, FR-005 by keyboard", N8, and Q26. Skipped: "N2, N3 live" (live input), N5 (no Japanese input method), and N6 (no Windows Sandbox). The Q26 US2 keyboard run also skipped (`owned-distro-global`). Failed: the two N4 cases.
+- The N4 cases are "N4, Q13" and the Persian "N4, Q13, SC-009". Both failed at both sizes at the `scrollToLine` assert (`spelling-packaged.test.ts:265`). Each printed its `RECORD … text-scale registry=N css=M` line, so the text-scale assert passed.
+- 225% probe, read-only, in a probe worktree: the commit message field had `clientHeight` 8 px. Its tray grid rows were `40.5px 0px 202.5px`. The composer was 103 px tall (top 642.5, bottom 745.5). The marked word started at the bottom edge of the field (704.6). The profile was constrained at 1280×800.
+- Cause (app defect): the commit message field collapses in the constrained Commit view at large text sizes. The 150% geometry was not measured.
+- T068 control without fix 1 at 225%, in a control worktree: "F14, N1, Q24" failed with `TIMEOUT: no element named "References"`.
+- T068 control without fix 2, with a forced `openRepository` throw, at 225%, in another control worktree: F14 failed, and "N2, N3, Q8" failed with `ANOTHER_INSTANCE`.
+- Each control's source `ORIGIN` lines name its control worktree.
+- Logs in local scratch `s150` and `s225`.
+
 ## Records pass (2026-12-04)
 
 - Source: local scratch `records-pass` (results, evidence, and one red and one green log per row).

@@ -1013,3 +1013,17 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - `RevertConfirm.tsx`: follow-up review E (2026-12-20) read the whole diff. Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is in `BranchActions.tsx` (017 tasks.md owns it). Without `unavailable`, the 008 Discard dialogs stay unchanged: no live region, and the button stays enabled. Report in local scratch review-0118/followup-E.md.
 - Verify-fixed of the early 2026-12-10 review: none for 008.
 - Of the files that 008 owns (`revert.ts`, `revert-bytes.ts`, `revert-text.ts`, `RevertConfirm.tsx`, `file_replace.rs`, `file_facts.rs`), only `revert.ts` and `RevertConfirm.tsx` changed in v0.1.7..v0.1.8 (`git log --no-merges`). Both are read. Shared files that 008 also edits (`HunkControls.tsx`, `hunk-publish.ts`, `workbench-review.ts`, `process_requests.rs`, `wsl.rs`) changed through other features; their feature reviews own them. T093 is done.
+
+### Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- `revert-packaged.test.ts` "SC-009 at text size 150%" at Text size 150%: 0 pass, 1 fail. "SC-009 at text size 225%" at Text size 225%: 0 pass, 1 fail.
+- Both failed at session setup with `TIMEOUT: no element named "References"`. This is before the 001 T438 text-scale assert, so no `RECORD` line printed.
+- Cause (test harness, from the code): `headerRows` in `src/frontend/layout/profiles.ts` knows only the text scales 1 and 2.25. Any other scale throws `UnmeasuredLayoutError`, and `chooseProfile` then gives "constrained" at any window size. At 225% and 1280×800, the profile is also constrained. The constrained profile starts with References collapsed. The revert harness waits for the UIA "References" tree and never opens the section.
+- Not proven: the SC-009 steps after the setup, in the constrained Commit view. They did not run.
+- The UIA `GetFocusedElement` check of T080 did not run.
+- Logs in local scratch `s150` and `s225`.

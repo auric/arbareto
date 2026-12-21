@@ -1511,6 +1511,21 @@ T422 ×2 control at Text size 100% (2026-11-22, reference host): the control is 
 - Still unverified: a live Text size change, a display-scale change, and a second monitor (T157).
 - Evidence: local scratch v014-t422-control.
 
+Host Text size runs (2026-12-21, host): T422 and the T438 assert at Text size 150% and 225%.
+
+- User-attended runs. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- `text-scale-packaged.test.ts` at 150%: 1 pass, 0 fail. `RECORD T422: os=10.0.26300 webview2=Edg/159.0.4402.72 textSize=150% dpi=120 dpr=1.25 inner=1280x800 --text-scale=1.5` and `RECORD T422: text-scale registry=150 css=1.5`.
+- At 225%: 1 pass, 0 fail. `RECORD T422: … textSize=225% dpi=120 dpr=1.25 inner=1280x800 --text-scale=2.25` and `RECORD T422: text-scale registry=225 css=2.25`.
+- The T438 `RECORD` line matched the Text size in each file that reached it. These files are text-scale, stash K13 and K14, commit-menu, remote-delete, history-path, and file-tree. They also are file-tools, history-revert, spelling N4, and submodule-tree T164 (10) at 225%.
+- `revert-packaged.test.ts` "SC-009 at text size N%" failed at both sizes before its assert, with `TIMEOUT: no element named "References"` at session setup. It printed no `RECORD` line.
+- Cause (test harness, from the code): `headerRows` in `src/frontend/layout/profiles.ts` knows only the text scales 1 and 2.25. Any other scale throws `UnmeasuredLayoutError`, and `chooseProfile` then gives "constrained" at any window size. At 225% and 1280×800, the profile is also constrained. The constrained profile starts with References collapsed. The revert harness never opens it.
+- The failure analysis (local scratch `s150`) names other harnesses with this tree wait and no open step. They are `inspection-packaged`, `keys-cdp`, `spelling-perf`, and `uia.test.ts`. It names `sync-perf` as a site to check. At scale 1.5, the 1280×1300 wide step of `submodule-tree-packaged` cannot reach the wide profile. These files did not run at 150%.
+- Still unverified: a live Text size change, a display-scale change, and a second monitor (T157).
+- Logs in local scratch `s150` and `s225`.
+
 Sources: [Text scaling](https://learn.microsoft.com/windows/apps/develop/input/text-scaling), [Accessible text requirements](https://learn.microsoft.com/windows/apps/design/accessibility/accessible-text-requirements#text-font-size-and-scale), [UISettings.TextScaleFactor](https://learn.microsoft.com/uwp/api/windows.ui.viewmanagement.uisettings.textscalefactor), [ICoreWebView2Controller3](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2controller3), [ShouldDetectMonitorScaleChanges](https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2controller.shoulddetectmonitorscalechanges), [wry webview2 module](https://github.com/tauri-apps/wry/blob/wry-v0.57.1/src/webview2/mod.rs), [Edge 138 notes](https://learn.microsoft.com/microsoft-edge/web-platform/release-notes/138#web-platform-features), [Edge 145 notes](https://learn.microsoft.com/microsoft-edge/web-platform/release-notes/145#web-apis), [CSS Fonts 5 text-scale meta](https://drafts.csswg.org/css-fonts-5/#text-scale-meta), [preferred-text-scale explainer](https://github.com/w3c/csswg-drafts/blob/main/css-env-1/explainers/env-preferred-text-scale.md#windows-11). Document review and a source scan only; no WebView2 run.
 
 ### Signing and deferred authenticated updates

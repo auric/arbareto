@@ -324,6 +324,18 @@ Build: code `9fef4a7c` on branch `v0.1.3`. It holds `b2006241` (`git merge-base 
 - Verify-fixed of the early 2026-12-10 review: none for 011.
 - Not proven read: the whole diffs of `sync.ts`, `ref-facts.ts`, `ask.ts`, and the 8f8d11f8 part of `branches/texts.ts` (tasks.md T032). T032 stays open, Target 0.1.9.
 
+### Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- `remote-delete-packaged.test.ts` "SC-008 at text size 150%" at Text size 150%: 1 pass, 0 fail. `RECORD T019 SC-008 150%: text-scale registry=150 css=1.5`.
+- "SC-008 at text size 225%" at Text size 225%: 1 pass, 0 fail. `RECORD T019 SC-008 225%: text-scale registry=225 css=2.25`.
+- Not run: the forced-colors case in a real Windows contrast theme. T025 stays open for it.
+- Logs in local scratch `s150` and `s225`.
+
 ## R8 Lease gap of remote helpers and dumb HTTP (T027, user decision 2026-11-13)
 
 Git source, tag `v2.55.0`. This batch read remote-curl.c on 2026-11-13. The transport-helper.c and transport.c lines come from the T027 finding of 2026-11-10 and from 003 contract Δ7.

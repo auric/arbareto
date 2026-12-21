@@ -1317,6 +1317,20 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - Freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d…, G3 2026-12-18: 15 pass, 0 fail, 1 skip. The skip is case (10) at 225%. Every app `ORIGIN` line named this copy.
 - The noRoom fault is fixed. T164 stays open: its 225% part waits for T178 (Target 0.1.9).
 
+**Host Text size runs (2026-12-21)**
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=225 css=2.25` at Text size 225%. So the app applies the Windows Text size on the host.
+- `submodule-tree-packaged.test.ts` at 225%, Q30 and T164 (10) only: 2 pass, 1 skip, 0 fail. The file printed `SKIP T144 screenshots: ARBARETO_TREE_SHOTS_DIR is not set` and `SKIP T164: missing capability text-scale-100`. The other cases of the file did not run at 225%. No T145 shot was taken.
+- Q30: `RECORD T144: q30 profile constrained, then wide`.
+- T164 (10): `RECORD T144: t164-10-225 profile constrained, then wide` and `RECORD T164 (10) 225%: text-scale registry=225 css=2.25`. The sidebar was 180 DIPs. The Keys panel showed with fixture (a), in the noRoom form in both densities. Comfortable: P_open 2110.6, button 90, `scrollWidth` 179, `clientWidth` 179, no element outside. Compact: P_open 1867.6, button 81, `scrollWidth` 179, `clientWidth` 179, no element outside.
+- T178 control at 225%, in a scratch copy without the widen step. Its source `ORIGIN` lines name that copy. `RECORD T144: q30 profile constrained, then constrained`. Q30 failed with "the board rows did not happen within 600000 ms: 0": 0 pass, 1 fail.
+- On this app copy, the 100% dry run of the file stopped at its 1200 s cap without a summary. So cases (1) to (9) have no green run on this app copy.
+- Logs in local scratch `s225` and `dry100`.
+
 ## R32 Review finding M1: Blame focus after a skipped click (2026-11-13)
 
 - Source: the review of the v0.1.2 code (T174), 2026-11-13. Code read, not run.

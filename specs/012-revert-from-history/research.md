@@ -2039,6 +2039,18 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - "SC-012 in a Windows contrast theme" of `tests/windows/history-revert-packaged.test.ts`: 1 pass. The case logged `(forced-colors: active) true`.
 - This repeats the T045 contrast result of copy m5 (t045-contrastc) on a 0.1.9 trunk build. No open 012 task names this case.
 
+### Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- `history-revert-packaged.test.ts` "SC-012 at text size 150%" at Text size 150%: 1 pass, 0 fail. `RECORD T045 SC-012 150%: text-scale registry=150 css=1.5`.
+- "SC-012 at text size 225%" at Text size 225%: 1 pass, 0 fail. `RECORD T045 SC-012 225%: text-scale registry=225 css=2.25`.
+- This repeats the T045 results of copy m5 (2026-12-05) with the `RECORD` line.
+- Logs in local scratch `s150` and `s225`.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

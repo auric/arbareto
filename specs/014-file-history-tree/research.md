@@ -113,6 +113,18 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `OBSERVATION` lines with the date and the versions.
 
+### 2026-12-21: Host Text size runs (T056)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host. This answers the first step of T056 for the host.
+- `history-path-packaged.test.ts` "SC-008 at text size 150%" and "225%": 1 pass, 0 fail each. `RECORD T039 history path SC-008 150%: text-scale registry=150 css=1.5` and `RECORD T039 history path SC-008 225%: text-scale registry=225 css=2.25`.
+- `file-tree-packaged.test.ts` "SC-008 at text size 150%" and "225%": 1 pass, 0 fail each. `RECORD T039 file tree SC-008 150%: text-scale registry=150 css=1.5` and `RECORD T039 file tree SC-008 225%: text-scale registry=225 css=2.25`.
+- Not run: the real Windows contrast theme check. T056 stays open for it.
+- Logs in local scratch `s150` and `s225`.
+
 ### 2026-12-20: post-release review (T042, T063)
 
 - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, read only, no runs. 014 commits read: 165dbe6d (lazy name decode, row keys on demand), 0b7778dd (union memory), 35879245 and 130da9db (path search step, filter layout on demand), 3e02352b and b2803c4a (reveal target), and c85293ec (focus on a too-large root).

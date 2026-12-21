@@ -374,3 +374,15 @@ Known items for after v0.1.0:
 - Follow-up review E (2026-12-20) read the whole `commit-texts.ts` diff and the 4d0157c0 part of `CommitActions.tsx`, and `commit-actions.ts` lines 240 to 369 as context only. In 4d0157c0, a single Cherry-pick sends `commits: [oid]` and `recordOrigin: false`, so Git gets no `-x`, as in 010. Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is in `BranchActions.tsx` (017 owns it). Report in local scratch review-0118/followup-E.md.
 - Verify-fixed of the early 2026-12-10 review: none for 010.
 - Not proven read: the other `CommitActions.tsx` commits, the 4d0157c0 and 638dad07 parts of `commit-actions.ts`, and the `submodule-review.ts` commits (tasks.md T028). T028 stays open, Target 0.1.9.
+
+### Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- `commit-menu-packaged.test.ts` "SC-009 at text size 150%" at Text size 150%: 1 pass, 0 fail. `RECORD T017 SC-009 150%: text-scale registry=150 css=1.5`.
+- "SC-009 at text size 225%" at Text size 225%: 1 pass, 0 fail. `RECORD T017 SC-009 225%: text-scale registry=225 css=2.25`.
+- T024 is done.
+- Logs in local scratch `s150` and `s225`.

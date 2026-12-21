@@ -839,3 +839,15 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - Checked with no defect: `running` is a required field of the Save as menu input, and both callers pass `tools.quiet`. A folder or limit reason still wins over the running reason. `saveText` gives the saved text for `canceled` with a numeric `saved`. Each new text has a caller.
 - Still not read: the WP6 test diff (T068, T069), a line-by-line read of the Rust shell after 616ef501, and an environment-policy check. T074 stays open. T110 waits for its heap cases.
 - Report in local scratch review-0118/followup-C.md.
+
+### 2026-12-21: Host Text size runs (T068)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- `file-tools-packaged.test.ts` "SC-012 at text size 150%" at Text size 150%: 1 pass, 0 fail. `RECORD T068 SC-012 150%: text-scale registry=150 css=1.5`.
+- "SC-012 at text size 225%" at Text size 225%: 1 pass, 0 fail. `RECORD T068 SC-012 225%: text-scale registry=225 css=2.25`.
+- Not run: the contrast-theme case and the real-input part. T068 stays open for them.
+- Logs in local scratch `s150` and `s225`.

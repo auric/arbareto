@@ -225,6 +225,30 @@ describeGit("merge and rebase (T023)", () => {
     });
   }, TIMEOUT_MS);
 
+  // 003 T099: git-for-each-ref(1) `symref`. A symref changes only when its target changes, also in the effect check.
+  // Control mutation: compare the object IDs in `intended`, and this case turns red.
+  caseTest(TASK, "data-model §5: a local symref alias of the current branch leaves a merge and a rebase intended, and refs names only the branch", SHELL, async () => {
+    const h = hostFor("t023-alias");
+    const repo = `${h.root}/alias`;
+    gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
+    for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, repo, ["config", key, value]);
+    importStream(h, repo, [
+      fc({ mark: 1, message: "base\n", files: { "a.txt": "base\n" } }),
+      fc({ mark: 2, ref: "refs/heads/up", message: "up\n", from: 1, files: { "u.txt": "up\n" } }),
+      fc({ mark: 3, message: "side\n", from: 1, files: { "s.txt": "side\n" } }),
+    ]);
+    gitRun(h, repo, ["reset", "-q", "--hard", "main"]);
+    gitRun(h, repo, ["symbolic-ref", "refs/heads/master", "refs/heads/main"]);
+    const rebaseRepo = copyOf(h, repo);
+    for (const [label, at, payload] of [["merge", repo, MERGE("refs/heads/up")], ["rebase", rebaseRepo, REBASE("refs/heads/up")]] as const) {
+      await withSync(`t023-alias-${label}`, async (service) => {
+        const response = await reviewAndRun(service, await register(service, at), payload);
+        expect({ label, ...outcome(response), refs: response.result?.refs }).toEqual({ label, ...SUCCEEDED, refs: [{ ref: "refs/heads/main" }] });
+      });
+      expect({ label, alias: gitOut(h, at, ["symbolic-ref", "refs/heads/master"]).trim() }).toEqual({ label, alias: "refs/heads/main" });
+    }
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "FR-022 and SC-005: each option and each allowed combination gives the state of Git's own merge with the same option, under the integrate policy", SHELL, async () => {
     const h = hostFor("t023-options");
     const combinations: [WbFixtureName, Parameters<typeof MERGE>[1], string[]][] = [

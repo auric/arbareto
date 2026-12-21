@@ -64,7 +64,7 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 
 ## R6 Refs read
 
-- `for-each-ref --format=%(refname)%00%(objectname) refs/bisect/` in the current worktree, through the existing ref listing and its bounds (`REF_LISTING_RECORDS`, `REF_LISTING_BYTES`).
+- `for-each-ref --format=%(refname)%00%(objectname)%00%(symref) refs/bisect/` in the current worktree, through the existing ref listing and its bounds (`REF_LISTING_RECORDS`, `REF_LISTING_BYTES`).
 - Names: `refs/bisect/bad`, `refs/bisect/good-<hex>`, `refs/bisect/skip-<hex>` (`bisect_write`). Arbareto takes the commit from `%(objectname)`, never from the name suffix. Any other name under `refs/bisect/` with default terms gives `unknown`.
 - `refs/bisect/` refs are refs in the ref store. The reftable format keeps them too. `for-each-ref` reads both formats.
 

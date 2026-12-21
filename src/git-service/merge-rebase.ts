@@ -11,11 +11,11 @@ import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
 import { latin1 } from "./read-steps";
 import { readWorktrees, refTarget, revCount, unavailable, unresolvedRefusal, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
-import { changedRefs } from "./sync";
+import { changedRefs, differs } from "./sync";
 import { pushRecordArgs } from "./sync-commands";
 import { count, mergePreview, observe, parentsOf, previewItem, type Observed } from "./sync-integrate";
 import { decidePushDestination, invalidRemoteValue, parseAheadBehind, parsePushRecord } from "./sync-parsers";
-import { indexState, listRefs, readOut, refKey, refText, remoteList, trackedChanges } from "./sync-review";
+import { indexState, listRefs, readOut, refKey, refText, remoteList, trackedChanges, type RefListing } from "./sync-review";
 import { lastBool, parseMaybeBool, type ConfigEntry } from "./trust";
 import { forceNoteCountArgs, headIsAncestorArgs, heldCountArgs, mergeArgs, mergeCountsArgs, movedCountArgs, rebaseOntoArgs, rebaseWalkArgs, rewrittenCountArgs } from "./workbench-commands";
 import { parseRebaseWalk, type WalkCommit } from "./workbench-parsers";
@@ -280,9 +280,9 @@ function stepArgs(p: MergeRebasePayload, b: MergeRebaseBound): string[] {
 }
 
 // Data-model §5: the effect of the reviewed options. True: Git gave that effect, and no other ref changed.
-async function intended(q: ObserveContext, p: MergeRebasePayload, b: MergeRebaseBound, head: Branch, o: Observed, before: Map<string, string>): Promise<Fact<boolean>> {
+async function intended(q: ObserveContext, p: MergeRebasePayload, b: MergeRebaseBound, head: Branch, o: Observed, before: RefListing): Promise<Fact<boolean>> {
   if (o.head.state !== "branch" || o.head.target !== head.target || o.index.unmerged > 0 || o.lock) return { value: false };
-  const moved = [...new Set([...before.keys(), ...o.refs.oids.keys()])].filter((key) => before.get(key) !== o.refs.oids.get(key));
+  const moved = [...new Set([...before.oids.keys(), ...o.refs.oids.keys()])].filter(differs(before, o.refs));
   const only = (allowed: readonly string[]) => moved.every((key) => allowed.includes(key));
   if (p.action === "rebase") {
     if (o.state !== "normal" || !only([refKey(head.target), ...(b.moved ?? [])])) return { value: false };
@@ -317,7 +317,7 @@ export async function runMergeRebase(r: WorkbenchRun, p: MergeRebasePayload, b: 
   const changed = result.refs.length > 0 || !Bun.deepEquals(o.head, head, true) || o.state !== r.before.state || o.index.fingerprint !== r.before.index.fingerprint || o.lock;
   // Git ended the step: no rebase stop remains. A merge with Don't commit keeps MERGE_HEAD, and a failed autostash reapply keeps unmerged entries.
   const done = end.exit?.exitCode === 0 && (o.state === "normal" || o.state === "conflicted" || (action === "merge" && o.state === "merging"));
-  const check = done ? await intended(r.q, p, b, head, o, before.oids) : { value: false };
+  const check = done ? await intended(r.q, p, b, head, o, before) : { value: false };
   if (!("value" in check)) return r.unknown(check, result);
   conclude(r, { done, intended: check.value, changed, canceled: settled.canceled, failed: done ? null : end }, result);
 }

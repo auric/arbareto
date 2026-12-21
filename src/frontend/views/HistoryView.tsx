@@ -47,8 +47,12 @@ export function HistoryView({ active, onNavigate, children }: { active: boolean;
     event.preventDefault();
     onNavigate?.(event.button === 3 ? "back" : "forward");
   }
+  function onMouseUp(event: ReactMouseEvent<HTMLDivElement>) {
+    // Chromium starts the page navigation of buttons 3 and 4 on mouseup, also after a canceled mousedown.
+    if (event.button === 3 || event.button === 4) event.preventDefault();
+  }
   return (
-    <div ref={frame} data-view="history" hidden={!active} className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown} onMouseDown={onMouseDown}>
+    <div ref={frame} data-view="history" hidden={!active} className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown} onMouseDown={onMouseDown} onMouseUp={onMouseUp}>
       {children}
     </div>
   );

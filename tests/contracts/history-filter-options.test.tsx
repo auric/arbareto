@@ -107,6 +107,10 @@ describe("FR-030 to FR-033: the Filter options popover", () => {
     expect(text(document.getElementById(input("Committed on or before").getAttribute("aria-describedby")!))).toBe("Filter options are not available for WSL repositories yet.");
     for (const label of ["Author", "Committer", "Committed on or after"]) expect(text(document.getElementById(input(label).getAttribute("aria-describedby") ?? "")!)).toBe("Filter options are not available for WSL repositories yet.");
     expect(text(host)).toContain("Filter options are not available for WSL repositories yet.");
+    // T054: the list status region announces the refusal, so the popover note needs no live region. The open popover hides no part of the page.
+    const status = [...host.querySelectorAll('[role="status"]')].find((s) => text(s) === "Filter options are not available for WSL repositories yet.")!;
+    expect(status).toBeDefined();
+    expect(status.closest('[aria-hidden="true"], [inert], [hidden]')).toBeNull();
     expect(text(host)).not.toContain("Search is not available here.");
   });
 

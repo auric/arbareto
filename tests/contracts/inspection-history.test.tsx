@@ -179,6 +179,21 @@ const diff = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-slot=
 const key = (element: Element, k: string, init: KeyboardEventInit = {}) => act(async () => void element.dispatchEvent(new KeyboardEvent("keydown", { key: k, keyCode: latinKeyCode(k), bubbles: true, cancelable: true, ...init })));
 const click = (element: Element) => act(async () => (element as HTMLElement).click());
 
+describe("names with a leading U+FEFF (014 T076)", () => {
+  test("the entries U+FEFF bom and bom show their own names, and a selection reads the right file", async () => {
+    const m = await loaded([{ path: "bom" }, { path: "\ufeffbom" }, { path: "\ufeffdir/x" }]);
+    expect(labels(m.host).filter((l) => l!.includes("bom")).map((l) => l!.includes("\ufeffbom")).sort()).toEqual([false, true]);
+    expect(items(m.host).some((e) => e.textContent!.includes("\ufeffdir"))).toBe(true);
+    const named = (name: string) => items(m.host).find((e) => e.textContent!.includes("bom") && e.textContent!.includes("\ufeff") === name.startsWith("\ufeff"))!;
+    for (const [name, fileId] of [["\ufeffbom", 1], ["bom", 0]] as const) {
+      await click(named(name));
+      await settle();
+      expect(m.double.last("readCommitFile").payload.fileId).toBe(fileId);
+      expect(diff(m.host).textContent!.includes("\ufeffbom")).toBe(name !== "bom");
+    }
+  });
+});
+
 describe("layout (spec FR-005, Main and HistoryStates boards)", () => {
   test("the Selected commit region holds Commit details, Changed files (<n>), and the diff, with splitters", async () => {
     const { host } = await loaded([{ path: "a.txt" }, { path: "b.txt" }, { path: "c.txt" }]);

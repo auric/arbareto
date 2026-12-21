@@ -12,7 +12,7 @@ import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import { LOCAL_DATE } from "../history/CommitDetails";
-import { groupAt, textOf, type BlameState, type Inspection } from "../state/history-view";
+import { contentText, groupAt, textOf, type BlameState, type Inspection } from "../state/history-view";
 import { ageSteps, relativeDate } from "./blame-time";
 
 // Feature 005 plan.md D12, D15 "Blame view", "Blame keys", "Blame texts", and D16 age shades. Spec FR-053 to FR-063, FR-068.
@@ -53,9 +53,9 @@ function commitFacts(result: Blame, now: number): CommitFacts[] {
     const filename = c.filenameBytes === result.pathBytes ? null : textOf(c.filenameBytes);
     return {
       short: shortId(c.oid),
-      author: textOf(c.author),
+      author: contentText(c.author),
       date: relativeDate(c.authorTime, now),
-      tip: [textOf(c.author), LOCAL_DATE.format(c.authorTime * 1000), ...(filename === null ? [] : [`Path in this commit: ${filename}`])],
+      tip: [contentText(c.author), LOCAL_DATE.format(c.authorTime * 1000), ...(filename === null ? [] : [`Path in this commit: ${filename}`])],
       age: ages[i]!,
       shallow: c.shallow,
     };
@@ -213,7 +213,7 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
   const elements = useRef(new Map<number, HTMLElement>());
   const focusWanted = useRef(false);
   const facts = useMemo(() => commitFacts(result, now()), [result]);
-  const text = useMemo(() => textOf(result.content).split("\n"), [result]);
+  const text = useMemo(() => contentText(result.content).split("\n"), [result]);
   const virtual = result.lines > VIRTUAL_MIN;
   const virtualizer = useVirtualizer({
     count: result.lines,

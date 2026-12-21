@@ -252,6 +252,111 @@ describe("Go to commit (FR-013, FR-014, plan.md D3)", () => {
   });
 });
 
+describe("the newest selection action wins (T050, T057)", () => {
+  for (const mode of ["full", "filter"] as const)
+    test(`a selection during the last read of End in the ${mode} list wins`, async () => {
+      const { view } = await opened({ matches: () => true });
+      if (mode === "filter") await view.search("Commit", "filter");
+      await settle();
+      const end = view.end();
+      view.select(oid(3), 3, undefined, false, "step");
+      await end;
+      await settle();
+      expect(selected(view)).toBe(oid(3));
+      await view.end();
+      expect(selected(view)).toBe(oid(9));
+    });
+
+  test("a selection during the End load wins, the load goes on, and a second End during that load selects the last row", async () => {
+    const { fake, view } = await opened({ total: 1000, hold: { load: true } });
+    void view.end();
+    await settle();
+    view.select(oid(3), 3, undefined, false, "step");
+    fake.release();
+    await settle();
+    expect(selected(view)).toBe(oid(3));
+    expect(view.getState().complete).toBe(true);
+
+    const again = await opened({ total: 1000, hold: { load: true } });
+    void again.view.end();
+    await settle();
+    again.view.select(oid(3), 3, undefined, false, "step");
+    void again.view.end();
+    await settle();
+    expect(again.fake.of("loadHistory")).toHaveLength(1);
+    again.fake.release();
+    await settle();
+    expect(selected(again.view)).toBe(oid(999));
+  });
+
+  /** The entries `first`, `second`, and row 1 in a view that holds 10 rows again. */
+  async function twoTargets(first: number, second: number) {
+    const o = await opened({ total: 5000, hold: { load: true } });
+    for (const i of [first, second, 1]) o.view.select(oid(i), i);
+    return o;
+  }
+
+  test("two fast Back moves: a first target that ends after the second does not win", async () => {
+    const { fake, view } = await twoTargets(2, 4000);
+    const first = view.back();
+    await settle();
+    expect(fake.held()).toBe(1);
+    const second = view.back();
+    await settle();
+    fake.release();
+    expect([await first, await second]).toEqual([null, "found"]);
+    await settle();
+    expect(position(view)).toBe(0);
+    expect(selected(view)).toBe(oid(2));
+  });
+
+  test("two fast Back moves that both need a load select the second target", async () => {
+    const { fake, view } = await twoTargets(4000, 500);
+    void view.back();
+    await settle();
+    const second = view.back();
+    await settle();
+    // The second move waits for the running load. Its own load starts after it.
+    expect(fake.of("loadHistory")).toHaveLength(1);
+    fake.release();
+    await settle();
+    expect(fake.of("loadHistory")).toHaveLength(2);
+    fake.release();
+    expect(await second).toBe("found");
+    expect(position(view)).toBe(0);
+    expect(selected(view)).toBe(oid(4000));
+  });
+
+  test("a selection during the first read of Back wins", async () => {
+    const { view } = await opened();
+    for (const i of [1, 2]) view.select(oid(i), i);
+    const back = view.back();
+    view.select(oid(5), 5);
+    expect(await back).toBeNull();
+    expect(selected(view)).toBe(oid(5));
+  });
+
+  test("a selection during a Back load wins, and Cancel of the load ends a waiting move", async () => {
+    const { fake, view } = await twoTargets(4000, 500);
+    void view.back();
+    await settle();
+    view.select(oid(3), 3);
+    fake.release();
+    await settle();
+    expect(selected(view)).toBe(oid(3));
+
+    const other = await twoTargets(4000, 500);
+    void other.view.back();
+    await settle();
+    const second = other.view.back();
+    await settle();
+    other.view.stopLoad();
+    expect(await second).toBe("unknown");
+    expect(other.fake.of("loadHistory")).toHaveLength(1);
+    expect(selected(other.view)).toBe(oid(1));
+  });
+});
+
 describe("Back and Forward targets (FR-024, FR-025)", () => {
   test("a target that the shown list does not hold moves the position, keeps the selection, and shows the notice", async () => {
     const { view } = await opened({ matches: (i) => i % 2 === 0 });

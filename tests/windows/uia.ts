@@ -124,11 +124,11 @@ const SLOT = {
   FindFirst: 5,
   FindAll: 6,
   GetCurrentPatternAs: 14,
-  get_CurrentProcessId: 20,
   get_CurrentName: 23,
   get_CurrentAcceleratorKey: 24,
   get_CurrentHasKeyboardFocus: 26,
   get_CurrentIsEnabled: 28,
+  get_CurrentNativeWindowHandle: 36,
   get_CurrentBoundingRectangle: 43,
   // IUIAutomationElement3
   ShowContextMenu: 91,
@@ -341,10 +341,14 @@ function length(array: Pointer): number {
   return value[0]!;
 }
 
-function processIdOf(self: Pointer): number {
-  const value = new Int32Array(1);
-  hr("get_CurrentProcessId", slotCall(self, SLOT.get_CurrentProcessId, [P], [ptr(value)]));
-  return value[0]!;
+// The UIA ProcessId property reads 0 for every element in Windows Sandbox 26100, so the owner comes from the window handle.
+function windowProcessId(self: Pointer): number {
+  const hwnd = new BigUint64Array(1);
+  hr("get_CurrentNativeWindowHandle", slotCall(self, SLOT.get_CurrentNativeWindowHandle, [P], [ptr(hwnd)]));
+  if (hwnd[0] === 0n) throw new UiaError("COM_FAILED", "the top-level element has no native window handle");
+  const owner = new Uint32Array(1);
+  if (lib().user32.GetWindowThreadProcessId(Number(hwnd[0]) as Pointer, ptr(owner)) === 0 || owner[0] === 0) throw new UiaError("COM_FAILED", `GetWindowThreadProcessId gave no owner (error ${lib().kernel32.GetLastError()})`);
+  return owner[0]!;
 }
 
 // Calls `search` with each top-level window of the process in Z order until it returns a value. A UI Automation search of all desktop children reads every window of every process, so the process windows come from `FindWindowExW`.
@@ -709,7 +713,7 @@ function topLevelProcessId(self: Pointer): number | null {
     if (parent === null) return null;
     for (;;) {
       const grand = outCall(walker, "GetParentElement", [P], [parent]);
-      if (grand === null) return processIdOf(child ?? self);
+      if (grand === null) return windowProcessId(child ?? self);
       release(child);
       child = parent;
       parent = grand;

@@ -1264,7 +1264,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         await walk(app.pid, c, "F6", stops, (f) => f.section === "workingChanges" && f.label === "multi.txt");
         keys(app.pid, "Enter");
         // keys-cdp.test.ts T124: the first diff of a session remounts the comparison view, and the focus can go to BODY. So the row state comes from the DOM.
-        const row = `[...document.querySelectorAll('[data-section=workingChanges] [role=treeitem]')].filter((e) => e.getAttribute('aria-label') === 'multi.txt').map((e) => e.getAttribute('aria-selected') === 'true')`;
+        const row = `[...document.querySelectorAll('[data-file-tree=changes] [role=treeitem]')].filter((e) => e.getAttribute('aria-label') === 'multi.txt').map((e) => e.getAttribute('aria-selected') === 'true')`;
         await until<boolean[]>(c, "the selection of the Unstaged multi.txt row", row, (v) => v.length === 1 && v[0] === true);
         await until<boolean[]>(c, "the hunk controls", hunkButtons(NEXT_HUNK), (v) => v.length === 1 && v[0] === false);
         await walk(app.pid, c, "F6", stops, (f) => f.section === "comparison");
@@ -1280,8 +1280,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         await waitFocus(app.pid, STAGE_SELECTED_HUNK, MAX_WAIT_MS);
         keys(app.pid, "Enter");
         await waitGit("the hunk stage", () => fixtureGit(GIT!, repo, ["ls-files", "-s", "-z", "--", "multi.txt"]).startsWith(`100644 ${expected} 0\t`));
-        // The line 36 hunk stays unstaged. The section is the scope: ChangesPane.tsx rows carry no scope attribute.
-        const rows = `['staged', 'workingChanges'].map((s) => document.querySelectorAll('[data-section=' + s + '] [role=treeitem][aria-label="multi.txt"]').length)`;
+        // The line 36 hunk stays unstaged. ChangesPane.tsx `TreeList` sets `data-file-tree` to the list name. The workingChanges section also holds the Staged list.
+        const rows = `['staged', 'changes'].map((l) => document.querySelectorAll('[data-file-tree=' + l + '] [role=treeitem][aria-label="multi.txt"]').length)`;
         await until<number[]>(c, "multi.txt in Staged and in Unstaged", rows, (v) => v[0] === 1 && v[1] === 1);
       } finally {
         c.close();

@@ -1965,7 +1965,7 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - t045-225e item 5: `GEOMETRY T045: 225% menu item "Reset file to the version in this commit…" {"dpr":1.25,"popup":{"top":4.800000190734863,"bottom":555.0999879837036},"itemRect":{"top":327.375,"bottom":554.75},"side":"top","scrollHeight":847,"clientHeight":550,"scrollTop":292.79998779296875}`. The item lies inside the popup.
 - The `GEOMETRY` excerpts above omit the `left`, `right`, `row`, and `innerHeight` fields. The full lines are in the log.
 - Host: Windows 11 Pro 10.0.26300 (UBR 9974), 64-bit (`AMD64`). Git for Windows 2.56.0.windows.2 (x86_64), Bun 1.4.4. The logs do not print the Windows build. A CIM query after the run gave it. The last boot was on 2026-11-11, before all m5 runs.
-- T045 SC-012 on copy m5: t045-150d (150%), t045-225e (225%), and t045-contrastc (Windows contrast theme, `HCF_HIGHCONTRASTON` on, no emulation) are green. Logs: local scratch `t045-user`.
+- T045 SC-012 on copy m5: t045-150d (150%), t045-225e (225%), and t045-contrastc (Windows contrast theme, `HCF_HIGHCONTRASTON` on, no emulation) are green. Logs: local scratch `t045-user`. The 150% and 225% runs did not record `--text-scale`. The attended 0.1.9 session reruns them with the RECORD line.
 
 ### 0.1.7 gate records and user decisions (2026-12-13)
 

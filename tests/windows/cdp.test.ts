@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { printOrigin } from "../origin";
-import { connectPage, holdIpc, keyEvents, MOD, watchIpc } from "./cdp";
+import { assertTextScale, connectPage, holdIpc, keyEvents, MOD, watchIpc } from "./cdp";
 
 printOrigin("./cdp.ts", import.meta.dir);
 
@@ -486,4 +486,18 @@ describe("holdIpc probe gate", () => {
       server.stop(true);
     }
   }, 30_000);
+});
+
+describe("assertTextScale", () => {
+  const page = (value: string) => ({ poll: async <T,>() => value as T });
+  test("passes when --text-scale equals the registry percent / 100", async () => {
+    expect(await assertTextScale(page("2.25"), "t", 225)).toBe("2.25");
+    expect(await assertTextScale(page("1.5"), "t", 150)).toBe("1.5");
+  });
+  test("fails when the app applies a different scale", async () => {
+    await expect(assertTextScale(page("1"), "t", 150)).rejects.toThrow("t: the registry says 150%, the app applies --text-scale 1");
+  });
+  test("fails when --text-scale stays empty", async () => {
+    await expect(assertTextScale(page(""), "t", 225)).rejects.toThrow("t: --text-scale stayed empty");
+  });
 });

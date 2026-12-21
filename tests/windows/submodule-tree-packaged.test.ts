@@ -18,7 +18,7 @@ import { printOrigin } from "../origin";
 import { REPO } from "../groups";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import type { JobAccounting } from "../git/win32";
 import { appEnv, descendants, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
@@ -1151,6 +1151,7 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
       async () => {
         const s = await hintsSession(`10-${size}`);
         try {
+          if (size !== 100) await assertTextScale(s.c, `${T164} (10) ${size}%`, size);
           const [w, h] = size === 100 ? [1280, 800] : [1280, 1300];
           for (const density of ["compact", "comfortable"] as const) {
             await layout(s, w, h, density, 180);

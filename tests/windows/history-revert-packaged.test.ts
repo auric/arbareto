@@ -16,9 +16,9 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, contrastThemeOn, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -190,10 +190,6 @@ async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Pr
     expect({ scheme, pair, pass: m.ratio >= THRESHOLD.text }).toEqual({ scheme, pair, pass: true });
   }
 }
-// Microsoft Learn "Make text bigger": HKCU\Software\Microsoft\Accessibility `TextScaleFactor` (DWORD, 100 to 225). An absent value is 100.
-const textScale = () => (powershellJson(`$v = (Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Accessibility' -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
-ConvertTo-Json -Compress -InputObject $(if ($null -eq $v) { 100 } else { [int]$v })`) as number);
-
 // GetFocusedElement gives the system focus, which exists only in the foreground window. An agent session never owns the foreground.
 // Chromium `AXPlatformNodeWin` sets HasKeyboardFocus on the element with the DOM focus, with no window focus check.
 async function uiaFocusOnCancel(processId: number, what: string, other: string): Promise<void> {
@@ -743,7 +739,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
   );
 
   // Spec SC-012: the text size is a user setting, so the case runs at the current size only.
-  const scale = process.platform === "win32" && reason === null ? textScale() : null;
+  const scale = process.platform === "win32" && reason === null ? windowsTextSize() : null;
   if (scale !== null) console.log(`OBSERVATION ${TASK}: text scale ${scale}%`);
   for (const size of SCALES) {
     const scaleReason = reason ?? (scale === size ? null : `missing capability text-scale-${size}: the current text size is ${scale}% (set Settings > Accessibility > Text size to ${size}% and run again)`);
@@ -755,6 +751,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
         const s = await session(`scale-${size}`, w);
         const inside = `const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;`;
         try {
+          await assertTextScale(s.c, `${TASK} SC-012 ${size}%`, size);
           await toFile(s, w.c1, "f.txt");
           await press(s.c, "r");
           await confirmOpen(s, `Revert the change of ${short(w.c1)} in f.txt?`, "Revert change");

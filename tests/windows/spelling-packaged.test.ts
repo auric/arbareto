@@ -18,10 +18,10 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { languageFixture } from "../support/language-fixture";
 import type { CatalogEntry } from "../../src/contracts/dictionaries";
-import { MOD, type Cdp } from "./cdp";
+import { assertTextScale, MOD, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { encodeInputs, INPUT_BYTES, keystroke, type KeyEvent as InputEvent } from "./inject";
-import { appEnv, COMMIT_VIEW, powershellJson } from "./installed-app";
+import { appEnv, COMMIT_VIEW, powershellJson, windowsTextSize } from "./installed-app";
 import {
   ACTION_WAIT_MS,
   browserVersion,
@@ -266,10 +266,6 @@ async function scrollToLine(c: Cdp, field: Element, line: number, word: string):
 }
 const within1 = (a: Rect, b: Rect) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.width - b.width) <= 1 && Math.abs(a.height - b.height) <= 1;
 
-// Microsoft Learn "Make text bigger": HKCU\Software\Microsoft\Accessibility `TextScaleFactor` (DWORD, 100 to 225). An absent value is 100.
-const textScale = () => (powershellJson(`$v = (Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Accessibility' -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
-ConvertTo-Json -Compress -InputObject $(if ($null -eq $v) { 100 } else { [int]$v })`) as number);
-
 // Get-WinUserLanguageList: an `InputMethodTips` entry with LANGID 0411 is a Japanese input method.
 const japaneseIme = () => (powershellJson(`ConvertTo-Json -Compress -InputObject @(Get-WinUserLanguageList | ForEach-Object { $_.InputMethodTips } | Where-Object { $_ -like '0411:*' }).Count`) as number) > 0;
 
@@ -459,7 +455,7 @@ describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () =>
 
   // N4 on the current text scale. With `fa`, the text adds a Persian line (spec SC-009).
   async function n4(fa: CatalogEntry | null): Promise<void> {
-    const scale = textScale();
+    const scale = windowsTextSize();
     console.log(`OBSERVATION ${TASK}: N4 text scale ${scale}%`);
     const persian = fa === null ? null : languageFixture(cachedText(fa, "index.aff"), cachedText(fa, "index.dic"));
     const persianLine = persian === null ? null : `${persian.positives[0]} ${persian.negatives[0]} ${persian.positives[1]}`;
@@ -469,6 +465,7 @@ describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () =>
       setSpelling(profile, { enabled: true, languages: ["en", "fa"] });
     });
     try {
+      await assertTextScale(s.c, `${TASK} N4${fa === null ? "" : " Persian"} ${scale}%`, scale);
       await toCommitView(s);
       const text = persianLine === null ? N4_TEXT : `${N4_TEXT}
 ${persianLine}`;
@@ -501,7 +498,7 @@ ${persianLine}`;
   test.skipIf(reason !== null)(
     "N4, Q13: at the current text scale, the UIA TextPattern rect of each marked word equals its mirror span rect within 1 device pixel",
     async () => {
-      const scale = textScale();
+      const scale = windowsTextSize();
       for (const other of SCALES.filter((v) => v !== scale)) console.log(`SKIP ${TASK} N4 at ${other}%: missing capability text-scale-${other} (unverified; set Settings > Accessibility > Text size to ${other}% and run again)`);
       await n4(null);
     },

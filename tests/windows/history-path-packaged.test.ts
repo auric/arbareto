@@ -13,7 +13,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, type Element } from "./uia";
@@ -536,6 +536,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
       const s = await session(`scale-${target}`, w);
       const inside = `const inside = (e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; };`;
       try {
+        await assertTextScale(s.c, `${TASK} history path SC-008 ${target}%`, target);
         await toFile(s, w.c5, "a.txt");
         await press(s.c, "f");
         await until<string | null>(s.c, "the chip", chipLabel, (v) => v === "File: a.txt");

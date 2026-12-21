@@ -15,9 +15,9 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { acceleratorKey, close, ControlType, expand, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, toggle, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -173,10 +173,6 @@ async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Pr
     expect({ scheme, pair, pass: m.ratio >= THRESHOLD.text }).toEqual({ scheme, pair, pass: true });
   }
 }
-
-// Microsoft Learn "Make text bigger": HKCU\Software\Microsoft\Accessibility `TextScaleFactor` (DWORD, 100 to 225). An absent value is 100.
-const textScale = () => (powershellJson(`$v = (Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Accessibility' -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
-ConvertTo-Json -Compress -InputObject $(if ($null -eq $v) { 100 } else { [int]$v })`) as number);
 
 // ---- UI Automation keyboard focus (the 008 T047 method) ----
 
@@ -656,7 +652,7 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
   );
 
   // Spec SC-008: the text size is a user setting, so the case runs at the current size only.
-  const scale = process.platform === "win32" && reason === null ? textScale() : null;
+  const scale = process.platform === "win32" && reason === null ? windowsTextSize() : null;
   if (scale !== null) console.log(`OBSERVATION ${TASK}: text scale ${scale}%`);
   for (const size of SCALES) {
     const scaleReason = reason ?? (scale === size ? null : `missing capability text-scale-${size}: the current text size is ${scale}% (set Settings > Accessibility > Text size to ${size}% and run again)`);
@@ -667,6 +663,7 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
         const w = build(`t019-scale-${size}`);
         const s = await session(`scale-${size}`, w);
         try {
+          await assertTextScale(s.c, `${TASK} SC-008 ${size}%`, size);
           await geometry(s, `${size}%`);
         } finally {
           await end(s);

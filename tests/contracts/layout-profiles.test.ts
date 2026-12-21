@@ -64,12 +64,13 @@ describe("profile choice", () => {
     const content = { bandRows: 2, statusArea: 400, path: `C:\\${"long folder name\\".repeat(20)}repo`, distro: "x".repeat(30) };
     for (const client of [
       { width: 1280, height: 800 },
+      { width: 1280, height: 876 },
       { width: 960, height: 800 },
       { width: 1120, height: 710 },
       { width: 720, height: 480 },
     ]) {
       for (const density of DENSITIES) {
-        for (const scale of [TEXT_100, TEXT_225]) {
+        for (const scale of [TEXT_100, 1.5, TEXT_225]) {
           expect(chooseProfile({ ...client, ...content } as never, scale, density)).toBe(chooseProfile(client, scale, density));
         }
       }
@@ -78,10 +79,36 @@ describe("profile choice", () => {
 });
 
 describe("height budget", () => {
-  test("header rows: one from 960 DIPs at 100% text, two at 225% text, two at 720 DIPs", () => {
-    for (const width of [960, 1120, 1280]) expect(headerRows(width, TEXT_100)).toBe(1);
-    for (const width of [720, 960, 1120, 1280]) expect(headerRows(width, TEXT_225)).toBe(2);
-    expect(headerRows(720, TEXT_100)).toBe(2);
+  test("the header row reserve: one row at 100% text from 960 DIPs, and two at every other width and text size", () => {
+    for (const width of [960, 1120, 1280, 1920]) expect(headerRows(width, TEXT_100)).toBe(1);
+    for (const width of [720, 800, 959]) expect(headerRows(width, TEXT_100)).toBe(2);
+    for (const scale of [1.01, 1.25, 1.5, 1.75, 2, TEXT_225]) for (const width of [720, 959, 960, 1120, 1280, 1920]) expect(headerRows(width, scale)).toBe(2);
+  });
+
+  test("the header row reserve throws below 720 DIPs and outside the text sizes 100% to 225%", () => {
+    for (const [width, scale] of [
+      [719, TEXT_100],
+      [719, 1.5],
+      [1280, 0.99],
+      [1280, 2.26],
+      [1280, Number.NaN],
+      [Number.NaN, TEXT_100],
+    ] as const) {
+      expect(() => headerRows(width, scale)).toThrow(RangeError);
+    }
+  });
+
+  test("the floors at 150% text with two header rows, and the profile at the floor", () => {
+    for (const [profile, width, density, floor] of [
+      ["wide", 1280, "compact", 876],
+      ["wide", 1280, "comfortable", 996],
+      ["narrow", 960, "compact", 1002],
+      ["narrow", 960, "comfortable", 1108],
+    ] as const) {
+      expect(layoutFloor(profile, 1.5, density, 2)).toBe(floor);
+      expect(chooseProfile({ width, height: floor }, 1.5, density)).toBe(profile);
+      expect(chooseProfile({ width, height: floor - 1 }, 1.5, density)).toBe("constrained");
+    }
   });
 
   test("the floors at 100% text with one header row", () => {
@@ -178,6 +205,24 @@ describe("density metrics and section minima", () => {
       expect(m.constrainedListMin).toBe(220);
       expect(m.reducedPaneMin).toBe(both(58, 70)(density));
       expect(m.splitter).toBe(8);
+    }
+  });
+
+  // T439: plan.md "Section minima", the constrained tray.
+  test("the constrained tray minimum holds the heading line and two message lines, and the tray minimum is never below it", () => {
+    for (const [scale, compact, comfortable] of [
+      [TEXT_100, 85, 91],
+      [1.5, 112, 121],
+      [TEXT_225, 152.5, 166],
+    ] as const) {
+      expect(metrics("compact", scale).trayFieldMin).toBeCloseTo(compact, 6);
+      expect(metrics("comfortable", scale).trayFieldMin).toBeCloseTo(comfortable, 6);
+    }
+    for (const density of DENSITIES) {
+      for (let percent = 100; percent <= 225; percent++) {
+        const m = metrics(density, percent / 100);
+        expect(m.trayMin).toBeGreaterThanOrEqual(m.trayFieldMin);
+      }
     }
   });
 
@@ -312,7 +357,7 @@ describe("clamping", () => {
       ["narrow", 960],
     ] as const) {
       for (const density of DENSITIES) {
-        for (const scale of [TEXT_100, TEXT_225]) {
+        for (const scale of [TEXT_100, 1.5, TEXT_225]) {
           const m = metrics(density, scale);
           const rows = headerRows(width, scale);
           const height = layoutFloor(profile, scale, density, rows);
@@ -355,14 +400,18 @@ describe("constrained sizes", () => {
       [960, 640, TEXT_100, "comfortable", 0, { fileBand: 70, tray: 128, comparison: 220, scrolls: false }],
       [960, 640, TEXT_100, "compact", 2, { fileBand: 58, tray: 104, comparison: 220, scrolls: false }],
       // The file band shrinks first, then the tray, then the comparison.
-      [1280, 800, TEXT_225, "compact", 0, { fileBand: 103, tray: 103, comparison: 202.5, scrolls: false }],
-      // plan.md example: 368 DIPs hold 32 + 58 + 32 + 58 + 130 + 58.
-      [720, 480, TEXT_100, "compact", 0, { fileBand: 58, tray: 58, comparison: 130, scrolls: false }],
-      [720, 480, TEXT_100, "comfortable", 0, { fileBand: 70, tray: 70, comparison: 74, scrolls: false }],
-      [720, 480, TEXT_100, "compact", 2, { fileBand: 58, tray: 58, comparison: 66, scrolls: false }],
-      // plan.md: the reduced minima need 521 and 602 DIPs, more than the 300.5 and 281 DIP work areas.
-      [720, 480, TEXT_225, "compact", 0, { fileBand: 103, tray: 103, comparison: 103, scrolls: true }],
-      [720, 480, TEXT_225, "comfortable", 0, { fileBand: 120, tray: 120, comparison: 120, scrolls: true }],
+      [1280, 800, 1.5, "compact", 0, { fileBand: 112, tray: 153, comparison: 238, scrolls: false }],
+      [1280, 800, 1.5, "comfortable", 0, { fileBand: 90, tray: 134, comparison: 240, scrolls: false }],
+      [1280, 800, TEXT_225, "compact", 0, { fileBand: 103, tray: 152.5, comparison: 153, scrolls: false }],
+      // plan.md example: 368 DIPs hold 32 + 58 + 32 + 58 + 103 + 85.
+      [720, 480, TEXT_100, "compact", 0, { fileBand: 58, tray: 85, comparison: 103, scrolls: false }],
+      // plan.md: the minima need 373 DIPs, more than the 356 DIP work area.
+      [720, 480, TEXT_100, "comfortable", 0, { fileBand: 70, tray: 91, comparison: 70, scrolls: true }],
+      // plan.md: the minima need 323 DIPs, more than the 304 DIPs below two band rows.
+      [720, 480, TEXT_100, "compact", 2, { fileBand: 58, tray: 85, comparison: 58, scrolls: true }],
+      // plan.md: the reduced minima need 570.5 and 648 DIPs, more than the 300.5 and 281 DIP work areas.
+      [720, 480, TEXT_225, "compact", 0, { fileBand: 103, tray: 152.5, comparison: 103, scrolls: true }],
+      [720, 480, TEXT_225, "comfortable", 0, { fileBand: 120, tray: 166, comparison: 120, scrolls: true }],
     ] as const) {
       expect(chooseProfile({ width, height }, scale, density)).toBe("constrained");
       for (const remembered of [{ fileBand: 128, tray: 192 }, { fileBand: 160, tray: 400 }]) {
@@ -371,6 +420,7 @@ describe("constrained sizes", () => {
         expect(result.tray).toBeCloseTo(expected.tray, 6);
         expect(result.comparison).toBeCloseTo(expected.comparison, 6);
         expect(result.scrolls).toBe(expected.scrolls);
+        expect(result.tray).toBeGreaterThanOrEqual(metrics(density, scale).trayFieldMin);
       }
     }
   });

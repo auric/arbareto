@@ -130,6 +130,25 @@ describe("FR-011 to FR-013, FR-015: Enter resolves the text", () => {
     await goTo("HEAD~2");
     expect(text(popup()!.querySelector('[role="alert"]'))).toBe("Git gave output that Arbareto cannot read: MALFORMED_GIT_OUTPUT.");
   });
+
+  test("Cancel in Resolving… wins over a read that still succeeds: no selection, no navigation entry, the popover stays (T053)", async () => {
+    const { fake, view, host } = await mountNav({ total: 10, loaded: 10 });
+    const original = fake.bridge.resolveRevision;
+    let release = () => {};
+    fake.bridge.resolveRevision = (...args) => new Promise((resolve) => (release = () => resolve(original(...args))));
+    await openPopover(host);
+    await goTo("5");
+    expect(text(popup()!.querySelector('[role="status"]'))).toContain("Resolving");
+    await click(button(popup()!, "Cancel")!);
+    release();
+    await settle();
+    expect(selected(view)).toBeNull();
+    expect(view.getState().navigation.entries).toEqual([]);
+    expect(popup()).not.toBeNull();
+    expect(popup()!.querySelector('[role="status"]')).toBeNull();
+    expect(popup()!.querySelector('[role="alert"]')).toBeNull();
+    expect(field()!.value).toBe("5");
+  });
 });
 
 describe("FR-014 and FR-024: the notice and its actions", () => {

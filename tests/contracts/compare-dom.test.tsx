@@ -480,6 +480,91 @@ describe("the working-tree comparison (FR-035, contract Δ5)", () => {
     expect(compareCalls(double).length).toBeGreaterThan(before);
     expect(double.count("openHistory")).toBe(views);
   });
+
+  // T041: a status re-read keeps the listing and the selected path.
+  const selectedRow = () => tree()?.querySelector('[role="treeitem"][aria-selected="true"]')?.getAttribute("aria-label") ?? null;
+  async function statusChange() {
+    await act(async () => void window.dispatchEvent(new Event("blur")));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await settle();
+    await settle();
+  }
+  const rowNamed = (label: string) => [...tree()!.querySelectorAll('[role="treeitem"]')].find((r) => r.getAttribute("aria-label") === label)!;
+  /** Selects the fifth file, then sends `changes` status changes. Returns the list node from before the first change. */
+  async function fifthSelected(changes = 1) {
+    const opened = await openWorkingTree();
+    await showListing(opened.double, opened.call, compared(SB, { workingTree: true }, ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]));
+    await click(rowNamed("e.txt, modified"));
+    const file = opened.double.pending("readCommitFile");
+    if (file !== undefined) await answer(file, succeeded(fileResult(payloadOf(file).changesId as string, 4)));
+    expect(selectedRow()).toBe("e.txt, modified");
+    const list = tree();
+    expect(list).not.toBeNull();
+    for (let i = 0; i < changes; i++) {
+      const before = compareCalls(opened.double).length;
+      await statusChange();
+      expect(compareCalls(opened.double).length).toBeGreaterThan(before);
+    }
+    return { double: opened.double, list };
+  }
+  const SHIFTED = ["0.txt", "a.txt", "b.txt", "c.txt", "d.txt", "e.txt"];
+
+  test("a status change keeps the list and the selected file while it reads, then selects the same path bytes in the new listing (T041)", async () => {
+    const { double, list } = await fifthSelected();
+    expect(tree() === list).toBe(true);
+    expect(selectedRow()).toBe("e.txt, modified");
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(payloadOf(double.pending("readCommitFile")!)).toEqual({ changesId: result.changesId, fileId: 5 });
+    expect(tree() === list).toBe(true);
+    expect(selectedRow()).toBe("e.txt, modified");
+  });
+
+  test("during the re-read, CMP_READING with Cancel shows above the kept list; Cancel ends in CMP_CANCELED with the focus on Close comparison (T041)", async () => {
+    const { double, list } = await fifthSelected();
+    expect(tree() === list).toBe(true);
+    const status = pane()!.querySelector('[role="status"]');
+    expect(text(status!)).toContain(CMP_READING);
+    const call = double.pending("readCompareChanges")!;
+    const operationId = fixtureId(0x16a5);
+    await act(async () => (call.args[2] as (e: unknown) => void)({ requestId: fixtureId(0x16a4), operationId, state: "accepted", counters: {} }));
+    const cancel = button("Cancel", status!);
+    await act(async () => cancel.focus());
+    await click(cancel);
+    expect(double.calls.filter((c) => c.operation === "cancel").map((c) => c.args[0])).toContainEqual({ operationId });
+    await answer(call, { requestId: fixtureId(0x16a4), operationId, state: "canceled" });
+    expect(text(pane()!)).toContain(CMP_CANCELED);
+    expect(text(pane()!)).not.toContain(CMP_READING);
+    expect(tree()).toBeNull();
+    expect(document.activeElement === button(CMP_CLOSE, pane()!)).toBe(true);
+  });
+
+  test("a second status change during the re-read keeps the list and the selected file (T041)", async () => {
+    const { double, list } = await fifthSelected(2);
+    expect(tree() === list).toBe(true);
+    expect(selectedRow()).toBe("e.txt, modified");
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(payloadOf(double.pending("readCommitFile")!)).toEqual({ changesId: result.changesId, fileId: 5 });
+    expect(tree() === list).toBe(true);
+  });
+
+  test("a file selected during the re-read is the selected file of the new listing (T041)", async () => {
+    const { double } = await fifthSelected();
+    await click(rowNamed("b.txt, modified"));
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(payloadOf(double.pending("readCommitFile")!)).toEqual({ changesId: result.changesId, fileId: 2 });
+    expect(selectedRow()).toBe("b.txt, modified");
+  });
+
+  test("a status change selects the first file in tree order when the selected path is gone (T041)", async () => {
+    const { double } = await fifthSelected();
+    const result = compared(SB, { workingTree: true }, ["c.txt", "b.txt"]);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(payloadOf(double.pending("readCommitFile")!)).toEqual({ changesId: result.changesId, fileId: 1 });
+    expect(selectedRow()).toBe("b.txt, modified");
+  });
 });
 
 // ---- Branch menu (FR-031; mockup board M6) ----

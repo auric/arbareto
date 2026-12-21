@@ -17,7 +17,7 @@ import { assumedOf, discardCandidates, ignoredFilesOf, ignoreRead, inTheWay, nes
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
 import { copyRefs, indexState, readOut, readWave, refKey } from "./sync-review";
-import { assumedArgs, changedPathsArgs, commitObjectArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashHeadsArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
+import { assumedArgs, changedPathsArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashHeadsArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
 import { oidList, parseStashHeads, parseTrackedStatus, trackingRemotes } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
 
@@ -79,15 +79,29 @@ async function stashEntries(ctx: ObserveContext): Promise<Fact<{ oids: string[];
   return oids === null ? MALFORMED : { value: { oids, complete: !out.limited } };
 }
 
-// git-cat-file(1) `commit` prints the raw object. The header line after `tree` names the first parent.
-async function firstParent(ctx: ObserveContext, commit: string): Promise<Fact<string | null>> {
-  const read = await readOut(ctx, commitObjectArgs(commit, ctx.workspace.objectFormat), HISTORY_COMMIT_OBJECT_BYTES);
-  if ("limited" in read) return { code: "OUTPUT_LIMIT", reason: "HISTORY_COMMIT_OBJECT_BYTES" };
-  if (!("value" in read)) return read;
-  const header = latin1(read.value).split("\n", 2);
-  if (!header[0]!.startsWith("tree ")) return MALFORMED;
-  const parent = header[1]?.startsWith("parent ") ? header[1].slice("parent ".length) : null;
-  return parent === null || isObjectId(parent, ctx.workspace.objectFormat) ? { value: parent } : MALFORMED;
+// Feature 015 T124: `for-each-ref` matches the exact name. For an absent `refs/stash`, `cat-file` and `rev-parse` also take `refs/heads/refs/stash` (gitrevisions(7)).
+const stashTipArgs = (): string[] => ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs", "for-each-ref", "--format=%(refname)%00%(objectname)%00%(parent)", STASH];
+
+// The value and parent 1 of `refs/stash` from one process. The parent result decides only at its own step of `stashOf`.
+// git-for-each-ref(1) omits a broken ref with exit 0, so no record is no proof of an absent ref. Then `stashValue` decides.
+async function stashTip(ctx: ObserveContext): Promise<Fact<{ oid: string | null; parent: Fact<string | null> }>> {
+  const read = await readOut(ctx, stashTipArgs(), HISTORY_COMMIT_OBJECT_BYTES);
+  if (isStop(read)) return read;
+  if ("value" in read) {
+    const text = latin1(read.value);
+    if (text !== "" && !text.endsWith("\n")) return MALFORMED;
+    // The pattern also matches the refs below `refs/stash/`.
+    const record = text.split("\n").find((line) => line.startsWith(`${STASH}\0`));
+    if (record !== undefined) {
+      const [oid = "", parents = "", ...rest] = record.split("\0").slice(1);
+      const parent = parents === "" ? null : parents.split(" ")[0]!;
+      const valid = (x: string) => isObjectId(x, ctx.workspace.objectFormat);
+      return rest.length === 0 && valid(oid) && (parent === null || valid(parent)) ? { value: { oid, parent: { value: parent } } } : MALFORMED;
+    }
+  }
+  const now = await stashValue(ctx);
+  if (!("value" in now)) return now;
+  return { value: { oid: now.value, parent: "limited" in read ? { code: "OUTPUT_LIMIT", reason: "HISTORY_COMMIT_OBJECT_BYTES" } : "value" in read ? { value: null } : read } };
 }
 
 // The two newest `refs/stash` records. A third NUL-ended field group or more bytes break the grammar.
@@ -103,16 +117,16 @@ async function stashHeads(ctx: ObserveContext): Promise<Fact<{ oid: string; sele
 // Feature 015 plan.md D4: the reflog result decides only after the value checks. A deadline decides first.
 // Feature 015 plan.md D4 (0.1.8): `selector` is the `%gd` of the same reflog record as the new entry.
 export async function stashOf(ctx: ObserveContext, before: string | null, head: string): Promise<Fact<{ oid: string; selector: string } | null | "changed">> {
-  const reads = await readWave([stashValue(ctx), stashHeads(ctx)]);
+  const reads = await readWave([stashTip(ctx), stashHeads(ctx)]);
   if (isStop(reads)) return reads;
-  const [now, heads] = reads;
-  if (!("value" in now)) return now;
-  if (now.value === before) return { value: null };
-  if (now.value === null) return { value: "changed" };
+  const [tip, heads] = reads;
+  if (!("value" in tip)) return tip;
+  const { oid, parent } = tip.value;
+  if (oid === before) return { value: null };
+  if (oid === null) return { value: "changed" };
   if (!("value" in heads)) return heads;
   const [first, second] = heads.value;
-  if (first?.oid !== now.value || (before === null ? second !== undefined : second?.oid !== before)) return { value: "changed" };
-  const parent = await firstParent(ctx, now.value);
+  if (first?.oid !== oid || (before === null ? second !== undefined : second?.oid !== before)) return { value: "changed" };
   if (!("value" in parent)) return parent;
   return { value: parent.value === head ? first : "changed" };
 }

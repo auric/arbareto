@@ -699,6 +699,91 @@ describeGit("stash push selector from the push outcome (0.1.8)", () => {
   }
 });
 
+// T124: `stashOf` reads the value and parent 1 of `refs/stash` in one process, beside the reflog read (plan.md D4).
+const namesStash = (c: { arguments: readonly string[] }) => c.arguments.includes("refs/stash");
+
+describeGit("stash push outcome reads of refs/stash (T124)", () => {
+  // Runs the reviewed Stash. `atPush` runs at the exit of the push step, before the outcome reads.
+  async function runWith(service: Service, repo: string, atPush: () => void): Promise<{ response: ServiceResponse<PushRun>; after: RecordedCall[] }> {
+    const r = await approved(service, repo);
+    const rv = await reviewed(service, r, PUSH());
+    const from = service.runner.calls.length;
+    let done = false;
+    const release = service.runner.holdExit((call) => {
+      if (!done && isPushStep(call)) {
+        done = true;
+        atPush();
+      }
+      return false;
+    });
+    const response = await runToken(service, r, rv.workbenchToken).finally(release);
+    expect(done).toBe(true);
+    const own = service.runner.calls.slice(from);
+    return { response, after: own.slice(own.findIndex(isPushStep) + 1) };
+  }
+
+  caseTest("T124", "plan.md D4: after a push that stored an entry, with and without an older entry, one value read and one reflog read name refs/stash, and no cat-file process runs; the result equals Git's own stash push on a copy", SHELL, async () => {
+    for (const older of [false, true]) {
+      const h = hostFor(`t124-count-${older}`);
+      const repo = build(h, `t124-count-${older}`);
+      if (older) {
+        h.write(`${repo}/c.txt`, "older\n");
+        gitRun(h, repo, ["stash", "push", "--quiet"]);
+      }
+      dirty(h, repo);
+      const c = copyOf(h, repo);
+      oraclePush(h, c, DEFAULT);
+      await withSync(`t124-count-${older}`, async (service) => {
+        const { response, after } = await runWith(service, repo, () => {});
+        expect({ older, ...outcome(response), created: response.result!.created }).toEqual({ older, ...SUCCEEDED, created: stashOid(h, c) });
+        expect({ older, stash: after.filter(namesStash).map((x) => x.arguments[3]!), objects: after.filter((x) => x.arguments.includes("cat-file")).length }).toEqual({ older, stash: ["for-each-ref", "log"], objects: 0 });
+      });
+    }
+  }, TIMEOUT_MS);
+
+  // Control mutation (drop the parent check of `stashOf`) turns this case red.
+  caseTest("T124", "plan.md D4 and data-model §9: at the push step exit, another writer replaces the new entry with one whose parent 1 is not HEAD; the result names the current refs/stash value with no selector", SHELL, async () => {
+    const h = hostFor("t124-parent");
+    const repo = build(h, "t124-parent");
+    const commit = (...parents: string[]) => gitOut(h, repo, ["commit-tree", ...parents.flatMap((p) => ["-p", p]), "-m", "outside", "HEAD^{tree}"]).trim();
+    const head = gitOut(h, repo, ["rev-parse", "HEAD"]).trim();
+    const outside = commit(commit(head), head);
+    dirty(h, repo);
+    await withSync("t124-parent", async (service) => {
+      const { response } = await runWith(service, repo, () => {
+        gitRun(h, repo, ["stash", "clear"]);
+        gitRun(h, repo, ["stash", "store", "-m", "outside", outside]);
+      });
+      expect({ ...outcome(response), created: response.result!.created, selector: response.result!.selector }).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS", created: outside, selector: null });
+    });
+    expect(stashOid(h, repo)).toBe(outside);
+  }, TIMEOUT_MS);
+
+  // git-for-each-ref(1) omits a broken ref with exit 0. Control mutation (an absent record means no stash) turns this case red.
+  caseTest("T124", "plan.md D4: a broken refs/stash at the outcome reads gives an unknown outcome, never a result without an entry", SHELL, async () => {
+    const h = hostFor("t124-broken");
+    const repo = build(h, "t124-broken");
+    dirty(h, repo);
+    await withSync("t124-broken", async (service) => {
+      const { response } = await runWith(service, repo, () => h.write(`${repo}/.git/refs/stash`, "broken\n"));
+      expect({ ...outcome(response), result: response.result }).toEqual({ state: "unknown", code: "STATE_UNKNOWN", result: { action: "stash-push" } as PushRun });
+    });
+  }, TIMEOUT_MS);
+
+  // gitrevisions(7): an absent `refs/stash` also resolves to `refs/tags/refs/stash` and `refs/heads/refs/stash`. Control mutation (`cat-file --batch-command` as the value read) turns this case red.
+  caseTest("T124", "plan.md D4: with no refs/stash and a branch refs/heads/refs/stash whose commit has HEAD as parent 1, a push step that exits 1 gives failed with created null, not that commit", SHELL, async () => {
+    const h = hostFor("t124-exact");
+    const repo = build(h, "t124-exact");
+    gitRun(h, repo, ["branch", "refs/stash", gitOut(h, repo, ["commit-tree", "-p", "HEAD", "-m", "branch", "HEAD^{tree}"]).trim()]);
+    dirty(h, repo);
+    await withSync("t124-exact", async (service) => {
+      service.runner.inject.exit = (c) => (isPushStep(c) ? 1 : undefined);
+      const { response } = await runWith(service, repo, () => {}).finally(() => void (service.runner.inject.exit = undefined));
+      expect({ ...outcome(response), created: response.result!.created, workingUnchanged: response.result!.workingUnchanged }).toEqual({ state: "failed", code: "GIT_FAILED", created: null, workingUnchanged: true });
+    });
+  }, TIMEOUT_MS);
+});
+
 // Plan.md D4 wave reads: the step 2 status read, the step 6 listing (`resetCandidatesArgs`), and the step 7 value read (`show-ref --exists refs/stash` first).
 const WAVE = {
   status: (args: string) => args.includes("status\0--porcelain=v2"),

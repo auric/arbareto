@@ -627,14 +627,19 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
   const branch = "start" in b ? { ...b, name: name! } : null;
   // Pop and Create branch remove the entry (plan.md D8).
   const remove = action !== "stash-apply";
-  // The records before the steps give `changed`. The run observation checked the bound digest right before this read.
-  const pre = await applyStatus(r.ctx);
+  // The records before the steps give `changed`. The run observation checked the bound digest right before these reads.
+  const reads = await readWave([observe(r.ctx, false), applyStatus(r.ctx)]);
+  if (isStop(reads)) return r.refuse(reads);
+  const [before, pre] = reads;
+  if (!("value" in before)) return r.refuse(before);
+  // Contract Δ8: a Cancel gives no result, also when the general observation ended first.
+  if (isStop(pre)) return r.refuse(pre);
   if (!("value" in pre) || pre.value.digest !== b.digest) {
     const settled = await r.reconcile([]);
     if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action });
-    if (settled.canceled || (isStop(pre) && pre.stop === "canceled")) return r.finish({ type: "no-effects", observed: "canceled" }, { action });
+    if (settled.canceled) return r.finish({ type: "no-effects", observed: "canceled" }, { action });
     if ("value" in pre) return r.finish({ type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, { action, reason: "stash-changed" });
-    return r.finish({ type: "no-effects", observed: "failed", ...(isStop(pre) ? { code: "DEADLINE" } : pre) }, { action });
+    return r.finish({ type: "no-effects", observed: "failed", ...pre }, { action });
   }
   const of = r.ctx.workspace.objectFormat;
   const ends: StepEnd[] = [];
@@ -672,11 +677,11 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
   const stale = drop !== null && "stale" in drop;
   const dropExited = ran?.end.exit?.exitCode === 0;
   const dropped = removed.some((x) => x.oid === p.stash);
-  const refs = changedRefs(r.before.refs, o.refs);
+  const refs = changedRefs(before.value.refs, o.refs);
   // Create branch: a new branch or a moved HEAD is an effect, also when the apply failed (004 `switch.ts` outcome).
-  const moved = branch !== null && (refs.length > 0 || !Bun.deepEquals(o.head, r.before.head, true));
+  const moved = branch !== null && (refs.length > 0 || !Bun.deepEquals(o.head, before.value.head, true));
   // Plan.md D8 step 4: a drop with exit 0 removed an entry, also when no read saw which (the position-0 race).
-  const changed = o.lock || locks.value.length > 0 || status.value.digest !== b.digest || o.index.fingerprint !== r.before.index.fingerprint || removed.length > 0 || dropExited || moved;
+  const changed = o.lock || locks.value.length > 0 || status.value.digest !== b.digest || o.index.fingerprint !== before.value.index.fingerprint || removed.length > 0 || dropExited || moved;
   const locked = locks.value.length > 0 ? { locks: locks.value } : {};
   // Data-model §9 and 004 data-model §3: a drop that did not finish keeps the entry as `kept-not-found`.
   const state = dropped ? "dropped" : unmerged ? "kept-conflicts" : !switched ? "kept-failed-checkout" : !exited ? "kept-failed-apply" : !remove ? "kept" : stale || dropExited ? "kept-stash-changed" : "kept-not-found";
@@ -700,7 +705,7 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
 }
 
 for (const action of ["stash-apply", "stash-pop"] as const) {
-  registerWorkbenchAction<ApplyAction, ApplyBound>(action, { alone: true, observe: (ctx, p) => applyObserve(ctx, p), started: () => action, run: applyRun });
+  registerWorkbenchAction<ApplyAction, ApplyBound>(action, { alone: true, observe: (ctx, p) => applyObserve(ctx, p), started: () => action, observeBefore: false, run: applyRun });
 }
 
 registerWorkbenchAction<"stash-branch", BranchBound>("stash-branch", {
@@ -719,5 +724,6 @@ registerWorkbenchAction<"stash-branch", BranchBound>("stash-branch", {
     return { bound: { oid: e.oid, start, digest }, plan: { selector: e.selector, message: e.message, start } };
   },
   started: () => "stash-branch",
+  observeBefore: false,
   run: applyRun,
 });

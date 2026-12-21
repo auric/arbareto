@@ -696,19 +696,21 @@ caseTest(TASK, "plan.md D3 stash protocol: nothing to stash runs as Keep changes
 // 015 plan.md D4 (0.1.8): the `stashOf` reflog read is `stashHeadsArgs`.
 const isReflogRead = (call: { arguments: readonly string[] }) => call.arguments.includes("--format=%H%x00%gD%x00%gd");
 const isStashCheck = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
+// 015 T124: the `stashOf` value read. `show-ref --exists` follows only when it gives no record.
+const isStashTip = (call: { arguments: readonly string[] }) => call.arguments.includes("--format=%(refname)%00%(objectname)%00%(parent)");
 
-caseTest("T105", "015 plan.md D4: the stashOf log -g refs/stash request exists at the exit of the first show-ref --exists refs/stash after the push step; Stash and reapply still succeeds", SHELL, async () => {
+caseTest("T105", "015 plan.md D4: the stashOf log -g refs/stash request exists at the exit of the stashOf value read after the push step; Stash and reapply still succeeds", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t105-parallel", async (service) => {
     const r = await open(service, f.repo);
     const rv = await reviewed(service, r, switchTo("stash"));
     const from = service.runner.calls.length;
     const atExit: boolean[] = [];
-    // This exit barrier holds no call. It records at the first ref check exit after the push step.
+    // This exit barrier holds no call. It records at the value read exit after the push step.
     const release = service.runner.holdExit((call) => {
       const own = service.runner.calls.slice(from).filter((c) => c.operationId === call.operationId);
       const push = own.findIndex((c) => isStep(c, "stash", "push"));
-      if (isStashCheck(call) && push > -1 && atExit.length === 0) atExit.push(own.slice(push).some(isReflogRead));
+      if (isStashTip(call) && push > -1 && atExit.length === 0) atExit.push(own.slice(push).some(isReflogRead));
       return false;
     });
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
@@ -728,6 +730,21 @@ caseTest("T105", "015 plan.md D4: with no refs/stash before and after the push, 
     expect({ ...outcome(response), stash: response.result!.stash, steps: subcommands(service, from), reflog: service.runner.calls.slice(from).filter(isReflogRead).map((c) => c.exit?.exitCode) }).toEqual({ ...SUCCEEDED, stash: null, steps: ["stash push", "checkout"], reflog: [128] });
   });
   expect(git(f, ["stash", "list", "--format=%H"])).toBe("");
+  expect(stateOf(f).head).toBe(TARGET);
+}, TIMEOUT_MS);
+
+// gitrevisions(7): an absent `refs/stash` also resolves to `refs/heads/refs/stash`, so a reapply of that commit would write foreign changes.
+caseTest("T124", "015 plan.md D4: with no refs/stash and a branch refs/heads/refs/stash whose commit has HEAD as parent 1, a clean Stash and reapply runs as Keep changes; no apply and no drop step starts", SHELL, async () => {
+  const f = build("switch-clean");
+  const foreign = git(f, ["commit-tree", "-p", "HEAD", "-m", "branch", "HEAD^{tree}"]).trim();
+  git(f, ["branch", "refs/stash", foreign]);
+  await withSync("t124-exact", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const from = service.runner.calls.length;
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
+    expect({ ...outcome(response), stash: response.result!.stash, steps: subcommands(service, from) }).toEqual({ ...SUCCEEDED, stash: null, steps: ["stash push", "checkout"] });
+  });
   expect(stateOf(f).head).toBe(TARGET);
 }, TIMEOUT_MS);
 
@@ -757,12 +774,13 @@ caseTest("T105", "015 plan.md D4 and 001 contract §5: with no refs/stash before
 caseTest("T105", "015 plan.md D4 and 001 contract §5: after a push that stashed, the stashOf reflog read at its deadline gives failed-with-effects with reason deadline; no checkout starts", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t105-deadline-dirty", async (service) => {
+    // The value read has a record, so no ref check runs.
     const r = await open(service, f.repo);
     const rv = await reviewed(service, r, switchTo("stash"));
     const from = service.runner.calls.length;
     const pushed = (operationId: string) => service.runner.calls.some((c) => c.operationId === operationId && isStep(c, "stash", "push"));
     const afterPush = (match: (call: { arguments: readonly string[] }) => boolean) => (call: { operationId: string; arguments: readonly string[] }) => match(call) && pushed(call.operationId);
-    const release = deadlineAfterExit(service, afterPush(isReflogRead), afterPush(isStashCheck));
+    const release = deadlineAfterExit(service, afterPush(isReflogRead), afterPush(isStashTip));
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
     const view = (await service.getOperation(response.operationId!)).result as { reason?: string };
     expect({ ...outcome(response), reason: view.reason, steps: subcommands(service, from) }).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", reason: "deadline", steps: ["stash push"] });

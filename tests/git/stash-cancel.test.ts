@@ -42,6 +42,9 @@ const isCheckout = (c: Call) => has(c, "checkout", "--no-recurse-submodules", "-
 const isReflogRead = (c: Call) => has(c, "log", "-g");
 // Plan.md D6 step 7 argv (`stashApplyStatusArgs`).
 const isApplyStatus = (c: Call) => has(c, "status", "--porcelain=v2", "-z", "--no-show-stash", "--untracked-files=all", "--ignore-submodules=dirty");
+// The general observation of a run (`sync-integrate.ts` `observe`). The run observation also reads HEAD and the index, and no refs listing.
+const isRefsRead = (c: Call) => has(c, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)");
+const isHeadRead = (c: Call) => c.arguments.join("\0").endsWith("rev-parse\0--verify\0-q\0HEAD");
 const isUntrackedListing = (c: Call) => has(c, "ls-tree", "-r", "-z", "--full-tree");
 
 interface StashRun {
@@ -371,15 +374,54 @@ describe("Apply run, the status read before the step (T044, plan.md D6 step 7)",
     TIMEOUT_MS,
   );
 
-  caseTest(TASK, "plan.md D12: a Cancel while the status read before the apply waits gives canceled; no step starts and every byte stays", SHELL, () =>
+  // Contract Δ8 (T122): the form does not depend on the end of the general observation. Every Git read of it exited before the Cancel.
+  caseTest(TASK, "plan.md D12 and contract Δ8: a Cancel while the status read before the apply waits, after the refs, HEAD, and index reads exited, gives canceled with no result; no step starts and every byte stays", SHELL, () =>
     withService({ name: "t044-pre-cancel" }, async (service) => {
       const { repo, w } = withEntry("t044-pre-cancel");
       const before = stateOf(repo);
       const r = await approved(service, repo);
       const rv = await reviewed(service, r, POP(w));
       const from = service.runner.calls.length;
-      const response = await heldRun(service, r, rv.workbenchToken, isApplyStatus, 2, cancel(service));
+      const response = await heldRun(service, r, rv.workbenchToken, isApplyStatus, 2, async (operationId) => {
+        const ended = (match: (c: Call) => boolean) => service.runner.calls.filter((c) => c.operationId === operationId && match(c) && c.exit !== undefined).length;
+        await until(() => ended(isRefsRead) === 1 && ended(isHeadRead) === 2 && ended(isIndexRead) === 2, "general observation reads");
+        await cancel(service)(operationId);
+      }, true);
       expect(outcome(response)).toEqual(CANCELED);
+      expect(steps(service, from)).toEqual([]);
+      expect({ state: stateOf(repo), lock: lockOf(repo) }).toEqual({ state: before, lock: false });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // T122: control mutation (read the status after the general observation) turns this case red.
+  caseTest("T122", "plan.md D6 step 7: the status read before the steps of Pop, Apply, and Create branch is requested while the refs read of the general observation waits; each run succeeds", SHELL, () =>
+    withService({ name: "t122-beside" }, async (service) => {
+      for (const payload of [POP, APPLY, BRANCH]) {
+        const { repo, w } = withEntry("t122-beside");
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, payload(w));
+        const response = await heldRun(service, r, rv.workbenchToken, isRefsRead, 1, (operationId) =>
+          until(() => service.runner.calls.filter((c) => c.operationId === operationId && isApplyStatus(c)).length === 2, "status read beside the refs read"),
+        );
+        expect({ action: response.result?.action, ...outcome(response) }).toEqual({ action: payload(w).action, state: "succeeded", code: undefined });
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  // 001 contract §5: the deadline closes the Job of the refs read, so DEADLINE decides, in the contract Δ8 form.
+  caseTest("T122", "contract Δ8 and 001 contract §5: the status read before the apply at its deadline, with the refs read ended by the Job close, gives DEADLINE with no result; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t122-deadline" }, async (service) => {
+      const { repo, w } = withEntry("t122-deadline");
+      const before = stateOf(repo);
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, POP(w));
+      const from = service.runner.calls.length;
+      const release = siblingDeadline(service, nth(isApplyStatus, 2).match, isRefsRead);
+      const response = await ended(service, sendRun(service, r, rv.workbenchToken), true).finally(release);
+      const own = service.runner.calls.slice(from);
+      expect({ exits: [own.find(isRefsRead), own.filter(isApplyStatus)[1]].map(endOf), ...outcome(response) }).toEqual({ exits: ["closed", "deadline"], ...DEADLINE });
       expect(steps(service, from)).toEqual([]);
       expect({ state: stateOf(repo), lock: lockOf(repo) }).toEqual({ state: before, lock: false });
     }),

@@ -110,6 +110,8 @@ export interface WorkbenchRun {
   progress(phase: Phase, counters?: Record<string, number>): void;
   // Enters `reconciling` after the steps. Null: a WSL step gave no process-end fact, so the outcome stays unknown.
   reconcile(ends: readonly StepEnd[]): Promise<{ canceled: boolean } | null>;
+  // Feature 015 contract Δ8: ends the run before any step with no result, as a stop of the run observation does.
+  refuse(f: Failure | Stop): void;
   finish(event: OperationEvent, result: unknown): void;
   unknown(f: Failure | Stop, result: unknown): void;
   // Contract §4 "Quoting rule": the remedy command, or null for a WSL Git or no selected Git.
@@ -132,6 +134,7 @@ interface HandlerSteps<A extends WorkbenchAction, B> {
   // False: the frame skips the `before` read after the run observation, and the run reads no `before`. The run observation of contract Δ3 `runWorkbench` step 2 stays.
   // Feature 005 plan.md D2: an action that runs no repository Git process before its reconcile read, because the run observation reads the index.
   // Feature 015 plan.md D2: `stash-push` and `stash-drop`, because their outcomes compare only fresh reads with the bound.
+  // Feature 015 T122: `stash-apply`, `stash-pop`, and `stash-branch` run the same read beside their status read.
   observeBefore?: false;
   run(r: WorkbenchRun, payload: PayloadOf<A>, bound: B): Promise<void>;
 }
@@ -476,6 +479,7 @@ export function createWorkbench(o: WorkbenchOptions) {
           registry.apply(operationId, "code" in f ? { type: "reconciliation-read-failed", code: f.code } : { type: "reconciliation-read-deadline" }, result, "code" in f ? f.code : "DEADLINE");
         },
         remedy,
+        refuse,
         fileMove: (request) => o.runner.fileMove(request),
         keyFiles: (request) => o.runner.keyFiles(request),
       });

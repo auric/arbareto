@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -10,7 +10,7 @@ import { commitReviewed, fixtureId } from "./bridge-contract";
 import { describedBy, pressKey, typeInto, views } from "./commit-fake";
 import { COMMIT_LABEL, identity, IDENTITY, ok, optionItem, template, unavailable } from "./commit-options-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, mountWorkbench, text, unmountAll } from "./sync-fake";
+import { answer, button, click, createWorld, expectChromiumFocus, mountWorkbench, press, settle, text, unmountAll } from "./sync-fake";
 
 // Feature 020 tasks.md T049 (US3, US5). Data-model §1 (`author`, FR-002) and §4 (`loadedText`, FR-027).
 // The tray mounts only in the Commit view, so these tests switch to History and back in the real Workbench.
@@ -32,13 +32,38 @@ const STAGED = [{ entryId: "e1", category: "staged", path: "a.ts", pathBytes: "Y
 const TEXT = "Subject line\n\nDetails\n";
 const UNCHANGED = "The message is still the template. Edit it first.";
 const REPORT = { generation: 1, programs: {}, state: "approved", persistence: "repository", approvalRequired: { reads: false, commit: false, sync: false }, entries: [], hooks: [], trustId: "trust-1" };
-const world = (readCommitTemplate: () => BridgeResponse) => createWorld({ entries: STAGED as never, answers: { readCommitIdentity: () => identity(IDENTITY), readCommitTemplate } });
+const MIXED = [
+  { entryId: "e1", category: "unstaged", path: "a.ts", pathBytes: "YS50cw==", xy: ".M" },
+  { entryId: "e2", category: "staged", path: "b.ts", pathBytes: "Yi50cw==", xy: "M." },
+];
+const world = (readCommitTemplate: () => BridgeResponse, entries: unknown[] = STAGED) => createWorld({ entries: entries as never, answers: { readCommitIdentity: () => identity(IDENTITY), readCommitTemplate } });
 const message = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')!;
 const commitButton = () => button(COMMIT_LABEL);
 async function historyAndBack() {
   await click(button("History", views()));
   expect(document.querySelector('textarea[aria-label="Commit message"]')).toBeNull();
   await click(button("Commit", views()));
+}
+const AUTHOR = "Ada Example <ada@example.org>";
+const authorField = () => document.querySelector<HTMLInputElement>("input[placeholder='Name <email>']");
+const changesTabStop = () => document.querySelector<HTMLElement>('[data-file-tree="changes"] [role="treeitem"][tabindex="0"]');
+const workingRow = () => document.querySelector<HTMLElement>('section[aria-label="History"] [role="option"][data-row-id="working-directory"]')!;
+const historyList = () => document.querySelector<HTMLElement>("[data-history-list]")!;
+async function typeAuthorThenHistory() {
+  await mountWorkbench(workbench, world(() => template({ state: "unset" }), MIXED));
+  await click(button("Commit", views()));
+  await click(button("Commit options"));
+  await click(optionItem("Set author…"));
+  expect(document.activeElement === authorField()).toBe(true);
+  await typeInto(document.activeElement as HTMLInputElement, AUTHOR);
+  await click(button("History", views()));
+  expect(authorField()).toBeNull();
+}
+function expectFieldKeptAndFocusOnChangesRow() {
+  expect(authorField()!.value).toBe(AUTHOR);
+  expect(changesTabStop()).not.toBeNull();
+  expectChromiumFocus(document.activeElement);
+  expect(document.activeElement === changesTabStop()).toBe(true);
 }
 
 describe("the window session keeps the commit options of the Commit view (T049)", () => {
@@ -89,5 +114,27 @@ describe("the window session keeps the commit options of the Commit view (T049)"
     await click(commitButton());
     expect(double.count("readTrust")).toBe(trustReads);
     expect(double.count("reviewCommit")).toBe(0);
+  });
+
+  test("T049 top-bar Commit icon: the restored author field keeps its text, and the focus goes to the Changes row", async () => {
+    await typeAuthorThenHistory();
+    await click(document.querySelector<HTMLElement>('header button[aria-label^="Commit:"]')!);
+    expectFieldKeptAndFocusOnChangesRow();
+  });
+
+  test("T049 Enter on the Working directory row: the restored author field keeps its text, and the focus goes to the Changes row", async () => {
+    await typeAuthorThenHistory();
+    await click(workingRow());
+    await act(async () => historyList().focus());
+    await press(historyList(), "Enter");
+    expectFieldKeptAndFocusOnChangesRow();
+  });
+
+  test("T049 double-click on the Working directory row: the restored author field keeps its text, and the focus goes to the Changes row", async () => {
+    await typeAuthorThenHistory();
+    await act(async () => historyList().focus());
+    await act(async () => void workingRow().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await settle();
+    expectFieldKeptAndFocusOnChangesRow();
   });
 });

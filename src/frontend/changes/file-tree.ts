@@ -21,7 +21,8 @@ export type FilesKind = "selected" | "folder" | "all-untracked" | "all-changes" 
 export type FilesRequest = { direction: "stage" | "unstage"; kind: FilesKind; entryIds: string[]; folder?: string };
 
 const SLASH = "/";
-const utf8 = new TextDecoder("utf-8");
+// `ignoreBOM` keeps a leading U+FEFF, which is part of the name.
+const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 // `atob` gives one character per byte, so a byte prefix is a string prefix.
 const bytesOf = (entry: ChangeEntry) => atob(entry.pathBytes);
 const display = (binary: string) => utf8.decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));

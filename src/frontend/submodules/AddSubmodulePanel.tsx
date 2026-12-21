@@ -96,7 +96,8 @@ export function AddSubmodulePanel({ phase, refusal, blockedReason, running, open
       closeLabel={S.addPanelClose}
       primary={{ label: S.addConfirm, reason, quiet: running && !locked, onRun: () => onSubmit({ url, path, branch: branch === "" ? null : branch }) }}
       opener={opener}
-      onClose={phase.kind === "running" ? onStop : onClose}
+      onClose={onClose}
+      onStop={phase.kind === "running" ? onStop : undefined}
     >
       {field("url", S.fieldUrl, url, setUrl, urlField)}
       {field("path", S.fieldPath, path, setPath)}

@@ -199,7 +199,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   // Feature 027 FR-026: a `backgroundFetch` end event during a reconcile read. One full read follows that read.
   let backgroundDue = false;
   let historyInFlight = 0;
-  let latestRefs: object | null = null;
+  // `waiters`: the `onFollowed` calls that this read must make. A newer refs read of the same epoch takes them.
+  let latestRefs: { waiters: Followed[] } | null = null;
   let latestStashes: object | null = null;
   let latestBisect: object | null = null;
   let comparisonsInFlight = 0;
@@ -236,7 +237,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
 
   /**
    * `onEnd` runs once when this read ends with any result, also after a newer open drops it. It gets the snapshot ID of the reply, or null.
-   * `onFollowed` runs once after the replies of the `readRefs` and `readStashes` that this read starts, or at the read end when it starts none.
+   * `onFollowed` runs once after the replies of the `readRefs` and `readStashes` that this read starts, or at the read end when it starts none. A newer `readRefs` before the `readRefs` reply takes the wait.
    */
   function readWorkspace(refresh: boolean, check: Check, isPoll = false, onEnd?: (snapshotId: string | null) => void, onFollowed?: Followed) {
     if (!repository) return void (onEnd?.(null), onFollowed?.());
@@ -447,13 +448,17 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   function requestRefs(onFollowed?: Followed) {
     if (!repository) return void onFollowed?.();
     const e = epoch;
-    const token = {};
+    const token = { waiters: latestRefs?.waiters.splice(0) ?? [] };
+    if (onFollowed) token.waiters.push(onFollowed);
     latestRefs = token;
+    const followed = () => token.waiters.splice(0).forEach((waiter) => waiter());
     const seq = nextRequestSeq();
     void bridge.readRefs({ repositoryId: repository.repositoryId, repositoryGeneration: generation }).then((response) => {
       // Contract §5 "Pending reads": a newer `readRefs` supersedes this one.
-      if (e !== epoch || latestRefs !== token) return void onFollowed?.();
-      onRefs(response, seq, onFollowed);
+      if (e !== epoch || latestRefs !== token) return followed();
+      // The stash read of this response ends its waits, also when a newer refs read starts before it ends.
+      const waiters = token.waiters.splice(0);
+      onRefs(response, seq, () => waiters.forEach((waiter) => waiter()));
     });
   }
 

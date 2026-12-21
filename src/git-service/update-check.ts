@@ -22,6 +22,9 @@ const above = (a: bigint[], b: bigint[]): boolean => {
   return false;
 };
 
+// GitHub REST "Using pagination": a list with more pages has a `Link` header with the relation `next` (RFC 8288). A URL in `<>` is no parameter.
+const hasNextPage = (response: Response): boolean => /;\s*rel\s*=\s*(?:"[^"]*\bnext\b|next\b)/i.test((response.headers.get("link") ?? "").replace(/<[^>]*>/g, ""));
+
 // Byte `RELEASE_LIST_BYTES + 1` cancels the stream.
 async function bounded(response: Response): Promise<Uint8Array | "TOO_LARGE"> {
   if (response.body === null) return new Uint8Array(0);
@@ -68,7 +71,7 @@ export async function checkUpdate(
   const stop = () => abort.abort();
   if (cancel?.aborted) stop();
   cancel?.addEventListener("abort", stop, { once: true });
-  const url = `https://api.github.com/repos/${request.owner}/${request.repository}/releases`;
+  const url = `https://api.github.com/repos/${request.owner}/${request.repository}/releases?per_page=100`;
   try {
     let response: Response;
     try {
@@ -95,7 +98,9 @@ export async function checkUpdate(
     }
     if (!Array.isArray(list)) return failed("BAD_RESPONSE");
     const newest = newestVersion(list, request.preview);
-    return newest !== null && above(parts(newest), parts(request.version)) ? { result: "available", version: newest } : { result: "upToDate" };
+    if (newest !== null && above(parts(newest), parts(request.version))) return { result: "available", version: newest };
+    // Spec FR-032 allows one request, so an unread page leaves the answer unknown.
+    return hasNextPage(response) ? failed("TOO_LARGE") : { result: "upToDate" };
   } finally {
     clearTimeout(timer);
     cancel?.removeEventListener("abort", stop);

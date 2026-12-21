@@ -262,6 +262,95 @@ describe("the list after an Add run and after Refresh (025 FR-006, 004 plan.md D
     await settle();
     expect(counts()).toEqual({ reads: before.reads, remotes: before.remotes + 1, lists: before.lists + 1 });
   });
+
+  // Tasks.md T126 (feature 015): a Refresh drops the wait that a failed Refresh left, so its new snapshot ID starts no early list.
+  test("after a failed Refresh, the next Refresh sends reviewSubmodules once, after the readStashes reply", async () => {
+    const { world, double } = await setup([{ path: "lib" }], { answers: { readStashes: stashes([STASH]) } });
+    const lists = double.count("reviewSubmodules");
+    world.answers.readWorkspace = () => rejected("REPOSITORY_UNAVAILABLE");
+    await click(button("Refresh"));
+    await settle();
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    delete world.answers.readWorkspace;
+    world.answers.readStashes = undefined;
+    await click(button("Refresh"));
+    await settle();
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    await answer(double.pending("readStashes"), stashes([STASH])());
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+  });
+
+  test("a failed Refresh keeps the list that an update run waits for", async () => {
+    const { world, double } = await setup([{ path: "lib", action: "move" }]);
+    await click(button("Update submodules"));
+    await settle();
+    world.answers.readWorkspace = undefined;
+    await answer(double.pending("updateSubmodules"), succeeded({ rows: [] }));
+    const reconcile = double.pending("readWorkspace")!;
+    const lists = double.count("reviewSubmodules");
+    await click(button("Refresh"));
+    const refresh = double.pending("readWorkspace")!;
+    expect(refresh).not.toBe(reconcile);
+    await answer(reconcile, succeeded(snapshot(world)));
+    await answer(refresh, rejected("REPOSITORY_UNAVAILABLE"));
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+  });
+
+  // The run arms a list for the next snapshot ID. The Refresh lists the rows itself, after its stash reply.
+  test("an update run that ends during a Refresh sends reviewSubmodules once, after the readStashes reply", async () => {
+    const { world, double } = await setup([{ path: "lib", action: "move" }], { answers: { readStashes: stashes([STASH]) } });
+    await click(button("Update submodules"));
+    await settle();
+    world.answers.readWorkspace = undefined;
+    world.answers.readStashes = undefined;
+    await click(button("Refresh"));
+    const refresh = double.pending("readWorkspace")!;
+    await answer(double.pending("updateSubmodules"), succeeded({ rows: [] }));
+    const lists = double.count("reviewSubmodules");
+    const shown = snapshot(world);
+    await answer(refresh, succeeded(shown));
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    for (const read of double.calls.filter((c) => c.operation === "readWorkspace" && !c.done)) await answer(read, succeeded(shown));
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    for (const read of double.calls.filter((c) => c.operation === "readStashes" && !c.done)) await answer(read, stashes([STASH])());
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+  });
+
+  // Tasks.md T129 (feature 015): the last page shows the snapshot while the stash read is pending.
+  test("a paged Refresh whose last page comes before the readStashes reply lists the rows once, after that reply", async () => {
+    const { world, double } = await setup([{ path: "lib" }], { entries: [entry("unstaged", "a.txt")], answers: { readStashes: stashes([STASH]) } });
+    const paged = { ...snapshot(world), entryCount: 2, cursor: fixtureId(0x99) };
+    world.answers.readWorkspace = () => succeeded(paged);
+    world.answers.readEntries = undefined;
+    world.answers.readStashes = undefined;
+    const lists = double.count("reviewSubmodules");
+    await click(button("Refresh"));
+    await settle();
+    await answer(double.pending("readEntries"), succeeded({ entries: [entry("unstaged", "b.txt")], cursor: null }));
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    await answer(double.pending("readStashes"), stashes([STASH])());
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+    expect(double.calls.findLast((c) => c.operation === "reviewSubmodules")!.args[1]).toEqual({ snapshotId: paged.snapshotId });
+  });
+
+  // Tasks.md T128 (feature 015): the new repository sends its own reads. The wait of the old Refresh adds none.
+  test("a repository switch during a Refresh drops its listRemotes and its reviewSubmodules", async () => {
+    const { world, double } = await setup([{ path: "lib" }], { answers: { readStashes: stashes([STASH]) } });
+    world.answers.readStashes = undefined;
+    await click(button("Refresh"));
+    await settle();
+    const stash = double.pending("readStashes")!;
+    await act(async () => groupRow("lib").focus());
+    await pressKey(groupRow("lib"), "Enter");
+    await settle();
+    await opened(double);
+    const counts = () => ({ remotes: double.count("listRemotes"), lists: double.count("reviewSubmodules") });
+    const before = counts();
+    for (const operation of ["listRemotes", "reviewSubmodules"]) expect(double.calls.findLast((c) => c.operation === operation)!.args[0]).toMatchObject({ repositoryId: CHILD.repositoryId });
+    expect(stash.done).toBe(false);
+    await answer(stash, stashes([STASH])());
+    expect(counts()).toEqual(before);
+  });
 });
 
 describe("parent chain and button (FR-051, US6-2, data-model §9)", () => {

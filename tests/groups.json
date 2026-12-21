@@ -518,6 +518,7 @@
     "tests/contracts/rebase-editor-messages.test.tsx",
     "tests/contracts/rebase-editor-published.test.tsx",
     "tests/contracts/rebase-editor.test.tsx",
+    "tests/contracts/patch-pool-start.test.ts",
     "tests/git/history-nav-facts.test.ts",
     "tests/git/history-goto.test.ts",
     "tests/git/history-first-parent.test.ts",

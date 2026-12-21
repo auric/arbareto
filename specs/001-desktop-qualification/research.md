@@ -1273,7 +1273,7 @@ Sources: [Tauri versions and MSRV](https://github.com/tauri-apps/tauri/blob/447f
 
 ### Compiled-service hardening
 
-Use `bun-windows-x64`. Bun 1.4.5 (last checked 2026-12-09) targets SSE4.2/Nehalem and performs runtime instruction dispatch. Do not repeat older mandatory-AVX2 claims.
+Use `bun-windows-x64`. Bun 1.4.5 (last checked 2026-12-09) targets SSE4.2/Nehalem and performs runtime instruction dispatch. Bun 1.5.0 is not re-checked. Do not repeat older mandatory-AVX2 claims.
 
 Compile with all four implemented autoload controls:
 

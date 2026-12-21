@@ -152,7 +152,8 @@ export function createFileSearch(
     const group = result.groups[ref.group];
     const match = group?.matches[ref.match];
     if (group === undefined || match === undefined) return;
-    if (state.selected?.group === ref.group && state.selected.match === ref.match && state.working?.state !== "failed") return;
+    // The file can change after its read, so an open working-tree match reads it again.
+    if (state.selected?.group === ref.group && state.selected.match === ref.match && (state.working === null || state.working.state === "loading" || state.working.state === "path")) return;
     if (result.scope.kind !== "workingTree") {
       set({ selected: ref });
       return onCommitMatch(result.scope.oid, ref);

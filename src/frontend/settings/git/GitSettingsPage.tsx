@@ -35,7 +35,7 @@ export const GIT_PAGES: { name: string; keys: string[] }[] = [
   { name: "Fetch", keys: ["fetch.prune"] },
   { name: "Merge and rebase", keys: ["merge.autostash", "rebase.autostash", "rebase.autosquash", "rebase.updaterefs"] },
   { name: "Credentials", keys: ["credential.helper"] },
-  { name: "Advanced", keys: ["rerere.enabled", "rerere.autoupdate"] },
+  { name: "Advanced", keys: ["rerere.enabled", "rerere.autoupdate", "http.proxy"] },
 ];
 const TOOL_SECTIONS: Record<string, string> = { "diff.tool": "difftool.", "merge.tool": "mergetool." };
 
@@ -131,7 +131,7 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     if (token === null) {
       setSaving(false);
       const reason = typeof reviewed.reason === "string" ? reviewed.reason : null;
-      setMessage(review.state === "succeeded" ? unknownFormText(TEXTS.save) : codeText(TEXTS.unavailable, reason ?? review.code ?? review.state));
+      setMessage(review.state === "succeeded" ? unknownFormText(TEXTS.save) : reason === "credentials-in-value" ? TEXTS.proxyRefused : codeText(TEXTS.unavailable, reason ?? review.code ?? review.state));
       if (reason !== null) reload();
       return;
     }
@@ -272,7 +272,7 @@ function Entries({ entries }: { entries: ConfigEntry[] }) {
   );
 }
 
-type RowProps = { value: ConfigValue; scope: Writable; locked: boolean; pending: Pending; onChange(next: string | null): void };
+type RowProps = { value: ConfigValue; scope: Writable; locked: boolean; pending: Pending; onChange(next: string | null): void; describedBy?: string };
 
 function BoolControl({ value, scope, locked, pending, onChange }: RowProps) {
   const name = useId();
@@ -336,7 +336,7 @@ function EnumControl({ value, scope, locked, pending, onChange }: RowProps) {
   );
 }
 
-function TextControl({ value, scope, locked, pending, onChange, label }: RowProps & { label?: string }) {
+function TextControl({ value, scope, locked, pending, onChange, label, describedBy }: RowProps & { label?: string }) {
   const entry = own(value, scope);
   const next = value.key in pending ? pending[value.key] : undefined;
   const current = next !== undefined ? (next ?? "") : entry === undefined ? "" : shownValue(entry);
@@ -344,6 +344,7 @@ function TextControl({ value, scope, locked, pending, onChange, label }: RowProp
     <input
       type="text"
       aria-label={label ?? TEXTS.label(value.key)}
+      aria-describedby={describedBy}
       autoComplete="off"
       spellCheck={false}
       readOnly={locked}
@@ -395,13 +396,16 @@ function PresetControl(props: RowProps & { presets: readonly Preset[]; wsl: bool
 function KeyRow({ value, scope, files, pending, wslDistro, onChange }: { value: ConfigValue; scope: Scope; files: GitSettings["files"]; pending: Pending; wslDistro: string | null; onChange(next: string | null): void }) {
   const wsl = wslDistro !== null;
   const label = TEXTS.label(value.key);
+  const reasonId = useId();
+  const noteId = useId();
+  const note = value.key === "http.proxy" ? TEXTS.proxyNote : null;
   let body: ReactNode;
   if (scope === "effective") body = <Entries entries={value.effective === null ? [] : [value.effective]} />;
   else if (scope === "system") body = <Entries entries={value.scopes.system} />;
   else {
     const reason = value.readOnly[scope];
     const entries = value.scopes[scope];
-    const props: RowProps = { value, scope, locked: reason !== null || !scopeWritable(scope, files, wslDistro), pending, onChange };
+    const props: RowProps = { value, scope, locked: reason !== null || !scopeWritable(scope, files, wslDistro), pending, onChange, describedBy: [reason === null ? "" : reasonId, note === null ? "" : noteId].filter(Boolean).join(" ") || undefined };
     const presets = PRESETS.get(value.key);
     const control =
       reason === "multi-value" ? null : value.type.kind === "bool" ? <BoolControl {...props} /> : value.type.kind === "enum" ? <EnumControl {...props} /> : presets !== undefined ? <PresetControl {...props} presets={presets} wsl={wsl} /> : <TextControl {...props} />;
@@ -410,7 +414,7 @@ function KeyRow({ value, scope, files, pending, wslDistro, onChange }: { value: 
       <>
         {reason === "multi-value" || reason === "unreadable-value" ? <Entries entries={entries} /> : null}
         {control}
-        {reason === null ? null : <span className="text-warning">{reason === "multi-value" ? TEXTS.readOnly[reason](value.key) : reason === "included" ? TEXTS.readOnly.included(entry?.origin ?? "") : TEXTS.readOnly[reason]()}</span>}
+        {reason === null ? null : <span id={reasonId} className="text-warning">{reason === "multi-value" ? TEXTS.readOnly[reason](value.key) : reason === "included" ? TEXTS.readOnly.included(entry?.origin ?? "") : TEXTS.readOnly[reason]()}</span>}
         {value.key in pending ? (
           <span>
             <span className="font-semibold text-accent-role">{TEXTS.changed}</span> <span className="text-muted-text">{TEXTS.was(entry === undefined ? null : shownValue(entry))}</span>
@@ -425,7 +429,14 @@ function KeyRow({ value, scope, files, pending, wslDistro, onChange }: { value: 
         <span>{label}</span>
         <span className="font-mono break-all text-muted-text">{value.key}</span>
       </div>
-      <div className="flex min-w-0 flex-col gap-1">{body}</div>
+      <div className="flex min-w-0 flex-col gap-1">
+        {body}
+        {note === null ? null : (
+          <span id={noteId} className="text-muted-text">
+            {note}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

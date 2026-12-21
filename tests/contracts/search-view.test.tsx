@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { act, type ReactNode } from "react";
 import { ReadWorkingFileResult, SearchFilesResult } from "../../src/contracts/envelope";
 import type { BridgeResponse, OnProgress } from "../../src/frontend/bridge";
+import { findInFilesTarget } from "../../src/frontend/keyboard/shortcuts";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
@@ -464,6 +465,67 @@ describe("026 search view: the working-file read (plan.md D5, contract Δ2)", ()
     await act(async () => call.resolve(succeeded(working("changed"), ReadWorkingFileResult)));
     await settle();
     expect(text(pane.querySelector('[role="status"]')!)).toBe("This line changed after the search. Search again.");
+  });
+
+  test("the pane shows the lines with the File tree content renderer (T033)", async () => {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    const lines = Array.from({ length: 130 }, (_, i) => (i === 119 ? "<b>https://example.invalid</b>" : `line ${i + 1}`));
+    await act(async () => call.resolve(succeeded({ ...working("same"), content: b64(`${lines.join("\r\n")}\r\n`), lines: 130 }, ReadWorkingFileResult)));
+    await settle();
+    const region = pane.querySelector<HTMLElement>('[role="region"]')!;
+    expect(region.getAttribute("aria-label")).toBe("File content");
+    expect(region.tabIndex).toBe(0);
+    // Plan.md D7a does not list this pane as a Ctrl+Shift+F scope.
+    expect(findInFilesTarget(region)).toBeNull();
+    const rows = [...region.querySelectorAll<HTMLElement>("[data-line]")];
+    expect(rows).toHaveLength(130);
+    expect(rows.filter((r) => r.hasAttribute("data-marked")).map((r) => r.dataset.line)).toEqual(["120"]);
+    expect(rows[119]!.lastElementChild!.textContent).toContain("<b>https://example.invalid</b>");
+    expect(region.querySelector("a, b")).toBeNull();
+  });
+
+  test.each([
+    ["tooLarge", "This file is larger than 4 MiB. Arbareto shows no content."],
+    ["tooManyLines", "This file has more than 100,000 lines. Arbareto shows no content."],
+    ["missing", "Working file did not load: missing"],
+    ["link", "Working file did not load: link"],
+  ])("a working file in the state %s shows its reason and no content", async (state, shown) => {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    await act(async () => call.resolve(succeeded({ pathBytes: b64("src/auth/login.ts"), state }, ReadWorkingFileResult)));
+    await settle();
+    expect(text(pane)).toContain(shown);
+    expect(pane.querySelector("[data-line]")).toBeNull();
+  });
+
+  test("a file with fewer lines than the match line shows the notice and marks no line", async () => {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    await act(async () => call.resolve(succeeded({ ...working("changed"), lineState: "beyond" }, ReadWorkingFileResult)));
+    await settle();
+    expect(text(pane.querySelector('[role="status"]')!)).toBe("This line changed after the search. Search again.");
+    expect(pane.querySelectorAll("[data-line]")).toHaveLength(3);
+    expect(pane.querySelector("[data-marked]")).toBeNull();
+  });
+
+  test("a second click on the open match reads the file again and drops the earlier content", async () => {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    const reads = () => m.d.calls.filter((c) => c.operation === "readWorkingFile");
+    // While the first read runs, the click sends no other read.
+    await click(m.host.querySelector('[data-match="0:1"]')!);
+    expect(reads()).toHaveLength(1);
+    await act(async () => call.resolve(succeeded(working("same"), ReadWorkingFileResult)));
+    await settle();
+    expect(pane.querySelectorAll("[data-line]")).toHaveLength(3);
+    await click(m.host.querySelector('[data-match="0:1"]')!);
+    await settle();
+    expect(reads()).toHaveLength(2);
+    expect(pane.querySelector("[data-line]")).toBeNull();
+    await act(async () => reads()[1]!.resolve(succeeded({ pathBytes: b64("src/auth/login.ts"), state: "missing" }, ReadWorkingFileResult)));
+    await settle();
+    expect(text(pane)).toContain("Working file did not load: missing");
   });
 
   test("a commit match sends no working-file read", async () => {

@@ -107,8 +107,8 @@ export type HistoryState = {
   picked: readonly Picked[];
   /** The view ID at the last `select()`. A new view sets it to null and keeps the selection until `readAt` finds the row (contract Δ3 `commitTarget`). */
   selectedIn: string | null;
-  /** A row that the list must scroll into view. `seq` changes with each request. */
-  reveal: { item: number; seq: number } | null;
+  /** The new active row of the list. `seq` changes with each request. The list scrolls it into view, unless `still` is true. */
+  reveal: { item: number; seq: number; still?: boolean } | null;
   /** Changes with each cache change. */
   version: number;
   /** Feature 014 data-model §3: the path filter. Kept on Refresh and a scope switch. */
@@ -283,7 +283,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return true;
   }
 
-  function select(id: string, index: number | null, mode: Selection["mode"] = filterMode() ? "filter" : "full", reveal = true, source: SelectSource = "user", picked?: readonly Picked[]) {
+  function select(id: string, index: number | null, mode: Selection["mode"] = filterMode() ? "filter" : "full", reveal: boolean | "still" = true, source: SelectSource = "user", picked?: readonly Picked[]) {
     const item = id === "working-directory" ? 0 : id === "index" ? 1 : index === null ? null : SPECIAL_ROWS + index;
     // Feature 019 FR-020 and FR-021: the Working directory and Index rows are no entries.
     const entry = item !== 0 && item !== 1 && (source === "user" || source === "step");
@@ -292,7 +292,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const old = state.selection;
     // A store selection of the same row, as after a highlight search, keeps the multi-selection.
     const rows = picked ?? (source === "store" && old?.id === id && old.index === index && old.mode === mode ? state.picked : NONE_PICKED);
-    set({ selection: { id, index, mode }, picked: rows, selectedIn: state.view?.viewId ?? null, matchEnd: null, moved: null, notice: null, navigation, ...(reveal && item !== null ? { reveal: { item, seq: ++revealSeq } } : {}) });
+    set({ selection: { id, index, mode }, picked: rows, selectedIn: state.view?.viewId ?? null, matchEnd: null, moved: null, notice: null, navigation, ...(reveal !== false && item !== null ? { reveal: { item, seq: ++revealSeq, ...(reveal === "still" ? { still: true } : {}) } } : {}) });
   }
 
   // ---- Feature 017 FR-050 and FR-054: multi-select ----
@@ -311,12 +311,41 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return found?.target === "found" && found.rows.length === count ? found.rows : null;
   }
 
-  /** `toggle`: Ctrl+click. `range`: Shift+click, Shift+Up, and Shift+Down, from the anchor to `index`. The row must be loaded. A refused action changes no selection. */
-  async function pick(index: number, how: "toggle" | "range", source: "step" | "user" = "user") {
+  type PickRun = { turn: number; list: string; last: Promise<void> };
+  // The multi-select actions that share one turn, until the last one ends.
+  let picking: PickRun | null = null;
+  const pickWaits = () => picking !== null && picking.turn === turn;
+
+  /**
+   * `toggle`: Ctrl+click. `range`: Shift+click, Shift+Up, and Shift+Down, from the anchor to `index`. The row must be loaded. A refused action changes no selection.
+   * `step` is the direction of Shift+Up and Shift+Down, which step over a stash row. An action that comes during the read of an older one applies after it.
+   */
+  function pick(index: number, how: "toggle" | "range", step: -1 | 0 | 1 = 0): Promise<void> {
     const target = cachedRows(index, 1)?.[0];
-    if (target === undefined || isStash(target)) return;
-    const mine = takeTurn();
-    const list = listNow();
+    if (target === undefined || (isStash(target) && step === 0)) return Promise.resolve();
+    const older = pickWaits() ? picking : null;
+    const run = older ?? { turn: takeTurn(), list: listNow(), last: Promise.resolve() };
+    const next = () => pickStep(run, target, how, step);
+    const last = older === null ? next() : run.last.then(next);
+    run.last = last;
+    picking = run;
+    void last.then(() => {
+      if (picking === run && run.last === last) picking = null;
+    });
+    return last;
+  }
+
+  async function pickStep(run: PickRun, target: ViewRow, how: "toggle" | "range", step: -1 | 0 | 1) {
+    const wins = () => run.turn === turn && run.list === listNow();
+    if (!wins()) return;
+    if (isStash(target)) {
+      // The window can end at the stash row, so the row after it can be outside the cache.
+      const over = target.index + step;
+      const rows = over < 0 || over >= listRows() ? null : (cachedRows(over, 1) ?? (await readSpan(over, 1)));
+      if (rows === null || !wins() || isStash(rows[0]!)) return;
+      target = rows[0]!;
+    }
+    const index = target.index;
     const selection = state.selection;
     const focus = selection !== null && selection.index !== null && state.selectedIn === state.view?.viewId && selection.mode === (filterMode() ? "filter" : "full") ? { oid: selection.id, index: selection.index } : null;
     const range = how === "range";
@@ -328,14 +357,16 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       const first = range ? Math.min(start, index) : start;
       const count = range ? Math.abs(index - start) + 1 : 1;
       const rows = cachedRows(first, count) ?? (await readSpan(first, count));
-      if (rows === null || mine !== turn || list !== listNow()) return;
+      if (rows === null || !wins()) return;
       // A stash row is no anchor.
       held = isStash(rows[start - first]!) ? [] : rows.filter((r) => !isStash(r)).map((r) => ({ oid: r.oid, index: r.index }));
     }
     const added = { oid: target.oid, index };
     const show = (rows: readonly Picked[], to: Picked, from: number) => {
-      [pickedList, anchor] = [list, from];
-      select(to.oid, to.index, undefined, to.oid !== state.selection?.id, source, rows.length > 1 ? rows : NONE_PICKED);
+      [pickedList, anchor] = [run.list, from];
+      // A removed row stays under the pointer, so the focus moves without a scroll.
+      select(to.oid, to.index, undefined, to.index === index ? true : "still", step === 0 ? "user" : "step", rows.length > 1 ? rows : NONE_PICKED);
+      run.turn = turn;
     };
     if (held.length === 0) return show([], added, index);
     if (range) return show(held, added, start!);
@@ -347,9 +378,9 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     show(rest, next, next.index);
   }
 
-  /** Escape and a plain move to a row that is not loaded: only the focus row stays selected. False without a multi-selection. */
+  /** Escape and a plain move to a row that is not loaded: only the focus row stays selected, and a waiting action ends. False without both. */
   function clearPicked(): boolean {
-    if (state.picked.length === 0) return false;
+    if (state.picked.length === 0 && !pickWaits()) return false;
     takeTurn();
     set({ picked: NONE_PICKED, notice: null });
     return true;

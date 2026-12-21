@@ -455,7 +455,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     if (reveal === null || reveal.seq === revealed.current) return;
     revealed.current = reveal.seq;
     setActive(reveal.item);
-    scrollTo(revealTop(reveal.item, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
+    if (!reveal.still) scrollTo(revealTop(reveal.item, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
   }, [state.reveal, total]);
 
   // A viewport height change keeps a fully visible active row in view (012 T090: the constrained list shrinks to one row on a commit selection).
@@ -524,10 +524,10 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   }
 
   /** Feature 017 FR-050: Ctrl and Shift change the multi-selection. Only a loaded commit row joins it. */
-  function mark(item: number, how: "toggle" | "range", source: "step" | "user") {
+  function mark(item: number, how: "toggle" | "range", step?: -1 | 1) {
     if (item < SPECIAL_ROWS || item > lastItem) return;
     setLabelAt(null);
-    void view.pick(item - SPECIAL_ROWS, how, source);
+    void view.pick(item - SPECIAL_ROWS, how, step);
     onActivate?.();
   }
 
@@ -535,7 +535,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   function pick(item: number, how?: "toggle" | "range") {
     clearFind();
     if (how === undefined) go(item, "user");
-    else mark(item, how, "user");
+    else mark(item, how);
     list.current?.focus();
   }
 
@@ -638,7 +638,8 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      return mark(active + (event.key === "ArrowDown" ? 1 : -1), "range", "step");
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      return mark(active + step, "range", step);
     }
     if (event.shiftKey) return;
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && onLabelMenu !== undefined && selectedRow !== undefined && menuLabels.length > 0) {

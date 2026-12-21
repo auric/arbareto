@@ -236,6 +236,58 @@ describe("FR-050: rows that join no selection", () => {
   });
 });
 
+describe("Shift+Up and Shift+Down step over a stash row", () => {
+  const down = (m: Awaited<ReturnType<typeof mount>>) => press(m.list, "ArrowDown", SHIFT);
+  const up = (m: Awaited<ReturnType<typeof mount>>) => press(m.list, "ArrowUp", SHIFT);
+
+  test("in both directions, to grow and to shrink", async () => {
+    const m = await mount({ labels: (i) => (i === 5 ? STASH : []) });
+    await m.click(3);
+    for (let n = 0; n < 4; n++) await down(m);
+    expect([m.picked(), m.focus()]).toEqual([[3, 4, 6, 7, 8], 8]);
+    for (let n = 0; n < 3; n++) await up(m);
+    expect([m.picked(), m.focus()]).toEqual([[3, 4], 4]);
+    await m.click(7);
+    for (let n = 0; n < 2; n++) await up(m);
+    expect([m.picked(), m.focus()]).toEqual([[4, 6, 7], 4]);
+  });
+
+  test("a stash at the first or the last row ends the move", async () => {
+    const m = await mount({ total: 10, loaded: 10, labels: (i) => (i === 0 || i === 9 ? STASH : []) });
+    await m.click(7);
+    for (let n = 0; n < 3; n++) await down(m);
+    expect([m.picked(), m.focus()]).toEqual([[7, 8], 8]);
+    await m.click(2);
+    for (let n = 0; n < 3; n++) await up(m);
+    expect([m.picked(), m.focus()]).toEqual([[1, 2], 1]);
+    // From the Commit index row, the first commit row that can join.
+    await m.mouse(m.option(1));
+    await down(m);
+    expect([m.picked(), m.focus()]).toEqual([[], 1]);
+  });
+
+  test("a stash at the end of the cached rows: one read gives the row after it", async () => {
+    const m = await mount({ total: 2000, loaded: 2000, labels: (i) => (i === 127 ? STASH : []) }, 1);
+    await m.scroll(126);
+    expect(m.view.row(128)).toBeUndefined();
+    const loads = m.fake.of("loadHistory").length;
+    await down(m);
+    expect([m.picked(), m.focus()]).toEqual([[126, 128], 128]);
+    expect(m.fake.of("loadHistory").length).toBe(loads);
+  });
+
+  test("a stash as the last loaded row: the set stays, and the next press after the load goes on", async () => {
+    const m = await mount({ total: 5000, loaded: 6, hold: { load: true }, labels: (i) => (i === 5 ? STASH : []) });
+    await m.click(3);
+    await down(m);
+    await down(m);
+    expect([m.picked(), m.focus()]).toEqual([[3, 4], 4]);
+    await m.run(() => m.fake.release());
+    await down(m);
+    expect([m.picked(), m.focus()]).toEqual([[3, 4, 6], 6]);
+  });
+});
+
 describe("FR-054: the cap", () => {
   test("a range over the cap changes nothing, sends no request, and states the limit", async () => {
     const m = await mount({ total: 20_000, loaded: 20_000 });
@@ -297,6 +349,52 @@ describe("a range over rows that left the cache", () => {
     await m.click(192);
     await m.run(() => m.reads[0]!.answer());
     expect([m.picked(), m.focus()]).toEqual([[], 192]);
+  });
+
+  test("Escape stops the first range that waits", async () => {
+    const m = await far();
+    m.control.hold = true;
+    await m.click(195, SHIFT);
+    expect((await press(m.list, "Escape")).defaultPrevented).toBe(true);
+    await m.run(() => m.reads[0]!.answer());
+    expect([m.picked(), m.focus()]).toEqual([[], 120]);
+    // Nothing waits now, so the key is free.
+    expect((await press(m.list, "Escape")).defaultPrevented).toBe(false);
+  });
+
+  test("a second Ctrl+click during the read of the first one applies after it", async () => {
+    const m = await far();
+    m.control.hold = true;
+    await m.click(191, CTRL);
+    await m.click(193, CTRL);
+    expect([m.reads.length, m.picked()]).toEqual([1, []]);
+    await m.run(() => m.reads[0]!.answer());
+    expect([m.picked(), m.focus()]).toEqual([[120, 191, 193], 193]);
+  });
+
+  test("a plain click drops every waiting Ctrl+click", async () => {
+    const m = await far();
+    m.control.hold = true;
+    await m.click(191, CTRL);
+    await m.click(193, CTRL);
+    await m.click(195);
+    await m.run(() => m.reads[0]!.answer());
+    expect([m.picked(), m.focus()]).toEqual([[], 195]);
+  });
+
+  test("the removal of the focus row moves the focus without a scroll", async () => {
+    const m = await mount({ total: 500, loaded: 500 });
+    await m.click(3);
+    await m.wheel(100);
+    const top = m.list.scrollTop;
+    await m.click(102, CTRL);
+    await m.click(102, CTRL);
+    expect([m.picked(), m.focus(), m.shown.at(-1)]).toEqual([[], 3, oid(3)]);
+    expect(m.list.scrollTop).toBe(top);
+    expect(m.option(104)).not.toBeNull();
+    // The keys go on from the focus row.
+    await press(m.list, "ArrowDown");
+    expect(m.focus()).toBe(4);
   });
 
   test("a list change ends the waiting range", async () => {

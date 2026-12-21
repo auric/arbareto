@@ -18,7 +18,7 @@ import type { Head } from "./snapshot";
 import { detachCommit, inTheWayCheck, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
-import { indexMatches, indexState, readOut, refKey, trackedChanges } from "./sync-review";
+import { copyRefs, indexMatches, indexState, readOut, refKey, trackedChanges } from "./sync-review";
 import { lastBool, type ConfigEntry } from "./trust";
 import { cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, parentsArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
@@ -100,7 +100,8 @@ registerWorkbenchAction<"reset", ResetBound>("reset", {
     if (!("value" in observed) || !("value" in status)) return r.unknown(firstEnd([observed, status].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action: "reset" });
     const o = observed.value;
     const result = { action: "reset", mode: p.mode, head: o.head, refs: changedRefs(r.before.refs, o.refs), trackedChanges: status.value.count };
-    const expected = new Map(r.before.refs).set(refKey(head.target), plan.target);
+    const expected = copyRefs(r.before.refs);
+    expected.oids.set(refKey(head.target), plan.target);
     const exited = end.exit?.exitCode === 0;
     let intended = exited && !o.lock && o.state === "normal" && Bun.deepEquals(o.head, { state: "branch", target: head.target, oid: plan.target }, true) && changes(expected, o.refs).length === 0;
     // Data-model §4: Soft keeps the index. Mixed and Hard write the target tree into the index, and Hard also into the tracked files.
@@ -181,12 +182,12 @@ registerWorkbenchAction<"create-tag", TagBound>("create-tag", {
     const observed = await observe(r.q, killed([end]));
     if (!("value" in observed)) return r.unknown(observed, { action: "create-tag" });
     const o = observed.value;
-    const value = o.refs.get(key) ?? null;
+    const value = o.refs.oids.get(key) ?? null;
     const result = { action: "create-tag", head: o.head, refs: changedRefs(r.before.refs, o.refs), tag: value === null ? null : { name, oid: value, annotated: value !== b.target } };
-    const expected = new Map(r.before.refs);
-    if (value !== null) expected.set(key, value);
+    const expected = copyRefs(r.before.refs);
+    if (value !== null) expected.oids.set(key, value);
     const exited = end.exit?.exitCode === 0;
-    let intended = exited && value !== null && !r.before.refs.has(key) && changes(expected, o.refs).length === 0 && Bun.deepEquals(o.head, r.common.head, true) && o.state === r.before.state && !o.lock;
+    let intended = exited && value !== null && !r.before.refs.oids.has(key) && changes(expected, o.refs).length === 0 && Bun.deepEquals(o.head, r.common.head, true) && o.state === r.before.state && !o.lock;
     // Data-model §4: a lightweight value is the target. An annotated value is a tag object that peels to the target.
     if (intended && p.message === null) intended = value === b.target;
     else if (intended && value !== b.target) {
@@ -326,7 +327,8 @@ async function runPick(r: WorkbenchRun, p: PickPayload, { plan }: PickBound): Pr
   const changed = o.lock || result.refs.length > 0 || !Bun.deepEquals(o.head, head, true) || o.index.fingerprint !== r.before.index.fingerprint || o.state !== r.before.state || dirty.value;
   let intended = false;
   if (exited && o.state === "normal" && !o.lock && !dirty.value && o.head.state === "branch" && o.head.target === head.target && o.head.oid !== head.oid) {
-    const expected = new Map(r.before.refs).set(refKey(head.target), o.head.oid);
+    const expected = copyRefs(r.before.refs);
+    expected.oids.set(refKey(head.target), o.head.oid);
     if (changes(expected, o.refs).length === 0) {
       const n = plan.commits.length;
       if (n === 1) {

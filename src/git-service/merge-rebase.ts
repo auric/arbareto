@@ -136,7 +136,7 @@ export async function trackingRefOf(ctx: ObserveContext, head: Branch, entries: 
   if (tracking === null) return { value: null };
   const refs = await listRefs(ctx, tracking);
   if (!("value" in refs)) return refs;
-  return { value: refs.value.has(refKey(tracking)) ? tracking : null };
+  return { value: refs.value.oids.has(refKey(tracking)) ? tracking : null };
 }
 
 // sequencer.c `is_original_commit_empty`: the tree equals the tree of the first parent, or the empty tree for a root commit.
@@ -171,7 +171,7 @@ async function updatedRefs(ctx: ObserveContext, head: Branch, onto: string, reba
   if (unknown !== null) return unknown;
   const current = refKey(head.target);
   const held = new Set(worktrees.value.records.flatMap((r) => (r.branchKey === null || r.branchKey === current ? [] : [r.branchKey])));
-  const candidates = [...refs.value].filter(([key]) => !held.has(key));
+  const candidates = [...refs.value.oids].filter(([key]) => !held.has(key));
   if (candidates.every(([key]) => key === current)) return { value: headMoves ? candidates.map(([key]) => key) : [] };
   const out = createCollector({ maxBytes: SYNC_REFS_BYTES, maxRecords: SYNC_REFS_RECORDS, separator: 0x0a });
   const step = await stepOf(ctx, rebaseWalkArgs(onto, rebaseMerges, of), out);
@@ -282,7 +282,7 @@ function stepArgs(p: MergeRebasePayload, b: MergeRebaseBound): string[] {
 // Data-model §5: the effect of the reviewed options. True: Git gave that effect, and no other ref changed.
 async function intended(q: ObserveContext, p: MergeRebasePayload, b: MergeRebaseBound, head: Branch, o: Observed, before: Map<string, string>): Promise<Fact<boolean>> {
   if (o.head.state !== "branch" || o.head.target !== head.target || o.index.unmerged > 0 || o.lock) return { value: false };
-  const moved = [...new Set([...before.keys(), ...o.refs.keys()])].filter((key) => before.get(key) !== o.refs.get(key));
+  const moved = [...new Set([...before.keys(), ...o.refs.oids.keys()])].filter((key) => before.get(key) !== o.refs.oids.get(key));
   const only = (allowed: readonly string[]) => moved.every((key) => allowed.includes(key));
   if (p.action === "rebase") {
     if (o.state !== "normal" || !only([refKey(head.target), ...(b.moved ?? [])])) return { value: false };
@@ -311,13 +311,13 @@ export async function runMergeRebase(r: WorkbenchRun, p: MergeRebasePayload, b: 
   if (!("value" in read)) return r.unknown(read, { action });
   const o = read.value;
   const before = r.before.refs;
-  const stash = o.refs.get(STASH) !== undefined && o.refs.get(STASH) !== before.get(STASH) ? { oid: o.refs.get(STASH)! } : null;
+  const stash = o.refs.oids.get(STASH) !== undefined && o.refs.oids.get(STASH) !== before.oids.get(STASH) ? { oid: o.refs.oids.get(STASH)! } : null;
   // Contract Δ3 "Results": the observed effects. `conclude` adds the output tail of a failed step.
   const result = { action, head: o.head, refs: changedRefs(before, o.refs), operationState: o.state, unmerged: o.index.unmerged, stash };
   const changed = result.refs.length > 0 || !Bun.deepEquals(o.head, head, true) || o.state !== r.before.state || o.index.fingerprint !== r.before.index.fingerprint || o.lock;
   // Git ended the step: no rebase stop remains. A merge with Don't commit keeps MERGE_HEAD, and a failed autostash reapply keeps unmerged entries.
   const done = end.exit?.exitCode === 0 && (o.state === "normal" || o.state === "conflicted" || (action === "merge" && o.state === "merging"));
-  const check = done ? await intended(r.q, p, b, head, o, before) : { value: false };
+  const check = done ? await intended(r.q, p, b, head, o, before.oids) : { value: false };
   if (!("value" in check)) return r.unknown(check, result);
   conclude(r, { done, intended: check.value, changed, canceled: settled.canceled, failed: done ? null : end }, result);
 }

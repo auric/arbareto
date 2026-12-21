@@ -16,12 +16,12 @@ import type { Head, OperationState } from "./snapshot";
 import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, rebaseArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
 import { rebaseFacts, removePlan, type PlanMeta, type RebaseFacts } from "./rebase-state";
-import { gitPathExists, indexState, listRefs, refKey, type IndexState, type SyncBinding } from "./sync-review";
+import { copyRefs, gitPathExists, indexState, listRefs, refKey, type IndexState, type RefListing, type SyncBinding } from "./sync-review";
 import { mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
 import type { ConfigEntry } from "./trust";
 
-type Refs = Map<string, string>;
+type Refs = RefListing;
 // Feature 010 contract Δ2: Abort of a cherry-pick or a revert runs in its own phase.
 export type StepPhase = "sync-fetch" | "sync-merge" | "sync-rebase" | "sync-push" | "sync-continue" | "sync-cherry-pick" | "sync-revert";
 
@@ -229,7 +229,7 @@ async function runPull(s: SyncSteps): Promise<void> {
     else if (!("value" in current)) fail(current);
     else {
       fetched = afterFetch.value;
-      const u = fetched.get(refKey(upstream.ref));
+      const u = fetched.oids.get(refKey(upstream.ref));
       // Another process moved HEAD during the fetch, so the bound counts are stale.
       if (!Bun.deepEquals(current.value, b.head, true)) stop = { code: "STALE_REVIEW" };
       else if (u === undefined) stop = { reason: "upstream-gone" };
@@ -310,11 +310,11 @@ async function runPull(s: SyncSteps): Promise<void> {
   const failedRemedy = integration?.state === "refused" || integrateEnd.exit?.deadline !== undefined ? { remedy: remedy! } : {};
   if (integration?.state === "done" && o.state === "normal") {
     const d = decision as Extract<PullDecision, { kind: "fast-forward" | "merge" | "rebase" }>;
-    const check = await integrated(q, d, o.head, branch, fetched.get(refKey(upstream.ref))!);
+    const check = await integrated(q, d, o.head, branch, fetched.oids.get(refKey(upstream.ref))!);
     if (!("value" in check)) return s.unknown(check, resultOf(integration));
     // The integration moves only the current branch.
-    const expected = new Map(fetched);
-    if (o.head.state === "branch") expected.set(refKey(o.head.target), o.head.oid);
+    const expected = copyRefs(fetched);
+    if (o.head.state === "branch") expected.oids.set(refKey(o.head.target), o.head.oid);
     const unexpected = !check.value || s.changes(expected, o.refs).length > 0 || (fetch?.observed.length ?? 0) > 0;
     return s.finish(unexpected ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, resultOf(integration));
   }
@@ -359,8 +359,8 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   // Data-model §8: Git exited 0 and no merge or rebase remains. Only the branch of the final HEAD may move.
   // Plan.md D8: no outcome of an own rebase reads the `rebase` exit code.
   if (own !== null ? own.value.outcome !== "stopped" : integration?.state === "done" && o.state === "normal") {
-    const expected = new Map(listed.value);
-    if (o.head.state === "branch" && o.refs.has(refKey(o.head.target))) expected.set(refKey(o.head.target), o.refs.get(refKey(o.head.target))!);
+    const expected = copyRefs(listed.value);
+    if (o.head.state === "branch" && o.refs.oids.has(refKey(o.head.target))) expected.oids.set(refKey(o.head.target), o.refs.oids.get(refKey(o.head.target))!);
     return s.finish(s.changes(expected, o.refs).length > 0 ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, result);
   }
   if (changed) return s.finish({ type: "failed-with-effects" }, result);
@@ -379,7 +379,7 @@ async function ownOutcome(q: ObserveContext, plan: PlanMeta, o: Observed, plans:
     const { planId: _id, ...rebase } = facts.value;
     return { value: { outcome: "stopped", rebase, ...(end.outputTail === "" ? {} : { outputTail: end.outputTail }) } };
   }
-  const tip = o.refs.get(refKey(plan.branch));
+  const tip = o.refs.oids.get(refKey(plan.branch));
   if (o.state !== "normal" || tip === undefined) return { code: "GIT_FAILED" };
   return { value: tip === plan.oldTip ? { outcome: "unchanged", tip } : { outcome: "done", oldTip: plan.oldTip, newTip: tip } };
 }

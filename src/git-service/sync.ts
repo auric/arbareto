@@ -25,7 +25,7 @@ import { stepStderr } from "./submodule-update";
 import { backgroundFetchArgs, fetchArgs, lsRemoteArgs, pushArgs, tagPushArgs, trackingDeleteArgs, upstreamArgs } from "./sync-commands";
 import { runIntegration, type StepPhase } from "./sync-integrate";
 import { createFetchParser, FETCH_FLAGS, parseLsRemote, parsePushPorcelain, trackingOf, type FetchFlag, type FetchList, type FetchUpdate, type PushStatus } from "./sync-parsers";
-import { lastValue, listRefs, observeSync, refKey, refText, type Observation, type SyncBinding, type SyncContext } from "./sync-review";
+import { copyRefs, dropRef, lastValue, listRefs, observeSync, refKey, refText, type Observation, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
 import type { ConfigEntry, Trust } from "./trust";
 import { deleteRefArgs, removeBranchSectionArgs } from "./workbench-commands";
 import { processEnd } from "./wsl-files";
@@ -45,7 +45,7 @@ const ZERO_OID = /^0+$/;
 const SUCCESS: readonly PushStatus[] = ["pushed", "forced", "created", "up-to-date"];
 
 type SyncRequest = Extract<ServiceRequest, { operation: "sync" }>;
-type Refs = Map<string, string>;
+type Refs = RefListing;
 export type Remedy = { text: string; command: string | null };
 
 // Data-model §11: the target of Connect in a terminal for the last failed `sync` of a workspace.
@@ -139,9 +139,14 @@ function fetchLines(bytes: Uint8Array, objectFormat: Workspace["objectFormat"]):
 }
 
 // The refs whose values differ between two listings, in byte order of their names.
+// A symbolic ref changes only when its target changes (git-for-each-ref(1) `symref`). The values stay the resolved object IDs.
 export function changes(before: Refs, after: Refs): { ref: string; oldObjectId: string | null; newObjectId: string | null }[] {
-  const keys = [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k)).sort((a, b) => Buffer.compare(Buffer.from(a, "latin1"), Buffer.from(b, "latin1")));
-  return keys.map((k) => ({ ref: refText(k), oldObjectId: before.get(k) ?? null, newObjectId: after.get(k) ?? null }));
+  const differs = (k: string) => {
+    const [from, to] = [before.targets.get(k), after.targets.get(k)];
+    return from !== to || (from === undefined && before.oids.get(k) !== after.oids.get(k));
+  };
+  const keys = [...new Set([...before.oids.keys(), ...after.oids.keys()])].filter(differs).sort((a, b) => Buffer.compare(Buffer.from(a, "latin1"), Buffer.from(b, "latin1")));
+  return keys.map((k) => ({ ref: refText(k), oldObjectId: before.oids.get(k) ?? null, newObjectId: after.oids.get(k) ?? null }));
 }
 
 // Feature 004 contract Δ3 `runWorkbench` `refs`: the names of the changed refs only.
@@ -149,11 +154,11 @@ export const changedRefs = (before: Refs, after: Refs) => changes(before, after)
 
 // Data-model §4 `observed`: the listing after against the listing before with every porcelain line applied.
 export function fetchObserved(before: Refs, all: readonly FetchUpdate[], after: Refs): ReturnType<typeof changes> {
-  const expected = new Map(before);
+  const expected = copyRefs(before);
   for (const u of all) {
     if (u.flag === "=" || u.flag === "!") continue;
-    if (ZERO_OID.test(u.newObjectId)) expected.delete(refKey(u.ref));
-    else expected.set(refKey(u.ref), u.newObjectId);
+    if (ZERO_OID.test(u.newObjectId)) dropRef(expected, refKey(u.ref));
+    else expected.oids.set(refKey(u.ref), u.newObjectId);
   }
   return changes(expected, after);
 }
@@ -510,8 +515,8 @@ export function createSyncer(o: SyncerOptions) {
       const tracking = d.trackingRef ?? trackingOf(entries, d.remote, d.ref);
       const pushResult = (after: Refs | null, upstreamWritten: boolean) => ({
         status,
-        oldObjectId: tracking === null ? null : (before.value.get(refKey(tracking)) ?? null),
-        newObjectId: tracking === null || after === null ? null : (after.get(refKey(tracking)) ?? null),
+        oldObjectId: tracking === null ? null : (before.value.oids.get(refKey(tracking)) ?? null),
+        newObjectId: tracking === null || after === null ? null : (after.oids.get(refKey(tracking)) ?? null),
         reasonText: line?.reasonText ?? null,
         lease: lease !== null,
         upstreamWritten,
@@ -528,8 +533,8 @@ export function createSyncer(o: SyncerOptions) {
       const upstreamOf = (list: readonly ConfigEntry[]) => upstreamKeys.map((k) => list.filter((e) => e.key === k).map((e) => e.value));
       const upstreamWritten = !Bun.deepEquals(upstreamOf(entries), upstreamOf(read.entries), true);
       // FR-018: Git's push sets the tracking ref of the destination to the pushed commit.
-      const expected = new Map(before.value);
-      if (succeeded && tracking !== null) expected.set(refKey(tracking), head.oid);
+      const expected = copyRefs(before.value);
+      if (succeeded && tracking !== null) expected.oids.set(refKey(tracking), head.oid);
       const stateChanged = !Bun.deepEquals(observedHead, b.head, true) || state !== b.operationState;
       const changed = changes(before.value, after).length > 0 || stateChanged || upstreamWritten;
       const result = { action: b.payload.action, push: pushResult(after, upstreamWritten) };
@@ -643,8 +648,8 @@ export function createSyncer(o: SyncerOptions) {
       const gone = remoteGone ? { remoteGone: true as const } : {};
       const pushResult = (after: Refs | null) => ({
         status,
-        oldObjectId: before.value.get(refKey(lease.trackingRef)) ?? null,
-        newObjectId: after === null ? null : (after.get(refKey(lease.trackingRef)) ?? null),
+        oldObjectId: before.value.oids.get(refKey(lease.trackingRef)) ?? null,
+        newObjectId: after === null ? null : (after.oids.get(refKey(lease.trackingRef)) ?? null),
         reasonText: line?.reasonText ?? null,
         lease: true,
         upstreamWritten: false,
@@ -658,13 +663,13 @@ export function createSyncer(o: SyncerOptions) {
       const { after, head: observedHead, state } = read;
 
       // Data-model §4 `expected`: the listing before, without the tracking ref after the remote part and without the local ref after its writes.
-      const expected = new Map(before.value);
-      if (deleted || remoteGone) expected.delete(refKey(lease.trackingRef));
-      if (local !== undefined && (deleted || remoteGone) && localDone) expected.delete(refKey(local.ref));
+      const expected = copyRefs(before.value);
+      if (deleted || remoteGone) dropRef(expected, refKey(lease.trackingRef));
+      if (local !== undefined && (deleted || remoteGone) && localDone) dropRef(expected, refKey(local.ref));
       const stateChanged = !Bun.deepEquals(observedHead, b.head, true) || state !== b.operationState;
       const changed = changes(before.value, after).length > 0 || stateChanged;
       // Data-model §4 `localNotDeleted`: the fresh listing still holds the local ref. Exit codes do not decide it.
-      const stays = local !== undefined && (deleted || remoteGone) && after.has(refKey(local.ref));
+      const stays = local !== undefined && (deleted || remoteGone) && after.oids.has(refKey(local.ref));
       const result = { action: b.payload.action, push: pushResult(after), ...gone, ...(stays ? { localNotDeleted: true as const } : {}) };
       if (deleted || remoteGone) {
         if (!localDone) return finish({ type: "failed-with-effects" }, result);

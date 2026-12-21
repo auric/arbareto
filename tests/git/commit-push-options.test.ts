@@ -28,8 +28,6 @@ function withRemote(tag: string, state: "pushed" | "unpushed" | "absent"): strin
   git(repo, ["config", "branch.main.remote", "origin"]);
   git(repo, ["config", "branch.main.merge", "refs/heads/main"]);
   if (state !== "absent") git(repo, ["fetch", "-q", "origin"]);
-  // `fetch` creates the symref `origin/HEAD` (`remote.<name>.followRemoteHEAD`). The feature 003 push effect model does not expect its value to move.
-  if (state !== "absent") git(repo, ["remote", "set-head", "origin", "--delete"]);
   return repo;
 }
 

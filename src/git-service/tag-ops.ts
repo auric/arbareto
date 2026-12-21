@@ -6,7 +6,7 @@
 
 import { settle } from "./branch-ops";
 import { isTagRef } from "./commands";
-import { commitsOf, refKey } from "./sync-review";
+import { commitsOf, copyRefs, dropRef, refKey } from "./sync-review";
 import { tagTarget } from "./tag-sync";
 import { deleteTagArgs, tagOnlyCountArgs, tagOnlyListArgs } from "./workbench-commands";
 import { registerWorkbenchAction } from "./workbench-review";
@@ -30,8 +30,8 @@ registerWorkbenchAction("delete-tag", {
   started: () => "delete-tag",
   async run(r, p, b: TagBound) {
     const end = await r.step(deleteTagArgs(p.ref, b.oid, r.ctx.workspace.objectFormat), "tag");
-    const refs = new Map(r.before.refs);
-    refs.delete(refKey(p.ref));
+    const refs = copyRefs(r.before.refs);
+    dropRef(refs, refKey(p.ref));
     await settle(r, "delete-tag", [end], { refs, head: r.common.head });
   },
 });

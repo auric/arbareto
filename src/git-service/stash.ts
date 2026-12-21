@@ -195,7 +195,7 @@ registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
     const workingUnchanged = status.value.digest === b.digest;
     const exited = end.exit?.exitCode === 0;
     // Data-model §9: another writer changed `refs/stash`, so the result names its current value.
-    const created = stored === "changed" ? (o.refs.get(refKey(STASH)) ?? null) : (stored?.oid ?? null);
+    const created = stored === "changed" ? (o.refs.oids.get(refKey(STASH)) ?? null) : (stored?.oid ?? null);
     // Plan.md D4 (0.1.8): only a proven new entry has a selector.
     const selector = stored === "changed" ? null : (stored?.selector ?? null);
     const result = { action: "stash-push", created, selector, workingUnchanged, remaining: { submodules: status.value.counts.submodules } };
@@ -267,7 +267,7 @@ async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: str
   if (!all && (!ordered || !rest.includes(oid))) return { code: "OUTPUT_LIMIT", reason: "REFLOG_SCAN_ENTRIES" };
   const named = all ? gone : gone.slice(0, last + 1 - rest.length);
   // Data-model §8 ref-kept: `stash store` of the current `refs/stash` value writes no record, because the ref does not change.
-  const ref = named.length === 0 ? { value: null } : cut ? await stashValue(r.q) : await observed.then((o) => ("value" in o ? { value: o.value.refs.get(refKey(STASH)) ?? null } : o));
+  const ref = named.length === 0 ? { value: null } : cut ? await stashValue(r.q) : await observed.then((o) => ("value" in o ? { value: o.value.refs.oids.get(refKey(STASH)) ?? null } : o));
   if (!("value" in ref)) return ref;
   const empty = after.value.complete && now.length === 0;
   // Data-model §8: the `git stash store` remedy of each removed entry. It is null for a WSL Git (O-17).

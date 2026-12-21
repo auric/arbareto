@@ -484,6 +484,7 @@
     "tests/git/sync-credentials.test.ts",
     "tests/git/sync-push.test.ts",
     "tests/git/sync-rejected.test.ts",
+    "tests/git/sync-symref.test.ts",
     "tests/git/sync-trust.test.ts",
     "tests/git/tag-delete.test.ts",
     "tests/git/tag-push.test.ts",

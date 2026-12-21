@@ -7,7 +7,7 @@ import { COMPARE_UNKNOWN_CAUSES, type BlameUnavailableReason, type CompareUnknow
 import { filterText } from "../../contracts/filter-text";
 import type { DiffView } from "../../contracts/diff-view";
 import { DEFAULT_VIEW, isDefaultView } from "../../contracts/diff-view-values";
-import { FILTER_TEXT_BYTES, HISTORY_DATE_MAX_SECONDS, HISTORY_LOAD_MARGIN, HISTORY_RENDERER_CACHE_BYTES, HISTORY_ROWS_PER_REQUEST } from "../../contracts/limits";
+import { FILTER_TEXT_BYTES, HISTORY_DATE_MAX_SECONDS, HISTORY_LOAD_MARGIN, HISTORY_RENDERER_CACHE_BYTES, HISTORY_ROWS_PER_REQUEST, PICK_COMMITS } from "../../contracts/limits";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { bytesOf } from "./commit-tree";
 import * as nav from "./navigation";
@@ -27,8 +27,8 @@ export type Scope = "all" | "current" | "selected";
 export type SelectSource = "step" | "user" | "back" | "forward" | "store";
 /** Feature 019 data-model §2. An absent or empty field is inactive. `from` and `to` are local days in the `YYYY-MM-DD` form. */
 export type SearchFields = { author?: string; committer?: string; from?: string; to?: string };
-/** Feature 019 data-model §6: the FR-014 and FR-024 notice. `running`: the filter search has not reached the commit yet. */
-export type NavNotice = { kind: "missing"; oid: string; causes: ("scope" | "firstParent" | "filter")[]; limit: boolean } | { kind: "running" };
+/** Feature 019 data-model §6: the FR-014 and FR-024 notice. `running`: the filter search has not reached the commit yet. `pickLimit`: feature 017 FR-054 refused a larger selection. */
+export type NavNotice = { kind: "missing"; oid: string; causes: ("scope" | "firstParent" | "filter")[]; limit: boolean } | { kind: "running" } | { kind: "pickLimit" };
 /** Feature 019 data-model §6: the `resolveRevision` outcome. A refusal with `code` null is a `succeeded` response with a result of unknown form. */
 export type Resolved = { state: "resolved"; oid: string } | { state: "refused"; code: string | null; reason?: string } | { state: "canceled" };
 export type HistoryMode = "filter" | "highlight";
@@ -63,6 +63,9 @@ export type SearchState = {
 
 /** The selected list item: `WORKING_ROW`, `INDEX_ROW`, or a commit OID. `index` is the row index in the list of `mode`. */
 export type Selection = { id: string; index: number | null; mode: "full" | "filter" };
+
+/** Feature 017 FR-050: a selected commit row. `index` is its row index in the shown list. */
+export type Picked = { oid: string; index: number };
 
 export type HistoryState = {
   scope: Scope;
@@ -100,6 +103,8 @@ export type HistoryState = {
   /** A match move waits for the search to reach its target (spec FR-037). */
   waiting: boolean;
   selection: Selection | null;
+  /** Feature 017 FR-050 and FR-054: every selected commit in row order, 2 to `PICK_COMMITS` rows with the row of `selection`. Empty while one row or no row is selected. */
+  picked: readonly Picked[];
   /** The view ID at the last `select()`. A new view sets it to null and keeps the selection until `readAt` finds the row (contract Δ3 `commitTarget`). */
   selectedIn: string | null;
   /** A row that the list must scroll into view. `seq` changes with each request. */
@@ -116,6 +121,8 @@ type Page = { rows: ViewRow[]; bytes: number; settled: boolean };
 /** A details read: the row of a `found` target, another contract Δ3 target, a canceled read, a failure code, or a view that ended. */
 /** A failed `code` null: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
 export type Details = { state: "found"; row: ViewRow } | { state: "none" | "unknown" | "canceled" | "ended" } | { state: "failed"; code: string | null };
+
+const NONE_PICKED: readonly Picked[] = [];
 
 const INITIAL: Omit<HistoryState, "scope" | "refs" | "firstParent" | "navigation"> = {
   notice: null,
@@ -136,6 +143,7 @@ const INITIAL: Omit<HistoryState, "scope" | "refs" | "firstParent" | "navigation
   matchEnd: null,
   waiting: false,
   selection: null,
+  picked: NONE_PICKED,
   selectedIn: null,
   reveal: null,
   version: 0,
@@ -232,9 +240,14 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return mine;
   };
   let cancelWanted = false;
+  // Feature 017: the list that `state.picked` belongs to, and the row index where its range starts.
+  let pickedList = "";
+  let anchor = 0;
 
   const set = (next: Partial<HistoryState>) => {
     state = { ...state, ...next };
+    // Feature 017: a row index is valid in one list only, so a list change ends the multi-selection.
+    if (state.picked.length > 0 && pickedList !== listNow()) state = { ...state, picked: NONE_PICKED };
     for (const listener of listeners) listener();
   };
   const repository = () => ({ repositoryId: target().repositoryId });
@@ -244,6 +257,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return search !== null && search.searchId !== null && (search.state === "running" || search.state === "finished") ? search : null;
   };
   const filterMode = () => liveSearch()?.mode === "filter";
+  const listNow = () => `${state.view?.viewId}:${filterMode() ? "filter" : "full"}`;
   const searching = () => state.search?.state === "running";
   /** Feature 014 spec FR-012: no row of a path search is known until Git ends its walk. */
   const pathWalk = () => searching() && state.filterPaths.length > 0;
@@ -269,24 +283,87 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return true;
   }
 
-  function select(id: string, index: number | null, mode: Selection["mode"] = filterMode() ? "filter" : "full", reveal = true, source: SelectSource = "user") {
+  function select(id: string, index: number | null, mode: Selection["mode"] = filterMode() ? "filter" : "full", reveal = true, source: SelectSource = "user", picked?: readonly Picked[]) {
     const item = id === "working-directory" ? 0 : id === "index" ? 1 : index === null ? null : SPECIAL_ROWS + index;
     // Feature 019 FR-020 and FR-021: the Working directory and Index rows are no entries.
     const entry = item !== 0 && item !== 1 && (source === "user" || source === "step");
     if (source !== "store") takeTurn();
     const navigation = entry ? nav.select(state.navigation, id, source === "step") : state.navigation;
-    set({ selection: { id, index, mode }, selectedIn: state.view?.viewId ?? null, matchEnd: null, moved: null, notice: null, navigation, ...(reveal && item !== null ? { reveal: { item, seq: ++revealSeq } } : {}) });
+    const old = state.selection;
+    // A store selection of the same row, as after a highlight search, keeps the multi-selection.
+    const rows = picked ?? (source === "store" && old?.id === id && old.index === index && old.mode === mode ? state.picked : NONE_PICKED);
+    set({ selection: { id, index, mode }, picked: rows, selectedIn: state.view?.viewId ?? null, matchEnd: null, moved: null, notice: null, navigation, ...(reveal && item !== null ? { reveal: { item, seq: ++revealSeq } } : {}) });
+  }
+
+  // ---- Feature 017 FR-050 and FR-054: multi-select ----
+
+  // The label kind `stash` marks the commit of refs/stash. FR-050 does not name it, so it joins no selection.
+  const isStash = (r: ViewRow) => r.labels.some((l) => l.kind === "stash");
+
+  /** The rows `first` to `first + count - 1` of the shown list, or null. The cache gives them, else one read of the rows that the service holds. No load starts. */
+  function cachedRows(first: number, count: number): ViewRow[] | null {
+    if (cacheKey !== keyNow()) return null;
+    const rows = Array.from({ length: count }, (_, i) => row(first + i));
+    return rows.every((r) => r !== undefined) ? rows : null;
+  }
+  async function readSpan(first: number, count: number): Promise<ViewRow[] | null> {
+    const found = await readAt({ row: first }, undefined, "none", count);
+    return found?.target === "found" && found.rows.length === count ? found.rows : null;
+  }
+
+  /** `toggle`: Ctrl+click. `range`: Shift+click, Shift+Up, and Shift+Down, from the anchor to `index`. The row must be loaded. A refused action changes no selection. */
+  async function pick(index: number, how: "toggle" | "range", source: "step" | "user" = "user") {
+    const target = cachedRows(index, 1)?.[0];
+    if (target === undefined || isStash(target)) return;
+    const mine = takeTurn();
+    const list = listNow();
+    const selection = state.selection;
+    const focus = selection !== null && selection.index !== null && state.selectedIn === state.view?.viewId && selection.mode === (filterMode() ? "filter" : "full") ? { oid: selection.id, index: selection.index } : null;
+    const range = how === "range";
+    const start = range && state.picked.length > 0 ? anchor : (focus?.index ?? null);
+    const refuse = () => set({ notice: { kind: "pickLimit" } });
+    if (range && start !== null && Math.abs(index - start) >= PICK_COMMITS) return refuse();
+    let held = state.picked;
+    if (start !== null && (range || held.length === 0)) {
+      const first = range ? Math.min(start, index) : start;
+      const count = range ? Math.abs(index - start) + 1 : 1;
+      const rows = cachedRows(first, count) ?? (await readSpan(first, count));
+      if (rows === null || mine !== turn || list !== listNow()) return;
+      // A stash row is no anchor.
+      held = isStash(rows[start - first]!) ? [] : rows.filter((r) => !isStash(r)).map((r) => ({ oid: r.oid, index: r.index }));
+    }
+    const added = { oid: target.oid, index };
+    const show = (rows: readonly Picked[], to: Picked, from: number) => {
+      [pickedList, anchor] = [list, from];
+      select(to.oid, to.index, undefined, to.oid !== state.selection?.id, source, rows.length > 1 ? rows : NONE_PICKED);
+    };
+    if (held.length === 0) return show([], added, index);
+    if (range) return show(held, added, start!);
+    if (!held.some((p) => p.index === index)) return held.length >= PICK_COMMITS ? refuse() : show([...held, added].sort((a, b) => a.index - b.index), added, index);
+    const rest = held.filter((p) => p.index !== index);
+    // The last selected row stays selected.
+    if (rest.length === 0) return;
+    const next = focus !== null && focus.index !== index ? focus : rest.reduce((a, b) => (Math.abs(b.index - index) < Math.abs(a.index - index) ? b : a));
+    show(rest, next, next.index);
+  }
+
+  /** Escape and a plain move to a row that is not loaded: only the focus row stays selected. False without a multi-selection. */
+  function clearPicked(): boolean {
+    if (state.picked.length === 0) return false;
+    takeTurn();
+    set({ picked: NONE_PICKED, notice: null });
+    return true;
   }
 
   // ---- Row reads ----
 
-  async function readAt(at: { row: number } | { oid: string } | { match: "next" | "previous"; from: number } | { end: true }, mode: "full" | "filter" = filterMode() ? "filter" : "full", text: "none" | "rows" | "details" = "rows") {
+  async function readAt(at: { row: number } | { oid: string } | { match: "next" | "previous"; from: number } | { end: true }, mode: "full" | "filter" = filterMode() ? "filter" : "full", text: "none" | "rows" | "details" = "rows", count = 1) {
     const view = state.view;
     if (view === null) return null;
     const live = liveSearch();
     // `at: {match}` needs the search. Highlight rows carry `match`.
     const withSearch = live !== null && (mode === "filter" || live.mode === "highlight" || "match" in at);
-    const response = await bridge.readHistoryRows(repository(), { viewId: view.viewId, mode, ...(withSearch ? { searchId: live.searchId! } : {}), at, count: 1, text });
+    const response = await bridge.readHistoryRows(repository(), { viewId: view.viewId, mode, ...(withSearch ? { searchId: live.searchId! } : {}), at, count, text });
     if (view !== state.view) return null;
     if (response.state !== "succeeded") {
       readFailed(response, withSearch);
@@ -1081,6 +1158,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     listComplete,
     filterMode,
     select,
+    pick,
+    clearPicked,
     /** A selection action takes the turn. `hasTurn` is false after a later action of any kind. */
     takeTurn,
     hasTurn: (mine: number) => mine === turn,

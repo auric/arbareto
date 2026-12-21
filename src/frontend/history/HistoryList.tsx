@@ -4,7 +4,7 @@
 import { Archive01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark01Icon, Calendar03Icon, Cancel01Icon, CloudIcon, File01Icon, GitBranchIcon, GitMergeIcon, NextIcon, Search01Icon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, UserIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
-import { HISTORY_FIND_PREFIX_UNITS, HISTORY_VIEW_COMMITS } from "../../contracts/limits";
+import { HISTORY_FIND_PREFIX_UNITS, HISTORY_VIEW_COMMITS, PICK_COMMITS } from "../../contracts/limits";
 import { CopyButton, unknownFormText, unknownReadText } from "../app/RepositoryStates";
 import { WarningIcon } from "../app/NoticeBand";
 import { Button } from "../components/ui/button";
@@ -83,6 +83,9 @@ const NO_EARLIER = "No earlier matching commit";
 const TEXT_LIMIT = "Commit object larger than 256 KiB";
 const RESTART = "The shown rows stay, but no more rows load. Refresh to start a new history list.";
 const LOADING = "Loading…";
+// Feature 017 FR-054, and plan.md D12 G40c.
+const PICK_LIMIT = `A selection holds at most ${PICK_COMMITS} commits. The selection did not change.`;
+const PICKED = (n: number) => `${n} commits selected.`;
 /** UI Events KeyboardEvent key values: the modifier keys and the dead key. They give no character by themselves. */
 const NO_CHARACTER_KEYS = new Set(["Alt", "AltGraph", "CapsLock", "Control", "Fn", "FnLock", "Hyper", "Meta", "NumLock", "ScrollLock", "Shift", "Super", "Symbol", "SymbolLock", "Dead"]);
 
@@ -139,6 +142,7 @@ export function refusedText(search: Pick<SearchState, "code" | "reason" | "found
 /** Feature 019 FR-014: the notice text of a target that the shown list does not hold. */
 function noticeText(notice: NavNotice): string {
   if (notice.kind === "running") return NAV.running;
+  if (notice.kind === "pickLimit") return PICK_LIMIT;
   return notice.limit ? NAV.limit(shortId(notice.oid)) : NAV.missing(shortId(notice.oid));
 }
 const CAUSE_ACTION = { scope: NAV.showAllBranches, firstParent: NAV.showAllParents, filter: NAV.clearFilter } as const;
@@ -513,15 +517,25 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     else {
       const row = view.row(to - SPECIAL_ROWS);
       if (row !== undefined) view.select(row.oid, row.index, undefined, false, source);
+      else view.clearPicked();
     }
     pending.current = { source, turn: view.takeTurn() };
     onActivate?.();
   }
 
+  /** Feature 017 FR-050: Ctrl and Shift change the multi-selection. Only a loaded commit row joins it. */
+  function mark(item: number, how: "toggle" | "range", source: "step" | "user") {
+    if (item < SPECIAL_ROWS || item > lastItem) return;
+    setLabelAt(null);
+    void view.pick(item - SPECIAL_ROWS, how, source);
+    onActivate?.();
+  }
+
   /** A pointer selection: it also clears the find text (spec FR-063). */
-  function pick(item: number) {
+  function pick(item: number, how?: "toggle" | "range") {
     clearFind();
-    go(item, "user");
+    if (how === undefined) go(item, "user");
+    else mark(item, how, "user");
     list.current?.focus();
   }
 
@@ -620,7 +634,13 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       const chip = [...(option?.querySelectorAll<HTMLElement>(".chip[data-kind]") ?? [])].find((c) => c.dataset.kind === label.kind && c.querySelector("[data-chip-name]")?.textContent === label.name);
       return onLabelMenu(label, chip ?? option ?? event.currentTarget, true);
     }
-    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.key === "Escape" && view.clearPicked()) return event.preventDefault();
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      return mark(active + (event.key === "ArrowDown" ? 1 : -1), "range", "step");
+    }
+    if (event.shiftKey) return;
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && onLabelMenu !== undefined && selectedRow !== undefined && menuLabels.length > 0) {
       event.preventDefault();
       // Left on the first label makes no label active (index -1). Right from no label goes to the first label.
@@ -684,8 +704,9 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     activeLabel !== null ? `${activeLabel.name}, ${activeLabel.kind === "branch" ? "branch" : "remote-tracking"} label ${labelIndex + 1} of ${menuLabels.length}.`
     : moved && focused && labelIndex === -1 ? COMMIT_ANNOUNCE(selectedRow!.oid)
     : null;
+  const isPicked = (item: number) => state.picked.some((p) => p.index === item - SPECIAL_ROWS);
   const isSelected = (item: number) =>
-    item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : state.selection?.index === item - SPECIAL_ROWS && state.selection.mode === listMode;
+    isPicked(item) || (item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : state.selection?.index === item - SPECIAL_ROWS && state.selection.mode === listMode);
 
   const paths = state.filterPaths;
   // Feature 014 spec FR-012: until Git ends a path walk, the bar shows no count.
@@ -712,8 +733,12 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       data-active={item === active && focused ? "" : undefined}
       className={`list-row absolute right-0 left-0 flex items-center gap-2 pr-2 ${className}`}
       style={{ top: box.scrollTop + item * rowHeight - box.top, height: rowHeight }}
-      onClick={() => {
-        if (extra["aria-disabled"] !== true) pick(item);
+      onMouseDown={(event) => {
+        // Without this, Shift+click extends a text selection that another pane holds.
+        if (event.ctrlKey || event.metaKey || event.shiftKey) event.preventDefault();
+      }}
+      onClick={(event) => {
+        if (extra["aria-disabled"] !== true) pick(item, event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : undefined);
       }}
       {...extra}
     >
@@ -822,7 +847,12 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
             ? undefined
             : (event: ReactMouseEvent<HTMLDivElement>) => {
                 event.preventDefault();
-                pick(item);
+                // Feature 017 FR-051: the menu of a multi-selection keeps it. The turn stops a waiting selection from changing it.
+                if (isPicked(item)) {
+                  clearFind();
+                  view.takeTurn();
+                  list.current?.focus();
+                } else pick(item);
                 onCommitMenu(row.oid, event.currentTarget, false, row.parents.length >= 2, event.clientX);
               },
       },
@@ -994,6 +1024,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     pathMoved,
     matchEnd,
     labelText,
+    state.picked.length === 0 ? null : PICKED(state.picked.length),
   ]
     .filter((t) => t !== null)
     .join(" ");
@@ -1126,6 +1157,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         ref={list}
         data-history-list=""
         role="listbox"
+        aria-multiselectable="true"
         tabIndex={0}
         aria-labelledby={`${ids.heading} ${ids.count}`}
         aria-activedescendant={active >= first && active <= last ? optionId(active) : undefined}

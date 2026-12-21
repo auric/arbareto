@@ -429,7 +429,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this Sandbox app copy.
 - Settings: the Windows contrast theme was on. The read-back gave `dwFlags=1 HCF_HIGHCONTRASTON=1`. Text size was 100%.
 - K11 of `tests/windows/stash-packaged.test.ts`: 1 pass. The case logged `(forced-colors: active) true`.
-- K13 and K14 did not run. They stay open for a host run at 150% and 225% Text size with the T438 `RECORD` line.
+- K13 and K14 did not run. They stay open for a host run at 150% and 225% Text size with the 001 T438 `RECORD` line.
 
 ## Open after the probe run
 

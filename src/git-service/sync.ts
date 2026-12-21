@@ -138,14 +138,15 @@ function fetchLines(bytes: Uint8Array, objectFormat: Workspace["objectFormat"]):
   return parser.end();
 }
 
-// The refs whose values differ between two listings, in byte order of their names.
 // A symbolic ref changes only when its target changes (git-for-each-ref(1) `symref`). The values stay the resolved object IDs.
+export const differs = (before: Refs, after: Refs) => (k: string) => {
+  const [from, to] = [before.targets.get(k), after.targets.get(k)];
+  return from !== to || (from === undefined && before.oids.get(k) !== after.oids.get(k));
+};
+
+// The refs whose values differ between two listings, in byte order of their names.
 export function changes(before: Refs, after: Refs): { ref: string; oldObjectId: string | null; newObjectId: string | null }[] {
-  const differs = (k: string) => {
-    const [from, to] = [before.targets.get(k), after.targets.get(k)];
-    return from !== to || (from === undefined && before.oids.get(k) !== after.oids.get(k));
-  };
-  const keys = [...new Set([...before.oids.keys(), ...after.oids.keys()])].filter(differs).sort((a, b) => Buffer.compare(Buffer.from(a, "latin1"), Buffer.from(b, "latin1")));
+  const keys = [...new Set([...before.oids.keys(), ...after.oids.keys()])].filter(differs(before, after)).sort((a, b) => Buffer.compare(Buffer.from(a, "latin1"), Buffer.from(b, "latin1")));
   return keys.map((k) => ({ ref: refText(k), oldObjectId: before.oids.get(k) ?? null, newObjectId: after.oids.get(k) ?? null }));
 }
 

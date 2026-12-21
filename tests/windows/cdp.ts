@@ -261,6 +261,18 @@ export async function heapByConstructor(c: Cdp, ms: number): Promise<Constructor
   return [...sums.values()].toSorted((a, b) => b.selfSize - a.selfSize);
 }
 
+// src/frontend/layout/text-scale.ts sets this inline value from the service. index.css gives a computed 1 before that, so the case reads the inline value.
+const TEXT_SCALE = `document.documentElement.style.getPropertyValue('--text-scale')`;
+
+// The applied `--text-scale` must equal the Windows Text size `registry` (TextScaleFactor, percent) / 100. The registry value alone does not prove a scaled page.
+export async function assertTextScale(c: Pick<Cdp, "poll">, label: string, registry: number): Promise<string> {
+  const css = await c.poll<string>(TEXT_SCALE, (v) => v !== "", CALL_MS);
+  console.log(`RECORD ${label}: text-scale registry=${registry} css=${css}`);
+  if (css === "") throw new Error(`${label}: --text-scale stayed empty for ${CALL_MS} ms; the registry says ${registry}%`);
+  if (Number(css) !== registry / 100) throw new Error(`${label}: the registry says ${registry}%, the app applies --text-scale ${css}`);
+  return css;
+}
+
 export async function connectPage(port: number, ms: number): Promise<Cdp> {
   let url: string | undefined;
   let socketUrl: string | undefined;

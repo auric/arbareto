@@ -16,7 +16,7 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { processCreationTime, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { waitEnded, type Member } from "./merge-tool-fixture";
@@ -782,6 +782,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
       const w = build(`scale-${target}`);
       const s = await session(`scale-${target}`, w);
       try {
+        await assertTextScale(s.c, `${T068} SC-012 ${target}%`, target);
         await toFile(s, w.c1, "a.txt");
         await press(s.c, "F10", MOD.Shift);
         await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);

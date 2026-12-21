@@ -13,7 +13,7 @@ import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import { release } from "node:os";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
-import { connectPage, freePort, type Cdp } from "./cdp";
+import { assertTextScale, connectPage, freePort, type Cdp } from "./cdp";
 import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { MAX_WAIT_MS } from "./uia";
 
@@ -27,7 +27,6 @@ const WINDOW_TITLE = "Arbareto";
 // Microsoft Learn "GetDpiForWindow": 96 is the DPI of scale 100%.
 const BASE_DPI = 96;
 const TEXT_UNITS = 256;
-const POLL_MS = 100;
 
 const { ptr: P, i32, u32 } = FFIType;
 const open = () =>
@@ -99,11 +98,7 @@ describe.skipIf(process.platform !== "win32")("T422 packaged text scale", () => 
       const c = await connectPage(port, MAX_WAIT_MS);
       sockets.add(c);
 
-      const TEXT_SCALE = `document.documentElement.style.getPropertyValue('--text-scale')`;
-      let textScale = "";
-      for (const end = performance.now() + MAX_WAIT_MS; (textScale = await c.evaluate<string>(TEXT_SCALE)) === ""; await Bun.sleep(POLL_MS)) {
-        if (performance.now() >= end) throw new Error(`--text-scale stayed empty for ${MAX_WAIT_MS} ms`);
-      }
+      const textScale = await assertTextScale(c, TASK, size);
       const windows = topWindows(app.pid, WINDOW_TITLE);
       expect(windows.length).toBe(1);
       const dpi = win().GetDpiForWindow(windows[0]!);
@@ -112,7 +107,6 @@ describe.skipIf(process.platform !== "win32")("T422 packaged text scale", () => 
       console.log(`RECORD ${TASK}: os=${release()} webview2=${product} textSize=${size}% dpi=${dpi} dpr=${page.dpr} inner=${page.width}x${page.height} --text-scale=${textScale}`);
 
       expect(Math.fround(page.dpr)).toBe(Math.fround(dpi / BASE_DPI));
-      expect(Number(textScale)).toBe(size / 100);
     },
     2 * MAX_WAIT_MS + 2 * PROBE_TIMEOUT_MS + 2 * WAIT_MS,
   );

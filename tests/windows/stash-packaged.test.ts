@@ -18,7 +18,7 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { distroGitHost } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslHost, type WslHost } from "../wsl/wsl-host";
-import { connectPage, freePort, holdIpc, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, holdIpc, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
@@ -1359,6 +1359,7 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
         const { repo, h, row, before } = themeRepo(`k-scale-${size}`);
         const s = await session(`scale-${size}`, repo, headShown(h));
         try {
+          await assertTextScale(s.c, `${TASK} ${id}`, size);
           await groupIs(s, [row], "one entry");
           await geometry(s, `${size}%`, repo, row, before);
           await toStashes(s);

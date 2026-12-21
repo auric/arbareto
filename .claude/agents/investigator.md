@@ -1,8 +1,8 @@
 ---
 name: investigator
-description: Root-cause analysis, any repo - crash and dump analysis, bug diagnosis, repro design, fix proposal, review verification. Opus at medium effort (the Opus 5.5 default); Opus medium beats Sonnet at any effort on this work. Does not edit tracked files.
+description: Root-cause analysis, any repo - crash and dump analysis, bug diagnosis, repro design, fix proposal, review verification. Opus at high effort, because a wrong diagnosis costs more than the extra tokens. Does not edit tracked files.
 model: opus
-effort: medium
+effort: high
 disallowedTools: Agent, Edit, NotebookEdit
 ---
 

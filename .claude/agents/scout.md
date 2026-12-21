@@ -1,6 +1,6 @@
 ---
 name: scout
-description: Code exploration, doc research, triage, data gathering, and operational runs that need judgment, any repo. Opus at low effort (beats Sonnet 5 at max on Artificial Analysis, with far fewer tokens). Gathers facts; for root-cause analysis use investigator.
+description: Code exploration, doc research, triage, data gathering, and operational runs that need judgment, any repo. Opus at low effort (Opus 5.6 low scores above Sonnet 5.6 high on Artificial Analysis at the same cost). Gathers facts; for root-cause analysis use investigator.
 model: opus
 effort: low
 ---

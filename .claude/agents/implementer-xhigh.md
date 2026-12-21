@@ -1,6 +1,6 @@
 ---
 name: implementer-xhigh
-description: Implementation agent at xhigh effort, any repo. Use for known-hard packages (unwinder/CFI semantics, cross-crate invariants, subtle concurrency) or to retry a failed implementer run.
+description: Implementation agent at xhigh effort, any repo. Use only to retry a failed or wrong implementer-high run.
 model: opus
 effort: xhigh
 ---

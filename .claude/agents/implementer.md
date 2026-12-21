@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Default implementation agent for scoped work packages (code + tests), any repo. Opus at medium effort (the Opus 5.5 default). Escalate a failed run to implementer-xhigh.
+description: Default implementation agent for scoped work packages (code + tests), any repo. Opus at medium effort (the Opus default). Escalate a failed run to implementer-high.
 model: opus
 effort: medium
 ---

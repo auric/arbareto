@@ -15,6 +15,7 @@ import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbe
 printOrigin("../../src/frontend/sync/ConflictActions.tsx", import.meta.dir);
 printOrigin("../../src/frontend/app/NoticeBand.tsx", import.meta.dir);
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+printOrigin("../../src/frontend/status/OperationStatus.tsx", import.meta.dir);
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
@@ -158,6 +159,65 @@ describe("Continue (FR-043, FR-045)", () => {
     expect(buttons("Copy command", row()!)).toHaveLength(1);
     expect(actions()).toEqual(["Abort rebase…"]);
     expect(button("Abort rebase…", row()!).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  // Feature 023 tasks.md T061, spec FR-044, plan.md:333. Staging can clear `unstaged-changes`, so Continue stays.
+  test("unstaged-changes states its text, and Continue stays available and reviews again", async () => {
+    const { double } = await open("rebasing");
+    const cont = button("Continue", row()!);
+    cont.focus();
+    await click(cont);
+    await answer(double.pending("reviewSync"), refused("unstaged-changes"));
+    expect(document.activeElement).toBe(cont);
+    expect(text(row()!)).toContain("Stage or revert the changes first.");
+    expect(text(row()!)).not.toContain("unstaged-changes");
+    expect(text(document.querySelector("footer")!)).toContain("Stage or revert the changes first.");
+    expect(text(document.querySelector("footer")!)).not.toContain("unstaged-changes");
+    expect(actions()).toEqual(["Abort rebase…", "Continue", "Skip…"]);
+    expect(button("Continue", row()!)).toBe(cont);
+    expect(cont.getAttribute("aria-disabled")).not.toBe("true");
+    expect(double.pending("reviewSync")).toBeUndefined();
+    await click(button("Continue", row()!));
+    const review = double.pending("reviewSync")!;
+    expect(review.args[1]).toEqual({ action: "continue" });
+    await answer(review, succeeded({ action: "continue", plan: { remotes: [], operationState: "rebasing" }, syncReviewToken: TOKEN }));
+    const start = double.pending("sync")!;
+    expect(start.args[1]).toEqual({ syncReviewToken: TOKEN, start: true });
+    await answer(start, { requestId: "r", operationId: "o", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "continue", integration: { state: "stopped", operation: "rebasing", unmerged: 0 } } });
+    await settle();
+    expect(button("Continue", row()!)).toBe(cont);
+    expect(text(row()!)).not.toContain("Stage or revert the changes first.");
+  });
+
+  test("a Continue review replaces only the Continue refusal, so a no-skip-commit refusal of Skip stays", async () => {
+    const { double } = await open("rebasing");
+    await click(button("Skip…", row()!));
+    await answer(double.pending("reviewSync"), refused("no-skip-commit"));
+    expect(actions()).toEqual(["Abort rebase…", "Continue"]);
+    expect(text(row()!)).toContain(NO_SKIP);
+    await click(button("Continue", row()!));
+    await answer(double.pending("reviewSync"), refused("unstaged-changes"));
+    expect(actions()).toEqual(["Abort rebase…", "Continue"]);
+    expect(text(row()!)).toContain(NO_SKIP);
+    expect(text(row()!)).toContain("Stage or revert the changes first.");
+    await click(button("Continue", row()!));
+    await answer(double.pending("reviewSync"), succeeded({ action: "continue", plan: { remotes: [], operationState: "rebasing" }, syncReviewToken: TOKEN }));
+    await answer(double.pending("sync"), { requestId: "r", operationId: "o", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "continue", integration: { state: "stopped", operation: "rebasing", unmerged: 0 } } });
+    await settle();
+    expect(actions()).toEqual(["Abort rebase…", "Continue"]);
+    expect(text(row()!)).toContain(NO_SKIP);
+    expect(text(row()!)).not.toContain("Stage or revert the changes first.");
+  });
+
+  test("rebase-plan-missing states its text, and Abort stays", async () => {
+    const { double } = await open("rebasing");
+    await click(button("Continue", row()!));
+    await answer(double.pending("reviewSync"), refused("rebase-plan-missing"));
+    expect(text(row()!)).toContain("Arbareto lost the prepared messages of this rebase. Abort it, or continue in a terminal.");
+    expect(text(row()!)).not.toContain("rebase-plan-missing");
+    expect(text(document.querySelector("footer")!)).toContain("Arbareto lost the prepared messages of this rebase. Abort it, or continue in a terminal.");
+    expect(text(document.querySelector("footer")!)).not.toContain("rebase-plan-missing");
+    expect(actions()).toEqual(["Abort rebase…", "Skip…"]);
   });
 
   test("unknown-operation shows its reason and offers no action", async () => {
@@ -352,6 +412,9 @@ describe("a stopped cherry-pick or revert (feature 010 FR-060 to FR-063)", () =>
       await answer(double.pending("reviewSync"), refused("sequence"));
       expect(text(row()!)).toContain(SEQUENCE);
       expect(text(row()!)).not.toContain("is unavailable");
+      // Feature 023 tasks.md T061: the status bar states the same text.
+      expect(text(document.querySelector("footer")!)).toContain(SEQUENCE);
+      expect(text(document.querySelector("footer")!)).not.toContain("SYNC_UNAVAILABLE");
     });
 
     test(`${k.state}: Abort and Continue ask trust with the ${k.trust} action`, async () => {

@@ -12,7 +12,7 @@ import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { isObject } from "../lib/utils";
-import { shortId, SYNC_NAMES } from "../status/OperationStatus";
+import { REFUSAL_TEXT, shortId, SYNC_NAMES } from "../status/OperationStatus";
 import { quietReason } from "./SyncToolbar";
 
 // Feature 003 spec FR-030, FR-042 to FR-045, plan.md D7 and D12, contract Δ3 `reviewSync` abort, continue, and skip.
@@ -49,7 +49,6 @@ const KINDS: Record<Kind, { abort: string; button: string; title: string; body: 
     nothing: "The revert makes no change. Select Abort to end it.",
   },
 };
-const SEQUENCE = "A cherry-pick or revert sequence is in progress. Finish it in a terminal.";
 
 export type ConflictRowProps = {
   operationState: Kind;
@@ -78,6 +77,7 @@ function refusalOf(response: BridgeResponse | null): Refusal | null {
 
 /**
  * The conflict row of a merge, a rebase, a cherry-pick, or a revert in progress. A refused review hides the refused actions for this stop.
+ * An `unstaged-changes` refusal does not hide Continue: staging or a revert outside the app can clear it during the stop (feature 023 T061).
  * The caller keys the row by the operation state and HEAD, so a new stop shows every action again.
  */
 export function ConflictRow({ operationState, conflicted, reason: given, running = false, reconciling = false, loading = false, onAction, onResolve, bindControl }: ConflictRowProps) {
@@ -89,11 +89,12 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
   const all = Object.values(refusals);
   const unknown = all.some((r) => r.reason === "unknown-operation");
   const exec = refusals.continue?.reason === "rebase-exec" ? refusals.continue : refusals.skip?.reason === "rebase-exec" ? refusals.skip : undefined;
-  const hidden = (action: ConflictAction) => unknown || refusals[action] !== undefined || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing");
+  const hidden = (action: ConflictAction) =>
+    unknown || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing");
 
   async function activate(action: ConflictAction) {
     const refusal = refusalOf(await onAction(action));
-    if (refusal !== null) setRefusals((r) => ({ ...r, [action]: refusal }));
+    setRefusals(({ [action]: _, ...r }) => (refusal === null ? r : { ...r, [action]: refusal }));
   }
 
   // FR-102: the count is known only when every entry page arrived. Resolve conflicts opens a view, so no reason blocks it.
@@ -175,8 +176,8 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
       {lines.map(([name, r]) =>
         name === "skip" && r.reason === "no-skip-commit" ? (
           <span key={name}>{NO_SKIP_TEXT}</span>
-        ) : r.reason === "sequence" || (r.reason === "nothing-to-commit" && KINDS[operationState].nothing !== undefined) ? (
-          <span key={name}>{r.reason === "sequence" ? SEQUENCE : KINDS[operationState].nothing}</span>
+        ) : REFUSAL_TEXT.has(r.reason) || (r.reason === "nothing-to-commit" && KINDS[operationState].nothing !== undefined) ? (
+          <span key={name}>{REFUSAL_TEXT.get(r.reason) ?? KINDS[operationState].nothing}</span>
         ) : (
           <span key={name}>
             {`${SYNC_NAMES[name]} is unavailable: `}

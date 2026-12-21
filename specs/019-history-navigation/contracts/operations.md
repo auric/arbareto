@@ -27,7 +27,7 @@ This file states the changes to the 001 and 002 operation contracts. Rules that 
 - Payload: `{text: string}`. Target: the repository. It takes one read slot. Trust gate class `reads`.
 - The service refuses before any Git process: text that is not well-formed UTF-8, empty, or above 1,024 bytes gives `INVALID_REVISION_TEXT` reason `length`; U+000A or U+000D gives reason `line-break`; U+0000 gives reason `nul`.
 - Command, step 1: `--no-lazy-fetch --no-optional-locks rev-parse --verify -q --end-of-options <text>`. Step 2: `--no-lazy-fetch --no-optional-locks rev-parse --verify -q --end-of-options <oid>^{commit}`, with `<oid>` the exact step 1 ID. Each step: policy `read`, deadline 30,000 ms, output bound 1 KiB.
-- Result: each step must exit 0 with exactly one line that holds one object ID of the repository object format. A non-zero exit of either step gives `REVISION_NOT_RESOLVED`; step 2 runs only after step 1 exits 0. Exit 0 with other output gives `MALFORMED_GIT_OUTPUT`. The result `{oid}` is the step 2 ID.
+- Result: each step must exit 0 with exactly one line that holds one object ID of the repository object format. A non-zero exit of either step gives `REVISION_NOT_RESOLVED`; step 2 runs only after step 1 exits 0. Exit 0 of step 1 with exactly `^<object ID>` and one LF is an exclusion (gitrevisions(7)) and gives `REVISION_NOT_RESOLVED`. Exit 0 with other output gives `MALFORMED_GIT_OUTPUT`. The result `{oid}` is the step 2 ID.
 - The result carries no view binding. The renderer then reads the row through `readHistoryRows` with `at: {oid}`.
 
 ## Δ4 Date probe

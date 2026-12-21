@@ -12,7 +12,7 @@ import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import type { FileSearch, FileSearchState, MatchRef, SearchScope, WorkingRead } from "../state/file-search";
-import { textOf, type HistoryView } from "../state/history-view";
+import { contentText, textOf, type HistoryView } from "../state/history-view";
 import { shortId } from "./CommitDetails";
 import { NavNoticeNote, refusedText } from "./HistoryList";
 import { MATCH_LINE } from "./TreeFileView";
@@ -395,7 +395,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
       { label: T.showDiff, keys: KEYS.showMatchDiff, reason: reasonOf("showMatchDiff", result, ref, diffReason), onSelect: () => onOpen?.("showMatchDiff", ref) },
       { label: T.blame, keys: KEYS.blameMatch, reason: reasonOf("blameMatch", result, ref, diffReason), onSelect: () => onOpen?.("blameMatch", ref) },
       { label: T.copyPath, reason: g.pathText === null ? T.path : null, onSelect: () => copy(g.pathText!) },
-      { label: T.copyLine, onSelect: () => copy(textOf(g.matches[row.match]!.lineBytes)) },
+      { label: T.copyLine, onSelect: () => copy(contentText(g.matches[row.match]!.lineBytes)) },
     ];
   }
 
@@ -474,7 +474,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
               );
             }
             const m = g.matches[row.match]!;
-            const line = textOf(m.lineBytes);
+            const line = contentText(m.lineBytes);
             const isSelected = selected?.group === row.group && selected.match === row.match;
             const content = (
               <div
@@ -577,7 +577,7 @@ function WorkingBody({ w, line, headingId }: { w: WorkingRead; line: number; hea
 /** The working-file lines. The match line has the `--selected-row` mark, which is no text selection (plan.md D5). */
 function FileLines({ content, line, headingId }: { content: string; line: number; headingId: string }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const lines = useMemo(() => textOf(content).split("\n"), [content]);
+  const lines = useMemo(() => contentText(content).split("\n"), [content]);
   const total = lines.length > 1 && lines.at(-1) === "" ? lines.length - 1 : lines.length;
   const virtual = total > VIRTUAL_MIN;
   const virtualizer = useVirtualizer({ count: total, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => ROW_HEIGHT, overscan: 8 });

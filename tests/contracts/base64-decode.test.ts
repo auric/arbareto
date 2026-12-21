@@ -5,7 +5,7 @@
 
 import { expect, test } from "bun:test";
 import { bytesOf } from "../../src/frontend/state/commit-tree";
-import { textOf } from "../../src/frontend/state/history-view";
+import { contentText, textOf } from "../../src/frontend/state/history-view";
 import { printOrigin } from "../origin";
 
 for (const source of ["../../src/frontend/state/commit-tree.ts", "../../src/frontend/state/history-view.ts"]) printOrigin(source, import.meta.dir);
@@ -22,4 +22,10 @@ test("bytesOf and textOf give back every byte value 0 to 255 for each base64 pad
     expect(textOf(base64)).toBe(lossy.decode(bytes));
   }
   expect(bytesOf("")).toEqual(new Uint8Array());
+});
+
+test("a name keeps a leading U+FEFF, and file content drops it as a byte order mark (T076)", () => {
+  const base64 = Buffer.from("\ufeffbom", "utf8").toString("base64");
+  expect(textOf(base64)).toBe("\ufeffbom");
+  expect(contentText(base64)).toBe("bom");
 });

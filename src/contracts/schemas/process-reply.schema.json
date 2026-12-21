@@ -3199,6 +3199,42 @@
             },
             "result": {
               "type": "string",
+              "const": "folderRefused"
+            },
+            "program": {
+              "type": "string",
+              "enum": [
+                "wt.exe",
+                "pwsh.exe",
+                "powershell.exe",
+                "git-bash.exe",
+                "wsl.exe"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "callId",
+            "result",
+            "program"
+          ],
+          "additionalProperties": false,
+          "title": "OpenTerminalFolderRefused"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openTerminal"
+            },
+            "callId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "result": {
+              "type": "string",
               "const": "startFailed"
             },
             "program": {
@@ -3248,7 +3284,8 @@
               "type": "string",
               "enum": [
                 "started",
-                "folderMissing"
+                "folderMissing",
+                "folderRefused"
               ]
             }
           },

@@ -1549,6 +1549,12 @@ pub mod reply {
                 searched: searched.as_ref().map(|path| field(&path.to_string_lossy())),
                 type_: "openTerminal".into(),
             },
+            O::FolderRefused { program } => p::OpenTerminalGroup::FolderRefused {
+                call_id: field(call_id),
+                program: field(program),
+                result: "folderRefused".into(),
+                type_: "openTerminal".into(),
+            },
             O::StartFailed { program, code } => p::OpenTerminalGroup::StartFailed {
                 call_id: field(call_id),
                 code: (*code).into(),
@@ -1570,6 +1576,7 @@ pub mod reply {
         encode(p::ProcessReply::OpenFolderGroup(match opened {
             O::Started => ended(p::OpenFolderEndedResult::Started),
             O::FolderMissing => ended(p::OpenFolderEndedResult::FolderMissing),
+            O::FolderRefused => ended(p::OpenFolderEndedResult::FolderRefused),
             O::Failed(code) => p::OpenFolderGroup::StartFailed {
                 call_id: field(call_id),
                 code: (*code).into(),
@@ -2600,6 +2607,7 @@ mod tests {
                     },
                     "program-missing-file",
                 ),
+                (Outcome::FolderRefused { program: "wt.exe" }, "refused"),
                 (
                     Outcome::StartFailed {
                         program: "pwsh.exe",
@@ -2613,6 +2621,7 @@ mod tests {
             }
             for (opened, name) in [
                 (Opened::FolderMissing, "missing"),
+                (Opened::FolderRefused, "refused"),
                 (Opened::Failed(5), "start-failed"),
             ] {
                 let expected = vector(&format!("tools-reply-open-folder-{name}.json"));

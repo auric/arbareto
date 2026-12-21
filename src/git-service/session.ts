@@ -996,6 +996,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       (reply) => {
         if (reply.result === "started") return void finish(null);
         if (reply.result === "folderMissing") return void finish("FOLDER_MISSING", { path: folder });
+        if (reply.result === "folderRefused") return void finish("FOLDER_REFUSED", "program" in reply ? { path: folder, program: reply.program } : { path: folder });
         const { result, ...facts } = reply;
         finish(result === "programMissing" ? "PROGRAM_MISSING" : "START_FAILED", facts);
       },
@@ -1005,9 +1006,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   };
   const openTerminal: Handler<"openTerminal"> = (request) => {
     const w = workspaceOf(request.repositoryId);
-    const selected = installationOf(w)?.selectedPath ?? null;
-    if (selected === null) return reject(request.requestId, gitCode());
-    const target = openTerminalRequest(w, selected);
+    if (installationOf(w) === null) return reject(request.requestId, gitCode());
+    const target = openTerminalRequest(w);
     if (target === null) return reject(request.requestId, "UNKNOWN_TARGET");
     openTool(request, target.folder, () => runner.openTerminal(target));
   };

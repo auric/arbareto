@@ -27,6 +27,10 @@ export function openToolText(operation: Operation, response: BridgeResponse): st
   const { path, program, searched, code } = (response.result ?? {}) as Values & (OpenTerminalResult | OpenRepositoryFolderResult);
   if (response.code === "PROGRAM_MISSING" && program !== undefined) return `Arbareto did not find ${program}. It searched ${searched ?? "the folders of PATH"}.`;
   if (response.code === "FOLDER_MISSING" && path !== undefined) return `The folder ${path} does not exist.`;
+  if (response.code === "FOLDER_REFUSED" && path !== undefined)
+    return program === undefined
+      ? `Explorer did not open ${path}. Windows shows a special view for this folder, not its files.`
+      : `${PROGRAM_NAMES[program]} did not start. The path ${path} has a character that can change its command.`;
   if (response.code === "START_FAILED" && code !== undefined) return `${program === undefined ? "Explorer" : PROGRAM_NAMES[program]} did not start. Windows error ${code}.`;
   return `${ITEM[operation]} did not complete: ${response.code ?? response.state}.`;
 }

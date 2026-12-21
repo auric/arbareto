@@ -52,8 +52,8 @@ export const ERROR_CODES_BY_CATEGORY = {
   release: ["RELEASE_LINK_UNAVAILABLE", "RELEASE_LINK_OPEN_FAILED"],
   // Feature 018 contract Δ3 `setUpdateCheck`. The contract gives this code no 001 category.
   update: ["UNAVAILABLE_LOCAL_BUILD"],
-  // Feature 018 contract Δ1 `openTerminal` and `openRepositoryFolder`. The contract gives these codes no 001 category.
-  tools: ["PROGRAM_MISSING", "FOLDER_MISSING", "START_FAILED"],
+  // Feature 018 contract Δ1 `openTerminal` and `openRepositoryFolder`, and Δ3 `setTerminal`. The contract gives these codes no 001 category.
+  tools: ["PROGRAM_MISSING", "FOLDER_MISSING", "FOLDER_REFUSED", "START_FAILED", "SETTINGS_NOT_SAVED"],
   // Feature 020 contract Δ8. The contract gives these codes no 001 category.
   commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED", "IDENTITY_MISSING"],
   // Feature 019 and 026 contracts/operations.md: a WSL repository refuses an operation that has no WSL probe script yet.

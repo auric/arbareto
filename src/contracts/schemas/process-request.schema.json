@@ -3611,11 +3611,6 @@
             "wsl"
           ]
         },
-        "gitRoot": {
-          "type": "string",
-          "maxLength": 32767,
-          "pattern": "^[^\\u0000]*$"
-        },
         "distro": {
           "type": "string",
           "minLength": 1,

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-use std::ffi::OsString;
-use std::os::windows::ffi::OsStringExt;
+use std::ffi::{OsStr, OsString};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::Instant;
@@ -1177,15 +1177,29 @@ impl Native for Dialogs {
     }
 }
 
-/// The first `name` in the folders of PATH (`SearchPathW`).
+/// The first `name` in the absolute folders of PATH (`SearchPathW`). Another entry depends on the current folder, so a planted
+/// file could win.
 pub(crate) fn search_path(name: &str) -> Option<PathBuf> {
+    search_folders(&std::env::var_os("PATH")?, name)
+}
+
+fn search_folders(path: &OsStr, name: &str) -> Option<PathBuf> {
+    // `SearchPathW` splits at each `;` and knows no quotes, so this split is the same.
+    let units: Vec<u16> = path.encode_wide().collect();
+    let absolute: Vec<&[u16]> = units
+        .split(|unit| *unit == u16::from(b';'))
+        .filter(|entry| Path::new(&OsString::from_wide(entry)).is_absolute())
+        .collect();
     // An empty `lpPath` would not search; a null one would search other directories.
-    let path = std::env::var_os("PATH").filter(|path| !path.is_empty())?;
+    if absolute.is_empty() {
+        return None;
+    }
+    let path = absolute.join(&u16::from(b';'));
     let mut found = vec![0u16; PATH_UNITS + 1];
     // SAFETY: both strings live for the call, and the buffer length is its slice length.
     let length = unsafe {
         SearchPathW(
-            &HSTRING::from(path.as_os_str()),
+            &HSTRING::from_wide(&path),
             &HSTRING::from(name),
             PCWSTR::null(),
             Some(&mut found),
@@ -1429,6 +1443,38 @@ pub(crate) mod tests {
     }
 
     // ---- chooseGit candidate and picker ----
+
+    /// A planted program below the current folder never wins. Each entry form below reaches `src\\lib.rs` from the current folder.
+    #[test]
+    fn the_program_search_skips_each_path_entry_that_depends_on_the_current_folder() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let source = std::env::current_dir()
+            .expect("the current folder")
+            .join("src");
+        let (drive, rooted) = source.to_str().expect("UTF-8").split_at(2);
+        for entry in ["src", r".\src", rooted, &format!("{drive}src")] {
+            assert!(Path::new(entry).join("lib.rs").is_file(), "{entry}");
+            let found = search_folders(OsStr::new(entry), "lib.rs");
+            assert_eq!(found, None, "{entry}");
+        }
+        // Cargo starts a test in the package folder, which holds `Cargo.toml`.
+        for path in ["", ";", ";;", ".", ".\\", " ", "\".\"", "C:"] {
+            assert_eq!(
+                search_folders(OsStr::new(path), "Cargo.toml"),
+                None,
+                "{path}"
+            );
+        }
+        let fixture = Fixture::new();
+        let named = fixture.path("named ї");
+        std::fs::create_dir(&named).expect("folder");
+        std::fs::write(named.join("lib.rs"), b"").expect("file");
+        let path = format!(";src;.;{}", named.display());
+        assert_eq!(
+            search_folders(OsStr::new(&path), "lib.rs"),
+            Some(named.join("lib.rs"))
+        );
+    }
 
     #[test]
     fn a_saved_path_is_the_candidate_and_no_picker_opens() {

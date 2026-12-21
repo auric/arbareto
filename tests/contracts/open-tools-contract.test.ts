@@ -41,8 +41,8 @@ describe("Δ1 and Δ3 renderer operations", () => {
     expect(ok(ToolSettings, { terminal: "cmd", updateCheck: false })).toBe(false);
   });
   test("each refusal value is closed", () => {
-    expect([...ERROR_CODES_BY_CATEGORY.tools]).toEqual(["PROGRAM_MISSING", "FOLDER_MISSING", "START_FAILED"]);
-    for (const value of [{ program: "wt.exe", searched: null }, { program: "git-bash.exe", searched: "C:\\Git\\git-bash.exe" }, { path: "C:\\repo" }, { program: "wsl.exe", code: 5 }]) expect(ok(OpenTerminalResult, value)).toBe(true);
+    expect([...ERROR_CODES_BY_CATEGORY.tools]).toEqual(["PROGRAM_MISSING", "FOLDER_MISSING", "FOLDER_REFUSED", "START_FAILED", "SETTINGS_NOT_SAVED"]);
+    for (const value of [{ program: "wt.exe", searched: null }, { program: "git-bash.exe", searched: "C:\\Git\\git-bash.exe" }, { path: "C:\\repo" }, { path: "C:\\repo", program: "wt.exe" }, { program: "wsl.exe", code: 5 }]) expect(ok(OpenTerminalResult, value)).toBe(true);
     for (const value of [{ program: "wt.exe" }, { program: "cmd.exe", searched: null }, { program: "wt.exe", code: -1 }, { code: 5 }]) expect(ok(OpenTerminalResult, value)).toBe(false);
     for (const value of [{ path: "C:\\repo" }, { code: 5 }]) expect(ok(OpenRepositoryFolderResult, value)).toBe(true);
     expect(ok(OpenRepositoryFolderResult, { code: 0x1_0000_0000 })).toBe(false);
@@ -51,14 +51,13 @@ describe("Δ1 and Δ3 renderer operations", () => {
 
 describe("Δ2 process requests", () => {
   const call = { type: "openTerminal", callId: ID };
-  const windows = { ...call, folder: "C:\\a b;c", kind: "windows", gitRoot: "C:\\Program Files\\Git" };
+  const windows = { ...call, folder: "C:\\a b;c", kind: "windows" };
   const wsl = { ...call, folder: "\\\\wsl.localhost\\Ubuntu\\a", kind: "wsl", distro: "Ubuntu", linuxPath: "/a" };
-  test("the WSL fields come with kind wsl only, and gitRoot with each kind windows only", () => {
+  test("the WSL fields come with kind wsl only, and no request names the Git root", () => {
     for (const request of [windows, wsl]) expect(ok(ProcessRequest, request)).toBe(true);
     for (const request of [
       { ...windows, distro: "Ubuntu", linuxPath: "/a" },
-      { ...wsl, gitRoot: "C:\\Git" },
-      { ...call, folder: windows.folder, kind: "windows" },
+      { ...windows, gitRoot: "C:\\Git" },
       { ...wsl, kind: "windows" },
       { ...call, folder: wsl.folder, kind: "wsl", distro: "Ubuntu" },
       { ...wsl, linuxPath: "a" },
@@ -70,9 +69,9 @@ describe("Δ2 process requests", () => {
     expect(ok(ProcessRequest, { type: "openFolder", callId: ID, folder: "C:\\repo", verb: "open" })).toBe(false);
   });
   test("the replies are closed", () => {
-    for (const reply of [{ result: "started" }, { result: "folderMissing" }, { result: "programMissing", program: "wt.exe", searched: null }, { result: "startFailed", program: "wt.exe", code: 2 }]) expect(ok(ProcessReply, { ...call, ...reply })).toBe(true);
-    for (const reply of [{ result: "opened" }, { result: "programMissing", program: "wt.exe" }, { result: "startFailed", code: 2 }]) expect(ok(ProcessReply, { ...call, ...reply })).toBe(false);
-    expect(ok(ProcessReply, { type: "openFolder", callId: ID, result: "startFailed", code: 2 })).toBe(true);
+    for (const reply of [{ result: "started" }, { result: "folderMissing" }, { result: "programMissing", program: "wt.exe", searched: null }, { result: "folderRefused", program: "wt.exe" }, { result: "startFailed", program: "wt.exe", code: 2 }]) expect(ok(ProcessReply, { ...call, ...reply })).toBe(true);
+    for (const reply of [{ result: "opened" }, { result: "programMissing", program: "wt.exe" }, { result: "folderRefused" }, { result: "startFailed", code: 2 }]) expect(ok(ProcessReply, { ...call, ...reply })).toBe(false);
+    for (const reply of [{ result: "folderRefused" }, { result: "startFailed", code: 2 }]) expect(ok(ProcessReply, { type: "openFolder", callId: ID, ...reply })).toBe(true);
     expect(ok(ProcessReply, { type: "openFolder", callId: ID, result: "programMissing", program: "wt.exe", searched: null })).toBe(false);
   });
 });

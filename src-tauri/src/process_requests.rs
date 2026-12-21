@@ -42,7 +42,6 @@ use crate::folder_open;
 use crate::git_env::child_environment;
 use crate::jobs::{Event, Supervisor, Tracker};
 use crate::network;
-use crate::open_file;
 use crate::putty;
 use crate::putty::Program;
 use crate::reveal;
@@ -242,9 +241,17 @@ enum Git {
     Windows {
         program: PathBuf,
         identity: Identity,
+        /// The file that the user selected. `resolveGit` can move `program` to another folder of the installation.
+        selected: PathBuf,
     },
     /// gaps.md W1: the shell compares a WSL Git identity only at `wslProbe`, so no `FileIdInfo` read runs for it.
     Wsl(wsl::Installation),
+}
+
+/// Research R2: the folder two levels above the selected Git file. A drive root is its own parent folder.
+fn installation_root(selected: &Path) -> PathBuf {
+    let folder = selected.parent().unwrap_or(selected);
+    folder.parent().unwrap_or(folder).to_path_buf()
 }
 
 struct Repository {
@@ -1449,10 +1456,9 @@ impl ProcessRequests {
     fn open_terminal(&self, request: &frame::OpenTerminal, call_id: &str) -> Result<(), Code> {
         let folder = native_path(&request.folder)?;
         let target = match (request.kind, &self.state().git_of(&folder).ok_or(UNKNOWN)?) {
-            (frame::OpenTerminalKind::Windows, Git::Windows { .. }) => {
-                let root = request.git_root.as_ref().ok_or(INVALID)?;
+            (frame::OpenTerminalKind::Windows, Git::Windows { selected, .. }) => {
                 terminal::Target::Windows {
-                    git_root: native_path(root)?,
+                    git_root: installation_root(selected),
                 }
             }
             (frame::OpenTerminalKind::Wsl, Git::Wsl(installation)) => {
@@ -1462,10 +1468,6 @@ impl ProcessRequests {
                     || wsl::linux_path(&folder, &distro).as_ref() != Some(&linux_path)
                 {
                     return Err(UNKNOWN);
-                }
-                // Windows Terminal joins its arguments again without an escape for `"`.
-                if distro.contains('"') || linux_path.contains('"') {
-                    return Err(INVALID);
                 }
                 terminal::Target::Wsl { distro, linux_path }
             }
@@ -1500,7 +1502,7 @@ impl ProcessRequests {
         std::thread::spawn(move || {
             let opened = match me.folder_open.get() {
                 Some(open) => open(&folder),
-                None => folder_open::open(&open_file::Shell, &folder),
+                None => folder_open::open(&folder),
             };
             me.send(generation, reply::open_folder(&call, &opened));
         });
@@ -3524,7 +3526,9 @@ impl ProcessRequests {
         let git = |state: &State| -> Result<Result<(PathBuf, Identity), wsl::Installation>, Code> {
             let id = git_id.ok_or(INVALID)?;
             Ok(match state.gits.get(id).ok_or(UNKNOWN)? {
-                Git::Windows { program, identity } => Ok((program.clone(), *identity)),
+                Git::Windows {
+                    program, identity, ..
+                } => Ok((program.clone(), *identity)),
                 Git::Wsl(installation) => Err(installation.clone()),
             })
         };
@@ -3719,9 +3723,12 @@ impl ProcessRequests {
             .ok_or(UNKNOWN)?;
         let (program, git_identity, current_dir, wsl) =
             match (&shadow.folder, state.gits.get(git_id).ok_or(UNKNOWN)?) {
-                (ShadowFolder::Windows(folder), Git::Windows { program, identity }) => {
-                    (program.clone(), Some(*identity), folder.join(sub), None)
-                }
+                (
+                    ShadowFolder::Windows(folder),
+                    Git::Windows {
+                        program, identity, ..
+                    },
+                ) => (program.clone(), Some(*identity), folder.join(sub), None),
                 // Contract §11 "Process launch": `wsl.exe` runs in the launch folder, and `-C` takes `/tmp/<shadow>/<s|c>`.
                 (ShadowFolder::Wsl(bound, name), Git::Wsl(installation))
                     if bound == installation =>
@@ -4347,7 +4354,15 @@ impl ProcessRequests {
                                         return Some(reply::refused(&call, INVALID));
                                     }
                                     let program = proposal.executable_path;
-                                    state.gits.insert(git, Git::Windows { program, identity });
+                                    let selected = proposal.selected_path;
+                                    state.gits.insert(
+                                        git,
+                                        Git::Windows {
+                                            program,
+                                            identity,
+                                            selected,
+                                        },
+                                    );
                                     approved = true;
                                     Some(reply::register(&call, RegisterResultResult::Approved))
                                 });
@@ -5180,10 +5195,16 @@ impl ProcessRequests {
                 } else {
                     state.issued.insert(git_id.clone());
                     let program = proposal.executable_path.clone();
+                    let selected = proposal.selected_path.clone();
                     state.confirmed.insert(git_id.clone(), proposal);
-                    state
-                        .gits
-                        .insert(git_id, Git::Windows { program, identity });
+                    state.gits.insert(
+                        git_id,
+                        Git::Windows {
+                            program,
+                            identity,
+                            selected,
+                        },
+                    );
                 }
             }
             me.send(generation, registered.reply(&call_id));
@@ -19048,13 +19069,13 @@ pub(crate) mod tests {
     }
 
     /// Feature 018 contract Δ2 and T027: `openTerminal` starts the stored choice in a registered worktree root.
-    /// Another folder, a WSL form, a program name, or no `gitRoot` starts nothing.
+    /// Another folder, a WSL form, a program name, or a `gitRoot` starts nothing.
     #[test]
     fn an_open_terminal_request_starts_the_stored_choice_in_a_registered_folder() {
         println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
         let harness = Harness::child();
         let workspace = harness.child_workspace("repo; ї");
-        let root = harness.fixture.path("Git");
+        let root = test_exe().ancestors().nth(2).expect("a root").to_path_buf();
         let starts = record_tool_terminals(
             &harness,
             terminal::Outcome::ProgramMissing {
@@ -19066,18 +19087,18 @@ pub(crate) mod tests {
             .requests
             .set_terminal_choice(Box::new(|| TerminalChoice::GitBash));
         let call = uuid();
-        harness.send(json!({ "type": "openTerminal", "callId": call, "folder": workspace.worktree, "kind": "windows", "gitRoot": root }));
+        harness.send(json!({ "type": "openTerminal", "callId": call, "folder": workspace.worktree, "kind": "windows" }));
         assert_eq!(
             harness.reply(&call),
             json!({ "type": "openTerminal", "callId": call, "result": "programMissing", "program": "wt.exe", "searched": null })
         );
         for (fields, code) in [
             (
-                json!({ "folder": workspace.worktree.join("src"), "kind": "windows", "gitRoot": root }),
+                json!({ "folder": workspace.worktree.join("src"), "kind": "windows" }),
                 "UNKNOWN_TARGET",
             ),
             (
-                json!({ "folder": workspace.worktree, "kind": "windows" }),
+                json!({ "folder": workspace.worktree, "kind": "windows", "gitRoot": root }),
                 "INVALID_REQUEST",
             ),
             (
@@ -19085,11 +19106,11 @@ pub(crate) mod tests {
                 "UNKNOWN_TARGET",
             ),
             (
-                json!({ "folder": workspace.worktree, "kind": "windows", "gitRoot": root, "program": "cmd.exe" }),
+                json!({ "folder": workspace.worktree, "kind": "windows", "program": "cmd.exe" }),
                 "INVALID_REQUEST",
             ),
             (
-                json!({ "folder": "repo", "kind": "windows", "gitRoot": root }),
+                json!({ "folder": "repo", "kind": "windows" }),
                 "INVALID_REQUEST",
             ),
         ] {
@@ -19107,6 +19128,57 @@ pub(crate) mod tests {
                 terminal::Target::Windows { git_root: root }
             )]
         );
+    }
+
+    #[test]
+    fn a_git_file_in_a_drive_root_has_the_drive_as_its_root() {
+        for (file, root) in [
+            (r"C:\Git\cmd\git.exe", r"C:\Git"),
+            (r"C:\bin\git.exe", r"C:\"),
+            (r"C:\git.exe", r"C:\"),
+        ] {
+            assert_eq!(installation_root(Path::new(file)), Path::new(root));
+        }
+    }
+
+    /// Research R2: the root is two levels above the selected Git file, also when the registered program is another file.
+    #[test]
+    fn an_open_terminal_request_takes_the_git_root_of_the_selected_file() {
+        for confirm in [true, false] {
+            let harness = Harness::child();
+            let selected = git_copy(&harness, "Git\\cmd");
+            let resolved = git_copy(&harness, "Git\\ucrt64\\libexec\\git-core");
+            harness
+                .requests
+                .set_git_confirmation(Box::new(|_, _, _| Registered::Approved));
+            let now = Instant::now();
+            let context = match confirm {
+                true => harness
+                    .contexts
+                    .create(ContextKind::GitProbe, &selected, now),
+                false => harness.contexts.create_startup(&selected, now),
+            }
+            .expect("context");
+            let (operation, call, git) = (uuid(), uuid(), uuid());
+            harness.send(json!({ "type": "resolveGit", "callId": call, "operationId": operation, "bootstrapId": context, "executablePath": resolved }));
+            let moved = harness.reply(&call)["bootstrapId"].clone();
+            let call = uuid();
+            harness.send(json!({ "type": "register", "callId": call, "operationId": operation, "bootstrapId": moved, "gitInstallationId": git, "version": "2.56.0.windows.1", "digest": DIGEST, "confirm": confirm }));
+            assert_eq!(harness.reply(&call)["result"], "approved");
+            let worktree = harness.fixture.path("repo");
+            std::fs::create_dir_all(worktree.join(".git")).expect("worktree");
+            harness.register_repository(&git, &worktree);
+            let starts = record_tool_terminals(&harness, terminal::Outcome::Started);
+            let call = uuid();
+            harness.send(json!({ "type": "openTerminal", "callId": call, "folder": worktree, "kind": "windows" }));
+            assert_eq!(harness.reply(&call)["result"], "started");
+            assert_eq!(
+                starts.lock().expect("starts")[0].2,
+                terminal::Target::Windows {
+                    git_root: harness.fixture.path("Git")
+                }
+            );
+        }
     }
 
     /// Feature 018 contract Δ2: the distro and the Linux path must be the ones of the registration.

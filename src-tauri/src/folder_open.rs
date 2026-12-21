@@ -2,22 +2,27 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 //! Feature 018 plan.md D5 and research R3: Open in Explorer (contract Δ2 `openFolder`).
-//! Probe P4 (tasks.md T009) has no host run yet: `explore` of a UNC folder and of a `\\wsl.localhost\` folder is unproven.
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WIN32_ERROR};
-use windows::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
+use windows::Win32::System::Com::IPersist;
+use windows::Win32::UI::Shell::{
+    BHID_SFObject, IShellItem, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromParsingName,
+    SHELLEXECUTEINFOW, ShellFSFolder,
+};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{PCWSTR, w};
+use windows::core::{GUID, PCWSTR, w};
 
-use crate::open_file::Win32;
+use crate::open_file::{self, Win32};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Opened {
     Started,
     FolderMissing,
+    /// Explorer shows a system view for this folder, not its files.
+    FolderRefused,
     /// The Win32 error of the failed call.
     Failed(u32),
 }
@@ -39,23 +44,59 @@ pub fn fault(folder: &Path) -> Option<Opened> {
     }
 }
 
-/// Opens `folder` itself in Explorer, on a new STA thread (the `open_file.rs` pattern).
-pub fn open(win32: &dyn Win32, folder: &Path) -> Opened {
+/// The class of the Shell folder object of a NUL-terminated path.
+fn class(file: PCWSTR) -> windows::core::Result<GUID> {
+    // SAFETY: `file` is NUL-terminated and outlives the call. COM is open on this thread.
+    unsafe {
+        let item: IShellItem = SHCreateItemFromParsingName(file, None)?;
+        item.BindToHandler::<_, IPersist>(None, &BHID_SFObject)?
+            .GetClassID()
+    }
+}
+
+/// Opens `folder` itself in Explorer.
+pub fn open(folder: &Path) -> Opened {
+    open_with(&open_file::Shell, class, folder)
+}
+
+/// Runs on a new STA thread (the `open_file.rs` pattern).
+fn open_with(
+    win32: &dyn Win32,
+    class: impl Fn(PCWSTR) -> windows::core::Result<GUID> + Sync,
+    folder: &Path,
+) -> Opened {
     if let Some(fault) = fault(folder) {
         return fault;
     }
-    let file: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+    // `join` adds a separator at the end. Without it, a `name.exe` or `name.lnk` beside the folder makes the call fail.
+    let file: Vec<u16> = folder
+        .join("")
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
     std::thread::scope(|scope| {
         scope
             .spawn(|| {
                 if let Err(error) = win32.initialize() {
                     return Opened::Failed(code(&error));
                 }
+                // Explorer shows a system view for `name.{CLSID}` and for a `desktop.ini` with a CLSID, not the files.
+                match class(PCWSTR(file.as_ptr())) {
+                    Ok(found) if found == ShellFSFolder => {}
+                    other => {
+                        win32.uninitialize();
+                        return other.map_or_else(
+                            |error| Opened::Failed(code(&error)),
+                            |_| Opened::FolderRefused,
+                        );
+                    }
+                }
                 let mut info = SHELLEXECUTEINFOW {
                     cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
                     // Arbareto shows START_FAILED, so Windows shows no message box.
                     fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
-                    // Probe P4: `explore` shows the folder itself, not its parent.
+                    // `explore` shows the folder itself, not its parent.
                     lpVerb: w!("explore"),
                     lpFile: PCWSTR(file.as_ptr()),
                     nShow: SW_SHOWNORMAL.0,
@@ -87,6 +128,10 @@ mod tests {
     use crate::jobs::tests::Fixture;
     use crate::open_file::tests::Recorder;
 
+    fn open(win32: &dyn Win32, folder: &Path) -> Opened {
+        open_with(win32, |_| Ok(ShellFSFolder), folder)
+    }
+
     /// Spec FR-015: the verb `explore`, the literal folder, and no parameters. `0x500`: `SEE_MASK_NOASYNC` and `SEE_MASK_FLAG_NO_UI`.
     #[test]
     fn explorer_gets_the_explore_verb_and_the_literal_folder() {
@@ -102,13 +147,63 @@ mod tests {
                 [
                     "CoInitializeEx".to_string(),
                     format!(
-                        "ShellExecuteExW mask=0x500 verb=Some(\"explore\") directory=None parameters=None file={}",
+                        "ShellExecuteExW mask=0x500 verb=Some(\"explore\") directory=None parameters=None file={}\\",
                         folder.display()
                     ),
                     "CoUninitialize".to_string(),
                 ]
             );
         }
+    }
+
+    /// Explorer shows This PC or the Recycle Bin for `name.{CLSID}`, not the files of the folder. A program or a shortcut
+    /// beside the folder changes nothing. The class read is the real Shell call. It opens no window.
+    #[test]
+    fn a_folder_of_another_namespace_starts_nothing() {
+        let fixture = Fixture::new();
+        for file in ["tool.exe", "tool.lnk", "tool.cmd"] {
+            std::fs::write(fixture.path(file), b"").expect("file");
+        }
+        let real = |file: PCWSTR| {
+            open_file::Shell.initialize()?;
+            let class = class(file);
+            open_file::Shell.uninitialize();
+            class
+        };
+        for (name, opened, calls) in [
+            ("tool", Opened::Started, 3),
+            ("Київ; 100%", Opened::Started, 3),
+            // No program registers this class.
+            (
+                "z.{11111111-2222-3333-4444-555555555555}",
+                Opened::Started,
+                3,
+            ),
+            (
+                "pc.{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+                Opened::FolderRefused,
+                2,
+            ),
+            (
+                "bin.{645FF040-5081-101B-9F08-00AA002F954E}",
+                Opened::FolderRefused,
+                2,
+            ),
+        ] {
+            let folder = fixture.path(name);
+            std::fs::create_dir(&folder).expect("folder");
+            let win32 = Recorder::new();
+            assert_eq!(open_with(&win32, real, &folder), opened, "{name}");
+            assert_eq!(win32.steps().len(), calls, "{name}");
+        }
+        let win32 = Recorder::new();
+        let failed = open_with(
+            &win32,
+            |_| Err(ERROR_ACCESS_DENIED.into()),
+            &fixture.path("tool"),
+        );
+        assert_eq!(failed, Opened::Failed(5));
+        assert_eq!(win32.steps(), ["CoInitializeEx", "CoUninitialize"]);
     }
 
     /// Contract Δ2 `openFolder`: a failed call gives its Win32 error, and COM closes.

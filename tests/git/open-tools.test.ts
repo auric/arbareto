@@ -4,7 +4,6 @@
 // Feature 018 T025: `openTerminal` and `openRepositoryFolder` (contract Δ1 and Δ2, spec FR-010 and FR-016). The shell double starts nothing.
 
 import { describe, expect, test } from "bun:test";
-import { dirname } from "node:path";
 import { NATIVE } from "../../src/contracts/native-path";
 import { OpenRepositoryFolderResult, OpenTerminalResult } from "../../src/contracts/tools";
 import { openTerminalRequest } from "../../src/git-service/open-tools";
@@ -40,7 +39,7 @@ describe("openTerminal and openRepositoryFolder (contract Δ1)", () => {
       }
       // Each ended operation closes its job, also without a process.
       expect(service.runner.frames.slice(from).filter((f) => f.type !== "closeJob")).toEqual([
-        { type: "openTerminal", folder, kind: "windows", gitRoot: dirname(dirname(gitPath())) },
+        { type: "openTerminal", folder, kind: "windows" },
         { type: "openFolder", folder },
       ]);
       expect(await log()).toBe(before);
@@ -70,8 +69,10 @@ describe("openTerminal and openRepositoryFolder (contract Δ1)", () => {
         ["openTerminal", { result: "programMissing", program: "wt.exe", searched: null }, "PROGRAM_MISSING", { program: "wt.exe", searched: null }],
         ["openTerminal", { result: "startFailed", program: "pwsh.exe", code: 5 }, "START_FAILED", { program: "pwsh.exe", code: 5 }],
         ["openTerminal", { result: "folderMissing" }, "FOLDER_MISSING", { path }],
+        ["openTerminal", { result: "folderRefused", program: "wt.exe" }, "FOLDER_REFUSED", { path, program: "wt.exe" }],
         ["openRepositoryFolder", { result: "startFailed", code: 5 }, "START_FAILED", { code: 5 }],
         ["openRepositoryFolder", { result: "folderMissing" }, "FOLDER_MISSING", { path }],
+        ["openRepositoryFolder", { result: "folderRefused" }, "FOLDER_REFUSED", { path }],
       ] as const;
       for (const [operation, reply, code, result] of cases) {
         if (operation === "openTerminal") inject.openTerminal = reply;
@@ -86,10 +87,10 @@ describe("openTerminal and openRepositoryFolder (contract Δ1)", () => {
   );
 });
 
-// The WSL request has no Windows Git root. No test here starts a distro.
+// No test here starts a distro.
 test.if(process.platform === "win32")("a WSL workspace names its distro and its Linux folder (spec FR-014)", () => {
   const wsl = { distro: "Ubuntu-26.04", guid: "{11111111-1111-4111-8111-111111111111}" } as WslGit;
   const folder = "\\\\wsl.localhost\\Ubuntu-26.04\\home\\me\\a b;c\\Київ";
-  expect(openTerminalRequest({ worktreeRoot: folder, wsl }, "unused")).toEqual({ folder, kind: "wsl", distro: "Ubuntu-26.04", linuxPath: "/home/me/a b;c/Київ" });
-  expect(openTerminalRequest({ worktreeRoot: "C:\\repo", wsl }, "unused")).toBeNull();
+  expect(openTerminalRequest({ worktreeRoot: folder, wsl })).toEqual({ folder, kind: "wsl", distro: "Ubuntu-26.04", linuxPath: "/home/me/a b;c/Київ" });
+  expect(openTerminalRequest({ worktreeRoot: "C:\\repo", wsl })).toBeNull();
 });

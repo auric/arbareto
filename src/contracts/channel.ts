@@ -38,7 +38,7 @@ import {
 import { PUTTY_PROGRAMS, PUTTY_UNAVAILABLE_REASONS } from "./errors";
 import { NATIVE } from "./native-path";
 import { ChannelPath, ConfigScope, Count, Direction, DistroName, FileDirection, Fingerprint, Identifier, MutationKind, Text } from "./operations";
-import { programMissing, startFailed, Win32Code } from "./tools";
+import { folderRefused, programMissing, startFailed, Win32Code } from "./tools";
 
 // Contract §6 "Startup handshake" and "Channel frames". Each union branch has a title, because typify names its types from titles.
 
@@ -680,12 +680,10 @@ export const ProcessRequest = z.xor([
         ...call,
         folder: ChannelPath,
         kind: z.enum(["windows", "wsl"]),
-        // The folder two levels above the selected Git file (research R2). Git Bash starts from it.
-        gitRoot: ChannelPath.optional(),
         distro: DistroName.optional(),
         linuxPath: LinuxPath.optional(),
       })
-      .refine((r) => (r.kind === "wsl") === (r.distro !== undefined) && (r.kind === "wsl") === (r.linuxPath !== undefined) && (r.kind === "windows") === (r.gitRoot !== undefined)),
+      .refine((r) => (r.kind === "wsl") === (r.distro !== undefined) && (r.kind === "wsl") === (r.linuxPath !== undefined)),
   ),
   named("OpenFolder", z.strictObject({ type: z.literal("openFolder"), ...call, folder: ChannelPath })),
 ]);
@@ -1000,14 +998,14 @@ export const NetworkFactsReply = z.union([
 
 // ---- Feature 018 contract Δ2 replies ----
 
-const toolStarted = { ...call, result: z.enum(["started", "folderMissing"]) };
 export const OpenTerminalReply = z.union([
-  z.strictObject({ type: z.literal("openTerminal"), ...toolStarted }).meta({ title: "OpenTerminalEnded" }),
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.enum(["started", "folderMissing"]) }).meta({ title: "OpenTerminalEnded" }),
   z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.literal("programMissing"), ...programMissing }).meta({ title: "OpenTerminalProgramMissing" }),
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.literal("folderRefused"), ...folderRefused }).meta({ title: "OpenTerminalFolderRefused" }),
   z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.literal("startFailed"), ...startFailed }).meta({ title: "OpenTerminalStartFailed" }),
 ]);
 export const OpenFolderReply = z.union([
-  z.strictObject({ type: z.literal("openFolder"), ...toolStarted }).meta({ title: "OpenFolderEnded" }),
+  z.strictObject({ type: z.literal("openFolder"), ...call, result: z.enum(["started", "folderMissing", "folderRefused"]) }).meta({ title: "OpenFolderEnded" }),
   z.strictObject({ type: z.literal("openFolder"), ...call, result: z.literal("startFailed"), code: Win32Code }).meta({ title: "OpenFolderStartFailed" }),
 ]);
 

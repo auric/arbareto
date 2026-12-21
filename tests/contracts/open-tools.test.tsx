@@ -61,9 +61,11 @@ describe("Refusals in the status line (board B5)", () => {
     ["Open terminal", "openTerminal", "PROGRAM_MISSING", { program: "git-bash.exe", searched: "C:\\Git\\git-bash.exe" }, "Arbareto did not find git-bash.exe. It searched C:\\Git\\git-bash.exe.", true],
     ["Open terminal", "openTerminal", "FOLDER_MISSING", { path: "C:\\repo" }, "The folder C:\\repo does not exist.", false],
     ["Open terminal", "openTerminal", "START_FAILED", { program: "wt.exe", code: 2 }, "Windows Terminal did not start. Windows error 2.", false],
+    ["Open terminal", "openTerminal", "FOLDER_REFUSED", { path: "C:\\a%b", program: "wt.exe" }, "Windows Terminal did not start. The path C:\\a%b has a character that can change its command.", false],
     ["Open terminal", "openTerminal", "STATE_UNKNOWN", undefined, "Open terminal did not complete: STATE_UNKNOWN.", false],
     ["Open in Explorer", "openRepositoryFolder", "START_FAILED", { code: 5 }, "Explorer did not start. Windows error 5.", false],
     ["Open in Explorer", "openRepositoryFolder", "FOLDER_MISSING", { path: "C:\\repo" }, "The folder C:\\repo does not exist.", false],
+    ["Open in Explorer", "openRepositoryFolder", "FOLDER_REFUSED", { path: "C:\\repo" }, "Explorer did not open C:\\repo. Windows shows a special view for this folder, not its files.", false],
   ] as const)("%s, %s %s %j", async (label, operation, code, result, shown, action) => {
     if (result !== undefined) expect((operation === "openTerminal" ? OpenTerminalResult : OpenRepositoryFolderResult).safeParse(result).success).toBe(true);
     const double = await setup();
@@ -105,9 +107,9 @@ describe("Settings page Tools (board B3)", () => {
     expect(checked()).toEqual(["Git Bash"]);
 
     await click(radios()[1]!);
-    await answer(double.pending("setTerminal"), { requestId: fixtureId(0x183), state: "rejected", code: "INVALID_REQUEST" });
+    await answer(double.pending("setTerminal"), { requestId: fixtureId(0x183), state: "rejected", code: "SETTINGS_NOT_SAVED" });
     expect(checked()).toEqual(["Git Bash"]);
-    expect(text(document.querySelector('[data-section="pageContent"] [role="alert"]')!)).toBe("The setting did not change: INVALID_REQUEST.");
+    expect(text(document.querySelector('[data-section="pageContent"] [role="alert"]')!)).toBe("The setting did not change: SETTINGS_NOT_SAVED.");
   });
 
   test.each([

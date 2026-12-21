@@ -23,17 +23,21 @@ export const Win32Code = z.int().min(0).max(0xffff_ffff);
 // `searched` is the file that must exist, or null for a search of the PATH folders.
 export const programMissing = { program: z.enum(TERMINAL_PROGRAMS), searched: ChannelPath.nullable() };
 export const startFailed = { program: z.enum(TERMINAL_PROGRAMS), code: Win32Code };
+// The folder path or the distro name has a character that can change the command. `program` reads that command.
+export const folderRefused = { program: z.enum(TERMINAL_PROGRAMS) };
 const FolderMissing = z.strictObject({ path: ChannelPath });
 
-// A start gives no value. PROGRAM_MISSING, FOLDER_MISSING, and START_FAILED give these values in this order.
+// A start gives no value. PROGRAM_MISSING, FOLDER_MISSING, FOLDER_REFUSED, and START_FAILED give these values in this order.
 export const OpenTerminalResult = z
   .union([
     z.strictObject(programMissing).meta({ title: "TerminalProgramMissing" }),
     FolderMissing.meta({ title: "TerminalFolderMissing" }),
+    z.strictObject({ path: ChannelPath, ...folderRefused }).meta({ title: "TerminalFolderRefused" }),
     z.strictObject(startFailed).meta({ title: "TerminalStartFailed" }),
   ])
   .meta({ title: "OpenTerminalResult" });
 export type OpenTerminalResult = z.infer<typeof OpenTerminalResult>;
+// FOLDER_MISSING and FOLDER_REFUSED give the path.
 export const OpenRepositoryFolderResult = z
   .union([FolderMissing.meta({ title: "ExplorerFolderMissing" }), z.strictObject({ code: Win32Code }).meta({ title: "ExplorerStartFailed" })])
   .meta({ title: "OpenRepositoryFolderResult" });

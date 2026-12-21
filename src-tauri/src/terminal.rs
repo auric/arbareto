@@ -3,12 +3,13 @@
 
 //! Feature 018 plan.md D5 and research R2: Open terminal (contract Δ2 `openTerminal`).
 //! The folder of a Windows repository is a working folder or one argument. It never enters a command string (spec FR-013).
-//! Probes P1 to P3 (tasks.md T006 to T008) have no host run yet. A `Probe` comment marks each line that depends on one.
 
+use std::ffi::OsString;
+use std::os::windows::io::OwnedHandle;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_PARAMETER};
-use windows::Win32::System::Threading::CREATE_NEW_CONSOLE;
+use windows::Win32::System::Threading::{CREATE_NEW_CONSOLE, PROCESS_CREATION_FLAGS};
 
 use crate::folder_open::{Opened, code, fault};
 use crate::settings::TerminalChoice;
@@ -19,9 +20,13 @@ use crate::{dialogs, putty};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// `git_root`: the folder two levels above the selected Git file (research R2).
-    Windows { git_root: PathBuf },
-    /// `linux_path` and `distro` hold no `"` (`process_requests.rs` refuses it).
-    Wsl { distro: String, linux_path: String },
+    Windows {
+        git_root: PathBuf,
+    },
+    Wsl {
+        distro: String,
+        linux_path: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +38,10 @@ pub enum Outcome {
         searched: Option<PathBuf>,
     },
     FolderMissing,
+    /// The folder path or the distro name has a character that can change the command of `program`.
+    FolderRefused {
+        program: &'static str,
+    },
     /// The Win32 error of the failed call.
     StartFailed {
         program: &'static str,
@@ -63,22 +72,36 @@ impl System for Windows {
         dialogs::search_path(name)
     }
 
-    /// Probes P1 to P3: `CreateProcessW` of an App Execution Alias (`wt.exe`, a Store `pwsh.exe`) and the new console have no host run yet.
     /// Spec FR-013: the terminal gets the start environment of the shell, with the names that `env_sanitize` removes for the service.
     fn start(&self, launch: &Launch) -> Result<(), u32> {
-        let environment: Vec<_> = std::env::vars_os().collect();
-        match putty::create_free(
-            &launch.program,
-            &launch.arguments,
-            &environment,
-            &launch.current_dir,
-            CREATE_NEW_CONSOLE,
-        ) {
-            Ok(started) => started.map(drop).map_err(|error| code(&error)),
-            Err(SpawnError::CommandLineTooLong) => Err(ERROR_FILENAME_EXCED_RANGE.0),
-            Err(SpawnError::InvalidArgument | SpawnError::OwnershipFailed) => {
-                Err(ERROR_INVALID_PARAMETER.0)
-            }
+        start_with(launch, putty::create_free)
+    }
+}
+
+type Started = Result<windows::core::Result<OwnedHandle>, SpawnError>;
+
+fn start_with(
+    launch: &Launch,
+    create: impl FnOnce(
+        &Path,
+        &[String],
+        &[(OsString, OsString)],
+        &Path,
+        PROCESS_CREATION_FLAGS,
+    ) -> Started,
+) -> Result<(), u32> {
+    let environment: Vec<_> = std::env::vars_os().collect();
+    match create(
+        &launch.program,
+        &launch.arguments,
+        &environment,
+        &launch.current_dir,
+        CREATE_NEW_CONSOLE,
+    ) {
+        Ok(started) => started.map(drop).map_err(|error| code(&error)),
+        Err(SpawnError::CommandLineTooLong) => Err(ERROR_FILENAME_EXCED_RANGE.0),
+        Err(SpawnError::InvalidArgument | SpawnError::OwnershipFailed) => {
+            Err(ERROR_INVALID_PARAMETER.0)
         }
     }
 }
@@ -99,6 +122,9 @@ pub fn open(
         (TerminalChoice::WindowsPowerShell, _) => "powershell.exe",
         (TerminalChoice::GitBash, _) => "git-bash.exe",
     };
+    if can_change_the_command(program, target) {
+        return Outcome::FolderRefused { program };
+    }
     match fault(folder) {
         Some(Opened::Failed(code)) => return Outcome::StartFailed { program, code },
         Some(_) => return Outcome::FolderMissing,
@@ -111,6 +137,22 @@ pub fn open(
             Err(code) => Outcome::StartFailed { program, code },
         },
     }
+}
+
+/// `true` for a WSL name or path that `wt.exe` or `wsl.exe` can read as more than one argument (spec FR-013).
+/// Neither program has an escape for these characters. Windows Terminal quotes an argument only for a space, and it expands
+/// `%NAME%` after that (`AppCommandlineArgs.cpp`, `ConptyConnection.cpp`). `wsl.exe` splits at a space and a tab, reads quotes
+/// only after `--cd`, and gives the rest to the shell of the distro (`WslClient.cpp`).
+fn can_change_the_command(program: &str, target: &Target) -> bool {
+    let Target::Wsl { distro, linux_path } = target else {
+        return false;
+    };
+    // The names that WSL registers (`LxssUserSession.cpp`).
+    let name = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    distro.is_empty()
+        || !distro.chars().all(name)
+        || linux_path.contains(|c: char| matches!(c, '"' | '\\') || c.is_control())
+        || (program == "wt.exe" && linux_path.contains('%'))
 }
 
 fn launch(
@@ -149,9 +191,9 @@ fn launch(
     let (arguments, current_dir) = match target {
         Target::Windows { .. } => {
             let arguments = match program {
-                // Probe P1: `.` is the working folder of `wt.exe`, also when a Windows Terminal window is open.
+                // `.` is the working folder of `wt.exe`, also when a Windows Terminal window is open.
                 "wt.exe" => vec!["-d".to_string(), ".".to_string()],
-                // Probe P2: Git for Windows `git-wrapper.c` takes `--cd=<folder>`.
+                // Git for Windows `git-wrapper.c` takes `--cd=<folder>`.
                 "git-bash.exe" => vec![format!("--cd={}", folder.to_string_lossy())],
                 _ => Vec::new(),
             };
@@ -165,14 +207,14 @@ fn launch(
                 linux_path.clone(),
             ];
             if program == "wt.exe" {
-                fixed("wsl.exe", system_folder.join("wsl.exe"))?;
-                // Probe P3: `wt.exe` splits its arguments into commands at each `;` without a backslash.
+                let wsl = fixed("wsl.exe", system_folder.join("wsl.exe"))?;
+                arguments.insert(0, wsl.to_string_lossy().into_owned());
+                // `wt.exe` splits its arguments into commands at each `;` without a backslash.
                 for argument in &mut arguments {
                     *argument = argument.replace(';', r"\;");
                 }
-                arguments.insert(0, "wsl.exe".to_string());
             }
-            // `--cd` carries the folder. The system folder also holds the `wsl.exe` that Windows Terminal starts by name.
+            // `--cd` carries the folder.
             (arguments, system_folder.to_path_buf())
         }
     };
@@ -278,6 +320,92 @@ mod tests {
         String::from_utf16(&line[..line.len() - 1]).expect("UTF-16")
     }
 
+    /// Spec FR-013. Windows Terminal quotes an argument only for a space and expands `%NAME%` later (`AppCommandlineArgs.cpp`,
+    /// `ConptyConnection.cpp`). `wsl.exe` splits at a space or a tab and gives the rest to the shell of the distro (`WslClient.cpp`).
+    #[test]
+    fn a_character_that_can_change_the_command_starts_nothing() {
+        let pc = Pc::new();
+        let folder = pc.folder("unc");
+        let terminal = TerminalChoice::WindowsTerminal;
+        let direct = TerminalChoice::GitBash;
+        let paths = [
+            ("/home/me/x%CommonProgramFiles%;touch${IFS}pwned", true),
+            ("/home/me/100%", true),
+            ("/home/me/a\tb", false),
+            ("/home/me/a\nb", false),
+            ("/home/me/a\u{7f}b", false),
+            ("/home/me/a\u{85}b", false),
+            ("/home/me/a\"b", false),
+            ("/home/me/a b\\", false),
+            ("/home/me/a\\;b", false),
+        ];
+        let distros = ["a b", "a%b", "a\"b", "a;b", "a\tb", "a\\", "[a,b]", "Ї", ""];
+        let refused = |choice, distro: &str, path: &str, program| {
+            let target = Target::Wsl {
+                distro: distro.to_string(),
+                linux_path: path.to_string(),
+            };
+            let system = Recorder::new();
+            let outcome = pc.open(&system, choice, &folder, &target);
+            match program {
+                Some(program) => {
+                    assert_eq!(outcome, Outcome::FolderRefused { program }, "{target:?}");
+                    assert!(system.searches.borrow().is_empty());
+                    assert!(system.starts.borrow().is_empty());
+                }
+                None => assert_eq!(outcome, Outcome::Started, "{target:?}"),
+            }
+        };
+        for (path, direct_starts) in paths {
+            refused(terminal, "Ubuntu-26.04", path, Some("wt.exe"));
+            let program = (!direct_starts).then_some("wsl.exe");
+            refused(direct, "Ubuntu-26.04", path, program);
+        }
+        for distro in distros {
+            refused(terminal, distro, "/a", Some("wt.exe"));
+            refused(direct, distro, "/a", Some("wsl.exe"));
+        }
+        for path in ["/", "/a b;c", "/$(x)`y`&|<>^!'~*?[z]#", "/Київ 日本"] {
+            refused(terminal, "Ubuntu_26.04-x", path, None);
+            refused(direct, "Ubuntu_26.04-x", path, None);
+        }
+    }
+
+    /// Spec FR-013: the terminal gets a new console and every variable of the shell process.
+    #[test]
+    fn a_start_gives_the_new_console_and_the_complete_environment() {
+        let launch = Launch {
+            program: PathBuf::from(r"C:\on path\pwsh.exe"),
+            arguments: vec!["-d".to_string(), "a b".to_string()],
+            current_dir: PathBuf::from(r"C:\repo; ї"),
+        };
+        let seen = RefCell::new(Vec::new());
+        let result = start_with(
+            &launch,
+            |program, arguments, environment, current_dir, console| {
+                seen.borrow_mut().push((
+                    program.to_path_buf(),
+                    arguments.to_vec(),
+                    environment.to_vec(),
+                    current_dir.to_path_buf(),
+                    console,
+                ));
+                Ok(Err(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.into()))
+            },
+        );
+        assert_eq!(result, Err(2));
+        assert_eq!(
+            seen.into_inner(),
+            [(
+                launch.program,
+                launch.arguments,
+                std::env::vars_os().collect(),
+                launch.current_dir,
+                CREATE_NEW_CONSOLE,
+            )]
+        );
+    }
+
     const FOLDERS: [&str; 4] = ["plain", "with space; semi", "it's & 100%", "Київ 日本 é"];
 
     /// Spec FR-011 and FR-013, research R2: the program, the arguments, and the working folder of each choice.
@@ -371,7 +499,10 @@ mod tests {
         );
         assert_eq!(
             line(&system.starts.borrow()[0]),
-            r#""C:\on path\wt.exe" wsl.exe --distribution Ubuntu-26.04 --cd "/home/me/a b\;c/Київ""#
+            format!(
+                r#""C:\on path\wt.exe" {} --distribution Ubuntu-26.04 --cd "/home/me/a b\;c/Київ""#,
+                pc.system.join("wsl.exe").display()
+            )
         );
         assert_eq!(*system.searches.borrow(), ["wt.exe"]);
     }

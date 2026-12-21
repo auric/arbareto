@@ -834,9 +834,7 @@ impl NativeFirst for Service {
         let stores = self.stores.get().ok_or(UNAVAILABLE)?;
         if operation == "setUpdateCheck" {
             let enabled = update_check::set(env!("ARBARETO_RELEASE_CHANNEL"), payload)?;
-            let mut settings = lock(&stores.settings);
-            settings.update_check = enabled;
-            let _ = settings::save(&stores.settings_path, &settings);
+            save_changed(stores, |settings| settings.update_check = enabled)?;
             return Ok(Some(json!({ "ok": true })));
         }
         native_answer(
@@ -995,6 +993,16 @@ fn push_background(signal: Value, sent: &mut Option<Value>, write: &dyn Fn(Value
     }
 }
 
+/// Stores `change` in the settings file, then in memory. A failed save changes neither.
+fn save_changed(stores: &Stores, change: impl FnOnce(&mut Settings)) -> Result<(), &'static str> {
+    let mut settings = lock(&stores.settings);
+    let mut next = settings.clone();
+    change(&mut next);
+    settings::save(&stores.settings_path, &next).map_err(|_| "SETTINGS_NOT_SAVED")?;
+    *settings = next;
+    Ok(())
+}
+
 /// The native answer of `listRecentRepositories` and `removeRecentRepository` (contract §3). No folder check and no process.
 /// Feature 003 contract Δ3: the six settings operations. `Ok(None)` is a canceled picker.
 /// Feature 004 contract Δ3: `setSwitchChoice` stores data-model §13 `switchChoice` and answers the same settings result.
@@ -1025,9 +1033,7 @@ fn answer(
     }
     if operation == "setTerminal" {
         let terminal = TerminalChoice::parse(&payload["terminal"]).ok_or(INVALID)?;
-        let mut settings = lock(&stores.settings);
-        settings.terminal = terminal;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_changed(stores, |settings| settings.terminal = terminal)?;
         return Ok(Some(json!({ "ok": true })));
     }
     // Feature 027 contract Δ2 `setBackgroundFetch`: data-model §1. A value outside its range writes nothing.
@@ -3520,6 +3526,31 @@ mod tests {
                 Err(Ended::Rejected("INVALID_REQUEST"))
             );
         }
+    }
+
+    /// A choice that the settings file does not hold is no choice. A folder at the file path makes the save fail.
+    #[test]
+    fn a_failed_save_refuses_the_terminal_and_the_update_choice_and_keeps_the_old_ones() {
+        let shell = Shell::new();
+        let _ = std::fs::remove_file(&shell.stores.settings_path);
+        std::fs::create_dir_all(&shell.stores.settings_path).expect("folder");
+        let send = |operation: &str, payload: Value| {
+            answer(&shell.stores, &Fake::default(), &[], operation, &payload)
+        };
+        assert_eq!(
+            send("setTerminal", json!({ "terminal": "pwsh" })),
+            Err(Ended::Rejected("SETTINGS_NOT_SAVED"))
+        );
+        assert_eq!(
+            save_changed(&shell.stores, |settings| settings.update_check = true),
+            Err("SETTINGS_NOT_SAVED")
+        );
+        assert_eq!(
+            send("readToolSettings", json!({})),
+            Ok(Some(
+                json!({ "terminal": "windowsTerminal", "updateCheck": false })
+            ))
+        );
     }
 
     // ---- Feature 027 native steps (contract Δ2, data-model §1) ----

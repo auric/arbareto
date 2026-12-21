@@ -55,6 +55,9 @@ export type TraySetup = {
   onPush?: () => void;
 };
 
+/** The `session` prop of tray tests that apply no author and insert no template. */
+export const NO_SESSION = { value: { author: { applied: null, field: null }, loaded: null }, onChange: () => {} };
+
 const unmounts: (() => Promise<void>)[] = [];
 /** Unmounts every tray and clears `localStorage`. Call it in `afterEach`. */
 export async function unmountTrays() {
@@ -67,6 +70,9 @@ export async function mountTray(setup: TraySetup = {}) {
   const { createRoot } = await import("react-dom/client");
   const { CommitTray } = await import("../../src/frontend/commit/CommitTray");
   const { createDrafts } = await import("../../src/frontend/state/drafts");
+  const { createWorkbench } = await import("../../src/frontend/state/workbench");
+  // T049: the workbench store holds the author override and the loaded template text, as in Workbench.tsx.
+  const store = createWorkbench({ bridge: {} as never, target: () => null, mutationEnded: async () => null, refreshHistory: () => {} });
   const calls: Call[] = [];
   const answers: Record<string, Answer> = { readCommitIdentity: () => identity(IDENTITY), readCommitTemplate: () => template({ state: "unset" }), ...setup.answers };
   const bridge = contractChecked(
@@ -107,6 +113,7 @@ export async function mountTray(setup: TraySetup = {}) {
     onPush: setup.onPush ?? (() => void pushes.push(1)),
     amend: { value: state.amend, onChange: (next: Amend | null) => ((state.amend = next), draw()) },
     fixup: { value: state.fixup, onChange: (next: Fixup | null) => ((state.fixup = next), draw()) },
+    session: { value: store.commitView(state.worktreeKey), onChange: (key: string, patch: object) => (store.setCommitView(key, patch), draw()) },
     ...(setup.spelling === undefined ? {} : { spelling: setup.spelling }),
   });
   const draw = () => root.render(<CommitTray {...(props() as unknown as Parameters<typeof CommitTray>[0])} />);

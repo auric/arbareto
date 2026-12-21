@@ -9,6 +9,7 @@ import type { Amend } from "../../src/frontend/state/workbench";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
+import { NO_SESSION } from "./commit-options-fake";
 
 // tasks.md T069 (feature 004, WP29). Story US11. Spec FR-098 to FR-100, SC-014. Plan D8 "Amend last commit", D15 "Amend last commit".
 // Contract Δ3 `reviewCommit` and `commit` with `amend`, and "Untracked upstream".
@@ -78,6 +79,7 @@ async function mount(fields: Record<string, unknown> = {}) {
     staged: 1,
     status: null,
     requestTrust: () => new Promise<boolean>((resolve) => trustRequests.push(resolve)),
+    session: NO_SESSION,
     ...fields,
   };
   // The window session holds the box state (data-model §14).

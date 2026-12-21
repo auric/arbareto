@@ -23,9 +23,13 @@ export type Branches = { repositoryId: string; repositoryGeneration: number; ent
 export type Remotes = { repositoryId: string; view: { rows: RemoteRow[] } | null };
 /** Contract Δ3 `reviewCommit` with `amend`: the HEAD commit and its message at the check, and the text that the editor shows while the box is checked. */
 export type Amend = { headOid: string; message: string; text: string };
-/** Data-model §14: the Commit view state of one worktree for the window session. */
-export type CommitViewState = { layout: Layout; untrackedOpen: boolean; amend: Amend | null };
-const COMMIT_VIEW: CommitViewState = { layout: "tree", untrackedOpen: false, amend: null };
+/** Feature 020 data-model §1 `author` and `authorText`: the applied author, and the text of the open author field or null. `edited` marks a field text that the user changed after the prefill. */
+export type AuthorState = { applied: { name: string; email: string } | null; field: string | null; edited?: true };
+/** Feature 020 data-model §4 `loadedText`: the template text that went into the editor last, with its path and scope. */
+export type LoadedTemplate = { text: string; path: string; scope: string };
+/** Data-model §14: the Commit view state of one worktree for the window session. The Commit view unmounts the tray, so the feature 020 `author` and `loaded` live here. */
+export type CommitViewState = { layout: Layout; untrackedOpen: boolean; amend: Amend | null; author: AuthorState; loaded: LoadedTemplate | null };
+const COMMIT_VIEW: CommitViewState = { layout: "tree", untrackedOpen: false, amend: null, author: { applied: null, field: null }, loaded: null };
 // Feature 012 spec FR-042, plan D10: these runs change no ref and no commit, so History keeps its view, listing, marks, and diff.
 const KEEPS_HISTORY: ReadonlySet<string> = new Set<HistoryAction>(["history-revert-files", "history-reset-files", "history-cherry-pick-files", "history-reset-to-commit-files", "history-revert-lines", "history-cherry-pick-lines"]);
 /** Feature 005 data-model §9: one parent of the open submodule. `entryId` is the recent entry that was current before the open, or null. */

@@ -9,6 +9,7 @@ import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { commitReviewed, contractChecked } from "./bridge-contract";
+import { NO_SESSION } from "./commit-options-fake";
 import { click, itemLabel, menuItem } from "./sync-fake";
 import type { WordList, WordListState } from "../../src/frontend/spelling/word-list";
 
@@ -217,7 +218,7 @@ async function mount(setup: Setup = {}, extra: Record<string, unknown> = {}) {
   const notices: string[] = [];
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const props = { bridge: trayBridge, target: TARGET, snapshotId: crypto.randomUUID(), worktreeKey: KEY, drafts, head: HEAD, staged: 1, status: null, requestTrust: async () => true, spelling: { store, engine }, ...extra };
+  const props = { bridge: trayBridge, target: TARGET, snapshotId: crypto.randomUUID(), worktreeKey: KEY, drafts, head: HEAD, staged: 1, status: null, requestTrust: async () => true, spelling: { store, engine }, session: NO_SESSION, ...extra };
   await act(async () => root.render(<CommitTray {...(props as unknown as Parameters<typeof CommitTray>[0])} />));
   const unmount = async () => {
     await act(async () => root.unmount());

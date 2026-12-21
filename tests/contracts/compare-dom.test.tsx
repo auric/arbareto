@@ -564,6 +564,52 @@ describe("the working-tree comparison (FR-035, contract Δ5)", () => {
     await answer(double.pending("readCompareChanges"), succeeded(result));
     expect(payloadOf(double.pending("readCommitFile")!)).toEqual({ changesId: result.changesId, fileId: 1 });
     expect(selectedRow()).toBe("b.txt, modified");
+    // The diff of the gone file does not stay under the name of another file.
+    expect(shownDiff()).toBeNull();
+    expect(text(pane()!)).toContain(READING_DIFF);
+  });
+
+  const READING_DIFF = "Arbareto reads the diff.";
+  const shownDiff = () => pane()!.querySelector('[data-slot="patch-double"]');
+  /** A mark on the diff node. A remount loses it, and with it the scroll position. */
+  const sameDiff = (node: Element | null) => node !== null && shownDiff() === node;
+
+  test("a status change keeps the diff node from the listing read to the file read, and a new patch replaces its text in place (T041)", async () => {
+    const { double } = await fifthSelected();
+    const node = shownDiff();
+    expect(sameDiff(node)).toBe(true);
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(sameDiff(node)).toBe(true);
+    expect(text(pane()!)).not.toContain(READING_DIFF);
+    // A second status change drops the file read. The shown diff still stays.
+    await statusChange();
+    expect(sameDiff(node)).toBe(true);
+    const next = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(next));
+    expect(sameDiff(node)).toBe(true);
+    const file = double.pending("readCommitFile")!;
+    expect(payloadOf(file)).toEqual({ changesId: next.changesId, fileId: 5 });
+    await answer(file, succeeded({ ...fileResult(next.changesId, 5), patch: b64(PATCH.replace("+new", "+newer")) }));
+    expect(sameDiff(node)).toBe(true);
+    expect(node!.textContent).toContain("+newer");
+  });
+
+  test("a failed file read after a status change replaces the kept diff with the failure (T041)", async () => {
+    const { double } = await fifthSelected();
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    await answer(double.pending("readCommitFile"), failed("GIT_FAILED"));
+    expect(shownDiff()).toBeNull();
+    expect(text(pane()!)).toContain("Arbareto cannot read the diff: GIT_FAILED.");
+  });
+
+  test("a pick of another file after a status change shows no diff of the earlier file (T041)", async () => {
+    const { double } = await fifthSelected();
+    await answer(double.pending("readCompareChanges"), succeeded(compared(SB, { workingTree: true }, SHIFTED)));
+    await click(rowNamed("b.txt, modified"));
+    expect(shownDiff()).toBeNull();
+    expect(text(pane()!)).toContain(READING_DIFF);
   });
 });
 

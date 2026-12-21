@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs"
 import { FILE_LANE, type Profile } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
 import type { Details, HistoryView } from "../state/history-view";
+import { isBisect } from "./bisect-texts";
 
 // plan.md "History graph design" (commit details rules), "Keyboard and focus" (Roles), and "Selection, scroll, and stored context".
 
@@ -60,6 +61,8 @@ const TEXT_LIMIT = "Arbareto does not show this commit, because its commit objec
 export const shortId = (oid: string) => oid.slice(0, 12);
 // Feature 024 contract Δ4: the bisect labels name the mark. The T005 mockup review can change these words.
 const LABEL_WORD = { branch: "branch", remote: "remote-tracking branch", tag: "tag", stash: "stash", "bisect-bad": "bisect mark: bad", "bisect-good": "bisect mark: good", "bisect-skip": "bisect mark: skipped" } as const;
+/** A kind from a newer service has no word here. Its label still shows its name, as in the History list. */
+const labelText = ({ kind, name }: { kind: string; name: string }) => (isBisect(kind) ? LABEL_WORD[kind] : Object.hasOwn(LABEL_WORD, kind) ? `${LABEL_WORD[kind as keyof typeof LABEL_WORD]} ${name}` : name);
 
 /** Contract Δ3 targets and outcomes other than `found`. Only target `none` says that the list lacks the commit. */
 function absentText(details: Details): string {
@@ -120,7 +123,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
   }, [details]);
   const row = details?.state === "found" ? details.row : details === undefined || details.state === "canceled" || details.state === "ended" ? undefined : null;
   const head = view.getState().view?.head;
-  const references = row === undefined || row === null ? [] : [...(row.checkout && head !== undefined ? [head.state === "detached" ? "HEAD, detached" : "HEAD"] : []), ...row.labels.map((l) => (l.kind.startsWith("bisect-") ? LABEL_WORD[l.kind] : `${LABEL_WORD[l.kind]} ${l.name}`))];
+  const references = row === undefined || row === null ? [] : [...(row.checkout && head !== undefined ? [head.state === "detached" ? "HEAD, detached" : "HEAD"] : []), ...row.labels.map(labelText)];
   const body = (
     <>
         {row === undefined ? (

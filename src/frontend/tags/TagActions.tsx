@@ -22,7 +22,8 @@ import { remoteRefusal, TAG_DELETE, tagRefusal, type TagTarget } from "./texts";
 type Bridge = ReturnType<typeof createBridge>;
 type Target = { repositoryId: string; repositoryGeneration: number };
 type Sync = Pick<ReturnType<typeof useSync>, "review" | "startReviewed">;
-type SyncPlan = Parameters<Sync["startReviewed"]>[1];
+/** Contract Δ3 `SyncPlan` of a tag action: `syncReviewedOf` checks `tag`. */
+type SyncPlan = Parameters<Sync["startReviewed"]>[1] & { tag: TagTarget };
 type TagSyncAction = "push-tag" | "delete-remote-tag";
 
 type Overlay =
@@ -176,7 +177,7 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
       overlay.kind === "push-tag" ? (
         <TagPushPopover name={overlay.entry.name} anchor={overlay.anchor} pick={overlay.pick} onPick={onPick} onConfirm={() => startSync(overlay)} onCancel={close} finalFocus={back(overlay)} />
       ) : (
-        <RemoteTagDeleteConfirm name={overlay.entry.name} pick={overlay.pick} onPick={onPick} onConfirm={() => startSync(overlay)} onCancel={close} finalFocus={back(overlay)} />
+        <RemoteTagDeleteConfirm name={overlay.entry.name} pick={overlay.pick} oid={overlay.plan?.tag.oid ?? null} onPick={onPick} onConfirm={() => startSync(overlay)} onCancel={close} finalFocus={back(overlay)} />
       );
   }
   return {

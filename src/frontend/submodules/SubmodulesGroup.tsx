@@ -375,6 +375,8 @@ const validUtf8 = (base64: string) => {
     return false;
   }
 };
+/** The reason of a nested row: only its parent repository can act on it. */
+const openParentText = (rows: readonly SubmodulePlanRow[], row: SubmodulePlanRow) => `Open ${rows.find((r) => r.rowId === row.parentRowId)?.path ?? row.path} first.`;
 /**
  * The reason that blocks Open submodule, or null. A `clone` or `reuse` row has no `.git` entry (001 contract §12 "Actions").
  * A Commit view row without a group row of the same path bytes stays available, and the service checks decide.
@@ -382,7 +384,7 @@ const validUtf8 = (base64: string) => {
 export function openSubmoduleReason(rows: readonly SubmodulePlanRow[] | null, pathBytes: string | null, chain: number): string | null {
   const row = pathBytes === null ? undefined : rows?.find((r) => r.pathBytes === pathBytes);
   if (row !== undefined && (row.action === "clone" || row.action === "reuse")) return notInitializedText(row.active);
-  if (row !== undefined && row.depth > 0) return `Open ${rows!.find((r) => r.rowId === row.parentRowId)?.path ?? row.path} first.`;
+  if (row !== undefined && row.depth > 0) return openParentText(rows!, row);
   if (chain >= SUBMODULE_REVIEW_NESTING_LEVELS) return `Arbareto opens at most ${SUBMODULE_REVIEW_NESTING_LEVELS} nested submodules in a row. Open this submodule with Open repository.`;
   if (pathBytes !== null && !validUtf8(pathBytes)) return "The submodule path is not valid UTF-8, so Arbareto cannot open it.";
   return null;
@@ -795,7 +797,9 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
     const target: ManageRow = { path, name: row?.row?.name ?? null };
     // Contract Δ7: Initialize… only for a top-level row that Git reads as not active. Null is no fact.
     if (manage !== undefined && row?.row?.depth === 0 && row.row.active === false) actions.push({ label: S.rowInit, reason, onSelect: () => manage.onInit(target) });
-    if (manage !== undefined) actions.push({ label: S.rowSync, reason, onSelect: () => manage.onSync(target) });
+    // 025 FR-002: the top `.gitmodules` does not name a nested path, so Sync and Remove refuse it.
+    const nested = row?.row != null && row.row.depth > 0 ? openParentText(rows ?? [], row.row) : null;
+    if (manage !== undefined) actions.push({ label: S.rowSync, reason: nested ?? reason, onSelect: () => manage.onSync(target) });
     if (failed) actions.push({ label: "Retry", reason, onSelect: () => update.update(path) });
     if (failed && (result.outputTail !== undefined || result.remedy !== undefined)) actions.push({ label: "Show output", onSelect: () => setOpened((s) => toggle(s, path)) });
     // The 025 line buttons in a row are no Tab stops (arbareto-ux). The step name labels each Copy command group.
@@ -804,7 +808,7 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
       ...(line.output === undefined ? [] : [[{ label: "Show output", onSelect: () => setNotesOpen((s) => toggle(s, line.key)) }]]),
     ]);
     const groups: ActionGroup[] = [actions, ...lineGroups, [{ label: "Copy path", onSelect: () => copy(path) }]];
-    if (manage !== undefined) groups.push({ label: S.dangerGroup, items: [{ label: S.rowRemove, danger: true, reason, onSelect: () => manage.onRemove(target) }] });
+    if (manage !== undefined) groups.push({ label: S.dangerGroup, items: [{ label: S.rowRemove, danger: true, reason: nested ?? reason, onSelect: () => manage.onRemove(target) }] });
     return groups;
   }
 

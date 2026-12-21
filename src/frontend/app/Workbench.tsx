@@ -3144,7 +3144,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                       }
                 }
                 onOpenChange={onMenuOpen("repository")}
-                finalFocus={finalFocus}
+                // The clone panel takes the focus at open, before the menu ends.
+                finalFocus={() => (document.activeElement?.closest('[data-slot="clone-panel"]') ? false : finalFocus())}
               />
               <MenubarMenu onOpenChange={onMenuOpen("view")}>
                 <MenubarTrigger>View</MenubarTrigger>

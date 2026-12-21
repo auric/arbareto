@@ -4,15 +4,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { OperationResult } from "../../src/contracts/envelope";
+import { isChannelPath } from "../../src/contracts/operations";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { button, buttons, click, press, settle, text } from "./sync-fake";
+import { button, buttons, click, createWorld, mountWorkbench, press, settle, text, unmountAll } from "./sync-fake";
 import { contractChecked, fixtureId } from "./bridge-contract";
 
 // tasks.md T070 (feature 003). Spec FR-046 to FR-050, FR-054, SC-011. Plan D10, D12. Contract Δ3 `clone` and `connectInTerminal`. Data-model §8, §10, §11.
 
 printOrigin("../../src/frontend/clone/CloneDialog.tsx", import.meta.dir);
 printOrigin("../../src/frontend/app/RepositoryMenu.tsx", import.meta.dir);
+printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/app/RepositoryStates.tsx", import.meta.dir);
 printOrigin("../../src/frontend/status/OperationStatus.tsx", import.meta.dir);
 // These modules load Base UI. Base UI must first evaluate with a DOM (tests/dom.ts).
@@ -20,6 +22,7 @@ registerDom();
 const { createRoot } = await import("react-dom/client");
 const { CloneDialog } = await import("../../src/frontend/clone/CloneDialog");
 const { RepositoryMenu } = await import("../../src/frontend/app/RepositoryMenu");
+const workbench = await import("../../src/frontend/app/Workbench");
 const { StartPage } = await import("../../src/frontend/app/RepositoryStates");
 const { Menubar } = await import("../../src/frontend/components/ui/menubar");
 
@@ -53,6 +56,7 @@ const URL = "https://example.test/team/tool.git";
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const unmount of unmounts.splice(0)) await unmount();
+  await unmountAll();
 });
 async function show(node: ReactNode) {
   const host = document.body.appendChild(document.createElement("div"));
@@ -139,6 +143,42 @@ describe("Clone entry points (FR-046)", () => {
   });
 });
 
+describe("first focus", () => {
+  const trigger = () => [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === "Repository")!;
+  const switcher = () => document.querySelector<HTMLElement>('header button[aria-keyshortcuts="Control+R"]')!;
+  async function openMenu() {
+    await mountWorkbench(workbench, createWorld());
+    await act(async () => switcher().focus());
+    await act(async () => trigger().focus());
+    await click(trigger());
+    await settle();
+  }
+
+  test("Clone… in the repository menu puts the focus in Remote URL, and it stays there after the menu closes", async () => {
+    await openMenu();
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => text(e) === "Clone…")!;
+    // The pointer and the arrow keys focus the item before its click.
+    await act(async () => item.focus());
+    await click(item);
+    await settle();
+    expect(document.activeElement).toBe(urlField());
+  });
+
+  test("Tab goes through Close, Remote URL, Destination folder, the key file, and Clone, also while Clone is unavailable", async () => {
+    await renderClone(settingsOf(PLINK));
+    expect(cloneButton().getAttribute("aria-disabled")).toBe("true");
+    const stops = [...panel().querySelectorAll<HTMLElement>("input, button")].filter((e) => e.tabIndex === 0 && !(e as HTMLButtonElement).disabled);
+    expect(stops).toEqual([button("Close clone panel", panel()), urlField(), destinationField(), field("Pick a PuTTY key file at the start"), cloneButton()]);
+  });
+
+  test("Escape in the repository menu gives the focus back to the control that had it before the menu bar", async () => {
+    await openMenu();
+    await press(document.activeElement as HTMLElement, "Escape");
+    await settle();
+    expect(document.activeElement).toBe(switcher());
+  });
+});
+
 describe("clone panel destination (FR-054)", () => {
   test("the destination follows URL edits until the first destination edit, then stays", async () => {
     await renderClone();
@@ -184,6 +224,49 @@ describe("clone panel destination (FR-054)", () => {
     await renderClone({ requestId: "s", state: "succeeded", result: {} });
     expect(text(panel())).toContain("The clone settings did not load: the result has an unknown form.");
     expect(text(panel())).not.toContain("succeeded");
+  });
+
+  // Expected values: Microsoft Learn "File path formats on Windows systems". `refused` is every form that `ChannelPath` refuses on Windows.
+  const FULL_PATH = "Enter the full path, for example C:\\Projects\\app.";
+  const refused = ["tool", "C:", "C:tool", "\\tool", "~", "~\\tool", "~/tool", "/home/u/tool", ".\\tool", " C:\\tool", " ", "\\\\server", "\\\\?\\C:\\tool", `C:\\${"a".repeat(32_765)}`];
+  const accepted = ["C:\\tool", "C:/src/tool", "D:\\my work\\the tool", "\\\\server\\share\\tool", "//server/share/tool", "\\\\wsl.localhost\\Ubuntu\\home\\me\\tool", "\\\\wsl$\\Ubuntu\\home\\me\\tool"];
+
+  test("without a clone parent, the suggested name is no full path: Clone is unavailable and both controls name the reason", async () => {
+    const r = await renderClone(settingsOf({ lastCloneParent: null }));
+    expect(document.activeElement).toBe(urlField());
+    await type(urlField(), URL);
+    expect(destinationField().value).toBe("tool");
+    expect(cloneButton().getAttribute("aria-disabled")).toBe("true");
+    for (const control of [cloneButton(), destinationField()]) expect(document.getElementById(control.getAttribute("aria-describedby")!)?.textContent).toBe(FULL_PATH);
+    await act(async () => void panel().querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await click(cloneButton());
+    expect(r.names()).toEqual(["readSyncSettings"]);
+    await type(destinationField(), "E:\\work\\tool");
+    expect(text(panel())).not.toContain(FULL_PATH);
+    expect(destinationField().hasAttribute("aria-describedby")).toBe(false);
+    await click(cloneButton());
+    expect(r.pending("clone").args[0]).toEqual({ url: URL, destination: "E:\\work\\tool", keyFile: "none" });
+  });
+
+  test("Clone is available for exactly the destinations that the contract schema accepts", async () => {
+    await renderClone();
+    await type(urlField(), URL);
+    for (const path of [...refused, ...accepted]) {
+      await type(destinationField(), path);
+      const available = accepted.includes(path);
+      expect([path.slice(0, 40), cloneButton().getAttribute("aria-disabled") !== "true", text(panel()).includes(FULL_PATH)]).toEqual([path.slice(0, 40), available, !available]);
+      if (process.platform === "win32") expect([path.slice(0, 40), isChannelPath(path)]).toEqual([path.slice(0, 40), available]);
+    }
+  });
+
+  test("an emptied destination states its own reason and stays empty after a URL edit", async () => {
+    await renderClone();
+    await type(urlField(), URL);
+    await type(destinationField(), "");
+    await type(urlField(), "git@host:team/other.git");
+    expect(destinationField().value).toBe("");
+    expect(cloneButton().getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(destinationField().getAttribute("aria-describedby")!)?.textContent).toBe("Enter the destination folder.");
   });
 
   test("Escape closes the panel", async () => {

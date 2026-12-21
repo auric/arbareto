@@ -242,7 +242,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
         <h2 id={heading} tabIndex={-1} className="shrink-0 font-semibold">
           {TEXTS.heading}
         </h2>
-        {target === null ? null : <ScopePicker scope={scope} onScope={setScope} files={git.read.state === "loaded" ? git.read.value.files : null} wslDistro={wslDistro} />}
+        {target === null || !GIT_PAGES.some((p) => p.name === active) ? null : <ScopePicker scope={scope} onScope={setScope} files={git.read.state === "loaded" ? git.read.value.files : null} wslDistro={wslDistro} />}
         <span className="flex-1" />
         <IconButton ref={closeButton} icon={Cancel01Icon} label={TEXTS.close} keys={{ aria: "Escape", text: "Esc" }} onClick={close} />
       </div>

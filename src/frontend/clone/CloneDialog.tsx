@@ -4,6 +4,7 @@
 import { Cancel01Icon, Download04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { isAbsolutePosixPath, isAbsoluteWindowsPath, isPathText } from "../../contracts/absolute-path";
 import { suggestCloneName } from "../../contracts/clone-name";
 import { WarningIcon } from "../app/NoticeBand";
 import { codeText, CommandRemedy, OutputTail, unknownReadText } from "../app/RepositoryStates";
@@ -88,6 +89,7 @@ export type CloneDialogProps = {
 
 // plan.md D12 "Clone panel".
 const RUNNING_CLOSE = "The clone is running. Select Cancel to stop it, then close the panel.";
+const FULL_PATH = "Enter the full path, for example C:\\Projects\\app.";
 const CANCEL_WAITS = "Cancel is available after the clone starts.";
 
 type Stall = { remedy: ReturnType<typeof readStallRemedy>; ending: boolean; count: number };
@@ -132,7 +134,9 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
   const loaded = settings.state === "loaded" ? settings.value : null;
   const destination = edited ?? suggestCloneName({ url, lastCloneParent: loaded?.lastCloneParent ?? null, defaultCloneFolder: loaded?.defaultCloneFolder ?? null, separator });
   const plink = loaded?.sshClient === "plink";
-  const reason = settings.state === "loading" ? "The clone settings are still loading…" : url === "" ? "Enter the remote URL." : destination === "" ? "Enter the destination folder." : null;
+  const fullPath = isPathText(destination, separator === "/" ? isAbsolutePosixPath : isAbsoluteWindowsPath);
+  const destinationReason = destination === "" ? "Enter the destination folder." : fullPath ? null : FULL_PATH;
+  const reason = settings.state === "loading" ? "The clone settings are still loading…" : url === "" ? "Enter the remote URL." : destinationReason;
 
   async function start() {
     if (reason !== null || run !== null) return;
@@ -241,6 +245,7 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
             spellCheck={false}
             value={destination}
             disabled={run !== null}
+            aria-describedby={run === null && reason !== null && reason === destinationReason ? ids.reason : undefined}
             className="h-(--h-row) min-w-0 rounded-sm border border-control-border bg-surface px-2 font-mono"
             onChange={(event) => setEdited(event.target.value)}
           />

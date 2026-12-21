@@ -119,6 +119,11 @@ async function openWith(entries = ENTRIES, options: Options = {}) {
   return view;
 }
 
+test("the empty filter box shows what it filters", async () => {
+  await openWith();
+  expect(filter()!.placeholder).toBe("Filter recent repositories");
+});
+
 describe("switcher button", () => {
   test("it shows the folder icon and the folder name only; its name and its tooltip hold the full path; the tooltip holds the key (004 plan.md D15)", async () => {
     const view = await mount();

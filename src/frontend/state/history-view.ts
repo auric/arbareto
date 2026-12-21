@@ -1069,7 +1069,9 @@ type ChangesKey = { viewId: string; oid: string; parent: number };
 export type ChangesRead = ChangesKey & ({ state: "loading" } | { state: "loaded"; result: CommitChanges } | ({ state: "failed"; trust: boolean } & Failure));
 // `reason` is the `UNSUPPORTED_COMPARISON` reason (contract Δ3 `readCommitFile`).
 // `submodule`: feature 005 plan.md D19 shows the submodule preview, so the row sends no `readCommitFile`.
-export type FileRead = { changesId: string; fileId: number } & ({ state: "loading" } | { state: "submodule" } | { state: "loaded"; result: CommitFile } | ({ state: "failed"; reason?: string } & Failure));
+// `previous`: 016 T041. A status re-read of a comparison keeps the shown diff of the same path until the new one arrives.
+type LoadedFile = { changesId: string; fileId: number; state: "loaded"; result: CommitFile };
+export type FileRead = LoadedFile | ({ changesId: string; fileId: number } & ({ state: "loading"; previous?: LoadedFile } | { state: "submodule" } | ({ state: "failed"; reason?: string } & Failure)));
 export type BlameRun =
   | { state: "running"; operationId: string | null; blamed?: number; total?: number }
   | { state: "done"; result: Blame }
@@ -1225,7 +1227,14 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
     const result = response.result as (z.infer<typeof CompareChanges> & { unmerged?: unknown; side?: unknown; cause?: unknown }) | undefined;
     const key = { viewId, request };
     // Contract Δ3: a cut listing replies `limited` with `OUTPUT_LIMIT`, and its result holds the shown entries.
-    if ((response.state === "succeeded" || response.state === "limited") && Array.isArray(result?.entries) && result.left !== undefined && result.right !== undefined) set({ compare: { ...key, state: "loaded", result } });
+    if ((response.state === "succeeded" || response.state === "limited") && Array.isArray(result?.entries) && result.left !== undefined && result.right !== undefined) {
+      // 016 T041: the file that the previous listing shows stays selected when the new listing has its path bytes.
+      const f = state.file;
+      const pathBytes = f !== null && f.changesId === previous?.changesId ? previous.entries[f.fileId]?.pathBytes : undefined;
+      const entry = pathBytes === undefined ? undefined : result.entries.find((e) => e.pathBytes === pathBytes);
+      set({ compare: { ...key, state: "loaded", result } });
+      if (entry !== undefined) void selectFile(entry.fileId, false, f?.state === "loaded" ? f : f?.state === "loading" ? f.previous : undefined);
+    }
     else if (response.state === "canceled") set({ compare: { ...key, state: "canceled" } });
     else if (response.code === "CONFLICTED" && typeof result?.unmerged === "number") set({ compare: { ...key, state: "conflicted", unmerged: result.unmerged } });
     else {
@@ -1244,7 +1253,7 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
   }
 
   /** Spec FR-007: a file of the listing shows its diff. Null clears the selection (004 FR-101). */
-  async function selectFile(fileId: number | null, again = false) {
+  async function selectFile(fileId: number | null, again = false, previous?: LoadedFile) {
     const c = shownListing();
     if (fileId === null || c === null) {
       fileRead.drop();
@@ -1257,7 +1266,7 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
       fileRead.drop();
       return set({ file: { changesId, fileId, state: "submodule" } });
     }
-    set({ file: { changesId, fileId, state: "loading" } });
+    set({ file: { changesId, fileId, state: "loading", ...(previous === undefined ? {} : { previous }) } });
     const response = await fileRead.run((onProgress) => bridge.readCommitFile(target(), { changesId, fileId, ...(isDefaultView(view) ? {} : { view }) }, onProgress));
     if (response === null) return;
     const result = response.result as CommitFile | undefined;

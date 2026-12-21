@@ -433,7 +433,8 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
       else if (open) toggle(row.group, false);
     } else if (event.key === "Enter") {
       if (row.match === -1) toggle(row.group, !open);
-      else void search.select({ group: row.group, match: row.match });
+      // A held key would restart the read at each repeat.
+      else if (!event.repeat) void search.select({ group: row.group, match: row.match });
     } else return;
     event.preventDefault();
     if (to !== null) move(to);

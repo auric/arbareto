@@ -681,6 +681,118 @@ describe("the proxy key (feature 018 US4)", () => {
   });
 });
 
+describe("a new configuration generation keeps the rows (018 T037 follow-up)", () => {
+  const NEXT = { ...TARGET, repositoryGeneration: 2 };
+  type R = Awaited<ReturnType<typeof render>>;
+  /** Answers the review and the run of one saved key. The written entry then gives a new generation and a new read, as in the app. */
+  async function saved(r: R, key: string, value: string | null, earlier: string | null, after: Values) {
+    await answer(r.double.pending("reviewWorkbench"), reviewed("local", [{ key, value, earlier: earlier === null ? null : { origin: `file:${LOCAL}`, value: earlier } }]));
+    r.double.git = gitSettings(after);
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: [key] }));
+    await r.retarget(NEXT);
+  }
+  /** Ctrl+S and Escape reach the view only from a focus inside it. */
+  async function keysAct(r: R) {
+    expect(view().contains(document.activeElement)).toBe(true);
+    const reviews = r.double.of("reviewWorkbench").length;
+    await type(row("user.name").querySelector("input")!, "Eve");
+    await press(document.activeElement!, "s", { ctrlKey: true });
+    expect(r.double.of("reviewWorkbench")).toHaveLength(reviews + 1);
+    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "UNKNOWN_TARGET" });
+    button("Cancel").focus();
+    await click(button("Cancel"));
+    await press(document.activeElement!, "Escape");
+    expect(r.closed()).toBe(1);
+  }
+
+  // Control mutation: the reload of a new generation remounts the rows.
+  test("after a successful save with Ctrl+S, the focus stays in the field, and Ctrl+S and Escape act", async () => {
+    const r = await render();
+    await scope("local");
+    const field = row("user.name").querySelector("input")!;
+    field.focus();
+    await type(field, "Bob");
+    await press(field, "s", { ctrlKey: true });
+    await saved(r, "user.name", "Bob", null, { "user.name": configValue("user.name", [local("Bob")]) });
+    expect(text(content())).toContain("Git saved the settings.");
+    expect(document.activeElement).toBe(field);
+    expect(field.isConnected).toBe(true);
+    await keysAct(r);
+  });
+
+  test("after a successful save with the Save button, the focus stays in the view", async () => {
+    const r = await render();
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Bob");
+    button("Save (Ctrl+S)").focus();
+    await click(button("Save (Ctrl+S)"));
+    expect(document.activeElement).toBe(button("Save (Ctrl+S)"));
+    await saved(r, "user.name", "Bob", null, { "user.name": configValue("user.name", [local("Bob")]) });
+    expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+    await keysAct(r);
+  });
+
+  // Control mutation: keep `custom` when the stored value changes.
+  test("a saved empty custom value shows Not set, and the focus moves to the list", async () => {
+    const r = await render({ git: gitSettings({ "core.editor": configValue("core.editor", [local("my-editor --wait")]) }) });
+    await page("Editor and tools");
+    await scope("local");
+    const select = row("core.editor").querySelector("select")!;
+    const field = row("core.editor").querySelector("input")!;
+    expect(select.value).toBe("custom");
+    field.focus();
+    await type(field, "");
+    expect(document.activeElement).toBe(field);
+    await press(field, "s", { ctrlKey: true });
+    await saved(r, "core.editor", null, "my-editor --wait", {});
+    expect(row("core.editor").querySelector("select")!.value).toBe("");
+    expect(row("core.editor").querySelector("input")).toBeNull();
+    expect(document.activeElement).toBe(select);
+  });
+
+  test("a change by another program shows in each clean field, and a draft stays", async () => {
+    const before = { "user.name": configValue("user.name", [local("Ann")]), "user.email": configValue("user.email", [local("a@x")]), "core.editor": configValue("core.editor", [local("mine")]), "merge.tool": configValue("merge.tool", [local("odd")]), "fetch.prune": configValue("fetch.prune", [local("true")]) };
+    const r = await render({ git: gitSettings(before) });
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Draft");
+    await page("Editor and tools");
+    const editor = row("core.editor").querySelector("input")!;
+    editor.focus();
+    await type(editor, "");
+    r.double.git = gitSettings({ "user.name": configValue("user.name", [local("Other")]), "user.email": configValue("user.email", [local("b@x")]), "core.editor": configValue("core.editor", [local("theirs")]), "merge.tool": configValue("merge.tool", [local("kdiff3")]), "fetch.prune": configValue("fetch.prune", [local("false")]) });
+    await r.retarget(NEXT);
+    // The open custom editor of a draft keeps its field and its focus.
+    expect(row("core.editor").querySelector("select")!.value).toBe("custom");
+    expect(document.activeElement).toBe(editor);
+    expect(editor.value).toBe("");
+    expect(text(row("core.editor"))).toContain("Was: theirs");
+    expect(row("merge.tool").querySelector("select")!.value).toBe("kdiff3");
+    expect(row("merge.tool").querySelector("input")).toBeNull();
+    await page("Fetch");
+    expect(labelInput(row("fetch.prune"), "Off").checked).toBe(true);
+    await page("User");
+    expect(row("user.name").querySelector("input")!.value).toBe("Draft");
+    expect(text(row("user.name"))).toContain("Was: Other");
+    expect(row("user.email").querySelector("input")!.value).toBe("b@x");
+  });
+
+  test("a save result that arrives after a scope change shows only in its own scope", async () => {
+    const r = await render();
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Bob");
+    await click(button("Save (Ctrl+S)"));
+    await answer(r.double.pending("reviewWorkbench"), reviewed("local", [{ key: "user.name", value: "Bob", earlier: null }]));
+    await scope("global");
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: ["user.name"] }));
+    expect(text(content())).not.toContain("Git saved the settings.");
+    await scope("local");
+    expect(text(content())).toContain("Git saved the settings.");
+    await scope("global");
+    await scope("local");
+    expect(text(content())).not.toContain("Git saved the settings.");
+  });
+});
+
 describe("app settings (FR-066, FR-068, O-7)", () => {
   test("Pull and push shows the 003 Pull button default as an Arbareto setting, and a choice sends setDefaultPullAction", async () => {
     const r = await render({ app: sync({ defaultPullAction: "pull-rebase" }) });

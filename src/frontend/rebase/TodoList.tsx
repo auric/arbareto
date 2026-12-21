@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { AlertCircleIcon, ArrowDown01Icon, ArrowShrink02Icon, ArrowUpDoubleIcon, CheckmarkCircle02Icon, Delete02Icon, DragDropVerticalIcon, GitMergeIcon, Layers01Icon, PauseIcon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, AlertCircleIcon, ArrowDown01Icon, ArrowShrink02Icon, ArrowUpDoubleIcon, CheckmarkCircle02Icon, Delete02Icon, DragDropVerticalIcon, GitMergeIcon, Layers01Icon, PauseIcon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
@@ -37,6 +37,8 @@ export type TodoListProps = {
   byId: CommitMap;
   active: string;
   marks: ReadonlyMap<string, string>;
+  /** The heads of the groups whose message Arbareto made again. */
+  remade: ReadonlySet<string>;
   rebaseMerges: boolean;
   /** Every input is off while the rebase runs. */
   off: boolean;
@@ -56,7 +58,7 @@ export type TodoListProps = {
 type Drag = { oid: string; pointerId: number; at: number | null };
 
 /** The todo list. The listbox is the only Tab stop, and `aria-activedescendant` names the active row, so a move never loses the focus. */
-export const TodoList = memo(function TodoList({ rows, byId, active, marks, rebaseMerges, off, rowHeight, stacked, listRef, onFocusRow, onMove, onAction, onMenu, onEnter }: TodoListProps) {
+export const TodoList = memo(function TodoList({ rows, byId, active, marks, remade, rebaseMerges, off, rowHeight, stacked, listRef, onFocusRow, onMove, onAction, onMenu, onEnter }: TodoListProps) {
   const base = useId();
   const [held, setDrag] = useState<Drag | null>(null);
   // A new range can replace the rows during a drag. A row that is gone ends its drag.
@@ -201,6 +203,7 @@ export const TodoList = memo(function TodoList({ rows, byId, active, marks, reba
         active={i === index}
         folded={folded.has(i)}
         mark={marks.get(row.oid) ?? null}
+        remade={remade.has(row.oid)}
         dragging={drag?.oid === row.oid}
         fixed={isFixed(rebaseMerges, byId.get(row.oid)!)}
         still={rebaseMerges}
@@ -259,6 +262,7 @@ type TodoRowProps = {
   active: boolean;
   folded: boolean;
   mark: string | null;
+  remade: boolean;
   dragging: boolean;
   /** A merge row in Rebase merges mode. */
   fixed: boolean;
@@ -275,7 +279,7 @@ type TodoRowProps = {
 
 const scaled = (dips: number) => `calc(${dips}px * var(--text-scale))`;
 
-const TodoRow = memo(function TodoRow({ id, commit, action, active, folded, mark, dragging, fixed, still, off, stacked, height, start, position, count, calls }: TodoRowProps) {
+const TodoRow = memo(function TodoRow({ id, commit, action, active, folded, mark, remade, dragging, fixed, still, off, stacked, height, start, position, count, calls }: TodoRowProps) {
   const { oid, title, author } = commit;
   const dropped = action === "drop" ? "line-through" : "";
   const place: CSSProperties = start === undefined ? { height } : { height, position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${start}px)` };
@@ -287,7 +291,7 @@ const TodoRow = memo(function TodoRow({ id, commit, action, active, folded, mark
       role="option"
       aria-selected={active}
       aria-label={TEXTS.rowName(action, oid, title, author.name)}
-      aria-description={mark ?? (fixed ? TEXTS.mergeRow : undefined)}
+      aria-description={[mark, remade ? TEXTS.messageRemade : null, fixed ? TEXTS.mergeRow : null].filter((text) => text !== null).join(" ") || undefined}
       aria-posinset={position}
       aria-setsize={count}
       data-oid={oid}
@@ -348,23 +352,30 @@ const TodoRow = memo(function TodoRow({ id, commit, action, active, folded, mark
           )}
         </span>
         <code className={`shrink-0 text-muted-text ${dropped}`}>{shortId(oid)}</code>
-        {stacked ? null : <RowInfo title={title} author={author.name} dropped={dropped} mark={mark} />}
+        {stacked ? null : <RowInfo title={title} author={author.name} dropped={dropped} mark={mark} remade={remade} />}
       </div>
       {stacked ? (
         <div className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: "calc(var(--h-row-button) + 6px)" }}>
-          <RowInfo title={title} author={author.name} dropped={dropped} mark={mark} />
+          <RowInfo title={title} author={author.name} dropped={dropped} mark={mark} remade={remade} />
         </div>
       ) : null}
     </div>
   );
 });
 
-function RowInfo({ title, author, dropped, mark }: { title: string; author: string; dropped: string; mark: string | null }) {
+function RowInfo({ title, author, dropped, mark, remade }: { title: string; author: string; dropped: string; mark: string | null; remade: boolean }) {
   return (
     <>
       <TextTooltip text={title}>
         <span className={`min-w-0 flex-1 truncate ${dropped} ${dropped === "" ? "" : "text-muted-text"}`}>{title}</span>
       </TextTooltip>
+      {remade ? (
+        <TextTooltip text={TEXTS.messageRemade}>
+          <span role="img" data-slot="todo-note" aria-label={TEXTS.messageRemade} className="shrink-0 text-warning">
+            <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
+          </span>
+        </TextTooltip>
+      ) : null}
       {mark === null ? null : (
         <TextTooltip text={mark}>
           <span role="img" aria-label={mark} className="shrink-0 text-removed">

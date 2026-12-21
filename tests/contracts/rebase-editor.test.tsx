@@ -362,10 +362,10 @@ describe("Start (FR-015, FR-016, FR-022, FR-023)", () => {
       const byId = new Map(r.commits.map((c) => [c.oid, c]));
       let s = openEditor(r);
       for (let k = next(6); k > 0; k--) s = editorReducer(s, next(3) === 0 ? { type: "move", from: next(4), to: next(4) } : { type: "action", oid: id(1 + next(4)), action: actions[next(7)]! });
-      for (const f of createFields(byId)(s.rows, s.drafts)) if (next(3) === 0) s = editorReducer(s, { type: "message", draft: f.draft, text: texts[next(texts.length)]!, prefill: f.prefill });
+      for (const f of createFields(byId)(s)) if (next(3) === 0) s = editorReducer(s, { type: "message", draft: f.draft, text: texts[next(texts.length)]!, prefill: f.prefill });
       if (next(2) === 0) s = editorReducer(s, { type: "confirmPublished", on: true });
       if (merges && next(2) === 0) s = editorReducer(s, { type: "rebaseMerges", on: true });
-      const review = reviewEditor(s, r.clean, createFields(byId)(s.rows, s.drafts), byId);
+      const review = reviewEditor(s, r.clean, createFields(byId)(s), byId);
       const sent = accepts({ action: "interactive-rebase", base: r.base, digest: r.digest, rows: [...s.rows], messages: review.messages, rebaseMerges: s.rebaseMerges, confirmPublished: s.confirmPublished });
       const rule = sent ? reviewRule(r, { ...s, messages: review.messages }) : "schema";
       refused.add(rule);

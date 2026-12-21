@@ -96,7 +96,8 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
   const range = s?.range ?? null;
   const byId = useMemo(() => new Map(range?.commits.map((commit) => [commit.oid, commit])), [range]);
   const fieldsOf = useMemo(() => createFields(byId), [byId]);
-  const fields = useMemo(() => (s === null ? [] : fieldsOf(s.rows, s.drafts)), [fieldsOf, s?.rows, s?.drafts]);
+  const fields = useMemo(() => (s === null ? [] : fieldsOf(s)), [fieldsOf, s?.rows, s?.drafts, s?.seen]);
+  const remade = useMemo(() => new Set(fields.filter((f) => f.remade).map((f) => s!.rows[f.group.head]!.oid)), [fields]);
   // The digest leaves out `clean`, so the newest read of the same range gives it.
   const clean = read !== null && !moved ? read.clean : (range?.clean ?? true);
   const review = useMemo(() => (s === null ? null : reviewEditor(s, clean, fields, byId)), [s, clean, fields, byId]);
@@ -196,23 +197,29 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
   }
   const discard = (next: Confirm, needed: boolean) => (needed ? ask(next) : apply(next));
 
-  const live = useRef({ s, byId, running });
-  live.current = { s, byId, running };
+  const live = useRef({ s, byId, running, fields });
+  live.current = { s, byId, running, fields };
+  /** Runs a list change and gives one announcement. It tells when the change makes a typed message again. */
+  const change = useCallback((s: EditorState, event: EditorEvent, text: string) => {
+    const { byId, fields } = live.current;
+    const known = new Set(fields.filter((f) => f.remade).map((f) => f.draft));
+    const again = createFields(byId)(editorReducer(s, event)).some((f) => f.remade && !known.has(f.draft));
+    dispatch(event);
+    announce(again ? `${text} ${TEXTS.messageRemade}` : text);
+  }, []);
   const setAction = useCallback((oid: string, action: RebaseRowAction) => {
     const { s, byId, running } = live.current;
     if (s === null || running) return;
     const index = s.rows.findIndex((row) => row.oid === oid);
     const reason = actionReason(s, index, action, byId);
     if (reason !== null) return announce(reason);
-    dispatch({ type: "action", oid, action });
-    announce(TEXTS.changed(oid, action));
+    change(s, { type: "action", oid, action }, TEXTS.changed(oid, action));
   }, []);
   const move = useCallback((from: number, to: number) => {
     const { s, running } = live.current;
     if (s === null || running) return;
     if (s.rebaseMerges) return announce(TEXTS.rebaseMergesNote);
-    dispatch({ type: "move", from, to });
-    announce(TEXTS.moved(s.rows[from]!.oid, to + 1, s.rows.length));
+    change(s, { type: "move", from, to }, TEXTS.moved(s.rows[from]!.oid, to + 1, s.rows.length));
   }, []);
   const focusRow = useCallback((oid: string) => dispatch({ type: "focus", oid }), []);
   const openMenu = useCallback((request: MenuRequest) => {
@@ -311,6 +318,7 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
                     byId={byId}
                     active={s.active}
                     marks={review!.marks}
+                    remade={remade}
                     rebaseMerges={s.rebaseMerges}
                     off={running}
                     rowHeight={rowHeight}
@@ -345,6 +353,7 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
                         aria-keyshortcuts={KEYS.primary.aria}
                         className="min-h-[calc(var(--h-row)*3)] flex-1 resize-none rounded-sm border border-control-border bg-surface px-2 py-1.5 font-mono aria-invalid:border-2 aria-invalid:border-removed"
                         onChange={(event) => dispatch({ type: "message", draft: shown.field.draft, text: event.target.value, prefill: shown.field.prefill })}
+                        onFocus={() => shown.field.remade && dispatch({ type: "opened", draft: shown.field.draft })}
                         onCompositionStart={() => setComposing(true)}
                         onCompositionEnd={() => setComposing(false)}
                         onKeyDown={(event) => {
@@ -357,6 +366,7 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
                       />
                       <p id={ids.messageNote} className="text-muted-text">
                         {invalid === null ? null : <span className="block text-removed">{invalid}</span>}
+                        {shown.field.remade ? <span className="block text-warning">{TEXTS.messageRemade}</span> : null}
                         {TEXTS.messageNote}
                       </p>
                       {shown.source === null ? null : <p className="[overflow-wrap:anywhere]">{TEXTS.messageSource(shown.source.oid, shown.source.title)}</p>}

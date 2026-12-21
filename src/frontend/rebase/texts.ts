@@ -41,6 +41,8 @@ export const TEXTS = {
   messageOf: (oid: string) => `Message of ${shortId(oid)}`,
   messageGroup: "Message of the combined commit",
   messageNote: "Git removes comment lines from the message, as in its own editor.",
+  // Not approved yet.
+  messageRemade: "The commits of this message changed. Arbareto made the message again.",
   messageHint: "Set Reword or Squash to change a message.",
   messageHintMerges: "Set Reword to change a message.",
   messageSource: (oid: string, title: string) => `Git uses the message of ${shortId(oid)} ${title}.`,

@@ -1186,7 +1186,7 @@ caseTest("T023", "010 FR-020 and SC-005: Check out this commit on a clean tree a
       const from = service.runner.calls.length;
       const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
       expect({ fixture, choice, ...outcome(response), head: response.result!.head }).toEqual({ fixture, choice, ...SUCCEEDED, head: { state: "detached", oid: target } });
-      expect({ fixture, choice, checkout: steps(service, from).filter((a) => a[1] === "checkout") }).toEqual({ fixture, choice, checkout: [["--no-lazy-fetch", "checkout", "--no-recurse-submodules", "--detach", target, "--"]] });
+      expect({ fixture, choice, checkout: steps(service, from).filter((a) => a[1] === "checkout") }).toEqual({ fixture, choice, checkout: [["--no-lazy-fetch", "checkout", "--no-recurse-submodules", "--detach", `${target}^{commit}`, "--"]] });
     });
     for (const args of oracle[choice]!) git(o, args);
     expect({ fixture, choice, state: stateOf(f) }).toEqual({ fixture, choice, state: stateOf(o) });

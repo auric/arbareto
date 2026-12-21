@@ -173,8 +173,8 @@ describe("branches, merge, and rebase through the distro Git (quickstart.md Q9 t
       expect(outcome(await reviewRun(s, r, { action: "create-branch", name: "new-b", start, switchTo: true }))).toEqual(SUCCEEDED);
       expect(outcome(await reviewRun(s, r, { action: "rename-branch", ref: "refs/heads/unmerged", name: "renamed" }))).toEqual(SUCCEEDED);
       expect(steps(s, from)).toEqual([
-        [L, "branch", "--end-of-options", "new-a", start],
-        [L, "checkout", "--no-recurse-submodules", "-b", "new-b", start, "--"],
+        [L, "branch", "--end-of-options", "new-a", `${start}^{commit}`],
+        [L, "checkout", "--no-recurse-submodules", "-b", "new-b", `${start}^{commit}`, "--"],
         [L, "branch", "-m", "--end-of-options", "unmerged", "renamed"],
       ]);
       const rv = await token(s, r, { action: "delete-branch", ref: "refs/heads/feature/a/b" });

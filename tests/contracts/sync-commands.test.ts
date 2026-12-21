@@ -5,9 +5,13 @@ import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
 import * as sync from "../../src/git-service/sync-commands";
 import * as parsers from "../../src/git-service/sync-parsers";
+import { parseRefListing } from "../../src/git-service/sync-review";
+import { changes } from "../../src/git-service/sync";
 
 printOrigin("../../src/git-service/sync-commands.ts", import.meta.dir);
 printOrigin("../../src/git-service/sync-parsers.ts", import.meta.dir);
+printOrigin("../../src/git-service/sync-review.ts", import.meta.dir);
+printOrigin("../../src/git-service/sync.ts", import.meta.dir);
 
 // Contract Δ3 and plan.md D3 to D7: the argv vectors of `sync-commands.ts` (T014).
 
@@ -37,7 +41,7 @@ const READS: [string, string[], string[]][] = [
   ["remote get-url --push --all", sync.pushUrlArgs("origin"), [...R, "remote", "get-url", "--push", "--all", "--", "origin"]],
   ["lease count", sync.leaseCountArgs(T, HEAD, "sha1"), [...R, "rev-list", "--count", T, `^${HEAD}`]],
   ["lease subjects", sync.leaseCommitsArgs(T, HEAD, "sha1"), [...R, "rev-list", "--max-count=100", T, `^${HEAD}`]],
-  ["sync refs listing", sync.syncRefsArgs(), [...R, "for-each-ref", "--format=%(refname)%00%(objectname)"]],
+  ["sync refs listing", sync.syncRefsArgs(), [...R, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)"]],
   ["ahead and behind count", sync.aheadBehindArgs("4".repeat(64), U, "sha256"), [...R, "rev-list", "--left-right", "--count", `${"4".repeat(64)}...${U}`]],
   ["skip REBASE_HEAD exists", sync.rebaseHeadExistsArgs(), [...R, "show-ref", "--exists", "REBASE_HEAD"]],
   ["skip REBASE_HEAD object ID", sync.rebaseHeadArgs(), [...R, "show-ref", "--verify", "REBASE_HEAD"]],
@@ -264,5 +268,33 @@ describe("the REBASE_HEAD read of the skip review", () => {
     ];
     for (const text of malformed) expect(parse(text)).toBeNull();
     expect(parse(`${SHA1} REBASE_HEAD\n`, "sha256")).toBeNull();
+  });
+});
+
+// T099: the sync refs listing `%(refname) NUL %(objectname) NUL %(symref) LF`, and the effect compare of a symbolic ref by its target.
+describe("sync refs listing (T099)", () => {
+  const A = "a".repeat(40);
+  const B = "b".repeat(40);
+  const listing = (text: string) => parseRefListing(Buffer.from(text, "latin1"), "sha1");
+
+  test("exactly three fields per line", () => {
+    expect(listing(`refs/heads/main\0${A}\0\nrefs/remotes/o/HEAD\0${A}\0refs/remotes/o/main\n`)).toEqual({
+      oids: new Map([["refs/heads/main", A], ["refs/remotes/o/HEAD", A]]),
+      targets: new Map([["refs/remotes/o/HEAD", "refs/remotes/o/main"]]),
+    });
+    expect(listing(`refs/heads/main\0${A}\n`)).toBeNull();
+    expect(listing(`refs/heads/main\0${A}\0\0\n`)).toBeNull();
+  });
+
+  test("a symbolic ref changes only with its target, its creation, or its deletion", () => {
+    const of = (text: string) => listing(text)!;
+    const before = of(`refs/remotes/o/HEAD\0${A}\0refs/remotes/o/main\nrefs/remotes/o/main\0${A}\0\nrefs/remotes/o/topic\0${A}\0\n`);
+    const moved = of(`refs/remotes/o/HEAD\0${B}\0refs/remotes/o/main\nrefs/remotes/o/main\0${B}\0\nrefs/remotes/o/topic\0${A}\0\n`);
+    expect(changes(before, moved).map((c) => c.ref)).toEqual(["refs/remotes/o/main"]);
+    const retargeted = of(`refs/remotes/o/HEAD\0${A}\0refs/remotes/o/topic\nrefs/remotes/o/main\0${A}\0\nrefs/remotes/o/topic\0${A}\0\n`);
+    expect(changes(before, retargeted)).toEqual([{ ref: "refs/remotes/o/HEAD", oldObjectId: A, newObjectId: A }]);
+    const gone = of(`refs/remotes/o/main\0${A}\0\nrefs/remotes/o/topic\0${A}\0\n`);
+    expect(changes(gone, before).map((c) => c.ref)).toEqual(["refs/remotes/o/HEAD"]);
+    expect(changes(before, gone).map((c) => c.ref)).toEqual(["refs/remotes/o/HEAD"]);
   });
 });

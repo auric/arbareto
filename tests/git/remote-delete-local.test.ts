@@ -185,7 +185,7 @@ describeGit("combined remote and local branch delete (011 T010)", () => {
   caseTest(TASK, "§5 deadline first: a read at its deadline while an earlier sibling read still runs gives DEADLINE in each parallel review wave, and no process outlives the review", SHELL, async () => {
     const is = (subcommand: string, ...args: string[]) => (c: CallLike) => subcommandOf(c.arguments) === subcommand && args.every((arg) => c.arguments.includes(arg));
     const last = (subcommand: string, end: string, ...args: string[]) => (c: CallLike) => is(subcommand, ...args)(c) && c.arguments.at(-1) === end;
-    const refs = "--format=%(refname)%00%(objectname)";
+    const refs = "--format=%(refname)%00%(objectname)%00%(symref)";
     const unmerged = (c: CallLike) => is("rev-list", "--count", "--exclude=feature")(c) && !c.arguments.includes("--exclude=origin/feature");
     const remote = payloadOf(FEATURE);
     const combined = payloadOf(FEATURE, LOCAL);

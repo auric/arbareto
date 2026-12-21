@@ -29,7 +29,7 @@ export const unavailable = (reason: WorkbenchUnavailableReason, extra: Record<st
 export async function refTarget(ctx: ObserveContext, ref: string): Promise<Fact<string> | Refused> {
   const refs = await listRefs(ctx, ref);
   if (!("value" in refs)) return refs;
-  const oid = refs.value.get(refKey(ref));
+  const oid = refs.value.oids.get(refKey(ref));
   return oid === undefined ? { refused: "UNKNOWN_TARGET" } : { value: oid };
 }
 

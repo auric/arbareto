@@ -164,7 +164,7 @@ async function rangeFacts(ctx: ObserveContext, entries: TrustListing["entries"],
 
   // Step 6: the refs of the step 1 listing.
   const current = refKey(head.target);
-  const otherBranches = [...o.value.refs].filter(([key, oid]) => key.startsWith(HEADS) && key !== current && ids.has(oid)).map(([key]) => refText(key));
+  const otherBranches = [...o.value.refs.oids].filter(([key, oid]) => key.startsWith(HEADS) && key !== current && ids.has(oid)).map(([key]) => refText(key));
 
   // Step 7.
   const tracked = await trackedChanges(ctx);
@@ -311,7 +311,7 @@ async function startOutcome(q: WorkbenchContext, plans: string, planId: string, 
     if (end.refused !== null) return { event: { type: "no-effects", observed: "failed", code: end.refused }, result: { action: ACTION, outcome: "not-started" } };
     return { event: canceled ? { type: "no-effects", observed: "canceled" } : { type: "no-effects", observed: "failed", code: "GIT_FAILED" }, result: { action: ACTION, outcome: "not-started", ...tail } };
   }
-  const tip = o.value.refs.get(refKey(bound.head.branch));
+  const tip = o.value.refs.oids.get(refKey(bound.head.branch));
   if (tip === undefined) return { unknown: { code: "GIT_FAILED" }, result: {} };
   if (tip !== bound.head.oid) return { event: { type: "intended-effects-confirmed" }, result: { action: ACTION, outcome: "done", oldTip: bound.head.oid, newTip: tip } };
   return { event: { type: "intended-effects-confirmed" }, result: { action: ACTION, outcome: "unchanged", tip } };

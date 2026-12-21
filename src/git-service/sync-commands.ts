@@ -70,7 +70,7 @@ export function leaseCommitsArgs(tracking: string, head: string, objectFormat: O
 
 // Contract Δ3 `sync` protocol step 4: all refs, before and after the network step.
 export function syncRefsArgs(): string[] {
-  return read("for-each-ref", "--format=%(refname)%00%(objectname)");
+  return read("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)");
 }
 
 // git-rev-list(1) `--left-right --count`: "left TAB right", so the HEAD side is ahead.

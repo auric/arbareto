@@ -15,7 +15,7 @@ import { changedRefs, changes } from "./sync";
 import { remoteHeadArgs } from "./sync-commands";
 import { observe } from "./sync-integrate";
 import { parseSymref } from "./sync-parsers";
-import { readOut, readWave, refKey, refText } from "./sync-review";
+import { copyRefs, dropRef, readOut, readWave, refKey, refText } from "./sync-review";
 import { parseConfigListing, type ConfigEntry } from "./trust";
 import { localConfigArgs, mergedArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
@@ -164,7 +164,7 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
     if (!("value" in o)) return r.unknown(o, { action });
     const { refs, head, state, lock } = o.value;
     // Spec FR-039: the fresh listing gives the lists.
-    const fresh = (row: Row) => refs.get(refKey(row.ref));
+    const fresh = (row: Row) => refs.oids.get(refKey(row.ref));
     const failed = stop === null || stop.end.canceled ? null : { ref: stop.row.ref, reason: fresh(stop.row) !== undefined && fresh(stop.row) !== stop.row.oid ? ("moved" as const) : ("step-failed" as const) };
     const result = {
       action,
@@ -173,8 +173,8 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
       failed,
       untouched: order.filter((row) => fresh(row) !== undefined && row.ref !== failed?.ref).map((row) => row.ref),
     };
-    const expected = new Map(r.before.refs);
-    for (const row of order) expected.delete(refKey(row.ref));
+    const expected = copyRefs(r.before.refs);
+    for (const row of order) dropRef(expected, refKey(row.ref));
     const sameState = !lock && Bun.deepEquals(head, r.common.head, true) && state === r.common.operationState;
     conclude(
       r,

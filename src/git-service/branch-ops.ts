@@ -13,7 +13,7 @@ import { deleteFacts, heldElsewhere, readWorktrees, refTarget, unavailable, unre
 import type { Head } from "./snapshot";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
-import { refKey } from "./sync-review";
+import { copyRefs, dropRef, refKey, type RefListing } from "./sync-review";
 import { branchNameCheckArgs, createArgs, createSwitchArgs, deleteRefArgs, removeBranchSectionArgs, renameArgs } from "./workbench-commands";
 import { killed, registerWorkbenchAction, conclude, type StepEnd, type WorkbenchRun } from "./workbench-review";
 
@@ -55,7 +55,7 @@ export async function newName(ctx: ObserveContext, name: string): Promise<Fact<n
 }
 
 // Contract Δ3 `runWorkbench` step 4 for a ref action. `expect` holds the refs and HEAD that the action intends.
-export async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], expect: { refs: Map<string, string>; head: Head }): Promise<void> {
+export async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], expect: { refs: RefListing; head: Head }): Promise<void> {
   const settled = await r.reconcile(ends);
   if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action });
   const o = await observe(r.q, killed(ends));
@@ -92,7 +92,8 @@ registerWorkbenchAction("create-branch", {
     const ref = `${HEADS}${p.name}`;
     // git-branch(1) `branch.autoSetupMerge`: an object ID start point gets no upstream.
     const end = await r.step(p.switchTo ? createSwitchArgs(p.name, p.start, of) : createArgs(p.name, p.start, of), "branch");
-    const refs = new Map(r.before.refs).set(refKey(ref), p.start);
+    const refs = copyRefs(r.before.refs);
+    refs.oids.set(refKey(ref), p.start);
     await settle(r, "create-branch", [end], { refs, head: p.switchTo ? { state: "branch", target: ref, oid: p.start } : r.common.head });
   },
 });
@@ -117,9 +118,9 @@ registerWorkbenchAction("rename-branch", {
   started: () => "rename-branch",
   async run(r, p, b: { oid: string }) {
     const end = await r.step(renameArgs(short(p.ref), p.name), "branch");
-    const refs = new Map(r.before.refs);
-    refs.delete(refKey(p.ref));
-    refs.set(refKey(`${HEADS}${p.name}`), b.oid);
+    const refs = copyRefs(r.before.refs);
+    dropRef(refs, refKey(p.ref));
+    refs.oids.set(refKey(`${HEADS}${p.name}`), b.oid);
     // builtin/branch.c `copy_or_rename_branch` moves the HEAD of each worktree that holds the branch.
     const h = r.common.head;
     await settle(r, "rename-branch", [end], { refs, head: h.state !== "detached" && h.target === p.ref ? { ...h, target: `${HEADS}${p.name}` } : h });
@@ -155,8 +156,8 @@ registerWorkbenchAction("delete-branch", {
   started: () => "delete-branch",
   async run(r, p, b: DeleteBound) {
     const ends = await deleteSteps(r, p.ref, b);
-    const refs = new Map(r.before.refs);
-    refs.delete(refKey(p.ref));
+    const refs = copyRefs(r.before.refs);
+    dropRef(refs, refKey(p.ref));
     await settle(r, "delete-branch", ends, { refs, head: r.common.head });
   },
 });

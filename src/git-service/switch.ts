@@ -16,7 +16,7 @@ import { stashList } from "./stash";
 import { assumedOf, discardCandidates, ignoredFilesOf, ignoreRead, inTheWay, nestedVerdict, pathFacts, sortFacts, untrackedOf } from "./switch-check";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
-import { indexState, readOut, readWave, refKey } from "./sync-review";
+import { copyRefs, indexState, readOut, readWave, refKey } from "./sync-review";
 import { assumedArgs, changedPathsArgs, commitObjectArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashHeadsArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
 import { oidList, parseStashHeads, parseTrackedStatus, trackingRemotes } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
@@ -362,7 +362,7 @@ registerWorkbenchAction("switch", {
     // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
     if (!("value" in observed) || !("value" in status)) return r.unknown(firstEnd([observed, status].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action: "switch" });
     const o = observed.value;
-    const now = o.refs.get(refKey(STASH)) ?? null;
+    const now = o.refs.oids.get(refKey(STASH)) ?? null;
     let stash: { oid: string | null; state: string } | null = null;
     if (stashed !== null) {
       // A missing `refs/stash` holds no entry, and Git's `log -g` refuses it.
@@ -375,8 +375,8 @@ registerWorkbenchAction("switch", {
     const remedy = stash?.state === "kept-failed-apply" || stash?.state === "kept-failed-checkout" ? r.remedy("& {git} --no-lazy-fetch -C {root} stash apply {oid}", { oid: { kind: "commitId", text: stashed! } }) : undefined;
     const result = { action: "switch", head: o.head, refs: changedRefs(r.before.refs, o.refs), stash, conflicted: o.index.unmerged, ...(remedy === undefined ? {} : { remedy: { text: STASH_REMEDY_TEXT, command: remedy } }) };
     const intendedHead: Head = "detach" in t ? { state: "detached", oid: b.target } : { state: "branch", target: `${HEADS}${name}`, oid: b.target };
-    const expected = new Map(r.before.refs);
-    if ("track" in t) expected.set(refKey(`${HEADS}${name}`), b.target);
+    const expected = copyRefs(r.before.refs);
+    if ("track" in t) expected.oids.set(refKey(`${HEADS}${name}`), b.target);
     conclude(
       r,
       {

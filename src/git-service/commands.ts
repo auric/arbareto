@@ -154,7 +154,7 @@ export function markerPathArgs(): string[] {
 
 // Research.md R6: the bisect refs of the current worktree.
 export function bisectRefsArgs(): string[] {
-  return read("for-each-ref", "--format=%(refname)%00%(objectname)", "refs/bisect/");
+  return read("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "refs/bisect/");
 }
 
 // Research.md R4: git-bisect(1) "terms" prints one term and LF.

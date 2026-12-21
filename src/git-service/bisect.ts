@@ -110,7 +110,7 @@ export async function readBisect(ctx: BisectContext): Promise<Fact<BisectState> 
   // Contract Δ2 step 2. A missing `BISECT_TERMS` gives the default terms, but not with bisect refs (research.md R4).
   const terms = files.BISECT_TERMS;
   if (terms === null) return unknown;
-  if (terms === false && refs.size > 0) return unknown;
+  if (terms === false && refs.oids.size > 0) return unknown;
   if (terms !== false) {
     const [good, bad] = await Promise.all([termOf(ctx, "good"), termOf(ctx, "bad")]);
     for (const t of [good, bad]) if (t !== "unknown" && !("value" in t)) return t;
@@ -123,7 +123,7 @@ export async function readBisect(ctx: BisectContext): Promise<Fact<BisectState> 
   let bad: string | null = null;
   const good: string[] = [];
   const skip: string[] = [];
-  for (const [key, oid] of refs) {
+  for (const [key, oid] of refs.oids) {
     const name = key.slice(BISECT.length);
     if (!key.startsWith(BISECT)) return unknown;
     if (name === "bad") bad = oid;
@@ -324,6 +324,6 @@ async function runBisect(r: WorkbenchRun, action: "bisect-start" | "bisect-mark"
   const result = { action, head: o.head, refs: changedRefs(r.before.refs, o.refs), bisect: freshFact.value, ...(failed === null ? {} : { outputTail: failed.outputTail }) };
   const headChanged = !Bun.deepEquals(o.head, r.common.head, true);
   const changed = o.lock || result.refs.length > 0 || headChanged || o.index.fingerprint !== r.before.index.fingerprint || o.state !== r.before.state;
-  const done = intended === null ? headChanged : intended(freshFact.value, o.refs, o.head);
+  const done = intended === null ? headChanged : intended(freshFact.value, o.refs.oids, o.head);
   conclude(r, { done, intended: intended !== null, changed, canceled: settledEnd.canceled, failed }, result);
 }

@@ -152,18 +152,35 @@ export const mirrored = (entries: readonly ConfigEntry[], remote: string) => {
 export const pushesThroughHelper = (entries: readonly ConfigEntry[], remote: string, url: string): boolean =>
   urlHelper(url) !== null || url.startsWith("ftp://") || url.startsWith("ftps://") || entries.some((e) => e.key === `remote.${remote}.vcs`);
 
-// `for-each-ref --format=%(refname)%00%(objectname)`: keys are byte strings (`latin1`), so equal keys mean equal bytes.
-export function parseRefListing(bytes: Uint8Array, objectFormat: ObjectFormat): Map<string, string> | null {
+// A ref listing. `oids` holds the resolved object ID of each ref. `targets` holds the final target of each symbolic ref (`%(symref)`).
+export interface RefListing {
+  oids: Map<string, string>;
+  targets: Map<string, string>;
+}
+
+// A copy for an expected listing.
+export const copyRefs = (refs: RefListing): RefListing => ({ oids: new Map(refs.oids), targets: new Map(refs.targets) });
+
+// Removes one ref from an expected listing.
+export function dropRef(refs: RefListing, key: string): void {
+  refs.oids.delete(key);
+  refs.targets.delete(key);
+}
+
+// `for-each-ref --format=%(refname)%00%(objectname)%00%(symref)`: keys and targets are byte strings (`latin1`), so equal strings mean equal bytes.
+export function parseRefListing(bytes: Uint8Array, objectFormat: ObjectFormat): RefListing | null {
   const text = Buffer.from(bytes).toString("latin1");
-  const refs = new Map<string, string>();
-  if (text === "") return refs;
+  const oids = new Map<string, string>();
+  const targets = new Map<string, string>();
+  if (text === "") return { oids, targets };
   if (!text.endsWith("\n")) return null;
   for (const line of text.slice(0, -1).split("\n")) {
     const fields = line.split("\0");
-    if (fields.length !== 2 || !fields[0]!.startsWith("refs/") || !isObjectId(fields[1]!, objectFormat) || refs.has(fields[0]!)) return null;
-    refs.set(fields[0]!, fields[1]!);
+    if (fields.length !== 3 || !fields[0]!.startsWith("refs/") || !isObjectId(fields[1]!, objectFormat) || oids.has(fields[0]!)) return null;
+    oids.set(fields[0]!, fields[1]!);
+    if (fields[2] !== "") targets.set(fields[0]!, fields[2]!);
   }
-  return refs;
+  return { oids, targets };
 }
 
 // The listing key of a ref name that Git printed in UTF-8.
@@ -172,7 +189,7 @@ export const refKey = (name: string): string => Buffer.from(name, "utf8").toStri
 export const refText = (key: string): string => Buffer.from(key, "latin1").toString("utf8");
 
 // Contract Δ3 `sync` step 4 and Δ5: at most 100,000 records and 32 MiB. `pattern` narrows the listing to one ref and the refs below it.
-export async function listRefs(ctx: ObserveContext, pattern?: string): Promise<Fact<Map<string, string>>> {
+export async function listRefs(ctx: ObserveContext, pattern?: string): Promise<Fact<RefListing>> {
   if (pattern !== undefined && !isRefName(pattern)) return { code: "MALFORMED_GIT_OUTPUT" };
   const out = createCollector({ maxBytes: SYNC_REFS_BYTES, maxRecords: SYNC_REFS_RECORDS, separator: LF });
   const step = await stepOf(ctx, pattern === undefined ? syncRefsArgs() : [...syncRefsArgs(), pattern], out);
@@ -224,7 +241,7 @@ async function leaseOf(ctx: ObserveContext, trackingRef: string, head: string): 
   const objectFormat = ctx.workspace.objectFormat;
   const refs = await listRefs(ctx, trackingRef);
   if (!("value" in refs)) return refs;
-  const expect = refs.value.get(refKey(trackingRef));
+  const expect = refs.value.oids.get(refKey(trackingRef));
   if (expect === undefined) return { refused: "SYNC_UNAVAILABLE", reason: "no-lease" };
   const commits = await commitsOf(ctx, leaseCountArgs(expect, head, objectFormat), leaseCommitsArgs(expect, head, objectFormat));
   return "value" in commits ? { value: { trackingRef, expect, ...commits.value } } : commits;
@@ -514,7 +531,7 @@ async function observePull(ctx: ObserveContext, payload: Extract<ReviewPayload, 
   if (record.upstream === "") return unavailable("no-upstream");
   const refs = await listRefs(ctx, record.upstream);
   if (!("value" in refs)) return refs;
-  const objectId = refs.value.get(refKey(record.upstream)) ?? null;
+  const objectId = refs.value.oids.get(refKey(record.upstream)) ?? null;
   // A pull fetches the ref first. `integrate` has no fetch.
   if (objectId === null && payload.action === "integrate") return unavailable("upstream-gone");
   const modeConfig = Object.fromEntries(MODE_KEYS(branch).flatMap((key) => {

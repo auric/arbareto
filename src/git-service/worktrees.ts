@@ -17,7 +17,7 @@ import { deleteFacts, heldElsewhere, readWorktrees, refTarget, unavailable, type
 import type { Workspace } from "./registration";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
-import { readOut, refKey } from "./sync-review";
+import { copyRefs, dropRef, readOut, refKey, type RefListing } from "./sync-review";
 import { refCommit } from "./switch";
 import { worktreeAddExistingArgs, worktreeAddNewArgs, worktreeAddTrackArgs, worktreeIndexArgs, worktreeLayoutArgs, worktreePruneArgs, worktreeRemoveArgs, worktreeStatusArgs } from "./workbench-commands";
 import { parseWorktreeStatus, trackingRemotes, type WorktreeRecord } from "./workbench-parsers";
@@ -114,7 +114,7 @@ export async function openWorktreeTarget(ctx: ObserveContext, bound: { context: 
 const fits = (ctx: ObserveContext, policy: EnvironmentPolicy, args: string[]) => stepUnits(ctx, policy, args) <= WINDOWS_COMMAND_LINE_UNITS;
 
 // Contract Δ3 `runWorkbench` step 4 with the worktree list. `took`: the fresh list shows the worktree effect of the action.
-async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], expect: { refs: Map<string, string>; done: boolean; took: (after: readonly WorktreeRecord[]) => boolean }): Promise<void> {
+async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], expect: { refs: RefListing; done: boolean; took: (after: readonly WorktreeRecord[]) => boolean }): Promise<void> {
   const settled = await r.reconcile(ends);
   if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action });
   const o = await observe(r.q, killed(ends));
@@ -220,8 +220,8 @@ registerWorkbenchAction<"worktree-add", AddBound>("worktree-add", {
     const end = await r.step(addArgs(p, b.path, w.objectFormat), "worktree", { context });
     const pb = p.branch;
     const ref = "existing" in pb ? pb.existing : `${HEADS}${"track" in pb ? pb.track.name : pb.new}`;
-    const refs = new Map(r.before.refs);
-    if (!("existing" in p.branch)) refs.set(refKey(ref), b.oid);
+    const refs = copyRefs(r.before.refs);
+    if (!("existing" in p.branch)) refs.oids.set(refKey(ref), b.oid);
     // Git prints its own form of the new path, so the record that holds the branch at the bound commit shows the add.
     await settle(r, "worktree-add", [end], { refs, done: true, took: (after) => after.some((x) => x.branchKey === refKey(ref) && x.head === b.oid) });
   },
@@ -444,8 +444,8 @@ registerWorkbenchAction<"worktree-remove", RemoveBound>("worktree-remove", {
         deleted = true;
       }
     }
-    const refs = new Map(r.before.refs);
-    if (b.branch !== null) refs.delete(refKey(b.record.branch!));
+    const refs = copyRefs(r.before.refs);
+    if (b.branch !== null) dropRef(refs, refKey(b.record.branch!));
     await settle(r, "worktree-remove", ends, { refs, done: deleted, took: (after) => !after.some((x) => x.path === path) });
   },
 });

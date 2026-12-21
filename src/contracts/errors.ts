@@ -53,7 +53,7 @@ export const ERROR_CODES_BY_CATEGORY = {
   // Feature 018 contract Δ3 `setUpdateCheck`. The contract gives this code no 001 category.
   update: ["UNAVAILABLE_LOCAL_BUILD"],
   // Feature 020 contract Δ8. The contract gives these codes no 001 category.
-  commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED", "IDENTITY_MISSING"],
+  commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED"],
   // Feature 019 and 026 contracts/operations.md: a WSL repository refuses an operation that has no WSL probe script yet.
   wslRoute: ["WSL_UNSUPPORTED"],
 } as const;

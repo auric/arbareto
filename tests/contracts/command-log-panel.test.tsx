@@ -183,6 +183,16 @@ describe("T021 View menu and rows (FR-004, FR-007, plan.md D3)", () => {
     expect(reads(double)[0]!.args[0]).toMatchObject({ after: expect.any(Number) });
   });
 
+  test("T064: the time cell and the copied time use the medium time format of the locale", async () => {
+    records = [record(1, ["status"])];
+    await mount();
+    await openPanel();
+    const time = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }).format(records[0]!.startedAt);
+    expect(rows()[0]!.children[0]!.textContent).toBe(time);
+    await click(button("Copy all", panel()!));
+    expect(copied.at(-1)!.split("\t")[0]).toBe(time);
+  });
+
   test("rows list the records newest first with the repository, command, exit code, end, and duration", async () => {
     records = [record(1, ["status", "--porcelain=v2"]), record(2, ["fetch", "origin"], { exitCode: 128, durationMs: 340, policy: "remote" })];
     await mount();

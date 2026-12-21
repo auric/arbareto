@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { Fragment, useCallback, useEffect, useId, useRef, type ComponentProps, type ReactElement } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactElement } from "react";
 import { isEditable } from "../keyboard/shortcuts";
 import { RunningTooltip } from "./running-tooltip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -122,6 +122,7 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
 /** D16 "Geometry": icon, label, the Muted reason of an unavailable item, then the key column, on one line. The texts wrap only beyond the menu width cap. */
 function Item({ item, below, close }: { item: ActionItem; below: boolean; close(): void }) {
   const reasonId = useId();
+  const [byArrow, setByArrow] = useState(false);
   const reason = item.reason ?? null;
   const quiet = reason !== null && item.running === true;
   const content = (
@@ -169,7 +170,8 @@ function Item({ item, below, close }: { item: ActionItem; below: boolean; close(
   }
   const radio = item.radio;
   return (
-    <DropdownMenuSub>
+    // plan.md "Motion": Base UI sets data-instant for Enter and Space, but not for an arrow key (`list-navigation`).
+    <DropdownMenuSub onOpenChange={(open, details) => open && setByArrow(details.reason === "list-navigation")}>
       <Tip reason={tip}>
         <DropdownMenuSubTrigger
           disabled={reason !== null}
@@ -184,7 +186,7 @@ function Item({ item, below, close }: { item: ActionItem; below: boolean; close(
           {content}
         </DropdownMenuSubTrigger>
       </Tip>
-      <DropdownMenuSubContent aria-label={item.label} className="w-auto max-w-[calc(100vw-32px)] min-w-[200px]">
+      <DropdownMenuSubContent {...(byArrow ? { "data-instant": "" } : {})} aria-label={item.label} className="w-auto max-w-[calc(100vw-32px)] min-w-[200px]">
         {radio === undefined ? (
           item.items!.map((child) => <Item key={child.label} item={child} below={false} close={close} />)
         ) : (

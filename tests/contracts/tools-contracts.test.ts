@@ -195,7 +195,7 @@ describe("Δ3 and Δ4 update operations", () => {
     expect(await ask({})).toMatchObject({ state: "rejected", code: "INVALID_REQUEST" });
     expect(urls).toEqual([]);
     expect(await ask(FACTS)).toMatchObject({ state: "succeeded", result: { result: "available", version: "0.1.8" } });
-    expect(urls).toEqual(["https://api.github.com/repos/auric/arbareto/releases"]);
+    expect(urls).toEqual(["https://api.github.com/repos/auric/arbareto/releases?per_page=100"]);
   });
 });
 

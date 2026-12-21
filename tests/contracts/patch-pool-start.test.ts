@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { DiffHunksRenderer } from "@pierre/diffs";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import { singularPatch } from "../../src/frontend/changes/hunk-mapping";
@@ -12,7 +12,13 @@ import { printOrigin } from "../origin";
 // 016 T039 and T040, 005 T139: `PoolReady` of PatchView.tsx relies on these facts of the installed `@pierre/diffs`. An upgrade that changes one turns this file red.
 
 printOrigin("../../node_modules/@pierre/diffs/dist/worker/WorkerPoolManager.js", import.meta.dir);
+printOrigin("../../src/frontend/changes/PatchPool.tsx", import.meta.dir);
+// Only Vite resolves the worker URL.
+mock.module("@pierre/diffs/worker/worker.js?worker&url", () => ({ default: "worker.js" }));
 registerDom();
+const { act, createElement } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const PatchPool = (await import("../../src/frontend/changes/PatchPool")).default;
 
 const PATCH = ["diff --git a/a.txt b/a.txt", "index 1..2 100644", "--- a/a.txt", "+++ b/a.txt", "@@ -1 +1 @@", "-a", "+b", ""].join("\n");
 type Message = { type: string; id: string };
@@ -76,13 +82,23 @@ describe("the start of the Pierre worker pool", () => {
     }
   });
 
-  test("the default limit of the worker start is 10 seconds. PatchPool sets no other limit (T039)", async () => {
+  test("PatchPool starts two workers with the 10 second limit of Pierre (T039)", async () => {
     const timer = spyOn(globalThis, "setTimeout");
+    const original = globalThis.Worker;
+    globalThis.Worker = class extends FakeWorker {
+      constructor() {
+        super(true);
+      }
+    } as unknown as typeof Worker;
+    const root = createRoot(document.createElement("div"));
     try {
-      const p = start(true);
-      await p.initialize();
-      expect(timer.mock.calls.map((c) => c[1])).toContain(10_000);
+      await act(async () => root.render(createElement(PatchPool)));
+      for (let i = 0; i < 200 && !timer.mock.calls.some((c) => c[1] === 10_000); i++) await Bun.sleep(10);
+      expect(workers).toHaveLength(2);
+      expect(timer.mock.calls.filter((c) => c[1] === 10_000)).toHaveLength(1);
     } finally {
+      await act(async () => root.unmount());
+      globalThis.Worker = original;
       timer.mockRestore();
     }
   });

@@ -157,7 +157,8 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
     void inspection.selectFile(fileId);
   };
   const list = listed ? <ComparisonList entries={sorted} total={result.entries.length} selectedId={file?.fileId ?? null} profile={profile} panes={panes} onPanes={onPanes} onSelect={selectEntry} /> : null;
-  const diff = listed ? <CommitDiff entry={selected} file={file?.state === "loading" ? (file.previous ?? file) : file} change={change} submodules={submodules} /> : null;
+  const kept = file?.state === "loading" ? file.previous : undefined;
+  const diff = listed ? <CommitDiff entry={selected} file={kept ?? file} reading={kept !== undefined} change={change} submodules={submodules} /> : null;
   const body =
     profile === "constrained" ? (
       <div className="flex min-h-0 flex-1 flex-col">

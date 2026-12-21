@@ -39,7 +39,8 @@ use crate::schema::trust_reply::ConfirmRunReplyResult;
 use crate::schema::{self, reply, trust_request::TrustRequest};
 use crate::settings::{
     self, BackgroundFetch, BackgroundRemotes, Confirm, Damaged, KeyFile, Marker, Markers, SavedGit,
-    Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice, SyncSettings, Trust,
+    Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice, SyncSettings,
+    TerminalChoice, Trust,
 };
 use crate::spawn::{Input, SpawnRequest, spawn};
 use crate::update_check::{self, Step};
@@ -274,6 +275,14 @@ impl Service {
                 .as_ref()
                 .and_then(|me| me.stores.get())
                 .map(|stores| lock(&stores.settings).sync.clone())
+                .unwrap_or_default()
+        }));
+        let me = Arc::downgrade(&service);
+        service.requests.set_terminal_choice(Box::new(move || {
+            me.upgrade()
+                .as_ref()
+                .and_then(|me| me.stores.get())
+                .map(|stores| lock(&stores.settings).terminal)
                 .unwrap_or_default()
         }));
         let me = Arc::downgrade(&service);
@@ -1006,6 +1015,20 @@ fn answer(
         settings.switch_choice = choice;
         let _ = settings::save(&stores.settings_path, &settings);
         return Ok(Some(settings_result(&settings)));
+    }
+    // Feature 018 contract Δ3 and data-model §2. The font entries join with their settings (T031 to T034).
+    if operation == "readToolSettings" {
+        let settings = lock(&stores.settings);
+        return Ok(Some(
+            json!({ "terminal": settings.terminal.text(), "updateCheck": settings.update_check }),
+        ));
+    }
+    if operation == "setTerminal" {
+        let terminal = TerminalChoice::parse(&payload["terminal"]).ok_or(INVALID)?;
+        let mut settings = lock(&stores.settings);
+        settings.terminal = terminal;
+        let _ = settings::save(&stores.settings_path, &settings);
+        return Ok(Some(json!({ "ok": true })));
     }
     // Feature 027 contract Δ2 `setBackgroundFetch`: data-model §1. A value outside its range writes nothing.
     if operation == "setBackgroundFetch" {
@@ -3463,6 +3486,40 @@ mod tests {
             ),
             Err(Ended::Rejected("INVALID_REQUEST"))
         );
+    }
+
+    /// Feature 018 contract Δ3 and T029: `setTerminal` stores one of the four choices, and `readToolSettings` answers data-model §2.
+    #[test]
+    fn set_terminal_stores_the_choice_that_read_tool_settings_answers() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let shell = Shell::new();
+        let send = |operation: &str, payload: Value| {
+            answer(&shell.stores, &Fake::default(), &[], operation, &payload)
+        };
+        assert_eq!(
+            send("readToolSettings", json!({})),
+            Ok(Some(
+                json!({ "terminal": "windowsTerminal", "updateCheck": false })
+            ))
+        );
+        for terminal in ["pwsh", "windowsPowerShell", "gitBash", "windowsTerminal"] {
+            assert_eq!(
+                send("setTerminal", json!({ "terminal": terminal })),
+                Ok(Some(json!({ "ok": true })))
+            );
+            assert_eq!(
+                send("readToolSettings", json!({})),
+                Ok(Some(json!({ "terminal": terminal, "updateCheck": false })))
+            );
+            let stored = settings::load(&shell.stores.settings_path).terminal;
+            assert_eq!(stored.text(), terminal);
+        }
+        for payload in [json!({ "terminal": "cmd.exe" }), json!({})] {
+            assert_eq!(
+                send("setTerminal", payload),
+                Err(Ended::Rejected("INVALID_REQUEST"))
+            );
+        }
     }
 
     // ---- Feature 027 native steps (contract Δ2, data-model §1) ----

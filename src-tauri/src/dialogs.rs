@@ -1169,30 +1169,35 @@ impl Native for Dialogs {
     }
 
     fn search_path(&self) -> Option<PathBuf> {
-        // An empty `lpPath` would not search; a null one would search other directories.
-        let path = std::env::var_os("PATH").filter(|path| !path.is_empty())?;
-        let mut found = vec![0u16; PATH_UNITS + 1];
-        // SAFETY: both strings live for the call, and the buffer length is its slice length.
-        let length = unsafe {
-            SearchPathW(
-                &HSTRING::from(path.as_os_str()),
-                w!("git.exe"),
-                PCWSTR::null(),
-                Some(&mut found),
-                None,
-            )
-        } as usize;
-        // A length at or above the buffer size is the size that the call needs.
-        if length == 0 || length >= found.len() {
-            return None;
-        }
-        let found = PathBuf::from(OsString::from_wide(&found[..length]));
-        found.is_absolute().then_some(found)
+        search_path("git.exe")
     }
 
     fn program_files(&self) -> Option<PathBuf> {
         std::env::var_os("ProgramFiles").map(PathBuf::from)
     }
+}
+
+/// The first `name` in the folders of PATH (`SearchPathW`).
+pub(crate) fn search_path(name: &str) -> Option<PathBuf> {
+    // An empty `lpPath` would not search; a null one would search other directories.
+    let path = std::env::var_os("PATH").filter(|path| !path.is_empty())?;
+    let mut found = vec![0u16; PATH_UNITS + 1];
+    // SAFETY: both strings live for the call, and the buffer length is its slice length.
+    let length = unsafe {
+        SearchPathW(
+            &HSTRING::from(path.as_os_str()),
+            &HSTRING::from(name),
+            PCWSTR::null(),
+            Some(&mut found),
+            None,
+        )
+    } as usize;
+    // A length at or above the buffer size is the size that the call needs.
+    if length == 0 || length >= found.len() {
+        return None;
+    }
+    let found = PathBuf::from(OsString::from_wide(&found[..length]));
+    found.is_absolute().then_some(found)
 }
 
 #[cfg(test)]
@@ -2426,6 +2431,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(
@@ -2460,6 +2466,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
@@ -2493,6 +2500,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
@@ -2527,6 +2535,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(
@@ -2551,6 +2560,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(startup_context(&settings, &contexts, Instant::now()), None);
@@ -2571,6 +2581,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         let chosen = restore_workspace(&settings, &contexts, Instant::now());

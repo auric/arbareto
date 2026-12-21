@@ -88,6 +88,7 @@ import { isTrustReport, READS_TRUST_TEXT, ReadsTrustNotice, SaveFailedNotice, sh
 import type { TrustAction } from "../../contracts/channel";
 import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
 import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
+import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
 import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
 import { folderName, RepositorySwitcher } from "./RepositorySwitcher";
 import { hasMarkers, RecoveryMarkers } from "../boot/BootView";
@@ -207,6 +208,10 @@ export type WorkbenchBridge = RequestBridge &
     | "readCommandLog"
     | "clearCommandLog"
     | "saveTextFile"
+    | "openTerminal"
+    | "openRepositoryFolder"
+    | "readToolSettings"
+    | "setTerminal"
     | "setBackgroundTarget"
     | "setBackgroundFetch"
   >;
@@ -1226,6 +1231,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [notice, setNotice] = useState<ReactNode>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [paneStatus, setPaneStatus] = useState<string | null>(null);
+  // Feature 018 plan.md D5: the PROGRAM_MISSING text that offers "Terminal settings" while the pane status shows it.
+  const [programMissing, setProgramMissing] = useState<string | null>(null);
   // Feature 013 SC-010 busy state (B1): a file tool request from its key to the clear point of plan.md D12 "Busy line".
   const [busyLine, setBusyLine] = useState<{ text: string } | null>(null);
   // Feature 013 data-model §10: the open diff tools of each running `openDifftool` by operation ID.
@@ -1290,6 +1297,14 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const openSettings = () => {
     setMainPanel(null);
     store.setView(viewKey, "settings");
+  };
+  const openTool = async (operation: "openTerminal" | "openRepositoryFolder", target: { repositoryId: string }) => {
+    setPaneStatus(null);
+    const response = await bridge[operation](target);
+    const refused = openToolText(operation, response);
+    if (refused === null) return;
+    setPaneStatus(refused);
+    if (response.code === "PROGRAM_MISSING") setProgramMissing(refused);
   };
   // Feature 003 FR-034 and data-model §11: the `sync` with a kept connect target that the connect row offers, with its repository.
   const [connect, setConnect] = useState<{ repositoryId: string; operationId: string; name: string } | null>(null);
@@ -3143,6 +3158,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                         ignore.open(target);
                       }
                 }
+                onOpenTerminal={repositoryId === null ? undefined : () => void openTool("openTerminal", { repositoryId })}
+                onOpenInExplorer={repositoryId === null ? undefined : () => void openTool("openRepositoryFolder", { repositoryId })}
                 onOpenChange={onMenuOpen("repository")}
                 finalFocus={finalFocus}
               />
@@ -3401,6 +3418,19 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             notice={statusText}
             background={background}
           >
+            {paneStatus === null || paneStatus !== programMissing ? null : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPaneStatus(null);
+                  setMainPanel(null);
+                  store.setView(viewKey, "settings", { page: TOOLS_PAGE });
+                }}
+              >
+                Terminal settings
+              </Button>
+            )}
             {trust === null || state.repository === null || !showsChip(trust.report) ? null : (
               <TrustChip report={trust.report} running={running} onTrust={() => void approveTrust("repository")} onStop={(trustId) => void stopTrusting(trustId)} />
             )}

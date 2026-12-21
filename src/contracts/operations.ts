@@ -97,6 +97,10 @@ export const OPERATION_NAMES = [
   "readCommandLog",
   "clearCommandLog",
   "saveTextFile",
+  "openTerminal",
+  "openRepositoryFolder",
+  "readToolSettings",
+  "setTerminal",
   // Feature 020 contract Δ4 to Δ7.
   "readCommitIdentity",
   "readEarlierMessages",
@@ -163,6 +167,8 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "readUpdateStatus",
   "setUpdateCheck",
   "saveTextFile",
+  "readToolSettings",
+  "setTerminal",
   // Feature 027 contract Δ2.
   "setBackgroundFetch",
 ];

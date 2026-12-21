@@ -124,6 +124,7 @@ import {
   SubmoduleUrl,
 } from "./submodules";
 import { tagNameRefusal } from "./tag-name";
+import { SetTerminalPayload } from "./tools";
 import { CheckUpdateRequest, VERSION_PATTERN } from "./update-check";
 
 export { DEFAULT_VIEW, DiffView, isDefaultView } from "./diff-view";
@@ -763,6 +764,12 @@ const ReadCommandLog = op("readCommandLog", {}, ReadCommandLogPayload);
 const ClearCommandLog = op("clearCommandLog", {}, ClearCommandLogPayload);
 // Feature 018 contract Δ3: the renderer sends no path. The shell shows its Save dialog and writes the text.
 const SaveTextFile = op("saveTextFile", {}, SaveTextFilePayload);
+// Feature 018 contract Δ1: the renderer names only the repository. It sends no program, folder, or argument.
+const OpenTerminal = op("openTerminal", { repositoryId: Identifier }, empty());
+const OpenRepositoryFolder = op("openRepositoryFolder", { repositoryId: Identifier }, empty());
+// Feature 018 contract Δ3 and data-model §2.
+const ReadToolSettings = op("readToolSettings", {}, empty());
+const SetTerminal = op("setTerminal", {}, SetTerminalPayload);
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
 // Feature 020 contract Δ4 to Δ7. A registered workspace is one worktree, so the snapshot target names the worktree.
@@ -942,6 +949,10 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadCommandLog,
   ClearCommandLog,
   SaveTextFile,
+  OpenTerminal,
+  OpenRepositoryFolder,
+  ReadToolSettings,
+  SetTerminal,
   ReadCommitIdentity,
   ReadEarlierMessages,
   ReadCommitTemplate,
@@ -998,6 +1009,8 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   ReadUpdateStatus,
   SetUpdateCheck,
   SaveTextFile,
+  ReadToolSettings,
+  SetTerminal,
   // Feature 027 contract Δ2.
   SetBackgroundFetch,
 ]);
@@ -1073,6 +1086,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   // Feature 018 contract Δ1.
   ReadCommandLog,
   ClearCommandLog,
+  OpenTerminal,
+  OpenRepositoryFolder,
   ReadCommitIdentity,
   ReadEarlierMessages,
   ReadCommitTemplate,

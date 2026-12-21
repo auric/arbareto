@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 93] = [
+pub const OPERATIONS: [&str; 97] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -113,6 +113,10 @@ pub const OPERATIONS: [&str; 93] = [
     "readCommandLog",
     "clearCommandLog",
     "saveTextFile",
+    "openTerminal",
+    "openRepositoryFolder",
+    "readToolSettings",
+    "setTerminal",
     // Feature 020 contract Δ4 to Δ7.
     "readCommitIdentity",
     "readEarlierMessages",
@@ -139,7 +143,7 @@ pub const OPERATIONS: [&str; 93] = [
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 29] = [
+const NATIVE_FIRST: [&str; 31] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -175,12 +179,14 @@ const NATIVE_FIRST: [&str; 29] = [
     "readUpdateStatus",
     "setUpdateCheck",
     "saveTextFile",
+    "readToolSettings",
+    "setTerminal",
     // Feature 027 contract Δ2.
     "setBackgroundFetch",
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
-const NATIVE_ANSWERS: [&str; 17] = [
+const NATIVE_ANSWERS: [&str; 19] = [
     "listRecentRepositories",
     "removeRecentRepository",
     "readSyncSettings",
@@ -199,6 +205,8 @@ const NATIVE_ANSWERS: [&str; 17] = [
     "readUpdateStatus",
     "setUpdateCheck",
     "saveTextFile",
+    "readToolSettings",
+    "setTerminal",
     // Feature 027 contract Δ2.
     "setBackgroundFetch",
 ];
@@ -1548,6 +1556,48 @@ pub async fn save_text_file(
 }
 
 #[tauri::command]
+pub async fn open_terminal(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "openTerminal", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_repository_folder(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(
+        webview,
+        &ipc,
+        "openRepositoryFolder",
+        request.body().clone(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn read_tool_settings(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readToolSettings", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_terminal(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setTerminal", request.body().clone()).await
+}
+
+#[tauri::command]
 pub async fn set_background_target(
     webview: Webview,
     ipc: State<'_, Arc<Ipc>>,
@@ -2468,6 +2518,8 @@ mod tests {
                 json!({ "target": "tag", "version": "0.1.8" }),
             ),
             ("readUpdateStatus", json!({})),
+            ("readToolSettings", json!({})),
+            ("setTerminal", json!({ "terminal": "gitBash" })),
             ("setUpdateCheck", json!({ "enabled": true })),
             (
                 "saveTextFile",
@@ -2490,7 +2542,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(*native.prepares.lock().expect("prepares"), 14);
+        assert_eq!(*native.prepares.lock().expect("prepares"), 18);
         assert!(
             native.prepared.lock().expect("prepared").is_empty(),
             "no prepare step"

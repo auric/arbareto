@@ -26,7 +26,7 @@ const TEST_TIMEOUT_MS = 30_000;
 const MIB = 1024 * 1024;
 const FRAME_KINDS = ["public", "process", "mutation", "trust", "handshake"];
 const TERMINAL = ["succeeded", "limited", "failed", "canceled", "completed-with-effects", "failed-with-effects", "unknown", "rejected"];
-// Contract §9 codes, the feature 002 to 006 contract Δ9 codes, the feature 007 contracts/release.md §5 codes, the feature 018 contract Δ3 code, the feature 020 contract Δ8 codes, and the feature 019 contract codes, with the 2026-12-16 code WSL_UNSUPPORTED.
+// Contract §9 codes, the feature 002 to 006 contract Δ9 codes, the feature 007 contracts/release.md §5 codes, the feature 018 contract Δ1 and Δ3 codes, the feature 020 contract Δ8 codes, and the feature 019 contract codes, with the 2026-12-16 code WSL_UNSUPPORTED.
 const ERROR_CODES = new Set(
   (
     "AMEND_PUSH_REFUSED FIXUP_NOT_CONTAINED IDENTITY_MISSING " +
@@ -36,7 +36,7 @@ const ERROR_CODES = new Set(
     "BLAME_UNAVAILABLE SUBMODULE_UNAVAILABLE " +
     "DICTIONARY_UNAVAILABLE " +
     "RELEASE_LINK_UNAVAILABLE RELEASE_LINK_OPEN_FAILED " +
-    "UNAVAILABLE_LOCAL_BUILD " +
+    "UNAVAILABLE_LOCAL_BUILD PROGRAM_MISSING FOLDER_MISSING START_FAILED " +
     "REVISION_NOT_RESOLVED INVALID_REVISION_TEXT DATE_FILTER_UNSUPPORTED " +
     "WSL_UNSUPPORTED " +
     "INVALID_REQUEST PROTOCOL_VERSION UNKNOWN_OPERATION UNKNOWN_TARGET FRAME_LIMIT BUSY WORKSPACE_LIMIT " +

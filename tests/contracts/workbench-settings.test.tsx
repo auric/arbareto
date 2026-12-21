@@ -636,6 +636,49 @@ describe("the proxy key (feature 018 US4)", () => {
     const holders = [...document.querySelectorAll("*")].filter((e) => [...e.attributes].some((a) => a.value.includes("secretpw")) || (e instanceof HTMLInputElement && e.value.includes("secretpw")));
     expect(holders.every((e) => e === field())).toBe(true);
   });
+
+  async function refusedDraft(draft: string, stored?: string) {
+    const r = await render();
+    await page("Advanced");
+    await scope("local");
+    const input = field();
+    input.focus();
+    await type(input, draft);
+    await press(input, "s", { ctrlKey: true });
+    if (stored !== undefined) r.double.git = gitSettings({ "http.proxy": configValue("http.proxy", [local(stored)], { local: "credentials-in-value" }) });
+    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "credentials-in-value" } });
+    return { r, input };
+  }
+  const statuses = () => [...content().querySelectorAll('[role="status"]')].map((s) => text(s));
+
+  // Control mutation: the reload after a save remounts the rows.
+  test("after a refused save, the focus stays in the field, and Ctrl+S acts again", async () => {
+    const { r, input } = await refusedDraft("http://u:pw@proxy.invalid");
+    expect(document.activeElement).toBe(input);
+    expect(input).toBe(field());
+    await press(document.activeElement!, "s", { ctrlKey: true });
+    expect(r.double.of("reviewWorkbench")).toHaveLength(2);
+  });
+
+  test("the refusal text goes away after a page change and after a scope change", async () => {
+    for (const leave of [() => page("Fetch"), () => scope("global")]) {
+      await refusedDraft("http://u:pw@proxy.invalid");
+      expect(statuses()).toContain(REFUSAL);
+      await leave();
+      expect(text(view())).not.toContain(REFUSAL);
+      await page("Advanced");
+      await scope("local");
+      expect(text(view())).not.toContain(REFUSAL);
+      for (const unmount of roots.splice(0)) await unmount();
+    }
+  });
+
+  test("a clean value gets the read-only reason when the stored value holds credentials", async () => {
+    await refusedDraft("http://proxy.invalid:3128", "<redacted>@proxy.invalid");
+    expect(statuses()).toContain("This value holds credentials. Change it in a terminal.");
+    expect(text(view())).not.toContain(REFUSAL);
+    expect(text(row("http.proxy"))).toContain("Was: <redacted>@proxy.invalid");
+  });
 });
 
 describe("app settings (FR-066, FR-068, O-7)", () => {

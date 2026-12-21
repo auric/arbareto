@@ -2762,7 +2762,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown || branches.panel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
-  // Feature 026 plan.md D5: a working-tree match shows the "Working file" pane in the dock. Task T033 replaces this stand-in with the 014 content renderer.
+  // Feature 026 plan.md D5: a working-tree match shows the "Working file" pane in the dock. The 014 content renderer shows its lines (task T033).
   const workingPane = searchOpen && workingFileShown && !blameOpen && !inCommitView && pushPanel === null;
   // Feature 016 spec FR-033 and FR-036a: the comparison takes the details pane, also with no History row selected.
   const comparisonShown = !inCommitView && pushPanel === null && !blameOpen && compareShown !== null;

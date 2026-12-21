@@ -509,23 +509,75 @@ describe("026 search view: the working-file read (plan.md D5, contract Δ2)", ()
     expect(pane.querySelector("[data-marked]")).toBeNull();
   });
 
-  test("a second click on the open match reads the file again and drops the earlier content", async () => {
+  /** The pane with the loaded match 1:0, which is the last row. */
+  async function openLast() {
     const m = await mount(WORKING);
     const { pane, call } = await selectWorking(m);
-    const reads = () => m.d.calls.filter((c) => c.operation === "readWorkingFile");
-    // While the first read runs, the click sends no other read.
-    await click(m.host.querySelector('[data-match="0:1"]')!);
-    expect(reads()).toHaveLength(1);
     await act(async () => call.resolve(succeeded(working("same"), ReadWorkingFileResult)));
-    await settle();
-    expect(pane.querySelectorAll("[data-line]")).toHaveLength(3);
-    await click(m.host.querySelector('[data-match="0:1"]')!);
+    const last = () => [...m.host.querySelectorAll<HTMLElement>('[role="treeitem"]')].at(-1)!;
+    await click(last());
+    const reads = () => m.d.calls.filter((c) => c.operation === "readWorkingFile");
+    const answer = async (at: number, result: object) => {
+      await act(async () => reads()[at]!.resolve(succeeded({ ...working("same"), ...result }, ReadWorkingFileResult)));
+      await settle();
+    };
+    await answer(1, { content: b64("old\n"), lines: 1, lineState: "beyond" });
+    return { m, pane, reads, answer, last };
+  }
+
+  // Control mutation: `openMenu` or `move` selects an open match again.
+  test("a right-click on the open match and the end keys on the last match read nothing", async () => {
+    const { pane, reads, last } = await openLast();
+    const line = pane.querySelector("[data-line]");
+    last().focus();
+    for (const k of ["ArrowDown", "End", "PageDown"]) await key(last(), k);
+    await act(async () => void last().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
     await settle();
     expect(reads()).toHaveLength(2);
-    expect(pane.querySelector("[data-line]")).toBeNull();
-    await act(async () => reads()[1]!.resolve(succeeded({ pathBytes: b64("src/auth/login.ts"), state: "missing" }, ReadWorkingFileResult)));
+    expect(line).not.toBeNull();
+    expect(pane.querySelector("[data-line]")).toBe(line);
+  });
+
+  test("a click and Enter on the open match read the file again and keep the content until the read ends", async () => {
+    const { pane, reads, answer, last } = await openLast();
+    await click(last());
+    expect(reads()).toHaveLength(3);
+    expect(text(pane)).toContain("old");
+    await answer(2, { content: b64("new\n"), lines: 1, lineState: "beyond" });
+    expect(text(pane)).toContain("new");
+    expect(text(pane)).not.toContain("old");
+    last().focus();
+    await key(last(), "Enter");
+    expect(reads()).toHaveLength(4);
+    await act(async () => reads()[3]!.resolve(succeeded({ pathBytes: b64("src/auth/login.ts"), state: "missing" }, ReadWorkingFileResult)));
     await settle();
     expect(text(pane)).toContain("Working file did not load: missing");
+    expect(pane.querySelector("[data-line]")).toBeNull();
+  });
+
+  test("a late answer of an older read changes nothing", async () => {
+    const { pane, reads, answer, last } = await openLast();
+    await click(last());
+    await click(last());
+    expect(reads()).toHaveLength(4);
+    await answer(2, { content: b64("late\n"), lines: 1, lineState: "beyond" });
+    expect(text(pane)).not.toContain("late");
+    await answer(3, { content: b64("newest\n"), lines: 1, lineState: "beyond" });
+    expect(text(pane)).toContain("newest");
+  });
+
+  // Control mutation: drop the `scrollToIndex` call of `Lines`.
+  test("above 200 lines, the pane renders the marked line and scrolls it into view", async () => {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    await act(async () => call.resolve(succeeded({ ...working("same"), content: b64("x\n".repeat(1000)), lines: 1000 }, ReadWorkingFileResult)));
+    await settle();
+    expect([...pane.querySelectorAll<HTMLElement>("[data-marked]")].map((e) => e.dataset.line)).toEqual(["120"]);
+    expect(pane.querySelectorAll("[data-line]").length).toBeLessThan(200);
+    const region = pane.querySelector<HTMLElement>('[role="region"]')!;
+    // Lines of 18 px in a region of 800 px: line 120 is at 2,142 px.
+    expect(region.scrollTop).toBeGreaterThan(2142 + 18 - 800);
+    expect(region.scrollTop).toBeLessThan(2142);
   });
 
   test("a commit match sends no working-file read", async () => {

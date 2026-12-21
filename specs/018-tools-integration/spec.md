@@ -200,7 +200,7 @@ A user wants to know when a newer Arbareto version exists, without an automatic 
 
 - **FR-021**: This amends 004 FR-060: the page Advanced MUST also offer `http.proxy`, as a string key with the 004 FR-061, FR-063, FR-064, and FR-065 rules.
 - **FR-022**: The page MUST state that Git uses `http.proxy` for HTTP and HTTPS remotes, and that it overrides the `http_proxy`, `https_proxy`, and `all_proxy` environment variables (Git `Documentation/config/http.adoc`). It MUST state that Arbareto's own downloads and the update check do not use it.
-- **FR-023**: A value that holds URL user information by the 001 §7 parse MUST show redacted. The key MUST be read-only in that scope with the reason "This value holds credentials. Change it in a terminal." Save MUST refuse a new value with URL user information and MUST write nothing.
+- **FR-023**: Each `@` in an `http.proxy` value counts as user information. Such a value MUST show redacted from the start of the authority through the last `@`. The key MUST be read-only in that scope with the reason "This value holds credentials. Change it in a terminal." Save MUST refuse a new value with an `@` and MUST write nothing. This also refuses a SOCKS socket path with an `@`.
 
 #### Create pull request (US5)
 

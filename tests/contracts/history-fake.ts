@@ -370,8 +370,8 @@ export function stubLayout(height = 800): () => void {
   const keys = ["clientHeight", "offsetHeight", "scrollHeight", "scrollTop", "scrollTo"] as const;
   const saved = keys.map((key) => [key, Object.getOwnPropertyDescriptor(proto, key)] as const);
   const tops = new WeakMap<Element, number>();
-  const sized = (element: Element) => element.hasAttribute("data-history-list") || element.hasAttribute("data-references-scroll") || element.matches('[data-slot="blame-view"] [role="listbox"]');
-  const content = (element: Element) => parseFloat(element.querySelector<HTMLElement>('[role="presentation"]')?.style.height ?? "") || 0;
+  const sized = (element: Element) => element.hasAttribute("data-history-list") || element.hasAttribute("data-references-scroll") || element.matches('[role="region"][aria-label="File content"]') || element.matches('[data-slot="blame-view"] [role="listbox"]');
+  const content = (element: Element) => parseFloat((element.querySelector<HTMLElement>('[role="presentation"]') ?? (element.firstElementChild as HTMLElement | null))?.style.height ?? "") || 0;
   Object.defineProperty(proto, "clientHeight", { configurable: true, get: function (this: Element) { return sized(this) ? height : 0; } });
   Object.defineProperty(proto, "offsetHeight", { configurable: true, get: function (this: Element) { return sized(this) ? height : 0; } });
   Object.defineProperty(proto, "scrollHeight", { configurable: true, get: function (this: Element) { return sized(this) ? content(this) : 0; } });

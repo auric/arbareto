@@ -62,18 +62,24 @@ async function proxyView(service: Service, gitInstallationId: string, f: WbFixtu
 const review = (service: Service, r: RegistrationResult, payload: object) => service.request<{ workbenchToken: string; plan: unknown }>("reviewWorkbench", payload, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
 const writes = (service: Service, from: number) => service.runner.calls.slice(from).filter((c) => c.environmentPolicy === "integrate").length;
 
-describe("T035 the proxy user-information rule (Git config/http.adoc grammar)", () => {
+describe("T035 the proxy user-information rule (contract Δ6: each `@`)", () => {
   test.each([
     ["http://proxy.invalid:3128", false, "http://proxy.invalid:3128"],
     ["proxy.invalid:3128", false, "proxy.invalid:3128"],
     ["http://u:secretpw@proxy.invalid:3128", true, "http://<redacted>@proxy.invalid:3128"],
     ["u:secretpw@proxy.invalid:3128", true, "<redacted>@proxy.invalid:3128"],
     ["socks5://u@proxy.invalid", true, "socks5://<redacted>@proxy.invalid"],
-    ["proxy.invalid/path@x", false, "proxy.invalid/path@x"],
-    // An `@` in the authority counts, also after an earlier redaction.
+    ["proxy.invalid/path@x", true, "<redacted>@x"],
+    // The one valid form that the rule refuses: a SOCKS socket path with an `@`.
+    ["socks5h://localhost/run/a@b", true, "socks5h://<redacted>@b"],
     ["<redacted>@proxy.invalid:3128", true, "<redacted>@proxy.invalid:3128"],
-    // 001 §7 and Git `credential_from_url` end the authority at `/`. Spec FR-003 states this limit.
-    ["u:pa/ss@proxy.invalid", false, "u:pa/ss@proxy.invalid"],
+    ["u:pa/ss@proxy.invalid", true, "<redacted>@proxy.invalid"],
+    ["http://u:pa/s@s@proxy.invalid/x", true, "http://<redacted>@proxy.invalid/x"],
+    ["http:/u:pw@proxy.invalid", true, "<redacted>@proxy.invalid"],
+    ["http:///u:pw@proxy.invalid", true, "http://<redacted>@proxy.invalid"],
+    // `u:p` is no scheme (RFC 3986 section 3.1), so it is a part of the user information.
+    ["u:p://w@proxy.invalid", true, "<redacted>@proxy.invalid"],
+    ["http://u:a\nb@proxy.invalid", true, "http://<redacted>@proxy.invalid"],
     ["", false, ""],
   ])("%j: user information %p, shown as %j", (value, has, shown) => {
     expect(proxyHasUserInfo(value)).toBe(has);
@@ -105,14 +111,21 @@ caseTest(TASK, "FR-021: the key is in the settings list, unset reads as no entry
   }
 }, TIMEOUT_MS);
 
-caseTest(TASK, "FR-023: a stored value with user information shows redacted everywhere and is read-only in its scope only", SHELL, async () => {
+const STORED = [
+  ["u:secretpw@proxy.invalid:3128", "<redacted>@proxy.invalid:3128"],
+  ["u:secretpw/x@proxy.invalid:3128", "<redacted>@proxy.invalid:3128"],
+  ["http:///u:secretpw@proxy.invalid:3128", "http://<redacted>@proxy.invalid:3128"],
+] as const;
+for (const [i, [stored, shown]] of STORED.entries()) caseTest(TASK, `FR-023: a stored value with user information shows redacted everywhere and is read-only in its scope only (${shown}, ${i})`, SHELL, async () => {
   const f = build();
-  wb(repoOf(f), ["config", "set", "--local", "--", "http.proxy", "u:secretpw@proxy.invalid:3128"]);
-  await withSync("t035-stored", async (service) => {
+  wb(repoOf(f), ["config", "set", "--local", "--", "http.proxy", stored]);
+  await withSync(`t035-stored-${i}`, async (service) => {
     const { r, gitInstallationId } = await open(service, f.repo);
     const view = await proxyView(service, gitInstallationId, f, r.repositoryId);
     expect(JSON.stringify(view)).not.toContain("secretpw");
-    expect(view.effective?.value).toBe("<redacted>@proxy.invalid:3128");
+    expect(view.effective?.value).toBe(shown);
+    // The row and its "Was" text show this entry.
+    expect(view.scopes.local[0]?.value).toBe(shown);
     expect(view.readOnly).toEqual({ local: "credentials-in-value", global: null });
     const before = digests(f);
     const from = service.runner.calls.length;
@@ -121,6 +134,9 @@ caseTest(TASK, "FR-023: a stored value with user information shows redacted ever
     expect(JSON.stringify(refused)).not.toContain("secretpw");
     expect(writes(service, from)).toBe(0);
     expect(digests(f)).toEqual(before);
+    const log = await service.request<{ records: unknown[] }>("readCommandLog", { after: 0 });
+    expect(log.result!.records.length).toBeGreaterThan(0);
+    expect(JSON.stringify(log)).not.toContain("secretpw");
   }, { environment: nativeEnv(f.env) });
 }, TIMEOUT_MS);
 
@@ -128,7 +144,7 @@ caseTest(TASK, "FR-023 and SC-006: save refuses a new value with user informatio
   const f = build();
   await withSync("t035-refuse", async (service) => {
     const { r } = await open(service, f.repo);
-    for (const value of ["http://u:secretpw@proxy.invalid:3128", "u:secretpw@proxy.invalid:3128", "socks5h://u@proxy.invalid"]) {
+    for (const value of ["http://u:secretpw@proxy.invalid:3128", "u:secretpw@proxy.invalid:3128", "socks5h://u@proxy.invalid", "u:secretpw/x@proxy.invalid", "http:/u:secretpw@proxy.invalid", "http:///u:secretpw@proxy.invalid"]) {
       for (const scope of ["local", "global"] as const) {
         const before = digests(f);
         const from = service.runner.calls.length;
@@ -139,5 +155,6 @@ caseTest(TASK, "FR-023 and SC-006: save refuses a new value with user informatio
         expect(digests(f)).toEqual(before);
       }
     }
+    expect(JSON.stringify(await service.request("readCommandLog", { after: 0 }))).not.toContain("secretpw");
   }, { environment: nativeEnv(f.env) });
 }, TIMEOUT_MS);

@@ -357,13 +357,17 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
     if (scroller.current?.contains(document.activeElement)) element?.focus();
   }, [selected]);
 
+  // Only a click and Enter read an open match again.
+  function selectOther(row: Row) {
+    if (selected?.group !== row.group || selected.match !== row.match) void search.select({ group: row.group, match: row.match });
+  }
   function move(to: number) {
     const row = rows[Math.min(rows.length - 1, Math.max(0, to))]!;
     setActive(row);
     focusWanted.current = true;
     if (virtual) virtualizer.scrollToIndex(rows.indexOf(row));
     // arbareto-ux: an arrow key that selects an item shows it at once.
-    if (row.match >= 0) void search.select({ group: row.group, match: row.match });
+    if (row.match >= 0) selectOther(row);
   }
   function toggle(group: number, open: boolean) {
     setCollapsed((c) => {
@@ -381,7 +385,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
   }
   function openMenu(row: Row, anchor: HTMLElement, byKey: boolean) {
     setActive(row);
-    void search.select({ group: row.group, match: row.match });
+    selectOther(row);
     setMenu({ row, anchor, byKey });
   }
   /** Plan.md D7 "Row menu" and D8 board 8: Show diff, Blame, Copy path, and Copy line, with the reasons of unavailable items. */

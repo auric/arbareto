@@ -5,9 +5,9 @@
 
 import { z } from "zod";
 
-// Spec FR-032: the request ends after 10 s, and the service reads at most 1 MiB of the body.
+// Spec FR-032: the request ends after 10 s, and the service reads at most 4 MiB of the body.
 export const UPDATE_CHECK_DEADLINE_MS = 10_000;
-export const RELEASE_LIST_BYTES = 1_048_576;
+export const RELEASE_LIST_BYTES = 4_194_304;
 
 // Spec FR-033: three decimal parts without leading zeros.
 export const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;

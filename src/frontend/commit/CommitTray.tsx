@@ -823,7 +823,7 @@ function AuthorField({
         }}
       />
       {error === null ? null : (
-        <p id={`${id}-error`} className="flex items-start gap-1 break-words text-removed">
+        <p id={`${id}-error`} role="alert" className="flex items-start gap-1 break-words text-removed">
           <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>{error}</span>
         </p>

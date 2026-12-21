@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, itemLabel, keyboardFocus, menuItem, mountWorkbench, oid, press, settings, succeeded, text, tooltipText, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, itemLabel, keyboardFocus, menuItem, mountWorkbench, oid, press, settings, settle, succeeded, text, tooltipText, unmountAll, type World } from "./sync-fake";
 import { fixtureId } from "./bridge-contract";
 
 // tasks.md T085 (feature 003). Spec FR-039, FR-055 to FR-057. Plan D12. Data-model §10. Contract Δ3 `setDefaultPullAction`.
@@ -116,6 +116,31 @@ describe("default action (FR-056)", () => {
     expect(double.count("reviewSync")).toBe(0);
     expect(double.count("sync")).toBe(0);
     expect(mainPart().getAttribute("aria-label")).toBe("Pull with rebase");
+  });
+
+  // 001 T433, plan.md "Motion": a keyboard open shows at once. `ui/dropdown-menu.tsx` owns the rule, also for the menu bar.
+  test("ArrowRight opens the Pull submenu and both Theme submenus with data-instant; a pointer click does not", async () => {
+    await open();
+    const sub = (slot: string, i = 0) => document.querySelectorAll<HTMLElement>(`[data-slot="${slot}"]`)[i] ?? null;
+    const arrowRight = async (item: HTMLElement) => {
+      await act(async () => item.focus());
+      await press(item, "ArrowRight");
+    };
+    await openMenu();
+    await arrowRight(menuItem("Set default action"));
+    expect(sub("dropdown-menu-sub-content")!.hasAttribute("data-instant")).toBe(true);
+    await press(document.activeElement!, "ArrowLeft");
+    expect(sub("dropdown-menu-sub-content")).toBeNull();
+    await act(async () => void menuItem("Set default action").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })));
+    await settle();
+    expect(sub("dropdown-menu-sub-content")!.hasAttribute("data-instant")).toBe(false);
+    await press(document.activeElement!, "Escape");
+    await press(document.activeElement!, "Escape");
+    await click([...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === "View")!);
+    await arrowRight(sub("menubar-sub-trigger")!);
+    expect(sub("menubar-sub-content")!.hasAttribute("data-instant")).toBe(true);
+    await arrowRight(sub("menubar-sub-content")!.querySelector<HTMLElement>('[data-slot="menubar-sub-trigger"]')!);
+    expect(sub("menubar-sub-content", 1)!.hasAttribute("data-instant")).toBe(true);
   });
 
   test("Ctrl+Down runs the main part", async () => {

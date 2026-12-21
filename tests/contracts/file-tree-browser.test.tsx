@@ -6,6 +6,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { ReadBlameResult, ReadTreeFileResult, ReadTreeResult } from "../../src/contracts/envelope";
+import type { ChangeEntry } from "../../src/contracts/envelope";
 import type { BridgeResponse, OnProgress } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -15,6 +16,8 @@ import { stubLayout, TARGET } from "./history-fake";
 printOrigin("../../src/frontend/history/TreeBrowser.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/TreeFileView.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/commit-tree.ts", import.meta.dir);
+printOrigin("../../src/frontend/history/file-menu.ts", import.meta.dir);
+printOrigin("../../src/frontend/changes/file-tree.ts", import.meta.dir);
 registerDom();
 
 const { createRoot } = await import("react-dom/client");
@@ -22,6 +25,8 @@ const { TreeBrowser, treeRows } = await import("../../src/frontend/history/TreeB
 const { TreeFileView } = await import("../../src/frontend/history/TreeFileView");
 const { createCommitTree } = await import("../../src/frontend/state/commit-tree");
 const { createInspection } = await import("../../src/frontend/state/history-view");
+const { utf8Path } = await import("../../src/frontend/history/file-menu");
+const { changesRows } = await import("../../src/frontend/changes/file-tree");
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -280,6 +285,28 @@ describe("the reveal (data-model §5, plan.md D5)", () => {
 });
 
 // Tasks.md T064 C3 and C4: names decode only for shown rows and the selection; row keys build on demand.
+// Tasks.md T076: a leading U+FEFF is a part of the name (`contracts/ignore-line.ts` has the same rule).
+describe("a name with a leading byte order mark (T076)", () => {
+  const BOM = "\uFEFFbom";
+  const root = () => folder(ROOT, "", [[0, "file", BOM], [1, "file", "bom"]]);
+
+  test("the row keeps the mark, so the two names differ", async () => {
+    const { host } = await opened((call) => (call.operation === "readTree" ? ok(treeOf([root()])) : standard(call)));
+    expect(items(host).map((row) => row.getAttribute("aria-label"))).toEqual([BOM, "bom"]);
+  });
+
+  test("the reveal names the file with the mark", async () => {
+    const { reads } = await opened((call) => (call.operation === "readTree" ? ok(treeOf([root()], { folderId: ROOT, record: 0 })) : standard(call)), BOM);
+    expect(reads("readTree")[0]!.payload).toEqual({ viewId: VIEW, oid: C1, reveal: BOM });
+  });
+
+  test("the strict path of the file menu and the Commit view folder rows keep the mark", () => {
+    expect(utf8Path(b64(BOM))).toBe(BOM);
+    const changed = { entryId: fixtureId(0x76), category: "unstaged", path: `${BOM}/a.txt`, pathBytes: b64(`${BOM}/a.txt`), xy: ".M" } as unknown as ChangeEntry;
+    expect(changesRows([changed], "tree", new Set(), true)[0]).toMatchObject({ kind: "folder", name: BOM, path: BOM });
+  });
+});
+
 describe("names and keys on demand (plan.md C3, C4)", () => {
   // The virtual rows need a sized scroller: the File tree gets 10 rows of 26 px. Other elements keep `stubLayout`.
   const HEIGHT = 260;
@@ -307,8 +334,8 @@ describe("names and keys on demand (plan.md C3, C4)", () => {
   });
   afterAll(() => restoreTree());
 
-  // The eager form before C3: one lossy UTF-8 decode of the name bytes, with the decoder defaults.
-  const eager = (bytes: readonly number[]) => new TextDecoder("utf-8").decode(Uint8Array.from(bytes));
+  // One lossy UTF-8 decode of the name bytes. It keeps a leading U+FEFF (T076).
+  const eager = (bytes: readonly number[]) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(bytes));
   const NAMES: [record: number, bytes: number[]][] = [
     [0, [...Buffer.from("plain.txt")]],
     [1, [0x66, 0xff, 0x2e, 0x74]],
@@ -320,7 +347,7 @@ describe("names and keys on demand (plan.md C3, C4)", () => {
     const respond: Responder = (call) => (call.operation === "readTree" ? ok(treeOf([folder(ROOT, "", NAMES.map(([record, bytes]) => [record, "file", bytes]))])) : call.operation === "readTreeFile" ? ok(fileOf("x", "file", { content: b64("x\n"), lines: 1 })) : null);
     const { host, tree, reads } = await opened(respond);
     expect(labels(host)).toEqual(NAMES.map(([, bytes]) => eager(bytes)));
-    expect(labels(host)).toEqual(["plain.txt", "f�.t", "bom", "���z"]);
+    expect(labels(host)).toEqual(["plain.txt", "f�.t", "\uFEFFbom", "���z"]);
     // C3: the state keeps the wire entry only, with no decoded name.
     expect(tree.getState().folders.get(ROOT)!.entries.map((e) => Object.keys(e).sort().join())).toEqual(NAMES.map(() => "kind,nameBytes,record"));
     for (const [record, bytes] of NAMES) {

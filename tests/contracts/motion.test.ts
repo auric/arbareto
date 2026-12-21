@@ -85,7 +85,7 @@ describe("a row menu that the keyboard opens shows at once (plan.md \"Motion\")"
           null,
           createElement(ActionMenu, {
             label: "row",
-            groups: [[{ label: "Copy", onSelect: () => {} }]],
+            groups: [[{ label: "Copy", onSelect: () => {} }, { label: "Sort", clickOpens: true, items: [{ label: "Name", onSelect: () => {} }], onSelect: () => {} }]],
             open,
             onOpenChange: (next: boolean) => ((open = next), render()),
             ...(props.trigger === true ? { trigger: createElement("button", { type: "button" }, "More") } : { anchor, byKey: props.byKey }),
@@ -115,6 +115,44 @@ describe("a row menu that the keyboard opens shows at once (plan.md \"Motion\")"
     expect(popup()).not.toBeNull();
     expect(popup()!.hasAttribute("data-instant")).toBe(false);
     expect(popup()!.className).toContain("data-open:animate-in");
+  });
+
+  // T433. Base UI gives an ArrowRight open the reason `list-navigation` and no instant type.
+  const submenu = () => document.querySelector<HTMLElement>('[data-slot="dropdown-menu-sub-content"]');
+  const subTrigger = () => document.querySelector<HTMLElement>('[data-slot="dropdown-menu-sub-trigger"]')!;
+  const press = async (target: Element, key: string) => {
+    await act(async () => void target.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true })));
+    await settle();
+  };
+  const hover = async () => {
+    await act(async () => {
+      subTrigger().dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+      subTrigger().dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      subTrigger().dispatchEvent(new MouseEvent("mouseenter"));
+      subTrigger().dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    });
+    // Base UI SubmenuTrigger opens on hover after 100 ms.
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 300))));
+  };
+
+  test("ArrowRight on a submenu item: the submenu has data-instant", async () => {
+    await mount({ byKey: true });
+    await act(async () => subTrigger().focus());
+    await press(subTrigger(), "ArrowRight");
+    expect(submenu()).not.toBeNull();
+    expect(submenu()!.hasAttribute("data-instant")).toBe(true);
+    expect(submenu()!.className).toContain("data-open:animate-in");
+  });
+
+  test("a hover opens the submenu with its enter animation, also after a keyboard open", async () => {
+    await mount({ byKey: true });
+    await act(async () => subTrigger().focus());
+    await press(subTrigger(), "ArrowRight");
+    await press(document.activeElement!, "ArrowLeft");
+    expect(submenu()).toBeNull();
+    await hover();
+    expect(submenu()).not.toBeNull();
+    expect(submenu()!.hasAttribute("data-instant")).toBe(false);
   });
 
   test("Enter on a menu button keeps the Base UI data-instant value", async () => {

@@ -273,6 +273,20 @@ export async function assertTextScale(c: Pick<Cdp, "poll">, label: string, regis
   return css;
 }
 
+// T441: the constrained profile starts with References collapsed (Workbench.tsx `referencesShown`), so its Tree exists only after "Show references".
+// The profile counts only after the page applies the text scale: before that, the page lays out at scale 1.
+// The toggle has `aria-expanded`, so UI Automation gives it no Invoke pattern (ReferencesSidebar.tsx). Only a typed Enter activates it.
+export async function showReferences(c: Pick<Cdp, "poll" | "evaluate" | "send">, ms: number): Promise<void> {
+  const toggle = (expanded: boolean) => `document.querySelector('button[aria-label="Show references"][aria-expanded=${expanded}]')`;
+  const profile = await c.poll<string | null>(`${TEXT_SCALE} === '' ? null : document.querySelector('[data-profile]')?.getAttribute('data-profile') ?? null`, (v) => v !== null, ms);
+  if (profile === null) throw new Error(`no layout profile after ${ms} ms`);
+  if (profile !== "constrained") return;
+  if (!(await c.poll<boolean>(`${toggle(false)} !== null`, (v) => v, ms))) throw new Error(`no collapsed Show references toggle after ${ms} ms`);
+  if (!(await c.evaluate<boolean>(`(() => { const b = ${toggle(false)}; b?.focus(); return b !== null && document.activeElement === b; })()`))) throw new Error("the Show references toggle did not take the focus");
+  for (const params of keyEvents("Enter", 0, { typed: true })) await c.send("Input.dispatchKeyEvent", params);
+  if (!(await c.poll<boolean>(`${toggle(true)} !== null`, (v) => v, ms))) throw new Error(`the References section did not open within ${ms} ms`);
+}
+
 export async function connectPage(port: number, ms: number): Promise<Cdp> {
   let url: string | undefined;
   let socketUrl: string | undefined;

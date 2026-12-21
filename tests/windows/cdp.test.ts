@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, holdIpc, keyEvents, MOD, watchIpc } from "./cdp";
+import { assertTextScale, connectPage, holdIpc, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
 
 printOrigin("./cdp.ts", import.meta.dir);
 
@@ -499,5 +499,68 @@ describe("assertTextScale", () => {
   });
   test("fails when --text-scale stays empty", async () => {
     await expect(assertTextScale(page(""), "t", 225)).rejects.toThrow("t: --text-scale stayed empty");
+  });
+});
+
+// T441: the page double runs each page expression on a `document` with one References toggle, and records each CDP call.
+// As Chromium does, only a key down with text activates the focused button.
+describe("showReferences", () => {
+  type Toggle = { expanded: boolean; opens?: boolean; focusable?: boolean };
+  function page(profile: string | null, toggle: Toggle | null, scale = "1") {
+    const sent: { method: string; type: unknown; key: unknown; text: unknown }[] = [];
+    const button = { focus: () => void (toggle?.focusable !== false && (document.activeElement = button)) };
+    const document = {
+      activeElement: null as unknown,
+      documentElement: { style: { getPropertyValue: (name: string) => (name === "--text-scale" ? scale : "") } },
+      querySelector: (selector: string) => {
+        if (selector === "[data-profile]") return profile === null ? null : { getAttribute: () => profile };
+        const state = /^button\[aria-label="Show references"\]\[aria-expanded=(true|false)\]$/.exec(selector)?.[1];
+        if (state === undefined) throw new Error(`no selector ${selector}`);
+        return toggle !== null && String(toggle.expanded) === state ? button : null;
+      },
+    };
+    const evaluate = async <T,>(expression: string) => new Function("document", `return (${expression})`)(document) as T;
+    const c: Pick<Cdp, "poll" | "evaluate" | "send"> = {
+      evaluate,
+      poll: evaluate,
+      send: async (method, params) => {
+        const { type, key, text } = params as Record<string, unknown>;
+        sent.push({ method, type, key, text });
+        if (toggle !== null && toggle.opens !== false && document.activeElement === button && type === "keyDown" && text === "\r") toggle.expanded = !toggle.expanded;
+        return {};
+      },
+    };
+    return { c, sent };
+  }
+
+  test("sends no key in the wide and narrow profiles", async () => {
+    for (const profile of ["wide", "narrow"]) {
+      const { c, sent } = page(profile, null);
+      await showReferences(c, 100);
+      expect({ profile, sent }).toEqual({ profile, sent: [] });
+    }
+  });
+  test("sends one typed Enter in the constrained profile and opens the section", async () => {
+    const toggle: Toggle = { expanded: false };
+    const { c, sent } = page("constrained", toggle, "1.5");
+    await showReferences(c, 100);
+    expect(sent).toEqual([
+      { method: "Input.dispatchKeyEvent", type: "keyDown", key: "Enter", text: "\r" },
+      { method: "Input.dispatchKeyEvent", type: "keyUp", key: "Enter", text: undefined },
+    ]);
+    expect(toggle.expanded).toBe(true);
+  });
+  test("each missed step throws its own error, and no key goes out before the toggle has the focus", async () => {
+    const cases: [ReturnType<typeof page>, string, number][] = [
+      [page(null, null), "no layout profile after 100 ms", 0],
+      [page("constrained", { expanded: false }, ""), "no layout profile after 100 ms", 0],
+      [page("constrained", null), "no collapsed Show references toggle after 100 ms", 0],
+      [page("constrained", { expanded: false, focusable: false }), "the Show references toggle did not take the focus", 0],
+      [page("constrained", { expanded: false, opens: false }), "the References section did not open within 100 ms", 2],
+    ];
+    for (const [{ c, sent }, message, keys] of cases) {
+      await expect(showReferences(c, 100)).rejects.toThrow(message);
+      expect({ message, keys: sent.length }).toEqual({ message, keys });
+    }
   });
 });

@@ -993,7 +993,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const before = head(f);
       const app = await start(f, "live-trust");
       const openFromChip = async () => {
-        await found(app.pid, NOT_TRUSTED_CHIP, ControlType.Button, invoke);
+        // TrustChip.tsx: the chip is a menu trigger, so UIA gives it ExpandCollapse and no Invoke.
+        await found(app.pid, NOT_TRUSTED_CHIP, ControlType.Button, expand);
         await invokeEnabled(app.pid, TRUST_ITEM, ControlType.MenuItem);
         await found(app.pid, TRUST_MAIN);
       };
@@ -1062,8 +1063,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const tools: Member[] = [];
       try {
         await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
-        // The Conflicted row selection opens the resolve view (ResolveView.tsx).
-        await actUntil(app.pid, "uu.txt", ControlType.TreeItem, isSelected, select);
+        // The Conflicted row selection opens the resolve view (ResolveView.tsx). The row name states the conflict kind (ChangesPane.tsx `label`).
+        await actUntil(app.pid, "uu.txt, conflicted, both modified", ControlType.TreeItem, isSelected, select);
         await invokeEnabled(app.pid, OPEN_TOOL);
         await found(app.pid, TRUST_MAIN);
         // Plan.md D14: the user starts the tool from the Arbareto window, so the app must hold the foreground at the start.
@@ -1114,13 +1115,17 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     "SC-003, SC-014 US1 and US2: a toolbar switch in three inputs, then create, rename, and delete a branch by keyboard",
     async () => {
       const f = fixture("branches", "live-branch-repo");
-      const app = await start(f, "live-branch");
+      const { app, c } = await cdpStart(f, "live-branch");
       try {
         // SC-003: open the list, type, and press Enter. The UIA focus on the branch button is the start state, not an input.
         if ((await focusOn(app.pid, BRANCH_BUTTON, "SC-003", ControlType.Button)) === null) return;
         keys(app.pid, "Enter");
-        await waitFocus(app.pid, BRANCH_FILTER, MAX_WAIT_MS);
-        keys(app.pid, "text:feature", "Enter");
+        // The filter sets `aria-activedescendant` (switcher-popover.tsx), so UIA reports the active option as the focus. The page gives the real focus.
+        await until<boolean>(c, "the focus on the branch filter", `document.hasFocus() && document.activeElement?.getAttribute('aria-label') === ${js(BRANCH_FILTER)}`, (v) => v);
+        keys(app.pid, "text:feature");
+        // Enter picks the active option. Before the branches load, that is the footer option.
+        await until<string | null>(c, "the active option feature/a/b", `document.getElementById(document.activeElement?.getAttribute('aria-activedescendant') ?? '')?.getAttribute('aria-label') ?? null`, (v) => v === "feature/a/b, local branch, No upstream");
+        keys(app.pid, "Enter");
         await waitGit("the switch to feature/a/b", () => git(f, ["symbolic-ref", "HEAD"]) === "refs/heads/feature/a/b");
         // US2: Ctrl+B on a row creates a branch there and switches to it (the default of the create popover).
         if ((await focusOn(app.pid, localRow("merged"), "US2 create")) === null) return;
@@ -1143,6 +1148,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         keys(app.pid, "Enter");
         await waitGit("the delete", () => branchOid(f, "t082-renamed") === "");
       } finally {
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
@@ -1264,7 +1271,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         await walk(app.pid, c, "F6", stops, (f) => f.section === "workingChanges" && f.label === "multi.txt");
         keys(app.pid, "Enter");
         // keys-cdp.test.ts T124: the first diff of a session remounts the comparison view, and the focus can go to BODY. So the row state comes from the DOM.
-        const row = `[...document.querySelectorAll('[data-section=workingChanges] [role=treeitem]')].filter((e) => e.getAttribute('aria-label') === 'multi.txt').map((e) => e.getAttribute('aria-selected') === 'true')`;
+        const row = `[...document.querySelectorAll('[data-file-tree=changes] [role=treeitem]')].filter((e) => e.getAttribute('aria-label') === 'multi.txt').map((e) => e.getAttribute('aria-selected') === 'true')`;
         await until<boolean[]>(c, "the selection of the Unstaged multi.txt row", row, (v) => v.length === 1 && v[0] === true);
         await until<boolean[]>(c, "the hunk controls", hunkButtons(NEXT_HUNK), (v) => v.length === 1 && v[0] === false);
         await walk(app.pid, c, "F6", stops, (f) => f.section === "comparison");
@@ -1280,8 +1287,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         await waitFocus(app.pid, STAGE_SELECTED_HUNK, MAX_WAIT_MS);
         keys(app.pid, "Enter");
         await waitGit("the hunk stage", () => fixtureGit(GIT!, repo, ["ls-files", "-s", "-z", "--", "multi.txt"]).startsWith(`100644 ${expected} 0\t`));
-        // The line 36 hunk stays unstaged. The section is the scope: ChangesPane.tsx rows carry no scope attribute.
-        const rows = `['staged', 'workingChanges'].map((s) => document.querySelectorAll('[data-section=' + s + '] [role=treeitem][aria-label="multi.txt"]').length)`;
+        // The line 36 hunk stays unstaged. ChangesPane.tsx `TreeList` sets `data-file-tree` to the list name. The workingChanges section also holds the Staged list.
+        const rows = `['staged', 'changes'].map((l) => document.querySelectorAll('[data-file-tree=' + l + '] [role=treeitem][aria-label="multi.txt"]').length)`;
         await until<number[]>(c, "multi.txt in Staged and in Unstaged", rows, (v) => v[0] === 1 && v[1] === 1);
       } finally {
         c.close();

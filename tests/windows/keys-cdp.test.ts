@@ -13,7 +13,7 @@ import { printOrigin } from "../origin";
 import { fixtureDir, fixturePath, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { buildF02 } from "../git/fixtures";
 import { GIT } from "../git/git-binary";
-import { connectPage, freePort, MOD, type Cdp } from "./cdp";
+import { connectPage, freePort, MOD, showReferences, type Cdp } from "./cdp";
 import { appEnv, findInstalledApp, processRecords, startInstalledApp, type OwnedProcess } from "./installed-app";
 import { close, ControlType, expand, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
@@ -96,9 +96,10 @@ describe.skipIf(process.platform !== "win32")("T124 packaged keys through CDP", 
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
     await uia(pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
     await uia(pid, "Select Folder", ControlType.Button, invoke);
-    await uia(pid, "References", ControlType.Tree, () => {});
     cdp = await connectPage(port, MAX_WAIT_MS);
     console.log(`CDP_PAGE ${TASK}: ${cdp.url}`);
+    await showReferences(cdp, MAX_WAIT_MS);
+    await uia(pid, "References", ControlType.Tree, () => {});
     return { pid, cdp };
   }
 

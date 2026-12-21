@@ -21,7 +21,7 @@ import { GIT } from "../git/git-binary";
 import { workingFileDigests } from "../git/git-oracle";
 import { buildHistory } from "../git/history-diff-fixtures";
 import { headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMUM, type Density, type Size } from "../../src/frontend/layout/profiles";
-import { connectPage, freePort, holdIpc, keyEvents, MOD, watchIpc, type Cdp } from "./cdp";
+import { connectPage, freePort, holdIpc, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
 import { copyMr, ensureMr } from "./commit-menu-fixture";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
@@ -272,9 +272,10 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
     await uia(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
     await uia(app.pid, "Select Folder", ControlType.Button, invoke);
-    await uia(app.pid, "References", ControlType.Tree, () => {});
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
+    await showReferences(c, MAX_WAIT_MS);
+    await uia(app.pid, "References", ControlType.Tree, () => {});
     await until<string | null>(c, "the open repository", switcher, (v) => v === switcherLabel(top(repo)), ACTION_WAIT_MS);
     return { app, c };
   }

@@ -199,7 +199,7 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await until<string | null>(c, what, switcher, (v) => v === switcherLabel(repo), LIST_WAIT_MS);
-    // T178: the constrained profile collapses References and has no Keys slot. At 225% text, 1280x800 DIPs is constrained, and 1280x1300 is wide in both densities (profiles.ts `chooseProfile`, research.md R31).
+    // T178: the constrained profile collapses References and has no Keys slot. At 150% and 225% text, 1280x800 DIPs is constrained, and 1280x1300 is wide in both densities (profiles.ts `chooseProfile`, research.md R31).
     const profile = `document.querySelector('[data-profile]')?.getAttribute('data-profile') ?? null`;
     const before = await until<string | null>(c, "the workbench profile", profile, (v) => v !== null);
     if (before === "constrained") {

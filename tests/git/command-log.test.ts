@@ -5,12 +5,14 @@
 // The oracle is the call list of a runner test double. No Git process runs.
 // Control mutations: drop the oldest record only at 1,002 (T013); cut before redact (T014); skip `end()` for `notStarted` (T015).
 // Result bound controls (contract Δ1): return the whole result; measure the base with `"cut":false`; keep the oldest records.
+// T047 controls (feature 026): show the `-e` value unchanged; show the History filter item unchanged.
 
 import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
 import { commandSource, createCommandLog, recordCalls, type CommandSource } from "../../src/git-service/command-log";
 import { createCollector, RunnerRefusal, type GitCall, type GitExit, type GitRunner, type WslProbeRun } from "../../src/git-service/git-runner";
 import { encodedBytes } from "../../src/git-service/read-steps";
+import { grepArgs, historySearchArgs, probeScriptArgs } from "../../src/git-service/commands";
 import { COMMAND_LOG_RECORDS, COMMAND_LOG_RESULT_BYTES } from "../../src/contracts/command-log";
 
 printOrigin("../../src/git-service/command-log.ts", import.meta.dir);
@@ -221,6 +223,78 @@ describe("T014 redaction and cuts (FR-003, FR-007, SC-002)", () => {
     expect(Object.keys(s.log.read(0).records[0]!).toSorted()).toEqual(
       ["arguments", "durationMs", "end", "exitCode", "hiddenArguments", "hiddenCharacters", "policy", "repository", "script", "sequence", "startedAt", "wslDistro"].toSorted(),
     );
+  });
+});
+
+describe("T047 the search text (feature 026 FR-028, plan.md D7)", () => {
+  const T = "(search text)";
+  const grep = (patterns: string[]) => grepArgs({ oid: null, mode: "fixed", matchCase: false, includeUntracked: true, patterns });
+  const logged = async (args: readonly string[], environmentPolicy: GitCall["environmentPolicy"] = "search", extra: Partial<GitCall> = {}) => {
+    const s = setup();
+    await s.runner.run(call(args, { environmentPolicy, ...extra }));
+    return { text: JSON.stringify(s.log.read(0)), record: s.log.read(0).records[0]! };
+  };
+
+  test("a search call with one `-e` shows its value as (search text)", async () => {
+    const args = grep(["sk_live_abc123"]);
+    const { text, record } = await logged(args);
+    expect(text).not.toContain("sk_live_abc123");
+    expect(record.arguments).toEqual(args.map((a) => (a === "sk_live_abc123" ? T : a)));
+    expect(record.hiddenCharacters.every((n) => n === 0)).toBe(true);
+  });
+
+  test("a search call with two `-e` hides both values, also the values `-e` and `--`", async () => {
+    const args = grep(["-e", "--"]);
+    const { record } = await logged([...args, "path-a", "-e", "path-b"]);
+    expect(record.arguments).toEqual([...args.slice(0, -6), "-e", T, "-e", T, "--untracked", "--", "path-a", "-e", "path-b"]);
+  });
+
+  test("a long search text gives no hidden characters and no length", async () => {
+    const { text, record } = await logged(grep(["x".repeat(5000)]));
+    expect(text).not.toContain("xxxx");
+    expect(record.hiddenArguments).toBe(0);
+    expect(record.hiddenCharacters.every((n) => n === 0)).toBe(true);
+  });
+
+  test("a value as the last argument is hidden, and a last `-e` stays", async () => {
+    expect((await logged(["grep", "-e", "secret-last"])).record.arguments).toEqual(["grep", "-e", T]);
+    expect((await logged(["grep", "-e"])).record.arguments).toEqual(["grep", "-e"]);
+  });
+
+  test("a History filter shows its message, author, and committer values as (search text)", async () => {
+    const args = historySearchArgs("msg-secret", null, { author: "auth-secret", committer: "comm-secret", since: 5 });
+    const { text, record } = await logged(args);
+    expect(text).not.toMatch(/msg-secret|auth-secret|comm-secret/);
+    const secret: Record<string, string> = { "--grep=msg-secret": `--grep=${T}`, "--author=auth-secret": `--author=${T}`, "--committer=comm-secret": `--committer=${T}` };
+    expect(record.arguments).toEqual(args.map((a) => secret[a] ?? a));
+    expect(record.arguments).toContain("--since-as-filter=@5 +0000");
+  });
+
+  test("a History value with `=` and `--` is hidden, and paths after `--` stay", async () => {
+    const args = historySearchArgs("a=b -- --grep=x", ["--grep=keep"]);
+    const { text, record } = await logged(args);
+    expect(text).not.toContain("a=b");
+    const end = args.indexOf("--");
+    expect(record.arguments.slice(0, end).filter((a) => a.startsWith("--grep="))).toEqual([`--grep=${T}`]);
+    expect(record.arguments.slice(end)).toEqual(["--", "--grep=keep"]);
+  });
+
+  test("the WSL matching probe script records only its name, and its `--grep=` values are hidden", async () => {
+    const args = probeScriptArgs("/tmp/probe", "a".repeat(40), [["probe-one"], ["probe-two"]]);
+    const { text, record } = await logged(args, "search", { script: "matchingProbe" });
+    expect(record.script).toBe("matchingProbe");
+    expect(text).not.toMatch(/probe-one|probe-two/);
+    expect(record.arguments.filter((a) => a === `--grep=${T}`)).toHaveLength(2);
+  });
+
+  test("a call without the search policy keeps its `--grep=` value", async () => {
+    const args = historySearchArgs("msg-visible");
+    expect((await logged(args, "read")).record.arguments).toEqual(args);
+  });
+
+  test("a call without the search policy keeps its `-e` value", async () => {
+    const { record } = await logged(["cat-file", "-e", "abc^{commit}"], "read");
+    expect(record.arguments).toEqual(["cat-file", "-e", "abc^{commit}"]);
   });
 });
 

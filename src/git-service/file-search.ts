@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 026 contract Δ1 `searchFiles` and Δ3 "Grep probe". Plan.md D1 to D4. Data-model §2 to §5. Research R2 to R5.
-// The search text travels only in the argv. No log entry, cause, or diagnostic holds it (spec FR-028).
+// The search text travels only in the argv. The 018 command log shows each `-e` value as "(search text)" (spec FR-028).
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

@@ -49,7 +49,7 @@ Checked against `.specify/memory/constitution.md` version 3.0.0, before research
 | II. TypeScript/Bun | All logic is in TypeScript. The Rust changes are data and enums. | Pass |
 | III. Validated boundaries | Five typed operations with zod and the strict decoder. The renderer sends only IDs, numbers, and validated text. Every record is bounded. A view holds at most 4,000,000 commits and each line at most 65 OIDs, so every stream is bounded (note N-1). Each operation has its own Job for cancel. | Pass |
 | IV. Real Git verification | Real fixtures. Failure, cancel, and external-change cases: ref moves, shallow, replace, missing objects. | Pass |
-| V. Untrusted repositories | No repository program runs. `rev-list` and `cat-file` run without filters. The trust gate runs at open. Text shows as plain text. The search text enters no log. | Pass |
+| V. Untrusted repositories | No repository program runs. `rev-list` and `cat-file` run without filters. The trust gate runs at open. Text shows as plain text. The search text enters no log. The 018 command log shows the filter values as "(search text)" (user decision 2026-12-21, 026 T047). | Pass |
 | VI. Platform evidence | Packaged Windows evidence. WSL stays unverified until the distro runs. | Pass |
 | VII. Accessible and measured | Keyboard: Ctrl+F, Enter, Escape, F3 and Shift+F3, End, Ctrl+Shift+B. Marks do not depend on color. Budgets are fixed before measurement. See notes N-2, N-3, and N-5. | Pass, with notes N-2, N-3, and N-5 |
 | VIII. Locked dependencies | No new dependency. | Pass |

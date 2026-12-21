@@ -3,7 +3,7 @@
 
 // Feature 018 T010 (Windows part) and T039: `reviewPullRequest` on real disposable repositories (spec FR-024 to FR-028). No test contacts a remote.
 // Every remote URL is configuration only, and every remote-tracking ref comes from `update-ref`.
-// Control mutation: `pushedRef` returns `refs/heads/<branch>` for each empty `%(push:remoteref)`. The upstream-name and other-remote cases turn red.
+// Control mutation: `tracking` is `record.push || null`, the `%(push)` rule. The fork case with `simple` turns red.
 
 import { expect, test } from "bun:test";
 import { ReviewPullRequestResult } from "../../src/contracts/pull-request";
@@ -45,14 +45,14 @@ function pushFields({ h, repo }: { h: GitHost; repo: string }, label: string): s
   return fields;
 }
 
-const READS = ["for-each-ref", "config list", "symbolic-ref", "remote get-url"];
+const READS = ["for-each-ref", "config list", "symbolic-ref", "remote get-url", "remote"];
 
 // The runner starts the fixture Git with the arguments of the service. Each call must be one of the local reads.
 async function review({ h, repo }: { h: GitHost; repo: string }, branch = "topic") {
   const runner = {
     async run(call: GitCall): Promise<GitExit> {
-      const [command, sub] = call.arguments.filter((a) => a !== "--no-lazy-fetch" && a !== "--no-optional-locks") as [string, string];
-      expect(READS).toContain(["config", "remote"].includes(command) ? `${command} ${sub}` : command);
+      const [command, sub] = call.arguments.filter((a) => a !== "--no-lazy-fetch" && a !== "--no-optional-locks") as [string, string?];
+      expect(READS).toContain(["config", "remote"].includes(command) && sub !== undefined ? `${command} ${sub}` : command);
       expect(call.environmentPolicy).toBe("read");
       const { exitCode, stdout } = h.run(repo, [...call.arguments]);
       call.stdout.push(stdout);
@@ -89,7 +89,7 @@ describeGit("create pull request on real repositories", () => {
     for (const [mode, push] of [["simple", "refs/remotes/origin/topic"], ["current", "refs/remotes/origin/topic"], ["upstream", "refs/remotes/origin/topic"], ["matching", "refs/remotes/origin/topic"], ["nothing", ""]] as const) {
       gitRun(f.h, f.repo, ["config", "push.default", mode]);
       expect(pushFields(f, `push.default=${mode}`)).toBe(`origin||${push}`);
-      expect(await review(f)).toEqual(push === "" ? { code: "NOT_PUSHED", remote: "origin" } : { url: page("topic"), remote: "origin", pushUrlCount: 1 });
+      expect(await review(f)).toEqual(["matching", "nothing"].includes(mode) ? { code: "NO_PUSH_TARGET", remote: "origin" } : { url: page("topic"), remote: "origin", pushUrlCount: 1 });
     }
   }, TIMEOUT_MS);
 
@@ -110,24 +110,44 @@ describeGit("create pull request on real repositories", () => {
     expect(await review(g)).toMatchObject({ url: page("topic") });
   }, TIMEOUT_MS);
 
-  test("branch.<name>.pushRemote and remote.pushDefault select the remote", async () => {
+  test("a fork as the push remote for each push.default value", async () => {
+    const onFork = { url: page("topic", "main", "me/r"), remote: "fork", pushUrlCount: 1 };
+    // `git push` refuses `upstream` here. The remote decides the target of `matching` at push time.
+    const none = { code: "NO_PUSH_TARGET" as const, remote: "fork" };
+    const cases = [["", "", onFork], ["simple", "", onFork], ["current", "refs/remotes/fork/topic", onFork], ["upstream", "refs/remotes/origin/topic", none], ["matching", "refs/remotes/fork/topic", none]] as const;
     for (const key of ["branch.topic.pushRemote", "remote.pushDefault"]) {
-      const f = withFork(key === "remote.pushDefault" ? "default" : "branch", [[key, "fork"], ["push.default", "current"]]);
-      expect(pushFields(f, `${key}=fork push.default=current`)).toBe("fork||refs/remotes/fork/topic");
-      expect(await review(f)).toEqual({ url: page("topic", "main", "me/r"), remote: "fork", pushUrlCount: 1 });
+      const f = withFork(key === "remote.pushDefault" ? "default" : "branch", [[key, "fork"]]);
+      for (const [mode, push, expected] of cases) {
+        if (mode !== "") gitRun(f.h, f.repo, ["config", "push.default", mode]);
+        expect(pushFields(f, `${key}=fork push.default=${mode || "unset"}`)).toBe(`fork||${push}`);
+        expect(await review(f)).toEqual(expected);
+      }
     }
   }, TIMEOUT_MS);
 
-  // Spec FR-025: Git gives an empty `%(push)` for `simple` with another push remote, although the branch is on `fork`.
-  test("another push remote with the default push.default gives NOT_PUSHED", async () => {
-    const f = withFork("triangular", [["branch.topic.pushRemote", "fork"]]);
-    expect(pushFields(f, "branch.topic.pushRemote=fork")).toBe("fork||");
+  test("a branch that is not on the fork gives NOT_PUSHED", async () => {
+    const f = withFork("fork-gone", [["branch.topic.pushRemote", "fork"]]);
+    gitRun(f.h, f.repo, ["update-ref", "-d", "refs/remotes/fork/topic"]);
+    expect(await review(f)).toEqual({ code: "NOT_PUSHED", remote: "fork" });
+    // No fetch refspec maps the branch.
+    gitRun(f.h, f.repo, ["config", "remote.fork.fetch", "+refs/heads/main:refs/remotes/fork/main"]);
     expect(await review(f)).toEqual({ code: "NOT_PUSHED", remote: "fork" });
   }, TIMEOUT_MS);
 
-  // `%(push)` names a tracking ref of `origin` here, and `git push` refuses this configuration.
-  test("a tracking ref of another remote gives NO_PUSH_TARGET", async () => {
-    expect(await review(withFork("other-remote", [["branch.topic.pushRemote", "fork"], ["push.default", "upstream"]]))).toEqual({ code: "NO_PUSH_TARGET", remote: "fork" });
+  test("a branch without an upstream: the tracking ref of the proposal decides", async () => {
+    const f = fixture("no-upstream", [["push.default", "current"]]);
+    expect(await review(f)).toEqual({ url: page("topic"), remote: "origin", pushUrlCount: 1 });
+    gitRun(f.h, f.repo, ["update-ref", "-d", "refs/remotes/origin/topic"]);
+    expect(await review(f)).toEqual({ code: "NOT_PUSHED", remote: "origin" });
+  }, TIMEOUT_MS);
+
+  test("a tracking ref with two sources gives NO_PUSH_TARGET", async () => {
+    const f = withFork("two-remotes", [["branch.topic.pushRemote", "fork"]]);
+    gitRun(f.h, f.repo, ["config", "remote.fork.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
+    expect(await review(f)).toEqual({ code: "NO_PUSH_TARGET", remote: "fork" });
+    const g = fixture("two-branches", [...TRACKS, ["remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/topic"]]);
+    gitRun(g.h, g.repo, ["config", "--add", "remote.origin.fetch", "+refs/heads/topic:refs/remotes/origin/topic"]);
+    expect(await review(g)).toEqual({ code: "NO_PUSH_TARGET", remote: "origin" });
   }, TIMEOUT_MS);
 
   test("pushInsteadOf, insteadOf, and several push URLs", async () => {
@@ -173,6 +193,7 @@ describeGit("create pull request on real repositories", () => {
 
   test("a push remote that is a URL with a password does not reach the result", async () => {
     expect(await review(fixture("url-remote", [...TRACKS, ["branch.topic.pushRemote", "https://u:secretpw@github.com/o/r"]]))).toEqual({ code: "NOT_PUSHED" });
+    expect(await review(fixture("url-remote-only", [["branch.topic.remote", "https://u:secretpw@github.com/o/r"], ["branch.topic.merge", "refs/heads/topic"]]))).toEqual({ code: "NOT_PUSHED" });
     expect(await review(fixture("userinfo", TRACKS, "https://u:secretpw@github.com/o/r.git"))).toEqual({ url: page("topic"), remote: "origin", pushUrlCount: 1 });
   }, TIMEOUT_MS);
 

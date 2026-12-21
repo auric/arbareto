@@ -7,15 +7,15 @@
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, TRUST_INPUT_BYTES } from "../contracts/limits";
 import { isWindows, PATH_RULES } from "../contracts/native-path";
 import type { PullRequestRefusal, ReviewPullRequestResult } from "../contracts/pull-request";
-import { isRefName, type ObjectFormat } from "./commands";
+import { isRefName } from "./commands";
 import { createCollector } from "./git-runner";
 import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
 import { refTarget } from "./ref-facts";
 import { configListArgs, parseNames } from "./remotes";
 import { pushRecordArgs, pushUrlArgs, remoteHeadArgs } from "./sync-commands";
-import { parsePushRecord, parseSymref, type PushRecord } from "./sync-parsers";
-import { readOut, readWave } from "./sync-review";
-import { parseConfigListing, type ConfigEntry } from "./trust";
+import { decidePushDestination, parsePushRecord, parseSymref, trackingOf } from "./sync-parsers";
+import { readOut, readWave, remoteList } from "./sync-review";
+import { parseConfigListing } from "./trust";
 import { localNameOf, urlHost } from "./workbench-parsers";
 
 const HEADS = "refs/heads/";
@@ -59,45 +59,44 @@ const encodeBranch = (branch: string): string => branch.split("/").map(encodePar
 export const pullRequestUrl = (r: { owner: string; repository: string }, base: string, branch: string): string =>
   `https://${GITHUB}/${encodePart(r.owner)}/${encodePart(r.repository)}/compare/${encodeBranch(base)}...${encodeBranch(branch)}?quick_pull=1`;
 
-// The remote ref that `%(push)` tracks. `%(push:remoteref)` is empty without a matching `remote.<name>.push` refspec (remote.c `remote_ref_for_branch`).
-// Then the fetch refspecs of the push remote give it. Null: they do not name exactly one branch, such as for a tracking ref of another remote.
-function pushedRef(r: PushRecord, entries: readonly ConfigEntry[], objectFormat: ObjectFormat): string | null {
-  if (r.pushRemoteRef !== "") return r.pushRemoteRef;
-  // `push.default` `upstream` pushes to `branch.<name>.merge`, which can be outside `refs/heads/`.
-  if (r.push === r.upstream && r.pushRemote === r.upstreamRemote && !r.upstreamRemoteRef.startsWith(HEADS)) return r.upstreamRemoteRef;
-  const name = localNameOf(r.push, entries.filter((e) => e.key === `remote.${r.pushRemote}.fetch`), objectFormat);
-  return name === null ? null : `${HEADS}${name}`;
-}
-
 export async function reviewPullRequest(ctx: ObserveContext, branch: string): Promise<Fact<ReviewPullRequestResult>> {
   if (!isRefName(`${HEADS}${branch}`)) return { code: "INVALID_REQUEST" };
   const of = ctx.workspace.objectFormat;
-  const first = await readWave([readOut(ctx, pushRecordArgs(branch), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM), readOut(ctx, configListArgs(), TRUST_INPUT_BYTES)]);
+  const first = await readWave([readOut(ctx, pushRecordArgs(branch), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM), readOut(ctx, configListArgs(), TRUST_INPUT_BYTES), remoteList(ctx)]);
   if (isStop(first)) return first;
-  const [recordOut, configOut] = first;
+  const [recordOut, configOut, remotes] = first;
   if ("limited" in recordOut || "limited" in configOut) return { code: "OUTPUT_LIMIT" };
   if (!("value" in recordOut)) return recordOut;
   if (!("value" in configOut)) return configOut;
+  if ("refused" in remotes) return { code: remotes.refused, ...(remotes.reason === undefined ? {} : { reason: remotes.reason }) };
+  if (!("value" in remotes)) return remotes;
   const record = parsePushRecord(recordOut.value, branch, of);
   const entries = parseConfigListing(configOut.value, false);
   if (record === null || entries === null) return { code: "MALFORMED_GIT_OUTPUT" };
   if (record === "absent") return { code: "UNKNOWN_TARGET" };
 
-  if (record.pushRemote === "") return { value: { code: "NO_PUSH_TARGET" } };
+  // Feature 003 plan.md D4: the destination that Push uses. A panel prefill is a proposal, and the read of its tracking ref below decides.
+  const decision = decidePushDestination(record, remotes.value, entries);
+  const destination = decision.kind === "destination" ? decision.destination : decision.kind === "panel" ? decision.prefill : null;
+  const remote = destination?.remote ?? record.pushRemote;
   // `branch.<name>.pushRemote` can hold a URL with a password. No URL passes the ref name rule, because it refuses `:`.
-  const isName = isRefName(`refs/remotes/${record.pushRemote}/HEAD`);
+  const isName = isRefName(`refs/remotes/${remote}/HEAD`);
   const refused = (code: PullRequestRefusal["code"], extra: Pick<PullRequestRefusal, "host" | "ref"> = {}): Fact<ReviewPullRequestResult> => ({
-    value: { code, ...(isName ? { remote: record.pushRemote } : {}), ...extra },
+    value: { code, ...(isName ? { remote } : {}), ...extra },
   });
-  if (record.pushRemoteRef !== "" && !record.pushRemoteRef.startsWith(HEADS)) return refused("NOT_A_BRANCH", { ref: record.pushRemoteRef });
-  if (record.push === "") return refused("NOT_PUSHED");
-  const pushed = pushedRef(record, entries, of);
-  if (pushed === null) return refused("NO_PUSH_TARGET");
-  if (!pushed.startsWith(HEADS)) return refused("NOT_A_BRANCH", { ref: pushed });
+  // A push remote outside the `git remote` list, such as a URL, has no tracking ref.
+  if (destination === null) return refused(record.pushRemote === "" || remotes.value.includes(record.pushRemote) ? "NO_PUSH_TARGET" : "NOT_PUSHED");
+  if (!destination.ref.startsWith(HEADS)) return refused("NOT_A_BRANCH", { ref: destination.ref });
+  const name = destination.ref.slice(HEADS.length);
+  // Git gives no `%(push)` for a triangular `simple` push, so the fetch refspecs give the tracking ref.
+  const tracking = trackingOf(entries, remote, destination.ref);
+  if (tracking === null) return refused("NOT_PUSHED");
+  // A tracking ref that another remote or another branch also maps to does not prove the push.
+  if (localNameOf(tracking, entries, of) !== name) return refused("NO_PUSH_TARGET");
   if (!isName) return refused("NO_REMOTE_HEAD");
 
   const symref = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
-  const second = await readWave([refTarget(ctx, record.push), stepOf(ctx, remoteHeadArgs(record.pushRemote), symref), readOut(ctx, pushUrlArgs(record.pushRemote), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM)]);
+  const second = await readWave([refTarget(ctx, tracking), stepOf(ctx, remoteHeadArgs(remote), symref), readOut(ctx, pushUrlArgs(remote), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM)]);
   if (isStop(second)) return second;
   const [tracked, head, urlsOut] = second;
 
@@ -111,9 +110,9 @@ export async function reviewPullRequest(ctx: ObserveContext, branch: string): Pr
   const target = symref.limited ? null : parseSymref(symref.take());
   if (target === null) return { code: "MALFORMED_GIT_OUTPUT" };
   const baseRef = Buffer.from(target, "latin1").toString("utf8");
-  const prefix = `refs/remotes/${record.pushRemote}/`;
+  const prefix = `refs/remotes/${remote}/`;
   if (!baseRef.startsWith(prefix)) return refused("NO_REMOTE_HEAD");
-  const [base, name] = [baseRef.slice(prefix.length), pushed.slice(HEADS.length)];
+  const base = baseRef.slice(prefix.length);
   // The decoder replaces invalid UTF-8, so such a name is not the name of the branch.
   if (`${base}${name}`.includes("\uFFFD")) return { code: "MALFORMED_GIT_OUTPUT" };
   if (base === name) return refused("SAME_BRANCH");
@@ -124,5 +123,5 @@ export async function reviewPullRequest(ctx: ObserveContext, branch: string): Pr
   if (urls === null || urls.length === 0) return { code: "MALFORMED_GIT_OUTPUT" };
   const repository = githubRepository(urls[0]!, ctx.workspace.wsl === undefined && isWindows ? PATH_RULES.windows : PATH_RULES.posix);
   if ("code" in repository) return refused(repository.code, repository.host === undefined ? {} : { host: repository.host });
-  return { value: { url: pullRequestUrl(repository, base, name), remote: record.pushRemote, pushUrlCount: urls.length } };
+  return { value: { url: pullRequestUrl(repository, base, name), remote, pushUrlCount: urls.length } };
 }

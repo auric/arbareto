@@ -16,7 +16,7 @@ import { createOperationRegistry } from "../../src/git-service/operations";
 import { createRegistrations } from "../../src/git-service/registration";
 import { createWorkspaceReader } from "../../src/git-service/status";
 import { createTrust } from "../../src/git-service/trust";
-import { watchWorkspace } from "../../src/git-service/watch";
+import { watchWorkspace, worktreePath } from "../../src/git-service/watch";
 import { printOrigin } from "../origin";
 import type { CallMatch, RecordedCall } from "./bun-runner";
 import { FIXTURE_ROOT, ownedGit, serviceEnv, useFixtureRoot, type OwnedGitOptions } from "./fixture-root";
@@ -407,6 +407,39 @@ describe("watcher hints (L, real files)", () => {
         const removedAt = performance.now();
         while (!hints.includes(true)) {
           if (performance.now() - removedAt > HINT_BUDGET_MS) throw new Error(`no lost hint within ${HINT_BUDGET_MS} ms`);
+          await Bun.sleep(5);
+        }
+      } finally {
+        stop();
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  // Bun 1.5.0 on Windows names a removed watched root with its absolute path (T435 check 2a).
+  test("an absolute name or the root itself gives no worktree path, and a native relative name gives a `/` path", () => {
+    const root = join(FIXTURE_ROOT, "t435-names");
+    expect(worktreePath(root, [], root)).toBeNull();
+    expect(worktreePath(root, [], join("sub", "a.txt"))).toBe("sub/a.txt");
+  });
+
+  caseTest(
+    "T435",
+    `moving the watched root away gives a lost hint within ${HINT_BUDGET_MS} ms`,
+    [],
+    async () => {
+      const root = fakeWatchDirectory("t435-moved");
+      const moved = `${root}-away`;
+      const hints: boolean[] = [];
+      const stop = watchWorkspace([root], (lost) => hints.push(lost));
+      try {
+        await Bun.sleep(SETTLE_MS);
+        renameSync(root, moved);
+        // Bun 1.5.0 reports no error for a moved root, so only the identity check of the next event finds the loss.
+        writeFileSync(join(moved, "after-move.txt"), "t435\n");
+        const movedAt = performance.now();
+        while (!hints.includes(true)) {
+          if (performance.now() - movedAt > HINT_BUDGET_MS) throw new Error(`no lost hint within ${HINT_BUDGET_MS} ms; hints ${JSON.stringify(hints)}`);
           await Bun.sleep(5);
         }
       } finally {

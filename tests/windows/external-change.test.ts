@@ -27,7 +27,7 @@ console.log("READY");
 await Bun.stdin.text();
 `;
 
-function run(args: string[]): { exitCode: number; out: string } {
+function run(args: string[]): { exitCode: number | null; out: string } {
   const proc = Bun.spawnSync([process.execPath, HELPER, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: TIMEOUT_MS });
   const out = proc.stdout.toString() + proc.stderr.toString();
   console.log(out.trimEnd());
@@ -76,7 +76,7 @@ describeGit("T244 external-change helper", (git) => {
       const { path } = change(git, "file", repo);
       expect(path).toBe("a.txt");
       expect(readFileSync(join(repo, "a.txt"), "utf8")).toMatch(/^alpha\n.+\n$/);
-      expect(helper(git, ["file", repo]).exitCode).not.toBe(0);
+      expect(helper(git, ["file", repo]).exitCode).toBeGreaterThan(0);
       expect(helper(git, ["--restore", repo]).exitCode).toBe(0);
       expect(repoState(git, repo).files).toEqual(before.files);
       expect(repoState(git, repo).status).toBe(before.status);

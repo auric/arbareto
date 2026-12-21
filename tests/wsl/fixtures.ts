@@ -94,7 +94,8 @@ export function distroGitHost(w: WslHost, name: string, globalText: string, env:
       }
       const list = Object.entries(vars).map(([k, v]) => `${k}=${v}`);
       const r = wslExec(["--distribution", w.distro, "--cd", owned(cwd), "--exec", "/usr/bin/env", "-i", ...list, git, ...args], { input: options.input, timeoutMs: options.timeoutMs ?? 120_000 });
-      return { exitCode: r.exitCode ?? -1, stdout: Buffer.from(r.bytes), stderr: Buffer.from(r.stderr) };
+      if (r.exitCode === null) throw new Error(`${w.distro}: git ${args.join(" ")} in ${cwd} ended without an exit code`);
+      return { exitCode: r.exitCode, stdout: Buffer.from(r.bytes), stderr: Buffer.from(r.stderr) };
     },
     write,
     read(path) {

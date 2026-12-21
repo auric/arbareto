@@ -290,7 +290,7 @@ describe("branches, merge, and rebase through the distro Git (quickstart.md Q9 t
       const response = await s.response<RunResult>(requestId, RESPONSE_MS);
       // The fresh reads see the external move as an effect, and `update-ref` exited nonzero, so the delete failed.
       expect({ ...outcome(response), refs: response.result!.refs }).toEqual({ ...WITH_EFFECTS, refs: [{ ref: "refs/heads/unmerged" }] });
-      expect(s.runner.calls.slice(from).find((c) => c.arguments[1] === "update-ref")!.exit!.exitCode).not.toBe(0);
+      expect(s.runner.calls.slice(from).find((c) => c.arguments[1] === "update-ref")!.exit!.exitCode).toBeGreaterThan(0);
       expect(steps(s, from).map((a) => a[1])).toEqual(["update-ref"]);
       expect(shapeState(at(g))).toEqual(external);
     });

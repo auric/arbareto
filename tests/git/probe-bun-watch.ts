@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 const SETTLE_MS = 500;
 const WINDOW_MS = 2000;
-// libuv `src/win/fs-event.c`: `uv_directory_watcher_buffer_size` is 4096 bytes. Each 60-character name needs more than 120 bytes in `FILE_NOTIFY_INFORMATION`.
+// Bun 1.5.0 `src/runtime/node/win_watcher.rs:119`: one change read holds 4096 bytes. Each 60-character name needs more than 120 bytes in `FILE_NOTIFY_INFORMATION`.
 const OVERFLOW_FILES = 1000;
 
 console.log(`BUN ${Bun.version} ${Bun.revision} ${process.execPath} ${process.platform}`);
@@ -18,17 +18,21 @@ const root = mkdtempSync(join(tmpdir(), "arbareto-probe-watch-"));
 console.log(`ROOT ${root}`);
 
 type Seen = { at: number; event: string; name: string | null | undefined };
-function watched(dir: string): { watcher: FSWatcher; events: Seen[]; errors: string[] } {
+function watched(dir: string): { watcher: FSWatcher; events: Seen[]; errors: string[]; codes: (string | undefined)[] } {
   const events: Seen[] = [];
   const errors: string[] = [];
+  const codes: (string | undefined)[] = [];
   const watcher = watch(dir, { recursive: true });
   watcher.on("change", (event, name) => events.push({ at: performance.now(), event, name: name == null ? name : String(name) }));
-  watcher.on("error", (error) => errors.push(String(error)));
-  return { watcher, events, errors };
+  watcher.on("error", (error: NodeJS.ErrnoException) => {
+    errors.push(String(error));
+    codes.push(error.code);
+  });
+  return { watcher, events, errors, codes };
 }
 
 // Removes the watched directory and returns the events after the removal.
-async function removal(): Promise<{ after: Seen[]; errors: string[]; removedAt: number }> {
+async function removal(): Promise<{ dir: string; after: Seen[]; errors: string[]; codes: (string | undefined)[]; removedAt: number }> {
   const dir = join(root, "removed");
   mkdirSync(join(dir, "sub"), { recursive: true });
   writeFileSync(join(dir, "sub", "a.txt"), "a\n");
@@ -41,7 +45,7 @@ async function removal(): Promise<{ after: Seen[]; errors: string[]; removedAt: 
   const after = w.events.filter((e) => e.at >= removedAt);
   for (const e of after.slice(0, 10)) console.log(`  +${(e.at - removedAt).toFixed(0)} ms ${e.event} ${e.name == null ? String(e.name) : JSON.stringify(e.name)}`);
   console.log(`  ${after.length} events after removal, ${w.errors.length} errors${w.errors.length > 0 ? `: ${w.errors.join("; ")}` : ""}`);
-  return { after, errors: w.errors, removedAt };
+  return { dir, after, errors: w.errors, codes: w.codes, removedAt };
 }
 
 let failed = false;
@@ -52,9 +56,11 @@ const verdict = (check: string, ok: boolean, detail: string) => {
 
 if (process.platform === "win32") {
   console.log("T366 check 2a: remove the watched directory");
-  const { after, errors, removedAt } = await removal();
+  // Bun 1.5.0 `src/runtime/node/win_watcher.rs:177-194`: a removed root gives one `rename` with its own path, then `ENOENT`, then the watch closes.
+  const { dir: removed, after, codes, removedAt } = await removal();
   const late = after.filter((e) => e.at - removedAt >= WINDOW_MS / 2).length;
-  verdict("T366-2a", late > 0 && errors.length === 0, `events keep coming without an error after the removal (${late} events in the second half of ${WINDOW_MS} ms, ${errors.length} errors)`);
+  const named = after.filter((e) => e.name === removed).length;
+  verdict("T366-2a", codes.length === 1 && codes[0] === "ENOENT" && late === 0 && named === 1, `one ENOENT error, no late events, one event named with the root path (codes ${JSON.stringify(codes)}, ${late} events in the second half of ${WINDOW_MS} ms, ${named} root-named events)`);
 
   console.log(`T366 check 2b: write ${OVERFLOW_FILES} files while the event loop is blocked`);
   const dir = join(root, "overflow");

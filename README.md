@@ -139,7 +139,7 @@ Arbareto has applied for free code signing by [SignPath Foundation](https://sign
 
 ## Build from source
 
-Install Bun 1.4.5, the Rust toolchain with the MSVC build tools, and the Tauri CLI (`cargo tauri`). Then use the commands in [Development](#development).
+Install Bun 1.5.0, the Rust toolchain with the MSVC build tools, and the Tauri CLI (`cargo tauri`). Then use the commands in [Development](#development).
 
 ## Architecture
 

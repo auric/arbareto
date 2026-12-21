@@ -56,7 +56,7 @@ const WINDOWS = process.platform === "win32";
 const LINUX = process.platform === "linux";
 
 // Runs the test Git with the owned environment and the fixed C locale of the `probe` policy.
-function probe(args: string[], cwd?: string): { exitCode: number; stdout: string; stderr: string } | null {
+function probe(args: string[], cwd?: string): { exitCode: number | null; stdout: string; stderr: string } | null {
   if (GIT === null) return null;
   const proc = Bun.spawnSync([fixtureGitPath(GIT), ...args], { cwd, env: fixtureEnv({ LC_ALL: "C" }), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   return { exitCode: proc.exitCode, stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
@@ -74,7 +74,7 @@ function gitForWindows(): boolean {
 // The owned root does not exist at load, so the check runs in its parent.
 function noEnclosingRepository(): boolean {
   const result = probe(["-c", "safe.directory=*", "rev-parse", "--is-inside-work-tree"], dirname(FIXTURE_ROOT));
-  return result !== null && result.exitCode !== 0;
+  return result !== null && typeof result.exitCode === "number" && result.exitCode !== 0;
 }
 
 // A case that denies the service a file read. A process with CAP_DAC_OVERRIDE, such as root, opens a file without read permission.
@@ -903,7 +903,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
     async dispose() {
       closed = true;
       notify();
-      // Bun 1.4.5 on Windows: a watcher of a removed directory repeats events until it closes.
+      // Bun 1.5.0 on Windows: a watcher of a removed directory gives one `rename` and an `ENOENT` error, then closes (T435 check 2a).
       session.close();
       await runner.dispose();
       if (frameError !== null) throw frameError;

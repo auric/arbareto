@@ -54,7 +54,7 @@ export const runGit = (git: string, root: string, cwd: string, args: string[], o
   ownedGit(git, root, cwd, args, options);
 
 // One Git process with its exit code and both streams. The working directory lies under `root`.
-export function gitExit(git: string, root: string, cwd: string, args: string[], env: Record<string, string | undefined> = {}, input?: Uint8Array): { exitCode: number; stdout: Buffer; stderr: Buffer } {
+export function gitExit(git: string, root: string, cwd: string, args: string[], env: Record<string, string | undefined> = {}, input?: Uint8Array): { exitCode: number | null; stdout: Buffer; stderr: Buffer } {
   const proc = Bun.spawnSync([fixtureGitPath(git), ...args], {
     cwd: ownedPath(root, relative(root, cwd)),
     env: fixtureEnv({ ...FIXED_TIMESTAMPS, ...env }),

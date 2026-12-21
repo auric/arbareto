@@ -206,7 +206,11 @@ function buildLoose(name: string): { repo: string; commit: string; folder: strin
 }
 const removeLoose = (repo: string, oid: string) => rmSync(join(repo, ".git", "objects", oid.slice(0, 2), oid.slice(2)));
 // git-cat-file(1) `-e`: exit 0 only when the object exists. `--no-lazy-fetch` keeps the check itself from a fetch.
-const stillMissing = (repo: string, oid: string) => gitExit(gitPath(), FIXTURE_ROOT, repo, ["--no-lazy-fetch", "cat-file", "-e", oid]).exitCode !== 0;
+const stillMissing = (repo: string, oid: string) => {
+  const { exitCode } = gitExit(gitPath(), FIXTURE_ROOT, repo, ["--no-lazy-fetch", "cat-file", "-e", oid]);
+  if (exitCode === null) throw new Error(`git cat-file -e ${oid} ended without an exit code`);
+  return exitCode !== 0;
+};
 
 // Plan.md D5 bound fixtures: one root commit per branch, built with `git mktree -z`. Every entry names one empty blob.
 let largeRepo: { repo: string; oids: Record<string, string> } | null = null;
@@ -639,7 +643,7 @@ describe("missing objects", () => {
       const folder = await readTree(service, v, entryAt(tree, root(tree), "d"));
       expect({ state: folder.state, code: folder.code }).toEqual({ state: "failed", code: "GIT_FAILED" });
       const lists = (service.runner.calls as Call[]).filter(isLsTree);
-      expect((lists.at(-1) as { exit?: { exitCode: number | null } }).exit?.exitCode).not.toBe(0);
+      expect((lists.at(-1) as { exit?: { exitCode: number | null } }).exit?.exitCode).toBeGreaterThan(0);
       const at = entryAt(tree, root(tree), "top.txt");
       const from = service.runner.calls.length;
       for (const r of [await readFile(service, v, at), await readBlame(service, v, at)]) expect({ state: r.state, code: r.code }).toEqual({ state: "failed", code: "GIT_FAILED" });

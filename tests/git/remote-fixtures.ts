@@ -74,7 +74,8 @@ export function nativeHost(git: string, name = "remote"): GitHost {
     run(cwd, args, options = {}) {
       const env = nativeEnv(options.env);
       const proc = Bun.spawnSync([fixtureGitPath(git), ...args], { cwd: owned(cwd), env, stdin: options.input ?? "ignore", stdout: "pipe", stderr: "pipe", timeout: options.timeoutMs ?? 120_000 });
-      return { exitCode: proc.exitCode ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+      if (proc.exitCode === null) throw new Error(`native: git ${args.join(" ")} in ${cwd} ended without an exit code (${proc.signalCode})`);
+      return { exitCode: proc.exitCode, stdout: proc.stdout, stderr: proc.stderr };
     },
     write(path, content) {
       const target = owned(path);

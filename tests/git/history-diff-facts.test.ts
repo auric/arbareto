@@ -324,6 +324,7 @@ describe("T018 Git facts F1 to F9 and F17 (research.md R16)", () => {
       gitlink !== null &&
       gitlink[1] === "160000" &&
       gitlink[2] === "commit" &&
+      typeof missing.exitCode === "number" &&
       missing.exitCode !== 0 &&
       missing.stdout.length === 0;
     observe("T018", `F5 ls-tree blob, link, and gitlink records ${JSON.stringify([blob?.slice(1), link?.slice(1), gitlink?.slice(1)])}, the batch-check sizes, and a missing tree exit ${missing.exitCode}:`, holds);

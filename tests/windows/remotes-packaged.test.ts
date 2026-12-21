@@ -117,7 +117,7 @@ async function typeSubmit(c: Cdp, text: string): Promise<void> {
 }
 
 describe.skipIf(process.platform !== "win32")("022 T026 packaged remotes management", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   const stopOwned = async () => {

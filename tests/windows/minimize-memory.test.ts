@@ -75,7 +75,7 @@ function summary(samples: MemorySample[], name: string, fromMs: number, toMs: nu
 }
 
 describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state memory", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {

@@ -658,7 +658,11 @@ describe("shallow, progress, the read gate, and Cancel", () => {
 // ---- Missing objects in a blobless clone (001 §7, 014 research.md R2 P4) ----
 
 describe("blobless clone: the step 1 tree read (005 T137)", () => {
-  const stillMissing = (repo: string, oid: string) => gitExit(gitPath(), FIXTURE_ROOT, repo, ["--no-lazy-fetch", "cat-file", "-e", oid]).exitCode !== 0;
+  const stillMissing = (repo: string, oid: string) => {
+    const { exitCode } = gitExit(gitPath(), FIXTURE_ROOT, repo, ["--no-lazy-fetch", "cat-file", "-e", oid]);
+    if (exitCode === null) throw new Error(`git cat-file -e ${oid} ended without an exit code`);
+    return exitCode !== 0;
+  };
 
   caseTest("T137", "readBlame of a History row whose blob is missing gives OBJECT_MISSING with the 001 remedy, and fetches nothing", SHELL, () =>
     withService("t137-blame", async (service) => {

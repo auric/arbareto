@@ -63,7 +63,7 @@ describe("probe P2: GCM in a background fetch", () => {
           expect(end.payload.outcome).toBe("failed");
           expect(end.payload.failures?.map((f) => f.remote)).toEqual(["origin"]);
           expect(end.payload.failures![0]!.exitCode).toBeDefined();
-          expect(end.payload.failures![0]!.exitCode).not.toBe(0);
+          expect(end.payload.failures![0]!.exitCode).toBeGreaterThan(0);
           await apps.end(s);
         } finally {
           poller.stop();

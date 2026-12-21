@@ -153,7 +153,7 @@ export function ownedGit(git: string, root: string, cwd: string, args: string[],
     stdout: "pipe",
     stderr: "pipe",
   });
-  if (!(options.allowExit ?? [0]).includes(proc.exitCode)) throw new Error(`git ${args.join(" ")} exited ${proc.exitCode}: ${proc.stderr.toString()}`);
+  if (proc.exitCode === null || !(options.allowExit ?? [0]).includes(proc.exitCode)) throw new Error(`git ${args.join(" ")} exited ${proc.exitCode}: ${proc.stderr.toString()}`);
   return proc.stdout;
 }
 

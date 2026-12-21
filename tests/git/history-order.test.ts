@@ -80,6 +80,7 @@ describeGit("history order facts", (git) => {
     const base = root.out.trim();
     const twice = commit([base, base], 1_767_225_700);
     console.log(`OBSERVATION ${TASK}: hash-object -t commit -w exited ${twice.exitCode} for a commit object with the parent line ${base} twice (experiment)`);
+    expect(twice.exitCode).not.toBeNull();
     if (twice.exitCode !== 0) return;
     const tip = twice.out.trim();
     const listed = run(["--no-optional-locks", "rev-list", "--parents", "--date-order", "--stdin"], `${tip}\n`);

@@ -331,7 +331,7 @@ describe("research probes on the admitted Git (contract §3 \"Output rules\")", 
     console.log(
       `OBSERVATION ${TASK}: ${git(repo, ["version"]).toString().trim()}: check-ref-format ${F33_BROKEN_REF} exit ${check.exitCode}; for-each-ref exit ${proc.exitCode}, record listed ${listed}, stderr ${JSON.stringify(proc.stderr.toString())}`,
     );
-    expect(check.exitCode).not.toBe(0);
+    expect(check.exitCode).toBeGreaterThan(0);
     expect(proc.exitCode).toBe(0);
     expect(listed).toBe(false);
   }, TIMEOUT_MS);

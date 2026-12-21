@@ -150,7 +150,7 @@ caseTest(TASK, "FR-005: a tag that moved after the review is never deleted; befo
     // The fresh reads see the external move as an effect, and `update-ref` exited nonzero.
     expect(outcome(response)).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS" });
     expect(response.result!.refs).toEqual([{ ref: "refs/tags/v1" }]);
-    expect(service.runner.calls.find(isDelete)!.exit!.exitCode).not.toBe(0);
+    expect(service.runner.calls.find(isDelete)!.exit!.exitCode).toBeGreaterThan(0);
     expect(stateOf(g)).toEqual(before);
     expect(oid(g, "refs/tags/v1")).toBe(g.oids.main!);
   });

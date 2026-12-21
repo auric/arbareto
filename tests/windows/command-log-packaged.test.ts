@@ -81,7 +81,7 @@ async function focusOn(c: Cdp, expression: string, what: string): Promise<void> 
 }
 
 describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log smoke", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. `useApps` must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. `useApps` must come before the fixture root removal.
   const apps = useApps(TASK);
   useFixtureRoot();
   const gate = appGate(TASK);

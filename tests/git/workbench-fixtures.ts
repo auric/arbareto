@@ -42,7 +42,7 @@ function wbEnv(extra: Env = {}): Record<string, string> {
   return env;
 }
 
-// One Git process with a working directory under `root`. Bun ends the process after `timeoutMs`; the exit code is then -1.
+// One Git process with a working directory under `root`. Bun ends the process after `timeoutMs`; the call then throws.
 function gitRun(git: string, cwd: string, args: readonly string[], o: GitOptions & { root?: string } = {}): GitResult {
   const proc = Bun.spawnSync([fixtureGitPath(git), ...args], {
     cwd: ownedPath(o.root ?? FIXTURE_ROOT, cwd),
@@ -52,7 +52,8 @@ function gitRun(git: string, cwd: string, args: readonly string[], o: GitOptions
     stderr: "pipe",
     timeout: o.timeoutMs ?? GIT_TIMEOUT_MS,
   });
-  const result = { exitCode: proc.exitCode ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+  if (proc.exitCode === null) throw new Error(`git ${args.join(" ")} in ${cwd} ended without an exit code (${proc.signalCode})`);
+  const result = { exitCode: proc.exitCode, stdout: proc.stdout, stderr: proc.stderr };
   const allow = o.allowExit ?? [0];
   if (allow !== "any" && !allow.includes(result.exitCode)) throw new Error(`git ${args.join(" ")} in ${cwd} exited ${result.exitCode}: ${proc.stderr.toString()}`);
   return result;

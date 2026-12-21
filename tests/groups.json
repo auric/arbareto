@@ -311,6 +311,7 @@
     "tests/git/commit-amend.test.ts",
     "tests/git/commit-author.test.ts",
     "tests/git/commit-earlier-messages.test.ts",
+    "tests/git/hex-named-refs.test.ts",
     "tests/git/commit-fixup.test.ts",
     "tests/git/commit-identity.test.ts",
     "tests/git/commit-preflight.test.ts",

@@ -55,7 +55,7 @@ const BRANCH = (stash: string) => ({ action: "stash-branch", stash, name: NAME }
 const flags = (o: Options) => ["--quiet", ...(o.includeUntracked ? ["--include-untracked"] : []), o.keepIndex ? "--keep-index" : "--no-keep-index", ...(o.staged ? ["--staged"] : []), ...(o.message === null ? [] : [`--message=${o.message}`])];
 const pushArgs = (o: Options) => [L, "-c", "submodule.recurse=false", "stash", "push", ...flags(o)];
 const applyArgs = (oid: string, index: boolean) => [L, "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", ...(index ? ["--index"] : []), oid];
-const checkoutArgs = (start: string) => [L, "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, start, "--"];
+const checkoutArgs = (start: string) => [L, "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, `${start}^{commit}`, "--"];
 const listed = (paths: string[]) => ({ count: paths.length, paths });
 const NONE = listed([]);
 const inTheWay = (paths: string[]) => ({ state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths, more: 0 } });

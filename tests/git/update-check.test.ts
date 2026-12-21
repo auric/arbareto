@@ -83,6 +83,13 @@ describe("T065 a list with more pages (FR-033)", () => {
     expect(await paged(FULL, `<${PAGE}>; title="a"; rel=next`)).toEqual({ result: "failed", code: "TOO_LARGE" });
   });
 
+  test("100 releases above 1 MiB with a newer version give available", async () => {
+    const list = [...FULL.slice(1), release("v0.1.7")].map((r) => ({ ...r, body: "x".repeat(13_000) }));
+    expect(list).toHaveLength(100);
+    expect(JSON.stringify(list).length).toBeGreaterThan(1_048_576);
+    expect(await paged(list, null)).toEqual({ result: "available", version: "0.1.7" });
+  });
+
   test("a full page that is the whole list gives upToDate", async () => {
     expect(await paged(FULL, null)).toEqual({ result: "upToDate" });
     expect(await paged(FULL, `<https://example.invalid/a;rel=next>; rel="deprecation"`)).toEqual({ result: "upToDate" });
@@ -137,14 +144,14 @@ describe("T045 failures (FR-032, SC-008)", () => {
     expect(await checkUpdate(REQUEST, s.fetchList, 20)).toEqual({ result: "failed", code: "TIMEOUT" });
   }, 5_000);
 
-  test("a body of exactly 1 MiB passes, and one byte more gives TOO_LARGE and cancels the stream", async () => {
-    const exact = `[${" ".repeat(1_048_576 - 2)}]`;
+  test("a body of exactly 4 MiB passes, and a larger body gives TOO_LARGE and cancels the stream at the bound", async () => {
+    const exact = `[${" ".repeat(4_194_304 - 2)}]`;
     expect(await checkUpdate(REQUEST, serve(() => new Response(exact)).fetchList)).toEqual({ result: "upToDate" });
     let canceled = false;
     let sent = 0;
     const big = new ReadableStream<Uint8Array>({
       pull(controller) {
-        if (sent > 2_000_000) return controller.close();
+        if (sent > 8_000_000) return controller.close();
         const chunk = new Uint8Array(65_536).fill(0x20);
         sent += chunk.length;
         controller.enqueue(chunk);
@@ -155,7 +162,8 @@ describe("T045 failures (FR-032, SC-008)", () => {
     });
     expect(await checkUpdate(REQUEST, serve(() => new Response(big)).fetchList)).toEqual({ result: "failed", code: "TOO_LARGE" });
     expect(canceled).toBe(true);
-    expect(sent).toBeLessThan(2_000_000);
+    // The stream can queue chunks of 64 KiB ahead of the reader.
+    expect(sent).toBeLessThanOrEqual(4_194_304 + 3 * 65_536);
   });
 
   test.each([

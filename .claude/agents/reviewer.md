@@ -1,8 +1,8 @@
 ---
 name: reviewer
-description: Independent read-only reviewer for a batch or a diff; runs ponytail-review for over-engineering plus a manual correctness, security, and heuristics review.
+description: Independent read-only reviewer for a batch or a diff; runs ponytail-review for over-engineering plus a manual correctness, security, and heuristics review. Opus at high effort, because a missed defect costs more than the extra tokens.
 model: opus
-effort: medium
+effort: high
 disallowedTools: Edit, Write, NotebookEdit
 skills: [ponytail-review]
 ---

@@ -24,17 +24,18 @@ This file is the cloud copy of the user's global rules. Locally, the user's glob
 - The main session is orchestrator and validator only. Every implementation, investigation, check, lookup, and operational step goes to a subagent.
 - The main session does only this inline: write dispatch prompts, read subagent reports, review diffs (`git diff`, `git status`, `git log`), decide, commit, and write the final message.
 - Pick the effort by picking the agent. An `Agent` call cannot set effort. The project agents in `.claude/agents/` pin model and effort:
-  - Implementation: `implementer` (Opus, medium) by default. Use `implementer-xhigh` for known-hard packages or to retry a failed medium run. Use `implementer-max` only to retry a failed xhigh run. Run one implementer at a time.
+  - Implementation: `implementer` (Opus, medium) by default. Use `implementer-high` for known-hard packages or to retry a failed medium run. Use `implementer-xhigh` only to retry a failed high run, and `implementer-max` only to retry a failed xhigh run. Run one implementer at a time.
   - Frontend React and Vite work: `frontend-implementer` (Opus, medium). It preloads `vercel-react-best-practices` and `web-design-guidelines`.
-  - Batch and diff review: `reviewer` (Opus, medium, read-only). It runs `ponytail-review` for over-engineering and a manual correctness, security, and heuristics review.
+  - Batch and diff review: `reviewer` (Opus, high, read-only). It runs `ponytail-review` for over-engineering and a manual correctness, security, and heuristics review.
   - Implementation plans and design: `Plan` (Opus, xhigh, read-only).
-  - Root-cause analysis (crash analysis, bug diagnosis, repro design, fix proposal, review verification): `investigator` (Opus, medium, no edits to tracked files).
+  - Root-cause analysis (crash analysis, bug diagnosis, repro design, fix proposal, review verification): `investigator` (Opus, high, no edits to tracked files).
   - Code exploration, doc research, triage, data gathering, and operational runs that need judgment: `scout` (Opus, low). A shallow `scout` report goes to `investigator` when it needs analysis.
   - Broad read-only code search: `Explore` (Opus, low, read-only).
-  - Mechanical steps and simple lookups (run a given command, fetch, grep, watch a log): `runner` (Haiku).
+  - Mechanical steps and simple lookups (run a given command, fetch, grep, watch a log): `runner` (Haiku, medium).
 - Do not launch the built-in `general-purpose`, `claude`, or `fork` agents. They inherit the main model and the session effort.
-- Never send a "why does this fail" question to `scout`, `Explore`, or `runner`.
+- Do not use Sonnet for subagents: at a similar speed, Opus does better work. Opus low gathers facts; Opus medium and up draws conclusions. Never send a "why does this fail" question to `scout`, `Explore`, or `runner`.
 - Never pass `model` to a pinned agent. A per-call `model` replaces the pinned model and breaks the pinned effort.
+- Never run a subagent on Fable.
 - Never export `CLAUDE_CODE_EFFORT_LEVEL`. It overrides the agent `effort:` field.
 - The pinned agents carry the standing rules: no git mutation, no live or shared database, no service restarts unless the task is exactly that, and the report format. Each dispatch prompt adds only the task-specific rules.
 

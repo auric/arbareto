@@ -550,6 +550,12 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         }
         await c.send("Emulation.setDeviceMetricsOverride", { width: 900, height: 760, deviceScaleFactor: 0, mobile: false });
         await until<string | null>(c, "the constrained profile", `document.querySelector('[data-profile]')?.dataset.profile ?? null`, (v) => v === "constrained");
+        // A session that starts constrained has References open (`showReferences`). `expected` and the T091 click need the closed section.
+        const toggle = `document.querySelector('[data-section="references"] button[aria-label="Show references"]')`;
+        if ((await c.evaluate<string | null>(`${toggle}?.getAttribute('aria-expanded') ?? null`)) === "true") {
+          await c.evaluate(`(${toggle}).click(); true`);
+          await until<boolean>(c, "the collapsed references", `${toggle}?.getAttribute('aria-expanded') === 'false'`, (v) => v, ACTION_WAIT_MS);
+        }
         const heights: number[] = [];
         for (const [name, oid, lastLine] of [["M-R", tip, null], ["2,000 lines", long, 2000]] as const) {
           await select(oid, name);
@@ -631,7 +637,6 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await c.send("Emulation.setDeviceMetricsOverride", { width: NATIVE_MINIMUM.width, height: NATIVE_MINIMUM.height, deviceScaleFactor: 0, mobile: false });
         await until<Geometry>(c, "the 720x480 layout", GEOMETRY, (v) => v.w === NATIVE_MINIMUM.width && v.h === NATIVE_MINIMUM.height && v.profile === "constrained");
         await select(tip, "M-R");
-        const toggle = `document.querySelector('[data-section="references"] button[aria-label="Show references"]')`;
         await c.evaluate(`(${toggle}).click(); true`);
         await until<boolean>(c, "the expanded references", `${toggle}?.getAttribute('aria-expanded') === 'true'`, (v) => v, ACTION_WAIT_MS);
         const refs = `document.querySelector('[data-section="references"]').getBoundingClientRect().height`;

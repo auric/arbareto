@@ -28,7 +28,11 @@ export type ResolveViewProps = {
   /** The shown comparison of the entry. Mark resolved binds it (feature 003 contract Δ4). */
   comparison: Comparison | null;
   bridge: Pick<ReturnType<typeof createBridge>, "reviewWorkbench" | "runWorkbench" | "applyFile" | "cancel">;
-  /** The target of the comparison capability. Null from a full read until the next comparison read ends. */
+  /**
+   * The target of the comparison capability. Null from a full read until the next comparison read ends.
+   * Also null while the session or the workspace is blocked, and while a reconcile read runs.
+   * The service refuses a run on a blocked repository, and a run whose reviewed state changed.
+   */
   target: StagingTarget | null;
   /** The repository and the newest generation of the open workspace, also while no capability exists. */
   liveTarget(): StagingTarget | null;

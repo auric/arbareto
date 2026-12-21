@@ -85,17 +85,9 @@ describe("height budget", () => {
     for (const scale of [1.01, 1.25, 1.5, 1.75, 2, TEXT_225]) for (const width of [720, 959, 960, 1120, 1280, 1920]) expect(headerRows(width, scale)).toBe(2);
   });
 
-  test("the header row reserve throws below 720 DIPs and outside the text sizes 100% to 225%", () => {
-    for (const [width, scale] of [
-      [719, TEXT_100],
-      [719, 1.5],
-      [1280, 0.99],
-      [1280, 2.26],
-      [1280, Number.NaN],
-      [Number.NaN, TEXT_100],
-    ] as const) {
-      expect(() => headerRows(width, scale)).toThrow(RangeError);
-    }
+  test("the header row reserve is two rows below 720 DIPs, and the work area height subtracts both", () => {
+    for (const width of [320, 719]) for (const scale of [TEXT_100, 1.5, TEXT_225]) expect(headerRows(width, scale)).toBe(2);
+    expect(workAreaHeight({ width: 719, height: 480 }, TEXT_100, "compact")).toBe(368);
   });
 
   test("the floors at 150% text with two header rows, and the profile at the floor", () => {
@@ -383,7 +375,7 @@ describe("clamping", () => {
 });
 
 // plan.md "Constrained sizes": the collapsed references heading row, the history list at the reduced pane minimum, and the commit panel heading take their height first.
-// The other panes keep their minima, then shrink toward the reduced pane minimum. The work area scrolls only when the reduced minima do not fit.
+// The other panes keep their minima, then shrink: the tray to `trayFieldMin`, and the others to the reduced pane minimum. The work area scrolls only when these minima do not fit.
 describe("constrained sizes", () => {
   const input = (width: number, height: number, textScale: number, density: Density, bandRows = 0) => ({ client: { width, height }, textScale, density, bandRows, statusArea: 0 });
 
@@ -403,13 +395,15 @@ describe("constrained sizes", () => {
       [1280, 800, 1.5, "compact", 0, { fileBand: 112, tray: 153, comparison: 238, scrolls: false }],
       [1280, 800, 1.5, "comfortable", 0, { fileBand: 90, tray: 134, comparison: 240, scrolls: false }],
       [1280, 800, TEXT_225, "compact", 0, { fileBand: 103, tray: 152.5, comparison: 153, scrolls: false }],
+      // The minima need 61 + 120 + 61 + 120 + 120 + 166 = 648 DIPs, more than the 601 DIP work area.
+      [1280, 800, TEXT_225, "comfortable", 0, { fileBand: 120, tray: 166, comparison: 120, scrolls: true }],
       // plan.md example: 368 DIPs hold 32 + 58 + 32 + 58 + 103 + 85.
       [720, 480, TEXT_100, "compact", 0, { fileBand: 58, tray: 85, comparison: 103, scrolls: false }],
       // plan.md: the minima need 373 DIPs, more than the 356 DIP work area.
       [720, 480, TEXT_100, "comfortable", 0, { fileBand: 70, tray: 91, comparison: 70, scrolls: true }],
       // plan.md: the minima need 323 DIPs, more than the 304 DIPs below two band rows.
       [720, 480, TEXT_100, "compact", 2, { fileBand: 58, tray: 85, comparison: 58, scrolls: true }],
-      // plan.md: the reduced minima need 570.5 and 648 DIPs, more than the 300.5 and 281 DIP work areas.
+      // plan.md: the minima need 570.5 and 648 DIPs, more than the 300.5 and 281 DIP work areas.
       [720, 480, TEXT_225, "compact", 0, { fileBand: 103, tray: 152.5, comparison: 103, scrolls: true }],
       [720, 480, TEXT_225, "comfortable", 0, { fileBand: 120, tray: 166, comparison: 120, scrolls: true }],
     ] as const) {

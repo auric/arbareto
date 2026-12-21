@@ -2128,7 +2128,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const commitLabel = `Commit: ${plural(working, "working change", "working changes")}, ${staged} staged`;
 
   // Sizes in DIPs. Each pane scrolls inside its own bounds (plan.md "Section minima" and "Constrained sizes").
-  // `workAreaHeight` needs a plan.md header row count, which only the wide and narrow profiles guarantee.
+  // `workAreaHeight` subtracts the header row reserve, not the live header rows.
   const workArea = profile === "constrained" ? client.height : workAreaHeight(client, textScale, preferences.density);
   const tray = paneBounds("tray", { width: client.width, available: workArea, density: preferences.density, textScale });
   const band = paneBounds("fileBand", { width: client.width, available: workArea, density: preferences.density, textScale });
@@ -2146,7 +2146,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const sideBounds = profile === "constrained" ? null : sidebarBounds(profile, client.width);
   const sideWidth = sideBounds === null ? 0 : Math.min(Math.max(panes.sidebar, sideBounds.min), sideBounds.max);
   const markers = environment !== null && hasMarkers(environment);
-  // The work area scrolls only when the reduced pane minima do not fit, or below the recovery markers, which no floor reserves.
+  // The work area scrolls only when the constrained pane minima do not fit, or below the recovery markers, which no floor reserves.
   const scrolls = markers || (view === "commit" ? clamped.scrolls === true : history.scrolls);
   // The flexible row keeps its computed height only while the work area scrolls. Otherwise it absorbs a shortfall, so the fixed panes stay in view.
   const flexible = `minmax(${scrolls ? clamped.comparison : 0}px, 1fr)`;

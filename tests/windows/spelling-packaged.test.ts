@@ -453,6 +453,30 @@ describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () =>
     caseTimeout(40),
   );
 
+  // T439: Tab from the message field reaches the Commit button, and the browser scrolls the whole button into view. CommitTray.tsx keeps a disabled Commit focusable.
+  // Each ancestor whose overflow is not `visible` clips the button, and so does the window. A scroll offset can round by less than 1 px.
+  // At the end, the focus and every scroll offset have their old values, as the N4 steps need.
+  async function commitButtonInView(c: Cdp, scale: number): Promise<void> {
+    const button = `document.querySelector('[data-section=composer] button[aria-keyshortcuts="Control+Enter"]')`;
+    const active = `document.activeElement === ${button}`;
+    await c.evaluate(`(() => { window.__t439Focus = document.activeElement; window.__t439Scroll = []; for (let e = ${button}.parentElement; e !== null; e = e.parentElement) window.__t439Scroll.push([e, e.scrollLeft, e.scrollTop]); ${FIELD}.focus({ preventScroll: true }); return true; })()`);
+    let tabs = 0;
+    for (; tabs < 12 && !(await c.evaluate<boolean>(active)); tabs++) await press(c, "Tab");
+    const focused = await c.evaluate<boolean>(active);
+    await settle(c);
+    type Edges = { left: number; top: number; right: number; bottom: number };
+    const { rect, clips } = await c.evaluate<{ rect: Edges; clips: (Edges & { name: string })[] }>(
+      `(() => { const r = ${button}.getBoundingClientRect(); const clips = [{ name: 'window', left: 0, top: 0, right: innerWidth, bottom: innerHeight }];
+        for (let e = ${button}.parentElement; e !== null && e !== document.body; e = e.parentElement) { const st = getComputedStyle(e); if (st.overflowX === 'visible' && st.overflowY === 'visible') continue; const b = e.getBoundingClientRect(); const left = b.left + e.clientLeft; const top = b.top + e.clientTop; clips.push({ name: e.dataset.section ?? e.dataset.slot ?? e.tagName, left, top, right: left + e.clientWidth, bottom: top + e.clientHeight }); }
+        return { rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, clips }; })()`,
+    );
+    const cut = clips.filter((v) => rect.left < v.left - 1 || rect.top < v.top - 1 || rect.right > v.right + 1 || rect.bottom > v.bottom + 1).map((v) => v.name);
+    console.log(`RECORD T439 ${scale}% Commit button: focused=${focused} tabs=${tabs} rect=${js(rect)} clips=${js(clips)} cut=${js(cut)}`);
+    expect({ scale, focused, composer: clips.some((v) => v.name === "composer"), cut }).toEqual({ scale, focused: true, composer: true, cut: [] });
+    await c.evaluate(`(() => { document.activeElement.blur(); window.__t439Focus.focus({ preventScroll: true }); delete window.__t439Focus; for (const [e, left, top] of window.__t439Scroll) { e.scrollLeft = left; e.scrollTop = top; } delete window.__t439Scroll; return true; })()`);
+    await settle(c);
+  }
+
   // N4 on the current text scale. With `fa`, the text adds a Persian line (spec SC-009).
   async function n4(fa: CatalogEntry | null): Promise<void> {
     const scale = windowsTextSize();
@@ -479,6 +503,7 @@ ${persianLine}`;
       console.log(`RECORD T439 ${scale}%: field clientHeight=${box.client} least=${least} lineHeight=${box.line} field=${js(box.field)} composer=${js(box.composer)}`);
       const inside = box.field.x >= box.composer.x && box.field.y >= box.composer.y && box.field.right <= box.composer.right && box.field.bottom <= box.composer.bottom;
       expect({ scale, twoLines: box.client >= least, inside }).toEqual({ scale, twoLines: true, inside: true });
+      await commitButtonInView(s.c, scale);
       await physical(async () => {
         const field = await find(s.app.pid, MESSAGE, MAX_WAIT_MS, ControlType.Edit);
         try {

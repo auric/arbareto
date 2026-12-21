@@ -42,7 +42,7 @@ Plan-driven corrections (plan O-1 to O-4, O-9, O-12, O-15, O-16, and an orchestr
 ### Session 2026-10-19
 
 - Q: Does feature 004 deliver the commit message spell check? → A: No. The user postponed it on 2026-10-19. User Story 10, FR-083, FR-084, and SC-012 move to a later feature. Feature 004 keeps their text as the input for that feature.
-- Q: Do the ignore actions and the Global Git settings save work on a WSL repository in feature 004? → A: No (user decision 2026-10-19). Both move to a later feature. A WSL `ignore` review refuses with `WORKBENCH_UNAVAILABLE` reason `unreadable`, and a WSL `global` save gives `INVALID_REQUEST` (contracts/operations.md gaps). Feature 004 keeps these refusal texts. FR-006 states the exceptions.
+- Q: Do the ignore actions and the Global Git settings save work on a WSL repository in feature 004? → A: No (user decision 2026-10-19). Both move to a later feature. A WSL `ignore` review refuses with `WORKBENCH_UNAVAILABLE` reason `unreadable`, and a WSL `global` save gives `INVALID_REQUEST` (contracts/operations.md gaps). Feature 004 keeps these refusal texts. FR-006 states the exceptions. Superseded: 005 contracts/operations.md Δ15 replaces this WSL ignore refusal.
 
 ### Session 2026-10-26
 

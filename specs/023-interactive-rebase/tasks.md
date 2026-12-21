@@ -22,7 +22,7 @@ description: "Task list for the Interactive Rebase feature"
 - **Local tags**: `Local: Rust` needs the local Rust toolchain. `Local: package` needs the packaged Windows build on the reference host. `Local: WSL` needs `Ubuntu-26.04` with Git 2.55 and runs alone on the host. Cloud sessions do not run these tasks. A skip never counts as a pass.
 - **Earlier specs**: The 001, 003, 004, and 010 texts stay unchanged until T051 (plan.md D14). No other task edits them.
 - **Portability**: Shared TypeScript code and the generic test harness hold no Win32 FFI. Windows-only behavior stays in `src-tauri/src/` and `tests/windows/`.
-- **Probe and mockup gate**: Every task from T006 on depends on T003. Every UI task (T019, T020, T023, T024, T029, T030, T033, T034, T037, T038, T041, T042) also depends on T005. T005 ends with the user's approval of the mockup.
+- **Probe and mockup gate**: Every task from T006 on depends on T003. Every UI task (T019, T020, T023, T024, T029, T030, T033, T034, T037, T038, T041, T042) also depends on the T005 mockup approval. The user gave it on 2026-12-11, so T005 blocks no UI task. T005 stays open only for its records and `/speckit-analyze`.
 - **Safeguards**: History-rewrite confirmation (T019, T037, T045), stale refusal (T017, T035), re-read after an interruption (T017, T025, T026), Cancel (T017, T045), and the foreign-rebase and missing-plan refusals (T025).
 
 ## Harness and tick rules
@@ -84,7 +84,7 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
 - [ ] T004 Build the static HTML mockup through the arbareto-ux skill, with sample data marked as sample. Build boards M1 to M7 of plan.md "Mockup boards". Use the plan.md "Texts" exactly. Pick the icons from the free hugeicons set that the app uses. No code, so no control mutation. Requirements: FR-001, FR-010 to FR-024, FR-040 to FR-043, FR-047, FR-063, FR-064. Agent: frontend-implementer. Depends on T003. Status (2026-12-21): the mockup is done. Boards M1 to M7 exist in local scratch, and the user approved them on 2026-12-11. Open: T003 (the O-1 result).
 - [ ] T005 The orchestrator shows the mockup to the user in the batched parity review. Record the approval, the artifact link, and the board names in the plan.md "Mockup" line. Put every changed text into plan.md "Texts" first, then run `/speckit-analyze`. The user's approval is the gate. Requirements: FR-063, FR-064. Agent: orchestrator. Depends on T004. Status (2026-12-21): the user approved boards M1 to M7 on 2026-12-11, with 15 texts and 7 answers. plan.md records the approval, the board names, the texts, and the answers. Open: the artifact link (the mockup is a local scratch file), the `/speckit-analyze` run, and T004.
 
-**Checkpoint**: no UI task starts before T005 ends.
+**Checkpoint**: the user approved the mockup on 2026-12-11. The UI gate is open.
 
 ---
 
@@ -210,7 +210,7 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
 - [ ] T045 Write and run `tests/windows/interactive-rebase-packaged.test.ts`: the menu item, the editor keys and announcements, drag, Start with the trust prompt and the published check box, the band at each stop kind, the Commit view at an Edit stop, Cancel, and the close prompt of a started action. Control: remove the live region. Requirements: FR-001, FR-012, FR-020, FR-035, FR-037, FR-040 to FR-043, FR-063, SC-009. Agent: implementer. Local: package. Depends on T024, T028, T030, T034, T038, T042. Open 2026-12-11: needs the packaged build (Local: package).
 - [ ] T046 Record the constitution VI CDP evidence for the non-editable list focus (plan.md "Constitution Check"). Requirements: FR-012, FR-063. Agent: implementer. Local: package. Depends on T045. Open 2026-12-11: needs the packaged build (Local: package).
 - [ ] T047 Record the full IME evidence for the Reword and group message fields. Requirements: FR-013, FR-014, FR-063. Agent: implementer. Local: package. Depends on T045. Open 2026-12-11: needs the packaged build (Local: package).
-- [ ] T048 The orchestrator asks the user to confirm budgets B1 to B4 (plan.md "Budgets"). Record the answer in plan.md. No measurement runs before it. Requirements: SC-010. Agent: orchestrator. Depends on T045. Open 2026-12-11: needs the user's budget decision.
+- [ ] T048 The orchestrator asks the user to confirm budgets B1 to B4 (plan.md "Budgets"). Record the answer in plan.md. No measurement runs before it. Requirements: SC-010. Agent: orchestrator. Depends on T045. Status (2026-12-21): the user approved B1 to B4 on 2026-12-11. plan.md records it. Open: T045.
 - [ ] T049 Write and run `tests/windows/interactive-rebase-perf.test.ts` for B1 to B4. Record cold and warm timings, input latency, UI stalls, CPU, and complete process-tree memory (constitution VII). Control: add a 500 ms wait to the editor open, which must fail B1. Requirements: SC-010. Agent: implementer. Local: package. Depends on T048. Open 2026-12-11: needs the packaged build and T048.
 - [ ] T050 Run the quickstart.md walk-through on the packaged build. Record the build, the OS, the Git versions, and each result in research.md. Requirements: SC-001, SC-009. Agent: scout. Local: package. Depends on T044, T049. Open 2026-12-11: needs the packaged build (Local: package).
 
@@ -254,7 +254,7 @@ Source: follow-up review F (local scratch review-0118/followup-F.md) of the 0.1.
 
 ## Dependencies and execution order
 
-- Phase 1 → Phase 2 → Phase 3 → stories. T005 gates every UI task.
+- Phase 1 → Phase 2 → Phase 3 → stories. The T005 mockup approval of 2026-12-11 opens every UI task. The open T005 records block none.
 - US1 (T014 to T020) first. US2, US3, US6, and US5 depend on T018. US4 depends on T015. US7 depends on T027 and T040.
 - The service tasks run one implementer at a time. The frontend tasks run beside them in their own worktree.
 - Packaged, perf, and WSL runs run alone on the host.

@@ -30,13 +30,13 @@ Add the History commit menu item "Rebase current branch (<branch>) interactively
 
 **Project Type**: desktop app (Tauri 2 shell, compiled Bun Git service, React renderer).
 
-**Performance Goals**: B1 to B4 ("Budgets"). They are proposals. The user confirms them before any measurement (constitution VII).
+**Performance Goals**: B1 to B4 ("Budgets"). The user approved them on 2026-12-11, before any measurement (constitution VII).
 
 **Constraints**: no heuristics; argument arrays; bounded output and files; Cancel; re-read after an interrupted step; selected Git only; no configuration write; no `-c` override; no hook bypass; no user or repository text in an editor value.
 
 **Scale/Scope**: range bound 1,000 commits; 1 new read; 1 new workbench action; changes to the 003 Continue and Skip reviews, the 001 status read, and the staging refusal; 1 editor panel and band texts.
 
-No item is NEEDS CLARIFICATION. The open Git facts are probes P1 to P11 (research.md R15). The defaults of the Clarifications stay open for the user ("Open items").
+No item is NEEDS CLARIFICATION. The open Git facts are probes P1 to P11 (research.md R15). The user approved the defaults of the Clarifications on 2026-12-11.
 
 ## Constitution Check
 
@@ -53,7 +53,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | V. Untrusted repositories | The start takes the `workbench` trust class; Continue, Skip, and Abort keep `sync`. Hooks run only after approval. Git state files are compared byte for byte and never run. Commit text shows as plain text. The plan store lies outside the repository. | Pass |
 | VI. Platform evidence: non-editable focus | Up, Down, Home, End, Alt+Up, Alt+Down, P, R, E, S, F, C, D, Enter, and Shift+F10 on the editor list act on a non-editable focus. The packaged IME evidence is the CDP record of constitution VI (task T046). | Pass, evidence in WP9 |
 | VI. Platform evidence: editable targets | The reword and group message fields are editable. They keep the full packaged IME evidence (task T047). WSL tests on `Ubuntu-26.04` cover the stories (WP8). | Pass, evidence in WP9 |
-| VII. Accessible and measured | One Tab stop with roving focus for the list. Each action shows as text and icon. Moves and action changes are announced. Drag has a keyboard twin (Alt+Up, Alt+Down). B1 to B4 are proposals until the user confirms them. B1 has cold and warm values; B2 and B3 are input latencies; each budget run records UI stalls, CPU, and process-tree memory. | Pass (budgets open for the user) |
+| VII. Accessible and measured | One Tab stop with roving focus for the list. Each action shows as text and icon. Moves and action changes are announced. Drag has a keyboard twin (Alt+Up, Alt+Down). The user approved B1 to B4 on 2026-12-11. B1 has cold and warm values; B2 and B3 are input latencies; each budget run records UI stalls, CPU, and process-tree memory. | Pass (measurement open, T049) |
 | VIII. Locked dependencies | No dependency change. | Pass |
 | IX. One planning process | All artifacts stay in `specs/023-interactive-rebase`. The D14 notes in earlier specs are one task (T051). | Pass |
 
@@ -107,7 +107,7 @@ tests/              contracts/rebase-*.test.ts(x), git/interactive-rebase-*.test
 
 ### D1 Contracts
 
-- New read `readRebaseRange` {base: ObjectId}. Result: {head: {branch, oid}, base, commits: RangeCommit[], merges, published: {count, ids}, forceNote: {tracking} or null, otherBranches: string[], clean, autoSquash: {value, scope, file} or null, autosquashOrder: {oid, action}[] or null, digest}. A null `autosquashOrder` means that Git stops on a `fixup!` name, as its own `--autosquash` does (research R6). Default, awaiting the user: the editor then offers no Autosquash order. RangeCommit: {oid, parents, title, author, message, messageCut, invalidUtf8}. The digest is the SHA-256 of the canonical JSON of every field except `clean` and `autosquashOrder`. So a tree that becomes dirty gives `dirty-tree`, not `range-changed`. Refusals: `WORKBENCH_UNAVAILABLE` reasons `detached`, `unborn`, `at-head`, `not-ancestor`, `range-limit`, `invalid-config`, `unknown-operation`, and `OPERATION_IN_PROGRESS` (data-model §6).
+- New read `readRebaseRange` {base: ObjectId}. Result: {head: {branch, oid}, base, commits: RangeCommit[], merges, published: {count, ids}, forceNote: {tracking} or null, otherBranches: string[], clean, autoSquash: {value, scope, file} or null, autosquashOrder: {oid, action}[] or null, digest}. A null `autosquashOrder` means that Git stops on a `fixup!` name, as its own `--autosquash` does (research R6). The editor then offers no Autosquash order and shows the "Texts" sentence for it (approved 2026-12-11). RangeCommit: {oid, parents, title, author, message, messageCut, invalidUtf8}. The digest is the SHA-256 of the canonical JSON of every field except `clean` and `autosquashOrder`. So a tree that becomes dirty gives `dirty-tree`, not `range-changed`. Refusals: `WORKBENCH_UNAVAILABLE` reasons `detached`, `unborn`, `at-head`, `not-ancestor`, `range-limit`, `invalid-config`, `unknown-operation`, and `OPERATION_IN_PROGRESS` (data-model §6).
 - `reviewWorkbench` gains the action `interactive-rebase` {base, digest, rows: {oid, action}[], messages: {oid, text}[], rebaseMerges, confirmPublished}. `action` is one of `pick`, `reword`, `edit`, `squash`, `fixup`, `fixup-c`, `drop`. `text` is a `CommitMessage` (`COMMIT_MESSAGE_BYTES`, `limits.ts:18`) without NUL.
 - `WORKBENCH_ACTIONS` (`channel.ts:979`) and `WORKBENCH_STARTED_ACTIONS` gain `interactive-rebase`. The phase `interactive-rebase` has no counter.
 - `reviewSync` and `sync` keep `continue`, `skip`, and `abort`. New `SYNC_UNAVAILABLE` reasons: `rebase-plan-missing`, `unstaged-changes`.
@@ -243,9 +243,9 @@ Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 ### D12 UI
 
 - Commit menu: the FR-001 item in group 3 after Reset (`CommitActions.tsx`, `commit-texts.ts`). Availability: 010 FR-012 rules, detached, unborn, at HEAD.
-- Editor: a docked panel in the History view, as the 004 Merge and Rebase panels. It sits in the History dock, with the list and the message pane side by side (approved 2026-12-11, board M2). At 225%, rows take two lines, and the message pane moves under the list. Parts, top to bottom: title; options row (Autosquash switch, Rebase merges check box when `merges` > 0); the list (virtual rows: drag handle, action menu button with label and icon, short ID, title, author); the message pane for the focused row or group; the facts area (merges note, published note with check box and force note, other branches note, validation reasons); the summary line; the footer (Reset list, Close, "Start rebase (Ctrl+Enter)"). While nothing has changed, the summary line hides and Reset list is off (approved 2026-12-11).
+- Editor: a docked panel in the History view, as the 004 Merge and Rebase panels. It sits in the History dock, with the list and the message pane side by side (approved 2026-12-11, board M2). At 225%, rows take two lines, and the message pane moves under the list. Parts, top to bottom: title; options row (Autosquash switch, Rebase merges check box when `merges` > 0); the list (virtual rows: drag handle, action menu button with label and icon, short ID, title, author); the message pane for the focused row or group; the facts area (merges note, published note with check box and force note, other branches note, validation reasons); the summary line; the footer (Reset list, Close, "Start rebase (Ctrl+Enter)"). The summary line hides only while every row is Pick and the rows are in Git's base order (FR-022). An autosquash order at opening shows it. Reset list is off while the list equals its opening state, which includes the autosquash changes (FR-017).
 - States: loading; refusal (reason, no list, Close); ready; edited; invalid (Start unavailable with reasons, marked rows); stale (banner with Reload); running (inputs off, status bar phase "Rebasing…" with Cancel); result (status bar outcome, the panel closes).
-- Keys (FR-012): Up, Down, Home, End; Alt+Up, Alt+Down; P, R, E, S, F, C, D; Enter into the message field; Escape from a field back to its row, then Close; Shift+F10 or the Menu key opens the action menu of the row.
+- Keys (FR-012): Up, Down, Home, End; Alt+Up, Alt+Down; P, R, E, S, F, C, D; Enter into the message field; Ctrl+Enter starts the rebase when Start is available; Escape from a field back to its row, then Close; Shift+F10 or the Menu key opens the action menu of the row.
 - Drag: pointer down on the handle, a drop line between rows, Escape cancels the drag. Each drop announces the new position.
 - Band: the 003 row gets the stop kind texts and the step text ("Texts"). Conflict keeps the 004 row, and the step text follows its existing sentence.
 - Commit view at an Edit stop: staging controls on, Commit and Amend last commit off with the FR-043 reason (FR-105 rule: tooltip and accessible description, no visible line).
@@ -281,7 +281,7 @@ One task (T051) amends the spec "Changes to earlier requirements" lines in 001/0
 
 ## Budgets
 
-Proposals for the user (constitution VII). Reference PC, packaged build, Defender on, the 004 fixture rules.
+Approved by the user 2026-12-11 (constitution VII). Reference PC, packaged build, Defender on, the 004 fixture rules.
 
 - **B1** Editor open: menu activation to the painted list for a 200-commit range: 400 ms p95 cold, 250 ms p95 warm.
 - **B2** Alt+Down on a 200-row list: key to painted move, 50 ms p95.
@@ -292,7 +292,7 @@ Proposals for the user (constitution VII). Reference PC, packaged build, Defende
 
 ## Texts
 
-ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. The user approved the mockup texts on 2026-12-11.
+ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. The user approved the mockup texts on 2026-12-11. A text marked as a draft is not approved.
 
 ### Commit menu and panel entry
 
@@ -322,7 +322,7 @@ ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. T
 - Summary: "The rebase rewrites <n> commits of <branch>. It drops <d>, folds <f>, rewords <r>, and stops <e> times to edit. The reflog keeps the old commits."
 - Reasons for Start: "Nothing to change." / "Commit or stash your changes first." / "A squash or a fixup needs an earlier commit. Change the action of <short>." / "The message of <short> is empty." / "Select Rewrite published commits first." / "Select Rebase merges first."
 - Buttons: "Start rebase (Ctrl+Enter)", "Reset list", "Close", "Reload".
-- Discard confirmation, for Reset list, Close, Reload, and the Autosquash switch on an edited list: title "Discard your changes to the list?"; body "The list returns to the commits and actions that Git gave when the editor opened."; buttons "Discard" and "Cancel" (Cancel focused).
+- Discard confirmation, for Reset list, Close, Reload, and the Autosquash switch on an edited list: title "Discard your changes to the list?"; body for Reset list and Close "The list returns to the commits and actions that Git gave when the editor opened."; body for the Autosquash switch and Reload "Git builds the list again. Your changes are lost." (draft, awaiting the user's approval); buttons "Discard" and "Cancel" (Cancel focused).
 - Stale: "The branch changed after you opened the editor. The rebase did not start. Reload the list."
 - Live region: "Moved <short> to position <i> of <n>." / "<short>: <action>."
 
@@ -361,7 +361,7 @@ Each board shows populated, empty, loading, error, and focus states where they a
 ## Open items and assumptions (unverified)
 
 - Probes P1 to P11 ran on Git 2.56 and 2.55 (research R15 "Probe results"). P5 and P8 corrected R4 and R6. O-1 stays unverified.
-- The five Clarifications and budgets B1 to B4 are defaults chosen by the orchestrator, open for the user.
+- The five Clarifications and budgets B1 to B4 are defaults chosen by the orchestrator. The user approved them on 2026-12-11. The budget measurement is open (T049).
 - O-1: The plan store survives a WSL `wsl --shutdown`, because it lies in the user's state folder, not in `/tmp`. Unverified on `Ubuntu-26.04` (T002).
 - O-2: Git for Windows MinGit is not a supported Git selection in this plan. The program needs only `sh` built-ins, so it is expected to work there too. Unverified.
 

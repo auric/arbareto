@@ -12,7 +12,7 @@ import { describeGit } from "./git-binary";
 import { fc, gitOut, gitRun, importStream, refMap, type GitHost } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
 import { hostFor, TIMEOUT_MS, until, withSync } from "./sync-harness";
-import { approved, bisectSteps, headOid, L, linear, outcome, reviewed, run, sendRun, SHELL, state, type BisectRun } from "./bisect-harness";
+import { approved, bisectSteps, headOid, L, linear, outcome, review, reviewed, run, sendRun, SHELL, state, type BisectRun } from "./bisect-harness";
 
 for (const module of ["bisect", "workbench-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -105,6 +105,26 @@ describeGit("bisect interruption (T041)", () => {
       // The bar offers Stop for this state.
       const stop = await run(service, r, { action: "bisect-stop", stay: true });
       expect({ ...outcome(stop), s: stop.result!.bisect.state }).toEqual({ state: "succeeded", code: undefined, s: "none" });
+    });
+  }, TIMEOUT_MS);
+
+  // T095 control: drop the `expectHead` compare in `bisect-mark`; this case must fail.
+  caseTest("T095", "FR-008: a bar mark whose expected HEAD differs from HEAD gives STALE_REVIEW bisect-changed and writes no mark; the current HEAD marks", SHELL, async () => {
+    const h = hostFor("t095-head");
+    const f = linear(h, "l16", 16, 9);
+    gitRun(h, f.repo, ["bisect", "start", f.tip, f.root]);
+    await withSync("t095-head", async (service) => {
+      const r = await approved(service, f.repo);
+      const old = headOid(h, f.repo);
+      const moved = old === f.c.c3 ? f.c.c4! : f.c.c3!;
+      gitRun(h, f.repo, ["checkout", "-q", "--detach", moved]);
+      const refs = refMap(h, f.repo, ["refs/bisect/"]);
+      const stale = await review(service, r, { action: "bisect-mark", commit: old, mark: "bad", expectHead: old });
+      expect({ ...outcome(stale), result: stale.result }).toEqual({ state: "failed", code: "STALE_REVIEW", result: { reason: "bisect-changed" } as never });
+      expect(refMap(h, f.repo, ["refs/bisect/"])).toEqual(refs);
+      const done = await run(service, r, { action: "bisect-mark", commit: moved, mark: "good", expectHead: moved });
+      expect(outcome(done)).toEqual({ state: "succeeded", code: undefined });
+      expect(refMap(h, f.repo, ["refs/bisect/"])[`refs/bisect/good-${moved}`]).toBe(moved);
     });
   }, TIMEOUT_MS);
 

@@ -588,7 +588,8 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName.nullable() }).meta({ title: "ReviewStashBranch" }),
     // Feature 024 data-model §4. Each commit is a full object ID (spec FR-009).
     z.strictObject({ action: z.literal("bisect-start"), commit: ObjectId, mark: z.enum(["bad", "good"]) }).meta({ title: "ReviewBisectStart" }),
-    z.strictObject({ action: z.literal("bisect-mark"), commit: ObjectId, mark: z.enum(["bad", "good", "skip"]) }).meta({ title: "ReviewBisectMark" }),
+    // Tasks.md T095: the bisect bar sends `expectHead`, the HEAD that it shows. Another HEAD gives STALE_REVIEW `bisect-changed`.
+    z.strictObject({ action: z.literal("bisect-mark"), commit: ObjectId, mark: z.enum(["bad", "good", "skip"]), expectHead: ObjectId.optional() }).meta({ title: "ReviewBisectMark" }),
     z.strictObject({ action: z.literal("bisect-next") }).meta({ title: "ReviewBisectNext" }),
     z.strictObject({ action: z.literal("bisect-stop"), stay: z.boolean() }).meta({ title: "ReviewBisectStop" }),
     // Feature 025 contract Δ2. The review checks the URL, path, and branch rules before any Git process (spec FR-011 to FR-013).

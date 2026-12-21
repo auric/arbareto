@@ -47,6 +47,9 @@ describe("contract Δ1 and Δ3: operations and review payloads", () => {
       [{ action: "bisect-mark", commit: OID.slice(0, 12), mark: "bad" }, "INVALID_REQUEST"],
       [{ action: "bisect-mark", commit: "HEAD", mark: "bad" }, "INVALID_REQUEST"],
       [{ action: "bisect-mark", commit: OID, mark: "new" }, "INVALID_REQUEST"],
+      // Tasks.md T095: the bar sends its HEAD as a full object ID.
+      [{ action: "bisect-mark", commit: OID, mark: "bad", expectHead: OID }, "ok"],
+      [{ action: "bisect-mark", commit: OID, mark: "bad", expectHead: OID.slice(0, 12) }, "INVALID_REQUEST"],
       [{ action: "bisect-next" }, "ok"],
       [{ action: "bisect-next", commit: OID }, "INVALID_REQUEST"],
       [{ action: "bisect-stop", stay: true }, "ok"],

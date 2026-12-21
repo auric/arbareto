@@ -225,7 +225,12 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   let loading: Promise<BridgeResponse | null> | null = null;
   // The newest selection action wins (019 T050 and T057). An older action that still waits for its reads selects nothing.
   let turn = 0;
-  const takeTurn = () => ++turn;
+  // The turn also owns the match wait, so the note of an overtaken match ends here.
+  const takeTurn = () => {
+    const mine = ++turn;
+    if (state.waiting) set({ waiting: false });
+    return mine;
+  };
   let cancelWanted = false;
 
   const set = (next: Partial<HistoryState>) => {
@@ -465,6 +470,15 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     await running;
   }
 
+  /** plan.md D6: one load runs at a time. A scroll load is canceled first. An End or OID load that runs keeps its turn, and `own` is false after the wait for it. Null when the view ended. */
+  async function nextLoad(need: { oid: string } | { end: true }, kind: "end" | "oid"): Promise<{ own: boolean; response: BridgeResponse | null } | null> {
+    const view = state.view;
+    while (state.view === view && state.load?.kind === "scroll" && loading !== null) await settleLoad();
+    if (view === null || state.view !== view) return null;
+    const own = state.load === null;
+    return { own, response: await (own ? runLoad(need, kind) : loading) };
+  }
+
   /** `first` and `last` are the commit rows of the window. `more` is true while the more-rows row shows. `need` is the plan.md D6 row n. */
   function demand(first: number, last: number, more: boolean, need: number) {
     if (more && !moreShown && state.halted) set({ halted: false });
@@ -495,14 +509,12 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       }
       return;
     }
-    const loads = !state.complete && state.stale === null && state.limit === null && !searching();
-    if (loads && state.load?.kind === "oid") return;
+    const view = state.view;
     const mine = takeTurn();
-    if (loads) {
-      // A second End waits for the End load that runs.
-      if (state.load?.kind !== "end") await settleLoad();
-      const response = await (state.load?.kind === "end" ? loading : runLoad({ end: true }, "end"));
-      if (response?.state !== "succeeded") return;
+    for (let own = false; !own && !state.complete && state.stale === null && state.limit === null && !searching(); ) {
+      const load = await nextLoad({ end: true }, "end");
+      if (load?.response?.state !== "succeeded" || state.view !== view || mine !== turn) return;
+      own = load.own;
     }
     const found = await readAt({ end: true }, "full", "none");
     if (found?.target === "found" && mine === turn) select(found.rows[0]!.oid, found.rows[0]!.index, "full");
@@ -512,10 +524,13 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** Spec FR-008: the checkout commit when the view holds it, else the first commit row. */
   async function selectFallback() {
+    const mine = turn;
     const head = state.view?.head;
     const checkout = head === undefined || head.state === "unborn" ? null : await readAt({ oid: head.oid }, "full", "none");
+    if (mine !== turn) return;
     if (checkout?.target === "found") return select(checkout.rows[0]!.oid, checkout.rows[0]!.index, "full", true, "store");
     const first = await readAt({ row: 0 }, "full", "none");
+    if (mine !== turn) return;
     if (first?.target === "found") select(first.rows[0]!.oid, 0, "full", true, "store");
     // Contract Δ3 `none`: the view holds no commit row, so no commit stays selected.
     else if (first?.target === "none") set({ selection: null });
@@ -524,7 +539,10 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   /** Opens a new view. Refresh and a scope switch keep the selected commit (spec FR-008, FR-049) and the filter text and mode. `keep` false is a repository open. */
   async function open(scope: Scope, keep = true, refs: readonly string[] = state.refs, firstParent = state.firstParent) {
     // Decision 2026-12-11: refs are facts of one repository, so a repository open selects all branches.
-    if (!keep) [scope, refs] = ["all", []];
+    if (!keep) {
+      [scope, refs] = ["all", []];
+      takeTurn();
+    }
     const oid = keep && state.selection !== null && state.selection.index !== null ? state.selection.id : null;
     const search = keep ? state.search : null;
     const filterPaths = keep ? state.filterPaths : [];
@@ -782,9 +800,9 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       select(oid, index, mode);
       run.turn = turn;
     };
-    // A newer match run owns the waiting state.
+    // `takeTurn` ended the wait of an overtaken run.
     const waited = () => {
-      if (matching === run) set({ waiting: false });
+      if (wins()) set({ waiting: false });
       return wins();
     };
     if (!wins()) return;
@@ -854,12 +872,12 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   async function revealOid(oid: string, source: SelectSource = "user", mine = takeTurn()): Promise<"found" | "none" | "unknown" | null> {
     const target = await selectOid(oid, source, mine);
     if (target !== "unknown" || state.view === null || filterMode() || state.stale !== null || state.limit !== null || searching()) return target;
-    // plan.md D6: a running End or OID load keeps its turn, so this action waits for it (019 T057). A scroll load is canceled first, as End does.
-    if (state.load?.kind === "scroll") await settleLoad();
-    const waits = state.load !== null;
-    const loaded = await (waits ? loading : runLoad({ oid }, "oid"));
-    if (loaded?.state !== "succeeded" && !(loaded?.state === "limited" && loaded.code === "OUTPUT_LIMIT")) return mine === turn ? target : null;
-    if (waits) return revealOid(oid, source, mine);
+    const view = state.view;
+    const load = await nextLoad({ oid }, "oid");
+    if (load === null || state.view !== view || mine !== turn) return null;
+    const loaded = load.response;
+    if (loaded?.state !== "succeeded" && !(loaded?.state === "limited" && loaded.code === "OUTPUT_LIMIT")) return target;
+    if (!load.own) return revealOid(oid, source, mine);
     const found = await readAt({ oid }, "full", "none");
     if (mine !== turn) return null;
     if (found?.target === "found") select(oid, found.rows[0]!.index, "full", true, source);
@@ -875,12 +893,13 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (state.stale !== null) return { state: "refused", code: state.stale.code, reason: state.stale.reason };
     const mine: { operationId: string | null; cancel: boolean } = { operationId: null, cancel: false };
     resolving = mine;
+    const myTurn = takeTurn();
     const response = await bridge.resolveRevision(repository(), { text }, (event) => {
       mine.operationId = event.operationId;
       if (mine.cancel) void bridge.cancel({ operationId: event.operationId });
     });
     if (resolving === mine) resolving = null;
-    if (mine.cancel) return { state: "canceled" };
+    if (mine.cancel || myTurn !== turn) return { state: "canceled" };
     const result = response.result as { oid?: string; reason?: string } | undefined;
     if (response.state === "succeeded") return typeof result?.oid === "string" ? { state: "resolved", oid: result.oid } : { state: "refused", code: null };
     if (response.state === "canceled") return { state: "canceled" };
@@ -910,7 +929,9 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   /** FR-013, FR-014, FR-024, FR-025: selects a resolved commit or a navigation target, else shows the notice and keeps the selection. A stale view selects nothing. */
   async function goToOid(oid: string, source: "user" | "back" | "forward" = "user"): Promise<"found" | "none" | "unknown" | null> {
     if (state.view === null || state.stale !== null) return null;
+    const view = state.view;
     const target = await revealOid(oid, source);
+    if (state.view !== view) return null;
     if (target === "found" || target === null) return target;
     const notice = noticeFor(oid, target);
     if (notice !== null) set({ notice });
@@ -930,6 +951,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   async function applyNotice(cause: "scope" | "firstParent" | "filter"): Promise<"found" | "none" | "unknown" | null> {
     const notice = state.notice;
     if (notice?.kind !== "missing" || !notice.causes.includes(cause)) return null;
+    const mine = takeTurn();
     if (cause === "scope") await open("all", true, [], state.firstParent);
     else if (cause === "firstParent") await open(state.scope, true, state.refs, false);
     else {
@@ -937,7 +959,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       set({ filterPaths: [], moved: null });
       await clearSearch();
     }
-    return goToOid(notice.oid);
+    return mine === turn ? goToOid(notice.oid) : null;
   }
 
   // ---- Feature 019 plan.md D10 and contract Δ5: find by typing ----
@@ -962,6 +984,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const passed = start < 0 || start >= rows;
     const from = start < 0 ? rows - 1 : start >= rows ? 0 : start;
     cancelFind();
+    const myTurn = takeTurn();
     const mine: { operationId: string | null; cancel: boolean } = { operationId: null, cancel: false };
     finding = mine;
     const payload = { viewId: view.viewId, mode, ...(mode === "filter" ? { searchId: live!.searchId! } : {}), prefix, from, direction: step === -1 ? ("up" as const) : ("down" as const) };
@@ -974,11 +997,12 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     });
     if (finding === mine) finding = null;
     if (view !== state.view) return null;
-    if (mine.cancel || response.state === "canceled") return { state: "canceled" };
+    if (mine.cancel || myTurn !== turn || response.state === "canceled") return { state: "canceled" };
     const result = response.result as { target?: string; row?: number; wrapped?: boolean; complete?: boolean } | undefined;
     if (response.state === "succeeded" && result?.target === "found" && typeof result.row === "number") {
       const found = await readAt({ row: result.row }, mode, "none");
       if (view !== state.view) return null;
+      if (myTurn !== turn) return { state: "canceled" };
       if (found?.target !== "found") return { state: "failed", code: null };
       select(found.rows[0]!.oid, found.rows[0]!.index, mode, true, "user");
       return { state: "found", wrapped: passed || result.wrapped === true };
@@ -1019,6 +1043,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   function close() {
     const view = state.view;
+    takeTurn();
     stopSearch();
     cancelFind();
     epoch++;

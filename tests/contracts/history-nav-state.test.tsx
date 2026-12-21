@@ -397,6 +397,142 @@ describe("the newest selection action wins (T050, T057)", () => {
   });
 });
 
+describe("one turn rule for each action that selects after a read (review of T050 and T057)", () => {
+  /** Holds each call of one bridge operation that passes `when`, until the returned release runs. */
+  function hold(fake: ReturnType<typeof createFake>, operation: "readHistoryRows" | "openHistory" | "resolveRevision", when: (payload: never) => boolean = () => true) {
+    const bridge = fake.bridge as unknown as Record<string, (target: unknown, payload: never, onProgress: unknown) => Promise<unknown>>;
+    const call = bridge[operation]!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    bridge[operation] = async (target, payload, onProgress) => {
+      if (when(payload)) await held;
+      return call(target, payload, onProgress);
+    };
+    return release;
+  }
+
+  test("a later action ends the waiting state of a match, also when it finds no earlier match", async () => {
+    const { view } = await opened({ total: 100, loaded: 10, matches: (i) => i === 50, hold: { search: true } });
+    view.select(oid(5), 5);
+    void view.search("Commit", "highlight");
+    await settle();
+    void view.match("next");
+    await settle();
+    expect(view.getState().waiting).toBe(true);
+    view.select(oid(0), 0);
+    expect(view.getState().waiting).toBe(false);
+    await view.match("previous");
+    expect(view.getState()).toMatchObject({ waiting: false, matchEnd: "first" });
+  });
+
+  test("a repository open ends a running Back: no notice and no selection in the new repository", async () => {
+    const { fake, view } = await opened({ total: 1000, loaded: 10, hold: { load: true } });
+    for (const i of [2000, 1]) view.select(oid(i), i);
+    const back = view.back();
+    await settle();
+    expect(fake.held()).toBe(1);
+    fake.setTotal(10);
+    await view.open("all", false);
+    // The old load ends after the new view is complete.
+    fake.release();
+    expect(await back).toBeNull();
+    await settle();
+    expect(view.getState()).toMatchObject({ notice: null, selection: null });
+  });
+
+  test("a repository open or close ends a running resolve, and a later selection does too", async () => {
+    for (const later of [(v: HistoryView) => v.open("all", false), async (v: HistoryView) => v.close(), async (v: HistoryView) => v.select(oid(4), 4)]) {
+      const { fake, view } = await opened();
+      const release = hold(fake, "resolveRevision");
+      const outcome = view.resolve(hex(7));
+      await later(view);
+      release();
+      expect(await outcome).toEqual({ state: "canceled" });
+    }
+  });
+
+  test("a click during the last row read of a find wins", async () => {
+    const { fake, view } = await opened();
+    view.demand(0, 9, false, 9);
+    await settle();
+    const release = hold(fake, "readHistoryRows", (p: { text: string }) => p.text === "none");
+    const found = view.find("commit 7", 0);
+    await settle();
+    expect(fake.of("findHistoryRow")).toHaveLength(1);
+    view.select(oid(3), 3);
+    release();
+    expect(await found).toEqual({ state: "canceled" });
+    expect(selected(view)).toBe(oid(3));
+  });
+
+  test("a click during the open of a notice action wins", async () => {
+    const { fake, view } = await opened();
+    await view.setFirstParent(true);
+    await view.goToOid(oid(50));
+    expect(view.getState().notice).toMatchObject({ causes: ["firstParent"] });
+    fake.setTotal(100);
+    fake.setLoaded(100);
+    const release = hold(fake, "openHistory");
+    const action = view.applyNotice("firstParent");
+    await settle();
+    view.select(oid(3), 3);
+    release();
+    expect(await action).toBeNull();
+    await settle();
+    expect(selected(view)).toBe(oid(3));
+  });
+
+  test("a click during the fallback reads of a Refresh wins", async () => {
+    const { fake, view } = await opened();
+    view.select(oid(50), 50);
+    const release = hold(fake, "readHistoryRows", (p: { at: { oid?: string } }) => p.at.oid === oid(0));
+    const refresh = view.refresh();
+    await settle();
+    view.select(oid(3), 3);
+    release();
+    await refresh;
+    expect(selected(view)).toBe(oid(3));
+  });
+
+  test("End during a Go to load waits for it, and then selects the last row", async () => {
+    const { fake, view } = await opened({ total: 5000, loaded: 10, hold: { load: true } });
+    const go = view.goToOid(oid(500));
+    await settle();
+    const end = view.end();
+    await settle();
+    expect(fake.of("loadHistory")).toHaveLength(1);
+    fake.release();
+    expect(await go).toBeNull();
+    await settle();
+    expect(fake.of("loadHistory").map((c) => c.need)).toEqual([{ oid: oid(500) }, { end: true }]);
+    fake.release();
+    await end;
+    expect(selected(view)).toBe(oid(4999));
+  });
+
+  for (const [name, start] of [["End", (v: HistoryView) => v.end()], ["Go to", (v: HistoryView) => v.goToOid(oid(4000))]] as const)
+    for (const next of ["open", "close"] as const)
+      test(`${name} that waits for a canceled scroll load starts nothing after a repository ${next}`, async () => {
+        const { fake, view } = await opened({ total: 5000, loaded: 200, hold: { load: true } });
+        view.demand(0, 199, true, 199);
+        await settle();
+        expect(view.getState().load?.kind).toBe("scroll");
+        // The cancel reaches the bridge, and its answer comes after the switch.
+        const answer = fake.bridge.cancel;
+        fake.bridge.cancel = async () => ({ requestId: "r", state: "succeeded", result: {} });
+        const action = start(view);
+        await settle();
+        fake.bridge.cancel = answer;
+        if (next === "open") await view.open("all", false);
+        else view.close();
+        fake.release();
+        await action;
+        await settle();
+        expect(fake.of("loadHistory")).toHaveLength(1);
+        expect(view.getState()).toMatchObject({ load: null, selection: null, notice: null });
+      });
+});
+
 describe("Back and Forward targets (FR-024, FR-025)", () => {
   test("a target that the shown list does not hold moves the position, keeps the selection, and shows the notice", async () => {
     const { view } = await opened({ matches: (i) => i % 2 === 0 });

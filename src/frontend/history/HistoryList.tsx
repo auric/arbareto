@@ -1063,7 +1063,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
           History
         </h2>
         {/* Feature 019 plan.md D12: Back, Forward, and Go to commit lead the heading. Each is unavailable at its end (FR-023), and keeps focus there. */}
-        <span className="flex shrink-0 items-center gap-0.5">
+        <span data-history-nav="" className="flex shrink-0 items-center gap-0.5">
           <IconButton ref={bindLeaving} icon={ArrowLeft01Icon} label={NAV.back} keys={{ aria: KEYS.back.aria, text: KEYS.back.text }} disabled={!canBack(state.navigation)} focusableWhenDisabled onClick={() => void view.back()} />
           <IconButton ref={bindLeaving} icon={ArrowRight01Icon} label={NAV.forward} keys={{ aria: KEYS.forward.aria, text: KEYS.forward.text }} disabled={!canForward(state.navigation)} focusableWhenDisabled onClick={() => void view.forward()} />
           <GoToCommit view={view} disabled={state.view === null || state.stale !== null} />

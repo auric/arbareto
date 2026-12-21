@@ -83,7 +83,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 ### D2 Go to commit, service (FR-011, FR-012)
 
 - `resolveRevisionArgs(text)` in `commands.ts`: `[NO_LAZY_FETCH, "--no-optional-locks", "rev-parse", "--verify", "-q", "--end-of-options", text]`, contract Δ3 step 1. `peelCommitArgs(oid)` is the same array with `oid + "^{commit}"`, contract Δ3 step 2. Step 1 takes the text without a suffix, because Git reads all text after `:/` as the message pattern (research.md R1). Step 2 names the exact step 1 ID, so a ref move between the steps cannot change the answer. A non-zero exit of either step gives `REVISION_NOT_RESOLVED`. The command names no pathspec, so it carries no `--literal-pathspecs` (the `refsArgs` rule). The text checks run first and throw no Git process.
-- Parse: stdout must be one object ID of `objectFormat` and one LF. Exit 0 with other output: `MALFORMED_GIT_OUTPUT`. Non-zero: `REVISION_NOT_RESOLVED`.
+- Parse: stdout must be one object ID of `objectFormat` and one LF. Exit 0 of step 1 with exactly `^<object ID>` and one LF is an exclusion (gitrevisions(7)) and gives `REVISION_NOT_RESOLVED`. Exit 0 with other output: `MALFORMED_GIT_OUTPUT`. Non-zero: `REVISION_NOT_RESOLVED`.
 - WSL: the same argv through the 006 route.
 
 ### D3 Go to commit, renderer (FR-010, FR-013 to FR-015)
@@ -143,7 +143,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 - `HistoryList.tsx` `onKeyDown`: a key with `event.key` of one code point, without Ctrl, Alt, or Meta, and not `isComposing`, goes to the find text. Space counts only when the text is not empty. Backspace edits. Escape clears. Alt+Down and Alt+Up search with direction. Other keys clear the text and keep their 002 meaning.
 - Service: contract Δ5 `findHistoryRow`, in `history-view.ts`, with the 002 text read and a page loop.
-- The heading region shows "Find: <text>" with `aria-live="polite"`.
+- The heading region shows "Find: <text>". A separate, always mounted screen-reader-only region with `aria-live="polite"` holds the same text.
 - Decision 2026-12-11: find by typing is built in WP4, because T032 and T035 list it.
 
 ### D11 Keys and pointer buttons
@@ -159,7 +159,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 | Printable character | Find text | History list |
 | Mouse button 3 / 4 | Back / Forward | History view |
 
-- Each handler calls `preventDefault` so WebView2 starts no page navigation.
+- Each handler calls `preventDefault` so WebView2 starts no page navigation. Buttons 3 and 4 also cancel `mouseup`, where Chromium navigates.
 - `KEYS` in `shortcuts.ts` gains `goToCommit`, `back`, `forward`, `findNext`, and `findPrevious` with `aria` values for `aria-keyshortcuts`.
 
 ### D12 UI states

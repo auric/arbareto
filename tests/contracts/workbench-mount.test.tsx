@@ -1278,6 +1278,32 @@ describe("single view", () => {
     expect(document.activeElement!.closest("[data-section]")?.getAttribute("data-section")).toBe("header");
   });
 
+  test("F6 skips an unavailable Back button, and F6, F5, and Ctrl+F work from it (019 T058)", async () => {
+    const double = await opened();
+    const key = async (k: string, init: KeyboardEventInit & { keyCode?: number } = {}) => {
+      await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true, ...init } as KeyboardEventInit)));
+      await settle();
+    };
+    const section = () => document.activeElement!.closest("[data-section]")?.getAttribute("data-section");
+    const back = document.querySelector<HTMLElement>('section[aria-label="History"] button[aria-label="Back"]')!;
+    expect(back.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => document.querySelector<HTMLElement>('header button[aria-keyshortcuts="Control+R"]')!.focus());
+    await key("F6");
+    await key("F6");
+    expect(section()).toBe("historyList");
+    expect(document.activeElement!.getAttribute("aria-disabled")).toBeNull();
+    await act(async () => back.focus());
+    await key("F6");
+    expect(section()).toBe("header");
+    await act(async () => back.focus());
+    await key("f", { code: "KeyF", keyCode: 70, ctrlKey: true });
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("Filter commit messages");
+    await act(async () => back.focus());
+    const reads = double.calls.length;
+    await key("F5");
+    expect(double.calls.length).toBeGreaterThan(reads);
+  });
+
   test("Ctrl+O runs the folder dialog, and Ctrl+R opens the switcher", async () => {
     const double = await opened();
     const key = (k: string) => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: `Key${k.toUpperCase()}`, keyCode: k.toUpperCase().charCodeAt(0), ctrlKey: true, bubbles: true, cancelable: true })));

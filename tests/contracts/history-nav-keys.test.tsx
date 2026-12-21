@@ -132,6 +132,40 @@ describe("FR-023: Back and Forward keys and pointer buttons", () => {
   });
 });
 
+describe("the History keys work from an unavailable Back or Forward button (T058)", () => {
+  test("Ctrl+Shift+G opens Go to, and Alt+Left and Alt+Right move", async () => {
+    const { view, host } = await mountNav(BASE);
+    await act(async () => {
+      for (const i of [1, 2]) view.select(oid(i), i);
+    });
+    const [back, forward] = [button(host, "Back")!, button(host, "Forward")!];
+    forward.focus();
+    expect(forward.getAttribute("aria-disabled")).toBe("true");
+    expect((await press(forward, "ArrowLeft", { altKey: true })).defaultPrevented).toBe(true);
+    expect(selected(view)).toBe(oid(1));
+    back.focus();
+    expect(back.getAttribute("aria-disabled")).toBe("true");
+    await press(back, "ArrowRight", { altKey: true });
+    expect(selected(view)).toBe(oid(2));
+    forward.focus();
+    await press(forward, "G", { ctrlKey: true, shiftKey: true });
+    expect(document.querySelector('[data-slot="go-to-commit"]')).not.toBeNull();
+  });
+
+  test("mouse buttons 3 and 4 inside the Go to popover move once and cancel the page navigation (T059)", async () => {
+    const { view, host } = await mountNav(BASE);
+    await act(async () => {
+      for (const i of [1, 2, 3]) view.select(oid(i), i);
+    });
+    await click(button(host, "Go to commit")!);
+    const field = document.querySelector<HTMLElement>('[data-slot="go-to-commit"] input')!;
+    expect(host.contains(field)).toBe(false);
+    expect((await mouse(field, 3)).defaultPrevented).toBe(true);
+    expect((await mouse(field, 3, "mouseup")).defaultPrevented).toBe(true);
+    expect(selected(view)).toBe(oid(2));
+  });
+});
+
 describe("FR-021: the source of a list selection", () => {
   test("arrow keys replace a step entry, and a click and End add user entries", async () => {
     const { view, host, list } = await mountNav(BASE);

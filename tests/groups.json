@@ -420,6 +420,7 @@
     "tests/git/read-branches.test.ts",
     "tests/git/refs.test.ts",
     "tests/git/release-check.test.ts",
+    "tests/git/remote-config-bytes.test.ts",
     "tests/git/remote-delete.test.ts",
     "tests/git/remote-delete-gone.test.ts",
     "tests/git/remote-delete-local.test.ts",

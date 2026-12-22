@@ -18,7 +18,7 @@ import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
 import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, contrastThemeOn, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -289,11 +289,11 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // The installed 0.1.5 package does not hold feature 012, so the cases run only on an app-folder copy (tasks.md T049).

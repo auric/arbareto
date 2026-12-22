@@ -15,7 +15,7 @@ import { fixtureGitPath, GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, heapAfterGc, heapByConstructor, keyEvents, MOD, watchIpc, type Cdp, type HeapUsage, type IpcLog, type KeyEvent } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, powershellJson, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, powershellJson, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { KINDS, median, mib, splitText, type Kind, type Sample } from "./perf-memory";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
@@ -324,11 +324,11 @@ export function packaged() {
       console.log(`STOPPED ${TASK}: ${app.pid}`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // The installed 0.1.5 package does not hold feature 014, so the cases run only on an app-folder copy.

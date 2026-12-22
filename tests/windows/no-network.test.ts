@@ -20,7 +20,7 @@ import { startGitDaemon } from "../support/git-daemon";
 import { startHttpRemote, within } from "../support/http-remote";
 import { makeKeyPair, sshCommand, sshTools, startSshServer, type SshTools } from "../support/ssh-server";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
-import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
 import { withProbe } from "./probe-window";
 import { close, ControlType, find, findWindow, focus, foregroundPid, foregroundSkip, inputDesktopSkip, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
@@ -104,11 +104,11 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();

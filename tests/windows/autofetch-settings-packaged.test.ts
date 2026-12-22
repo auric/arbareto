@@ -254,7 +254,7 @@ describe("feature 027 settings page and status line", () => {
 
   // src-tauri/src/network.rs reads the same profile. Without one, each attempt pauses with the reason `offline` (autofetch-facts.test.ts P7), so no B2 state can show.
   const offline = gate.reason === null && connectionProfile() === "null" ? "missing capability network-profile: GetInternetConnectionProfile gives null" : null;
-  if (offline !== null) console.log(`SKIP ${TASK} B2: ${offline}`);
+  if (offline !== null) console.log(`SKIP ${TASK} B2: ${offline} (unverified)`);
   (gate.reason === null && offline === null ? test : test.skip)(
     "T046 B2: names, keyboard, contrast, and forced colors in both densities",
     async () => {

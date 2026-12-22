@@ -8,7 +8,7 @@ import { afterAll, describe, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
-import { PROBE_TIMEOUT_MS, spawnOwned, WAIT_MS, type OwnedProcess } from "./installed-app";
+import { HOOK_LIMIT_MS, spawnOwned, type OwnedProcess } from "./installed-app";
 
 const BODY_TIMEOUT_MS = 5_000;
 const READY_MS = 4_000;
@@ -16,7 +16,7 @@ const READY_MS = 4_000;
 describe("early hook", () => {
   // Bun 1.5.0 runs `afterAll` hooks in declaration order, also when a test timeout leaves its body running. This hook must come before the fixture root removal.
   let owned: OwnedProcess | undefined;
-  afterAll(() => owned?.stop(), 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterAll(() => owned?.stop(), HOOK_LIMIT_MS);
   useFixtureRoot();
 
   test(

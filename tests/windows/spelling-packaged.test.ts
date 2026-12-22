@@ -21,7 +21,7 @@ import type { CatalogEntry } from "../../src/contracts/dictionaries";
 import { assertTextScale, MOD, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { encodeInputs, INPUT_BYTES, keystroke, type KeyEvent as InputEvent } from "./inject";
-import { appEnv, COMMIT_VIEW, powershellJson, PROBE_TIMEOUT_MS, WAIT_MS, windowsTextSize } from "./installed-app";
+import { appEnv, COMMIT_VIEW, HOOK_LIMIT_MS, powershellJson, windowsTextSize } from "./installed-app";
 import {
   ACTION_WAIT_MS,
   browserVersion,
@@ -282,7 +282,7 @@ describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () =>
       s.app.stop();
     }
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);

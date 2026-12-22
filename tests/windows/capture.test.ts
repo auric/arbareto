@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { FIXTURE_ROOT, fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, startInstalledApp, waitExit, type OwnedProcess } from "./installed-app";
 import { boundingRect, find, inputDesktopSkip, invoke, MAX_WAIT_MS, waitFocus, type Element } from "./uia";
 import { qpc, qpcFrequency } from "./inject";
 import {
@@ -263,7 +263,7 @@ describe.skipIf(process.platform !== "win32")("T242 capture.ts live", () => {
   describe("installed app", () => {
     // Bun 1.5.0 runs `afterAll` hooks in declaration order, also when a test timeout leaves its body running. This hook must come before the fixture root removal.
     let owned: OwnedProcess | undefined;
-    afterAll(() => owned?.stop(), 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+    afterAll(() => owned?.stop(), HOOK_LIMIT_MS);
     useFixtureRoot();
     const found = findInstalledApp();
     const app = "app" in found ? found.app : null;

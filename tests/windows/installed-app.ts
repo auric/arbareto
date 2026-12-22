@@ -39,6 +39,8 @@ export type Discovery = { app: InstalledApp } | { skip: string };
 export const PROBE_TIMEOUT_MS = 30_000;
 const PROBE_MAX_BYTES = 16 * 1024 * 1024;
 export const WAIT_MS = 10_000;
+// The time limit of a hook that stops owned applications.
+export const HOOK_LIMIT_MS = 2 * WAIT_MS + PROBE_TIMEOUT_MS;
 
 // App texts that several packaged tests use.
 // `VIEW_OPTIONS` of src/frontend/app/Workbench.tsx: the buttons of the Views control. The Commit view holds the file lists and the message editor (plan.md D15). The History view leaves the UIA tree while it is hidden.

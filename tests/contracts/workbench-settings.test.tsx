@@ -71,7 +71,7 @@ function createDouble(git: unknown, app: unknown) {
         if (operation === "readSyncSettings") setTimeout(() => call.resolve(app), 0);
         if (operation === "readGitSettings") setTimeout(() => call.resolve(double.git), 0);
       });
-  const names = ["listRemotes", "readSyncSettings", "setSshClient", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "setDefaultPullAction", "setSwitchChoice", "readGitSettings", "reviewWorkbench", "runWorkbench", "listDictionaries", "readDictionary", "downloadDictionary", "importDictionary", "removeDictionary", "setSpelling", "openLicenceLink", "cancel"];
+  const names = ["listRemotes", "readToolSettings", "readSyncSettings", "setSshClient", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "setDefaultPullAction", "setSwitchChoice", "readGitSettings", "reviewWorkbench", "runWorkbench", "listDictionaries", "readDictionary", "downloadDictionary", "importDictionary", "removeDictionary", "setSpelling", "openLicenceLink", "cancel"];
   const bridge = contractChecked(Object.fromEntries(names.map((n) => [n, make(n)]))) as unknown as SettingsViewProps["bridge"];
   const of = (operation: string) => calls.filter((c) => c.operation === operation);
   const double = { bridge, calls, git, of, pending: (operation: string) => of(operation).find((c) => !c.done), writes: () => calls.filter((c) => !c.operation.startsWith("read")).map((c) => c.operation) };
@@ -203,7 +203,7 @@ describe("scopes and sources (FR-058, FR-059)", () => {
     await scope("global");
     for (const name of pageNames()) {
       await page(name);
-      expect([name, scopes()]).toEqual([name, ["Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling"].includes(name) ? 0 : 4]);
+      expect([name, scopes()]).toEqual([name, ["Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling", "Tools"].includes(name) ? 0 : 4]);
     }
     await page("User");
     expect(section("scopeBar").querySelector<HTMLInputElement>('input[value="global"]')!.checked).toBe(true);

@@ -1471,6 +1471,8 @@ export const RebaseFacts = z
       .nullable(),
     own: z.boolean(),
     planPresent: z.boolean(),
+    // Only when the last `done` command is `edit` and `amend` exists. True: `amend` names HEAD, so Skip keeps the commit.
+    kept: z.boolean().optional(),
     // The branch that the rebase moves, from `head-name`. Absent: the rebase started detached, or the file gives no valid name.
     branch: LocalRef.optional(),
   })

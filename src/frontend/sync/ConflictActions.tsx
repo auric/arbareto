@@ -27,14 +27,15 @@ type Remedy = { text?: string; command?: string | null };
 type Refusal = { reason: string; remedy?: Remedy };
 
 /**
- * What `git rebase --skip` does: it resets to HEAD and goes on. HEAD holds the commit at an Edit stop and does not hold it at a conflict.
+ * What `git rebase --skip` does: it resets to HEAD and goes on. `kept` tells that HEAD holds the commit of an Edit stop. HEAD does not hold it at a conflict that Git made.
  * At another stop, only the output of Git tells it: a refused Reword keeps the commit, and a refused Pick, Squash, or Fixup does not.
  */
 const SKIP = {
   conflict: { tooltip: "Skip leaves the current commit out of the rebased branch.", title: "Skip this commit?", body: (id: string) => `Skip leaves commit ${id} out of the rebased branch.`, button: "Skip commit" },
-  edit: { tooltip: "Skip keeps the current commit and discards the later changes of this step.", title: "Skip this step?", body: (id: string) => `Commit ${id} stays in the rebased branch.`, button: "Skip step" },
-  stopped: { tooltip: "Skip can leave the current commit out of the rebased branch.", title: "Skip this step?", body: (id: string) => `Skip can leave commit ${id} out of the rebased branch.`, button: "Skip step" },
+  kept: { tooltip: "Skip keeps the current commit and discards the later changes of this step.", title: "Skip this step?", body: (id: string) => `Commit ${id} stays in the rebased branch.`, button: "Skip step" },
+  unsure: { tooltip: "Skip can leave the current commit out of the rebased branch.", title: "Skip this step?", body: (id: string) => `Skip can leave commit ${id} out of the rebased branch.`, button: "Skip step" },
 };
+const skipOf = (rebase: RebaseFacts | undefined) => SKIP[rebase?.kept === true ? "kept" : rebase?.kept === undefined && rebase?.kind === "conflict" ? "conflict" : "unsure"];
 export const NO_SKIP_TEXT = "Skip is unavailable: Git names no commit at this rebase stop.";
 export const RESOLVE_CONFLICTS = "Resolve conflicts";
 export const RESOLVE_TOOLTIP = "Open the Commit view and select the first conflicted file.";
@@ -156,7 +157,7 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
       </TooltipContent>
     </Tooltip>
   );
-  const skip = tip("skip", action("skip", "Skip…", NextIcon, reason, reasonId), SKIP[rebase?.kind ?? "stopped"].tooltip);
+  const skip = tip("skip", action("skip", "Skip…", NextIcon, reason, reasonId), skipOf(rebase).tooltip);
   // Refusals other than `rebase-exec` and `unknown-operation` name their action and reason.
   const lines = (Object.entries(refusals) as [ConflictAction, Refusal][]).filter(([, r]) => r.reason !== "rebase-exec" && r.reason !== "unknown-operation" && !(r.reason === "unstaged-changes" && unstagedReason !== null) && !(r.reason === "rebase-plan-missing" && planLost) && !(r.reason === "no-skip-commit" && noCommit));
   return (
@@ -249,7 +250,7 @@ export function ConflictConfirm({ action, plan, rebase, onConfirm, onCancel, fin
   const cancel = useRef<HTMLButtonElement>(null);
   const kind = KINDS[plan.operationState];
   const commit = plan.skippedCommit;
-  const skip = SKIP[rebase !== undefined && rebase.stopped?.oid === commit?.objectId ? rebase.kind : "stopped"];
+  const skip = skipOf(rebase?.stopped?.oid === commit?.objectId ? rebase : undefined);
   return (
     <Dialog open onOpenChange={(next) => void (next || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={cancel} finalFocus={finalFocus ?? true} className="flex flex-col gap-2 sm:max-w-lg">

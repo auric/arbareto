@@ -1100,6 +1100,9 @@
             "planPresent": {
               "type": "boolean"
             },
+            "kept": {
+              "type": "boolean"
+            },
             "branch": {
               "type": "string",
               "pattern": "^[^\\u0000]*$"

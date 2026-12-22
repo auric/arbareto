@@ -145,6 +145,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     chooseSyncPath: (payload: Payload<"chooseSyncPath">, onProgress?: OnProgress) => call("chooseSyncPath", {}, payload, onProgress),
     clearSyncPath: (payload: Payload<"clearSyncPath">, onProgress?: OnProgress) => call("clearSyncPath", {}, payload, onProgress),
     launchPuttygen: (onProgress?: OnProgress) => call("launchPuttygen", {}, {}, onProgress),
+    chooseCloneParent: (onProgress?: OnProgress) => call("chooseCloneParent", {}, {}, onProgress),
     // Feature 004 contract Δ1.
     readBranches: <T extends Target<"readBranches">>(target: Exact<"readBranches", T>, onProgress?: OnProgress) => call("readBranches", target, {}, onProgress),
     readWorktrees: <T extends Target<"readWorktrees">>(target: Exact<"readWorktrees", T>, onProgress?: OnProgress) => call("readWorktrees", target, {}, onProgress),

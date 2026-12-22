@@ -51,6 +51,7 @@ export const OPERATION_NAMES = [
   "chooseSyncPath",
   "clearSyncPath",
   "launchPuttygen",
+  "chooseCloneParent",
   // Feature 004 contract Δ1.
   "readBranches",
   "readWorktrees",
@@ -156,6 +157,7 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "chooseSyncPath",
   "clearSyncPath",
   "launchPuttygen",
+  "chooseCloneParent",
   // Feature 004 contract Δ1.
   "setSwitchChoice",
   "chooseWorktreeFolder",

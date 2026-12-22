@@ -73,6 +73,7 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   chooseSyncPath: (b) => b.chooseSyncPath({ target: "remoteKey", worktreeKey: "a".repeat(64), remote: "origin" }),
   clearSyncPath: (b) => b.clearSyncPath({ target: "plink" }),
   launchPuttygen: (b) => b.launchPuttygen(),
+  chooseCloneParent: (b) => b.chooseCloneParent(),
   // Feature 004 contract Δ1.
   readBranches: (b) => b.readBranches(gen()),
   readWorktrees: (b) => b.readWorktrees(gen()),

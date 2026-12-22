@@ -1866,7 +1866,7 @@ mod tests {
     /// The shell writes process, mutation, and trust replies and never reads them. It reads only the `requestId` of a response.
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
-    /// The same holds for the `chooseWorktreeFolder` result.
+    /// The same holds for the `chooseWorktreeFolder` and `chooseCloneParent` result.
     const NOT_READ: [&str; 66] = [
         "service-envelope",
         "open-recent-repository-result",
@@ -2138,9 +2138,10 @@ mod tests {
         // Feature 027 G7 and G8 add 3 `event` vectors of the list `failures` and 4 of the list `skipped` (user decisions 2026-12-14).
         // A `skipped` entry with a helper `value` and a refused `value: null` add 2 `event` vectors (orchestrator default 2026-12-14).
         // Feature 018 T011 adds 3 vectors of the terminal and the tool settings (contract Δ2, Δ3).
+        // Feature 003 T102 adds 2 `native-first-envelope` vectors for `chooseCloneParent` (contract Δ3).
         assert_eq!(
             checked,
-            if cfg!(windows) { 334 } else { 329 },
+            if cfg!(windows) { 336 } else { 331 },
             "shell-read vectors"
         );
     }

@@ -97,6 +97,7 @@ async function type(input: HTMLInputElement, value: string) {
 const urlField = () => field("Remote URL");
 const destinationField = () => field("Destination folder");
 const cloneButton = () => button("Clone", panel());
+const browseButton = () => button("Browse…", panel());
 async function started(settings: unknown = settingsOf()) {
   const r = await renderClone(settings);
   await type(urlField(), URL);
@@ -254,11 +255,11 @@ describe("focus", () => {
     });
   }
 
-  test("Tab goes through Close, Remote URL, Destination folder, the key file, and Clone, also while Clone is unavailable", async () => {
+  test("Tab goes through Close, Remote URL, Destination folder, Browse…, the key file, and Clone, also while Clone is unavailable", async () => {
     await renderClone(settingsOf(PLINK));
     expect(cloneButton().getAttribute("aria-disabled")).toBe("true");
     const stops = [...panel().querySelectorAll<HTMLElement>("input, button")].filter((e) => e.tabIndex === 0 && !(e as HTMLButtonElement).disabled);
-    expect(stops).toEqual([button("Close clone panel", panel()), urlField(), destinationField(), field("Pick a PuTTY key file at the start"), cloneButton()]);
+    expect(stops).toEqual([button("Close clone panel", panel()), urlField(), destinationField(), browseButton(), field("Pick a PuTTY key file at the start"), cloneButton()]);
   });
 
   test("Escape in the repository menu gives the focus back to the control that had it before the menu bar", async () => {
@@ -318,7 +319,12 @@ describe("clone panel destination (FR-054)", () => {
 
   // Expected values: Microsoft Learn "File path formats on Windows systems". `refused` is every form that `ChannelPath` refuses on Windows.
   const FULL_PATH = "Enter the full path, for example C:\\Projects\\app.";
-  const refused = ["tool", "C:", "C:tool", "\\tool", "~", "~\\tool", "~/tool", "/home/u/tool", ".\\tool", " C:\\tool", " ", "C:\\a\0b", "C:\\a\ud800", "\\\\server", "\\\\?\\C:\\tool", `C:\\${"a".repeat(32_765)}`];
+  const refused = ["tool", "C:", "C:tool", "\\tool", "~", "~\\tool", "~/tool", "/home/u/tool", ".\\tool", " C:\\tool", " ", "C:\\a\0b", "C:\\a\ud800", "\\\\server", "\\\\?\\C:\\tool", "\\\\.\\pipe\\tool", "\\\\?\\UNC\\server\\share\\x", `C:\\${"a".repeat(32_765)}`];
+  const LONG = "This path is too long.";
+  const CHARACTER = "This path has a character that Arbareto cannot use.";
+  const DEVICE = "Arbareto cannot use a path that starts with \\\\?\\ or \\\\.\\. Enter a path that starts with a drive letter or \\\\server\\share.";
+  const OTHER_REASONS = new Map([["C:\\a\0b", CHARACTER], ["C:\\a\ud800", CHARACTER], ["\\\\?\\C:\\tool", DEVICE], ["\\\\.\\pipe\\tool", DEVICE], ["\\\\?\\UNC\\server\\share\\x", DEVICE], [`C:\\${"a".repeat(32_765)}`, LONG]]);
+  const describedText = (e: Element) => document.getElementById(e.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
   const accepted = ["C:\\tool", "C:/src/tool", "D:\\my work\\the tool", "\\\\server\\share\\tool", "//server/share/tool", "\\\\wsl.localhost\\Ubuntu\\home\\me\\tool", "\\\\wsl$\\Ubuntu\\home\\me\\tool"];
 
   test("without a clone parent, the suggested name is no full path: Clone is unavailable and both controls name the reason", async () => {
@@ -344,7 +350,7 @@ describe("clone panel destination (FR-054)", () => {
     for (const path of [...refused, ...accepted]) {
       await type(destinationField(), path);
       const available = accepted.includes(path);
-      expect([path.slice(0, 40), cloneButton().getAttribute("aria-disabled") !== "true", text(panel()).includes(FULL_PATH)]).toEqual([path.slice(0, 40), available, !available]);
+      expect([path.slice(0, 40), cloneButton().getAttribute("aria-disabled") !== "true", describedText(destinationField())]).toEqual([path.slice(0, 40), available, available ? null : (OTHER_REASONS.get(path) ?? FULL_PATH)]);
       if (process.platform === "win32") expect([path.slice(0, 40), isChannelPath(path)]).toEqual([path.slice(0, 40), available]);
     }
   });
@@ -399,6 +405,127 @@ describe("clone panel destination (FR-054)", () => {
     const r = await renderClone();
     await press(urlField(), "Escape");
     expect(r.closed()).toBe(1);
+  });
+});
+
+describe("Browse… for the parent folder", () => {
+  const PICKER_OPEN = "The folder picker is open.";
+  const picked = (path: string) => ({ requestId: "p", state: "succeeded", result: { path } });
+  const described = (e: Element) => document.getElementById(e.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+  type Rendered = Awaited<ReturnType<typeof renderClone>>;
+  async function reply(r: Rendered, response: unknown) {
+    await act(async () => r.pending("chooseCloneParent").resolve(response));
+    await settle();
+  }
+  async function browse(r: Rendered, response: unknown) {
+    await click(browseButton());
+    await reply(r, response);
+  }
+
+  test("the picked parent gets the repository name with one separator, for Windows and WSL, and the name follows the URL until the first edit", async () => {
+    const r = await renderClone();
+    await type(urlField(), URL);
+    for (const [parent, expected] of [["E:\\work", "E:\\work\\tool"], ["E:\\", "E:\\tool"], ["\\\\wsl.localhost\\Ubuntu\\home\\me", "\\\\wsl.localhost\\Ubuntu\\home\\me\\tool"]] as const) {
+      await browse(r, picked(parent));
+      expect(destinationField().value).toBe(expected);
+    }
+    expect(r.pending("chooseCloneParent").args).toEqual([]);
+    await type(urlField(), "git@host:team/other.git");
+    expect(destinationField().value).toBe("\\\\wsl.localhost\\Ubuntu\\home\\me\\other");
+    await type(destinationField(), "E:\\mine");
+    await type(urlField(), URL);
+    expect(destinationField().value).toBe("E:\\mine");
+  });
+
+  test.each([
+    ["OK", picked("E:\\work")],
+    ["an error", { requestId: "p", state: "rejected", code: "PICKER_FAILED" }],
+    ["Cancel", { requestId: "p", state: "canceled" }],
+  ])("after %s the focus is on Browse…, but a field that the user is in keeps it", async (_name, response) => {
+    const r = await renderClone();
+    await click(browseButton());
+    await act(async () => (document.activeElement as HTMLElement).blur());
+    await reply(r, response);
+    expect(document.activeElement).toBe(browseButton());
+    await click(browseButton());
+    await act(async () => urlField().focus());
+    await reply(r, response);
+    expect(document.activeElement).toBe(urlField());
+  });
+
+  test("a parent before the URL stays, and the name follows the URL until the first edit", async () => {
+    const r = await renderClone();
+    await browse(r, picked("E:\\work"));
+    expect(destinationField().value).toBe("E:\\work\\");
+    await type(urlField(), "https://example.test/team/to");
+    await type(urlField(), URL);
+    expect(destinationField().value).toBe("E:\\work\\tool");
+    await type(destinationField(), "E:\\mine");
+    await type(urlField(), "git@host:team/other.git");
+    expect(destinationField().value).toBe("E:\\mine");
+    await browse(r, picked("F:\\new"));
+    expect(destinationField().value).toBe("F:\\new\\other");
+  });
+
+  test("while the picker is open, Browse… and Clone are unavailable with the reason", async () => {
+    const r = await renderClone();
+    await type(urlField(), URL);
+    await click(browseButton());
+    for (const control of [browseButton(), cloneButton()]) expect([control.getAttribute("aria-disabled"), described(control)]).toEqual(["true", PICKER_OPEN]);
+    await click(browseButton());
+    await click(cloneButton());
+    expect(r.names()).toEqual(["readSyncSettings", "chooseCloneParent"]);
+    await reply(r, { requestId: "p", state: "canceled" });
+    expect(destinationField().value).toBe("D:\\src\\tool");
+    expect(panel().querySelector('[role="alert"]')).toBeNull();
+    expect(browseButton().getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  test("a folder that the user types while the picker is open stays, and a new URL gives the name", async () => {
+    const r = await renderClone();
+    await click(browseButton());
+    await type(urlField(), URL);
+    await reply(r, picked("E:\\work"));
+    expect(destinationField().value).toBe("E:\\work\\tool");
+    await click(browseButton());
+    await type(destinationField(), "E:\\mine");
+    await reply(r, picked("F:\\new"));
+    expect(destinationField().value).toBe("E:\\mine");
+  });
+
+  test.each([
+    ["PICKER_FAILED", "The folder picker failed. Select Browse… again."],
+    ["INVALID_REQUEST", "Arbareto cannot use the folder picker: INVALID_REQUEST."],
+    ["SERVICE_UNAVAILABLE", "Arbareto cannot use the folder picker: SERVICE_UNAVAILABLE."],
+  ])("%s keeps the folder and shows its text until the next attempt", async (code, expected) => {
+    const r = await renderClone();
+    await type(urlField(), URL);
+    await browse(r, { requestId: "p", state: "rejected", code });
+    expect(destinationField().value).toBe("D:\\src\\tool");
+    expect(text(panel().querySelector('[role="alert"]')!)).toBe(expected);
+    await click(browseButton());
+    expect(panel().querySelector('[role="alert"]')).toBeNull();
+    await reply(r, { requestId: "p", state: "succeeded", result: {} });
+    expect(text(panel().querySelector('[role="alert"]')!)).toBe("Browse did not complete: the result has an unknown form.");
+  });
+
+  test("while a clone runs, Browse… is unavailable with the reason", async () => {
+    const r = await started();
+    expect([browseButton().getAttribute("aria-disabled"), described(browseButton())]).toEqual(["true", "The clone is running."]);
+    await click(browseButton());
+    expect(r.names()).toEqual(["readSyncSettings", "clone"]);
+  });
+
+  test("an answer after the panel closed changes nothing", async () => {
+    const r = await renderClone();
+    await click(browseButton());
+    await unmounts.pop()!();
+    const other = document.body.appendChild(document.createElement("button"));
+    other.focus();
+    await reply(r, picked("E:\\work"));
+    expect(document.activeElement).toBe(other);
+    expect(r.names()).toEqual(["readSyncSettings", "chooseCloneParent"]);
+    other.remove();
   });
 });
 

@@ -180,6 +180,7 @@ export type WorkbenchBridge = RequestBridge &
     | "chooseSyncPath"
     | "clearSyncPath"
     | "launchPuttygen"
+    | "chooseCloneParent"
     | "readBranches"
     | "readWorktrees"
     | "applyFiles"
@@ -3162,7 +3163,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                 onSelectGit={() => void selectGit()}
                 onClone={() => {
                   // The URL field, or Cancel while a clone runs.
-                  menuTarget.current = '[data-slot="clone-panel"] form :is(input, button):not(:disabled)';
+                  menuTarget.current = '[data-slot="clone-panel"] form :is(input, button:not([data-browse])):not(:disabled)';
                   setMainPanel("clone");
                 }}
                 onOpenSettings={openSettings}

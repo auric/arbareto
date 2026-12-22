@@ -78,7 +78,7 @@ describe("envelope schemas", () => {
     const names = (schema: { options: readonly { shape: { operation: { value: string } } }[] }) => schema.options.map((o) => o.shape.operation.value);
     expect(names(RendererEnvelope)).toEqual([...OPERATIONS]);
     expect(names(ServiceEnvelope)).toEqual(OPERATIONS.filter((name) => !(SHELL_ONLY as readonly string[]).includes(name)));
-    // Feature 003 contract Δ1: `clone` is native-first, and the shell answers the six settings operations.
+    // Feature 003 contract Δ1: `clone` is native-first, and the shell answers the six settings operations and `chooseCloneParent`.
     // Feature 004 contract Δ1: `openWorktree` and the `worktree-add` review are native-first, and the shell answers `setSwitchChoice`.
     // Feature 005 contract Δ1: `openSubmodule` is native-first.
     // Feature 006 contract Δ1: `importDictionary` is native-first, and the shell answers `setSpelling` and `openLicenceLink`.
@@ -88,6 +88,7 @@ describe("envelope schemas", () => {
     // Feature 027 contract Δ2: the shell answers `setBackgroundFetch`.
     expect(names(NativeFirstEnvelope).toSorted()).toEqual([
       "checkForUpdate",
+      "chooseCloneParent",
       "chooseGit",
       "chooseRepository",
       "chooseSyncPath",

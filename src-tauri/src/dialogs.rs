@@ -333,14 +333,10 @@ pub fn choose_save_target(
     Ok(Some(text.to_string()))
 }
 
-/// Feature 006 contract Δ3 `importDictionary`: the picked folder as a channel path. `language` is the catalog name. `Ok(None)` is Cancel.
-/// The service reads a WSL folder through its UNC path (plan.md D6), so no route rule applies.
-pub fn choose_dictionary_folder(
-    native: &dyn Native,
-    language: &str,
-) -> Result<Option<String>, &'static str> {
-    let title = format!("Choose the folder with the {language} dictionary files");
-    let Some(folder) = native.pick_titled_folder(&title)? else {
+/// Feature 006 contract Δ3 `importDictionary` and feature 003 contract Δ3 `chooseCloneParent`: the picked folder as a channel path.
+/// No route rule applies. `Ok(None)` is Cancel.
+pub fn choose_folder(native: &dyn Native, title: &str) -> Result<Option<String>, &'static str> {
+    let Some(folder) = native.pick_titled_folder(title)? else {
         return Ok(None);
     };
     let text = folder.to_str().ok_or(INVALID)?;
@@ -2862,10 +2858,11 @@ pub(crate) mod tests {
         );
     }
 
-    /// Feature 006 plan.md D17 and contract Δ3 `importDictionary`: the picker title names the language.
-    /// Cancel gives `None`, and a picker failure gives `PICKER_FAILED`. A path without a string form gives `INVALID_REQUEST`.
+    /// Feature 006 contract Δ3 `importDictionary` and feature 003 contract Δ3 `chooseCloneParent`: Cancel gives `None`,
+    /// and a picker failure gives `PICKER_FAILED`. A path without a string form or outside the channel rule gives `INVALID_REQUEST`.
     #[test]
-    fn the_dictionary_folder_picker_names_the_language_and_refuses_a_path_without_a_string_form() {
+    fn the_titled_folder_picker_gives_a_channel_path_of_any_route() {
+        let choose = |native: &Fake| choose_folder(native, "Title");
         let picked = |folder: PathBuf| Fake {
             folder: Some(folder),
             ..Fake::default()
@@ -2875,37 +2872,20 @@ pub(crate) mod tests {
             r"\\wsl.localhost\Ubuntu-26.04\home\u\uk",
         ] {
             let native = picked(PathBuf::from(folder));
-            assert_eq!(
-                choose_dictionary_folder(&native, "Ukrainian"),
-                Ok(Some(folder.to_string()))
-            );
+            assert_eq!(choose(&native), Ok(Some(folder.to_string())));
             assert_eq!(native.calls(), ["pick_titled_folder"]);
-            assert_eq!(
-                *native.titles.borrow(),
-                ["Choose the folder with the Ukrainian dictionary files"]
-            );
+            assert_eq!(*native.titles.borrow(), ["Title"]);
         }
-        assert_eq!(
-            choose_dictionary_folder(&Fake::default(), "Ukrainian"),
-            Ok(None)
-        );
+        assert_eq!(choose(&Fake::default()), Ok(None));
         let failed = Fake {
             pick_failure: Some(PICKER_FAILED),
             ..Fake::default()
         };
-        assert_eq!(
-            choose_dictionary_folder(&failed, "Ukrainian"),
-            Err(PICKER_FAILED)
-        );
+        assert_eq!(choose(&failed), Err(PICKER_FAILED));
         let lone = PathBuf::from(OsString::from_wide(&[0x43, 0x3a, 0x5c, 0xd800]));
         for folder in [lone, PathBuf::from("uk"), PathBuf::from(r"\\?\D:\uk")] {
             let native = picked(folder.clone());
-            assert_eq!(
-                choose_dictionary_folder(&native, "Ukrainian"),
-                Err(INVALID),
-                "{}",
-                folder.display()
-            );
+            assert_eq!(choose(&native), Err(INVALID), "{}", folder.display());
         }
     }
 

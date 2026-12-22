@@ -417,6 +417,7 @@ const SetDefaultPullAction = op("setDefaultPullAction", {}, z.strictObject({ act
 const ChooseSyncPath = op("chooseSyncPath", {}, SyncPathTarget);
 const ClearSyncPath = op("clearSyncPath", {}, SyncPathTarget);
 const LaunchPuttygen = op("launchPuttygen", {}, empty());
+const ChooseCloneParent = op("chooseCloneParent", {}, empty());
 
 // ---- Feature 004 operations (contract Δ1 to Δ3, data-model §2 to §13) ----
 
@@ -912,6 +913,7 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ChooseSyncPath,
   ClearSyncPath,
   LaunchPuttygen,
+  ChooseCloneParent,
   ReadBranches,
   ReadWorktrees,
   ReadGitSettings,
@@ -991,6 +993,7 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   ChooseSyncPath,
   ClearSyncPath,
   LaunchPuttygen,
+  ChooseCloneParent,
   // Feature 004 contract Δ1: only the `worktree-add` review is native-first.
   op("reviewWorkbench", snapshot, WorktreeAddRenderer),
   OpenWorktree,
@@ -2216,7 +2219,7 @@ export const ServiceEvent = z
 
 // ---- Feature 004 results (contract Δ3 and Δ10, data-model §2 to §7) ----
 
-// Contract Δ3 `chooseWorktreeFolder`: the picked parent folder.
+// Contract Δ3 `chooseWorktreeFolder` and feature 003 contract Δ3 `chooseCloneParent`: the picked parent folder.
 export const ChooseWorktreeFolderResult = z.strictObject({ path: ChannelPath }).meta({ title: "ChooseWorktreeFolderResult" });
 
 // ---- Feature 006 results (contract Δ3 and Δ9, data-model §4 and §7) ----

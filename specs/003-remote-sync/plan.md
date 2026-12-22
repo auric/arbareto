@@ -150,7 +150,7 @@ Each phase writes its tests first. P0.2 and P0.3 are the riskiest proofs and run
 - `applyFile` gets the direction `resolve` (Mark resolved).
 - `clone {url, destination}` is native-first. It ends with the 001 registration result.
 - `connectInTerminal {operationId}` opens the PuTTY connect terminal for a failed operation.
-- Shell-only: `readSyncSettings`, `setSshClient`, `setDefaultPullAction`, `chooseSyncPath`, `clearSyncPath`, `launchPuttygen`.
+- Shell-only: `readSyncSettings`, `setSshClient`, `setDefaultPullAction`, `chooseSyncPath`, `clearSyncPath`, `launchPuttygen`, `chooseCloneParent` (T102, 2026-12-22).
 - New codes: `SYNC_UNAVAILABLE`, `PUSH_REJECTED`, `PUTTY_UNAVAILABLE`, `DESTINATION_NOT_EMPTY`.
 
 ### D2 Process model, environment, progress, and cancel
@@ -410,7 +410,7 @@ Each phase writes its tests first. P0.2 and P0.3 are the riskiest proofs and run
   - An abort review without `plan.operationState`, or a skip review without `plan.skippedCommit`, starts nothing. The status bar shows "<action name> did not start: the review is incomplete."
 - The 001 repository menu (001 plan.md "Compact token system") gains "Clone…" after "Recent repositories" and "Settings…" after "Select Git".
 - Clone panel (FR-046 to FR-050, FR-054): a non-modal panel in the main area. "Clone…" in the start view and in the repository menu opens it. Escape and "Close clone panel" close it.
-  - Heading "Clone repository". Fields "Remote URL" and "Destination folder". Button "Clone". User decision 2026-12-22: the button "Browse…" sits beside "Destination folder". It opens the native folder picker that Add worktree uses (004 D14) (T102).
+  - Heading "Clone repository". Fields "Remote URL" and "Destination folder". Button "Clone". User decision 2026-12-22: the button "Browse…" sits beside "Destination folder". It opens a native folder picker with the title "Select the parent folder for the clone" (`chooseCloneParent`) (T102, 2026-12-22).
   - Only under plink: the checkbox "Pick a PuTTY key file at the start" with the note "Arbareto does not save this key file."
   - Unavailable reasons: "Enter the remote URL.", "Enter the destination folder.", and "The clone settings are still loading…". User decision 2026-12-22: Clone is also unavailable, with a visible reason, while the folder is not a full path (T102).
   - The separator of `suggestCloneName` is `\`, because the Windows shell checks a destination by the 001 Windows rules or the §11 WSL route (contract Δ3 `clone`). A macOS or Linux shell must state its own separator.

@@ -68,7 +68,6 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
           <Button
             variant="outline"
             size="sm"
-            style={{ height: 24 }}
             className="shrink-0"
             aria-disabled={blameText !== null || undefined}
             aria-describedby={blameText === null ? undefined : reasonId}

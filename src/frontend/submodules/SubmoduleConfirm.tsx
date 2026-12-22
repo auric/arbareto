@@ -44,7 +44,7 @@ export function RemoveConfirm({ path, plan, onConfirm, onCancel, finalFocus }: R
       {count === 0 ? null : (
         <>
           <p data-slot="remove-ignored">{S.removeIgnored(count)}</p>
-          <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+          <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
             {paths.map((p) => (
               <li key={p} className="break-all">
                 {p}

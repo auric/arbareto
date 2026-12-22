@@ -21,6 +21,7 @@ const { createRoot } = await import("react-dom/client");
 const { applyFonts, DEFAULT_FONTS, scaleFonts, setFontDensity, textRow } = await import("../../src/frontend/layout/fonts");
 const { metrics } = await import("../../src/frontend/layout/profiles");
 const { FileTree } = await import("../../src/frontend/history/CommitChanges");
+const { buttonVariants } = await import("../../src/frontend/components/ui/button");
 const { Lines } = await import("../../src/frontend/history/TreeFileView");
 const { DEFAULT_PREFERENCES } = await import("../../src/frontend/state/preferences");
 const workbench = await import("../../src/frontend/app/Workbench");
@@ -118,6 +119,13 @@ describe("the Workbench", () => {
       localStorage.clear();
     }
   });
+});
+
+test("no text has a fixed line height, and each button size with text grows", () => {
+  const root = join(import.meta.dir, "../../src/frontend");
+  const fixed = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && /(?<![\w-])leading-(\[[\d.]+(px|rem)\]|\d)/.test(readFileSync(join(root, f), "utf8")));
+  expect(fixed).toEqual([]);
+  for (const size of ["default", "xs", "sm", "lg"] as const) expect(buttonVariants({ size })).toMatch(/(^| )h-\[calc\(\d+px\+var\(--grow\)\)\]( |$)/);
 });
 
 describe("virtual lists", () => {

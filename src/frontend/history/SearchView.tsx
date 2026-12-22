@@ -179,7 +179,6 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
           <Button
             variant="outline"
             size="sm"
-            style={{ height: 24 }}
             aria-keyshortcuts={running ? "Escape" : "Enter"}
             disabled={!running && (waiting || s.text === "")}
             focusableWhenDisabled
@@ -189,14 +188,13 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
           </Button>
         </TextTooltip>
         <span aria-hidden="true" className="h-5 w-px bg-divider" />
-        <Button variant="outline" size="sm" style={{ height: 24 }} aria-pressed={s.options.matchCase} disabled={waiting} focusableWhenDisabled onClick={() => search.setOptions({ matchCase: !s.options.matchCase })}>
+        <Button variant="outline" size="sm" aria-pressed={s.options.matchCase} disabled={waiting} focusableWhenDisabled onClick={() => search.setOptions({ matchCase: !s.options.matchCase })}>
           {T.matchCase}
         </Button>
         <TextTooltip text={T.regexUnavailable} disabled={!regexOff}>
           <Button
             variant="outline"
             size="sm"
-            style={{ height: 24 }}
             aria-pressed={s.options.regex && !regexOff}
             aria-describedby={regexOff ? regexReasonId : undefined}
             disabled={waiting || regexOff}
@@ -212,7 +210,7 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
           </span>
         ) : null}
         {s.scope.kind === "workingTree" ? (
-          <Button variant="outline" size="sm" style={{ height: 24 }} aria-pressed={s.options.includeUntracked} disabled={waiting} focusableWhenDisabled onClick={() => search.setOptions({ includeUntracked: !s.options.includeUntracked })}>
+          <Button variant="outline" size="sm" aria-pressed={s.options.includeUntracked} disabled={waiting} focusableWhenDisabled onClick={() => search.setOptions({ includeUntracked: !s.options.includeUntracked })}>
             {T.untracked}
           </Button>
         ) : null}

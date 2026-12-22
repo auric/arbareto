@@ -42,7 +42,7 @@ Note 2026-12-11: the `readCommandLog` result has a bound of 8 MiB (8,388,608 byt
 | `readUpdateStatus` | `{}` | data-model §4 |
 | `readToolSettings` | `{}` | data-model §2 |
 | `setTerminal` | `{ terminal }` | `{ ok: true }` or `INVALID_REQUEST`, `SETTINGS_NOT_SAVED` |
-| `setFonts` | `{ uiSize, codeSize, codeFont }` | `{ ok: true }` or `FONT_NAME_CHARACTER { character }`, `FONT_NAME_LENGTH`, `FONT_NAME_SPACE`, `INVALID_REQUEST` |
+| `setFonts` | `{ uiSize, codeSize, codeFont }` | `{ ok: true }` or `FONT_NAME_CHARACTER { character }`, `FONT_NAME_LENGTH`, `FONT_NAME_SPACE`, `INVALID_REQUEST`, `SETTINGS_NOT_SAVED` (2026-12-22) |
 | `setUpdateCheck` | `{ enabled: boolean }` | `{ ok: true }` or `UNAVAILABLE_LOCAL_BUILD`, `SETTINGS_NOT_SAVED` |
 | `openReleaseLink` | adds target `tag` with `version` | 007 contract result |
 
@@ -54,7 +54,7 @@ Note 2026-12-11: `saveTextFile` gets its own shell request bound, `SAVE_TEXT_REQ
 
 ## Δ4 Service operation `checkUpdate` (shell → service)
 
-Request `{ owner, repository, version, preview: boolean }`. `owner` and `repository` match `^[A-Za-z0-9_.-]{1,100}$`. `version` matches `^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$`. Result: data-model §4 without `notChecked` and `skipped`.
+Request `{ owner, repository, version, preview: boolean }`. `owner` and `repository` match `^[A-Za-z0-9_.-]{1,100}$`. `version` matches `^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$` and has at most 32 characters (2026-12-22). Result: data-model §4 without `notChecked`, `checking`, and `skipped`.
 
 Request: `GET https://api.github.com/repos/{owner}/{repository}/releases?per_page=100`, headers `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: Arbareto`. No other header that the service sets. Bun adds its transport headers (`Host`, `Connection`, `Accept-Encoding`). The 4 MiB bound counts decoded bytes. `redirect: "manual"`. Any 3xx gives `REDIRECT`. Any other non-200 status gives `HTTP_STATUS` with the number. Abort after 10 s gives `TIMEOUT`. Body above 4,194,304 bytes gives `TOO_LARGE`. A `Link` header with the relation `next` also gives `TOO_LARGE` when the page holds no newer version. Transport failure gives `NETWORK`. Amended (2026-12-22, T065): `per_page`, the bound, and the `Link` rule.
 

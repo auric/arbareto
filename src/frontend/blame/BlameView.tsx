@@ -138,7 +138,6 @@ export function BlameView({ inspection, onBack, onSelectCommit, now = Date.now, 
         <Button
           variant="outline"
           size="sm"
-          style={{ height: 24 }}
           aria-keyshortcuts="Alt+ArrowLeft"
           disabled={previous === null}
           focusableWhenDisabled
@@ -155,14 +154,14 @@ export function BlameView({ inspection, onBack, onSelectCommit, now = Date.now, 
       </div>
       <div role="toolbar" aria-label="Blame options" className="flex shrink-0 items-center gap-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
         {TOGGLES.map(([option, label]) => (
-          <Button key={option} variant="outline" size="sm" style={{ height: 24 }} aria-pressed={blame.options[option]} onClick={() => inspection.setBlameOptions({ [option]: !blame.options[option] })}>
+          <Button key={option} variant="outline" size="sm" aria-pressed={blame.options[option]} onClick={() => inspection.setBlameOptions({ [option]: !blame.options[option] })}>
             {label}
           </Button>
         ))}
         {showSkip ? (
           <>
             <span aria-hidden="true" className="h-5 w-px bg-divider" />
-            <Button variant="outline" size="sm" style={{ height: 24 }} aria-pressed={blame.options.ignoreList} onClick={() => inspection.setBlameOptions({ ignoreList: !blame.options.ignoreList })}>
+            <Button variant="outline" size="sm" aria-pressed={blame.options.ignoreList} onClick={() => inspection.setBlameOptions({ ignoreList: !blame.options.ignoreList })}>
               {blame.options.ignoreList ? <HugeiconsIcon icon={Tick02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) text-accent-role" /> : null}
               Skip commits in the ignore list
             </Button>

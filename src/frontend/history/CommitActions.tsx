@@ -721,7 +721,7 @@ function ResetPopover({ o, branch, field, fieldRef, finalFocus, onMode, onConfir
             <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="mt-px size-(--icon-size) shrink-0 text-removed" />
             <span>{RESET.inTheWayLead}</span>
           </p>
-          <ul className="max-h-[160px] min-h-0 overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+          <ul className="max-h-[160px] min-h-0 overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
             {o.inTheWay.paths.map((path) => (
               <li key={path} className="break-all">
                 {path}

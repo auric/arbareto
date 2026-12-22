@@ -907,7 +907,7 @@ function HistoryConfirm({ texts, onConfirm, onCancel, finalFocus }: { texts: Con
         <div key={i} className="flex flex-col gap-2">
           {list.heading === null ? null : <p className="font-semibold">{list.heading}</p>}
           {/* A scrolled region needs a Tab stop and a name, so a keyboard user can scroll it. The first list has no heading: the title names its files. */}
-          <ul tabIndex={0} aria-label={list.heading ?? texts.title} className="max-h-[360px] overflow-y-auto overscroll-contain rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+          <ul tabIndex={0} aria-label={list.heading ?? texts.title} className="max-h-[360px] overflow-y-auto overscroll-contain rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
             {list.paths.map((path, j) => (
               <li key={j} className="break-all">
                 {path}
@@ -1474,7 +1474,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
               </>
             ) : null}
             {onBlame === undefined ? null : (
-              <Button variant="outline" size="sm" style={{ height: 24 }} onClick={() => onBlame(blameAt())}>
+              <Button variant="outline" size="sm" onClick={() => onBlame(blameAt())}>
                 Blame
               </Button>
             )}

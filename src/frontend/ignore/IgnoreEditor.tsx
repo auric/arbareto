@@ -96,7 +96,7 @@ export function IgnoreEditor({ store, onTrust }: IgnoreEditorProps) {
 
   return (
     <section data-slot="ignore-editor" aria-labelledby={headingId} className="flex h-full min-h-0 flex-col bg-surface" onKeyDown={onKeyDown}>
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-divider px-3">
+      <div className="flex h-[calc(32px+var(--grow))] shrink-0 items-center gap-2 border-b border-divider px-3">
         <HugeiconsIcon icon={FileEditIcon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 text-accent-role" />
         <h2 id={headingId} className="shrink-0 text-sm font-semibold whitespace-nowrap">
           {heading}
@@ -313,7 +313,7 @@ function Group({ title, group }: { title: string; group: { count: number; paths:
   const more = group.count - group.paths.length;
   return (
     <div className="flex min-h-0 flex-col border-t border-divider">
-      <h3 id={headingId} className="flex h-7 shrink-0 items-center px-2 font-semibold">
+      <h3 id={headingId} className="flex h-[calc(28px+var(--grow))] shrink-0 items-center px-2 font-semibold">
         <button type="button" aria-expanded={open} className="flex items-center gap-1" onClick={() => setOpen((o) => !o)}>
           <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
           {`${title} (${formatCount(group.count)})`}

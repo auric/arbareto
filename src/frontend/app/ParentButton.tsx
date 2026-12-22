@@ -15,7 +15,7 @@ export function ParentButton({ parent, onOpen }: { parent: Parent; onOpen(): voi
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button data-slot="parent-button" variant="outline" size="sm" className="h-7 shrink-0 gap-1 px-2" aria-label={`Open parent repository ${parent.name}, ${parent.path}`} onClick={onOpen}>
+          <Button data-slot="parent-button" variant="outline" size="sm" className="h-[calc(28px+var(--grow))] shrink-0 gap-1 px-2" aria-label={`Open parent repository ${parent.name}, ${parent.path}`} onClick={onOpen}>
             <HugeiconsIcon icon={FolderUpIcon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
             <span>{parent.name}</span>
           </Button>

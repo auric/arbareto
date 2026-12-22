@@ -52,7 +52,7 @@ export function DeleteConfirm({ plan, onConfirm, onCancel, finalFocus }: DeleteC
               {". Ignored and tracked files that the list does not show stay."}
             </p>
           )}
-          <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+          <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
             {plan.files.paths.map((path) => (
               <li key={path} className="break-all">
                 {pathText(path)}

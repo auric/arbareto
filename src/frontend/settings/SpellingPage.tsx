@@ -228,7 +228,7 @@ function Panel({ heading, count: n, extra, className, children }: { heading: str
   const id = useId();
   return (
     <section aria-labelledby={id} className={`flex min-h-0 min-w-0 flex-col rounded-[4px] border border-divider bg-canvas ${className ?? ""}`}>
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-3">
+      <div className="flex h-[calc(32px+var(--grow))] shrink-0 items-center gap-2 border-b border-divider pr-2 pl-3">
         <h4 id={id} className="font-semibold">
           {heading}
         </h4>
@@ -689,7 +689,7 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
                         data-grid-row={index}
                         data-language={id}
                         aria-label={name}
-                        className="group relative flex h-7 items-center gap-2 pr-1 pl-3 focus-within:bg-selected-row"
+                        className="group relative flex h-[calc(28px+var(--grow))] items-center gap-2 pr-1 pl-3 focus-within:bg-selected-row"
                         onKeyDown={(event) => {
                           if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
                           event.preventDefault();

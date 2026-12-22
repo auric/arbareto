@@ -279,7 +279,6 @@ export function SubmodulePreview({ path, pathBytes, change, work, reader, reason
           <Button
             variant="outline"
             size="sm"
-            style={{ height: 24 }}
             disabled={reason !== null || reader === undefined}
             focusableWhenDisabled
             aria-describedby={reason === null ? undefined : reasonId}
@@ -348,7 +347,7 @@ function CommitList({ heading, total, list }: { heading: string; total: number; 
       <h3 className="font-semibold">{heading}</h3>
       <ul>
         {list.map((c) => (
-          <li key={c.oid} className="flex items-center gap-4" style={{ height: 20 }}>
+          <li key={c.oid} className="flex items-center gap-4" style={{ height: "calc(20px + var(--grow))" }}>
             <code className="shrink-0">{shortId(c.oid)}</code>{" "}
             <TextTooltip text={c.subject}>
               <span className="min-w-0 truncate">{c.subject}</span>
@@ -356,7 +355,7 @@ function CommitList({ heading, total, list }: { heading: string; total: number; 
           </li>
         ))}
         {more > 0 ? (
-          <li className="text-muted-text" style={{ height: 20 }}>
+          <li className="text-muted-text" style={{ height: "calc(20px + var(--grow))" }}>
             {`and ${count.format(more)} more`}
           </li>
         ) : null}

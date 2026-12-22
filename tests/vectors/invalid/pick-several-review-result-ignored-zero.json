@@ -1,0 +1,8 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"cherry-pick\",\"plan\":{\"commits\":[\"89abcdef0123456789abcdef0123456789abcdef\"],\"parents\":[],\"mainline\":null,\"branch\":\"refs/heads/main\",\"ignoredReplaced\":0},\"workbenchToken\":\"0f0f0f0f-0000-4000-8000-00000000000e\"}",
+  "repair": {
+    "plan.ignoredReplaced": 1
+  }
+}

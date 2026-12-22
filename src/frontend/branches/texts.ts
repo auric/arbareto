@@ -3,7 +3,7 @@
 
 import { unknownFormText } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
-import { staleText, TEXTS } from "../integrate/texts";
+import { inTheWayText, staleText, TEXTS } from "../integrate/texts";
 import { isObject, isPlainName } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId } from "../status/OperationStatus";
@@ -130,7 +130,10 @@ export function remoteRefusalText(response: BridgeResponse, names: RemoteNames):
   return text ?? refusalText(response, names.branch ?? names.tracking);
 }
 
-export const REASONS: Record<string, (r: Record<string, unknown>, branch: string) => string> = {
+/** The step that writes the checked paths, and the name of the action that is unavailable. */
+export type PathWriter = readonly [step: string, action: string];
+const SWITCH: PathWriter = ["switch", "Discard"];
+export const REASONS: Record<string, (r: Record<string, unknown>, branch: string, writer?: PathWriter) => string> = {
   "no-tracking-refspec": () => "No refspec of a remote maps this branch, so Git cannot set up tracking. Check out the commit only.",
   "several-tracking-remotes": (r) => `The refspecs of ${(r.remotes as string[]).join(", ")} map this branch, so Git cannot set up tracking. Check out the commit only.`,
   "same-branch": (_, branch) => T.sameBranch(branch),
@@ -143,23 +146,23 @@ export const REASONS: Record<string, (r: Record<string, unknown>, branch: string
   "other-worktree": (r) => T.otherWorktree(String(r.worktree)),
   "head-unresolved": (r) => `Git cannot read the HEAD of the worktree ${String(r.worktree)}, so Arbareto cannot tell which branch it holds. Fix or remove that worktree first.`,
   detached: () => T.detachedReason,
-  unreadable: () => "Arbareto cannot read a path that the switch writes, so Discard is unavailable.",
-  path: () => "A path that the switch writes starts with a colon, so Discard is unavailable.",
+  unreadable: (_, __, [step, action] = SWITCH) => `Arbareto cannot read a path that the ${step} writes, so ${action} is unavailable.`,
+  // `limit` of `inTheWayCheck`: DISCARD_CHECK_PATHS counts files and their folders.
+  limit: (_, __, [step, action] = SWITCH) => `The ${step} has too many paths for the check of untracked files, so ${action} is unavailable.`,
+  path: (_, __, [step, action] = SWITCH) => `A path that the ${step} writes starts with a colon, so ${action} is unavailable.`,
 };
 
-/** The D15 text of a refused `reviewWorkbench` or `runWorkbench` response. `branch` is the short name of the branch in the request. */
-export function refusalText(response: BridgeResponse, branch: string): string {
+/** The D15 text of a refused `reviewWorkbench` or `runWorkbench` response. `branch` is the short name of the branch in the request. An action other than the checkout with Discard gives its own `writer`. */
+export function refusalText(response: BridgeResponse, branch: string, writer?: PathWriter): string {
   const r = isObject(response.result) ? response.result : {};
   const code = response.code ?? response.state;
   const stale = staleText(response);
   if (stale !== null) return stale;
-  if (code === "UNTRACKED_IN_WAY" && Array.isArray(r.paths)) {
-    const more = typeof r.more === "number" && r.more > 0 ? `, and ${r.more.toLocaleString("en-US")} more` : "";
-    return `Discard would overwrite these untracked files: ${r.paths.join(", ")}${more}.`;
-  }
+  const inTheWay = inTheWayText(response, "Discard");
+  if (inTheWay !== null) return inTheWay;
   if (code === "CONFLICTED" && typeof r.unmerged === "number") return TEXTS.conflicted(r.unmerged);
   const reason = typeof r.reason === "string" ? r.reason : null;
-  if (code === "WORKBENCH_UNAVAILABLE" && reason !== null && reason in REASONS) return REASONS[reason]!(r, branch);
+  if (code === "WORKBENCH_UNAVAILABLE" && reason !== null && reason in REASONS) return REASONS[reason]!(r, branch, writer);
   if (response.state === "succeeded") return unknownFormText("The action");
   return `The action did not start: ${code}${reason === null ? "" : ` ${reason}`}.`;
 }

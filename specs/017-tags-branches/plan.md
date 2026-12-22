@@ -316,6 +316,7 @@ Note 2026-12-12 (user decision): the user approved text pack 3 section 2 as draf
 | G47 | Skip commit |
 | G47a | Skip leaves the current commit out. Git goes on with the next commit. (Skip tooltip) (approved 2026-12-11) |
 | G48 | Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch. |
+| G60 | Arbareto could not check all files. Git can delete files that it does not track. This includes nested repositories and submodules. (warning in the Skip, Abort, and Continue confirmations, contract Δ4 `laterUnchecked`; below the count of ignored files when there is one) (waiting for approval) |
 | G49 | More than 100 commits are selected. |
 | G57 | The review expired. Arbareto changed nothing. Select <action> again. (`UNKNOWN_TARGET` of a run: the service does not hold the review token; `<action>` is Delete tag, Push tag, or Delete tag on remote) (approved 2026-12-12) Note 2026-12-12: an open review can also give `UNKNOWN_TARGET` for other causes, so a review refusal keeps the coded form. |
 | G58 | This action runs programs of this repository. Trust the repository first with the trust chip in the status bar. (declined trust ask of a tag action; reused from `integrate/texts.ts`) (approved 2026-12-12) |

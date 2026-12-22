@@ -1,0 +1,11 @@
+{
+  "schema": "review-sync-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"reason\":\"untracked-in-way\"}",
+  "repair": {
+    "paths": [
+      "u.txt"
+    ],
+    "more": 0
+  }
+}

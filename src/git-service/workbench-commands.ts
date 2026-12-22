@@ -166,6 +166,11 @@ export function stagesArgs(list: readonly string[]): string[] {
   return read("ls-files", "-z", "--stage", "--", ...paths(list));
 }
 
+// gitglossary(7) pathspec: `icase` with `literal`, so `read` with its global literal option does not fit.
+export function anyCaseArgs(list: readonly string[], ...options: string[]): string[] {
+  return [L, "--no-optional-locks", "ls-files", "-z", ...options, "--", ...paths(list).map((path) => `:(icase,literal)${path}`)];
+}
+
 // git-ls-files(1) `--others --ignored --exclude-standard`: each ignored untracked file below the folders. The caller splits long lists under the contract §6 command-line limit.
 export function ignoredFilesArgs(list: readonly string[]): string[] {
   return read("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...paths(list));
@@ -198,6 +203,16 @@ export function headReflogArgs(): string[] {
 // git-rev-list(1) `--left-right --count`: "left TAB right", so the HEAD side is ahead.
 export function mergeCountsArgs(source: string, objectFormat: ObjectFormat): string[] {
   return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`);
+}
+
+// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. `sure`: the paths that the commits add or give another type, or else the paths that they change.
+// A path that a commit deletes has no write.
+export function pickedPathsArgs(sure: boolean): string[] {
+  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", `--diff-filter=${sure ? "AT" : "M"}`, "--ignore-submodules=dirty");
+}
+
+export function ancestorArgs(commit: string, of: string, objectFormat: ObjectFormat): string[] {
+  return read("merge-base", "--is-ancestor", oid(commit, objectFormat), oid(of, objectFormat));
 }
 
 // git-merge-base(1) `--is-ancestor`: exit 0 true, exit 1 false.
@@ -301,9 +316,27 @@ export function commitIsAncestorArgs(commit: string, objectFormat: ObjectFormat)
   return read("merge-base", "--is-ancestor", oid(commit, objectFormat), "HEAD");
 }
 
+// git-merge-base(1) `--independent`: the listed commits that no other listed commit reaches.
+export function independentArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 2 || commits.length > PICK_COMMITS + 1) throw new TypeError("commits refused");
+  return read("merge-base", "--independent", ...commits.map((c) => oid(c, objectFormat)));
+}
+
 // Plan.md D5 read 4: grafts, replace refs, and the shallow boundary apply, as in the sequencer.
 export function parentsArgs(commit: string, objectFormat: ObjectFormat): string[] {
   return read("rev-list", "--parents", "-n", "1", oid(commit, objectFormat), "--");
+}
+
+// git-rev-list(1) `--topo-order`: no parent comes before one of its children. One line for each commit that the list reaches and HEAD does not.
+export function pickGraphArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 1 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");
+  return read("rev-list", "--topo-order", "--parents", ...commits.map((c) => oid(c, objectFormat)), "--not", "HEAD", "--");
+}
+
+// `parentsArgs` of several commits: one line for each, in the order of the arguments (git-rev-list(1) `--no-walk=unsorted`).
+export function severalParentsArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 1 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");
+  return read("rev-list", "--no-walk=unsorted", "--parents", ...commits.map((c) => oid(c, objectFormat)), "--");
 }
 
 // ---- Feature 017 reads (contract Δ1) ----

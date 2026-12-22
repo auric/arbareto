@@ -10,7 +10,8 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 
 - `readRebaseRange` request {repositoryId, base: ObjectId}. Result: data-model §2, or a refusal (Δ9).
 - `reviewWorkbench` union gains `interactive-rebase` (data-model §3). `rows` holds at most `INTERACTIVE_REBASE_COMMITS` items. `messages[].text` is a `CommitMessage` without NUL.
-- `readWorkspace` result gains the optional `rebase` object (data-model §7). The object is absent when `amend`, `done`, the plan marker, or the value of `REBASE_HEAD` is unreadable. An unreadable `msgnum` or `end` gives `step` null. An unreadable `meta.json` gives `planPresent` false. An unreadable `head-name` leaves `branch` out. A read with an unreadable file keeps no stat tuple (001 §8 "Change check"). An absent file is a fact.
+- `readWorkspace` result gains the optional `rebase` object (data-model §7). The object is absent when `amend`, `done`, the plan marker, or the value of `REBASE_HEAD` is unreadable. An unreadable `msgnum` or `end` gives `step` null. An unreadable `meta.json` gives `planPresent` false. An unreadable `head-name` leaves `branch` out. `kept` is present only at an Edit stop (plan.md D8), and an unreadable `amend`, `done`, or `HEAD` gives false there. An unreadable `messages` folder, `reword` file, or `git-rebase-todo` of an own rebase leaves the object out. A read with an unreadable file keeps no stat tuple (001 §8 "Change check"). An absent file is a fact.
+- `RebaseFacts` and the results of `runWorkbench` and `sync` gain the optional `messagesMaybeMissing` (data-model §7 and §8): 1 to `INTERACTIVE_REBASE_COMMITS` object IDs. Each ID is the old commit ID of a plan row whose reviewed message has no proof of delivery. The field never states that a message was delivered. `readWorkspace` leaves the field out while the service runs Git for that plan, and such a read keeps no stat tuple.
 
 ## Δ3 Public operations (001 §3)
 
@@ -30,7 +31,8 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 ### `reviewSync` and `sync` (003 Δ3) — `continue`, `skip`, `abort`
 
 - While rebasing, the review reads the own-rebase marker (plan.md D5). With an own plan, the bound gains `plan: {id, branch, oldTip}` from the plan ID and its `meta.json`, and `sync` runs with the `rebase` policy and that plan. Without the plan: `continue` and `skip` refuse `rebase-plan-missing`.
-- `continue` and `skip` of an own rebase give the data-model §8 outcome `done`, `unchanged`, or `stopped` in place of `integration` (plan.md D8).
+- `continue` and `skip` of an own rebase give the data-model §8 outcome `done`, `unchanged`, or `stopped` in place of `integration` (plan.md D8). `done` and `unchanged` hold `messagesMaybeMissing` beside the tips. `stopped` holds it only in `rebase`.
+- No operation returns the text of a reviewed message. The text stays in the plan file `messages/<ID>` until the service removes the plan, which a `done` or `unchanged` result and an Abort do.
 - `continue` refuses `unstaged-changes` during every rebase (plan.md D9).
 - `abort` is unchanged.
 

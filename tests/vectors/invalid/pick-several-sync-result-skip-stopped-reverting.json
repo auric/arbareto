@@ -1,0 +1,8 @@
+{
+  "schema": "sync-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"skip\",\"integration\":{\"state\":\"stopped\",\"operation\":\"reverting\",\"unmerged\":1}}",
+  "repair": {
+    "integration.operation": "cherry-picking"
+  }
+}

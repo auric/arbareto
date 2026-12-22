@@ -1,0 +1,5 @@
+{
+  "schema": "sync-result",
+  "expected": "valid",
+  "text": "{\"action\":\"abort\",\"integration\":{\"state\":\"refused\",\"outputTail\":\"\"},\"abortEnd\":\"no-operation-left\"}"
+}

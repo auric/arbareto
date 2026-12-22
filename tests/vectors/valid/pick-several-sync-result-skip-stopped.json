@@ -1,0 +1,5 @@
+{
+  "schema": "sync-result",
+  "expected": "valid",
+  "text": "{\"action\":\"skip\",\"integration\":{\"state\":\"stopped\",\"operation\":\"cherry-picking\",\"unmerged\":1}}"
+}

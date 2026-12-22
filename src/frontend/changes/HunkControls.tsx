@@ -110,6 +110,8 @@ export type HunkControlsProps = {
   anchoredHunk: string | null;
   onSelectHunk(hunkId: string): void;
   blocked?: Blocked;
+  /** Feature 023 plan.md D10: at an Edit stop, Stage and Unstage run and every revert stays blocked. */
+  revertBlocked?: Blocked;
   trust?: TrustReport | null;
   eligibility?: Eligibility;
   /** Contract §4: the display mapping disagrees with the service hunks. */
@@ -212,8 +214,9 @@ function hunkReason(props: HunkControlsProps): string | null {
 /** Feature 008 spec FR-002, FR-013, FR-038: the reason that blocks every revert of this comparison. A revert needs no trust (FR-004). */
 function revertBlock(props: HunkControlsProps): string | null {
   const { comparison } = props;
+  const blocked = props.blocked ?? props.revertBlocked;
   return (
-    (props.blocked === "running" ? RUNNING_REASON : props.blocked ? BLOCKED_TEXT[props.blocked] : null) ??
+    (blocked === "running" ? RUNNING_REASON : blocked ? BLOCKED_TEXT[blocked] : null) ??
     (viewBlocks(comparison.view) ? VIEW_TEXT.block : null) ??
     (props.category === "untracked" ? revertReason("untracked", "")! : null) ??
     (props.category === "staged" && props.unstagedToo ? revertReason("unstaged-changes", "")! : null) ??

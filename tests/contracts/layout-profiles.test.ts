@@ -402,6 +402,8 @@ describe("constrained sizes", () => {
       [720, 480, TEXT_100, "comfortable", 0, { fileBand: 182, tray: 91, comparison: 83, scrolls: false }],
       [720, 480, TEXT_100, "compact", 2, { fileBand: 146, tray: 85, comparison: 73, scrolls: false }],
       // Then the file band shrinks toward one row.
+      [720, 480, TEXT_100, "compact", 3, { fileBand: 129, tray: 85, comparison: 58, scrolls: false }],
+      [720, 480, TEXT_225, "compact", 3, { fileBand: 161.5, tray: 152.5, comparison: 103, scrolls: true }],
       [900, 600, TEXT_225, "compact", 0, { fileBand: 165, tray: 152.5, comparison: 103, scrolls: false }],
       // One file row, the constrained tray, and the reduced comparison need 417 and 475 DIPs, more than the 300.5 and 281 DIP work areas.
       [720, 480, TEXT_225, "compact", 0, { fileBand: 161.5, tray: 152.5, comparison: 103, scrolls: true }],
@@ -489,6 +491,8 @@ describe("constrained sizes", () => {
     for (const [width, height, scale, density, bandRows, expected] of [
       [720, 480, TEXT_100, "compact", 0, { listMin: 220, scrolls: false }],
       [720, 480, TEXT_100, "compact", 2, { listMin: 180, scrolls: false }],
+      // The third band row of a rebase stop with a message that may be missing.
+      [720, 480, TEXT_100, "compact", 3, { listMin: 148, scrolls: false }],
       [720, 480, TEXT_225, "compact", 0, { listMin: 86.5, scrolls: false }],
       [720, 480, TEXT_225, "comfortable", 0, { listMin: 59, scrolls: true }],
     ] as const) {

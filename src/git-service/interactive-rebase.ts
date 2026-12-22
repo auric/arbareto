@@ -21,7 +21,7 @@ import { encodedBytes } from "./read-steps";
 import { revCount } from "./ref-facts";
 import { observe } from "./sync-integrate";
 import { gitPathOf, readOut, refKey, refText, trackedChanges } from "./sync-review";
-import { noteReword, readBounded, rebaseFacts, removePlan } from "./rebase-state";
+import { missingMessages, noteReword, readBounded, rebaseFacts, removePlan, runningPlans, settleOffers } from "./rebase-state";
 import { killed, registerWorkbenchAction, type PayloadOf, type StepEnd, type WorkbenchContext } from "./workbench-review";
 import { autosquashNamesArgs, rangeAncestorArgs, rangeCountArgs, rangeLogArgs, unpublishedArgs } from "./workbench-commands";
 
@@ -246,6 +246,8 @@ async function writePlan(folder: string, files: Map<string, Uint8Array>, meta: R
     await write("meta.json", record);
     for (const child of ["commands", "messages"]) await mkdir(join(folder, child));
     for (const [name, bytes] of files) await write(name, bytes);
+    // See `openOffers`.
+    await write("offered", new Uint8Array());
     return null;
   } catch {
     return { code: "GIT_FAILED" };
@@ -289,12 +291,17 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     const unwritten = await writePlan(folder, planFiles(planId, rebaseDir.value, bound), meta);
     if (unwritten !== null) return void (await removePlan(plans, planId), await notStarted(unwritten));
     await ctx.rebaseCheckpoint?.("before-git");
-    const end = await r.step(rebaseArgs(bound.base, bound.rebaseMerges), "interactive-rebase", { rebasePlan: planId });
-    const reconciled = await r.reconcile([end]);
-    if (reconciled === null) return r.unknown({ code: "GIT_FAILED" }, { action: ACTION });
-    const decided = await startOutcome(q, plans, planId, bound, end, reconciled.canceled);
-    if ("unknown" in decided) return r.unknown(decided.unknown, { action: ACTION });
-    r.finish(decided.event, decided.result);
+    runningPlans.add(planId);
+    try {
+      const end = await r.step(rebaseArgs(bound.base, bound.rebaseMerges), "interactive-rebase", { rebasePlan: planId });
+      const reconciled = await r.reconcile([end]);
+      if (reconciled === null) return r.unknown({ code: "GIT_FAILED" }, { action: ACTION });
+      const decided = await startOutcome(q, plans, planId, bound, end, reconciled.canceled);
+      if ("unknown" in decided) return r.unknown(decided.unknown, { action: ACTION });
+      r.finish(decided.event, decided.result);
+    } finally {
+      runningPlans.delete(planId);
+    }
   },
 });
 
@@ -306,15 +313,21 @@ async function startOutcome(q: WorkbenchContext, plans: string, planId: string, 
   if (!("value" in o)) return { unknown: o, result: {} };
   const tail = end.outputTail === "" ? {} : { outputTail: end.outputTail };
   if (o.value.state === "rebasing") {
-    const facts = await rebaseFacts(q, o.value.index.unmerged, plans);
-    if (!("value" in facts)) return { unknown: facts, result: { outcome: "stopped" } };
-    const noted = "oid" in o.value.head ? await noteReword(q, plans, planId, o.value.head.oid) : { value: null };
+    const head = "oid" in o.value.head ? o.value.head.oid : null;
+    const noted = head === null ? { value: null } : await noteReword(q, plans, planId, head);
     if (!("value" in noted)) return { unknown: noted, result: { outcome: "stopped" } };
+    const dir = await gitPathOf(q, "rebase-merge");
+    if (!("value" in dir)) return { unknown: dir, result: { outcome: "stopped" } };
+    await settleOffers(plans, planId, dir.value);
+    const facts = await rebaseFacts(q, o.value.index.unmerged, plans, head);
+    if (!("value" in facts)) return { unknown: facts, result: { outcome: "stopped" } };
     const { planId: _id, ...rebase } = facts.value;
     return { event: { type: "failed-with-effects" }, result: { action: ACTION, outcome: "stopped", rebase, ...tail } };
   }
   if (o.value.state !== "normal") return { unknown: { code: "GIT_FAILED" }, result: {} };
   const result = await readBounded(join(plans, planId, "result"), REBASE_STATE_LINE_BYTES);
+  await settleOffers(plans, planId, null);
+  const missing = await missingMessages(plans, planId, null, null);
   // Plan.md D5 "Removal": only a fresh read without `rebase-merge` removes the plan. A failed read or an `unknown` state keeps it.
   await removePlan(plans, planId);
   const text = result instanceof Uint8Array ? Buffer.from(result).toString("latin1") : null;
@@ -325,6 +338,7 @@ async function startOutcome(q: WorkbenchContext, plans: string, planId: string, 
   }
   const tip = o.value.refs.oids.get(refKey(bound.head.branch));
   if (tip === undefined) return { unknown: { code: "GIT_FAILED" }, result: {} };
-  if (tip !== bound.head.oid) return { event: { type: "intended-effects-confirmed" }, result: { action: ACTION, outcome: "done", oldTip: bound.head.oid, newTip: tip } };
-  return { event: { type: "intended-effects-confirmed" }, result: { action: ACTION, outcome: "unchanged", tip } };
+  if (!("value" in missing)) return { unknown: missing, result: {} };
+  if (tip !== bound.head.oid) return { event: { type: "intended-effects-confirmed" }, result: { action: ACTION, outcome: "done", oldTip: bound.head.oid, newTip: tip, ...missing.value } };
+  return { event: { type: "intended-effects-confirmed" }, result: { action: ACTION, outcome: "unchanged", tip, ...missing.value } };
 }

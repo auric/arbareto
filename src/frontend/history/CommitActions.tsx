@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { Alert02Icon, ArrowTurnBackwardIcon, Bookmark01Icon, BookmarkRemove01Icon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, GitCompareIcon, NextIcon, Search01Icon, StopCircleIcon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, Undo02Icon, Undo03Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrangeIcon, ArrowTurnBackwardIcon, Bookmark01Icon, BookmarkRemove01Icon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, GitCompareIcon, NextIcon, Search01Icon, StopCircleIcon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, Undo02Icon, Undo03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { BisectState, WorkspaceSnapshot } from "../../contracts/envelope";
@@ -16,15 +16,16 @@ import { ConfirmPopover } from "../components/confirm-popover";
 import { Button } from "../components/ui/button";
 import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { AlertConfirm } from "../changes/RevertConfirm";
-import { TEXTS } from "../integrate/texts";
+import { inTheWayText, SEQUENCE_STOPPED, TEXTS } from "../integrate/texts";
 import { FIND_IN_FILES_KEYS, KEYS } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
+import { RANGE_REFUSAL_TEXTS } from "../rebase/texts";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { CompareRequest } from "../state/history-view";
-import { AT_COMMIT, CLOSE_NAMES, CMP, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_FIND, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, ITEM_UNDO, MENU_NAME, NO_PARENT, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
+import { AT_COMMIT, CLOSE_NAMES, CMP, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_FIND, ITEM_PICK, ITEM_REBASE, ITEM_RESET, ITEM_REVERT, ITEM_TAG, ITEM_UNDO, MENU_NAME, NO_PARENT, PICK, PICK_IGNORED, PICK_ORIGIN, RESET, REVIEW_PENDING, RUNNING, SEVERAL, TAG, TAG_REASON } from "./commit-texts";
 import { BUTTON, ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
 import { useFixupItems, type FixupOptions } from "./fixup-items";
 import { branchName } from "./HistoryView";
@@ -37,6 +38,8 @@ type Target = { repositoryId: string; repositoryGeneration: number };
 type Head = WorkspaceSnapshot["head"];
 type Mode = "soft" | "mixed" | "hard";
 type PickAction = "cherry-pick" | "revert-commit";
+/** The commits of one pick, oldest first. A Revert has one commit. */
+type PickRequest = { action: PickAction; commits: readonly string[]; mainline: number | null; recordOrigin: boolean };
 type RunAction = PickAction | "reset" | "create-tag";
 type Parent = { oid: string; subject: string | null };
 type Payload = Parameters<Bridge["reviewWorkbench"]>[1];
@@ -49,7 +52,7 @@ type Overlay =
   | { kind: "tag"; anchor: Element | null; oid: string; name: string; annotated: boolean; message: string; signs: Signs | null; error: string | null }
   | { kind: "reset"; anchor: Element | null; oid: string; undo: string | null; mode: Mode; plan: ResetPlan | null; token: string | null; error: string | null; inTheWay: { paths: string[]; more: number } | null }
   | { kind: "hard"; anchor: Element | null; oid: string; plan: ResetPlan; token: string }
-  | { kind: "pick"; action: PickAction; anchor: Element | null; oid: string; mainline: number | null; parents: Parent[]; branch: string | null; token: string | null; pending: boolean; error: string | null; note: string | null }
+  | ({ kind: "pick"; anchor: Element | null; parents: Parent[]; branch: string | null; ignored: number; token: string | null; pending: boolean; error: string | null; note: string | null } & PickRequest)
   | { kind: "bisect-start"; anchor: Element | null; oid: string; mark: "bad" | "good"; error: string | null }
   | { kind: "bisect-stop"; anchor: Element | null; stay: boolean; error: string | null };
 
@@ -88,8 +91,12 @@ export type CommitActionsOptions = {
   askTrust?: AskTrust;
   /** Feature 026 spec FR-002: "Find in files…" opens the search view for the commit. */
   findInFiles?(oid: string): void;
+  /** Feature 017 FR-051: the selected commits in History row order. Empty while one row or no row is selected. */
+  picked?(): readonly { oid: string }[];
   /** Feature 016 spec FR-030 and FR-032: the marked commit of the repository view, the mark, and the start of a comparison. Without it, the menu has no Compare group. */
   compare?: { marked: string | null; onMark(oid: string | null): void; onCompare(request: CompareRequest): void };
+  /** Feature 023 spec FR-001: opens the interactive rebase editor with `oid` as the base. Without it, the menu has no such item. */
+  rebaseOnto?(oid: string, opener: Element | null): void;
 };
 
 const reviewedOf = (response: BridgeResponse) => (response.state === "succeeded" && isObject(response.result) && isObject(response.result.plan) ? { plan: response.result.plan, token: typeof response.result.workbenchToken === "string" ? response.result.workbenchToken : null } : null);
@@ -103,8 +110,8 @@ const MARK_ITEM = { bad: ITEM_BAD, good: ITEM_GOOD, skip: ITEM_SKIP } as const;
 const MARK_ICON = { bad: ThumbsDownIcon, good: ThumbsUpIcon, skip: NextIcon } as const;
 
 /** The menu, the popovers, and the Hard dialog of a History commit row. */
-export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, fixup, bisect, askTrust, findInFiles, compare }: CommitActionsOptions) {
-  const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; parents: readonly string[]; pointerX: number | null } | null>(null);
+export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, fixup, bisect, askTrust, findInFiles, picked, compare, rebaseOnto }: CommitActionsOptions) {
+  const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; parents: readonly string[]; pointerX: number | null; picked: readonly string[] } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
   const seq = useRef(0);
@@ -168,6 +175,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       pick: blockedReason ?? noBranch,
       revert: blockedReason ?? noBranch,
       reset: blockedReason ?? noBranch,
+      rebase: blockedReason ?? noBranch ?? (head?.state === "branch" && head.oid === oid ? RANGE_REFUSAL_TEXTS["at-head"] : null),
     };
   }
 
@@ -220,8 +228,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
         item(ITEM_BRANCH, GitBranchIcon, r.branch, () => branches.create(m.oid, m.anchor, true), { aria: KEYS.createBranch.aria, text: KEYS.createBranch.text }),
         item(ITEM_TAG, Tag01Icon, r.tag, () => startTag(m.oid, m.anchor)),
       ],
-      [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.parents.length >= 2)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.parents.length >= 2)), ...fixupItems(item)],
-      [...undoItem(m, item, r.reset), item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor))],
+      [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", [m.oid], m.anchor, m.parents.length >= 2)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", [m.oid], m.anchor, m.parents.length >= 2)), ...fixupItems(item)],
+      [...undoItem(m, item, r.reset), item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor)), ...(rebaseOnto === undefined ? [] : [item(ITEM_REBASE(head?.state === "detached" ? null : current), ArrangeIcon, r.rebase, () => rebaseOnto(m.oid, listOf(m.anchor)))])],
       // Feature 024 spec FR-011 (tasks.md T092): no Bisect group on a stash row.
       ...(bisect === undefined || bisect.fact === null || stashRow ? [] : [bisectGroup(m, item, { ...bisect, fact: bisect.fact })]),
       ...compareGroup,
@@ -231,6 +239,15 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       // Mockup board 09: the stash group follows the 010 items.
       ...(stashRow ? [stash] : []),
     ];
+  }
+
+  /** Feature 017 FR-051: with several selected rows, only Cherry-pick and Copy act. */
+  function severalGroups(m: NonNullable<typeof menu>, all: ActionGroup[], copy: (text: string) => void): ActionGroup[] {
+    const change = (item: ActionItem): ActionItem =>
+      item.label === ITEM_PICK ? { ...item, label: SEVERAL.item(m.picked.length), onSelect: () => ((handoff.current = true), setMenu(null), startPick("cherry-pick", m.picked.toReversed(), m.anchor, false)) }
+      : item.label === ITEM_COPY ? { ...item, label: SEVERAL.copy, onSelect: () => (setMenu(null), copy(m.picked.join("\n"))) }
+      : { ...item, reason: SEVERAL.selectOne, running: false };
+    return all.map((group) => ("items" in group ? { ...group, items: group.items.map(change) } : group.map(change)));
   }
 
   /** UX18: the item shows only on the commit that HEAD names. */
@@ -334,7 +351,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
             ? { ...o, plan: null, token: null, inTheWay: null, error: TEXTS.stale }
             : reviewed !== null && reviewed.token !== null
             ? { ...o, plan: reviewed.plan as ResetPlan, token: reviewed.token, error: null, inTheWay: null }
-            : { ...o, plan: null, token: null, inTheWay, error: inTheWay === null ? refusalText(response, current ?? "") : null }
+            : { ...o, plan: null, token: null, inTheWay, error: inTheWay === null ? refusalText(response, current ?? "", ["reset", "Hard reset"]) : null }
           : o,
       );
     });
@@ -358,45 +375,46 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
 
   // ---- Cherry-pick and Revert (plan D5) ----
 
-  function reviewPick(action: PickAction, oid: string, mainline: number | null) {
-    const update = (change: (o: Extract<Overlay, { kind: "pick" }>) => Overlay) => setOverlay((o) => (o?.kind === "pick" && o.oid === oid ? change(o) : o));
-    update((o) => ({ ...o, mainline, token: null, pending: true, error: null }));
-    void reviewLatest(action === "cherry-pick" ? { action, commits: [oid], mainline, recordOrigin: false } : { action, commit: oid, mainline }, (response) => {
+  function reviewPick(p: PickRequest) {
+    const { action, commits, mainline, recordOrigin } = p;
+    const update = (change: (o: Extract<Overlay, { kind: "pick" }>) => Overlay) => setOverlay((o) => (o?.kind === "pick" && o.commits === commits ? change(o) : o));
+    update((o) => ({ ...o, mainline, recordOrigin, ignored: 0, token: null, pending: true, error: null }));
+    void reviewLatest(action === "cherry-pick" ? { action, commits: [...commits], mainline, recordOrigin } : { action, commit: commits[0]!, mainline }, (response) => {
       const reviewed = reviewedOf(response);
       const reason = response.code === "WORKBENCH_UNAVAILABLE" ? reasonOf(response) : null;
       if (reviewed !== null && reviewed.token !== null) {
         const plan = reviewed.plan;
-        return update((o) => ({ ...o, parents: parentsOf(plan.parents), mainline: typeof plan.mainline === "number" ? plan.mainline : null, branch: typeof plan.branch === "string" ? branchName(plan.branch) : o.branch, token: reviewed.token, pending: false }));
+        return update((o) => ({ ...o, parents: parentsOf(plan.parents), mainline: typeof plan.mainline === "number" ? plan.mainline : null, branch: typeof plan.branch === "string" ? branchName(plan.branch) : o.branch, ignored: typeof plan.ignoredReplaced === "number" ? plan.ignoredReplaced : 0, token: reviewed.token, pending: false }));
       }
       // Plan D5: the refusal names the parents. Parent 1 is preselected, and the popover reviews with it.
       if (reason === "mainline-needed") {
         update((o) => ({ ...o, parents: parentsOf(isObject(response.result) ? response.result.parents : undefined), note: null }));
-        return reviewPick(action, oid, 1);
+        return reviewPick({ ...p, mainline: 1 });
       }
       // The next Cherry-pick or Revert reviews again without a parent. No review starts by itself, so two refusals cannot alternate.
       if (reason === "not-merge") return update((o) => ({ ...o, parents: [], mainline: null, pending: false, note: PICK.notMerge }));
-      update((o) => ({ ...o, pending: false, error: pickRefusal(response, action === "cherry-pick", o.branch ?? current ?? "") }));
+      update((o) => ({ ...o, pending: false, error: pickRefusal(response, action === "cherry-pick", commits.length > 1, o.branch ?? current ?? "") }));
     });
   }
 
-  function startPick(action: PickAction, oid: string, anchor: Element | null, merge: boolean) {
-    // Plan D5: a row with two or more parents sends mainline 1.
-    const mainline = merge ? 1 : null;
-    setOverlay({ kind: "pick", action, anchor, oid, mainline, parents: [], branch: current, token: null, pending: true, error: null, note: null });
-    reviewPick(action, oid, mainline);
+  function startPick(action: PickAction, commits: readonly string[], anchor: Element | null, merge: boolean) {
+    // Plan D5: a row with two or more parents sends mainline 1. Feature 017 FR-055: the check box starts unchecked each time.
+    const p: PickRequest = { action, commits, mainline: merge ? 1 : null, recordOrigin: false };
+    setOverlay({ kind: "pick", ...p, anchor, parents: [], branch: current, ignored: 0, token: null, pending: true, error: null, note: null });
+    reviewPick(p);
   }
 
   function confirmPick(o: Extract<Overlay, { kind: "pick" }>) {
-    if (o.token === null) return reviewPick(o.action, o.oid, o.mainline);
+    if (o.token === null) return reviewPick(o);
     const pick = o.action === "cherry-pick";
     const branch = o.branch ?? "";
     close();
     void run(o.token, said(o.action), (r) => {
       const result = isObject(r.result) ? r.result : {};
-      if (r.state === "succeeded") return { outcome: PICK.done(pick, o.oid, branch) };
+      if (r.state === "succeeded") return { outcome: o.commits.length > 1 ? SEVERAL.done(o.commits.length) : PICK.done(pick, o.commits[0]!, branch) };
       if (r.state !== "failed-with-effects" || (result.operationState !== "cherry-picking" && result.operationState !== "reverting")) return {};
       const unmerged = typeof result.unmerged === "number" ? result.unmerged : 0;
-      return unmerged > 0 ? { outcome: PICK.stoppedConflicts(pick, unmerged) } : { outcome: PICK.stopped(pick), opens: typeof result.outputTail === "string" };
+      return unmerged > 0 ? { outcome: PICK.stoppedConflicts(pick, unmerged) } : { outcome: o.commits.length > 1 ? SEQUENCE_STOPPED : PICK.stopped(pick), opens: typeof result.outputTail === "string" };
     });
   }
 
@@ -407,7 +425,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
 
   const overlays = (
     <>
-      {menu === null ? null : <RowMenu label={MENU_NAME(menu.oid)} side="bottom" groups={(copy) => groups(menu, copy)} anchor={menu.anchor} pointerX={menu.pointerX} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />}
+      {menu === null ? null : <RowMenu label={menu.picked.length > 1 ? SEVERAL.menu(menu.picked.length) : MENU_NAME(menu.oid)} side="bottom" groups={(copy) => (menu.picked.length > 1 ? severalGroups(menu, groups(menu, copy), copy) : groups(menu, copy))} anchor={menu.anchor} pointerX={menu.pointerX} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />}
       {overlay?.kind === "tag" ? <TagPopover o={overlay} field={field} fieldRef={fieldRef} finalFocus={focusList(overlay.anchor)} onChange={setOverlay} onConfirm={() => confirmTag(overlay)} onCancel={close} /> : null}
       {overlay?.kind === "reset" ? (
         <ResetPopover
@@ -472,7 +490,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
           field={field}
           fieldRef={fieldRef}
           finalFocus={focusList(overlay.anchor)}
-          onParent={(mainline) => reviewPick(overlay.action, overlay.oid, mainline)}
+          onParent={(mainline) => reviewPick({ ...overlay, mainline })}
+          onOrigin={(recordOrigin) => reviewPick({ ...overlay, recordOrigin })}
           onConfirm={() => confirmPick(overlay)}
           onCancel={close}
         />
@@ -484,7 +503,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     /** Plan D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `parents` are the parents of the row as Git gives them. */
     openMenu(oid: string, anchor: Element, byKey: boolean, parents: readonly string[], pointerX?: number) {
       handoff.current = false;
-      setMenu({ oid, anchor, byKey, parents, pointerX: byKey || pointerX === undefined ? null : pointerX });
+      const rows = picked?.() ?? [];
+      setMenu({ oid, anchor, byKey, parents, pointerX: byKey || pointerX === undefined ? null : pointerX, picked: rows.some((r) => r.oid === oid) ? rows.map((r) => r.oid) : [] });
     },
     overlays,
     /** Feature 024 spec FR-012, FR-014: the bisect bar actions. They are the menu actions with HEAD as the commit. */
@@ -552,11 +572,21 @@ function tagRefusal(response: BridgeResponse, name: string): string {
   return response.code === "WORKBENCH_UNAVAILABLE" && reason !== null && Object.hasOwn(TAG_REASON, reason) ? TAG_REASON[reason]!(name) : refusalText(response, name);
 }
 
-function pickRefusal(response: BridgeResponse, pick: boolean, branch: string): string {
+function pickRefusal(response: BridgeResponse, pick: boolean, several: boolean, branch: string): string {
   const reason = response.code === "WORKBENCH_UNAVAILABLE" ? reasonOf(response) : null;
+  const inTheWay = inTheWayText(response);
+  if (inTheWay !== null) return inTheWay;
+  if (several) {
+    if (reason === "merge-in-selection") return SEVERAL.merge;
+    if (reason === "already-on-branch" && isObject(response.result) && typeof response.result.commit === "string") return SEVERAL.onBranch(response.result.commit);
+    // Contract Δ3: the list holds 2 to PICK_COMMITS different commits and no mainline, so only its order can be invalid.
+    if (response.code === "INVALID_REQUEST") return SEVERAL.wrongOrder;
+  }
   if (reason === "already-on-branch") return PICK.alreadyOnBranch(branch);
   if (reason === "dirty-tree") return PICK.dirtyTree(pick);
-  return refusalText(response, branch);
+  // History selects at most PICK_COMMITS commits, so `limit` is a bound of the review reads.
+  if (reason === "limit") return several ? SEVERAL.tooLarge : PICK.tooLarge;
+  return refusalText(response, branch, pick ? ["cherry-pick", "Cherry-pick"] : ["revert", "Revert"]);
 }
 
 /** The row menu of a list (History, Stashes group). The menu reads the copy helper inside the `CopyFailed` provider of the window. */
@@ -706,10 +736,11 @@ function ResetPopover({ o, branch, field, fieldRef, finalFocus, onMode, onConfir
   );
 }
 
-function PickPopover({ o, field, fieldRef, finalFocus, onParent, onConfirm, onCancel }: PopoverParts & { o: Extract<Overlay, { kind: "pick" }>; onParent(mainline: number): void }) {
+function PickPopover({ o, field, fieldRef, finalFocus, onParent, onOrigin, onConfirm, onCancel }: PopoverParts & { o: Extract<Overlay, { kind: "pick" }>; onParent(mainline: number): void; onOrigin(recordOrigin: boolean): void }) {
   const pick = o.action === "cherry-pick";
   const branch = o.branch ?? "";
   const merge = o.parents.length >= 2;
+  const several = o.commits.length > 1;
   // Plan D1: the preselected parent takes the focus when the review names the parents. The popover opens before the review ends.
   useEffect(() => {
     if (merge) field.current?.focus();
@@ -718,14 +749,14 @@ function PickPopover({ o, field, fieldRef, finalFocus, onParent, onConfirm, onCa
     <ConfirmPopover
       open
       anchor={o.anchor}
-      title={PICK.title(pick, o.oid, branch)}
+      title={several ? SEVERAL.title(o.commits.length, branch) : PICK.title(pick, o.commits[0]!, branch)}
       confirmLabel={PICK.button(pick)}
       finalFocus={finalFocus}
       onConfirm={o.error === null ? onConfirm : undefined}
       unavailable={o.pending ? { reason: null } : undefined}
       onCancel={onCancel}
     >
-      <p>{PICK.body(pick, branch)}</p>
+      <p>{several ? SEVERAL.order(o.commits) : PICK.body(pick, branch)}</p>
       {o.note === null ? null : <p>{o.note}</p>}
       {merge ? (
         <fieldset className="flex flex-col gap-2">
@@ -735,8 +766,15 @@ function PickPopover({ o, field, fieldRef, finalFocus, onParent, onConfirm, onCa
           ))}
         </fieldset>
       ) : null}
+      {pick ? (
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={o.recordOrigin} onChange={(event) => onOrigin(event.target.checked)} />
+          <span>{PICK_ORIGIN}</span>
+        </label>
+      ) : null}
+      {o.ignored > 0 ? <p>{PICK_IGNORED(pick, several, o.ignored)}</p> : null}
       {o.pending ? <p className="text-muted-text">{REVIEW_PENDING}</p> : null}
-      {o.error === null ? null : <p role="alert">{o.error}</p>}
+      {o.error === null ? null : <p role="alert" className="[overflow-wrap:anywhere]">{o.error}</p>}
     </ConfirmPopover>
   );
 }

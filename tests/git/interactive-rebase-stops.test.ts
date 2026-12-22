@@ -81,9 +81,12 @@ const XY = [{ file: "f.txt", text: "x\n", message: "x\n" }, { file: "f.txt", tex
 const rebaseOf = async (service: Service, repo: string) => ((await readOk(service, (await service.register(repo)).repositoryId)) as { rebase?: Stop["rebase"] }).rebase;
 
 // GNU gettext "The Format of GNU MO Files": Git reads `<GIT_TEXTDOMAINDIR>/de/LC_MESSAGES/git.mo` (Git `gettext.c`). Git for Windows ships no catalog.
+// The format needs the message IDs in byte order.
 const GERMAN: [string, string][] = [
   ["", "Content-Type: text/plain; charset=UTF-8\n"],
+  ["Could not apply %s... %.*s", "Konnte %s... %.*s nicht anwenden"],
   ["Stopped at %s...  %.*s\n", "Angehalten bei %s... %.*s\n"],
+  ["The following untracked working tree files would be overwritten by merge:\n%%sPlease move or remove them before you merge.", "Die folgenden unversionierten Dateien würden durch den Merge überschrieben werden:\n%%sBitte verschieben oder entfernen Sie sie."],
   ["could not apply %s... %s", "konnte %s... %s nicht anwenden"],
 ];
 function germanEnv(): Record<string, string> {
@@ -158,6 +161,7 @@ for (const german of [false, true]) {
         const [ha, hb, hc] = h.ids as [string, string, string];
         const hook = stopOf(await startRebase(service, h.app, h.base, [{ oid: hb, action: "reword" }, { oid: ha, action: "pick" }, { oid: hc, action: "pick" }], [{ oid: hb, text: "B\n" }]));
         expect({ outcome: hook.outcome, kind: hook.rebase.kind }).toEqual({ outcome: "stopped", kind: "stopped" });
+        tailHas(hook, "Could not apply ", "Konnte ");
         expect(await rebaseOf(service, h.app)).toEqual(hook.rebase);
 
         // The Edit row stops before its commit exists, so `rebase-merge/amend` is absent and the kind is not `edit`.
@@ -171,6 +175,7 @@ for (const german of [false, true]) {
         expect(readFileSync(join(rebaseDir(u.app), "done"), "latin1").trim().split("\n").at(-1)!.split(" ")[0]).toBe("edit");
         expect(existsSync(join(rebaseDir(u.app), "amend"))).toBe(false);
         expect({ outcome: untracked.outcome, kind: untracked.rebase.kind }).toEqual({ outcome: "stopped", kind: "stopped" });
+        tailHas(untracked, "untracked working tree files", "unversionierten Dateien");
         expect(await rebaseOf(service, u.app)).toEqual(untracked.rebase);
         expect(readFileSync(join(u.app, "n.txt"), "utf8")).toBe("mine\n");
       }),
@@ -280,7 +285,7 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
   const CHANGES = { refresh: false, check: "changes" } as const;
 
   // Watcher hints are off, so only the stat tuple can show an outside change of the state files.
-  caseTest(TASK, "a check \"changes\" read keeps the facts of a stop, and a change of a rebase-merge file or of the plan shows after the next read; Abort removes the object", SHELL, () =>
+  caseTest(TASK, "a check \"changes\" read keeps the facts of a stop, and a change of a rebase-merge file or of REBASE_HEAD shows after the next one; a removed plan shows after the next full read; Abort removes the object", SHELL, () =>
     withService({ name: "f023-facts", watchHints: false }, async (service) => {
       const t = twin("facts", THREE);
       const [a, b, c] = t.ids as [string, string, string];
@@ -298,31 +303,61 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
       expect(await settle()).toEqual({ operationState: "rebasing", readKind: "retained", rebase: facts });
 
       const dir = rebaseDir(t.app);
-      const bytes = (name: string) => readFileSync(join(dir, name));
+      const at = (name: string) => (name === "REBASE_HEAD" ? join(t.app, ".git", name) : join(dir, name));
       const changes: [string, string | null, Partial<Stop["rebase"]>][] = [
         ["msgnum", "two\n", { step: null }],
         ["end", "1\n", { step: null }],
         ["amend", null, { kind: "stopped" }],
         ["done", `pick ${a} # a\npick ${b} # b\n`, { kind: "stopped" }],
         ["arbareto-plan", null, { own: false, planPresent: false }],
+        ["head-name", "detached HEAD\n", { branch: undefined }],
+        ["REBASE_HEAD", null, { stopped: null }],
+        ["REBASE_HEAD", `${a}\n`, { stopped: { oid: a, title: "a" } }],
       ];
       for (const [name, text, expected] of changes) {
-        const before = bytes(name);
-        if (text === null) rmSync(join(dir, name));
-        else writeFileSync(join(dir, name), text);
+        const before = readFileSync(at(name));
+        if (text === null) rmSync(at(name));
+        else writeFileSync(at(name), text);
         expect({ name, ...(await read(CHANGES)) }).toEqual({ name, operationState: "rebasing", readKind: "full", rebase: { ...facts, ...expected } });
-        writeFileSync(join(dir, name), before);
+        writeFileSync(at(name), before);
         expect({ name, ...(await settle()) }).toEqual({ name, operationState: "rebasing", readKind: "retained", rebase: facts });
       }
 
-      // An unreadable `amend` or marker is no fact, so the object is absent and the state stays.
-      for (const name of ["amend", "arbareto-plan"]) {
-        const before = bytes(name);
-        rmSync(join(dir, name));
-        mkdirSync(join(dir, name));
-        expect({ name, ...(await read(FULL)) }).toEqual({ name, operationState: "rebasing", readKind: "full", rebase: undefined });
-        rmSync(join(dir, name), { recursive: true });
-        writeFileSync(join(dir, name), before);
+      // An equal `REBASE_HEAD` file needs no Git process for the stopped commit.
+      const from = service.runner.calls.length;
+      expect((await read(FULL)).rebase).toEqual(facts);
+      expect(service.runner.calls.slice(from).filter((call) => call.arguments.includes("REBASE_HEAD") || call.arguments.includes("--batch-command")).map((call) => call.arguments)).toEqual([]);
+
+      // An unreadable file is no fact, so the object is absent and the state stays. Each poll reads in full until the fact is back.
+      for (const name of ["amend", "arbareto-plan", "REBASE_HEAD"]) {
+        const before = readFileSync(at(name));
+        rmSync(at(name));
+        // git-show-ref(1) `--exists` gives status 2 for a folder, so a broken value makes the `REBASE_HEAD` read fail.
+        if (name === "REBASE_HEAD") writeFileSync(at(name), "broken\n");
+        else mkdirSync(at(name));
+        for (const payload of [FULL, CHANGES, CHANGES]) expect({ name, ...(await read(payload)) }).toEqual({ name, operationState: "rebasing", readKind: "full", rebase: undefined });
+        rmSync(at(name), { recursive: true });
+        writeFileSync(at(name), before);
+        expect({ name, ...(await settle()) }).toEqual({ name, operationState: "rebasing", readKind: "retained", rebase: facts });
+      }
+
+      // An unreadable file behind an optional fact keeps the object with its default. Each poll still reads in full until the file is back.
+      const meta = join(service.runner.rebasePlans, readdirSync(service.runner.rebasePlans)[0]!, "meta.json");
+      for (const [path, expected] of [
+        [at("msgnum"), { step: null }],
+        [at("end"), { step: null }],
+        [meta, { planPresent: false }],
+        [at("head-name"), { branch: undefined }],
+      ] as const) {
+        const before = readFileSync(path);
+        rmSync(path);
+        mkdirSync(path);
+        const reads = [];
+        for (const payload of [FULL, CHANGES, CHANGES]) reads.push(await read(payload));
+        expect({ path, reads }).toEqual({ path, reads: Array.from({ length: 3 }, () => ({ operationState: "rebasing", readKind: "full", rebase: { ...facts, ...expected } })) });
+        rmSync(path, { recursive: true });
+        writeFileSync(path, before);
+        expect({ path, ...(await settle()) }).toEqual({ path, operationState: "rebasing", readKind: "retained", rebase: facts });
       }
 
       for (const name of readdirSync(service.runner.rebasePlans)) rmSync(join(service.runner.rebasePlans, name), { recursive: true });
@@ -331,6 +366,38 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
       const r = await target(service, t.app);
       expect((await service.response(sendSync(service, r, (await reviewed(service, r, { action: "abort" })).syncReviewToken))).state).toBe("succeeded");
       expect(await read(FULL)).toEqual({ operationState: "normal", readKind: "full", rebase: undefined });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // git-rebase(1), git-merge(1), git-cherry-pick(1): `--quit` removes the state files and keeps HEAD, the index, and the working files.
+  caseTest(TASK, "without watcher hints, an outside --quit of a rebase, a merge, or a cherry-pick shows after the next check \"changes\" read", SHELL, () =>
+    withService({ name: "f023-quit", watchHints: false }, async (service) => {
+      const after: unknown[] = [];
+      for (const [state, start, quit] of [
+        ["rebasing", ["rebase", "--apply", "other"], ["rebase", "--quit"]],
+        ["merging", ["merge", "other"], ["merge", "--quit"]],
+        ["cherry-picking", ["cherry-pick", "other"], ["cherry-pick", "--quit"]],
+      ] as const) {
+        const { app, base } = twin("quit", XY.slice(0, 1));
+        git(app, ["checkout", "-q", "-b", "other", base]);
+        writeFileSync(join(app, "f.txt"), "other\n");
+        git(app, ["add", "--", "f.txt"]);
+        git(app, ["commit", "-q", "--no-verify", "-m", "other"]);
+        git(app, ["checkout", "-q", "main"]);
+        git(app, [...start], { allowExit: [1] });
+        git(app, ["add", "--", "f.txt"]);
+        const { repositoryId } = await service.register(app);
+        const read = async (check: "full" | "changes") => {
+          const { operationState, readKind } = (await service.readWorkspace(repositoryId, { refresh: false, check })).result as unknown as { operationState: string; readKind: string };
+          return { operationState, readKind };
+        };
+        for (const check of ["full", "changes"] as const) await read(check);
+        expect(await read("changes")).toEqual({ operationState: state, readKind: "retained" });
+        git(app, [...quit]);
+        after.push({ state, ...(await read("changes")) });
+      }
+      expect(after).toEqual(["rebasing", "merging", "cherry-picking"].map((state) => ({ state, operationState: "normal", readKind: "full" })));
     }),
     TIMEOUT_MS,
   );

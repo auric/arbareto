@@ -274,8 +274,8 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     const planId = crypto.randomUUID();
     const folder = join(plans, planId);
     const notStarted = async (f: Failure | Stop) => {
-      const settled = await r.reconcile([]);
-      if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action: ACTION });
+      // `reconcile` gives null only for a stopped step, and this path passes none.
+      const settled = (await r.reconcile([]))!;
       const canceled = settled.canceled || (isStop(f) && f.stop === "canceled");
       const code = isStop(f) ? "DEADLINE" : f.code;
       r.finish(canceled ? { type: "no-effects", observed: "canceled" } : { type: "no-effects", observed: "failed", code }, { action: ACTION, outcome: "not-started" });

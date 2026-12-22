@@ -39,7 +39,7 @@ const failed = (code: ErrorCode, value?: unknown): Outcome => ({ result: "failed
 const stderrText = (stderr: ReturnType<typeof createCollector>) => {
   if (stderr.bytes === 0) return null;
   const text = lossy.decode(stderr.take());
-  return redactUrlUserInfo(stderr.limited ? text.replace(/:\/\/[/\\]*[^/]*$/, "://<redacted>") : text).slice(0, SEARCH_STDERR_BYTES);
+  return redactUrlUserInfo(stderr.limited ? text.replace(/:\/\/[/\\]*[^/\r\n]*$/, "://<redacted>") : text).slice(0, SEARCH_STDERR_BYTES);
 };
 
 export function createFileSearch({ runner, trust }: { runner: GitRunner; trust: Trust }) {

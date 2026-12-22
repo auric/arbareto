@@ -70,7 +70,7 @@ Note 2026-12-11: the service operation is `checkForUpdate` (the saveFiles patter
 
 ## Δ6 `http.proxy` in Git settings
 
-Key on page Advanced, kind string. Read-only reason `credentials-in-value` and save refusal `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }` when the value holds an `@`. Each `@` counts as user information, also after a `/` and in a malformed URL. The view redacts from the start of the authority through the last `@`. A value without a scheme and `://` starts with its authority (Git `Documentation/config/http.adoc`). The rule also refuses one valid form: a SOCKS socket path with an `@`. The save refusal comes before any Git process.
+Key on page Advanced, kind string. Read-only reason `credentials-in-value` and save refusal `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }` when the value holds an `@`, `%40`, or `%2540` (amended 2026-12-22). Each of them counts as user information, also after a `/` and in a malformed URL. Git decodes `user:password%40host` and signs in with it. `%2540` directly after `[` and an IPv6 address starts the zone 40, so it does not count. The view redacts from the start of the authority up to the last of them. A value without a scheme and `://` starts with its authority (Git `Documentation/config/http.adoc`). The rule also refuses one valid form: a SOCKS socket path with an `@`. The save refusal comes before any Git process.
 
 ## Δ7 Earlier contract note
 

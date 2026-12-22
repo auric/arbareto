@@ -11,6 +11,7 @@ import { isWindows } from "../contracts/native-path";
 import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { createCollector, PROCESS_LIMITS, RunnerRefusal, type GitExit, type GitRunner, type PageantReply, type SyncRunner, type WslRunner } from "./git-runner";
+import { listing } from "./git-settings";
 import type { OperationRegistry } from "./operations";
 import type { RegistrationOutcome } from "./registration";
 import { trackStall } from "./stall";
@@ -130,19 +131,24 @@ export function createCloner(o: ClonerOptions) {
     } finally {
       stall.end();
     }
-    const outputTail = stderr.outputTail();
+    // No trust listing runs before a clone, so the service does not know the proxy values of 001 contract §7. A tail without them does not go out.
+    const outputTail = async () => {
+      if (stderr.outputTail() === "") return "";
+      const listed = await listing({ runner, operationId, signal }, { contextKind: "globalConfig", gitInstallationId: git.gitInstallationId });
+      return "value" in listed ? stderr.outputTail() : "";
+    };
     // Step 5: only exit status 0 means a clone (git-clone(1)).
     if (exit?.exitCode === 0 && exit.deadline === undefined) {
       // A WSL destination takes the discovery form of a Git-resolved path (001 §11 "Route").
       const registered = await o.register({ operationId, bootstrapId, signal, destination: routed.wsl?.identityPath ?? destination });
-      return registered.ok ? { code: null, result: registered.result } : ended(registered.code, outputTail);
+      return registered.ok ? { code: null, result: registered.result } : ended(registered.code, await outputTail());
     }
     const canceled = signal.aborted;
     if (!canceled && pageant !== null && pageant.result !== "git") kept = { operationId, kind: "url", repositoryId: null, gitInstallationId: git.gitInstallationId, target: url };
     const code: ErrorCode = canceled ? "CANCELED" : (refused ?? (exit?.deadline !== undefined ? "DEADLINE" : exit?.diagnosticLimit ? "OUTPUT_LIMIT" : "GIT_FAILED"));
     // Contract gap: after a WSL clone without an exit status, Linux Git can still write. The 001 §12 process-end fact needs a registered workspace.
     if (routed.wsl !== undefined && (exit === null || exit.exitCode === null)) return { code };
-    return ended(code, outputTail);
+    return ended(code, await outputTail());
   }
 
   return {

@@ -1514,7 +1514,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     const { read, followed } = requests.refresh();
     submoduleUpdate.refreshed(read, followed);
     void followed.then(() => {
-      if (requests.state().repository?.repositoryId === id) store.readRemotes();
+      if (requests.state().repository?.repositoryId === id) store.readRemotes({ background: true });
     });
   });
   const selectCommit = useLatest((oid: string) => historyView.goToOid(oid));

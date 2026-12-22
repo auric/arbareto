@@ -108,18 +108,18 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     });
   }
 
-  function readRemotes(retried = false) {
+  function readRemotes(background: { background?: true }, retried = false) {
     const t = target();
     if (t === null) return;
     const seq = ++remoteSeq;
-    void bridge.listRemotes(t).then((response) => {
+    void bridge.listRemotes({ ...t, ...background }).then((response) => {
       const now = target();
       // Latest wins, and a response for another repository is dropped. A working-tree change does not drop it (plan.md D14).
       if (seq !== remoteSeq || now === null || now.repositoryId !== t.repositoryId) return;
       // Contract §5: a newer `listRemotes` read of the same repository cancels this one. The newer read gives the view.
       if (response.state === "canceled") return;
       // Contract §2: the service refuses a request of an older generation. One new read per request uses the newer generation.
-      if (response.code === "REPOSITORY_CHANGED") return void (!retried && now.repositoryGeneration > t.repositoryGeneration && readRemotes(true));
+      if (response.code === "REPOSITORY_CHANGED") return void (!retried && now.repositoryGeneration > t.repositoryGeneration && readRemotes(background, true));
       const result = response.result as { rows?: unknown } | undefined;
       const view = response.state === "succeeded" && Array.isArray(result?.rows) ? (result as { rows: RemoteRow[] }) : null;
       set({ remotes: { repositoryId: t.repositoryId, view } });
@@ -157,7 +157,8 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
       if (shown(key).view === "settings") setView(key, shown(key).before);
     },
     readBranches,
-    readRemotes: () => readRemotes(),
+    /** Contract §5 "Concurrent reads": only a Refresh sends it as a background read, before the submodule list. */
+    readRemotes: (background: { background?: true } = {}) => readRemotes(background),
     /** Feature 022 plan.md D14: a `listRemotes` view that the page "Remotes" read. */
     acceptRemotes(repositoryId: string, view: { rows: RemoteRow[] }) {
       if (target()?.repositoryId !== repositoryId) return;

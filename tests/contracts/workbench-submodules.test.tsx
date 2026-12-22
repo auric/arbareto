@@ -201,7 +201,7 @@ async function started() {
 describe("rows at rest (FR-077)", () => {
   test("the first read lists the rows with one review that starts no update, and the group shows the loading text while it waits", async () => {
     const { double } = await mount({ listed: null });
-    expect(double.of("reviewSubmodules").map((c) => c.args.slice(0, 2))).toEqual([[TARGET, { snapshotId: SNAPSHOT }]]);
+    expect(double.of("reviewSubmodules").map((c) => c.args.slice(0, 2))).toEqual([[{ ...TARGET, background: true }, { snapshotId: SNAPSHOT }]]);
     expect(text(group().querySelector('[data-slot="list-loading"]')!)).toBe("Arbareto reads the submodules.");
     expect(rows()).toHaveLength(0);
     await answer(double.pending("reviewSubmodules"), reviewed());
@@ -283,7 +283,7 @@ describe("one click (FR-076)", () => {
     const { double } = await mount();
     await click(button("Update submodules", group()));
     expect(double.of("reviewSubmodules").map((c) => c.args.slice(0, 2))).toEqual([
-      [TARGET, { snapshotId: SNAPSHOT }],
+      [{ ...TARGET, background: true }, { snapshotId: SNAPSHOT }],
       [TARGET, { snapshotId: SNAPSHOT }],
     ]);
     await answer(double.pending("reviewSubmodules"), reviewed());

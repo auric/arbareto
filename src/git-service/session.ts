@@ -626,13 +626,14 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "searchFiles"
         | "readWorkingFile";
       repositoryId: string;
+      background?: true;
     },
     run: (target: { operationId: string; signal: AbortSignal }) => Promise<ReadResult>,
     reread: (target: RereadTarget) => Promise<ReadResult | null>,
     failed: ReadResult,
     selection?: string,
   ) => {
-    if (!scheduler.accepts(request.repositoryId)) return reject(request.requestId, "BUSY");
+    if (!scheduler.accepts(request.repositoryId, request.background)) return reject(request.requestId, "BUSY");
     const { operationId, signal } = registry.start(request.operation, request.requestId);
     registry.apply(operationId, { type: "valid-read" });
     scheduler.schedule<ReadResult, ReadResult | null>({
@@ -640,6 +641,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       repositoryId: request.repositoryId,
       signal,
       ...(selection === undefined ? {} : { selection }),
+      background: request.background ?? false,
       // Feature 005 contract Δ3 `readBlame`: each step has its own deadline, and the blame step takes HISTORY_PROCESS_DEADLINE_MS.
       // Contract Δ3 `previewIgnore`: 30 s per process, and no deadline for the whole preview.
       ...(request.operation === "reviewSubmodules" || request.operation === "readBlame" || request.operation === "previewIgnore" || request.operation === "readSubmoduleWork" ? { deadline: false as const } : {}),

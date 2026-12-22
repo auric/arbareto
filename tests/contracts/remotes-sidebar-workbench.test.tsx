@@ -65,7 +65,7 @@ async function until(done: () => boolean) {
 }
 
 describe("sidebar listRemotes read (plan.md D14)", () => {
-  test("no listRemotes call before the first readRefs answer, and exactly one after it", async () => {
+  test("no listRemotes call before the first readRefs answer, and exactly one after it, which is no background read", async () => {
     const world = remotesWorld();
     world.answers.readRefs = undefined;
     const double = await mountWorkbench(workbench, world);
@@ -103,11 +103,15 @@ describe("sidebar listRemotes read (plan.md D14)", () => {
     await settle();
     expect(double.count("readRefs")).toBeGreaterThan(refs);
     expect(double.count("listRemotes")).toBe(2);
+    // Contract §5: only the read of the Refresh is a background read. The read after changed names is not.
+    const flags = () => double.calls.filter((c) => c.operation === "listRemotes").map((c) => (c.args[0] as { background?: true }).background);
+    expect(flags()).toEqual([undefined, true]);
     world.remotes = [...world.remotes, { name: "upstream/topic", objectId: oid(7) }];
     world.refsDigest = "e".repeat(64);
     await click(button("Refresh"));
     await settle();
     expect(double.count("listRemotes")).toBe(4);
+    expect(flags().slice(2).toSorted()).toEqual([true, undefined]);
   });
 });
 
@@ -124,6 +128,7 @@ describe("sidebar items open the page Remotes (plan.md D16)", () => {
     await answer(double.pending("runWorkbench"), succeeded({ action: "remote-change", view: view([ORIGIN, remote("company")]) }));
     await settle();
     expect(double.count("listRemotes")).toBe(reads + 1);
+    expect(double.calls.findLast((c) => c.operation === "listRemotes")!.args[0]).not.toHaveProperty("background");
   });
 
   test("Prune… on a node opens Settings Remotes and sends one prune check after the page read", async () => {

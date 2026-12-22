@@ -166,7 +166,7 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
     const { target, snapshotId } = now;
     patch(target, (s) => ({ ...s, listing: true }));
     void latest.current.bridge
-      .reviewSubmodules(target, { snapshotId })
+      .reviewSubmodules({ ...target, background: true }, { snapshotId })
       .then((response) => {
         if (!same(target)) return;
         const value = response.result;

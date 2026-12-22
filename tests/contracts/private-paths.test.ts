@@ -35,7 +35,7 @@ function readTracked(file: string): Buffer | undefined {
   }
 }
 
-// The scan reads every tracked file; under a full parallel run it can pass the 5 s default.
+// The scan opens every tracked file. The opens take most of the time: 38.6 s with a cold file cache on a loaded PC, 89.7 s beside a parallel run (2026-12-22).
 test("no tracked text file names a private local path", () => {
   console.log(`ORIGIN ${ROOT}`);
   const hits: string[] = [];
@@ -52,7 +52,7 @@ test("no tracked text file names a private local path", () => {
   console.log(hits.map((hit) => `SCAN_HIT ${hit}`).join("\n"));
   expect(scanned).toBeGreaterThan(0);
   expect(hits).toEqual([]);
-}, 60_000);
+}, 300_000);
 
 // Joined at run time, so the tree scan and the pre-push hook find no private path in this source.
 const path = (separator: string, ...parts: string[]) => parts.join(separator);

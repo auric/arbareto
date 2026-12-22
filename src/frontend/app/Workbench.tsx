@@ -1038,7 +1038,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       requests.readsSettled,
     );
     const store = createWorkbench({
-      bridge: { readBranches: (target, onProgress) => bridge.readBranches(target, onProgress), listRemotes: (target, onProgress) => bridge.listRemotes(target, onProgress) },
+      bridge: { readBranches: (target, onProgress) => requests.review(target, (t) => bridge.readBranches(t, onProgress)), listRemotes: (target, onProgress) => bridge.listRemotes(target, onProgress) },
       target: requests.target,
       mutationEnded: requests.mutationEnded,
       refreshHistory: () => void view!.refresh(),
@@ -1095,10 +1095,13 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       () => view.getState().view?.viewId ?? null,
       (oid, ref) => commitMatch.current(oid, ref),
     );
-    // The repository-level action surfaces get this bridge. Its reviews go through `Requests.review` (003 plan.md D12, contract §9).
+    // The repository-level action surfaces get this bridge. Its reviews, and the reads that no new generation starts again, go through `Requests.review` (003 plan.md D12, contract §9).
     const actionBridge: WorkbenchBridge = Object.assign(Object.create(bridge) as WorkbenchBridge, {
       reviewWorkbench: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewWorkbench(t, payload, onProgress))) as WorkbenchBridge["reviewWorkbench"],
       reviewSync: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewSync(t, payload, onProgress))) as WorkbenchBridge["reviewSync"],
+      readWorktrees: ((target, onProgress) => requests.review(target, (t) => bridge.readWorktrees(t, onProgress))) as WorkbenchBridge["readWorktrees"],
+      readCommitIdentity: ((target, onProgress) => requests.review(target, (t) => bridge.readCommitIdentity(t, onProgress))) as WorkbenchBridge["readCommitIdentity"],
+      readCommitTemplate: ((target, payload, onProgress) => requests.review(target, (t) => bridge.readCommitTemplate(t, payload, onProgress))) as WorkbenchBridge["readCommitTemplate"],
     });
     return { bridge, requests, historyView: view, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge };
   });
@@ -1659,7 +1662,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     const target = requests.target();
     if (target === null) return;
     const seq = ++trackingSeq.current;
-    void bridge.readTracking(target).then((response) => {
+    void requests.review(target, (t) => bridge.readTracking(t)).then((response) => {
       if (seq !== trackingSeq.current) return;
       const list = response.state === "succeeded" && isTrackingList(response.result) ? response.result : null;
       const failure = list !== null ? null : response.state === "succeeded" ? unknownReadText("Counts") : `Counts did not load: ${response.code ?? response.state}.`;
@@ -2802,7 +2805,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         </div>
         <div data-section="composer" tabIndex={-1} className="min-h-0 overflow-auto border-t border-divider p-2" style={{ gridArea: "tray" }}>
           <CommitTray
-            bridge={bridge}
+            bridge={actionBridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
             snapshotId={workspace?.snapshotId ?? null}
             worktreeKey={worktreeKey}

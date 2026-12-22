@@ -100,7 +100,7 @@ const UIA_LiveSettingPropertyId = 30135;
 // `UIAutomationCore.h` enum LiveSetting.
 const Polite = 1;
 // `UIAutomationClient.h` control type IDs for the `controlType` argument of `find`.
-export const ControlType = { Button: 50000, Edit: 50004, MenuItem: 50011, Tree: 50023, TreeItem: 50024 } as const;
+export const ControlType = { Button: 50000, Edit: 50004, MenuItem: 50011, Text: 50020, Tree: 50023, TreeItem: 50024 } as const;
 const TreeScope_Element = 0x1;
 const TreeScope_Descendants = 0x4;
 const IID_IUIAutomationElement3 = "8471df34-aee0-4a01-a7de-7db9af12c296";
@@ -408,11 +408,29 @@ export function findWindow(processId: number, name: string, timeoutMs: number): 
   return findFirst(TreeScope_Element, processId, name, timeoutMs, undefined);
 }
 
+// The title and the texts of each top-level window. A failed read gives its error, so the timeout keeps its other facts.
+function windowFacts(processId: number): string {
+  try {
+    return JSON.stringify(
+      mapWindows(processId, (window) => {
+        try {
+          return { title: window.name, texts: descendantNames(window, ControlType.Text).slice(0, 12) };
+        } catch (error) {
+          return String(error);
+        }
+      }),
+    );
+  } catch (error) {
+    return String(error);
+  }
+}
+
 async function findFirst(scope: number, processId: number, name: string, timeoutMs: number, controlType: number | undefined): Promise<Element> {
   checkArgs(processId, name, timeoutMs);
   const condition = nameCondition(name, controlType);
   try {
-    return await poll(timeoutMs, `no element named ${JSON.stringify(name)} in process ${processId}`, () =>
+    // A shorter wait can be a check that expects no element.
+    return await poll(timeoutMs, () => `no element named ${JSON.stringify(name)} in process ${processId}${timeoutMs === MAX_WAIT_MS ? ` (windows ${windowFacts(processId)})` : ""}`, () =>
       eachWindow(processId, (window) => {
         const found = outCall(window, "FindFirst", [i32, P], [scope, condition]);
         return found === null ? null : new Element(found);

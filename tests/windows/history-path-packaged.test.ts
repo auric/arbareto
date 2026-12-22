@@ -92,11 +92,11 @@ const commitRows = `(async () => {
   for (let top = 0; ; top += list.clientHeight / 2) {
     list.scrollTop = top;
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    for (const e of list.querySelectorAll('[role=option]')) rows.set(e.getAttribute('aria-posinset'), e.dataset.rowId);
+    for (const e of list.querySelectorAll('[role=option]')) rows.set(Number(e.getAttribute('aria-posinset')), e.dataset.rowId);
     if (top + list.clientHeight >= list.scrollHeight) break;
   }
   list.scrollTop = start;
-  return [...rows.values()].filter((id) => /^[0-9a-f]{40}$/.test(id ?? ''));
+  return [...rows].sort(([a], [b]) => a - b).map(([, id]) => id).filter((id) => /^[0-9a-f]{40}$/.test(id ?? ''));
 })()`;
 const CHIP = `document.querySelector('[data-slot=path-chip] [role=note]')`;
 const chipLabel = `(${CHIP})?.getAttribute('aria-label') ?? null`;
@@ -120,7 +120,6 @@ async function focusOn(c: Cdp, expression: string, what: string): Promise<void> 
   await c.evaluate(`(${expression}).focus(); true`);
   await until<boolean>(c, `${what} has focus`, `document.activeElement === (${expression})`, (v) => v);
 }
-const sameSet = (a: readonly string[], b: readonly string[]) => js([...a].sort()) === js([...b].sort());
 
 // ---- Contrast through CDP (SC-008, the 012 T045 method) ----
 
@@ -195,7 +194,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
 
   const g = (repo: string, args: string[], env: Record<string, string> = {}) => ownedGit(GIT!, FIXTURE_ROOT, repo, args, { env }).toString("utf8");
   const rev = (repo: string, name: string) => g(repo, ["rev-parse", "--verify", "--end-of-options", `${name}^{commit}`]).trim();
-  const revList = (repo: string, paths: string[] = []) => g(repo, ["rev-list", "HEAD", ...(paths.length === 0 ? [] : ["--", ...paths])]).split("\n").filter((l) => l !== "");
+  const revList = (repo: string, paths: string[] = []) => g(repo, ["rev-list", "--date-order", "HEAD", ...(paths.length === 0 ? [] : ["--", ...paths])]).split("\n").filter((l) => l !== "");
 
   type World = { repo: string; p0: string; c1: string; c2: string; c3: string; c4: string; c5: string };
   let builds = 0;
@@ -296,12 +295,11 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
     await focusOn(s.c, fileRow(path, status), `the file row ${path}`);
     await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
   }
-  // The History list shows exactly the commits of `git rev-list HEAD -- <paths>`.
+  // The History list shows exactly the commits of `git rev-list --date-order HEAD -- <paths>`, in that order.
   async function rowsEqual(s: Session, what: string, paths: string[]): Promise<void> {
     const expected = revList(s.w.repo, paths);
-    const rows = await until<string[]>(s.c, `the rows of ${what}`, commitRows, (v) => sameSet(v, expected), ACTION_WAIT_MS);
+    const rows = await until<string[]>(s.c, `the rows of ${what}`, commitRows, (v) => js(v) === js(expected), ACTION_WAIT_MS);
     console.log(`ROWS ${TASK}: ${what}: ${rows.length} rows, rev-list ${expected.length}`);
-    expect({ what, rows: [...rows].sort() }).toEqual({ what, rows: [...expected].sort() });
   }
 
   // ---- H, F, the chip, and Ctrl+Shift+H (spec FR-006, FR-017, FR-033; T037) ----

@@ -260,6 +260,63 @@ describe("a target never goes into the wrong commit (FR-016)", () => {
     expect(t.target()?.oid).toBe(OID);
   });
 
+  for (const [name, setup, start, end, shown] of [
+    ["a refused review", {}, COMMIT_LABEL, failed("GIT_FAILED"), "Commit did not start. Git could not check the commit."],
+    ["a refused Amend check", {}, null, failed("GIT_FAILED"), "Amend last commit did not start. Git could not check the commit."],
+    ["a lost target", { fixup: FIXUP }, COMMIT_LABEL, failed("FIXUP_NOT_CONTAINED"), "The current branch no longer contains commit 000000000031."],
+  ] as const) {
+    test(`${name} after a worktree switch shows its notice only in its own worktree`, async () => {
+      const t = await mountTray({ draft: "My own words", ...setup });
+      await click(start === null ? amendBox(t.host) : button(start, t.host));
+      if (start !== null) await t.reply("readTrust", ok(REPORT));
+      await t.set({ worktreeKey: OTHER_KEY });
+      await t.reply("reviewCommit", end);
+      expect(text(t.host)).not.toContain(shown);
+      await t.set({ worktreeKey: KEY });
+      expect(text(t.host)).toContain(shown);
+      await t.set({ worktreeKey: OTHER_KEY });
+      expect(text(t.host)).not.toContain(shown);
+    });
+  }
+
+  test("a late notice of one worktree does not replace the notice that the other worktree shows", async () => {
+    const t = await mountTray({ draft: "My own words" });
+    await click(button(COMMIT_LABEL, t.host));
+    await t.reply("readTrust", ok(REPORT));
+    await t.set({ worktreeKey: OTHER_KEY });
+    await click(amendBox(t.host));
+    await act(async () => t.callsOf("reviewCommit")[1]!.resolve(failed("BUSY")));
+    expect(text(t.host)).toContain("Amend last commit did not start. Git is busy or too slow. Try again.");
+    await t.reply("reviewCommit", failed("GIT_FAILED"));
+    expect(text(t.host)).toContain("Amend last commit did not start. Git is busy or too slow. Try again.");
+    await t.set({ worktreeKey: KEY });
+    expect(text(t.host)).toContain("Commit did not start. Git could not check the commit.");
+  });
+
+  test("a notice before a worktree switch does not show in the other worktree", async () => {
+    const t = await mountTray({ fixup: SQUASH });
+    await t.set({ head: DEV });
+    expect(text(t.host)).toContain("The current branch changed");
+    await t.set({ worktreeKey: OTHER_KEY });
+    expect(text(t.host)).not.toContain("The current branch changed");
+  });
+
+  test("an amend text that changes during the run stays, and the next Commit amends the new commit with it", async () => {
+    const t = await mountTray({ amend: { headOid: HEAD.oid, message: "Add login form", text: "Add login form" } });
+    await click(button(COMMIT_LABEL, t.host));
+    await t.reply("reviewCommit", amendReview());
+    await typeInto(t.field(), "Add login form, again");
+    await t.reply("commit", ok({ commitOid: "9".repeat(40) }));
+    await t.set({ head: { ...HEAD, oid: "9".repeat(40) } });
+    expect(t.field().value).toBe("Add login form, again");
+    expect(text(t.host)).toContain("Commit replaces commit 999999999999.");
+    await click(button(COMMIT_LABEL, t.host));
+    await t.reply("reviewCommit", ok({ ...commitReviewed(fixtureId(0x108)), amend: { headOid: "9".repeat(40), message: "Add login form", upstream: null, rewritesUpstream: false } }));
+    expect(t.callsOf("commit").at(-1)!.payload).toMatchObject({ amend: true, message: "Add login form, again" });
+    await t.reply("commit", ok({ commitOid: oid(0x9a) }));
+    expect(t.state.amend).toBeNull();
+  });
+
   test("a commit that ends clears only its own target, not a later one", async () => {
     const t = await mountTray({ fixup: FIXUP });
     await click(button(COMMIT_LABEL, t.host));
@@ -325,17 +382,27 @@ describe("the last choice counts, and a late Amend answer changes nothing", () =
       expect(t.target()).toBeNull();
     });
 
-    test(`${from}, Amend, then Commit during the load: Commit sends ${from}, and the late answer changes nothing`, async () => {
+    test(`${from}, Amend, then Commit during the load: Commit is unavailable, and it amends after the answer`, async () => {
       const t = await mountTray({ fixup, draft: "My own words" });
       await click(amendBox(t.host));
-      const check = t.callsOf("reviewCommit")[0]!;
+      for (const label of [COMMIT_LABEL, "Commit and push (Ctrl+Shift+Enter)"]) {
+        expect(unavailable(button(label, t.host))).toBe(true);
+        expect(describedBy(button(label, t.host))).toContain("Loading…");
+        await click(button(label, t.host));
+      }
+      for (const shiftKey of [false, true]) await press(t.field(), "Enter", { ctrlKey: true, shiftKey });
+      expect(t.callsOf("readTrust").length + t.callsOf("commit").length).toBe(0);
+      await t.reply("reviewCommit", amendReview());
       await click(button(COMMIT_LABEL, t.host));
-      await t.reply("readTrust", ok(REPORT));
-      await act(async () => check.resolve(amendReview()));
-      expect(shownMode(t)).toBe(from);
-      await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
-      expect((t.callsOf("commit")[0]!.payload.options as { fixup?: { kind: string } } | undefined)?.fixup?.kind ?? "plain").toBe(from);
-      expect(shownMode(t)).toBe(from);
+      await t.reply("reviewCommit", amendReview());
+      expect(t.callsOf("commit").map((c) => c.payload)).toMatchObject([{ amend: true, message: "Add login form" }]);
+    });
+
+    test(`${from}, a refused Amend check makes Commit available again`, async () => {
+      const t = await mountTray({ fixup, draft: "My own words" });
+      await click(amendBox(t.host));
+      await t.reply("reviewCommit", failed("GIT_FAILED"));
+      expect(await sentMode(t)).toBe(from);
     });
 
     test(`${from}, Commit, then Amend during the review: no ${from} commit starts`, async () => {
@@ -559,6 +626,75 @@ describe("History unmounts the tray while a commit is checked (data-model §1)",
     await click(button("Commit", views()));
     expect(text()).toContain("Commit did not start. Git could not check the commit.");
   });
+
+  for (const [name, change] of [
+    ["an edit of the amend text", () => typeInto(message(), "Add login form, again")],
+    ["Amend off", () => click(amendBox())],
+  ] as const) {
+    test(`${name} after the return stops the amend with the stale text`, async () => {
+      const review = ok({ ...commitReviewed(fixtureId(0x107)), amend: { headOid: A, message: "Add login form", upstream: null, rewritesUpstream: false } });
+      const double = await mount();
+      await click(button("Commit", views()));
+      await click(amendBox());
+      await answer(double.pending("reviewCommit"), review);
+      await startCommit(double);
+      await click(button("History", views()));
+      await click(button("Commit", views()));
+      await change();
+      await answer(double.pending("reviewCommit"), review);
+      expect(double.count("commit")).toBe(0);
+      expect(text()).toContain(STALE);
+    });
+  }
+
+  test("a new target from History removes the text of an earlier refusal", async () => {
+    const double = await mount();
+    await pick(B);
+    await startCommit(double);
+    await click(button("History", views()));
+    await answer(double.pending("reviewCommit"), failed("GIT_FAILED"));
+    await pick(C);
+    expect(text(chip()!)).toContain(C.slice(0, 12));
+    expect(text()).not.toContain("Commit did not start");
+  });
+
+  test("Commit stays unavailable after History and back while the Amend check loads", async () => {
+    const double = await mount();
+    await click(button("Commit", views()));
+    await typeInto(message(), "My own words");
+    await click(amendBox());
+    await click(button("History", views()));
+    await click(button("Commit", views()));
+    expect(unavailable(button(COMMIT_LABEL))).toBe(true);
+    await answer(double.pending("reviewCommit"), amendReview());
+    expect(unavailable(button(COMMIT_LABEL))).toBe(false);
+  });
+
+  for (const when of ["before the review ends", "while the confirmation is open"] as const) {
+    test(`an amend that needs the rewrite confirmation, History ${when}: no amend, and the notice asks for Commit again`, async () => {
+      const rewrites = ok({ ...commitReviewed(fixtureId(0x107)), amend: { headOid: A, message: "Add login form", upstream: { name: "refs/remotes/origin/main", present: true }, rewritesUpstream: true } });
+      const dialogText = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
+      const double = await mount();
+      await click(button("Commit", views()));
+      await click(amendBox());
+      await answer(double.pending("reviewCommit"), rewrites);
+      await startCommit(double);
+      if (when !== "before the review ends") await answer(double.pending("reviewCommit"), rewrites);
+      const history = [...document.querySelectorAll("button")].find((b) => b.textContent === "History")!;
+      await click(history);
+      expect(message()).toBeNull();
+      if (when === "before the review ends") await answer(double.pending("reviewCommit"), rewrites);
+      await click(button("Commit", views()));
+      expect(double.count("commit")).toBe(0);
+      expect(amendBox().checked).toBe(true);
+      expect(text()).toContain("Amend last commit needs your confirmation. Select Commit again.");
+      expect(text()).not.toContain(STALE);
+      await startCommit(double);
+      await answer(double.pending("reviewCommit"), rewrites);
+      expect(dialogText()).toContain("Amend rewrites commit");
+      expect(double.count("commit")).toBe(0);
+    });
+  }
 
   test("a second Commit after the return replaces the first with no stale text", async () => {
     const double = await mount();

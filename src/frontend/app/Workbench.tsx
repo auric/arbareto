@@ -2838,7 +2838,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   };
   // Feature 020 plan.md D8 "Focus": the message editor for a squash, Commit for a fixup. The push panel would hide the commit workspace.
   function openFixup(fixup: FixupTarget) {
-    store.setCommitView(viewKey, { fixup, amend: null });
+    store.setCommitView(viewKey, { fixup, amend: null, notice: null });
     sync.closePanel();
     commitEntryPending.current = () => (fixup.kind === "squash" ? messageField : commitButton).current?.focus();
     store.setView(viewKey, "commit");

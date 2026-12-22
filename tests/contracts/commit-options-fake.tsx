@@ -59,7 +59,7 @@ export type TraySetup = {
 };
 
 /** The `session` prop of tray tests that apply no author and insert no template. */
-const NO_OPTIONS = { author: { applied: null, field: null }, loaded: null, fixup: null, notice: null };
+const NO_OPTIONS = { author: { applied: null, field: null }, loaded: null, fixup: null, notice: null, amend: null, checking: null };
 export const NO_SESSION = { value: NO_OPTIONS, read: () => NO_OPTIONS, onChange: () => {}, choose: () => () => true };
 
 const unmounts: (() => Promise<void>)[] = [];

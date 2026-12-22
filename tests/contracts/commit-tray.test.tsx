@@ -286,6 +286,8 @@ describe("commit flow", () => {
     ["failed", "GIT_FAILED", "Commit did not start. Git could not check the commit."],
     ["failed", "MALFORMED_GIT_OUTPUT", "Commit did not start. Git could not check the commit."],
     ["failed", "PROCESS_OWNERSHIP_FAILED", "Commit did not start. Git could not check the commit."],
+    ["failed", "REPOSITORY_CHANGED", STALE_ACTION],
+    ["failed", "COMMIT_ENCODING_UNSUPPORTED", "Commit did not start. Arbareto supports only commit messages in UTF-8."],
     ["rejected", "INVALID_REQUEST", "Commit did not start: INVALID_REQUEST"],
   ] as const) {
     test(`a ${state} reviewCommit with ${code} sends no commit, shows its text, and returns focus to the message field`, async () => {

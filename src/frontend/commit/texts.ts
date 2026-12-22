@@ -4,7 +4,8 @@
 // Feature 020 plan.md "Texts". The comment names the text ID. `T-earlier-loading` and `T-template-fixup` reuse existing texts (plan.md "Texts").
 
 import type { AuthorRefusal } from "../../contracts/author";
-import { TEXTS } from "../integrate/texts";
+import type { BridgeResponse } from "../bridge";
+import { staleText, TEXTS } from "../integrate/texts";
 
 export const EARLIER_BUTTON = "Earlier messages"; // T-earlier-button
 export const EARLIER_HEADING = "Your recent messages"; // T-earlier-heading
@@ -43,8 +44,8 @@ export const fixupStale = (shortId: string) => `The current branch no longer con
 export const targetBranchChanged = (kind: "fixup" | "squash") => `The current branch changed, so Arbareto removed the ${kind} target.`; // Draft
 
 export const targetEnded = (kind: "fixup" | "squash") => `Arbareto removed the ${kind} target, because the commit can exist. Check History before you commit again.`;
-/** The sentence of a refused review after "Commit did not start.", or undefined for a code that shows as a code. */
-export const REFUSED: Partial<Record<string, string>> = {
+export const AMEND_UNCONFIRMED = "Amend last commit needs your confirmation. Select Commit again.";
+const REFUSED: Partial<Record<string, string>> = {
   UNKNOWN_TARGET: TEXTS.stale,
   BUSY: "Git is busy or too slow. Try again.",
   DEADLINE: "Git is busy or too slow. Try again.",
@@ -58,7 +59,13 @@ export const REFUSED: Partial<Record<string, string>> = {
   GIT_FAILED: "Git could not check the commit.",
   MALFORMED_GIT_OUTPUT: "Git could not check the commit.",
   PROCESS_OWNERSHIP_FAILED: "Git could not check the commit.",
+  COMMIT_ENCODING_UNSUPPORTED: "Arbareto supports only commit messages in UTF-8.",
 };
+/** The text of a refused `reviewCommit` or a `rejected` commit, for the tray and the status bar. `name` is the refused action. Null for a code that shows as a code. */
+export function refusalText(name: string, response: BridgeResponse): string | null {
+  const refused = REFUSED[response.code ?? ""];
+  return staleText(response) ?? (refused === undefined ? null : `${name} did not start. ${refused}`);
+}
 
 export const TEMPLATE_ITEM = "Start from template"; // T-template-item
 export const templateNote = (path: string, scope: string) => `The message starts from the template ${path} (${scope} settings).`; // T-template-note

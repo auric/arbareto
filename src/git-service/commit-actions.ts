@@ -22,7 +22,7 @@ import { observe, parentsOf } from "./sync-integrate";
 import { parseAheadBehind } from "./sync-parsers";
 import { copyRefs, indexMatches, indexState, readOut, refKey, stepTree, trackedChanges } from "./sync-review";
 import { lastBool, type ConfigEntry } from "./trust";
-import { changedPathsArgs, cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, independentArgs, parentsArgs, pickGraphArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, resetCountsArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
+import { changedPathsArgs, cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, independentArgs, mergeCountsArgs, parentsArgs, pickGraphArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
 
 type Branch = Extract<Head, { state: "branch" }>;
@@ -67,7 +67,7 @@ interface ResetBound {
 
 // git-rev-list(1) `--left-right --count`: the commits of HEAD that the target does not hold, then the commits of the target that HEAD does not hold.
 async function resetCounts(ctx: ObserveContext, target: string): Promise<Fact<{ leave: number; gain: number }>> {
-  const out = await readOut(ctx, resetCountsArgs(target, ctx.workspace.objectFormat), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+  const out = await readOut(ctx, mergeCountsArgs(target, ctx.workspace.objectFormat), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
   if ("limited" in out) return { code: "MALFORMED_GIT_OUTPUT" };
   if (!("value" in out)) return out;
   const counts = parseAheadBehind(out.value);

@@ -40,7 +40,7 @@ const READS: [string, string[], string[]][] = [
   ["delete unmerged count", wb.unmergedCountArgs(A, "topic", "sha1"), [...R, "rev-list", "--count", A, "--not", "--exclude=topic", "--branches", "--tags", "--remotes"]],
   ["delete reflog exists", wb.headReflogExistsArgs(), [...R, "reflog", "exists", "HEAD"]],
   ["delete HEAD reflog", wb.headReflogArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H", "-n", "10000", "HEAD", "--"]],
-  ["merge counts", wb.mergeCountsArgs(A, "sha1"), [...R, "rev-list", "--left-right", "--count", `HEAD...${A}`]],
+  ["merge and reset counts", wb.mergeCountsArgs(A, "sha1"), [...R, "rev-list", "--left-right", "--count", `HEAD...${A}`]],
   ["merge fast-forward check", wb.headIsAncestorArgs(A, "sha1"), [...R, "merge-base", "--is-ancestor", "HEAD", A]],
   ["merge message preview", wb.mergeMessageArgs(), [...R, "fmt-merge-msg"]],
   ["rebase moved count", wb.movedCountArgs(A, false, "sha1"), [...R, "rev-list", "--count", "--right-only", "--cherry-pick", "--no-merges", `${A}...HEAD`]],
@@ -291,7 +291,6 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
   const COMMIT_READS: [string, string[], string[]][] = [
     ["reset Hard in-the-way candidates (P15, P17)", wb.resetCandidatesArgs(A, "sha1"), [...R, "diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, "--"]],
     ["in-the-way assume-unchanged entries (P19)", wb.assumedArgs(), [...R, "ls-files", "-z", "-v"]],
-    ["reset commits that leave and arrive", wb.resetCountsArgs(A, "sha1"), [...R, "rev-list", "--left-right", "--count", `HEAD...${A}`]],
     ["reset reflog-only count", wb.reflogOnlyCountArgs(A, "main", "sha1"), [...R, "rev-list", "--count", "HEAD", "--not", A, "--exclude=main", "--branches", "--tags", "--remotes"]],
     ["reset reflog-only count of a slash branch", wb.reflogOnlyCountArgs(S, "team/x", "sha256"), [...R, "rev-list", "--count", "HEAD", "--not", S, "--exclude=team/x", "--branches", "--tags", "--remotes"]],
     ["reset Mixed and Hard index match", wb.indexMatchArgs(A, "sha1"), [...R, "diff-index", "--cached", "--quiet", A, "--"]],

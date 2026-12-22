@@ -801,6 +801,179 @@ describe("a new configuration generation keeps the rows (018 T037 follow-up)", (
     expect(row("user.email").querySelector("input")!.value).toBe("b@x");
   });
 
+  /** Starts a local save of `user.name` from Ann to Bob, up to the running write. */
+  async function running() {
+    const r = await render({ git: gitSettings({ "user.name": configValue("user.name", [local("Ann")]) }) });
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Bob");
+    await click(button("Save (Ctrl+S)"));
+    await answer(r.double.pending("reviewWorkbench"), reviewed("local", [{ key: "user.name", value: "Bob", earlier: { origin: `file:${LOCAL}`, value: "Ann" } }]));
+    const end = async (written: boolean) => {
+      if (written) r.double.git = gitSettings({ "user.name": configValue("user.name", [local("Bob")]) });
+      await answer(r.double.pending("runWorkbench"), written ? ran("succeeded", { written: ["user.name"] }) : ran("failed", { failed: { key: "user.name", exitCode: 4 } }, "GIT_FAILED"));
+      if (written) await r.retarget(NEXT);
+    };
+    return { r, end };
+  }
+  const value = (key: string) => row(key).querySelector("input")!.value;
+
+  // Control mutation: `done` clears every pending change of the scope.
+  test.each([
+    ["another key", "user.email", "bob@x"],
+    ["the sent key", "user.name", "Bobby"],
+    ["the sent key back to its old value", "user.name", "Ann"],
+  ])("text typed while a save runs stays after it: %s", async (_, key, typed) => {
+    const { r, end } = await running();
+    await type(row(key).querySelector("input")!, typed);
+    await end(true);
+    expect(value(key)).toBe(typed);
+    if (key !== "user.name") expect(value("user.name")).toBe("Bob");
+    expect(text(view())).toContain("1 change.");
+    await click(button("Save (Ctrl+S)"));
+    expect(r.double.pending("reviewWorkbench")!.args[1]).toEqual({ action: "config-save", scope: "local", changes: [{ key, value: typed }] });
+  });
+
+  test("after a failed save, the sent draft stays, and a value typed back to the stored one is no change", async () => {
+    const kept = await running();
+    await kept.end(false);
+    expect(value("user.name")).toBe("Bob");
+    for (const unmount of roots.splice(0)) await unmount();
+    const { end } = await running();
+    await type(row("user.name").querySelector("input")!, "Ann");
+    await end(false);
+    expect(value("user.name")).toBe("Ann");
+    expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+  });
+
+  // Control mutation: clear `sent` at the end of the save.
+  test.each([
+    ["the written value", "Bob", null],
+    ["the old value", "Ann", "Was: Bob"],
+  ])("a value typed between the end of a save and its new read: %s", async (_, typed, was) => {
+    const { r } = await running();
+    let read = (_: unknown) => {};
+    r.double.git = new Promise((done) => (read = done));
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: ["user.name"] }));
+    const field = row("user.name").querySelector("input")!;
+    await act(async () => {
+      // A second text gives the field an edit when it already shows the typed value.
+      for (const next of ["x", typed]) {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, next);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await act(async () => read(gitSettings({ "user.name": configValue("user.name", [local("Bob")]) })));
+    await settle();
+    expect(value("user.name")).toBe(typed);
+    if (was === null) expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+    else expect(text(row("user.name"))).toContain(was);
+    expect(text(row("user.name")).includes("Changed")).toBe(was !== null);
+  });
+
+  // Control mutation: `find(...)!` for a key that the new read does not hold.
+  test.each([
+    ["before the save", true],
+    ["while the save runs", false],
+  ])("a draft of a tool key that a new read drops %s goes away with a reason, and the view stays", async (_, before) => {
+    const PATH = "difftool.foo.path";
+    const r = await render({ git: gitSettings({ "diff.tool": configValue("diff.tool", [local("foo")]), [PATH]: configValue(PATH) }) });
+    const drop = async () => {
+      r.double.git = gitSettings({ "diff.tool": configValue("diff.tool", [local("bar")]), "difftool.bar.path": configValue("difftool.bar.path") });
+      await r.retarget(NEXT);
+    };
+    await page("Editor and tools");
+    await scope("local");
+    await type(row(PATH).querySelector("input")!, "C:/foo.exe");
+    if (!before) await click(button("Save (Ctrl+S)"));
+    await drop();
+    if (!before) await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(row("difftool.bar.path")).toBeDefined();
+    expect(content().querySelector(`[data-key="${PATH}"]`)).toBeNull();
+    expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+    expect(text(content())).toContain("A setting changed after Arbareto read it.");
+    if (!before) expect(text(content())).toContain("Save is unavailable: UNKNOWN_TARGET");
+  });
+
+  // Control mutation: drop a missing key also while its save runs.
+  test("a tool key that goes away with its own save leaves only the saved text", async () => {
+    const PATH = "difftool.foo.path";
+    const r = await render({ git: gitSettings({ "diff.tool": configValue("diff.tool", [local("foo")]), [PATH]: configValue(PATH) }) });
+    await page("Editor and tools");
+    await scope("local");
+    await type(row(PATH).querySelector("input")!, "C:/foo.exe");
+    await choose(row("diff.tool").querySelector("select")!, "kdiff3");
+    await click(button("Save (Ctrl+S)"));
+    await answer(
+      r.double.pending("reviewWorkbench"),
+      reviewed("local", [
+        { key: PATH, value: "C:/foo.exe", earlier: null },
+        { key: "diff.tool", value: "kdiff3", earlier: { origin: `file:${LOCAL}`, value: "foo" } },
+      ]),
+    );
+    r.double.git = gitSettings({ "diff.tool": configValue("diff.tool", [local("kdiff3")]) });
+    await r.retarget(NEXT);
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: [PATH, "diff.tool"] }));
+    expect(text(content())).toContain("Git saved the settings.");
+    expect(text(content())).not.toContain("A setting changed after Arbareto read it.");
+    expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+  });
+
+  // Control mutation: make Save available at the end of the save.
+  test.each([
+    ["arrives", true],
+    ["fails", false],
+  ])("Save is unavailable from the end of a save until the new read %s, and the draft stays", async (_, ok) => {
+    const { r } = await running();
+    let read = (_: unknown) => {};
+    r.double.git = new Promise((done) => (read = done));
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: ["user.name"] }));
+    await type(row("user.name").querySelector("input")!, "Cid");
+    const save = button("Save (Ctrl+S)");
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(save.getAttribute("aria-describedby")!)?.textContent).toBe("Arbareto saves the Git settings.");
+    await click(save);
+    await press(row("user.name").querySelector("input")!, "s", { ctrlKey: true });
+    expect(r.double.of("reviewWorkbench")).toHaveLength(1);
+    const after = gitSettings({ "user.name": configValue("user.name", [local("Bob")]) });
+    await act(async () => read(ok ? after : { requestId: fixtureId(30), state: "failed", code: "GIT_FAILED" }));
+    await settle();
+    if (!ok) {
+      r.double.git = after;
+      await r.retarget(NEXT);
+    }
+    expect(value("user.name")).toBe("Cid");
+    await click(button("Save (Ctrl+S)"));
+    expect(r.double.pending("reviewWorkbench")!.args[1]).toEqual({ action: "config-save", scope: "local", changes: [{ key: "user.name", value: "Cid" }] });
+  });
+
+  test("a failed local save that ends while Global shows stays after Cancel and after a new save in Global", async () => {
+    const { r, end } = await running();
+    await scope("global");
+    await end(false);
+    await type(row("user.name").querySelector("input")!, "G");
+    await click(button("Cancel"));
+    await type(row("user.name").querySelector("input")!, "H");
+    await click(button("Save (Ctrl+S)"));
+    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(text(content())).toContain("Save is unavailable: UNKNOWN_TARGET");
+    expect(text(content())).not.toContain("Git did not write user.name");
+    await scope("local");
+    expect(text(content())).toContain("Git did not write user.name");
+    expect(text(content())).not.toContain("UNKNOWN_TARGET");
+  });
+
+  test("a focused field that becomes multi-value moves the focus to the page, and Escape acts", async () => {
+    const r = await render();
+    await scope("local");
+    row("user.name").querySelector("input")!.focus();
+    r.double.git = gitSettings({ "user.name": configValue("user.name", [local("a"), local("b")], { local: "multi-value" }) });
+    await r.retarget(NEXT);
+    expect(row("user.name").querySelector("input")).toBeNull();
+    expect(document.activeElement).toBe(content());
+    await press(document.activeElement!, "Escape");
+    expect(r.closed()).toBe(1);
+  });
+
   test("a save result that arrives after a scope change shows only in its own scope", async () => {
     const r = await render();
     await scope("local");

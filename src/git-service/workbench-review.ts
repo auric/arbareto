@@ -134,7 +134,7 @@ interface HandlerSteps<A extends WorkbenchAction, B> {
   // False: the frame skips the `before` read after the run observation, and the run reads no `before`. The run observation of contract Δ3 `runWorkbench` step 2 stays.
   // Feature 005 plan.md D2: an action that runs no repository Git process before its reconcile read, because the run observation reads the index.
   // Feature 015 plan.md D2: `stash-push` and `stash-drop`, because their outcomes compare only fresh reads with the bound.
-  // Feature 015 T122: `stash-apply`, `stash-pop`, and `stash-branch` run the same read beside their status read.
+  // Feature 015 T122: `stash-apply` and `stash-pop`, because they compare only the index, and read it themselves.
   observeBefore?: false;
   run(r: WorkbenchRun, payload: PayloadOf<A>, bound: B): Promise<void>;
 }

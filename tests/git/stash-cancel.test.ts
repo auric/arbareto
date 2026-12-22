@@ -44,7 +44,6 @@ const isReflogRead = (c: Call) => has(c, "log", "-g");
 const isApplyStatus = (c: Call) => has(c, "status", "--porcelain=v2", "-z", "--no-show-stash", "--untracked-files=all", "--ignore-submodules=dirty");
 // The general observation of a run (`sync-integrate.ts` `observe`). The run observation also reads HEAD and the index, and no refs listing.
 const isRefsRead = (c: Call) => has(c, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)");
-const isHeadRead = (c: Call) => c.arguments.join("\0").endsWith("rev-parse\0--verify\0-q\0HEAD");
 const isUntrackedListing = (c: Call) => has(c, "ls-tree", "-r", "-z", "--full-tree");
 
 interface StashRun {
@@ -374,56 +373,75 @@ describe("Apply run, the status read before the step (T044, plan.md D6 step 7)",
     TIMEOUT_MS,
   );
 
-  // Contract Δ8 (T122): the form does not depend on the end of the general observation. Every Git read of it exited before the Cancel.
-  caseTest(TASK, "plan.md D12 and contract Δ8: a Cancel while the status read before the apply waits, after the refs, HEAD, and index reads exited, gives canceled with no result; no step starts and every byte stays", SHELL, () =>
-    withService({ name: "t044-pre-cancel" }, async (service) => {
-      const { repo, w } = withEntry("t044-pre-cancel");
-      const before = stateOf(repo);
-      const r = await approved(service, repo);
-      const rv = await reviewed(service, r, POP(w));
-      const from = service.runner.calls.length;
-      const response = await heldRun(service, r, rv.workbenchToken, isApplyStatus, 2, async (operationId) => {
-        const ended = (match: (c: Call) => boolean) => service.runner.calls.filter((c) => c.operationId === operationId && match(c) && c.exit !== undefined).length;
-        await until(() => ended(isRefsRead) === 1 && ended(isHeadRead) === 2 && ended(isIndexRead) === 2, "general observation reads");
-        await cancel(service)(operationId);
-      }, true);
-      expect(outcome(response)).toEqual(CANCELED);
-      expect(steps(service, from)).toEqual([]);
-      expect({ state: stateOf(repo), lock: lockOf(repo) }).toEqual({ state: before, lock: false });
-    }),
-    TIMEOUT_MS,
-  );
+  // Contract Δ8 (T122): a Cancel or a deadline of a read right before the first step gives no result. The second index read and the second status read are these reads.
+  const RUNS: [string, (stash: string) => object][] = [["pop", POP], ["apply", APPLY], ["branch", BRANCH]];
 
-  // T122: control mutation (read the status after the general observation) turns this case red.
-  caseTest("T122", "plan.md D6 step 7: the status read before the steps of Pop, Apply, and Create branch is requested while the refs read of the general observation waits; each run succeeds", SHELL, () =>
-    withService({ name: "t122-beside" }, async (service) => {
-      for (const payload of [POP, APPLY, BRANCH]) {
-        const { repo, w } = withEntry("t122-beside");
-        const r = await approved(service, repo);
-        const rv = await reviewed(service, r, payload(w));
-        const response = await heldRun(service, r, rv.workbenchToken, isRefsRead, 1, (operationId) =>
-          until(() => service.runner.calls.filter((c) => c.operationId === operationId && isApplyStatus(c)).length === 2, "status read beside the refs read"),
-        );
-        expect({ action: response.result?.action, ...outcome(response) }).toEqual({ action: payload(w).action, state: "succeeded", code: undefined });
+  caseTest(TASK, "plan.md D12 and contract Δ8: a Cancel while the index read or the status read before the first step of Pop, Apply, and Create branch waits gives canceled with no result; no step starts; HEAD, the refs, and every byte stay", SHELL, () =>
+    withService({ name: "t044-pre-cancel" }, async (service) => {
+      for (const [name, payload] of RUNS) {
+        for (const at of [isIndexRead, isApplyStatus]) {
+          const { repo, w } = withEntry("t044-pre-cancel");
+          const before = full(repo);
+          const r = await approved(service, repo);
+          const rv = await reviewed(service, r, payload(w));
+          const from = service.runner.calls.length;
+          const response = await heldRun(service, r, rv.workbenchToken, at, 2, cancel(service), true);
+          expect({ name, ...outcome(response) }).toEqual({ name, ...CANCELED });
+          expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [] });
+          expect({ name, state: full(repo), lock: lockOf(repo) }).toEqual({ name, state: before, lock: false });
+        }
       }
     }),
     TIMEOUT_MS,
   );
 
-  // 001 contract §5: the deadline closes the Job of the refs read, so DEADLINE decides, in the contract Δ8 form.
-  caseTest("T122", "contract Δ8 and 001 contract §5: the status read before the apply at its deadline, with the refs read ended by the Job close, gives DEADLINE with no result; no step starts and every byte stays", SHELL, () =>
+  caseTest("T122", "contract Δ8: the status read before the first step of Pop, Apply, and Create branch at its deadline gives DEADLINE with no result; no step starts; HEAD, the refs, and every byte stay", SHELL, () =>
     withService({ name: "t122-deadline" }, async (service) => {
-      const { repo, w } = withEntry("t122-deadline");
-      const before = stateOf(repo);
-      const r = await approved(service, repo);
-      const rv = await reviewed(service, r, POP(w));
-      const from = service.runner.calls.length;
-      const release = siblingDeadline(service, nth(isApplyStatus, 2).match, isRefsRead);
-      const response = await ended(service, sendRun(service, r, rv.workbenchToken), true).finally(release);
-      const own = service.runner.calls.slice(from);
-      expect({ exits: [own.find(isRefsRead), own.filter(isApplyStatus)[1]].map(endOf), ...outcome(response) }).toEqual({ exits: ["closed", "deadline"], ...DEADLINE });
-      expect(steps(service, from)).toEqual([]);
-      expect({ state: stateOf(repo), lock: lockOf(repo) }).toEqual({ state: before, lock: false });
+      for (const [name, payload] of RUNS) {
+        const { repo, w } = withEntry("t122-deadline");
+        const before = full(repo);
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, payload(w));
+        const from = service.runner.calls.length;
+        const release = deadlineAfterExit(service, nth(isApplyStatus, 2).match, nth(isIndexRead, 2).match);
+        const response = await ended(service, sendRun(service, r, rv.workbenchToken), true).finally(release);
+        expect({ name, exits: service.runner.calls.slice(from).filter(isApplyStatus).map(endOf), ...outcome(response) }).toEqual({ name, exits: ["0", "deadline"], ...DEADLINE });
+        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [] });
+        expect({ name, state: full(repo), lock: lockOf(repo) }).toEqual({ name, state: before, lock: false });
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D6 step 8: the status digest alone detects a file staged after the review, so no read can end after the status read.
+  // Git's `stash apply --index` resets the index before it refuses. Control mutation (start the status read beside the read before it) turns this case red.
+  caseTest("T122", "plan.md D6 step 8: a file staged and edited again while the read before the status read waits gives STALE_REVIEW for Pop, Apply, and Create branch with the staged state; no step starts, and the index keeps the staged version", SHELL, () =>
+    withService({ name: "t122-staged" }, async (service) => {
+      const lost: Record<string, unknown> = {};
+      for (const [name, payload] of RUNS) {
+        const repo = committed(`t122-staged-${name}-${++builds}`, { "f.txt": "f\n", "s.txt": "s\n", "t.txt": "t\n" });
+        write(repo, "s.txt", "s staged\n");
+        git(repo, ["add", "--", "s.txt"]);
+        git(repo, ["stash", "push", "--quiet", "-m", "entry"]);
+        const w = stashOids(repo)[0]!;
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, payload(w));
+        const from = service.runner.calls.length;
+        let after: ReturnType<typeof full> | null = null;
+        // The last read before the status read: the refs listing of the Create branch frame, else the second index read.
+        const [match, n] = name === "branch" ? [isRefsRead, 1] as const : [isIndexRead, 2] as const;
+        const response = await heldRun(service, r, rv.workbenchToken, match, n, async (operationId) => {
+          const own = service.runner.calls.filter((c) => c.operationId === operationId);
+          await until(() => own.filter((c) => c.exit === undefined).length <= 1, "other reads");
+          write(repo, "t.txt", "t staged\n");
+          git(repo, ["add", "--", "t.txt"]);
+          write(repo, "t.txt", "t edited\n");
+          after = full(repo);
+        });
+        lost[name] = { ...refusal(response), steps: steps(service, from).length, staged: gitText(repo, ["show", ":t.txt"]), same: Bun.deepEquals(full(repo), after) };
+      }
+      const kept = (action: string) => ({ state: "failed", code: "STALE_REVIEW", result: { action, reason: "stash-changed" }, steps: 0, staged: "t staged\n", same: true });
+      expect(lost).toEqual({ pop: kept("stash-pop"), apply: kept("stash-apply"), branch: kept("stash-branch") });
     }),
     TIMEOUT_MS,
   );

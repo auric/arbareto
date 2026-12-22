@@ -18,7 +18,7 @@ import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
 import { copyRefs, indexState, readOut, readWave, refKey } from "./sync-review";
 import { assumedArgs, changedPathsArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashHeadsArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
-import { oidList, parseStashHeads, parseTrackedStatus, trackingRemotes } from "./workbench-parsers";
+import { oidList, parseStashHeads, statusCounts, trackingRemotes } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
 
 export const STASH_REMEDY_TEXT = "The stash keeps the changes. This command applies them again.";
@@ -32,7 +32,7 @@ const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(byte
 // Data-model §2 `switch`: the target object ID, the tracked status digest, `refs/stash`, and the detached commit that no ref holds.
 interface SwitchBound {
   target: string;
-  tracked: { digest: string; count: number };
+  tracked: { digest: string; count: number; stashable: number };
   stash: string | null;
   unreachable: string | null;
 }
@@ -40,17 +40,18 @@ interface SwitchBound {
 // Data-model §3 `stash.state` is `kept-<reason>` with the contract Δ9 STASH_KEPT reason, or `dropped`.
 type Kept = "conflicts" | "failed-apply" | "failed-checkout" | "not-found";
 
-// `parseTrackedStatus` skips the `# ` header lines, such as `# stash <n>` of `status.showStash` (git-status(1)).
-export async function trackedStatus(ctx: ObserveContext): Promise<Fact<{ digest: string; count: number; unmerged: number }>> {
+// `statusCounts` skips the `# ` header lines, such as `# stash <n>` of `status.showStash` (git-status(1)).
+// `stashable`: the records that `git stash push` does not skip (feature 015 plan.md D4 step 4).
+export async function trackedStatus(ctx: ObserveContext): Promise<Fact<{ digest: string; count: number; stashable: number; unmerged: number }>> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES, maxRecords: STATUS_LISTING_RECORDS, separator: 0 });
   const step = await stepOf(ctx, trackedStatusArgs(), out);
   if (!("exit" in step)) return step;
   if (out.limited) return { code: "OUTPUT_LIMIT" };
   if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
   const bytes = out.take();
-  const parsed = parseTrackedStatus(bytes, ctx.workspace.objectFormat);
+  const parsed = statusCounts(bytes, ctx.workspace.objectFormat, false);
   if (parsed === null) return MALFORMED;
-  return { value: { digest: sha256(bytes), count: parsed.records, unmerged: parsed.unmerged } };
+  return { value: { digest: sha256(bytes), count: parsed.records, stashable: parsed.records - parsed.outOfScope, unmerged: parsed.unmerged } };
 }
 
 const oneOid = (ctx: ObserveContext, bytes: Uint8Array): Fact<string> => {
@@ -303,7 +304,7 @@ registerWorkbenchAction("switch", {
       const way = await inTheWayCheck(ctx, [changedPathsArgs(head.oid, target.value, of), resetCandidatesArgs(head.oid, of)]);
       if (!("value" in way)) return way;
     }
-    const bound: SwitchBound = { target: target.value, tracked: { digest: status.value.digest, count: status.value.count }, stash: stash.value, unreachable };
+    const bound: SwitchBound = { target: target.value, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, unreachable };
     const shown = "ref" in t ? { local: t.ref } : "track" in t ? { track: t.track } : { detach: t.detach };
     return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null } };
   },
@@ -335,7 +336,8 @@ registerWorkbenchAction("switch", {
       else if (head.state !== "unborn") {
         const seen = await stashOf(ctx, b.stash, head.oid);
         // 001 contract §5 "Deadline outcomes": a `stashOf` read at its deadline gives a deadline end, not GIT_FAILED.
-        if ("value" in seen && seen.value !== "changed") {
+        // With no stashable record, the push stores nothing. A new entry then belongs to another writer, such as a linked worktree at the same HEAD.
+        if ("value" in seen && seen.value !== "changed" && (seen.value === null || b.tracked.stashable > 0)) {
           stashed = seen.value?.oid ?? null;
           proceed = true;
         } else if (isDeadlineStop(seen)) ends.push((failed = { exit: { exitCode: null, activeDescendants: null, deadline: "deadline" }, canceled: false, refused: null, outputTail: "" }));

@@ -770,6 +770,48 @@ describeGit("stash push outcome reads of refs/stash (T124)", () => {
     });
   }, TIMEOUT_MS);
 
+  // git-for-each-ref(1) `%(parent)` reads the commit, so a missing object ends the read. The value then comes from `stashValue`, and the parent fault decides only at the parent check.
+  caseTest("T124", "plan.md D4: a push step that exits 1 on a refs/stash value whose object is missing gives failed with created null; another writer's value whose object is missing gives an unknown outcome", SHELL, async () => {
+    for (const older of [true, false]) {
+      const h = hostFor(`t124-missing-${older}`);
+      const repo = build(h, `t124-missing-${older}`);
+      const missing = "1234567890123456789012345678901234567890";
+      if (older) {
+        h.write(`${repo}/c.txt`, "older\n");
+        gitRun(h, repo, ["stash", "push", "--quiet"]);
+      }
+      const value = stashOid(h, repo);
+      dirty(h, repo);
+      await withSync(`t124-missing-${older}`, async (service) => {
+        service.runner.inject.exit = (c) => (older && isPushStep(c) ? 1 : undefined);
+        const drop = () => (older ? rmSync(native(`${repo}/.git/objects/${value.slice(0, 2)}/${value.slice(2)}`), { force: true }) : h.write(`${repo}/.git/refs/stash`, `${missing}\n`));
+        const { response } = await runWith(service, repo, drop).finally(() => void (service.runner.inject.exit = undefined));
+        expect({ older, ...outcome(response), created: response.result?.created }).toEqual(older ? { older, state: "failed", code: "GIT_FAILED", created: null } : { older, state: "unknown", code: "STATE_UNKNOWN", created: undefined });
+      });
+    }
+  }, TIMEOUT_MS);
+
+  // 7,000 parents give more than HISTORY_COMMIT_OBJECT_BYTES in the `%(parent)` field.
+  caseTest("T124", "plan.md D4: with a refs/stash commit above HISTORY_COMMIT_OBJECT_BYTES, a push step that exits 1 on that value gives failed with created null; as another writer's new entry it gives an unknown outcome", SHELL, async () => {
+    for (const older of [true, false]) {
+      const h = hostFor(`t124-limit-${older}`);
+      const repo = build(h, `t124-limit-${older}`);
+      const head = gitOut(h, repo, ["rev-parse", "HEAD"]).trim();
+      const tree = gitOut(h, repo, ["rev-parse", "HEAD^{tree}"]).trim();
+      const raw = `tree ${tree}\n${`parent ${head}\n`.repeat(7_000)}author a <a@a> 1700000000 +0000\ncommitter a <a@a> 1700000000 +0000\n\nlarge\n`;
+      const large = gitRun(h, repo, ["hash-object", "-t", "commit", "-w", "--stdin"], { input: Buffer.from(raw) }).stdout.toString("utf8").trim();
+      const store = () => void gitRun(h, repo, ["update-ref", "--create-reflog", "-m", "large", "refs/stash", large]);
+      if (older) store();
+      dirty(h, repo);
+      await withSync(`t124-limit-${older}`, async (service) => {
+        service.runner.inject.exit = (c) => (isPushStep(c) ? 1 : undefined);
+        const { response, after } = await runWith(service, repo, older ? () => {} : store).finally(() => void (service.runner.inject.exit = undefined));
+        expect({ older, ...outcome(response), created: response.result?.created }).toEqual(older ? { older, state: "failed", code: "GIT_FAILED", created: null } : { older, state: "unknown", code: "STATE_UNKNOWN", created: undefined });
+        expect(after.filter(namesStash).length).toBeGreaterThan(1);
+      });
+    }
+  }, TIMEOUT_MS);
+
   // gitrevisions(7): an absent `refs/stash` also resolves to `refs/tags/refs/stash` and `refs/heads/refs/stash`. Control mutation (`cat-file --batch-command` as the value read) turns this case red.
   caseTest("T124", "plan.md D4: with no refs/stash and a branch refs/heads/refs/stash whose commit has HEAD as parent 1, a push step that exits 1 gives failed with created null, not that commit", SHELL, async () => {
     const h = hostFor("t124-exact");

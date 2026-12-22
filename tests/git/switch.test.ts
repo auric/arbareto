@@ -748,6 +748,54 @@ caseTest("T124", "015 plan.md D4: with no refs/stash and a branch refs/heads/ref
   expect(stateOf(f).head).toBe(TARGET);
 }, TIMEOUT_MS);
 
+// `refs/stash` is one ref for every linked worktree (git-worktree(1) "REFS"). A push of nothing exits 0, so an entry of another worktree at the same HEAD passes each `stashOf` check.
+// Research.md R4e (015): `git stash` skips a gitlink record, so the tracked count alone does not prove that the push stores an entry. Control mutation (use the count of every record) turns the gitlink row red.
+caseTest("T124", "plan.md D3 stash protocol: our push stores nothing or fails, and a linked worktree at the same HEAD stashes at the push step exit; Stash and Discard stop before the checkout, start no apply and no drop step, and keep the foreign entry", SHELL, async () => {
+  const cases: [string, (f: WbFixture) => void, number | null][] = [
+    ["clean", () => {}, null],
+    ["untracked files only", (f) => put(f, "local-only.txt", "local\n"), null],
+    ["a staged gitlink only", (f) => {
+      mkdirSync(join(f.repo, "link"));
+      git(f, ["update-index", "--add", "--cacheinfo", `160000,${oid(f, "HEAD")},link`]);
+    }, null],
+    ["a push that fails", (f) => put(f, "b.txt", "b changed\n"), 1],
+  ];
+  const seen: object[] = [];
+  const expected: object[] = [];
+  for (const [name, prepare, exit] of cases) {
+    for (const choice of ["stash", "discard"]) {
+      const f = build("switch-clean");
+      const linked = join(f.root, "linked");
+      git(f, ["worktree", "add", "-q", "--detach", linked, "HEAD"]);
+      prepare(f);
+      const before = stateOf(f);
+      let foreign = "";
+      await withSync("t124-foreign", async (service) => {
+        const r = await open(service, f.repo);
+        const rv = await reviewed(service, r, switchTo(choice));
+        const from = service.runner.calls.length;
+        service.runner.inject.exit = (c) => (exit !== null && isStep(c, "stash", "push") ? exit : undefined);
+        const release = service.runner.holdExit((call) => {
+          if (foreign === "" && isStep(call, "stash", "push")) {
+            writeFileSync(join(linked, "a.txt"), "foreign\n");
+            git(f, ["stash", "push", "--quiet", "-m", "foreign"], [0], linked);
+            foreign = oid(f, "refs/stash");
+          }
+          return false;
+        });
+        const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(() => {
+          release();
+          service.runner.inject.exit = undefined;
+        });
+        const now = stateOf(f);
+        seen.push({ name, choice, ...outcome(response), stash: response.result?.stash, steps: subcommands(service, from), list: now.stash.trim(), head: now.head, index: now.index, files: now.files });
+        expected.push({ name, choice, ...WITH_EFFECTS, stash: { oid: foreign, state: "kept-stash-changed" }, steps: ["stash push"], list: foreign, head: before.head, index: before.index, files: before.files });
+      });
+    }
+  }
+  expect(seen).toEqual(expected);
+}, TIMEOUT_MS);
+
 // 001 contract §5 "Deadline outcomes": the reflog read starts after the ref check exit, so only the deadline-first rule of `stashOf` stops the switch.
 caseTest("T105", "015 plan.md D4 and 001 contract §5: with no refs/stash before and after the push, the stashOf reflog read at its deadline after the ref check exited stops the switch before the checkout; HEAD, the index bytes, and every working byte stay", SHELL, async () => {
   const f = build("switch-clean");

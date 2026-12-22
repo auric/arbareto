@@ -4,10 +4,10 @@
 // T079: the CDP key events of `cdp.ts`, without a package. The fields are those of CDP `Input.dispatchKeyEvent`.
 // The virtual-key codes are the winuser.h values: VK_SHIFT 0x10, VK_F5 0x74, VK_F10 0x79. The CDP modifier bit of Shift is 8.
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, holdIpc, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
+import { assertTextScale, connectPage, holdIpc, keyEvents, MOD, REDUCED_MOTION, showReferences, watchIpc, type Cdp } from "./cdp";
 
 printOrigin("./cdp.ts", import.meta.dir);
 
@@ -56,15 +56,20 @@ describe("T079 cdp.ts key events", () => {
   });
 });
 
-// `connectPage` reads `location.origin` before it returns. The doubles list the page at http://tauri.localhost/, so they answer that origin.
-function answerOrigin(ws: ServerWebSocket<unknown>, data: string | Buffer, reply: () => object = () => ({ result: { result: { type: "string", value: "http://tauri.localhost" } } })): boolean {
+// `connectPage` reads `location.origin` and the reduced-motion media feature before it returns. The doubles list the page at http://tauri.localhost/, so they answer that origin.
+function answerOrigin(ws: ServerWebSocket<unknown>, data: string | Buffer, reply: () => object = () => ({ result: { result: { type: "string", value: "http://tauri.localhost" } } }), motion: () => object = () => ({ result: { result: { type: "boolean", value: false } } })): boolean {
   const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: { expression?: string } };
-  if (method !== "Runtime.evaluate" || params.expression !== "location.origin") return false;
+  if (method !== "Runtime.evaluate") return false;
+  if (params.expression === REDUCED_MOTION) {
+    ws.send(JSON.stringify({ id, ...motion() }));
+    return true;
+  }
+  if (params.expression !== "location.origin") return false;
   ws.send(JSON.stringify({ id, ...reply() }));
   return true;
 }
-// A CDP endpoint double. `answer` gets each CDP call of the client, except the `location.origin` read.
-function serve(answer: (ws: ServerWebSocket<unknown>, id: number, method: string, params: { requestId?: string; expression?: string }) => void, origin?: () => object) {
+// A CDP endpoint double. `answer` gets each CDP call of the client, except the reads of `answerOrigin`.
+function serve(answer: (ws: ServerWebSocket<unknown>, id: number, method: string, params: { requestId?: string; expression?: string }) => void, origin?: () => object, motion?: () => object) {
   return Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -74,7 +79,7 @@ function serve(answer: (ws: ServerWebSocket<unknown>, id: number, method: string
     },
     websocket: {
       message(ws, data) {
-        if (answerOrigin(ws, data, origin)) return;
+        if (answerOrigin(ws, data, origin, motion)) return;
         const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: { requestId?: string; expression?: string } };
         answer(ws, id, method, params);
       },
@@ -109,6 +114,37 @@ describe("connectPage waits for the page origin", () => {
       server.stop(true);
     }
   }, 30_000);
+});
+
+// T434: each packaged test connects through `connectPage`, so each run record holds the value.
+describe("T434 the reduced-motion value of the run record", () => {
+  for (const [value, name] of [[true, "reduce"], [false, "no-preference"]] as const)
+    test(`the page value ${value} is recorded as ${name}`, async () => {
+      const server = serve(() => {}, undefined, () => ({ result: { result: { type: "boolean", value } } }));
+      const log = spyOn(console, "log");
+      try {
+        const c = await connectPage(server.port!, 5_000);
+        c.close();
+        expect(c.reducedMotion).toBe(value);
+        expect(log.mock.calls.flat()).toContain(`RECORD page on port ${server.port}: prefers-reduced-motion=${name}`);
+      } finally {
+        log.mockRestore();
+        server.stop(true);
+      }
+    }, 30_000);
+
+  for (const [name, answer, message] of [
+    ["no value", { result: { result: { type: "undefined" } } }, "gave no prefers-reduced-motion value"],
+    ["a CDP error", { error: { code: -32000, message: "Execution context was destroyed." } }, "CDP Runtime.evaluate failed"],
+  ] as const)
+    test(`${name} fails the connection`, async () => {
+      const server = serve(() => {}, undefined, () => answer);
+      try {
+        await expect(connectPage(server.port!, 5_000)).rejects.toThrow(message);
+      } finally {
+        server.stop(true);
+      }
+    }, 30_000);
 });
 
 // T085: a local double of the WebView2 CDP endpoint. Its events follow the CDP `Network` domain: a CORS preflight, then the POST of the IPC call.

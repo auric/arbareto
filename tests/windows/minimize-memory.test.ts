@@ -228,7 +228,7 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
 
         // Constitution VI: the evidence names the OS build and the WebView2 version.
         const browser = await c.send("Browser.getVersion");
-        const result = { task: TASK, app: { exe: installed!.exe, sha256: installed!.sha256 }, os: { release: release(), arch: arch() }, webView2: browser.product, repo: { fixture: PERF_M.name, top }, settledMs: settled, minimizedMs: minimized, restore, marks, phases, samples };
+        const result = { task: TASK, app: { exe: installed!.exe, sha256: installed!.sha256 }, os: { release: release(), arch: arch() }, webView2: browser.product, reducedMotion: c.reducedMotion, repo: { fixture: PERF_M.name, top }, settledMs: settled, minimizedMs: minimized, restore, marks, phases, samples };
         mkdirSync(outDir!, { recursive: true });
         const path = join(outDir!, `minimize-memory-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
         writeFileSync(path, `${JSON.stringify(result)}\n`, { flag: "wx" });

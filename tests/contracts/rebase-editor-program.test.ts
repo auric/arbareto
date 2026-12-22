@@ -4,7 +4,7 @@
 // T010: the rebase editor program (plan.md D6, data-model §5) under real `git rebase -i` runs. Git starts the program with its own `sh`.
 // A test wrapper records the program exit code. Contract Δ10 also asks for a WSL `/bin/sh` run, which T043 owns.
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { printOrigin } from "../origin";
@@ -13,6 +13,9 @@ import { FIXED_IDENTITY, FIXED_TIMESTAMPS, FIXTURE_ROOT, fixtureEnv, useFixtureR
 import { describeGit } from "../git/git-binary";
 
 printOrigin("../../src/contracts/rebase-editor.json", import.meta.dir);
+
+// Each test starts about 20 Git processes, which takes more than the default 5 s on a busy machine.
+setDefaultTimeout(60_000);
 
 const PROGRAM = `${editor.program.join("\n")}\n`;
 // The test wrapper. `pre-dir` names a folder to create first, so the marker write fails.
@@ -196,6 +199,38 @@ describeGit("rebase editor program", (git) => {
     expect(rebase(r, p, { sequence: "other.sh", editor: "wrap.sh" }).code).toBe(0);
     expect(p.read("code")).toBe("0\n");
     expect(subjects(r.dir)).toEqual(["c1", "c2", "c3", "c4"]);
+  });
+
+  // `git rev-parse --local-env-vars`: a hook inherits `GIT_DIR`, and `-C` does not change it.
+  const nested = (other: string) => `#!/bin/sh\n[ -f "$ARBARETO_REBASE_PLAN/nested" ] && exit 0\n: > "$ARBARETO_REBASE_PLAN/nested"\nunset $(git rev-parse --local-env-vars)\ngit -C "${other.replaceAll("\\", "/")}" commit -q --allow-empty -e -m own\n`;
+
+  test("a post-commit hook that commits in another repository during a reword gets no prepared message", () => {
+    const r = repo("nested");
+    const other = repo("nested-other");
+    writeFileSync(join(r.dir, ".git", "hooks", "post-commit"), nested(other.dir), { mode: 0o755 });
+    const p = plan(r, { todo: `pick ${r.c[0]}\nreword ${r.c[1]}\npick ${r.c[2]}\npick ${r.c[3]}\n`, [`messages/${r.c[1]}`]: "reworded\n" });
+    expect(rebase(r, p).code).toBe(0);
+    expect(subjects(other.dir)).toEqual(["c1", "c2", "c3", "c4", "own"]);
+    expect(subjects(r.dir)).toEqual(["c1", "reworded", "c3", "c4"]);
+  });
+
+  test("in a linked worktree the reword gets the prepared message, and a hook commit in the main worktree does not", () => {
+    const r = repo("nested-main");
+    const dir = join(FIXTURE_ROOT, "nested linked");
+    out(r.dir, ["worktree", "add", "-q", "-b", "linked", dir]);
+    writeFileSync(join(r.dir, ".git", "hooks", "post-commit"), nested(r.dir), { mode: 0o755 });
+    const linked = { ...r, dir };
+    const p = plan(linked, { expect: `refs/heads/linked\n${r.base}\n${r.head}\n`, todo: `reword ${r.c[0]}\npick ${r.c[1]}\npick ${r.c[2]}\npick ${r.c[3]}\n`, [`messages/${r.c[0]}`]: "reworded\n" });
+    expect(rebase(linked, p).code).toBe(0);
+    expect(subjects(r.dir)).toEqual(["c1", "c2", "c3", "c4", "own"]);
+    expect(subjects(dir)).toEqual(["reworded", "c2", "c3", "c4"]);
+  });
+
+  test.skipIf(process.platform !== "win32")("a rebase-dir in another letter case still names the message file", () => {
+    const r = repo("letter-case");
+    const p = plan(r, { "rebase-dir": `${rebaseDir(r.dir).toUpperCase()}\n`, todo: `reword ${r.c[0]}\npick ${r.c[1]}\npick ${r.c[2]}\npick ${r.c[3]}\n`, [`messages/${r.c[0]}`]: "reworded\n" });
+    expect(rebase(r, p).code).toBe(0);
+    expect(subjects(r.dir)).toEqual(["reworded", "c2", "c3", "c4"]);
   });
 
   // NTFS refuses `"` in a name, so the quote is `'`.

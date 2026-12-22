@@ -3426,6 +3426,7 @@ impl ProcessRequests {
                 let held = plan_id.as_deref().map(|id| {
                     let git_directory = target.git_directory.as_deref().ok_or(INVALID)?;
                     rebase_plan::hold(&me.config.launch_directory, id, git_directory, &stop.flag)
+                        .ok_or(INVALID)
                 });
                 let plan = match held.transpose() {
                     Ok(plan) => plan,

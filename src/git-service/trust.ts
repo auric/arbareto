@@ -1523,11 +1523,14 @@ async function buildListing(
   };
 }
 
-// githooks(5) `post-rewrite`: `git commit --amend` runs it. The 001 class `commit` lists no such event, so an amend also needs approval for it.
-export function rewriteHooks(listing: Pick<TrustListing, "hooks">): boolean {
+// An active repository-controlled hook of `event`, for an action that runs a hook outside the event list of its class.
+export function controlledHook(listing: Pick<TrustListing, "hooks">, event: string): boolean {
   const { configured, folder } = listing.hooks;
-  return [...configured.filter((h) => !h.disabled && !h.eventDisabled), ...folder].some((h) => h.event === "post-rewrite" && h.repositoryControlled);
+  return [...configured.filter((h) => !h.disabled && !h.eventDisabled), ...folder].some((h) => h.event === event && h.repositoryControlled);
 }
+
+// githooks(5) `post-rewrite`: `git commit --amend` runs it. The 001 class `commit` lists no such event, so an amend also needs approval for it.
+export const rewriteHooks = (listing: Pick<TrustListing, "hooks">): boolean => controlledHook(listing, "post-rewrite");
 
 // Plan.md D14: a name that is empty, that holds invalid UTF-8, or that holds a character of the Unicode general category Cc, Cf, Zl, or Zp
 // shows as this text. Such a character, such as U+202E RIGHT-TO-LEFT OVERRIDE, can make a name read differently from its bytes.

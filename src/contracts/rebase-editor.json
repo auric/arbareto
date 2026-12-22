@@ -89,6 +89,8 @@
     "  id=$line",
     "  first \"$dir/arbareto-plan\" || exit 0",
     "  [ \"$line\" = \"$id\" ] || exit 0",
+    "  [ \"$target\" -ef \"$dir/../COMMIT_EDITMSG\" ]",
+    "  case $? in 0) ;; 1) exit 0 ;; *) exit 5 ;; esac",
     "  [ -f \"$dir/done\" ] || exit 5",
     "  last=",
     "  while IFS= read -r l || [ -n \"$l\" ]; do",

@@ -237,12 +237,15 @@ export function planFiles(planId: string, rebaseDir: string, bound: RebaseBound)
 
 // Null: every file is written. 001 contract §9: a failed file step gives GIT_FAILED.
 async function writePlan(folder: string, files: Map<string, Uint8Array>, meta: Record<string, unknown>): Promise<Failure | null> {
-  const all = new Map(files).set("meta.json", new TextEncoder().encode(JSON.stringify(meta)));
-  if ([...all.values()].reduce((sum, bytes) => sum + bytes.length, 0) > REBASE_PLAN_BYTES) return { code: "INVALID_REQUEST" };
+  const record = new TextEncoder().encode(JSON.stringify(meta));
+  if ([...files.values()].reduce((sum, bytes) => sum + bytes.length, record.length) > REBASE_PLAN_BYTES) return { code: "INVALID_REQUEST" };
+  const write = (name: string, bytes: Uint8Array) => writeFile(join(folder, name), bytes, { flag: "wx" });
   try {
-    await mkdir(join(folder, "commands"), { recursive: true });
-    await mkdir(join(folder, "messages"));
-    for (const [name, bytes] of all) await writeFile(join(folder, name), bytes, { flag: "wx" });
+    await mkdir(folder, { recursive: true });
+    // First: its `servicePid` keeps the plan from the start sweep of another application process.
+    await write("meta.json", record);
+    for (const child of ["commands", "messages"]) await mkdir(join(folder, child));
+    for (const [name, bytes] of files) await write(name, bytes);
     return null;
   } catch {
     return { code: "GIT_FAILED" };
@@ -282,7 +285,7 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     };
     const rebaseDir = await gitPathOf(ctx, "rebase-merge");
     if (!("value" in rebaseDir)) return notStarted(rebaseDir);
-    const meta = { planId, gitDirectory: ctx.workspace.gitDirectory, branch: bound.head.branch, base: bound.base, oldTip: bound.head.oid, rows: bound.rows, rebaseMerges: bound.rebaseMerges, wsl: null, created: new Date().toISOString() };
+    const meta = { planId, gitDirectory: ctx.workspace.gitDirectory, branch: bound.head.branch, base: bound.base, oldTip: bound.head.oid, rows: bound.rows, rebaseMerges: bound.rebaseMerges, wsl: null, servicePid: process.pid, created: new Date().toISOString() };
     const unwritten = await writePlan(folder, planFiles(planId, rebaseDir.value, bound), meta);
     if (unwritten !== null) return void (await removePlan(plans, planId), await notStarted(unwritten));
     await ctx.rebaseCheckpoint?.("before-git");

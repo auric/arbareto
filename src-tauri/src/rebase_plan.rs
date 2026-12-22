@@ -25,7 +25,7 @@ use windows::Win32::Storage::FileSystem::{
 
 use crate::file_delete::open_folder;
 use crate::file_facts::{create_relative, open_root, raw, read, set_disposition};
-use crate::process_requests::{Code, decode_strict, is_identifier};
+use crate::process_requests::{decode_strict, is_identifier};
 
 const PLANS: &str = "rebase-plans";
 pub(crate) const PROGRAM: &str = "editor.sh";
@@ -60,17 +60,13 @@ pub(crate) struct Held {
     _program: File,
 }
 
-/// Checks the plan of the repository with `git_directory`, writes `editor.sh`, and holds both. A refused plan keeps no handle.
+/// Checks the plan of the repository with `git_directory`, writes `editor.sh`, and holds both. `None`: a refused plan, and no handle stays open.
 pub(crate) fn hold(
     launch: &Path,
     plan_id: &str,
     git_directory: &Path,
     stop: &AtomicBool,
-) -> Result<Held, Code> {
-    checked(launch, plan_id, git_directory, stop).ok_or(Code::InvalidRequest)
-}
-
-fn checked(launch: &Path, plan_id: &str, git_directory: &Path, stop: &AtomicBool) -> Option<Held> {
+) -> Option<Held> {
     if !is_identifier(plan_id) {
         return None;
     }
@@ -143,7 +139,7 @@ pub(crate) mod tests {
         folder
     }
 
-    fn try_hold(launch: &Path, id: &str) -> Result<Held, Code> {
+    fn try_hold(launch: &Path, id: &str) -> Option<Held> {
         hold(
             launch,
             id,
@@ -203,9 +199,12 @@ pub(crate) mod tests {
         write_plan(&fixture.0, ID, GIT_DIRECTORY);
         for id in bad_ids(ID) {
             assert_eq!(folder(launch, &id), None, "{id:?}");
-            assert!(try_hold(&fixture.0, &id).is_err(), "{id:?}");
+            assert!(try_hold(&fixture.0, &id).is_none(), "{id:?}");
         }
-        assert!(try_hold(&fixture.0, ID).is_ok(), "control: the plan itself");
+        assert!(
+            try_hold(&fixture.0, ID).is_some(),
+            "control: the plan itself"
+        );
     }
 
     #[test]
@@ -227,21 +226,37 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(&outside).expect("outside"), "evil");
     }
 
+    /// `INTERACTIVE_REBASE_COMMITS` rows with SHA-256 IDs, as the service writes them.
+    #[test]
+    fn a_plan_of_a_thousand_sha256_commits_is_held() {
+        let fixture = Fixture::new();
+        let plan = write_plan(&fixture.0, ID, GIT_DIRECTORY);
+        let row = json!({ "oid": "f".repeat(64), "action": "fixup-c" });
+        let meta = json!({ "planId": ID, "gitDirectory": GIT_DIRECTORY, "rows": vec![row; 1_000] })
+            .to_string();
+        assert!(meta.len() > 64 * 1024);
+        std::fs::write(plan.join("meta.json"), meta).expect("meta.json");
+        assert!(try_hold(&fixture.0, ID).is_some());
+    }
+
     #[test]
     fn a_missing_plan_a_file_and_a_folder_as_the_program_are_refused() {
         let fixture = Fixture::new();
-        assert!(try_hold(&fixture.0, ID).is_err(), "no plan root");
+        assert!(try_hold(&fixture.0, ID).is_none(), "no plan root");
         let plans = fixture.path("rebase-plans");
         std::fs::create_dir(&plans).expect("plan root");
-        assert!(try_hold(&fixture.0, ID).is_err(), "no plan folder");
+        assert!(try_hold(&fixture.0, ID).is_none(), "no plan folder");
         std::fs::write(plans.join(ID), "x").expect("file");
-        assert!(try_hold(&fixture.0, ID).is_err(), "a file");
+        assert!(try_hold(&fixture.0, ID).is_none(), "a file");
         std::fs::remove_file(plans.join(ID)).expect("remove");
         let plan = write_plan(&fixture.0, ID, GIT_DIRECTORY);
         std::fs::create_dir(plan.join("editor.sh")).expect("folder");
-        assert!(try_hold(&fixture.0, ID).is_err(), "a folder as editor.sh");
+        assert!(try_hold(&fixture.0, ID).is_none(), "a folder as editor.sh");
         std::fs::remove_dir(plan.join("editor.sh")).expect("remove");
-        assert!(try_hold(&fixture.0, ID).is_ok(), "control: the plan itself");
+        assert!(
+            try_hold(&fixture.0, ID).is_some(),
+            "control: the plan itself"
+        );
     }
 
     #[test]
@@ -249,7 +264,10 @@ pub(crate) mod tests {
         let fixture = Fixture::new();
         let outside = fixture.path("outside");
         let target = write_plan(&outside, ID, GIT_DIRECTORY);
-        assert!(try_hold(&outside, ID).is_ok(), "control: the target itself");
+        assert!(
+            try_hold(&outside, ID).is_some(),
+            "control: the target itself"
+        );
         std::fs::remove_file(target.join("editor.sh")).expect("remove");
         let plans = fixture.path("rebase-plans");
         type Link = fn(&Path, &Path) -> bool;
@@ -261,11 +279,11 @@ pub(crate) mod tests {
                 println!("SKIP rebase plan {kind}: missing capability (unverified)");
                 continue;
             }
-            assert!(try_hold(&fixture.0, ID).is_err(), "{kind} as the plan");
+            assert!(try_hold(&fixture.0, ID).is_none(), "{kind} as the plan");
             std::fs::remove_dir(plans.join(ID)).expect("remove");
             std::fs::remove_dir(&plans).expect("remove");
             assert!(link(&plans, &outside.join("rebase-plans")), "{kind}");
-            assert!(try_hold(&fixture.0, ID).is_err(), "{kind} as the parent");
+            assert!(try_hold(&fixture.0, ID).is_none(), "{kind} as the parent");
             std::fs::remove_dir(&plans).expect("remove");
         }
         assert!(!target.join("editor.sh").exists(), "nothing went through");
@@ -275,7 +293,7 @@ pub(crate) mod tests {
     fn a_plan_of_another_repository_or_without_its_own_record_is_refused() {
         let fixture = Fixture::new();
         let plan = write_plan(&fixture.0, ID, r"C:\other\.git");
-        assert!(try_hold(&fixture.0, ID).is_err(), "another repository");
+        assert!(try_hold(&fixture.0, ID).is_none(), "another repository");
         let meta = plan.join("meta.json");
         let other = ID.replace("aa", "bb");
         for text in [
@@ -290,16 +308,19 @@ pub(crate) mod tests {
             String::new(),
         ] {
             std::fs::write(&meta, &text).expect("meta.json");
-            assert!(try_hold(&fixture.0, ID).is_err(), "{text}");
+            assert!(try_hold(&fixture.0, ID).is_none(), "{text}");
         }
         std::fs::remove_file(&meta).expect("remove");
-        assert!(try_hold(&fixture.0, ID).is_err(), "no meta.json");
+        assert!(try_hold(&fixture.0, ID).is_none(), "no meta.json");
         assert!(
             !plan.join("editor.sh").exists(),
             "no program in a refused plan"
         );
         write_plan(&fixture.0, ID, GIT_DIRECTORY);
-        assert!(try_hold(&fixture.0, ID).is_ok(), "control: the own record");
+        assert!(
+            try_hold(&fixture.0, ID).is_some(),
+            "control: the own record"
+        );
     }
 
     /// The use follows the check while the handles are open, so nothing can put another plan or program in between.

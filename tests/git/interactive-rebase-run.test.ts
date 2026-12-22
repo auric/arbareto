@@ -103,7 +103,7 @@ describe("interactive-rebase run (plan.md D8 Start table)", () => {
     TIMEOUT_MS,
   );
 
-  // `meta.json` is the last file of a plan, so its failed write leaves a partly written plan.
+  // `todo` is the last file of this plan, so its failed write leaves a partly written plan.
   caseTest("T063", "a plan write that fails part way removes the partly written plan", SHELL, () =>
     withService({ name: "f023-plan-partial" }, async (service) => {
       const t = twin("plan-partial", FIVE.slice(0, 2));
@@ -113,7 +113,7 @@ describe("interactive-rebase run (plan.md D8 Start table)", () => {
       const real = fsp.writeFile;
       let written: string[] = [];
       const spy = spyOn(fsp, "writeFile").mockImplementation(((path: string, ...rest: unknown[]) => {
-        if (!String(path).endsWith("meta.json")) return (real as (...args: unknown[]) => Promise<void>)(path, ...rest);
+        if (!String(path).endsWith("todo")) return (real as (...args: unknown[]) => Promise<void>)(path, ...rest);
         written = readdirSync(join(path, "..")).sort();
         return Promise.reject(Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }));
       }) as never);
@@ -122,7 +122,7 @@ describe("interactive-rebase run (plan.md D8 Start table)", () => {
       } finally {
         spy.mockRestore();
       }
-      expect(written).toEqual(["commands", "expect", "id", "messages", "rebase-dir", "todo"]);
+      expect(written).toEqual(["commands", "expect", "id", "messages", "meta.json", "rebase-dir"]);
       expect(readdirSync(service.runner.rebasePlans)).toEqual([]);
       expect(service.runner.calls.filter((call) => call.arguments.includes("rebase"))).toEqual([]);
       expect(repoState(t.app)).toEqual(before);
@@ -171,11 +171,35 @@ describe("interactive-rebase run oracle cases (SC-001, SC-008)", () => {
     TIMEOUT_MS,
   );
 
+  // Plan.md D13: a Reword step runs `pre-commit`, and no other workbench action does.
+  caseTest("T013", "a repository pre-commit hook alone needs an approval at the review and at the run", SHELL, () =>
+    withService({ name: "f023-pre-commit" }, async (service) => {
+      const t = twin("pre-commit", FIVE.slice(0, 2));
+      const [a, b] = t.ids as [string, string];
+      const log = join(t.app, ".git", "pre-commit.log");
+      const review = () => reviewRebase(service, t.app, t.base, [{ oid: a, action: "reword" }, { oid: b, action: "pick" }], [{ oid: a, text: "A again\n" }]);
+      const required = { state: "failed", code: "TRUST_REQUIRED" };
+      const clean = await review();
+      expect(clean.review.state).toBe("succeeded");
+      const from = service.runner.calls.length;
+      putHook(t.app, "pre-commit", "echo ran >> .git/pre-commit.log\n");
+      expect(await service.response(sendRun(service, clean.repositoryId, clean.review))).toMatchObject(required);
+      expect(refusal((await review()).review)).toEqual({ ...required, result: { trustGate: "repository" } });
+      expect(service.runner.calls.slice(from).some((call) => call.arguments.includes("rebase"))).toBe(false);
+      expect(existsSync(log)).toBe(false);
+      expect((await service.approveTrust(clean.repositoryId, "rebase")).state).toBe("succeeded");
+      const again = await review();
+      expect((await service.response(sendRun(service, again.repositoryId, again.review))).state).toBe("succeeded");
+      expect(readFileSync(log, "utf8")).toBe("ran\n");
+    }),
+    TIMEOUT_MS,
+  );
+
   // FR-035: hooks run as Git runs them. Each hook logs its name and its arguments. `post-rewrite` logs the original IDs of a `rebase` input. Other IDs hold the committer time of the run.
   caseTest(TASK, "repository hooks log the same calls as in Git's own run", SHELL, () =>
     withService({ name: "f023-hooks" }, async (service) => {
       const t = twin("hooks", FIVE.slice(0, 3));
-      const events = ["pre-rebase", "post-checkout", "prepare-commit-msg", "commit-msg", "post-commit", "post-rewrite"];
+      const events = ["pre-rebase", "post-checkout", "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "post-rewrite"];
       for (const repo of [t.app, t.own]) for (const event of events) putHook(repo, event, `printf '%s %s\\n' ${event} "$*" >> .git/hooks.log\n${event === "post-rewrite" ? "while read -r old new rest; do if [ \"$1\" = rebase ]; then printf '%s\\n' \"$old\"; else printf 'pair\\n'; fi >> .git/hooks.log; done\n" : ""}exit 0\n`);
       const [a, b, c] = t.ids as [string, string, string];
       const rows: Row[] = [{ oid: b, action: "reword" }, { oid: a, action: "pick" }, { oid: c, action: "pick" }];

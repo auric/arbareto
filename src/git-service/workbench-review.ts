@@ -30,7 +30,7 @@ import { runMarked, STEP_REMEDY_TEXT } from "./sync";
 import { observe, type Observed } from "./sync-integrate";
 import { heldElsewhere, readWorktrees, refTarget, revCount, unavailable, unresolvedRefusal, type Refused } from "./ref-facts";
 import { readWave, type ReviewOutcome } from "./sync-review";
-import type { ListingOutcome, Trust, TrustListing } from "./trust";
+import { controlledHook, type ListingOutcome, type Trust, type TrustListing } from "./trust";
 import { processEnd } from "./wsl-files";
 
 export type WorkbenchPayload = Extract<ServiceRequest, { operation: "reviewWorkbench" }>["payload"];
@@ -334,9 +334,10 @@ export function createWorkbench(o: WorkbenchOptions) {
   }
 
   // The class flag of an action in a listing. An action without a class needs no approval.
-  const required = (payload: WorkbenchPayload, listing: Pick<TrustListing, "approvalRequired">): boolean => {
+  // Feature 023 plan.md D13: a Reword step runs `pre-commit`, which the class `workbench` does not list.
+  const required = (payload: WorkbenchPayload, listing: Pick<TrustListing, "approvalRequired" | "hooks">): boolean => {
     const cls = classOf(payload);
-    return cls !== null && listing.approvalRequired[cls];
+    return cls !== null && (listing.approvalRequired[cls] || (payload.action === "interactive-rebase" && controlledHook(listing, "pre-commit")));
   };
 
   // Contract Δ3 reads. `list` gives the trust listing: shared or own for a review, own for `runWorkbench`.
@@ -346,7 +347,7 @@ export function createWorkbench(o: WorkbenchOptions) {
     if (!("ok" in listed)) return listed;
     if (!listed.ok) return "stop" in listed ? { stop: listed.stop } : { code: listed.code };
     const cls = classOf(payload);
-    const gate = cls === null ? null : ctx.trust.gate(ctx.workspace, listed.listing, ctx.installation, cls);
+    const gate = cls === null ? null : ctx.trust.gate(ctx.workspace, { approvalRequired: { [cls]: required(payload, listed.listing) }, inputLimited: listed.listing.inputLimited }, ctx.installation, cls);
     // Plan.md O-20: a trust refusal names its gate. `worktrees.ts` gives the gate `target`.
     if (gate !== null) return { refused: gate, result: { ...REPOSITORY_GATE } };
     const capture = () => settled(ctx.signal, captureHead(ctx.runner, ctx));

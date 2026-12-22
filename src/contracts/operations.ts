@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { z } from "zod";
+import { isPathText } from "./absolute-path";
 import { CHANNEL_PATH_UNITS, COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, IDENTIFIER_BYTES } from "./limits";
 import { NATIVE } from "./native-path";
 
@@ -205,7 +206,7 @@ export const ChannelPath = z
   .max(CHANNEL_PATH_UNITS)
   .regex(/^[^\u0000]*$/)
   // zod `max` and JSON Schema `maxLength` count code points. This check counts the UTF-16 units.
-  .refine((value) => value.length <= CHANNEL_PATH_UNITS && value.isWellFormed() && NATIVE.isAbsolute(value));
+  .refine((value) => isPathText(value, NATIVE.isAbsolute));
 export const isChannelPath = (value: unknown): value is string => ChannelPath.safeParse(value).success;
 
 // Data-model §7 `phase`.

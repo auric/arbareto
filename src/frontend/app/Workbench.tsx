@@ -91,7 +91,7 @@ import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
 import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
 import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
 import { folderName, RepositorySwitcher } from "./RepositorySwitcher";
-import { hasMarkers, RecoveryMarkers } from "../boot/BootView";
+import { hasMarkers, RecoveryMarkers, unsupportedGitText } from "../boot/BootView";
 import { COUNTS_TOOLTIP, isTrackingList, trackingLabels, type TrackingEntry, type TrackLabel } from "../state/tracking";
 import { ConflictConfirm, ConflictRow, type ConflictRowProps } from "../sync/ConflictActions";
 import { ForcePushConfirm } from "../sync/ForcePushConfirm";
@@ -1294,7 +1294,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     setWorkingSeen(workingWanted);
     if (workingWanted) setComparison(null);
   }
+  // The view menu and the repository menu call it.
   const openSettings = () => {
+    menuTarget.current = '[data-view="settings"] h2';
     setMainPanel(null);
     store.setView(viewKey, "settings");
   };
@@ -1338,6 +1340,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const switcher = useRef<HTMLDivElement>(null);
   const menubar = useRef<HTMLDivElement>(null);
   const beforeMenu = useRef<HTMLElement | null>(null);
+  // The control that the chosen menu item gives the focus, as a selector.
+  const menuTarget = useRef<string | null>(null);
   const sections = useRef<HTMLDivElement>(null);
   const lastFocus = useRef(new Map<Section, HTMLElement>());
   const [drafts] = useState(() => givenDrafts ?? createDrafts(createDraftStore()));
@@ -2047,7 +2051,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // A canceled selection keeps the current Git and shows nothing (contract §3 `chooseGit`).
   async function selectGit() {
     const response = await onSelectGit?.();
-    if (response !== undefined && response.state !== "succeeded" && response.state !== "canceled") setNotice(codeText("Select Git did not complete: ", responseCode(response)));
+    if (response !== undefined && response.state !== "succeeded" && response.state !== "canceled") setNotice(unsupportedGitText(response.code, response.result) ?? codeText("Select Git did not complete: ", responseCode(response)));
   }
 
   // Feature 004 plan D13: one click reviews the shown snapshot and starts the update. The review names the snapshot of the shown read (contract §12).
@@ -2110,13 +2114,25 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     const from = event.relatedTarget as HTMLElement | null;
     if (from === null || (!menubar.current?.contains(from) && !from.closest('[data-slot="menubar-content"]'))) beforeMenu.current = from ?? lastOutside.current;
   };
-  const finalFocus = () => (beforeMenu.current?.isConnected ? beforeMenu.current : true);
+  // Base UI puts the focus on the returned element after the panel took it at its open.
+  const finalFocus = () => (menuTarget.current === null ? null : document.querySelector<HTMLElement>(menuTarget.current)) ?? (beforeMenu.current?.isConnected ? beforeMenu.current : true);
   // An Escape that closes a menu marks the focus return. Base UI then focuses the menu trigger, and `onMenubarFocus` moves focus back.
   const escapeClose = useRef(false);
   const onMenuOpen = (name: string) => (open: boolean, details?: { reason?: string }) => {
     escapeClose.current = !open && details?.reason === "escape-key";
+    if (open) menuTarget.current = null;
     setMenuOpen((current) => (open ? name : current === name ? null : current));
   };
+
+  // The clone panel and Settings give the focus back to their opener. A menu item and the start page are gone by then, and the focus is on the page body.
+  const [panelEnd, setPanelEnd] = useState<{ cloned: boolean } | null>(null);
+  useEffect(() => {
+    const lost = () => document.activeElement === document.body;
+    if (panelEnd === null || !lost()) return;
+    if (panelEnd.cloned) focusSwitcher();
+    else if (beforeMenu.current?.isConnected) beforeMenu.current.focus();
+    if (lost()) repositoryTrigger.current?.focus();
+  }, [panelEnd]);
 
   const distro = wslDistro(workspace);
   const wslGit = workspace?.location.kind === "wsl" ? workspace.location.git : null;
@@ -3144,7 +3160,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                   setSwitcherOpen(true);
                 }}
                 onSelectGit={() => void selectGit()}
-                onClone={() => setMainPanel("clone")}
+                onClone={() => {
+                  // The URL field, or Cancel while a clone runs.
+                  menuTarget.current = '[data-slot="clone-panel"] form :is(input, button):not(:disabled)';
+                  setMainPanel("clone");
+                }}
                 onOpenSettings={openSettings}
                 onUpdateSubmodules={workspace === null ? undefined : () => updateSubmodules("menu")}
                 updateSubmodulesReason={blockedReason}
@@ -3338,8 +3358,12 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
               onOpened={(response) => {
                 setMainPanel(null);
                 registered(response);
+                setPanelEnd({ cloned: true });
               }}
-              onClose={() => setMainPanel(null)}
+              onClose={() => {
+                setMainPanel(null);
+                setPanelEnd({ cloned: false });
+              }}
             />
           ) : null}
           {mainPanel === null && view === "settings" ? (
@@ -3363,7 +3387,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 remoteRound={store.settingsRound(viewKey)}
                 pageRequest={settingsRequest}
                 onRemotesRead={store.acceptRemotes}
-                onClose={() => store.closeSettings(viewKey)}
+                onClose={() => {
+                  store.closeSettings(viewKey);
+                  setPanelEnd({ cloned: false });
+                }}
               />
             </Suspense>
           ) : null}

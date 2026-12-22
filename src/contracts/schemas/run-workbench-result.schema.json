@@ -3134,6 +3134,10 @@
             },
             "planPresent": {
               "type": "boolean"
+            },
+            "branch": {
+              "type": "string",
+              "pattern": "^[^\\u0000]*$"
             }
           },
           "required": [
@@ -3562,9 +3566,13 @@
                 "RELEASE_LINK_UNAVAILABLE",
                 "RELEASE_LINK_OPEN_FAILED",
                 "UNAVAILABLE_LOCAL_BUILD",
+                "PROGRAM_MISSING",
+                "FOLDER_MISSING",
+                "FOLDER_REFUSED",
+                "START_FAILED",
+                "SETTINGS_NOT_SAVED",
                 "AMEND_PUSH_REFUSED",
                 "FIXUP_NOT_CONTAINED",
-                "IDENTITY_MISSING",
                 "WSL_UNSUPPORTED"
               ]
             }
@@ -4174,6 +4182,7 @@
             "chooseSyncPath",
             "clearSyncPath",
             "launchPuttygen",
+            "chooseCloneParent",
             "readBranches",
             "readWorktrees",
             "readGitSettings",
@@ -4212,6 +4221,10 @@
             "readCommandLog",
             "clearCommandLog",
             "saveTextFile",
+            "openTerminal",
+            "openRepositoryFolder",
+            "readToolSettings",
+            "setTerminal",
             "readCommitIdentity",
             "readEarlierMessages",
             "readCommitTemplate",
@@ -4372,9 +4385,13 @@
             "RELEASE_LINK_UNAVAILABLE",
             "RELEASE_LINK_OPEN_FAILED",
             "UNAVAILABLE_LOCAL_BUILD",
+            "PROGRAM_MISSING",
+            "FOLDER_MISSING",
+            "FOLDER_REFUSED",
+            "START_FAILED",
+            "SETTINGS_NOT_SAVED",
             "AMEND_PUSH_REFUSED",
             "FIXUP_NOT_CONTAINED",
-            "IDENTITY_MISSING",
             "WSL_UNSUPPORTED"
           ]
         },

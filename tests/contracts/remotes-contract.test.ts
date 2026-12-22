@@ -137,10 +137,10 @@ describe("data-model §1 and §2 RemotesView: no raw URL field", () => {
 
 describe("data-model §5 refusal codes", () => {
   test("the workbench reasons hold every remote code, and STALE_REVIEW holds stale-remote and prune-stale", () => {
-    const codes = ["remote-missing", "remote-exists", "remote-name-overlap", "invalid-remote-name", "invalid-url", "credentials-in-url", "multiple-values", "custom-fetch-refspec", "remote-outside-repository-config", "legacy-remote", "prune-outside-remote-tracking", "prune-too-many"];
+    const codes = ["remote-missing", "remote-exists", "remote-name-overlap", "remote-name-case", "remote-refs-exist", "invalid-remote-name", "invalid-url", "credentials-in-url", "multiple-values", "custom-fetch-refspec", "remote-outside-repository-config", "legacy-remote", "prune-outside-remote-tracking", "prune-too-many"];
     expect<readonly string[]>(errors.WORKBENCH_UNAVAILABLE_REASONS).toEqual(expect.arrayContaining(codes));
     expect<readonly string[]>(errors.STALE_REVIEW_REASONS).toEqual(expect.arrayContaining(["stale-remote", "prune-stale"]));
-    for (const reason of codes.slice(0, 10).filter((r) => r !== "remote-outside-repository-config")) expect({ reason, ok: ok(envelope.ReviewWorkbenchResult, { reason }) }).toEqual({ reason, ok: true });
+    for (const reason of codes.slice(0, 12).filter((r) => r !== "remote-outside-repository-config")) expect({ reason, ok: ok(envelope.ReviewWorkbenchResult, { reason }) }).toEqual({ reason, ok: true });
   });
 
   test("text pack 3: the outside refusal carries one source, and no other refusal carries one", () => {

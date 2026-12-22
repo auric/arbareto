@@ -704,6 +704,25 @@ describe("the ask of the worktree actions (FR-069, plan D12 \"Ask\", O-20)", () 
     expect(approvals(double)).toEqual([]);
   });
 
+  test("a stale Remove review and a stale Remove run state the change, without a code (010 T025)", async () => {
+    const shown = "The repository changed before the action started. Arbareto changed nothing. Try again.";
+    await mountWorkbench(workbench, askWorld([refused("REPOSITORY_CHANGED")]));
+    await rowMenu("repo-hotfix");
+    await click(menuItem("Remove worktree…")!);
+    await until(() => text(dialog()!).includes(shown));
+    expect(text(dialog()!)).toContain(shown);
+    await unmountAll();
+    const world = worktreeWorld();
+    world.answers.runWorkbench = () => refused("STALE_REVIEW");
+    await mountWorkbench(workbench, world);
+    await rowMenu("repo-hotfix");
+    await click(menuItem("Remove worktree…")!);
+    await click(button("Remove worktree", dialog()!));
+    await until(() => text(document.body).includes(shown));
+    expect(text(document.body)).toContain(shown);
+    expect(text(document.body)).not.toContain("STALE_REVIEW");
+  });
+
   test("a refusal of the repository gate asks for this repository and, after Not now, names only this repository", async () => {
     const world = askWorld([refused("TRUST_REQUIRED", { trustGate: "repository" })]);
     world.answers.approveTrust = () => NOT_NOW;

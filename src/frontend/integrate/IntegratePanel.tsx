@@ -13,8 +13,8 @@ import { DockedPanel } from "../components/docked-panel";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { TEXTS, type ConfigSource } from "./texts";
+import { leftRepository, reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { staleText, stoppedConflicts, TEXTS, type ConfigSource } from "./texts";
 
 // Feature 004 spec FR-021 to FR-028, plan.md D5, D6, D15 "Docked panel", contract Δ3 `reviewWorkbench` and `runWorkbench` merge and rebase.
 
@@ -31,6 +31,8 @@ export type IntegratePanelProps = {
   current: string;
   bridge: Pick<ReturnType<typeof createBridge>, "reviewWorkbench" | "runWorkbench">;
   target: { repositoryId: string; repositoryGeneration: number } | null;
+  /** The repository that is open now. */
+  liveTarget(): { repositoryId: string; repositoryGeneration: number } | null;
   /** The workbench reason that blocks every mutation, or null. */
   blockedReason: string | null;
   /** True while a mutation runs. Plan D15 running rule: the reason then shows only in the tooltip and the accessible description. */
@@ -64,6 +66,8 @@ const factsOf = (plan: MergePlan | RebasePlan | null) =>
 function refusalText(review: Review, action: "Merge" | "Rebase", current: string, source: string, plan: MergePlan | RebasePlan | null): string {
   const ff = plan !== null && "facts" in plan ? plan.facts.mergeFf.source : "default";
   if (review.response?.state === "succeeded") return unknownFormText(action);
+  const stale = review.response === null ? null : staleText(review.response);
+  if (stale !== null) return stale;
   if (review.code === "TRUST_REQUIRED" || review.code === "TRUST_CHANGED") return TEXTS.trust;
   if (review.code === "CONFLICTED" && review.unmerged !== null) return TEXTS.conflicted(review.unmerged);
   if (review.code === "OPERATION_IN_PROGRESS") return TEXTS.operationInProgress;
@@ -86,11 +90,11 @@ function refusalText(review: Review, action: "Merge" | "Rebase", current: string
 
 type Keyed = { key: string; value: Review };
 /** Latest wins: each new payload key sends one review, and an older response is dropped. */
-function useReview(bridge: IntegratePanelProps["bridge"], target: IntegratePanelProps["target"], key: string, setReview: (review: Keyed) => void, askTrust: AskTrust | undefined) {
+function useReview({ bridge, target, liveTarget, askTrust }: IntegratePanelProps, key: string, setReview: (review: Keyed) => void) {
   const seq = useRef(0);
   // The second review after an approval takes the generation of the full read.
-  const latest = useRef(target);
-  latest.current = target;
+  const live = useRef(liveTarget);
+  live.current = liveTarget;
   const ask = useRef(askTrust);
   ask.current = askTrust;
   const repositoryId = target?.repositoryId ?? null;
@@ -99,9 +103,9 @@ function useReview(bridge: IntegratePanelProps["bridge"], target: IntegratePanel
     if (repositoryId === null || generation === null) return;
     const mine = ++seq.current;
     const payload = JSON.parse(key) as Parameters<IntegratePanelProps["bridge"]["reviewWorkbench"]>[1];
-    const send = () => bridge.reviewWorkbench(latest.current ?? { repositoryId, repositoryGeneration: generation }, payload);
-    void reviewWithTrust(send, WORKBENCH_TRUST[payload.action], ask.current).then((response) => {
-      if (mine === seq.current) setReview({ key, value: reviewOf(response) });
+    const open = () => live.current() ?? { repositoryId, repositoryGeneration: generation };
+    void reviewHere(open, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], ask.current).then((response) => {
+      if (response !== null && mine === seq.current) setReview({ key, value: reviewOf(response) });
     });
   }, [bridge, repositoryId, generation, key, setReview]);
 }
@@ -122,6 +126,12 @@ function Option({ label, note, reason, ...input }: { label: string; note?: strin
       )}
     </div>
   );
+}
+
+/** The outcome line of a run that stopped on conflicts. Another end keeps the status bar text. */
+function stopOutcome(response: BridgeResponse | null): Pick<StatusOperation, "outcome"> {
+  const text = response?.state === "failed-with-effects" && isObject(response.result) ? stoppedConflicts(response.result.operationState, response.result.unmerged) : null;
+  return text === null ? {} : { outcome: text };
 }
 
 /** The docked Merge or Rebase panel. A stop with conflicts closes it, and the 003 conflict row takes over (FR-023, FR-027). */
@@ -162,7 +172,7 @@ export function IntegratePanel(props: IntegratePanelProps) {
     ? { action: "merge" as const, ref: request.ref, result, noFastForward: !squash && (noFf || locked), noCommit: !squash && noCommit, message: null }
     : { action: "rebase" as const, ref: request.ref, autostash: effectiveAutostash, autosquash };
   const key = JSON.stringify(payload);
-  useReview(bridge, target, key, setReview, props.askTrust);
+  useReview(props, key, setReview);
 
   // The editor bound (contract Δ5): an edited message above MERGE_MESSAGE_BYTES or without text is never sent.
   const messageBytes = text === null ? 0 : utf8Bytes(text);
@@ -181,6 +191,7 @@ export function IntegratePanel(props: IntegratePanelProps) {
     setFailure(null);
     const sent = merge ? { ...payload, message: squash || message === null || message === preview ? null : message } : payload;
     const again = reviewOf(await bridge.reviewWorkbench(target, sent));
+    if (leftRepository(props.liveTarget(), target)) return;
     if (again.token === null) {
       setRunning(false);
       setFailure(refusalText(again, action, current, request.name, again.plan ?? shownPlan));
@@ -194,13 +205,13 @@ export function IntegratePanel(props: IntegratePanelProps) {
     }
     const token = again.token;
     const texts = merge ? TEXTS.runMerge : TEXTS.runRebase;
-    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: target.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts }));
+    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: target.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts, ...stopOutcome(op.response) }));
     onEnded(response);
     setRunning(false);
     const state = isObject(response.result) ? response.result.operationState : undefined;
     // A success, or a stop that leaves the merge or rebase in progress for the 003 conflict row.
     if (response.state === "succeeded" || response.state === "completed-with-effects" || state === "merging" || state === "rebasing") onClose();
-    else setFailure(codeText(TEXTS.failed(action), response.code ?? response.state));
+    else setFailure(staleText(response) ?? codeText(TEXTS.failed(action), response.code ?? response.state));
   }
 
   const ids = { result: useId(), message: useId(), bytes: useId(), branches: useId() };

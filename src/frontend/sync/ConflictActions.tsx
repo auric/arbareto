@@ -252,11 +252,11 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
           </>
         )}
         <div className="flex justify-end gap-2">
-          <Button className="bg-removed text-surface hover:bg-removed/80" onClick={onConfirm}>
-            {action === "abort" ? kind.button : SKIP_COMMIT}
-          </Button>
           <Button ref={cancel} variant="outline" onClick={onCancel}>
             Cancel
+          </Button>
+          <Button className="bg-removed text-surface hover:bg-removed/80" onClick={onConfirm}>
+            {action === "abort" ? kind.button : "Skip commit"}
           </Button>
         </div>
       </DialogContent>

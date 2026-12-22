@@ -823,6 +823,9 @@ describe("change check with suppressed hints (contract §8 \"Change check\")", (
       },
       false,
     ],
+    // Feature 024 T094: this start changes neither HEAD nor the index.
+    ["a bisect start", (repo) => git(repo, ["bisect", "start"]), false],
+    ["a bisect log change", (repo) => writeFileSync(join(repo, ".git", "BISECT_LOG"), "git bisect start\n"), false],
   ];
 
   for (const [label, change, moves] of TUPLE_CHANGES) {

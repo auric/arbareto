@@ -112,6 +112,8 @@ export type ComparisonViewProps = {
   /** The selected service hunk ID, or null. */
   selectedHunk: string | null;
   onRefresh(): void;
+  /** Another patch dropped the line selection. The caller then drops the hunk selection. */
+  onLinesDropped?(): void;
   /** The No selection help line. */
   helpLine?: string;
   /** The T145 hunk controls of a `Comparison` result. `displayFailed` is true when the display mapping disagrees (contract §4). */
@@ -129,9 +131,10 @@ export type LineState = {
   range: LineRange | null;
   patch: Patch | null;
   clear(): void;
-  action: RefObject<((direction: "stage" | "unstage") => void) | null>;
+  /** `focused` is the index of the hunk that holds the focus, or null. */
+  action: RefObject<((direction: "stage" | "unstage", focused: number | null) => void) | null>;
   /** Feature 008 plan.md D12: R in the diff. */
-  revert: RefObject<(() => void) | null>;
+  revert: RefObject<((focused: number | null) => void) | null>;
 };
 
 // plan.md "Selection, scroll, and stored context".
@@ -222,7 +225,7 @@ function Body({ result, ...diff }: { result: ReadComparisonResult } & DiffProps)
 }
 
 /** The comparison pane of the selected entry. */
-export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpLine, controls, hunkAction, anchor = null, notice }: ComparisonViewProps) {
+export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLinesDropped, helpLine, controls, hunkAction, anchor = null, notice }: ComparisonViewProps) {
   const result = resultOf(response);
   const applied = result !== null && "patch" in result ? result.view : undefined;
   const viewBlocked = viewBlocks(applied);
@@ -249,22 +252,31 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
   const [lines, setLines] = useState<{ patch: string | null; range: LineRange | null }>({ patch, range: null });
   const range = lines.patch === patch ? lines.range : null;
   const onLines = (next: LineRange | null) => setLines({ patch, range: next });
-  const action = useRef<((direction: "stage" | "unstage") => void) | null>(null);
-  const revert = useRef<(() => void) | null>(null);
+  // Spec 004 FR-043: the hunk action needs a state without selected lines. The hunk selection survives by its digest, so S would take the whole hunk in place of the dropped lines.
+  const dropped = lines.range !== null && patch !== null && lines.patch !== patch;
+  useLayoutEffect(() => {
+    if (!dropped) return;
+    setLines({ patch, range: null });
+    onLinesDropped?.();
+  }, [dropped]);
+  const action = useRef<LineState["action"]["current"]>(null);
+  const revert = useRef<LineState["revert"]["current"]>(null);
   const lineState: LineState = { range, patch: rows, clear: () => onLines(null), action, revert };
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((rows === null && !viewBlocked) || isEditable(event.target as HTMLElement)) return;
     const key = scopedAction(event.nativeEvent, "diff");
+    const index = (event.target as HTMLElement).closest<HTMLElement>("[data-hunk-index]")?.dataset.hunkIndex;
+    const focused = index === undefined ? null : Number(index);
     if (key === "stageLines" || key === "unstageLines") {
-      // Plan.md D5: in a non-default view, S and U state the block (HunkControls `runLines`).
-      if (range === null && !viewBlocked) return;
       event.preventDefault();
-      return action.current?.(key === "stageLines" ? "stage" : "unstage");
+      // A line action clears the line selection, so a held key would then take the whole hunk.
+      if (!event.repeat) action.current?.(key === "stageLines" ? "stage" : "unstage", focused);
+      return;
     }
     // Feature 008 spec FR-046: a held R opens at most one modal.
     if (key === "revertLines") {
       event.preventDefault();
-      if (!event.repeat) revert.current?.();
+      if (!event.repeat) revert.current?.(focused);
       return;
     }
     if (rows === null || viewBlocked || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
@@ -304,7 +316,11 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
           lines={range}
           onLines={viewBlocked ? undefined : onLines}
           onKeyDown={onKeyDown}
-          hunkAction={hunkAction === undefined || !("comparisonId" in result) ? undefined : (index) => hunkAction(result as Comparison, false, index, lineState)}
+          hunkAction={hunkAction === undefined || !("comparisonId" in result) ? undefined : (index) => (
+            <span data-hunk-index={index} className="contents">
+              {hunkAction(result as Comparison, false, index, lineState)}
+            </span>
+          )}
         />
       )}
     </div>

@@ -34,6 +34,18 @@
               },
               "untracked": {
                 "type": "boolean"
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "ahead",
+                  "not-ahead",
+                  "unknown"
+                ]
+              },
+              "recorded": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
               }
             },
             "required": [
@@ -118,6 +130,18 @@
               "reason": {
                 "type": "string",
                 "const": "programs"
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "ahead",
+                  "not-ahead",
+                  "unknown"
+                ]
+              },
+              "recorded": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
               }
             },
             "required": [
@@ -219,11 +243,27 @@
                   "RELEASE_LINK_UNAVAILABLE",
                   "RELEASE_LINK_OPEN_FAILED",
                   "UNAVAILABLE_LOCAL_BUILD",
+                  "PROGRAM_MISSING",
+                  "FOLDER_MISSING",
+                  "FOLDER_REFUSED",
+                  "START_FAILED",
+                  "SETTINGS_NOT_SAVED",
                   "AMEND_PUSH_REFUSED",
                   "FIXUP_NOT_CONTAINED",
-                  "IDENTITY_MISSING",
                   "WSL_UNSUPPORTED"
                 ]
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "ahead",
+                  "not-ahead",
+                  "unknown"
+                ]
+              },
+              "recorded": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
               }
             },
             "required": [

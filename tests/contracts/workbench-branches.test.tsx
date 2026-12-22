@@ -843,7 +843,9 @@ describe("refusal texts (contract Δ9, plan D3, D4, D15)", () => {
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "other-worktree", worktree: "C:\\wt\\x" })).toBe("The worktree C:\\wt\\x holds this branch. Open that worktree, or remove it first.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "head-unresolved", worktree: "C:\\wt\\long" })).toBe("Git cannot read the HEAD of the worktree C:\\wt\\long, so Arbareto cannot tell which branch it holds. Fix or remove that worktree first.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "name-exists", ref: "refs/heads/login-form" })).toBe("The branch login-form exists. Use another name.");
-    expect(refused("STALE_REVIEW", {})).toBe("The action did not start: STALE_REVIEW.");
+    for (const code of ["STALE_REVIEW", "REPOSITORY_CHANGED"]) expect(refused(code, {})).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    // A run with effects never states that nothing changed.
+    expect(refusalText({ requestId: fixtureId(0x5ff), state: "failed-with-effects", code: "STALE_REVIEW" } as never, "login-form")).toBe("The action did not start: STALE_REVIEW.");
     // Plan D15 "Malformed result": a succeeded review without a token never shows its state as a code.
     expect(refusalText({ requestId: fixtureId(0x5ff), state: "succeeded", result: {} } as never, "login-form")).toBe("The action did not complete: the result has an unknown form.");
     expect(refused("CONFLICTED", { unmerged: 1 })).toBe("Resolve the 1 conflicted file first.");
@@ -889,6 +891,18 @@ describe("integration with the status bar and the panels (plan D15)", () => {
     expect(text(footer())).toContain("Switched to login-form.");
     expect(buttons("Cancel").filter((b) => footer().contains(b))).toHaveLength(0);
     expect(button("Fetch").getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  test("a stale switch run states the change in both live texts, without a code (010 T025)", async () => {
+    const world = branchWorld();
+    world.answers.runWorkbench = () => ({ requestId: fixtureId(0x5ff), state: "failed", code: "STALE_REVIEW" });
+    await mountWorkbench(workbench, world);
+    await openList();
+    await type(filterField(), "login-form");
+    await press(filterField(), "Enter");
+    await settle();
+    expect(text(footer()).split("The repository changed before the action started. Arbareto changed nothing. Try again.")).toHaveLength(3);
+    expect(text(document.body)).not.toContain("STALE_REVIEW");
   });
 
   test("Merge into current and Rebase current onto open the docked panels", async () => {

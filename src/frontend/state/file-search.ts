@@ -152,7 +152,9 @@ export function createFileSearch(
     const group = result.groups[ref.group];
     const match = group?.matches[ref.match];
     if (group === undefined || match === undefined) return;
-    if (state.selected?.group === ref.group && state.selected.match === ref.match && state.working?.state !== "failed") return;
+    // The file can change after its read, so an open working-tree match reads it again.
+    const open = state.selected?.group === ref.group && state.selected.match === ref.match;
+    if (open && (state.working === null || state.working.state === "loading" || state.working.state === "path")) return;
     if (result.scope.kind !== "workingTree") {
       set({ selected: ref });
       return onCommitMatch(result.scope.oid, ref);
@@ -162,7 +164,8 @@ export function createFileSearch(
       workingRead.drop();
       return set({ selected: ref, working: { ...ref, state: "path" } });
     }
-    const loading: WorkingRead = { ...ref, state: "loading" };
+    // A new read of an open match keeps its content on the screen. The new object marks this read as the current one.
+    const loading: WorkingRead = open && state.working?.state === "loaded" ? { ...state.working } : { ...ref, state: "loading" };
     set({ selected: ref, working: loading });
     const payload = { pathBytes: group.pathBytes, line: match.line, expectedLineBytes: match.lineBytes, shortened: match.shortened };
     const response = await once(

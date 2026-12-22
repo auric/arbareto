@@ -583,7 +583,7 @@ describe("host lines (FR-079)", () => {
       "vendor/b will fetch from git.example.net. The repository settings name github.com.",
       "libs/a will fetch from this computer. The repository settings name a host that Arbareto cannot name.",
     ]);
-    expect(buttons("Update anyway", hostLine()!)).toHaveLength(1);
+    expect([...hostLine()!.querySelectorAll("button")].map((b) => text(b))).toEqual(["Cancel", "Update anyway"]);
   });
 
   test("Cancel sends nothing and removes the line", async () => {

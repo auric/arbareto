@@ -5,9 +5,9 @@
 // Control mutation: pass the value without `<email>`.
 
 import { describe, expect } from "bun:test";
-import { AUTHOR, buildRepo, commit, commitRuns, oid, oracle, printOrigins, review, reviewOk, SHELL } from "./commit-options-harness";
+import { AUTHOR, buildRepo, commit, commitRuns, count, oid, oracle, printOrigins, reviewOk, SHELL } from "./commit-options-harness";
 import { FIXED_IDENTITY, useFixtureRoot } from "./fixture-root";
-import { commitFacts, git, outcome, SUCCEEDED, TIMEOUT_MS, withService } from "./hunk-harness";
+import { approve, commitFacts, git, outcome, putHook, readOk, SUCCEEDED, TIMEOUT_MS, withService } from "./hunk-harness";
 import { caseTest } from "./service-harness";
 
 printOrigins();
@@ -54,24 +54,23 @@ describe("author override (FR-008 to FR-012)", () => {
       const repo = buildRepo("t026-refused");
       const { repositoryId } = await service.register(repo);
       for (const author of [{ name: " Ada", email: "a@b" }, { name: "Ada", email: "" }, { name: "A<b", email: "a@b" }, { name: "N".repeat(1100), email: "a@b" }]) {
-        const before = service.runner.calls.length;
-        const reads = await review(service, repositoryId, { options: { author } });
-        const after = service.runner.calls.length;
-        expect({ author: author.name.slice(0, 8), ...outcome(reads.response) }).toEqual({ author: author.name.slice(0, 8), state: "rejected", code: "INVALID_REQUEST" });
-        // Only the `readWorkspace` of `review` ran processes. The refused request ran none.
-        const fromReview = service.runner.calls.slice(before, after).filter((c) => c.arguments.includes("diff-index") || c.arguments.includes("commit"));
-        expect(fromReview).toEqual([]);
+        const ws = await readOk(service, repositoryId);
+        const from = service.runner.calls.length;
+        const response = await service.request("reviewCommit", { snapshotId: ws.snapshotId, options: { author } }, { repositoryId, repositoryGeneration: ws.generation });
+        expect({ author: author.name.slice(0, 8), ...outcome(response) }).toEqual({ author: author.name.slice(0, 8), state: "rejected", code: "INVALID_REQUEST" });
+        expect(service.runner.calls.slice(from).map((c) => c.arguments)).toEqual([]);
       }
     }), TIMEOUT_MS);
 
   caseTest(TASK, "contract Δ3: another author than the review gives STALE_REVIEW and no commit process", SHELL, () =>
     withService({ name: "t026-stale" }, async (service) => {
       const repo = buildRepo("t026-stale");
+      const before = count(repo);
       const { repositoryId } = await service.register(repo);
       const r = await reviewOk(service, repositoryId, WITH_AUTHOR);
       const response = await commit(service, repositoryId, r, "Subject\n", { options: { author: { ...AUTHOR, name: "Other Name" } } });
       expect(outcome(response)).toEqual({ state: "rejected", code: "STALE_REVIEW" });
-      expect(commitRuns(service)).toEqual([]);
+      expect({ runs: commitRuns(service), commits: count(repo) }).toEqual({ runs: [], commits: before });
     }), TIMEOUT_MS);
 
   caseTest(TASK, "D4: an author on the new commit other than the override gives AUTHOR_DIFFERS (test seam: the check reads the parent commit)", SHELL, () =>
@@ -87,4 +86,28 @@ describe("author override (FR-008 to FR-012)", () => {
       expect(response.result?.changed).toEqual([{ reason: "AUTHOR_DIFFERS", expected: VALUE, actual: FIXTURE }]);
       expect(commitFacts(repo).author).toBe(VALUE);
     }), TIMEOUT_MS);
+
+  // `git commit --amend` in the hook runs `post-commit` again, so the variable stops the second run.
+  const AMEND = `[ -n "$T026_HOOK" ] && exit 0\nT026_HOOK=1 git commit -q --amend --no-edit '--author=Hook Bot <hook@example.invalid>' || exit 1\n`;
+  const HOOK_BOT = "Hook Bot <hook@example.invalid>";
+  // 001 contract §8 "Attribution window": one reflog record identifies the commit. Two records are ambiguous, so the D4 read does not run.
+  for (const [tag, title, extra, want] of [
+    ["one-record", "D4: an approved post-commit hook that amends the author and leaves one reflog record gives AUTHOR_DIFFERS", "git reflog delete --rewrite 'HEAD@{1}'\n", { state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS", reason: undefined, changed: [{ reason: "AUTHOR_DIFFERS", expected: VALUE, actual: HOOK_BOT }] }],
+    ["two-records", "001 contract §8: an approved post-commit hook that amends the author and leaves two reflog records gives unknown with reason ambiguous", "", { state: "unknown", code: "STATE_UNKNOWN", reason: "ambiguous", changed: undefined }],
+  ] as const) {
+    caseTest(TASK, title, SHELL, () =>
+      withService({ name: `t026-${tag}` }, async (service) => {
+        const repo = buildRepo(`t026-${tag}`);
+        const before = count(repo);
+        putHook(repo, "post-commit", AMEND + extra);
+        const { repositoryId } = await service.register(repo);
+        await approve(service, repositoryId);
+        const r = await reviewOk(service, repositoryId, WITH_AUTHOR);
+        const response = await commit(service, repositoryId, r, "Subject\n", WITH_AUTHOR);
+        const result = response.result as { commitOid?: string; reason?: string; changed?: unknown[] } | undefined;
+        expect({ ...outcome(response), reason: result?.reason, changed: result?.changed }).toEqual({ ...want, changed: want.changed === undefined ? undefined : [...want.changed] });
+        expect(result?.commitOid).toBe(want.changed === undefined ? undefined : oid(repo, "HEAD"));
+        expect({ author: commitFacts(repo).author, commits: count(repo) }).toEqual({ author: HOOK_BOT, commits: before + 1 });
+      }), TIMEOUT_MS);
+  }
 });

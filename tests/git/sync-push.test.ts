@@ -239,7 +239,7 @@ describeGit("sync push (T034)", () => {
     });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "D4 step 4: a triangular simple branch pushes to refs/heads/<branch> on the push remote as Git does, keeps its upstream bytes, and Force push with lease gives no-lease", SHELL, async () => {
+  caseTest(TASK, "D4 step 4: a triangular simple branch pushes to refs/heads/<branch> on the push remote as Git does, keeps its upstream bytes, and Force push with lease gives push-remote-differs", SHELL, async () => {
     const a = own("topic", [["branch.topic.pushRemote", "second"]]);
     const b = own("topic", [["branch.topic.pushRemote", "second"]]);
     gitRun(b.h, b.repo, ["push", "-q"]);
@@ -252,7 +252,22 @@ describeGit("sync push (T034)", () => {
       expect(refMap(a.h, a.remotes.second!)).toEqual(refMap(b.h, b.remotes.second!));
       expect(configDigests(a.h, a.repo)).toEqual(before);
       const force = await reviewSync(service, r, { action: "force-push" });
-      expect(refusalOf(force)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "no-lease" } });
+      expect(refusalOf(force)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "push-remote-differs" } });
+    });
+  }, TIMEOUT_MS);
+
+  // Control mutation: `trackingOf` passes the name to `replace` as a string. The successful push then ends with differing effects.
+  caseTest(TASK, "a triangular push of a branch name with $& reports success and the new tracking ref", SHELL, async () => {
+    const name = "a$&b";
+    const a = own("topic", [[`branch.${name}.remote`, "origin"], [`branch.${name}.merge`, "refs/heads/topic"], [`branch.${name}.pushRemote`, "second"]]);
+    gitRun(a.h, a.repo, ["checkout", "-q", "-b", name, "--no-track"]);
+    await withSync("t034-dollar", async (service) => {
+      const r = await register(service, a.repo);
+      const review = await reviewed(service, r, { action: "push" });
+      const response = await sync(service, r, review.syncReviewToken);
+      const head = revParse(a.h, a.repo, "HEAD");
+      expect(refMap(a.h, a.remotes.second!)[`refs/heads/${name}`]).toBe(head);
+      expect({ ...outcome(response), newObjectId: response.result?.push?.newObjectId }).toEqual({ ...SUCCEEDED, newObjectId: head });
     });
   }, TIMEOUT_MS);
 

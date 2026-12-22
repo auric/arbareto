@@ -20,7 +20,7 @@ import { fixtureDir, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { workingFileDigests } from "../git/git-oracle";
 import { buildHistory } from "../git/history-diff-fixtures";
-import { headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMUM, type Density, type Size } from "../../src/frontend/layout/profiles";
+import { clampPanes, headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMUM, type Density, type Size } from "../../src/frontend/layout/profiles";
 import { connectPage, freePort, holdIpc, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
 import { copyMr, ensureMr } from "./commit-menu-fixture";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
@@ -678,6 +678,52 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       }
     },
     caseTimeout(40),
+  );
+
+  test.skipIf(reason !== null)(
+    "UX1: with one notice row, the Changes list of the Commit view shows three whole file rows at 1280x640 and 900x600 (at a larger text size, the whole rows that `clampPanes` leaves), and the message field keeps two lines",
+    async () => {
+      const repo = copyMr(GIT!, ensureMr(GIT!), "ux1-rows");
+      const names = Array.from({ length: 5 }, (_, i) => `ux1-${i + 1}.txt`);
+      for (const name of names) write(repo, name, "old\n");
+      git(repo, ["--literal-pathspecs", "add", "--", ...names]);
+      git(repo, ["commit", "-q", "--no-verify", "-m", "ux1 base"]);
+      for (const name of names) write(repo, name, "new\n");
+      // An index gitlink without a `.git` entry at its path gives the submodule row (status.ts `submoduleNotice`).
+      git(repo, ["update-index", "--add", "--cacheinfo", `160000,${git(repo, ["rev-parse", "HEAD"]).trim()},ux1-sub`]);
+      const s = await session("ux1", repo);
+      try {
+        const c = s.c;
+        await toCommitView(s.app.pid);
+        await until<boolean>(c, "the submodule notice row", `!!document.querySelector('[data-slot="notice-band"] [data-slot=submodule-notice]')`, (v) => v, ACTION_WAIT_MS);
+        await until<boolean>(c, "the ux1 rows", `!!(${changesRow(names[4]!)})`, (v) => v, ACTION_WAIT_MS);
+        const READ = `(() => {
+          const list = document.querySelector('[data-file-tree=changes]');
+          // A row counts only when its whole box is inside each ancestor that can clip it.
+          const clips = []; for (let e = list; e; e = e.parentElement) if (getComputedStyle(e).overflowY !== 'visible') { const top = e.getBoundingClientRect().top + e.clientTop; clips.push([top, top + e.clientHeight]); }
+          const inside = (e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && clips.every(([top, bottom]) => r.top >= top - 0.5 && r.bottom <= bottom + 0.5); };
+          const field = document.querySelector('[data-section=composer] textarea'); const css = getComputedStyle(field);
+          return { w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, density: document.documentElement.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale')), rows: [...list.querySelectorAll('[role=treeitem]')].filter(inside).length, list: list.clientHeight, heading: Math.max(...[...document.querySelectorAll('[data-list-heading=Changes], [data-list-heading=Staged]')].map((e) => e.parentElement.getBoundingClientRect().height + e.parentElement.parentElement.offsetHeight - e.parentElement.parentElement.clientHeight)), field: field.clientHeight, line: Number.parseFloat(css.lineHeight) };
+        })()`;
+        type Read = { w: number; h: number; profile: string | null; density: Density; scale: number; rows: number; list: number; heading: number; field: number; line: number };
+        const checks: Record<string, unknown> = {};
+        for (const [width, height] of [[1280, 640], [900, 600]] as const) {
+          await c.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
+          await until<Read>(c, `the ${width}x${height} layout`, READ, (v) => v.w === width && v.h === height && v.profile === "constrained");
+          await settle(c);
+          const read = await c.evaluate<Read>(READ);
+          const m = metrics(read.density, read.scale);
+          const { fileBand } = clampPanes({ client: { width, height }, textScale: read.scale, density: read.density, bandRows: 1, statusArea: 0, fileBand: 0, tray: 0, listHeading: read.heading });
+          const want = read.scale === 1 ? 3 : Math.floor((fileBand! - 8 - m.button - Math.max(m.paneHeading, read.heading)) / m.row + 1e-3);
+          console.log(`UX1_ROWS ${width}x${height}: ${js(read)} want=${want}`);
+          checks[`${width}x${height}`] = { wholeRows: read.rows >= want, twoLines: read.field >= Math.floor(2 * read.line + 8) };
+        }
+        expect(checks).toEqual({ "1280x640": { wholeRows: true, twoLines: true }, "900x600": { wholeRows: true, twoLines: true } });
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(20),
   );
 
   test.skipIf(reason !== null)(

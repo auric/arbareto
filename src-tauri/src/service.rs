@@ -39,7 +39,8 @@ use crate::schema::trust_reply::ConfirmRunReplyResult;
 use crate::schema::{self, reply, trust_request::TrustRequest};
 use crate::settings::{
     self, BackgroundFetch, BackgroundRemotes, Confirm, Damaged, KeyFile, Marker, Markers, SavedGit,
-    Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice, SyncSettings, Trust,
+    Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice, SyncSettings,
+    TerminalChoice, Trust,
 };
 use crate::spawn::{Input, SpawnRequest, spawn};
 use crate::update_check::{self, Step};
@@ -274,6 +275,14 @@ impl Service {
                 .as_ref()
                 .and_then(|me| me.stores.get())
                 .map(|stores| lock(&stores.settings).sync.clone())
+                .unwrap_or_default()
+        }));
+        let me = Arc::downgrade(&service);
+        service.requests.set_terminal_choice(Box::new(move || {
+            me.upgrade()
+                .as_ref()
+                .and_then(|me| me.stores.get())
+                .map(|stores| lock(&stores.settings).terminal)
                 .unwrap_or_default()
         }));
         let me = Arc::downgrade(&service);
@@ -824,11 +833,7 @@ impl NativeFirst for Service {
         }
         let stores = self.stores.get().ok_or(UNAVAILABLE)?;
         if operation == "setUpdateCheck" {
-            let enabled = update_check::set(env!("ARBARETO_RELEASE_CHANNEL"), payload)?;
-            let mut settings = lock(&stores.settings);
-            settings.update_check = enabled;
-            let _ = settings::save(&stores.settings_path, &settings);
-            return Ok(Some(json!({ "ok": true })));
+            return set_update_check(stores, env!("ARBARETO_RELEASE_CHANNEL"), payload);
         }
         native_answer(
             stores,
@@ -986,6 +991,19 @@ fn push_background(signal: Value, sent: &mut Option<Value>, write: &dyn Fn(Value
     }
 }
 
+/// Stores `change` in the settings file, then in memory. A failed save changes neither.
+fn save_changed(stores: &Stores, change: impl FnOnce(&mut Settings)) -> Result<(), &'static str> {
+    let mut settings = lock(&stores.settings);
+    let mut next = settings.clone();
+    change(&mut next);
+    settings::save(&stores.settings_path, &next).map_err(|_| "SETTINGS_NOT_SAVED")?;
+    *settings = next;
+    Ok(())
+}
+
+/// Feature 003 plan.md D12: the title of the `chooseCloneParent` picker.
+const CLONE_PARENT_TITLE: &str = "Select the parent folder for the clone";
+
 /// The native answer of `listRecentRepositories` and `removeRecentRepository` (contract §3). No folder check and no process.
 /// Feature 003 contract Δ3: the six settings operations. `Ok(None)` is a canceled picker.
 /// Feature 004 contract Δ3: `setSwitchChoice` stores data-model §13 `switchChoice` and answers the same settings result.
@@ -1006,6 +1024,18 @@ fn answer(
         settings.switch_choice = choice;
         let _ = settings::save(&stores.settings_path, &settings);
         return Ok(Some(settings_result(&settings)));
+    }
+    // Feature 018 contract Δ3 and data-model §2. The font entries join with their settings (T031 to T034).
+    if operation == "readToolSettings" {
+        let settings = lock(&stores.settings);
+        return Ok(Some(
+            json!({ "terminal": settings.terminal.text(), "updateCheck": settings.update_check }),
+        ));
+    }
+    if operation == "setTerminal" {
+        let terminal = TerminalChoice::parse(&payload["terminal"]).ok_or(INVALID)?;
+        save_changed(stores, |settings| settings.terminal = terminal)?;
+        return Ok(Some(json!({ "ok": true })));
     }
     // Feature 027 contract Δ2 `setBackgroundFetch`: data-model §1. A value outside its range writes nothing.
     if operation == "setBackgroundFetch" {
@@ -1039,6 +1069,11 @@ fn answer(
         settings.spelling = spelling;
         let _ = settings::save(&stores.settings_path, &settings);
         return Ok(Some(settings_result(&settings)));
+    }
+    // Feature 003 contract Δ3 `chooseCloneParent`. The picker shows without the settings lock.
+    if operation == "chooseCloneParent" {
+        let chosen = dialogs::choose_folder(native, CLONE_PARENT_TITLE)?;
+        return Ok(chosen.map(|path| json!({ "path": path })));
     }
     if !matches!(
         operation,
@@ -1099,6 +1134,17 @@ fn licence_link(launcher: &dyn Launcher, payload: &Value) -> Result<Option<Value
         "DICTIONARY_UNAVAILABLE",
         json!({ "reason": "link", "url": url }),
     ))
+}
+
+/// Feature 018 contract Δ3 `setUpdateCheck`. `channel` is the build channel.
+fn set_update_check(
+    stores: &Stores,
+    channel: &str,
+    payload: &Value,
+) -> Result<Option<Value>, Ended> {
+    let enabled = update_check::set(channel, payload)?;
+    save_changed(stores, |settings| settings.update_check = enabled)?;
+    Ok(Some(json!({ "ok": true })))
 }
 
 /// Feature 018 plan.md D8: the setting and the build channel decide before any service call. `channel` is the build channel.
@@ -1314,7 +1360,9 @@ fn prepare(
         "importDictionary" => {
             let language = payload["language"].as_str().ok_or(INVALID)?;
             let entry = settings::catalog().entry(language).ok_or(INVALID)?;
-            let Some(folder) = dialogs::choose_dictionary_folder(native, &entry.name)? else {
+            let title = format!("Choose the folder with the {} dictionary files", entry.name);
+            // The service reads a WSL folder through its UNC path (feature 006 plan.md D6), so no route rule applies.
+            let Some(folder) = dialogs::choose_folder(native, &title)? else {
                 return Ok(None);
             };
             return Ok(Some(Prepared {
@@ -1764,6 +1812,10 @@ mod tests {
             self.fake.pick_parent_folder()
         }
         fn pick_titled_folder(&self, title: &str) -> Result<Option<PathBuf>, &'static str> {
+            assert!(
+                self.stores.settings.try_lock().is_ok(),
+                "the settings lock is free while the picker is open"
+            );
             self.fake.pick_titled_folder(title)
         }
         fn pick_file(&self, kind: dialogs::FileKind) -> Result<Option<PathBuf>, &'static str> {
@@ -3058,17 +3110,112 @@ mod tests {
         found
     }
 
+    /// The re-executed test process sees only owned configuration homes. So a handler that writes Git configuration cannot reach the files of the user.
+    const CONFIG_HOME: &str = "ARBARETO_T098_HOME";
+
     #[test]
     fn set_default_pull_action_writes_only_the_settings_file_and_no_git_configuration() {
+        if let Some(home) = std::env::var_os(CONFIG_HOME) {
+            return default_pull_action_keeps_configuration(Path::new(&home));
+        }
+        let fixture = Fixture::new();
+        let home = fixture.path("home");
+        let repo = home.join("repo");
+        std::fs::create_dir_all(&repo).expect("repo");
+        let mut command = std::process::Command::new(std::env::current_exe().expect("test binary"));
+        // An inherited `GIT_DIR` or `GIT_CONFIG_*` would send the writes of the fixture Git to a repository of the user.
+        for (name, _) in std::env::vars_os() {
+            if crate::env_sanitize::name_starts_with(&name, "GIT_") {
+                command.env_remove(name);
+            }
+        }
+        let mut child = command
+            .args([
+                "--exact",
+                "service::tests::set_default_pull_action_writes_only_the_settings_file_and_no_git_configuration",
+                "--nocapture",
+            ])
+            .current_dir(&repo)
+            .env(CONFIG_HOME, &home)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("XDG_CONFIG_HOME", home.join("xdg"))
+            .env("GIT_CONFIG_SYSTEM", home.join("system.gitconfig"))
+            .env("GIT_CONFIG_GLOBAL", home.join("global.gitconfig"))
+            .spawn()
+            .expect("start the test process");
+        let mut status = None;
+        eventually(Duration::from_secs(60), || {
+            status = child.try_wait().expect("status");
+            status.is_some()
+        });
+        if status.is_none() {
+            child.kill().expect("end the test process");
+            child.wait().expect("the end of the test process");
+        }
+        assert!(status.is_some_and(|status| status.success()), "{status:?}");
+        // libtest exits with 0 when `--exact` matches no test.
+        assert!(home.join("done").is_file(), "the child ran no check");
+    }
+
+    /// FR-056: the configuration files of each scope keep their bytes, and an absent file stays absent.
+    fn default_pull_action_keeps_configuration(home: &Path) {
         let shell = Shell::new();
-        std::fs::write(
-            shell.fixture.path("global.gitconfig"),
-            "[pull]\n\trebase = false\n",
-        )
-        .expect("global");
-        let git = shell.folder(r"repo\.git");
-        std::fs::write(git.join("config"), "[core]\n\tbare = false\n").expect("local");
-        let before = files(&shell.fixture.0);
+        let repo = home.join("repo");
+        let program = std::env::var_os("ARBARETO_TEST_GIT").unwrap_or_else(|| "git".into());
+        let git = |arguments: &[&str]| -> Option<Vec<u8>> {
+            let output = match std::process::Command::new(&program)
+                .arg("-C")
+                .arg(&repo)
+                .args(arguments)
+                .output()
+            {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    println!("SKIP: Git executable absent");
+                    return None;
+                }
+                output => output.expect("git"),
+            };
+            assert!(output.status.success(), "{arguments:?}: {output:?}");
+            Some(output.stdout)
+        };
+        for (path, text) in [
+            ("system.gitconfig", "[core]\n\tlongpaths = true\n"),
+            ("global.gitconfig", "[pull]\n\trebase = false\n"),
+            (".gitconfig", "[pull]\n\trebase = true\n"),
+            (r"xdg\git\config", "[pull]\n\tff = only\n"),
+        ] {
+            let path = home.join(path);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+            std::fs::write(path, text).expect("configuration");
+        }
+        if git(&["init", "-q"]).is_some() {
+            git(&["config", "extensions.worktreeConfig", "true"]);
+            git(&["config", "--worktree", "core.quotePath", "false"]);
+            let listed = git(&["config", "list", "--show-scope", "--show-origin", "-z"])
+                .map(|bytes| String::from_utf8(bytes).expect("UTF-8"))
+                .expect("list");
+            let owned: Vec<PathBuf> = files(home)
+                .iter()
+                .map(|(path, _)| std::fs::canonicalize(path).expect("owned file"))
+                .collect();
+            let mut found = std::collections::BTreeSet::new();
+            let fields: Vec<&str> = listed.split_terminator('\0').collect();
+            for entry in fields.chunks(3) {
+                // Git gives the origin of a repository file relative to the `-C` folder.
+                let path = repo.join(entry[1].strip_prefix("file:").expect("a file origin"));
+                let path = std::fs::canonicalize(path).expect("origin");
+                assert!(owned.contains(&path), "{} is not owned", path.display());
+                found.insert((entry[0], path));
+            }
+            let scopes: Vec<&str> = found.iter().map(|(scope, _)| *scope).collect();
+            assert_eq!(scopes, ["global", "local", "system", "worktree"]);
+        } else {
+            std::fs::create_dir(repo.join(".git")).expect("folder");
+            std::fs::write(repo.join(r".git\config"), "[core]\n\tbare = false\n").expect("local");
+        }
+        let before = files(home);
+        let settings_files = files(&shell.fixture.0);
         for action in settings::PULL_ACTIONS {
             let answered = answer(
                 &shell.stores,
@@ -3087,8 +3234,17 @@ mod tests {
                     .default_pull_action,
                 action
             );
+            assert!(
+                files(home) == before,
+                "{action}: a Git configuration file changed"
+            );
         }
-        assert_eq!(files(&shell.fixture.0), before, "no other file changed");
+        assert_eq!(
+            files(&shell.fixture.0),
+            settings_files,
+            "no other file changed"
+        );
+        std::fs::write(home.join("done"), "").expect("marker");
     }
 
     #[test]
@@ -3146,6 +3302,39 @@ mod tests {
                 .default_clone_folder,
             Some(folder)
         );
+    }
+
+    /// Contract Δ3 `chooseCloneParent`: the picker shows without the settings lock, and the answer stores nothing.
+    #[test]
+    fn the_clone_parent_picker_holds_no_settings_lock_and_stores_nothing() {
+        let shell = Shell::new();
+        let choose = |native: &dyn Native| {
+            answer(&shell.stores, native, &[], "chooseCloneParent", &json!({}))
+        };
+        for folder in [r"D:\src", r"\\wsl.localhost\Ubuntu\home\u"] {
+            let native = MoveDuringPick {
+                fake: Fake {
+                    folder: Some(PathBuf::from(folder)),
+                    ..Fake::default()
+                },
+                stores: &shell.stores,
+                remote: "",
+                to: None,
+            };
+            assert_eq!(choose(&native), Ok(Some(json!({ "path": folder }))));
+            assert_eq!(native.fake.calls(), ["pick_titled_folder"]);
+            assert_eq!(
+                *native.fake.titles.borrow(),
+                ["Select the parent folder for the clone"]
+            );
+        }
+        assert_eq!(choose(&Fake::default()), Ok(None));
+        let refused = Fake {
+            folder: Some(PathBuf::from(r"\\?\D:\src")),
+            ..Fake::default()
+        };
+        assert_eq!(choose(&refused), Err(INVALID.into()));
+        assert!(!shell.stores.settings_path.exists(), "nothing is stored");
     }
 
     // ---- Feature 004 native steps (contract Δ1, Δ3, data-model §13) ----
@@ -3462,6 +3651,65 @@ mod tests {
                 &json!({ "choice": "discard" })
             ),
             Err(Ended::Rejected("INVALID_REQUEST"))
+        );
+    }
+
+    /// Feature 018 contract Δ3 and T029: `setTerminal` stores one of the four choices, and `readToolSettings` answers data-model §2.
+    #[test]
+    fn set_terminal_stores_the_choice_that_read_tool_settings_answers() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let shell = Shell::new();
+        let send = |operation: &str, payload: Value| {
+            answer(&shell.stores, &Fake::default(), &[], operation, &payload)
+        };
+        assert_eq!(
+            send("readToolSettings", json!({})),
+            Ok(Some(
+                json!({ "terminal": "windowsTerminal", "updateCheck": false })
+            ))
+        );
+        for terminal in ["pwsh", "windowsPowerShell", "gitBash", "windowsTerminal"] {
+            assert_eq!(
+                send("setTerminal", json!({ "terminal": terminal })),
+                Ok(Some(json!({ "ok": true })))
+            );
+            assert_eq!(
+                send("readToolSettings", json!({})),
+                Ok(Some(json!({ "terminal": terminal, "updateCheck": false })))
+            );
+            let stored = settings::load(&shell.stores.settings_path).terminal;
+            assert_eq!(stored.text(), terminal);
+        }
+        for payload in [json!({ "terminal": "cmd.exe" }), json!({})] {
+            assert_eq!(
+                send("setTerminal", payload),
+                Err(Ended::Rejected("INVALID_REQUEST"))
+            );
+        }
+    }
+
+    /// A choice that the settings file does not hold is no choice. A folder at the file path makes the save fail.
+    #[test]
+    fn a_failed_save_refuses_the_terminal_and_the_update_choice_and_keeps_the_old_ones() {
+        let shell = Shell::new();
+        let _ = std::fs::remove_file(&shell.stores.settings_path);
+        std::fs::create_dir_all(&shell.stores.settings_path).expect("folder");
+        let send = |operation: &str, payload: Value| {
+            answer(&shell.stores, &Fake::default(), &[], operation, &payload)
+        };
+        assert_eq!(
+            send("setTerminal", json!({ "terminal": "pwsh" })),
+            Err(Ended::Rejected("SETTINGS_NOT_SAVED"))
+        );
+        assert_eq!(
+            set_update_check(&shell.stores, "preview", &json!({ "enabled": true })),
+            Err(Ended::Rejected("SETTINGS_NOT_SAVED"))
+        );
+        assert_eq!(
+            send("readToolSettings", json!({})),
+            Ok(Some(
+                json!({ "terminal": "windowsTerminal", "updateCheck": false })
+            ))
         );
     }
 

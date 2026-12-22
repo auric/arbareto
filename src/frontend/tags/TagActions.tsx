@@ -5,11 +5,12 @@ import { useRef, useState, type ReactNode } from "react";
 import type { RefEntry } from "../../contracts/envelope";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { refusalText } from "../branches/texts";
+import { staleText } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import type { useSync } from "../sync/useSync";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { RemoteTagDeleteConfirm } from "./RemoteTagDeleteConfirm";
 import { TagDeleteConfirm, type DeleteTagPlan } from "./TagDeleteConfirm";
 import { useTagMenu, type TagAction, type TagMenuProps } from "./TagMenu";
@@ -67,12 +68,12 @@ function deleteReviewedOf(response: BridgeResponse): { token: string; plan: Dele
   const r = response.result;
   return response.state === "succeeded" && isObject(r) && typeof r.workbenchToken === "string" && isObject(r.plan) && isObject(r.plan.tag) && typeof r.plan.onlyHere === "number" ? { token: r.workbenchToken, plan: r.plan as DeleteTagPlan } : null;
 }
-/** Plan.md D2: G9 for a confirmed delete, G10 for `STALE_REVIEW` `tag-changed`, G57 for a token that the service does not hold. Other results keep the 001 status line. */
+/** Plan.md D2: G9 for a confirmed delete, G10 for `STALE_REVIEW` `tag-changed`, G57 for a token that the service does not hold. Another stale run gives the general text. Other results keep the 001 status line. */
 function deleteOutcome(response: BridgeResponse, name: string): string | undefined {
   if (response.state === "succeeded") return TAG_DELETE.deleted(name);
   if (response.code === "UNKNOWN_TARGET") return EXPIRED(TAG_DELETE.button);
   const reason = isObject(response.result) ? response.result.reason : undefined;
-  return response.code === "STALE_REVIEW" && reason === "tag-changed" ? TAG_DELETE.changed : undefined;
+  return response.code === "STALE_REVIEW" && reason === "tag-changed" ? TAG_DELETE.changed : (staleText(response) ?? undefined);
 }
 
 /** The tag menu of the References sidebar and the Delete tag, Push tag, and Delete tag on remote flows. */
@@ -109,11 +110,8 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
       const mine = ++seq.current;
       onNotice(null);
       if (action === "delete") {
-        const t = target();
-        if (t === null) return;
-        // The second review takes the generation of the full read after the approval.
-        const response = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, { action: "delete-tag", ref: tagRef(entry) }), WORKBENCH_TRUST["delete-tag"], askTrust);
-        if (mine !== seq.current) return;
+        const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, { action: "delete-tag", ref: tagRef(entry) }), WORKBENCH_TRUST["delete-tag"], askTrust);
+        if (response === null || mine !== seq.current) return;
         const reviewed = deleteReviewedOf(response);
         if (reviewed === null) return onNotice(tagRefusal(response) ?? refusalText(response, entry.name));
         return setOverlay({ kind: "delete", entry, anchor, ...reviewed });

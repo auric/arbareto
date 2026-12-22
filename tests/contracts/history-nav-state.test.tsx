@@ -252,6 +252,304 @@ describe("Go to commit (FR-013, FR-014, plan.md D3)", () => {
   });
 });
 
+describe("the newest selection action wins (T050, T057)", () => {
+  for (const mode of ["full", "filter"] as const)
+    test(`a selection during the last read of End in the ${mode} list wins`, async () => {
+      const { view } = await opened({ matches: () => true });
+      if (mode === "filter") await view.search("Commit", "filter");
+      await settle();
+      const end = view.end();
+      view.select(oid(3), 3, undefined, false, "step");
+      await end;
+      await settle();
+      expect(selected(view)).toBe(oid(3));
+      await view.end();
+      expect(selected(view)).toBe(oid(9));
+    });
+
+  test("a selection during the End load wins, the load goes on, and a second End during that load selects the last row", async () => {
+    const { fake, view } = await opened({ total: 1000, hold: { load: true } });
+    void view.end();
+    await settle();
+    view.select(oid(3), 3, undefined, false, "step");
+    fake.release();
+    await settle();
+    expect(selected(view)).toBe(oid(3));
+    expect(view.getState().complete).toBe(true);
+
+    const again = await opened({ total: 1000, hold: { load: true } });
+    void again.view.end();
+    await settle();
+    again.view.select(oid(3), 3, undefined, false, "step");
+    void again.view.end();
+    await settle();
+    expect(again.fake.of("loadHistory")).toHaveLength(1);
+    again.fake.release();
+    await settle();
+    expect(selected(again.view)).toBe(oid(999));
+  });
+
+  // Rows 0, 2, 4, 6, and 8 match. In the filter list, row k is commit 2k.
+  for (const mode of ["highlight", "filter"] as const)
+    describe(`Next and Previous match in the ${mode === "filter" ? "filter" : "full"} list`, () => {
+      const index = (i: number) => (mode === "filter" ? i / 2 : i);
+      async function searched() {
+        const o = await opened({ matches: (i) => i % 2 === 0 });
+        await o.view.search("Commit", mode);
+        await settle();
+        o.view.select(oid(2), index(2));
+        return o;
+      }
+
+      test("a click during the match read wins, and the match that ends later changes nothing", async () => {
+        const { fake, view } = await searched();
+        const read = fake.bridge.readHistoryRows;
+        let release = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+        fake.bridge.readHistoryRows = async (target, payload) => (await held, read(target, payload));
+        const match = view.match("next");
+        await settle();
+        view.select(oid(8), index(8));
+        release();
+        await match;
+        await settle();
+        expect(selected(view)).toBe(oid(8));
+        expect(view.getState()).toMatchObject({ waiting: false, matchEnd: null });
+      });
+
+      test("two fast match keys move twice, and a match wins over an earlier End", async () => {
+        const { view } = await searched();
+        await Promise.all([view.match("next"), view.match("next")]);
+        expect(selected(view)).toBe(oid(6));
+        await Promise.all([view.match("previous"), view.match("previous")]);
+        expect(selected(view)).toBe(oid(2));
+        await Promise.all([view.end(), view.match("next")]);
+        await settle();
+        expect(selected(view)).toBe(oid(4));
+      });
+    });
+
+  /** The entries `first`, `second`, and row 1 in a view that holds 10 rows again. */
+  async function twoTargets(first: number, second: number) {
+    const o = await opened({ total: 5000, hold: { load: true } });
+    for (const i of [first, second, 1]) o.view.select(oid(i), i);
+    return o;
+  }
+
+  test("two fast Back moves: a first target that ends after the second does not win", async () => {
+    const { fake, view } = await twoTargets(2, 4000);
+    const first = view.back();
+    await settle();
+    expect(fake.held()).toBe(1);
+    const second = view.back();
+    await settle();
+    fake.release();
+    expect([await first, await second]).toEqual([null, "found"]);
+    await settle();
+    expect(position(view)).toBe(0);
+    expect(selected(view)).toBe(oid(2));
+  });
+
+  test("two fast Back moves that both need a load select the second target", async () => {
+    const { fake, view } = await twoTargets(4000, 500);
+    void view.back();
+    await settle();
+    const second = view.back();
+    await settle();
+    // The second move waits for the running load. Its own load starts after it.
+    expect(fake.of("loadHistory")).toHaveLength(1);
+    fake.release();
+    await settle();
+    expect(fake.of("loadHistory")).toHaveLength(2);
+    fake.release();
+    expect(await second).toBe("found");
+    expect(position(view)).toBe(0);
+    expect(selected(view)).toBe(oid(4000));
+  });
+
+  test("a selection during the first read of Back wins", async () => {
+    const { view } = await opened();
+    for (const i of [1, 2]) view.select(oid(i), i);
+    const back = view.back();
+    view.select(oid(5), 5);
+    expect(await back).toBeNull();
+    expect(selected(view)).toBe(oid(5));
+  });
+
+  test("a selection during a Back load wins, and Cancel of the load ends a waiting move", async () => {
+    const { fake, view } = await twoTargets(4000, 500);
+    void view.back();
+    await settle();
+    view.select(oid(3), 3);
+    fake.release();
+    await settle();
+    expect(selected(view)).toBe(oid(3));
+
+    const other = await twoTargets(4000, 500);
+    void other.view.back();
+    await settle();
+    const second = other.view.back();
+    await settle();
+    other.view.stopLoad();
+    expect(await second).toBe("unknown");
+    expect(other.fake.of("loadHistory")).toHaveLength(1);
+    expect(selected(other.view)).toBe(oid(1));
+  });
+});
+
+describe("one turn rule for each action that selects after a read (review of T050 and T057)", () => {
+  /** Holds each call of one bridge operation that passes `when`, until the returned release runs. */
+  function hold(fake: ReturnType<typeof createFake>, operation: "readHistoryRows" | "openHistory" | "resolveRevision", when: (payload: never) => boolean = () => true) {
+    const bridge = fake.bridge as unknown as Record<string, (target: unknown, payload: never, onProgress: unknown) => Promise<unknown>>;
+    const call = bridge[operation]!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    bridge[operation] = async (target, payload, onProgress) => {
+      if (when(payload)) await held;
+      return call(target, payload, onProgress);
+    };
+    return release;
+  }
+
+  test("a later action ends the waiting state of a match, also when it finds no earlier match", async () => {
+    const { view } = await opened({ total: 100, loaded: 10, matches: (i) => i === 50, hold: { search: true } });
+    view.select(oid(5), 5);
+    void view.search("Commit", "highlight");
+    await settle();
+    void view.match("next");
+    await settle();
+    expect(view.getState().waiting).toBe(true);
+    view.select(oid(0), 0);
+    expect(view.getState().waiting).toBe(false);
+    await view.match("previous");
+    expect(view.getState()).toMatchObject({ waiting: false, matchEnd: "first" });
+  });
+
+  test("a repository open ends a running Back: no notice and no selection in the new repository", async () => {
+    const { fake, view } = await opened({ total: 1000, loaded: 10, hold: { load: true } });
+    for (const i of [2000, 1]) view.select(oid(i), i);
+    const back = view.back();
+    await settle();
+    expect(fake.held()).toBe(1);
+    fake.setTotal(10);
+    await view.open("all", false);
+    // The old load ends after the new view is complete.
+    fake.release();
+    expect(await back).toBeNull();
+    await settle();
+    expect(view.getState()).toMatchObject({ notice: null, selection: null });
+  });
+
+  test("a repository open or close ends a running resolve, and a later selection does too", async () => {
+    for (const later of [(v: HistoryView) => v.open("all", false), async (v: HistoryView) => v.close(), async (v: HistoryView) => v.select(oid(4), 4)]) {
+      const { fake, view } = await opened();
+      const release = hold(fake, "resolveRevision");
+      const outcome = view.resolve(hex(7));
+      await later(view);
+      release();
+      expect(await outcome).toEqual({ state: "canceled" });
+    }
+  });
+
+  test("a click during the last row read of a find wins", async () => {
+    const { fake, view } = await opened();
+    view.demand(0, 9, false, 9);
+    await settle();
+    const release = hold(fake, "readHistoryRows", (p: { text: string }) => p.text === "none");
+    const found = view.find("commit 7", 0);
+    await settle();
+    expect(fake.of("findHistoryRow")).toHaveLength(1);
+    view.select(oid(3), 3);
+    release();
+    expect(await found).toEqual({ state: "canceled" });
+    expect(selected(view)).toBe(oid(3));
+  });
+
+  test("a click during the open of a notice action wins", async () => {
+    const { fake, view } = await opened();
+    await view.setFirstParent(true);
+    await view.goToOid(oid(50));
+    expect(view.getState().notice).toMatchObject({ causes: ["firstParent"] });
+    fake.setTotal(100);
+    fake.setLoaded(100);
+    const release = hold(fake, "openHistory");
+    const action = view.applyNotice("firstParent");
+    await settle();
+    view.select(oid(3), 3);
+    release();
+    expect(await action).toBeNull();
+    await settle();
+    expect(selected(view)).toBe(oid(3));
+  });
+
+  test("a click during the fallback reads of a Refresh wins", async () => {
+    const { fake, view } = await opened();
+    view.select(oid(50), 50);
+    const release = hold(fake, "readHistoryRows", (p: { at: { oid?: string } }) => p.at.oid === oid(0));
+    const refresh = view.refresh();
+    await settle();
+    view.select(oid(3), 3);
+    release();
+    await refresh;
+    expect(selected(view)).toBe(oid(3));
+  });
+
+  for (const [name, act] of [
+    ["a find without a match", async (v: HistoryView) => expect(await v.find("no such commit", 0)).toMatchObject({ state: "none" })],
+    ["a Go to with a bad name", async (v: HistoryView) => expect(await v.resolve("no-such-ref")).toMatchObject({ state: "refused" })],
+  ] as const)
+    test(`${name} during the fallback reads of a Refresh keeps the fallback`, async () => {
+      const { fake, view } = await opened();
+      view.select(oid(50), 50);
+      const release = hold(fake, "readHistoryRows", (p: { at: { oid?: string } }) => p.at.oid === oid(0));
+      const refresh = view.refresh();
+      await settle();
+      await act(view);
+      expect(selected(view)).toBe(oid(50));
+      release();
+      await refresh;
+      expect(selected(view)).toBe(oid(0));
+    });
+
+  test("End during a Go to load waits for it, and then selects the last row", async () => {
+    const { fake, view } = await opened({ total: 5000, loaded: 10, hold: { load: true } });
+    const go = view.goToOid(oid(500));
+    await settle();
+    const end = view.end();
+    await settle();
+    expect(fake.of("loadHistory")).toHaveLength(1);
+    fake.release();
+    expect(await go).toBeNull();
+    await settle();
+    expect(fake.of("loadHistory").map((c) => c.need)).toEqual([{ oid: oid(500) }, { end: true }]);
+    fake.release();
+    await end;
+    expect(selected(view)).toBe(oid(4999));
+  });
+
+  for (const [name, start] of [["End", (v: HistoryView) => v.end()], ["Go to", (v: HistoryView) => v.goToOid(oid(4000))]] as const)
+    for (const next of ["open", "close"] as const)
+      test(`${name} that waits for a canceled scroll load starts nothing after a repository ${next}`, async () => {
+        const { fake, view } = await opened({ total: 5000, loaded: 200, hold: { load: true } });
+        view.demand(0, 199, true, 199);
+        await settle();
+        expect(view.getState().load?.kind).toBe("scroll");
+        // The cancel reaches the bridge, and its answer comes after the switch.
+        const answer = fake.bridge.cancel;
+        fake.bridge.cancel = async () => ({ requestId: "r", state: "succeeded", result: {} });
+        const action = start(view);
+        await settle();
+        fake.bridge.cancel = answer;
+        if (next === "open") await view.open("all", false);
+        else view.close();
+        fake.release();
+        await action;
+        await settle();
+        expect(fake.of("loadHistory")).toHaveLength(1);
+        expect(view.getState()).toMatchObject({ load: null, selection: null, notice: null });
+      });
+});
+
 describe("Back and Forward targets (FR-024, FR-025)", () => {
   test("a target that the shown list does not hold moves the position, keeps the selection, and shows the notice", async () => {
     const { view } = await opened({ matches: (i) => i % 2 === 0 });

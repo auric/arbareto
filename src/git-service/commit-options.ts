@@ -21,7 +21,7 @@ import { environmentValue, lastBool, type ConfigEntry, type ServiceEnvironment, 
 const NUL = 0x00;
 
 export type IdentityKey = (typeof IDENTITY_KEYS)[number];
-export type IdentityValue = { name: string; email: string; nameKey: string; emailKey: string } | { missing: "name" | "email" | "both"; keys: IdentityKey[] };
+export type IdentityValue = { name: string; email: string; nameKey: string; emailKey: string } | { missing: "name" | "email" | "both"; keys: IdentityKey[]; unusable?: IdentityKey[] };
 export interface CommitIdentity {
   author: IdentityValue;
   committer: IdentityValue;
@@ -43,19 +43,19 @@ function lastValue(entries: readonly ConfigEntry[], key: string): string | null 
 // Git can build a name or an email from the system, so Arbareto refuses that case.
 // Git refuses an empty name and uses an empty email as-is. `missing` names the source that blocks Git.
 // `environment` is null for a WSL repository: the shell sends an empty `WSLENV`, so no Windows variable reaches a distro Git.
-export function identityField(entries: readonly ConfigEntry[], environment: ServiceEnvironment | null, role: "author" | "committer", field: "name" | "email"): { value: string; key: string } | { missing: IdentityKey } {
+export function identityField(entries: readonly ConfigEntry[], environment: ServiceEnvironment | null, role: "author" | "committer", field: "name" | "email"): { value: string; key: string } | { missing: IdentityKey; unusable?: true } {
   const env = (name: string) => (environment === null ? undefined : environmentValue(environment, name));
-  const usable = (value: string, key: IdentityKey) => (value === "" && field === "name" ? { missing: key } : { value, key });
+  const usable = (value: string, key: IdentityKey) => (value === "" && field === "name" ? { missing: key, unusable: true as const } : { value, key });
   const variable = `GIT_${role.toUpperCase()}_${field.toUpperCase()}` as IdentityKey;
   const fromEnv = env(variable);
   if (fromEnv !== undefined) return usable(fromEnv, variable);
   const ownKey = `${role}.${field}` as IdentityKey;
   const own = lastValue(entries, ownKey);
-  if (own === null) return { missing: ownKey };
+  if (own === null) return { missing: ownKey, unusable: true };
   if (own !== undefined && own !== "") return { value: own, key: ownKey };
   const userKey = `user.${field}` as IdentityKey;
   const user = lastValue(entries, userKey);
-  if (user === null) return { missing: userKey };
+  if (user === null) return { missing: userKey, unusable: true };
   if (user !== undefined) return usable(user, userKey);
   if (field === "name") return { missing: userKey };
   if (lastValue(entries, "author.email") !== undefined || lastValue(entries, "committer.email") !== undefined) return { value: "", key: userKey };
@@ -70,8 +70,9 @@ export function identityOf(entries: readonly ConfigEntry[], environment: Service
     const name = identityField(entries, environment, role, "name");
     const email = identityField(entries, environment, role, "email");
     if ("value" in name && "value" in email) return { name: name.value, email: email.value, nameKey: name.key, emailKey: email.key };
-    if ("missing" in name && "missing" in email) return { missing: "both", keys: [name.missing, email.missing] };
-    return "missing" in name ? { missing: "name", keys: [name.missing] } : { missing: "email", keys: [(email as { missing: IdentityKey }).missing] };
+    const blocked = [name, email].filter((f) => "missing" in f);
+    const unusable = blocked.filter((f) => f.unusable).map((f) => f.missing);
+    return { missing: blocked.length === 2 ? "both" : "missing" in name ? "name" : "email", keys: blocked.map((f) => f.missing), ...(unusable.length === 0 ? {} : { unusable }) };
   };
   return { author: of("author"), committer: of("committer") };
 }

@@ -38,6 +38,8 @@ export function realGlobalConfigDigests(git: string): string[] {
 // The root can hold two T164 M copies, the 1,024-submodule twins, and the folder sets. Their removal took 121 s in f015.
 // The driver step cap still bounds the run, so this limit only stops a false hook timeout.
 const REMOVE_TIMEOUT_MS = 600_000;
+// Under full load, the one `git var` process of the setup can need more than the 5 s hook default of Bun.
+const SETUP_TIMEOUT_MS = 120_000;
 
 // The non-recursive `mkdirSync` fails when another process holds the name.
 export function createFixtureRoot(): void {
@@ -57,7 +59,7 @@ export function useFixtureRoot(): void {
     if (GIT !== null) before = realGlobalConfigDigests(GIT);
     for (const line of before) console.log(`GLOBAL_CONFIG_SHA256 before ${line}`);
     createFixtureRoot();
-  });
+  }, SETUP_TIMEOUT_MS);
   afterAll(() => {
     removeFixtureRoot();
     if (GIT === null) return;

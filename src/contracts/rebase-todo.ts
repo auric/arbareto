@@ -12,9 +12,9 @@ type Commit = RebaseRange["commits"][number];
 const FOLDS: ReadonlySet<RebaseRowAction> = new Set(["squash", "fixup", "fixup-c"]);
 const HEADS: ReadonlySet<RebaseRowAction> = new Set(["pick", "reword", "edit"]);
 // Rebase merges mode (plan.md D3): a row takes only these actions.
-const MERGES_ACTIONS: ReadonlySet<RebaseRowAction> = new Set(["pick", "reword", "edit", "drop"]);
+export const MERGES_ACTIONS: ReadonlySet<RebaseRowAction> = new Set(["pick", "reword", "edit", "drop"]);
 // The Git 2.55.0 `commit -F` rule of `envelope.ts` `message`: a text of only these characters is empty.
-const BLANK = /^[ \t\n\r]*$/;
+export const BLANK = /^[ \t\n\r]*$/;
 
 // `head`, `folds`, and `end` are row indexes. `end` is the last folded row, or `head` without folds.
 export type Group = { head: number; folds: number[]; end: number; squash: boolean };

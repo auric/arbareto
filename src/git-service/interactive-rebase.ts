@@ -8,7 +8,6 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { OperationEvent } from "../contracts/outcome";
-import type { ErrorCode } from "../contracts/errors";
 import { countsOf, commandsOf, reviewRule, todoText } from "../contracts/rebase-todo";
 import type { RANGE_REFUSALS, RebaseRange } from "../contracts/envelope";
 import { COMMIT_MESSAGE_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, INTERACTIVE_REBASE_COMMITS, REBASE_PLAN_BYTES, REBASE_RANGE_BYTES, REBASE_STATE_LINE_BYTES } from "../contracts/limits";
@@ -16,7 +15,7 @@ import { autosquash, fixupName } from "./autosquash";
 import { createCollector } from "./git-runner";
 import { sharedListing, type HistoryReaderOptions } from "./history";
 import { lastBool, type TrustListing } from "./trust";
-import { failureOf, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { failureOf, isStop, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { forceNoteOf } from "./merge-rebase";
 import { encodedBytes } from "./read-steps";
 import { revCount } from "./ref-facts";
@@ -236,16 +235,17 @@ export function planFiles(planId: string, rebaseDir: string, bound: RebaseBound)
   return files;
 }
 
-async function writePlan(folder: string, files: Map<string, Uint8Array>, meta: Record<string, unknown>): Promise<boolean> {
+// Null: every file is written. 001 contract §9: a failed file step gives GIT_FAILED.
+async function writePlan(folder: string, files: Map<string, Uint8Array>, meta: Record<string, unknown>): Promise<Failure | null> {
   const all = new Map(files).set("meta.json", new TextEncoder().encode(JSON.stringify(meta)));
-  if ([...all.values()].reduce((sum, bytes) => sum + bytes.length, 0) > REBASE_PLAN_BYTES) return false;
+  if ([...all.values()].reduce((sum, bytes) => sum + bytes.length, 0) > REBASE_PLAN_BYTES) return { code: "INVALID_REQUEST" };
   try {
     await mkdir(join(folder, "commands"), { recursive: true });
     await mkdir(join(folder, "messages"));
     for (const [name, bytes] of all) await writeFile(join(folder, name), bytes, { flag: "wx" });
-    return true;
+    return null;
   } catch {
-    return false;
+    return { code: "GIT_FAILED" };
   }
 }
 
@@ -273,11 +273,18 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     const plans = ctx.rebasePlans!;
     const planId = crypto.randomUUID();
     const folder = join(plans, planId);
-    const notStarted = (code: ErrorCode, outputTail?: string) => r.finish({ type: "no-effects", observed: "failed", code }, { action: ACTION, outcome: "not-started", ...(outputTail ? { outputTail } : {}) });
+    const notStarted = async (f: Failure | Stop) => {
+      // `reconcile` gives null only for a stopped step, and this path passes none.
+      const settled = (await r.reconcile([]))!;
+      const canceled = settled.canceled || (isStop(f) && f.stop === "canceled");
+      const code = isStop(f) ? "DEADLINE" : f.code;
+      r.finish(canceled ? { type: "no-effects", observed: "canceled" } : { type: "no-effects", observed: "failed", code }, { action: ACTION, outcome: "not-started" });
+    };
     const rebaseDir = await gitPathOf(ctx, "rebase-merge");
-    if (!("value" in rebaseDir)) return void (await removePlan(plans, planId), "code" in rebaseDir ? notStarted(rebaseDir.code) : r.finish({ type: "no-effects", observed: "canceled" }, { action: ACTION, outcome: "not-started" }));
+    if (!("value" in rebaseDir)) return notStarted(rebaseDir);
     const meta = { planId, gitDirectory: ctx.workspace.gitDirectory, branch: bound.head.branch, base: bound.base, oldTip: bound.head.oid, rows: bound.rows, rebaseMerges: bound.rebaseMerges, wsl: null, created: new Date().toISOString() };
-    if (!(await writePlan(folder, planFiles(planId, rebaseDir.value, bound), meta))) return void (await removePlan(plans, planId), notStarted("INVALID_REQUEST"));
+    const unwritten = await writePlan(folder, planFiles(planId, rebaseDir.value, bound), meta);
+    if (unwritten !== null) return void (await removePlan(plans, planId), await notStarted(unwritten));
     await ctx.rebaseCheckpoint?.("before-git");
     const end = await r.step(rebaseArgs(bound.base, bound.rebaseMerges), "interactive-rebase", { rebasePlan: planId });
     const reconciled = await r.reconcile([end]);

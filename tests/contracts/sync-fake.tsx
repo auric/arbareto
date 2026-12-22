@@ -9,6 +9,7 @@ import type { Clock } from "../../src/frontend/state/requests";
 import { act } from "react";
 import type { WorkspaceSnapshot } from "../../src/contracts/envelope";
 import { contractChecked, fixtureId } from "./bridge-contract";
+import { stubLayout } from "./history-fake";
 import { latinKeyCode } from "./key-codes";
 
 export const oid = (n: number) => n.toString(16).padStart(40, "0");
@@ -235,6 +236,26 @@ export async function mountWorkbench(module: WorkbenchModule, world: World, Hist
     await settle();
   };
   return Object.assign(double, { rerender });
+}
+
+/**
+ * Loads the `lazy()` views of the Workbench and mounts it once. A test file awaits it at its top level, after `registerDom()` and its `mock.module()` calls.
+ * On a busy computer the first mount takes seconds, and a lazy view can load later than `settle()` waits. Inside a case, both count against the case limit.
+ */
+export async function warmWorkbench(module: WorkbenchModule) {
+  await Promise.all([
+    import("../../src/frontend/changes/PatchPool"),
+    import("../../src/frontend/changes/PatchView"),
+    import("../../src/frontend/settings/SettingsView"),
+    import("../../src/frontend/about/AboutMount"),
+  ]);
+  const restoreLayout = stubLayout(800);
+  try {
+    await mountWorkbench(module, createWorld());
+  } finally {
+    await unmountAll();
+    restoreLayout();
+  }
 }
 
 // Lets the responses settle, React commit, and the next animation frame run.

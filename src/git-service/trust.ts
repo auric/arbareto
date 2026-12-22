@@ -28,6 +28,7 @@ import { worktreeConfigListArgs, worktreeHooksPathArgs } from "./workbench-comma
 import type { ReadInstallation } from "./snapshot";
 import { createCollector, RunnerRefusal, type FileFactsRequest, type GitRunner, type WalkStop, type WslIndexResult, type WslRunner } from "./git-runner";
 import { sameIdentity, type PhysicalIdentity } from "./identity";
+import { noteProxySetting } from "./proxy-output";
 import type { Workspace } from "./registration";
 import { redactUrlUserInfo } from "../contracts/submodules";
 
@@ -264,11 +265,13 @@ export function parseConfigListing(bytes: Uint8Array, truncated: boolean): Confi
     const lf = keyValue.text.indexOf("\n");
     const key = lf < 0 ? keyValue.text : keyValue.text.slice(0, lf);
     if (!SCOPES.has(scope) || !ORIGIN_TYPES.some((type) => origin.text.startsWith(type)) || key === "") return null;
+    const value = lf < 0 ? null : keyValue.text.slice(lf + 1);
+    noteProxySetting(key, value);
     entries.push({
       scope: scope as ConfigScope,
       origin: origin.text,
       key,
-      value: lf < 0 ? null : keyValue.text.slice(lf + 1),
+      value,
       exact: origin.exact && keyValue.exact,
       originBytes,
       keyValueBytes,

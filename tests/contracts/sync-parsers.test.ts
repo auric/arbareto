@@ -183,6 +183,8 @@ describe("push porcelain", () => {
 
   test("an unterminated output gives MALFORMED_GIT_OUTPUT", () => {
     expect(parsePushPorcelain(bytes(`To x\n=\t${SPEC}\t[up to date]`), SPEC, 0)).toBeNull();
+    // 001 contract §7: a server writes the reason of a remote rejection.
+    expect(parsePushPorcelain(bytes(`To x\n!\t${SPEC}\t[remote rejected] (see https://u:SAMPLE%40h.example/x)\nDone\n`), SPEC, 1)?.reasonText).toBe("see https://<redacted>%40h.example/x");
   });
 });
 
@@ -420,4 +422,13 @@ describe("exec lines of a rebase todo", () => {
   const no = ["# exec true\n", "pick 1234 exec\n", "execute true\n", "xx true\n", "  # x true\n", "edit 1234 x\n", "", "\n\n", "break\n", "e 1234 a\n"];
   for (const text of yes) test(`${JSON.stringify(text)} holds an exec line`, () => expect(exec(text)).toBe(true));
   for (const text of no) test(`${JSON.stringify(text)} holds no exec line`, () => expect(exec(text)).toBe(false));
+});
+
+// `String.prototype.replace` reads these texts in a replacement string. A ref name can hold each of them (git-check-ref-format(1)).
+// Control mutation: `trackingOf` passes the name as a string.
+describe("trackingOf keeps the bytes of the name", () => {
+  test.each(["a$&b", "a$$b", "a$`b", "a$'b"])("%s", (name) => {
+    const config = [{ key: "remote.origin.fetch", value: "+refs/heads/*:refs/remotes/origin/*/x" }];
+    expect(sync.trackingOf(config, "origin", `refs/heads/${name}`)).toBe(`refs/remotes/origin/${name}/x`);
+  });
 });

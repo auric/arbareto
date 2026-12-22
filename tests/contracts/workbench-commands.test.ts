@@ -72,14 +72,14 @@ const merge = (flags: string[]) => [L, "merge", "--no-autostash", "--no-edit", .
 const STEPS: [string, string[], string[]][] = [
   ["switch keep", wb.switchArgs("topic"), [L, "checkout", "--no-guess", "--no-recurse-submodules", "topic", "--"]],
   ["switch track", wb.trackArgs("topic", "refs/remotes/origin/topic"), [L, "checkout", "--no-guess", "--no-recurse-submodules", "-b", "topic", "--track=direct", "refs/remotes/origin/topic", "--"]],
-  ["switch detach", wb.detachArgs(A, "sha1"), [L, "checkout", "--no-recurse-submodules", "--detach", A, "--"]],
+  ["switch detach", wb.detachArgs(A, "sha1"), [L, "checkout", "--no-recurse-submodules", "--detach", `${A}^{commit}`, "--"]],
   ["stash push", wb.stashPushArgs("topic"), [L, "stash", "push", "--quiet", "-m", "Arbareto: switch to topic"]],
   ["stash apply", wb.stashApplyArgs(S, "sha256"), [L, "stash", "apply", "--index", S]],
   ["stash drop", wb.stashDropArgs(2), [L, "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{2}"]],
-  ["create and switch", wb.createSwitchArgs("fresh", A, "sha1"), [L, "checkout", "--no-recurse-submodules", "-b", "fresh", A, "--"]],
+  ["create and switch", wb.createSwitchArgs("fresh", A, "sha1"), [L, "checkout", "--no-recurse-submodules", "-b", "fresh", `${A}^{commit}`, "--"]],
   // Feature 015 T083 (research.md R18 G3): Create branch from stash checks out the raw tree of H.
-  ["create and switch without replace refs", wb.createSwitchArgs("fresh", A, "sha1", true), [L, "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", "fresh", A, "--"]],
-  ["create", wb.createArgs("fresh", A, "sha1"), [L, "branch", "--end-of-options", "fresh", A]],
+  ["create and switch without replace refs", wb.createSwitchArgs("fresh", A, "sha1", true), [L, "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", "fresh", `${A}^{commit}`, "--"]],
+  ["create", wb.createArgs("fresh", A, "sha1"), [L, "branch", "--end-of-options", "fresh", `${A}^{commit}`]],
   ["rename", wb.renameArgs("old/name", "new/name"), [L, "branch", "-m", "--end-of-options", "old/name", "new/name"]],
   ["rename from @ (F29)", wb.renameArgs("@", "from-at"), [L, "branch", "-m", "--end-of-options", "@", "from-at"]],
   ["delete ref", wb.deleteRefArgs("topic", A, "sha1"), [L, "update-ref", "--no-deref", "-d", "refs/heads/topic", A]],
@@ -97,7 +97,7 @@ const STEPS: [string, string[], string[]][] = [
   ["choose ours", wb.chooseSideArgs("ours", "uu.txt"), [L, "--literal-pathspecs", "checkout", "--no-recurse-submodules", "--ours", "--", "uu.txt"]],
   ["choose theirs", wb.chooseSideArgs("theirs", "a[b].txt"), [L, "--literal-pathspecs", "checkout", "--no-recurse-submodules", "--theirs", "--", "a[b].txt"]],
   ["mergetool", wb.mergetoolArgs("fixture", "uu.txt"), [L, "--literal-pathspecs", "mergetool", "--tool=fixture", "--no-prompt", "--", "uu.txt"]],
-  ["worktree add a new branch", wb.worktreeAddNewArgs("wt-new", "D:\\src\\wt new", A, "sha1"), [L, "worktree", "add", "-b", "wt-new", "--", "D:\\src\\wt new", A]],
+  ["worktree add a new branch", wb.worktreeAddNewArgs("wt-new", "D:\\src\\wt new", A, "sha1"), [L, "worktree", "add", "-b", "wt-new", "--", "D:\\src\\wt new", `${A}^{commit}`]],
   ["worktree add a tracking branch", wb.worktreeAddTrackArgs("team/x", "D:\\src\\wt", "refs/remotes/team/a/team/x"), [L, "worktree", "add", "--track", "-b", "team/x", "--", "D:\\src\\wt", "refs/remotes/team/a/team/x"]],
   ["worktree add an existing branch", wb.worktreeAddExistingArgs("D:\\src\\wt", "merged"), [L, "worktree", "add", "--", "D:\\src\\wt", "merged"]],
   ["worktree remove", wb.worktreeRemoveArgs("D:\\src\\wt", false), [L, "worktree", "remove", "--", "D:\\src\\wt"]],
@@ -188,7 +188,7 @@ describe("merge and rebase argv (plan.md D5, D6, research.md R21 F12, F15, F30)"
 
 describe("names stay after --end-of-options or --", () => {
   test("branch names that start with '-'", () => {
-    expect(wb.createArgs("-x", A, "sha1").slice(-3)).toEqual(["--end-of-options", "-x", A]);
+    expect(wb.createArgs("-x", A, "sha1").slice(-3)).toEqual(["--end-of-options", "-x", `${A}^{commit}`]);
     expect(wb.renameArgs("-x", "-y").slice(-3)).toEqual(["--end-of-options", "-x", "-y"]);
     expect(wb.trackArgs("-x", "refs/remotes/origin/-x").slice(4, 6)).toEqual(["-b", "-x"]);
   });

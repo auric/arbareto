@@ -42,7 +42,7 @@ States: `checking` → `empty` | `ready` | `refused(code)` | `failed` | `cancell
 
 ## 5. Refusal codes
 
-`stale-remote`, `remote-missing`, `remote-exists`, `remote-name-overlap`, `invalid-remote-name`, `invalid-url`, `credentials-in-url`, `multiple-values`, `custom-fetch-refspec`, `remote-outside-repository-config`, `legacy-remote`, `prune-outside-remote-tracking`, `prune-too-many`, `prune-stale`, `OPERATION_IN_PROGRESS`, busy (001), `git-failed`.
+`stale-remote`, `remote-missing`, `remote-exists`, `remote-name-overlap`, `remote-name-case`, `remote-refs-exist`, `invalid-remote-name`, `invalid-url`, `credentials-in-url`, `multiple-values`, `custom-fetch-refspec`, `remote-outside-repository-config`, `legacy-remote`, `prune-outside-remote-tracking`, `prune-too-many`, `prune-stale`, `OPERATION_IN_PROGRESS`, busy (001), `git-failed`.
 
 ## 6. Key file entry (003, unchanged shape)
 

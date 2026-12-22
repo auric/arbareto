@@ -10,7 +10,7 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 
 - `readRebaseRange` request {repositoryId, base: ObjectId}. Result: data-model §2, or a refusal (Δ9).
 - `reviewWorkbench` union gains `interactive-rebase` (data-model §3). `rows` holds at most `INTERACTIVE_REBASE_COMMITS` items. `messages[].text` is a `CommitMessage` without NUL.
-- `readWorkspace` result gains the optional `rebase` object (data-model §7).
+- `readWorkspace` result gains the optional `rebase` object (data-model §7). The object is absent when `amend`, `done`, the plan marker, or the value of `REBASE_HEAD` is unreadable. An unreadable `msgnum` or `end` gives `step` null. An unreadable `meta.json` gives `planPresent` false. An unreadable `head-name` leaves `branch` out. A read with an unreadable file keeps no stat tuple (001 §8 "Change check"). An absent file is a fact.
 
 ## Δ3 Public operations (001 §3)
 
@@ -25,6 +25,7 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 - The run observes again, writes the plan (plan.md D5), runs plan.md D7, and concludes with plan.md D8.
 - Phase `interactive-rebase` without counters. Started action `interactive-rebase` (shell close prompt).
 - Result: data-model §8, decided by the plan.md D8 Start table.
+- A failed plan write gives `not-started` with `GIT_FAILED`. A plan above `REBASE_PLAN_BYTES` gives `not-started` with `INVALID_REQUEST`. No plan stays.
 
 ### `reviewSync` and `sync` (003 Δ3) — `continue`, `skip`, `abort`
 

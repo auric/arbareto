@@ -3,7 +3,7 @@
 
 import { Add01Icon, Copy01Icon, Delete02Icon, Link01Icon, Loading03Icon, MoreHorizontalIcon, PencilEdit01Icon, Scissor01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { z } from "zod";
 import type { RemotesView } from "../../contracts/envelope";
 import { REMOTE_SOURCES, type RemoteSource } from "../../contracts/errors";
@@ -79,6 +79,8 @@ const T = {
   signIn: "The stored URL holds sign-in data. Arbareto does not show it. Enter the full new URL.",
   exists: "A remote with this name exists.",
   overlap: (name: string) => `This name overlaps the remote ${name}. Git cannot keep their remote-tracking branches apart.`,
+  nameCase: (name: string) => `This file system can treat both names as the same name. Rename the remote to a temporary name first, then to ${name}.`,
+  refsExist: "Existing remote-tracking branches can conflict with this name. Select another name.",
   badName: "Git does not accept this name for a remote.",
   enterUrl: "Enter a URL.",
   urlControl: "The URL has a control character.",
@@ -111,6 +113,7 @@ const T = {
   pruneOutside: "Prune is not available. The fetch settings of this remote write outside remote-tracking branches. Use a terminal.",
   pruneTooMany: "More than 5,000 branches to prune. Use the command in a terminal.",
   pruneCommand: (remote: string) => `git remote prune -- ${remote}`,
+  prunePartial: (n: number, total: number) => `Git did not finish. ${count(n)} of ${count(total)} branches are gone.`,
   pruneApplying: (remote: string) => `Deleting remote-tracking branches of ${remote}…`,
   pruneFailed: (remote: string) => `Arbareto cannot check ${remote}. No branch is deleted. Select Details for the Git output.`,
   pruneCanceled: "The check stopped. No branch is deleted.",
@@ -149,6 +152,12 @@ const reasonOf = (response: BridgeResponse) => {
   const reason = resultOf(response).reason;
   return typeof reason === "string" ? reason : null;
 };
+// The run refusals that name their own cause: the page and the status bar state the same text.
+const RUN_REASON: ReadonlyMap<string, string> = new Map([
+  ["remote-missing", T.missing],
+  ["remote-exists", T.exists],
+  ["stale-remote", T.stale],
+]);
 const viewOf = (response: BridgeResponse): View | null => {
   const view = resultOf(response).view;
   return isObject(view) && Array.isArray(view.rows) ? (view as View) : null;
@@ -158,19 +167,21 @@ const tokenOf = (response: BridgeResponse): string | null => {
   return response.state === "succeeded" && typeof token === "string" ? token : null;
 };
 
-/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. `except` is the remote that a rename changes (service `overlaps`). */
-const overlapOf = (names: readonly string[], name: string, except: string | undefined) => names.find((m) => m !== except && (name.startsWith(`${m}/`) || m.startsWith(`${name}/`))) ?? null;
+/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. For a rename, M can be the renamed remote (service `overlaps`). */
+const overlapOf = (names: readonly string[], name: string) => names.find((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`)) ?? null;
 
 /** The approved text of a `remote-change` refusal (plan.md "Refusals"), or the 004 code form. `url` is the URL that the request sent. */
-function refusalOf(response: BridgeResponse, names: readonly string[], name: string, row: Row | null, url?: string): string {
+function refusalOf(response: BridgeResponse, names: readonly string[], name: string, url?: string): string {
   const reason = reasonOf(response);
   if (response.code === "OPERATION_IN_PROGRESS") return T.inProgress;
   if (response.code === "STALE_REVIEW" && reason === "stale-remote") return T.stale;
   if (reason === "remote-exists") return T.exists;
   if (reason === "remote-missing") return T.missing;
   if (response.code === "WORKBENCH_UNAVAILABLE") {
-    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name, row?.name) : null;
+    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name) : null;
     if (overlap !== null) return T.overlap(overlap);
+    if (reason === "remote-name-case") return T.nameCase(name);
+    if (reason === "remote-refs-exist") return T.refsExist;
     if (reason === "invalid-remote-name") return T.badName;
     if (reason === "credentials-in-url") return T.password;
     if (reason === "multiple-values") return T.multiple;
@@ -188,7 +199,7 @@ function refusalOf(response: BridgeResponse, names: readonly string[], name: str
 
 /** The Settings view page "Remotes" (FR-001). Actions apply at once and never wait for Save. */
 export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRunning, onOperation, onEnded, onKeyFile, askTrust, start: initialStart = null, onStarted, onRemotesRead }: RemotesPageProps) {
-  const ids = { heading: useId(), list: useId() };
+  const ids = { heading: useId(), list: useId(), tool: useId() };
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
@@ -200,6 +211,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   // The remote whose change runs, with its accessible running text (plan.md "UI states", row "action running").
   const [running, setRunning] = useState<{ remote: string; text: string } | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  // The repository that the page shows, null after the page closed.
+  const shownFor = useRef<string | null>(null);
   const busy = useRef(false);
   const copy = useCopy();
   const repositoryId = target?.repositoryId ?? null;
@@ -223,6 +236,10 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     return () => void (current = false);
   };
   useEffect(load, [bridge, repositoryId, generation]);
+  useEffect(() => {
+    shownFor.current = repositoryId;
+    return () => void (shownFor.current = null);
+  }, [repositoryId]);
 
   // Plan.md D16. Refs guard both one-shot steps: a StrictMode remount keeps refs and runs the effects again.
   const [start] = useState(initialStart);
@@ -270,7 +287,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       undefined,
       (onProgress) => bridge.runWorkbench({ repositoryId: target!.repositoryId }, { workbenchToken: token, start: true }, onProgress),
       (op) => {
-        const text = op.response === null ? undefined : outcome(op.response);
+        const text = op.response === null ? undefined : (outcome(op.response) ?? RUN_REASON.get(reasonOf(op.response) ?? ""));
         onOperation({ ...op, texts, ...(text === undefined ? {} : { outcome: text }) });
       },
     ).finally(() => setRunning(null));
@@ -284,9 +301,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     if (response.state === "succeeded" || response.state === "canceled") return null;
     const reason = reasonOf(response);
     if (response.code === "OPERATION_IN_PROGRESS") return { remote, text: T.inProgress };
-    if (reason === "remote-missing") return { remote, text: T.missing };
-    if (reason === "remote-exists") return { remote, text: T.exists };
-    if (reason === "stale-remote") return { remote, text: T.stale };
+    const known = RUN_REASON.get(reason ?? "");
+    if (known !== undefined) return { remote, text: known };
     const output = resultOf(response).outputTail;
     if (response.code === "GIT_FAILED" || typeof output === "string") return { remote, text: T.failed, ...(typeof output === "string" ? { output } : {}) };
     return { remote, text: fallbackText(response, "") };
@@ -328,7 +344,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.remote, f.kind === "rename" ? undefined : f.url), output: null });
+        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.kind === "rename" ? undefined : f.url), output: null });
       }
       setForm(null);
       const subject = f.kind === "add" ? f.name : f.remote!.name;
@@ -344,7 +360,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name, r) });
+        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name) });
       }
       setNotice(runNotice(await run(token, T.changeName, r.name, T.changing(r.name), () => undefined), r.name));
     });
@@ -357,7 +373,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const plan = resultOf(reviewed).plan;
       if (token === null || !isObject(plan)) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name, r) });
+        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name) });
       }
       const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
       setRemoval({ row: r, token, trackingCount: typeof plan.trackingCount === "number" ? plan.trackingCount : r.trackingCount, upstreamOf: strings(plan.upstreamOf), pushDefault: plan.pushDefault === true, otherPushDefault: strings(plan.otherPushDefault) });
@@ -380,6 +396,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const remote = r.name;
       setPrune({ state: "checking", remote, operationId: null });
       const reviewed = await reviewWithTrust(() => bridge.reviewSync(target!, { action: "prune-check", remote }), SYNC_TRUST["prune-check"], askTrust);
+      if (shownFor.current !== repositoryId) return setPrune(null);
       const syncToken = resultOf(reviewed).syncReviewToken;
       if (reviewed.state !== "succeeded" || typeof syncToken !== "string") {
         setPrune(null);
@@ -395,6 +412,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
           if (op.response === null && typeof operationId === "string") setPrune((p) => (p?.state === "checking" && p.remote === remote ? { ...p, operationId } : p));
         },
       );
+      if (shownFor.current !== repositoryId) return setPrune(null);
       const check = resultOf(response).prune;
       if (response.state === "canceled") return (setPrune(null), setNotice({ remote, text: T.pruneCanceled }));
       if (response.state !== "succeeded" || !isObject(check)) return (setPrune(null), setNotice({ remote, text: T.pruneFailed(remote) }));
@@ -415,11 +433,13 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const reviewed = await review({ action: "remote-prune", planId: p.planId, count: p.candidates.length });
       const token = tokenOf(reviewed);
       if (token === null) return (setPrune(null), setNotice({ remote: p.remote, text: reasonOf(reviewed) === "prune-stale" ? T.pruneStale : reviewed.code === "OPERATION_IN_PROGRESS" ? T.inProgress : fallbackText(reviewed, "") }));
-      const done = (r: BridgeResponse) => (r.state === "succeeded" && typeof resultOf(r).deleted === "number" ? T.pruned(resultOf(r).deleted as number, p.remote) : undefined);
+      const done = (r: BridgeResponse) => (r.state === "succeeded" && typeof resultOf(r).deleted === "number" ? T.pruned(resultOf(r).deleted as number, p.remote) : reasonOf(r) === "prune-stale" ? T.pruneStale : undefined);
       const response = await run(token, T.pruneName, p.remote, T.pruneApplying(p.remote), done);
       setPrune(null);
+      const { deleted, outputTail } = resultOf(response);
+      if (response.state === "failed-with-effects" && typeof deleted === "number") return setNotice({ remote: p.remote, text: T.prunePartial(deleted, p.candidates.length), ...(typeof outputTail === "string" ? { output: outputTail } : {}) });
       const text = done(response);
-      setNotice(text !== undefined ? { remote: p.remote, text } : reasonOf(response) === "prune-stale" ? { remote: p.remote, text: T.pruneStale } : runNotice(response, p.remote));
+      setNotice(text !== undefined ? { remote: p.remote, text } : runNotice(response, p.remote));
     });
 
   // ---- Actions (plan.md D10, D12, D13) ----
@@ -493,20 +513,28 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     read.state === "ready" && view !== null ? (
       <div role="toolbar" aria-labelledby={ids.heading} className="flex flex-wrap items-center gap-1" onKeyDown={onToolKey}>
         {tools.map((a, index) => (
-          <RunningTooltip key={a.label} reason={a.reason}>
-            <Button
-              variant="outline"
-              size="sm"
-              tabIndex={index === toolStop ? 0 : -1}
-              aria-disabled={a.reason === null ? undefined : true}
-              data-danger={a.danger ? "true" : undefined}
-              onFocus={() => setToolAt(index)}
-              onClick={(event) => (a.reason === null ? a.start(event.currentTarget) : undefined)}
-            >
-              {a.icon === undefined ? null : <HugeiconsIcon icon={a.icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />}
-              {a.label}
-            </Button>
-          </RunningTooltip>
+          <Fragment key={a.label}>
+            <RunningTooltip reason={a.reason}>
+              <Button
+                variant="outline"
+                size="sm"
+                tabIndex={index === toolStop ? 0 : -1}
+                aria-disabled={a.reason === null ? undefined : true}
+                aria-describedby={a.reason === null ? undefined : `${ids.tool}-${index}`}
+                data-danger={a.danger ? "true" : undefined}
+                onFocus={() => setToolAt(index)}
+                onClick={(event) => (a.reason === null ? a.start(event.currentTarget) : undefined)}
+              >
+                {a.icon === undefined ? null : <HugeiconsIcon icon={a.icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />}
+                {a.label}
+              </Button>
+            </RunningTooltip>
+            {a.reason === null ? null : (
+              <span id={`${ids.tool}-${index}`} hidden>
+                {a.reason}
+              </span>
+            )}
+          </Fragment>
         ))}
         {actions === null ? null : (
           <IconButton
@@ -805,11 +833,11 @@ function RemoteForm({ form, onChange, onSubmit, onCancel }: { form: Form; onChan
       )}
       {form.kind === "add" ? <p className="text-muted-text">{T.addNote}</p> : form.kind === "rename" ? <p className="text-muted-text">{T.renameNote}</p> : null}
       <div className="flex gap-2">
-        <Button type="submit" size="sm">
-          {button}
-        </Button>
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           {T.cancel}
+        </Button>
+        <Button type="submit" size="sm">
+          {button}
         </Button>
       </div>
     </form>

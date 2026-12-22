@@ -28,7 +28,7 @@ const REF = `refs/heads/${NAME}`;
 // `name: null` is the 0.1.8 open review of the popover (T116).
 const BRANCH = (stash: string, name: string | null = NAME) => ({ action: "stash-branch", stash, name });
 // Plan.md D7 steps: the `createSwitchArgs` checkout without replace refs (research.md R18 G3), then the D6 apply with `--index`. git(1) `-c` sets a value for this command only.
-const checkoutArgs = (start: string) => ["--no-lazy-fetch", "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, start, "--"];
+const checkoutArgs = (start: string) => ["--no-lazy-fetch", "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, `${start}^{commit}`, "--"];
 const applyArgs = (oid: string) => ["--no-lazy-fetch", "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", "--index", oid];
 const listed = (paths: string[]) => ({ count: paths.length, paths });
 const NONE = listed([]);

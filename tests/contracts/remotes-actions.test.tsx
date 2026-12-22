@@ -42,6 +42,7 @@ describe("Add form (FR-007, FR-011, FR-012)", () => {
     await click(tool("Add remote"));
     expect(text(page())).toContain("Arbareto does not fetch the new remote. Select Fetch to get its branches.");
     expect(buttons("Cancel", page()).length).toBe(1);
+    expect([...page().querySelectorAll('[data-slot="remote-form"] button')].map((b) => text(b))).toEqual(["Cancel", "Add"]);
     const pending = await submitAddFromOpen(double, "backup", "https://git.example.invalid/b.git");
     expect(pending!.args[1]).toEqual({ action: "remote-change", change: { kind: "add", name: "backup", url: "https://git.example.invalid/b.git" } });
     await answer(pending, reviewed(plan("add", "backup")));
@@ -129,6 +130,21 @@ describe("URL forms (FR-007, FR-009 to FR-011)", () => {
     expect(field("Push URL").value).toBe("ssh://git@mirror.example.invalid/r.git");
     await click(button("Set push URL", page()));
     expect((payloadOf(double).change as { kind: string }).kind).toBe("set-push-url");
+  });
+
+  test.each([
+    ["stale-remote", "The remote changed outside Arbareto. Review the new values."],
+    ["remote-exists", "A remote with this name exists."],
+  ])("a run that ends with %s shows the same text in the page and the status bar", async (reason, expected) => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool("Change URL…"));
+    await type(field("URL"), "https://git.example.invalid/n.git");
+    await click(button("Change URL", page()));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-change", plan: {}, workbenchToken: fixtureId(0x78) }));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "STALE_REVIEW", result: { action: "remote-change", view: THREE(), reason } });
+    expect(text(page())).toContain(expected);
+    expect(mounted.operations.at(-1)!.outcome).toBe(expected);
   });
 
   test("a stale refusal shows the stale text and reads the list again", async () => {
@@ -223,6 +239,36 @@ describe("Rename (FR-014, FR-017)", () => {
     expect(mounted.operations.at(-1)!.outcome).toBe("Rename canceled. Use Refresh to see the remote names.");
   });
 
+  for (const [reason, expected] of [
+    ["remote-name-case", "This file system can treat both names as the same name. Rename the remote to a temporary name first, then to Origin."],
+    ["remote-refs-exist", "Existing remote-tracking branches can conflict with this name. Select another name."],
+  ] as const) {
+    test(`the refusal ${reason} shows its text, not the code form`, async () => {
+      const double = createRemotesDouble(THREE());
+      await mountPage(RemotesPage, double);
+      await click(tool("Rename…"));
+      await type(field("New name"), "Origin");
+      await click(button("Rename", page()));
+      await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason }));
+      const form = text(page().querySelector('[data-slot="remote-form"]')!);
+      expect(form).toContain(expected);
+      expect(form).not.toContain(reason);
+    });
+  }
+
+  // T046. Control mutation: skip the renamed remote in `overlapOf`.
+  test("Rename of origin to origin/app: the refusal remote-name-overlap names origin, not the code form", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "origin/app");
+    await click(button("Rename", page()));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }));
+    const form = text(page().querySelector('[data-slot="remote-form"]')!);
+    expect(form).toContain("This name overlaps the remote origin. Git cannot keep their remote-tracking branches apart.");
+    expect(form).not.toContain("remote-name-overlap");
+  });
+
   test("a remote with custom fetch settings shows the refusal and the copyable command, and sends no request", async () => {
     const double = createRemotesDouble(view([MIRROR]));
     await mountPage(RemotesPage, double);
@@ -305,6 +351,28 @@ describe("Prune (FR-018 to FR-022)", () => {
     expect(text(page())).toContain("The check stopped. No branch is deleted.");
   });
 
+  const OTHER = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+  test("a prune review that ends after another repository opened starts no check there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool("Prune…"));
+    const review = double.pending("reviewSync");
+    await mounted.rerender({ target: OTHER });
+    await answer(review, succeeded({ action: "prune-check", plan: { remotes: ["origin"] }, syncReviewToken: fixtureId(0x55) }));
+    expect(double.of("sync").length).toBe(0);
+    expect(text(page())).not.toContain("Checking origin…");
+  });
+
+  test("a prune check that ends after another repository opened asks nothing there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    const call = await check(double);
+    await mounted.rerender({ target: OTHER });
+    await answer(call, succeeded({ action: "prune-check", prune: { state: "ready", planId: fixtureId(0x56), candidates: [{ shortName: "origin/old" }] } }));
+    expect(dialog() === null).toBe(true);
+    expect(text(page())).not.toContain("origin/old");
+  });
+
   const RESULTS: [string, unknown, string[]][] = [
     ["empty", succeeded({ action: "prune-check", prune: { state: "empty" } }), ["No remote-tracking branches to prune for origin."]],
     ["outside", succeeded({ action: "prune-check", prune: { state: "refused", reason: "prune-outside-remote-tracking", count: 2 } }), ["Prune is not available. The fetch settings of this remote write outside remote-tracking branches. Use a terminal."]],
@@ -349,6 +417,16 @@ describe("Prune (FR-018 to FR-022)", () => {
     expect(text(page())).toContain("Pruned 3 remote-tracking branches of origin.");
   });
 
+  test("a stale apply result without prune-stale shows the general text in the page and leaves the status bar to its default", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(button("Prune branches", await ready(double)));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-prune", plan: { remote: "origin", count: 3 }, workbenchToken: fixtureId(0x78) }));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "STALE_REVIEW" });
+    expect(text(page())).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(mounted.operations.at(-1)!.outcome).toBeUndefined();
+  });
+
   test("a stale apply result shows the stale text", async () => {
     const double = createRemotesDouble(THREE());
     await mountPage(RemotesPage, double);
@@ -359,6 +437,18 @@ describe("Prune (FR-018 to FR-022)", () => {
   });
 
   // Spec FR-013. Control mutation: drop the OPERATION_IN_PROGRESS branch of the prune review notice. The review half turns red.
+  // T045. Control mutation: drop the `failed-with-effects` branch in `confirmPrune`.
+  test("a prune that Git did not finish shows how many of the reviewed branches are gone, with the Git output", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(button("Prune branches", await ready(double)));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-prune", plan: { remote: "origin", count: 3 }, workbenchToken: fixtureId(0x79) }));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "remote-prune", deleted: 1, view: THREE(), outputTail: "fatal: sample" } });
+    expect(text(page())).toContain("Git did not finish. 1 of 3 branches are gone.");
+    expect(text(page())).toContain("fatal: sample");
+    expect(text(page())).not.toContain("Git could not change the remote.");
+  });
+
   test("a prune review or run refused with OPERATION_IN_PROGRESS shows the in-progress text, not the code", async () => {
     const IN_PROGRESS = "Wait for the merge, rebase, cherry-pick, or revert to end.";
     const double = createRemotesDouble(THREE());

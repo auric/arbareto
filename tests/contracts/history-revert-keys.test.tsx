@@ -7,6 +7,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { pierre, PatchDouble } from "./revert-fake";
 import { stubLayout } from "./history-fake";
+import { warmWorkbench } from "./sync-fake";
 import type { Mounted, MountOptions } from "./history-revert-fake";
 
 // tasks.md T029 and T031 (feature 012, WP5). Spec FR-007, FR-022, FR-022a, FR-029, FR-045, FR-046, FR-062, FR-066, SC-009. Plan D10, D12. Research R6.
@@ -20,6 +21,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: PatchDouble }));
 registerDom();
 const H = await import("./history-revert-fake");
+await warmWorkbench(await import("../../src/frontend/app/Workbench"));
 const { mountHistory, row, key, clickWith, marked, statusBar, historyBody, historyDiff, PATCH_ID } = H;
 
 let restoreLayout: () => void = () => {};

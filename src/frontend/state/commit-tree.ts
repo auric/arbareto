@@ -45,8 +45,9 @@ export type CommitTreeState = {
 };
 
 const SLASH = 0x2f;
-const strict = new TextDecoder("utf-8", { fatal: true });
-const lossy = new TextDecoder("utf-8");
+// `ignoreBOM` keeps a leading U+FEFF, which is part of the name.
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const lossy = new TextDecoder("utf-8", { ignoreBOM: true });
 export function bytesOf(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);

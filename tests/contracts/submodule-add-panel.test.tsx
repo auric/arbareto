@@ -9,7 +9,7 @@
 // - `addOutcome(path, storedRepository, response)` in `lines.tsx` gives the group line after an add. `ManageLineView` shows it.
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { button, click, press, settle, text } from "./sync-fake";
@@ -71,7 +71,7 @@ const foot = () => document.querySelector('[data-slot="panel-foot"]')!;
 const addButton = () => button("Add (Ctrl+Enter)");
 
 type Calls = { submitted: Request[]; stops: number; closes: number };
-async function panel(props: { phase?: Phase; refusal?: Refusal | null; blockedReason?: string | null } = {}) {
+async function panel(props: { phase?: Phase; refusal?: Refusal | null; blockedReason?: string | null } = {}, opener: Element | null = null) {
   const calls: Calls = { submitted: [], stops: 0, closes: 0 };
   const node = (p: typeof props) => (
     <AddSubmodulePanel
@@ -79,7 +79,7 @@ async function panel(props: { phase?: Phase; refusal?: Refusal | null; blockedRe
       refusal={p.refusal ?? null}
       blockedReason={p.blockedReason ?? null}
       running={false}
-      opener={null}
+      opener={opener}
       onSubmit={(r) => void calls.submitted.push(r)}
       onStop={() => void calls.stops++}
       onClose={() => void calls.closes++}
@@ -230,6 +230,33 @@ describe("the Add panel (plan.md D3, 'UI states', board M2)", () => {
   test("running without a Git counter shows no percent", async () => {
     await panel({ phase: { kind: "running", path: "lib/ui", percent: null } });
     expect(document.querySelector('[data-slot="add-percent"]')).toBeNull();
+  });
+
+  test("T186: Cancel, Close, and Esc during the add step stop Git and keep the focus in the open panel", async () => {
+    const opener = document.body.appendChild(document.createElement("button"));
+    const { calls } = await panel({ phase: { kind: "running", path: "lib/ui", percent: null } }, opener);
+    for (const control of [button("Cancel", foot()), button("Close the Add submodule panel")]) {
+      await act(async () => control.focus());
+      await click(control);
+      expect(document.activeElement).toBe(control);
+      await press(control, "Escape");
+      expect(document.activeElement).toBe(control);
+    }
+    expect({ stops: calls.stops, closes: calls.closes }).toEqual({ stops: 4, closes: 0 });
+  });
+
+  test("T186 control: a Cancel that removes the panel returns the focus to the opener", async () => {
+    const opener = document.body.appendChild(document.createElement("button"));
+    const Host = () => {
+      const [open, setOpen] = useState(true);
+      return open ? <AddSubmodulePanel phase={{ kind: "idle" }} refusal={null} blockedReason={null} running={false} opener={opener} onSubmit={() => {}} onStop={() => {}} onClose={() => setOpen(false)} /> : null;
+    };
+    await render(<Host />);
+    const cancel = button("Cancel", foot());
+    await act(async () => cancel.focus());
+    await click(cancel);
+    expect(document.querySelector("section")).toBeNull();
+    expect(document.activeElement).toBe(opener);
   });
 
   test("idle: Esc and Cancel close the panel", async () => {

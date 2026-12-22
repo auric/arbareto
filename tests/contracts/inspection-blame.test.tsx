@@ -36,6 +36,7 @@ const { BlameView } = await import("../../src/frontend/blame/BlameView");
 const { relativeDate, ageSteps } = await import("../../src/frontend/blame/blame-time");
 const { HistoryListSlot } = await import("../../src/frontend/views/HistoryView");
 const { createInspection } = await import("../../src/frontend/state/history-view");
+const { mountWorkbench, HEAD } = await import("./inspection-workbench");
 type Inspection = import("../../src/frontend/state/history-view").Inspection;
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -177,6 +178,17 @@ const view = (host: HTMLElement) => host.querySelector<HTMLElement>('section[dat
 const lines = (host: HTMLElement) => [...view(host).querySelectorAll<HTMLElement>('[role="option"]')];
 const line = (host: HTMLElement, n: number) => lines(host).find((e) => e.dataset.line === String(n))!;
 const button = (host: HTMLElement, name: string) => [...view(host).querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? text(b)) === name)!;
+
+test("the blame requests keep a leading U+FEFF of the path, and the content and the author drop it (014 T076)", async () => {
+  const name = b64("\ufeffbom");
+  const base = blameResult([{ oid: C1, author: "\ufeffAnn", time: NOW_S - DAY }], [{ commit: 0, count: 1 }], { pathBytes: name, content: b64("\ufeffline 1\n") });
+  const m = await answered({ ...base, commits: base.commits.map((c) => ({ ...c, filenameBytes: name, previous: { oid: P, pathBytes: name } })) });
+  const shown = view(m.host).textContent!;
+  expect([shown.includes("\ufeffbom"), shown.includes("Ann"), shown.includes("\ufeffAnn"), shown.includes("line 1"), shown.includes("\ufeffline 1")]).toEqual([true, true, false, true, false]);
+  expect(m.inspection.previousOf()?.path).toBe("\ufeffbom");
+  await act(async () => m.inspection.setBlameOptions({ ignoreWhitespace: true }));
+  expect(m.inspection.getState().blame?.request.path).toBe("\ufeffbom");
+});
 
 describe("blame-time.ts (plan.md D12 Relative date text)", () => {
   const ago = (seconds: number) => relativeDate(NOW_S - seconds, NOW);
@@ -604,7 +616,6 @@ describe("virtual rows (spec FR-068)", () => {
 
 describe("workbench dock swap", () => {
   test("Blame in the History diff replaces the History list; the dock shows the commit of the selected line; Escape returns", async () => {
-    const { mountWorkbench, HEAD } = await import("./inspection-workbench");
     const w = await mountWorkbench(() => blameResult([{ oid: HEAD, time: NOW_S - DAY }], [{ commit: 0, count: 2 }], { commit: HEAD, pathBytes: b64("src/a.txt") }));
     unmounts.push(w.unmount);
     await w.selectCommit();
@@ -648,7 +659,6 @@ describe("select the line's commit (spec FR-056)", () => {
 });
 
 const harness = async () => {
-  const { mountWorkbench, HEAD } = await import("./inspection-workbench");
   const w = await mountWorkbench(() => blameResult([{ oid: HEAD, time: NOW_S - DAY }], [{ commit: 0, count: 2 }], { commit: HEAD, pathBytes: b64("src/a.txt") }));
   unmounts.push(w.unmount);
   await w.selectCommit();
@@ -748,7 +758,6 @@ describe("options re-blame the shown result (plan.md D12)", () => {
   });
 
   test("a toggle after a History refresh sends the shown result's blameId", async () => {
-    const { mountWorkbench, HEAD } = await import("./inspection-workbench");
     const results: { blameId: string }[] = [];
     const w = await mountWorkbench(() => {
       const r = blameResult([{ oid: HEAD, time: NOW_S - DAY }], [{ commit: 0, count: 2 }], { commit: HEAD, pathBytes: b64("src/a.txt") });

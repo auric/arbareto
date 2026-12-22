@@ -20,6 +20,8 @@ const NARROW_WIDTH = 960;
 const SPLITTER = 8;
 const DIFF_MIN = 520;
 const DIALOG_MARGIN = 16;
+// The sums of fractional text sizes differ by a floating-point error.
+const ROUNDING = 1e-6;
 
 export type Metrics = ReturnType<typeof metrics>;
 
@@ -58,6 +60,14 @@ export function metrics(density: Density, textScale: number) {
     statusAreaMin: bar + 2 * row,
     trayMin: (c ? 144 : 160) + g,
     trayDefault: c ? 168 : 192,
+    // The constrained file band: the Filter files row (its 8 px top padding and its field), one pane heading, and three file rows.
+    commitBandMin: 8 + (c ? 28 : 36) + g + bar + 3 * row,
+    // The same band with one file row: its size before the work area scrolls.
+    commitBandFloor: 8 + (c ? 28 : 36) + g + bar + row,
+    // The Conflicted group in that band: its heading, three rows, and its bottom border (1 px).
+    conflictedGroup: bar + 3 * row + 1,
+    // The same group with one row.
+    conflictedFloor: bar + row + 1,
     // plan.md "Section minima", the constrained tray: the composer border (1) and padding (16), the heading line, the row gap (4), the field border (2), and two message lines with the field padding (8).
     trayFieldMin: 31 + 3 * helpLine,
     wideComparisonMin: 240 + 2 * g,
@@ -161,9 +171,12 @@ export function dockBounds(panel: Panel, input: PaneInput): Bounds {
 
 /** `referencesShown` is the state of the constrained references section. Only `historyFit` reads it. */
 export type FitInput = { client: Size; textScale: number; density: Density; bandRows: number; statusArea: number; referencesShown?: boolean };
-/** `dock` is the remembered commit panel height. Without it, the commit panel default applies. */
-export type ClampInput = FitInput & { fileBand: number; tray: number; dock?: number };
-/** `list` and `dock` exist in the wide and narrow profiles. `scrolls` is true only when the constrained work area cannot hold the pane minima. The tray stops at `trayFieldMin`, and the other panes stop at `reducedPaneMin`. */
+/**
+ * `dock` is the remembered commit panel height. Without it, the commit panel default applies.
+ * `conflicts` is true while the Changes list shows its Conflicted group. `listHeading` is the measured height of the taller Changes or Staged heading with the horizontal scrollbar of its list. It exceeds the pane heading when its buttons wrap.
+ */
+export type ClampInput = FitInput & { fileBand: number; tray: number; dock?: number; conflicts?: boolean; listHeading?: number };
+/** `list` and `dock` exist in the wide and narrow profiles. `scrolls` is true only when the constrained work area cannot hold the pane minima. The tray stops at `trayFieldMin`, the comparison at `reducedPaneMin`, and the file band at one row in each group. */
 export type ClampResult = { list?: number; dock?: number; fileBand?: number; tray: number; comparison: number; scrolls?: boolean };
 
 /** The constrained pane height: the work area less the band rows and the status area. */
@@ -183,12 +196,17 @@ export function clampPanes(input: ClampInput): ClampResult {
   const bandMax = Math.max(160, bandMin);
   if (profile === "constrained") {
     // plan.md "Constrained sizes": no splitter, so remembered sizes do not apply.
-    // The references heading row, the history list, and the commit panel heading come first. The file band shrinks first, then the tray, then the comparison.
-    const rest = constrainedContent(input, m) - m.referencesCollapsed - m.historyListMin - m.paneHeading;
-    const fileBand = clamp(rest - m.constrainedRegionMin - m.trayMin, m.reducedPaneMin, bandMin);
-    const tray = clamp(rest - m.constrainedRegionMin - fileBand, m.trayFieldMin, m.trayMin);
+    // The Commit view shows no references section, no history list, and no panel heading. The tray shrinks first, then the comparison, the Conflicted group, and the file rows (ChangesPane.tsx splits the band in that order).
+    const rest = constrainedContent(input, m);
+    // The extra pixel covers the pixel rounding of the browser. A list that is a part of a pixel too short shows a scrollbar, and the scrollbar narrows the measured heading.
+    const taller = (input.listHeading ?? 0) - m.paneHeading;
+    const wrap = taller >= 1 ? taller + 1 : 0;
+    const full = m.commitBandMin + wrap + (input.conflicts ? m.conflictedGroup : 0);
+    const floor = m.commitBandFloor + wrap + (input.conflicts ? m.conflictedFloor : 0);
+    const tray = clamp(rest - m.constrainedRegionMin - full, m.trayFieldMin, m.trayMin);
+    const fileBand = clamp(rest - m.reducedPaneMin - tray, floor, full);
     const comparison = Math.max(m.reducedPaneMin, rest - fileBand - tray);
-    return { fileBand, tray, comparison, scrolls: fileBand + tray + comparison > rest };
+    return { fileBand, tray, comparison, scrolls: fileBand + tray + comparison > rest + ROUNDING };
   }
   const wide = profile === "wide";
   const workArea = workAreaHeight(client, textScale, density);
@@ -280,6 +298,7 @@ export function statusAreaHeight(input: { content: number; client: Size; textSca
 export const DIALOG_DEFAULTS = {
   trust: { width: 560, height: 440 },
   about: { width: 560, height: 480 },
+  shortcuts: { width: 640, height: 560 },
 } as const;
 
 /** Each side is the smaller of the default and the client side minus 16 DIPs on each side. */

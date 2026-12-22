@@ -9,7 +9,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { entry, item, openCommitView, pressKey, statusBar } from "./commit-fake";
 import { oid, stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, history, mountWorkbench, settle, succeeded, unmountAll } from "./sync-fake";
+import { answer, button, click, createWorld, history, mountWorkbench, settle, succeeded, unmountAll, warmWorkbench } from "./sync-fake";
 
 // tasks.md T091 (feature 005). Spec SC-009: an operation-state change renders only the parts that read it.
 // The References sidebar and the History list stay mounted while the Commit view shows, and a Delete run must not render them.
@@ -39,6 +39,8 @@ mock.module("../../src/frontend/history/HistoryList", () => ({ ...list, HistoryL
 // Another test file of this process can load Workbench first. The query gives a new module instance, so it binds the doubles.
 const WORKBENCH: string = "../../src/frontend/app/Workbench.tsx?renders";
 const workbench = (await import(WORKBENCH)) as typeof import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
+Object.assign(renders, { sidebar: 0, history: 0 });
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));

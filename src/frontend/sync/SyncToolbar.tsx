@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { ArrowDown01Icon, CancelCircleIcon, CloudDownloadIcon, Upload04Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowDown01Icon, CancelCircleIcon, CloudDownloadIcon, Upload04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useId, type ReactNode } from "react";
 import type { SYNC_ACTIONS } from "../../contracts/channel";
@@ -12,7 +12,7 @@ import { IconButton } from "../components/icon-button";
 import { RECONCILING_REASON, RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { SYNC_NAMES } from "../status/OperationStatus";
 import { PULL_ACTIONS, pullAction, PullSplitButton, type DefaultPullAction, type ReviewPayload } from "./PullSplitButton";
@@ -35,6 +35,11 @@ type Slot = "fetch" | "pull" | "push";
 // Plan D12: the control that shows a running sync. Abort, Continue, and Skip have none.
 const SLOTS: Partial<Record<SyncAction, Slot>> = { "fetch": "fetch", "fetch-all": "fetch", pull: "pull", integrate: "pull", push: "push", "force-push": "push" };
 const VERBS: Record<Slot, string> = { "fetch": "Fetching…", pull: "Pulling…", push: "Pushing…" };
+
+const PUSH_ITEMS = [
+  { action: "push", label: "Push", icon: Upload04Icon, keys: "Ctrl+Up" },
+  { action: "force-push", label: "Force push with lease…", icon: Alert02Icon, keys: undefined },
+] as const;
 
 /** A running mutation: the action of a running sync, or null for every other mutation. */
 export type SyncRunning = { action: SyncAction | null; cancelRequested: boolean };
@@ -186,6 +191,40 @@ export function SyncToolbar({ reasons: given, defaultAction, settingsReason, cou
           aria-describedby={describedBy("Push", reasons.pushReason)}
           onClick={() => reasons.pushReason === null && onRun({ action: "push" })}
         />
+        {/* FR-024: the force item starts a review. Only the confirmation starts the push. */}
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger
+              render={<DropdownMenuTrigger render={<Button variant="ghost" size="sm" aria-label="Push options" style={{ height: "var(--h-row-button)", width: 24 }} className="px-0" />} />}
+            >
+              <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} aria-hidden="true" className="size-3" />
+            </TooltipTrigger>
+            <TooltipContent>Push options</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent className={MENU_CONTENT}>
+            {PUSH_ITEMS.map((item) => (
+              <div key={item.action} role="none">
+                <RunningTooltip reason={quiet.Push ? quietText : null}>
+                  <DropdownMenuItem
+                    variant={item.action === "force-push" ? "destructive" : "default"}
+                    disabled={reasons.pushReason !== null}
+                    aria-describedby={reasons.pushReason === null ? undefined : `${id}-${item.action}`}
+                    onClick={reasons.pushReason === null ? () => onRun({ action: item.action }) : undefined}
+                  >
+                    <HugeiconsIcon icon={item.icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
+                    <span>{item.label}</span>
+                    {item.keys === undefined ? null : <DropdownMenuShortcut className="pl-4 text-xs tracking-normal text-muted-text">{item.keys}</DropdownMenuShortcut>}
+                  </DropdownMenuItem>
+                </RunningTooltip>
+                {reasons.pushReason === null ? null : (
+                  <p id={`${id}-${item.action}`} aria-hidden hidden={quiet.Push} className="px-2 pb-1 pl-8 text-xs whitespace-normal text-muted-text">
+                    {reasons.pushReason}
+                  </p>
+                )}
+              </div>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
         {progress("push")}
       </div>
       {count}

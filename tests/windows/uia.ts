@@ -408,13 +408,13 @@ export function findWindow(processId: number, name: string, timeoutMs: number): 
   return findFirst(TreeScope_Element, processId, name, timeoutMs, undefined);
 }
 
-// The title and the texts of each top-level window. A failed read gives its error, so the timeout keeps its other facts.
+// The title and the texts of each top-level window, each cut to 200 characters. A failed read gives its error, so the timeout keeps its other facts.
 function windowFacts(processId: number): string {
   try {
     return JSON.stringify(
       mapWindows(processId, (window) => {
         try {
-          return { title: window.name, texts: descendantNames(window, ControlType.Text).slice(0, 12) };
+          return { title: window.name.slice(0, 200), texts: descendantNames(window, ControlType.Text).slice(0, 12).map((t) => t.slice(0, 200)) };
         } catch (error) {
           return String(error);
         }

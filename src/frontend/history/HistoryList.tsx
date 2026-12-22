@@ -101,8 +101,9 @@ function staleText({ code, reason }: { code: string; reason?: string }): string 
   if (code === "GIT_FAILED") return "Git failed while it read the history.";
   if (code === "REPOSITORY_UNAVAILABLE") return "Git cannot read the object store of this repository.";
   if (code === "UNKNOWN_TARGET" || code === "STATE_UNKNOWN" || code === "SERVICE_UNAVAILABLE") return "The Git service restarted, so this history list ended.";
-  return `Arbareto cannot continue this history list: ${code}.`;
+  return cannotContinue(code);
 }
+const cannotContinue = (code: string) => `Arbareto cannot continue this history list: ${code}.`;
 
 /** Contract Δ3 `OUTPUT_LIMIT` reasons. */
 function limitText(reason: string): string {
@@ -227,6 +228,16 @@ function failureNotes(state: HistoryState, view: HistoryView, bindButton: BindBu
         </Button>
       </p>,
     );
+  if (state.place?.state === "failed")
+    notes.push(
+      <p key="place" className="flex items-center gap-2">
+        <WarningIcon />
+        <span>{cannotContinue(state.place.code)}</span>
+        <Button ref={bindButton} variant="outline" size="sm" onClick={() => void view.refresh()}>
+          Refresh
+        </Button>
+      </p>,
+    );
   if (state.loadFailure !== null)
     notes.push(
       <p key="load-failure" className="flex items-center gap-2">
@@ -258,7 +269,7 @@ export function HiddenListNotes({ view, bindButton }: { view: HistoryView; bindB
   const state = useSyncExternalStore(view.subscribe, view.getState);
   const notes = failureNotes(state, view, bindButton, false);
   const progress = state.load === null ? null : loadProgress(state.load, view);
-  const announce = [state.stale === null ? null : staleText(state.stale), state.loadFailure === null ? null : loadFailureText(state.loadFailure), progress?.text ?? null];
+  const announce = [state.stale === null ? null : staleText(state.stale), state.place?.state === "failed" ? cannotContinue(state.place.code) : null, state.loadFailure === null ? null : loadFailureText(state.loadFailure), progress?.text ?? null];
   return (
     <>
       <NavNoticeNote view={view} bindButton={bindButton} live />
@@ -791,12 +802,8 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     }
     if (event.key === "Escape" && view.clearPicked()) return event.preventDefault();
     if (event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      return mark(active + step, "range", step);
-    }
-    if (event.shiftKey) return;
+    const range = event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
+    if (event.shiftKey && !range) return;
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && onLabelMenu !== undefined && selectedRow !== undefined && menuLabels.length > 0) {
       event.preventDefault();
       // Left on the first label makes no label active (index -1). Right from no label goes to the first label.
@@ -805,24 +812,30 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       return setLabelAt({ oid: selectedRow.oid, index });
     }
     const page = Math.max(1, Math.floor(height / rowHeight));
-    const moves: Record<string, () => void> = {
-      ArrowDown: () => go(active + 1, "step"),
-      ArrowUp: () => go(active - 1, "step"),
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    const moves: Record<string, (from: number) => void> = {
+      ArrowDown: (from) => go(from + 1, "step"),
+      ArrowUp: (from) => go(from - 1, "step"),
       Home: () => go(0, "step"),
-      PageDown: () => go(active + page, "step"),
-      PageUp: () => go(active - page, "step"),
+      PageDown: (from) => go(from + page, "step"),
+      PageUp: (from) => go(from - page, "step"),
       End: () => {
         void view.end();
         onActivate?.();
       },
-      Enter: () => go(active, "user"),
+      Enter: (from) => go(from, "user"),
     };
-    const move = moves[event.key];
+    const move = range ? (from: number) => mark(from + step, "range", step) : moves[event.key];
     if (move === undefined) return;
     event.preventDefault();
     // 019 T051: while a new view opens or loads its first rows, `active` names no row of it. Home and End name their row themselves.
-    if (event.key !== "Home" && event.key !== "End" && resume.current !== null && (state.opening || state.load !== null || (rows === 0 && state.search?.state === "running"))) return;
-    move();
+    if (event.key !== "Home" && event.key !== "End") {
+      if (resume.current !== null && (state.opening || state.load !== null || (rows === 0 && state.search?.state === "running"))) return;
+      // The kept commit can have another row in the new list. A running search shows its rows before it knows that row.
+      if (state.place?.state === "reading" && state.search?.state !== "running") return;
+      if (state.place?.state === "failed") return void view.placeAgain().then((at) => void (at !== null && move(SPECIAL_ROWS + at)));
+    }
+    move(active);
   }
 
   function onScroll() {
@@ -1131,6 +1144,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   // The live region holds short texts that change only with a state. Counts and buttons stay outside it.
   const announce = [
     state.stale === null ? null : staleText(state.stale),
+    state.place?.state === "failed" ? cannotContinue(state.place.code) : null,
     state.loadFailure === null ? null : loadFailureText(state.loadFailure),
     progress?.text ?? null,
     refused === null ? null : refusedText(refused),

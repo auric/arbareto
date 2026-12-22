@@ -55,14 +55,16 @@ async function mount(options: FakeOptions) {
   };
   // `failRows`: the state and code of the next reads that locate a row.
   let rowsFailure: { state: "rejected" | "failed"; code: string } | null = null;
-  const readHistoryRows: typeof fake.bridge.readHistoryRows = async (...args) => (rowsFailure !== null && args[1].text === "none" ? ({ requestId: "r", ...rowsFailure } as never) : fake.bridge.readHistoryRows(...args));
+  // `holdRows`: the reads that locate a row wait for it.
+  let rowsHold: Promise<void> | null = null;
+  const readHistoryRows: typeof fake.bridge.readHistoryRows = async (...args) => (args[1].text === "none" && (await rowsHold), rowsFailure !== null && args[1].text === "none" ? ({ requestId: "r", ...rowsFailure } as never) : fake.bridge.readHistoryRows(...args));
   const view = createHistoryView({ ...fake.bridge, openHistory, readHistoryRows }, TARGET);
   const scopes: string[] = [];
   const host = await show(<HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={(scope) => void scopes.push(scope)} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
-  return { fake, view, host, list, scopes, setHead: (next: object) => void (head = next), failRows: (next: typeof rowsFailure) => void (rowsFailure = next) };
+  return { fake, view, host, list, scopes, setHead: (next: object) => void (head = next), failRows: (next: typeof rowsFailure) => void (rowsFailure = next), holdRows: (next: typeof rowsHold) => void (rowsHold = next) };
 }
 async function run(step: () => Promise<unknown> | unknown) {
   await act(async () => void (await step()));
@@ -282,6 +284,47 @@ describe("contract Δ8: References changed", () => {
         await arrow(m.list);
         expect(m.view.getState().selection?.id).toBe(oid(501));
       });
+
+    // The fake lists the replacement commit oid(503) at row 503, so the old row number names another commit.
+    const amend = { from: oid(500), to: oid(503), amend: true };
+    for (const [key, shiftKey, expected] of [["ArrowDown", false, 504], ["ArrowUp", false, 502], ["Enter", false, 503], ["ArrowDown", true, 504]] as const)
+      test(`${shiftKey ? "Shift+" : ""}${key} between the load and the row read waits; the next one starts at the new row`, async () => {
+        const m = await mount({ total: 1_000 });
+        await run(() => m.view.select(oid(500), 500));
+        await act(async () => m.list.focus());
+        const press = () => run(() => void m.list.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true })));
+        let release = () => {};
+        m.holdRows(new Promise((resolve) => (release = resolve)));
+        void m.view.refresh(amend);
+        await settle();
+        expect([m.view.getState().opening, m.view.getState().load]).toEqual([false, null]);
+        await press();
+        expect(m.view.getState().selection?.id).toBe(oid(503));
+        expect(m.view.getState().picked).toEqual([]);
+        m.holdRows(null);
+        await run(release);
+        expect(m.view.selectedIndex()).toBe(503);
+        await press();
+        expect(m.view.getState().selection?.id).toBe(oid(expected));
+      });
+
+    test("after a BUSY row read, the list states it with Refresh, and a move key reads again and starts at the new row", async () => {
+      const m = await mount({ total: 1_000 });
+      await run(() => m.view.select(oid(500), 500));
+      await act(async () => m.list.focus());
+      m.failRows({ state: "rejected", code: "BUSY" });
+      await run(() => m.view.refresh(amend));
+      const failure = "Arbareto cannot continue this history list: BUSY.";
+      expect(text(m.host)).toContain(failure);
+      expect(button(m.host, "Refresh")).toBeDefined();
+      await arrow(m.list);
+      expect(m.view.getState().selection?.id).toBe(oid(503));
+      expect(text(m.host)).toContain(failure);
+      m.failRows(null);
+      await arrow(m.list);
+      expect(m.view.getState().selection?.id).toBe(oid(504));
+      expect(text(m.host)).not.toContain(failure);
+    });
 
     test("a view that opens empty frees the keys", async () => {
       const m = await mount({ total: 1_000 });

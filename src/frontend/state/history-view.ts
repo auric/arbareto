@@ -84,6 +84,8 @@ export type HistoryState = {
   opening: boolean;
   /** The view kept the selection, and no later selection action or reveal request came. The list then keeps its place when it is the same list (spec FR-008). */
   refreshed: boolean;
+  /** A new view keeps the selected commit: `reading` until its row in the shown list is known, `failed` when the row read failed. Each selection clears it. */
+  place: { state: "reading" } | { state: "failed"; code: string } | null;
   /** The own commit that this view came after: `to` is the child of `from`, or replaces it with `amend`. */
   own: OwnCommit | null;
   /** `code` null: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
@@ -142,6 +144,7 @@ const INITIAL: Omit<HistoryState, "scope" | "refs" | "firstParent" | "navigation
   openedSeq: 0,
   opening: false,
   refreshed: false,
+  place: null,
   own: null,
   openFailure: null,
   viewRows: 0,
@@ -269,6 +272,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   // The `searchSeq` of a running search whose cancel waits for its operation ID (T069).
   let searchCancel = 0;
   let revealSeq = 0;
+  // The code of the last failed `readAt` since the search for the kept row started.
+  let rowFailure: string | null = null;
   let reading = false;
   // True when a pump came while a row read was in flight. Plan.md D6: the latest request wins.
   let pumpMissed = false;
@@ -345,7 +350,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const old = state.selection;
     // A store selection of the same row, as after a highlight search, keeps the multi-selection.
     const rows = picked ?? (source === "store" && old?.id === id && old.index === index && old.mode === mode ? state.picked : NONE_PICKED);
-    set({ selection: { id, index, mode }, picked: rows, selectedIn: state.view?.viewId ?? null, selectedList: index === null ? null : listOf(mode), matchEnd: null, moved: null, refreshed: source === "store" && state.refreshed, notice: source === "store" && state.notice?.kind === "missing" ? state.notice : null, navigation, ...(reveal !== false && item !== null ? { reveal: { item, seq: ++revealSeq, ...(reveal === "still" ? { still: true } : {}) } } : {}) });
+    set({ selection: { id, index, mode }, picked: rows, selectedIn: state.view?.viewId ?? null, selectedList: index === null ? null : listOf(mode), matchEnd: null, moved: null, place: null, refreshed: source === "store" && state.refreshed, notice: source === "store" && state.notice?.kind === "missing" ? state.notice : null, navigation, ...(reveal !== false && item !== null ? { reveal: { item, seq: ++revealSeq, ...(reveal === "still" ? { still: true } : {}) } } : {}) });
   }
 
   /** Selects the first row of a read. False when another list shows now, because its index is not valid there. The store also selects a row of the full list behind a filter, without a scroll. */
@@ -463,6 +468,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const response = await bridge.readHistoryRows(repository(), { viewId: view.viewId, mode, ...(withSearch ? { searchId: live.searchId! } : {}), at, count, text });
     if (view !== state.view) return null;
     if (response.state !== "succeeded") {
+      rowFailure = response.code ?? response.state;
       readFailed(response, withSearch);
       return null;
     }
@@ -743,7 +749,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const before = keep && state.opening ? state.own : null;
     if (own === null) own = before;
     else if (before?.to === own.from) own = { from: before.from, to: own.to, amend: before.amend && own.amend };
-    set({ ...INITIAL, own, scope, refs: scope === "selected" ? refs : [], firstParent, filterPaths, navigation: keep ? state.navigation : nav.EMPTY_NAVIGATION, opening: true, refreshed: keep, ended: reason(), selection: keep ? state.selection : null, selectedList: null, version: state.version + 1 });
+    set({ ...INITIAL, own, scope, refs: scope === "selected" ? refs : [], firstParent, filterPaths, navigation: keep ? state.navigation : nav.EMPTY_NAVIGATION, opening: true, refreshed: keep, place: oid === null ? null : { state: "reading" }, ended: reason(), selection: keep ? state.selection : null, selectedList: null, version: state.version + 1 });
+    rowFailure = null;
     // A select() during the open replaces this object. The newer selection of the user then stays.
     const kept = state.selection;
     let response = await bridge.openHistory(target(), options);
@@ -756,7 +763,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (mine !== epoch) return;
     const result = response.result as (Opened & Refusal) | undefined;
     if (response.state !== "succeeded" || result?.viewId === undefined) {
-      set({ opening: false, openFailure: { code: response.state === "succeeded" ? null : (response.code ?? response.state), reason: result?.reason, remedy: result?.remedy } });
+      set({ opening: false, place: null, openFailure: { code: response.state === "succeeded" ? null : (response.code ?? response.state), reason: result?.reason, remedy: result?.remedy } });
       return;
     }
     // Contract Δ3: an empty repository gives a view with `startCount` 0. It has no commit to load.
@@ -768,7 +775,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (again) {
       await runSearch(text, mode, fields, oid, kept);
       // Plan.md D3 "Selection": the panes read only after a select() in this view. A search end without one keeps the commit by the FR-008 rule.
-      if (mine !== epoch || oid === null || searching() || requested !== null || state.selectedIn === state.view?.viewId) return;
+      if (mine !== epoch) return;
+      if (oid === null || searching() || requested !== null || state.selectedIn === state.view?.viewId) return set({ place: null });
     } else if (oid === null) return pump();
     // Contract Δ3: a finished search and an empty repository give a complete view.
     const loaded = state.complete ? null : await runLoad({ oid }, "oid");
@@ -781,6 +789,23 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     }
     if (state.selection !== kept) return;
     await selectFallback();
+    if (mine === epoch) endPlace();
+  }
+
+  /** The search for the kept row ended. Without a selection, the list states a failed read. A stale view has its own note. */
+  function endPlace() {
+    if (state.place?.state === "reading") set({ place: state.selection === null || state.stale !== null || rowFailure === null ? null : { state: "failed", code: rowFailure } });
+  }
+
+  /** Reads the row of the kept commit again after its read failed. It gives the row index, or null without the row or after a later selection action. */
+  async function placeAgain(): Promise<number | null> {
+    if (state.place?.state !== "failed" || state.selection === null) return null;
+    const view = state.view;
+    rowFailure = null;
+    set({ place: { state: "reading" } });
+    const target = await goToOid(state.selection.id);
+    if (view === state.view) endPlace();
+    return target === "found" ? selectedIndex() : null;
   }
 
   // ---- Search ----
@@ -1337,6 +1362,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     setFirstParent: (on: boolean) => (on === state.firstParent ? Promise.resolve() : open(state.scope, true, state.refs, on)),
     demand,
     retry,
+    placeAgain,
     end,
     stopLoad,
     row,
@@ -1515,8 +1541,8 @@ const failureOf = (response: BridgeResponse): Failure => {
   return { code: response.state === "succeeded" ? null : (response.code ?? response.state), ...(response.code === "OBJECT_MISSING" && typeof remedy?.text === "string" ? { remedy: { text: remedy.text } } : {}) };
 };
 
-/** The History inspection of one repository: the changes of the selected commit, its shown file, and the blame view. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
-export function createInspection(bridge: InspectionBridge, target: () => { repositoryId: string; repositoryGeneration: number }, readsSettled: () => Promise<void> = () => Promise.resolve(), ended: (viewId: string) => boolean = () => false) {
+/** The History inspection of one repository: the changes of the selected commit, its shown file, and the blame view. `readsSettled` resolves when no workspace read is in flight (requests.ts). `listAgain`: a file waits for the listing of the new view. */
+export function createInspection(bridge: InspectionBridge, target: () => { repositoryId: string; repositoryGeneration: number }, readsSettled: () => Promise<void> = () => Promise.resolve(), ended: (viewId: string) => boolean = () => false, listAgain: () => void = () => {}) {
   let state: InspectionState = { changes: null, compare: null, file: null, blame: null };
   const listeners = new Set<() => void>();
   const set = (next: Partial<InspectionState>) => {
@@ -1630,7 +1656,10 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
     set({ file: { changesId, fileId, state: "loading", ...(previous === undefined ? {} : { previous }) } });
     // The shown listing ended with its view. The new listing selects this path and reads it.
     const listingEnded = () => state.changes !== null && (state.changes.state === "loading" || ended(state.changes.viewId));
-    if (listingEnded()) return fileRead.drop();
+    if (listingEnded()) {
+      fileRead.drop();
+      return listAgain();
+    }
     const response = await fileRead.run((onProgress) => bridge.readCommitFile(target(), { changesId, fileId, ...(isDefaultView(view) ? {} : { view }) }, onProgress));
     if (response === null || (response.code === "UNKNOWN_TARGET" && listingEnded())) return;
     const result = response.result as CommitFile | undefined;

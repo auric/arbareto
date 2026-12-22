@@ -319,6 +319,12 @@ export function parentsArgs(commit: string, objectFormat: ObjectFormat): string[
   return read("rev-list", "--parents", "-n", "1", oid(commit, objectFormat), "--");
 }
 
+// git-rev-list(1) `--topo-order`: no parent comes before one of its children. One line for each commit that the list reaches and HEAD does not.
+export function pickGraphArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 1 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");
+  return read("rev-list", "--topo-order", "--parents", ...commits.map((c) => oid(c, objectFormat)), "--not", "HEAD", "--");
+}
+
 // `parentsArgs` of several commits: one line for each, in the order of the arguments (git-rev-list(1) `--no-walk=unsorted`).
 export function severalParentsArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
   if (commits.length < 1 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");

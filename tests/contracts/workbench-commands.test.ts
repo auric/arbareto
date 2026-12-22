@@ -302,6 +302,7 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     ["paths that a revert writes", wb.pickedPathsArgs(true), [...R, "diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=d", "--ignore-submodules=dirty", "-R"]],
     ["HEAD after an Abort", wb.ancestorArgs(A, B, "sha1"), [...R, "merge-base", "--is-ancestor", A, B]],
     ["cherry-pick order of several commits", wb.independentArgs([A, B], "sha1"), [...R, "merge-base", "--independent", A, B]],
+    ["cherry-pick history of several commits", wb.pickGraphArgs([B, A], "sha1"), [...R, "rev-list", "--topo-order", "--parents", B, A, "--not", "HEAD", "--"]],
     ["cherry-pick parents of several commits", wb.severalParentsArgs([B, A], "sha1"), [...R, "rev-list", "--no-walk=unsorted", "--parents", B, A, "--"]],
     ["cherry-pick and revert parents", wb.parentsArgs(A, "sha1"), [...R, "rev-list", "--parents", "-n", "1", A, "--"]],
   ];
@@ -316,11 +317,11 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     ["cherry-pick a merge with -m 2", wb.cherryPickArgs([A], 2, false, "sha1"), [L, "cherry-pick", "-m", "2", A]],
     ["revert", wb.revertCommitArgs(A, null, "sha1"), [L, "revert", "--no-edit", A]],
     ["revert a merge with -m 1", wb.revertCommitArgs(S, 1, "sha256"), [L, "revert", "--no-edit", "-m", "1", S]],
-    ["abort a cherry-pick", sc.abortArgs("cherry-picking"), [L, "cherry-pick", "--abort"]],
-    ["abort a revert", sc.abortArgs("reverting"), [L, "revert", "--abort"]],
+    ["abort a cherry-pick", sc.abortArgs("cherry-picking"), [L, "-c", "submodule.recurse=false", "cherry-pick", "--abort"]],
+    ["abort a revert", sc.abortArgs("reverting"), [L, "-c", "submodule.recurse=false", "revert", "--abort"]],
     ["continue a cherry-pick", sc.continueArgs("cherry-picking"), [L, "cherry-pick", "--continue"]],
     ["continue a revert", sc.continueArgs("reverting"), [L, "revert", "--continue"]],
-    ["abort a merge stays", sc.abortArgs("merging"), [L, "merge", "--abort"]],
+    ["abort a merge", sc.abortArgs("merging"), [L, "-c", "submodule.recurse=false", "merge", "--abort"]],
     ["continue a rebase stays", sc.continueArgs("rebasing"), [L, "rebase", "--continue"]],
     ["continue a merge stays", sc.continueArgs("merging"), [L, "commit", "--quiet"]],
   ];
@@ -329,6 +330,8 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     const ids = (n: number) => Array.from({ length: n }, (_, i) => i.toString(16).padStart(40, "0"));
     expect(wb.severalParentsArgs(ids(100), "sha1")).toHaveLength(R.length + 104);
     expect(wb.independentArgs(ids(101), "sha1")).toHaveLength(R.length + 103);
+    expect(wb.pickGraphArgs(ids(100), "sha1")).toHaveLength(R.length + 106);
+    throws(() => wb.pickGraphArgs(ids(101), "sha1"));
     throws(() => wb.severalParentsArgs(ids(101), "sha1"));
     throws(() => wb.severalParentsArgs([], "sha1"));
     throws(() => wb.independentArgs(ids(102), "sha1"));

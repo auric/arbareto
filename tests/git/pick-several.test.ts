@@ -157,9 +157,9 @@ describeGit("cherry-pick of several commits (T034)", () => {
 
   caseTest(TASK, "FR-052 and FR-054: a merge commit in a selection, a commit on the branch, 101 commits, no commit, a duplicate, a moved branch, and a dirty tree refuse before any step; every byte stays", SHELL, async () => {
     const h = hostFor("t034-refusals");
-    const f = build(h, "refusals", 101);
+    const f = build(h, "refusals", 200);
     const bulk = gitOut(h, f.repo, ["rev-list", "--reverse", "bulk", "^main"]).trim().split("\n");
-    expect(bulk.length).toBe(101);
+    expect(bulk.length).toBe(200);
     const before = stateOf(h, f.repo);
     await withSync("t034-refusals", async (service) => {
       const r = await approved(service, f.repo);
@@ -168,21 +168,24 @@ describeGit("cherry-pick of several commits (T034)", () => {
         ["merge first", [f.merge, f.topic[0]!], unavailable("merge-in-selection")],
         ["on the branch", [f.topic[0]!, f.m1], unavailable("already-on-branch", { commit: f.m1 })],
         ["an old commit of the branch", [f.topic[0]!, f.base], unavailable("already-on-branch", { commit: f.base })],
-        ["101 commits", bulk, unavailable("limit")],
+        ["101 commits", bulk.slice(0, 101), unavailable("limit")],
         ["no commit", [], INVALID],
         ["duplicate", [f.topic[0]!, f.topic[0]!], INVALID],
         // Git's ancestry decides the order: a commit after its descendant refuses.
         ["newest first", [...f.topic].reverse(), UNORDERED],
         ["a parent after an unrelated commit and its child", [f.topic[1]!, f.ten[0]!, f.topic[0]!], UNORDERED],
         ["a parent after its child, before an unrelated commit", [f.topic[1]!, f.topic[0]!, f.ten[0]!], UNORDERED],
+        ["an ancestor after its descendant, with a gap", [f.topic[2]!, f.topic[0]!], UNORDERED],
+        ["an old commit of the branch after a gap", [f.topic[0]!, f.topic[2]!, f.base], unavailable("already-on-branch", { commit: f.base })],
         ["a parent and its child after their descendant", [f.topic[2]!, f.topic[0]!, f.topic[1]!], UNORDERED],
       ];
       for (const [name, commits, want] of cases) expect({ name, ...refusal(await review(service, r, PICK(commits))) }).toEqual({ name, ...want });
-      // The 100 oldest commits stay inside the bound.
-      const from = service.runner.calls.length;
-      expect(outcome(await review(service, r, PICK(bulk.slice(0, 100))))).toEqual(SUCCEEDED);
-      // The reads take all commits at once, so their number does not grow with the selection.
-      expect(service.runner.calls.length - from).toBeLessThan(20);
+      // The reads take all commits at once, so their number does not grow with the selection: 100 adjacent commits, and 100 commits with a gap between each two.
+      for (const commits of [bulk.slice(0, 100), bulk.filter((_, i) => i % 2 === 0)]) {
+        const from = service.runner.calls.length;
+        expect({ picked: commits.length, ...outcome(await review(service, r, PICK(commits))) }).toEqual({ picked: 100, ...SUCCEEDED });
+        expect(service.runner.calls.length - from).toBeLessThan(20);
+      }
       expect(steps(service)).toEqual([]);
     });
     expect(stateOf(h, f.repo)).toEqual(before);

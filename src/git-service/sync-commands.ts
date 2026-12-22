@@ -195,8 +195,12 @@ export function rebaseArgs(upstreamRef: string, rebaseMerges: boolean): string[]
   return [L, "rebase", "--no-autostash", "--fork-point", ...(rebaseMerges ? ["--rebase-merges"] : []), ref(upstreamRef)];
 }
 
+// `--abort` and `cherry-pick --skip` run `git reset --merge`, which obeys `submodule.recurse` and then resets edits inside a submodule (git-config(1)).
+// The merge, the pick, and the revert did not move the submodule folder. A rebase resets without that command.
+const withoutRecurse = (state: IntegrationKind): string[] => (state === "rebasing" ? [L] : [L, "-c", "submodule.recurse=false"]);
+
 export function abortArgs(state: IntegrationKind): string[] {
-  return [L, kind(state), "--abort"];
+  return [...withoutRecurse(state), kind(state), "--abort"];
 }
 
 // Git-cherry-pick(1) `--quit`: "Can be used to clear the sequencer state after a failed cherry-pick or revert." So one command serves both kinds.
@@ -223,7 +227,7 @@ export function rebaseHeadArgs(head: StopHead = "REBASE_HEAD"): string[] {
 }
 
 export function skipArgs(state: "rebasing" | "cherry-picking"): string[] {
-  return [L, kind(state), "--skip"];
+  return [...withoutRecurse(state), kind(state), "--skip"];
 }
 
 // Feature 017 research.md D-6: the paths whose working file differs from the index, unmerged paths too.
@@ -244,6 +248,23 @@ export function resolvedPathsArgs(): string[] {
 // The paths whose index entry differs from the tree that the merge wrote at the stop (gitrevisions(7) AUTO_MERGE).
 export function autoMergeChangesArgs(): string[] {
   return read("diff-index", "--cached", "-z", "--name-only", "--no-renames", "--ignore-submodules=dirty", "AUTO_MERGE", "--");
+}
+
+// The paths that the stopped step changes against a parent. A merge gives the paths whose sides differ.
+export function stoppedPathsArgs(state: IntegrationKind): string[] {
+  const of = state === "merging" ? ["HEAD", "MERGE_HEAD"] : ["-m", "--root", "--no-commit-id", state === "rebasing" ? "REBASE_HEAD" : state === "reverting" ? "REVERT_HEAD" : "CHERRY_PICK_HEAD"];
+  return read("diff-tree", "-r", "-z", "--name-only", "--no-renames", ...of, "--");
+}
+
+// The paths that `target` holds and the index does not, so a reset to `target` writes a new file there. Null: HEAD.
+export function restoredPathsArgs(target: string | null, objectFormat: ObjectFormat): string[] {
+  if (target !== null && !isObjectId(target, objectFormat)) throw new TypeError("object ID refused");
+  return read("diff-index", "--cached", "-R", "-z", "--raw", "--no-renames", "--diff-filter=A", "--ignore-submodules=dirty", target ?? "HEAD", "--");
+}
+
+// git-hash-object(1) `--stdin-paths`: one path in each line, and Git applies the conversion of the path. Without `-w`, Git writes nothing.
+export function fileHashesArgs(): string[] {
+  return read("hash-object", "--stdin-paths");
 }
 
 // Contract Δ6: the shell admits this fixed array with the bound destination as the last item.

@@ -9,13 +9,15 @@
 // Sequence control: set `sequence` from `state === "cherry-picking"` instead of the sequencer marker; the single-pick case must fail.
 
 import { expect } from "bun:test";
+import { rmSync } from "node:fs";
+import { STATUS_LISTING_BYTES } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
 import { compare } from "./hunk-harness";
 import { fc, gitOut, gitRun, importStream, markers, refMap, type GitHost } from "./remote-fixtures";
 import { caseTest, type RegistrationResult, type Service } from "./service-harness";
-import { hostFor, INTEGRATE_ENV, refreshIndex, refusalOf, register, repoShape, reviewed, reviewSync, sendSync, TIMEOUT_MS, unmergedPaths, until, withSync, type SyncResult } from "./sync-harness";
+import { hostFor, INTEGRATE_ENV, native, refreshIndex, refusalOf, register, repoShape, reviewed, reviewSync, sendSync, TIMEOUT_MS, unmergedPaths, until, withSync, type SyncResult } from "./sync-harness";
 
 for (const module of ["sync-review", "sync-integrate", "sync-commands", "commit-actions"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -96,7 +98,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     const from = service.runner.calls.length;
     const response = await service.response<SyncResult>(sendSync(service, r, review.syncReviewToken));
     expect({ action, ...outcome(response), integration: response.result!.integration }).toEqual({ action, ...SUCCEEDED, integration: { state: "done" } });
-    expect({ action, calls: integrateCalls(service, from) }).toEqual({ action, calls: [[L, "cherry-pick", `--${action}`]] });
+    expect({ action, calls: integrateCalls(service, from) }).toEqual({ action, calls: [[L, ...(action === "continue" ? [] : ["-c", "submodule.recurse=false"]), "cherry-pick", `--${action}`]] });
   }
 
   caseTest(TASK, "FR-060 and FR-061: a conflict on commit 2, then Skip, runs cherry-pick --skip and equals Git's own --skip on a copy", SHELL, async () => {
@@ -124,7 +126,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
       const from = service.runner.calls.length;
       const response = await service.response<SyncResult>(sendSync(service, stop.r, review.syncReviewToken));
       expect({ ...outcome(response), integration: response.result!.integration }).toEqual({ ...WITH_EFFECTS, integration: { state: "stopped", operation: "cherry-picking", unmerged: 1 } });
-      expect(integrateCalls(service, from)).toEqual([[L, "cherry-pick", "--skip"]]);
+      expect(integrateCalls(service, from)).toEqual([[L, "-c", "submodule.recurse=false", "cherry-pick", "--skip"]]);
     });
     gitRun(h, oracle, ["cherry-pick", "--skip"], { allowExit: [1], env: INTEGRATE_ENV });
     expect(stateOf(h, f.repo)).toEqual(stateOf(h, oracle));
@@ -247,13 +249,14 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "constitution I: Skip and Abort of a sequence, a single pick, a revert, and a rebase name each local change that Git discards and no work of Git; a change after the review gives STALE_REVIEW", SHELL, async () => {
+  caseTest(TASK, "constitution I: Skip and Abort of a sequence, a single pick, a revert, a merge, and a rebase name each local change that Git discards and no work of Git; a change after the review gives STALE_REVIEW", SHELL, async () => {
     const h = hostFor("t035-discards");
     const pick = (...commits: string[]) => ["cherry-pick", ...commits];
     const stops: [string, (f: Fixture) => string[], ("skip" | "abort")[], string[]][] = [
       ["sequence", (f) => pick(...f.side), ["skip", "abort"], []],
       ["single pick", (f) => pick(f.side[1]!), ["abort"], []],
       ["revert", (f) => ["revert", "--no-edit", f.m[0]!], ["abort"], []],
+      ["merge", (f) => ["merge", "--no-edit", f.side[1]!], ["abort"], []],
       // A rebase resets hard, so it also discards the unstaged u.txt.
       ["rebase", () => ["rebase", "main", "side"], ["skip", "abort"], ["u.txt"]],
     ];
@@ -265,7 +268,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
         expect({ at, unmerged: unmergedPaths(h, f.repo) }).toEqual({ at, unmerged: ["f.txt"] });
         // Git staged a change of its own next to the conflict.
         const own = name === "revert" ? "r.txt" : "c.txt";
-        expect(gitOut(h, f.repo, ["diff", "--cached", "--name-only", "--diff-filter=AD"]).trim()).toBe(own);
+        expect(gitOut(h, f.repo, ["diff", "--cached", "--name-only", "--diff-filter=AD"]).trim().split("\n")).toEqual(name === "merge" ? [own, "h1.txt"] : [own]);
         await withSync(`t035-${at}`, async (service) => {
           const r = await approved(service, f.repo);
           const listed = async () => ((await reviewed(service, r, { action })).plan as { discards?: unknown }).discards;
@@ -294,8 +297,20 @@ describeGit("cherry-pick sequence finish (T035)", () => {
           // The resolution of a conflict of the stop adds no path.
           h.write(`${f.repo}/f.txt`, "resolved\n");
           gitRun(h, f.repo, ["add", "--", "f.txt"]);
+          expect({ at, discards: await listed() }).toEqual({ at, discards: { count: paths.length, paths } });
+          // A later unstaged edit of the resolved file: a rebase discards it. Each other Abort refuses, so nothing is lost.
+          h.write(`${f.repo}/f.txt`, "edited again\n");
+          const again = await reviewed(service, r, { action });
+          expect({ at, discards: (again.plan as { discards?: unknown }).discards }).toEqual({ at, discards: name === "rebase" ? { count: paths.length + 1, paths: [...paths, "f.txt"].sort() } : { count: paths.length, paths } });
+          if (name !== "rebase") {
+            const before = stateOf(h, f.repo);
+            expect({ at, ...outcome(await service.response(sendSync(service, r, again.syncReviewToken))) }).toEqual({ at, state: "failed", code: "GIT_FAILED" });
+            expect({ at, state: stateOf(h, f.repo) }).toEqual({ at, state: before });
+            h.write(`${f.repo}/f.txt`, "resolved\n");
+            // The rewritten file has new times, so the index entry needs a refresh.
+            gitRun(h, f.repo, ["add", "--", "f.txt"]);
+          }
           const review = await reviewed(service, r, { action });
-          expect({ at, discards: (review.plan as { discards?: unknown }).discards }).toEqual({ at, discards: { count: paths.length, paths } });
           expect({ at, ...outcome(await service.response(sendSync(service, r, review.syncReviewToken))) }).toEqual({ at, ...SUCCEEDED });
         });
         // The list is exact: Git discarded each named file and kept the other change.
@@ -329,6 +344,177 @@ describeGit("cherry-pick sequence finish (T035)", () => {
         expect({ name, discards: await listed() }).toEqual({ name, discards: { count: 1, paths: [change] } });
       });
     }
+  }, TIMEOUT_MS);
+
+  const reviewPlan = async (service: Service, r: RegistrationResult, action: "skip" | "abort") => (await reviewed(service, r, { action })).plan as { discards?: { count: number; paths: string[] }; ignoredReplaced?: number };
+
+  caseTest(TASK, "constitution I: AUTO_MERGE and a resolve-undo record of an earlier step hide no local work", SHELL, async () => {
+    const h = hostFor("t035-stale-facts");
+    const edit = (repo: string, file: string, text: string) => {
+      h.write(`${repo}/${file}`, text);
+      gitRun(h, repo, ["add", "--", file]);
+    };
+    const stash = (repo: string) => {
+      h.write(`${repo}/keep.txt`, "stashed\n");
+      edit(repo, "new.txt", "new\n");
+      gitRun(h, repo, ["stash", "-q"], { env: INTEGRATE_ENV });
+    };
+    const pick = (f: Fixture) => {
+      gitRun(h, f.repo, ["cherry-pick", f.side[1]!], { allowExit: [1], env: INTEGRATE_ENV });
+      edit(f.repo, "f.txt", "resolved\n");
+    };
+    const cases: [string, ("skip" | "abort")[], (f: Fixture) => void, string[]][] = [
+      // The commit by hand removes AUTO_MERGE and keeps the resolve-undo record of f.txt.
+      ["commit", ["skip", "abort"], (f) => {
+        gitRun(h, f.repo, ["rebase", "main", "side"], { allowExit: [1], env: INTEGRATE_ENV });
+        edit(f.repo, "f.txt", "resolved\n");
+        gitRun(h, f.repo, ["commit", "-q", "-m", "by hand"], { env: INTEGRATE_ENV });
+        edit(f.repo, "f.txt", "later\n");
+      }, ["f.txt"]],
+      // A stash apply writes AUTO_MERGE and removes the resolve-undo records, so no fact names Git's own c.txt.
+      ["stash", ["abort"], (f) => {
+        stash(f.repo);
+        pick(f);
+        gitRun(h, f.repo, ["stash", "pop", "-q"], { env: INTEGRATE_ENV });
+      }, ["c.txt", "f.txt", "new.txt"]],
+      ["stash-conflict", ["abort"], (f) => {
+        stash(f.repo);
+        edit(f.repo, "keep.txt", "other\n");
+        gitRun(h, f.repo, ["commit", "-q", "-m", "keep"], { env: INTEGRATE_ENV });
+        pick(f);
+        gitRun(h, f.repo, ["stash", "pop", "-q"], { allowExit: [1], env: INTEGRATE_ENV });
+        expect(unmergedPaths(h, f.repo)).toEqual(["keep.txt"]);
+      }, ["new.txt"]],
+    ];
+    for (const [name, actions, prepare, paths] of cases) {
+      const f = build(h, name);
+      prepare(f);
+      await withSync(`t035-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        for (const action of actions) expect({ name, action, discards: (await reviewPlan(service, r, action)).discards }).toEqual({ name, action, discards: { count: paths.length, paths } });
+      });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "constitution I: Skip and Abort keep an edit inside a submodule under submodule.recurse=true", SHELL, async () => {
+    const h = hostFor("t035-submodule");
+    const sub = build(h, "sub");
+    const stops: [string, "skip" | "abort", (f: Fixture) => string[]][] = [
+      ["pick-skip", "skip", (f) => ["cherry-pick", ...f.side.slice(1)]],
+      ["pick-abort", "abort", (f) => ["cherry-pick", ...f.side]],
+      ["revert-abort", "abort", (f) => ["revert", "--no-edit", f.m[0]!]],
+      ["merge-abort", "abort", () => ["merge", "--no-edit", "side"]],
+      ["rebase-abort", "abort", () => ["rebase", "main", "side"]],
+      ["rebase-skip", "skip", () => ["rebase", "main", "side"]],
+    ];
+    for (const [name, action, stop] of stops) {
+      const f = build(h, name);
+      for (const branch of ["side", "main"]) {
+        gitRun(h, f.repo, ["checkout", "-q", branch]);
+        gitRun(h, f.repo, ["-c", "protocol.file.allow=always", "submodule", "add", "-q", "--force", "--", sub.repo, "sm"], { env: INTEGRATE_ENV });
+        gitRun(h, f.repo, ["commit", "-q", "-m", "sm"], { env: INTEGRATE_ENV });
+      }
+      gitRun(h, f.repo, stop(f), { allowExit: [1], env: INTEGRATE_ENV });
+      expect({ name, unmerged: unmergedPaths(h, f.repo).includes("f.txt") }).toEqual({ name, unmerged: true });
+      gitRun(h, f.repo, ["config", "submodule.recurse", "true"]);
+      h.write(`${f.repo}/sm/keep.txt`, "inside\n");
+      await withSync(`t035-sm-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const review = await reviewed(service, r, { action });
+        const response = await service.response<SyncResult>(sendSync(service, r, review.syncReviewToken));
+        expect({ name, ...outcome(response) }).toEqual({ name, ...SUCCEEDED });
+      });
+      expect({ name, inside: h.read(`${f.repo}/sm/keep.txt`)?.toString() }).toEqual({ name, inside: "inside\n" });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "constitution I: Skip and Abort of a rebase name an edited assume-unchanged file, bind its content, and refuse without the index flags", SHELL, async () => {
+    const h = hostFor("t035-assume");
+    for (const action of ["skip", "abort"] as const) {
+      const f = build(h, action);
+      gitRun(h, f.repo, ["rebase", "main", "side"], { allowExit: [1], env: INTEGRATE_ENV });
+      gitRun(h, f.repo, ["update-index", "--assume-unchanged", "u.txt", "keep.txt", "h1.txt"]);
+      h.write(`${f.repo}/u.txt`, "hidden\n");
+      rmSync(native(`${f.repo}/h1.txt`));
+      await withSync(`t035-assume-${action}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const review = await reviewed(service, r, { action });
+        expect({ action, discards: (review.plan as { discards?: unknown }).discards }).toEqual({ action, discards: { count: 2, paths: ["h1.txt", "u.txt"] } });
+        h.write(`${f.repo}/u.txt`, "later\n");
+        expect({ action, ...outcome(await service.response(sendSync(service, r, review.syncReviewToken))) }).toEqual({ action, state: "failed", code: "STALE_REVIEW" });
+        const flags = (call: { arguments: readonly string[] }) => call.arguments.includes("ls-files") && call.arguments.includes("-v");
+        service.runner.inject.stdout = (call) => (flags(call) ? Buffer.from("? broken\0") : undefined);
+        expect({ action, ...outcome(await reviewSync(service, r, { action })) }).toEqual({ action, state: "failed", code: "MALFORMED_GIT_OUTPUT" });
+        service.runner.inject.stdout = undefined;
+      });
+      expect({ action, u: h.read(`${f.repo}/u.txt`)?.toString() }).toEqual({ action, u: "later\n" });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "010 FR-044: Skip and Abort count the ignored files that Git replaces", SHELL, async () => {
+    const h = hostFor("t035-ignored");
+    // Each of del and onto deletes u.txt. del changes f.txt too, so it stops on main.
+    const importDeletes = (f: Fixture) => {
+      const deletes = (commit: Buffer) => Buffer.concat([commit.subarray(0, -1), Buffer.from("D u.txt\n\n")]);
+      const marks = importStream(h, f.repo, [
+        deletes(fc({ mark: 1, ref: "refs/heads/first", message: "d1\n", from: 9 })),
+        fc({ mark: 2, ref: "refs/heads/first", message: "d2\n", from: 1, files: { "f.txt": "second\n" } }),
+        deletes(fc({ mark: 3, ref: "refs/heads/del", message: "del\n", from: 9, files: { "f.txt": "del\n" } })),
+      ], { marksIn: new Map([[9, gitOut(h, f.repo, ["rev-parse", `${f.side[0]!}^`]).trim()]]) });
+      return [1, 2, 3].map((m) => marks.get(m)!);
+    };
+    const stops: [string, "skip" | "abort", (ids: string[], f: Fixture) => string[]][] = [
+      ["sequence", "abort", (ids) => ["cherry-pick", ids[0]!, ids[1]!]],
+      ["sequence-skip", "skip", (ids, f) => ["cherry-pick", ids[2]!, f.side[2]!]],
+      ["single", "abort", (ids) => ["cherry-pick", ids[2]!]],
+      ["merge", "abort", () => ["merge", "--no-edit", "del"]],
+      ["rebase", "abort", () => ["rebase", "del", "side"]],
+    ];
+    for (const [name, action, stop] of stops) {
+      const f = build(h, name);
+      gitRun(h, f.repo, stop(importDeletes(f), f), { allowExit: [1], env: INTEGRATE_ENV });
+      expect({ name, unmerged: unmergedPaths(h, f.repo) }).toEqual({ name, unmerged: ["f.txt"] });
+      h.write(`${f.repo}/.git/info/exclude`, "u.txt\nother.txt\n");
+      await withSync(`t035-ignored-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        h.write(`${f.repo}/other.txt`, "other\n");
+        expect({ name, ignored: (await reviewPlan(service, r, action)).ignoredReplaced }).toEqual({ name, ignored: undefined });
+        h.write(`${f.repo}/u.txt`, "mine\n");
+        // Git refuses an untracked file, and it deletes a nested repository in an ignored folder.
+        const blocked = async (paths: string[]) => {
+          const refusal = await reviewSync(service, r, { action });
+          expect({ name, ...outcome(refusal), result: refusal.result as unknown }).toEqual({ name, state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths, more: 0 } });
+        };
+        h.write(`${f.repo}/.git/info/exclude`, "other.txt\n");
+        await blocked(["u.txt"]);
+        h.write(`${f.repo}/.git/info/exclude`, "u.txt\nother.txt\n");
+        rmSync(native(`${f.repo}/u.txt`));
+        gitRun(h, h.root, ["init", "-q", "--", `${f.repo}/u.txt/nested`]);
+        await blocked(["u.txt/nested"]);
+        rmSync(native(`${f.repo}/u.txt`), { recursive: true, force: true });
+        h.write(`${f.repo}/u.txt`, "mine\n");
+        const review = await reviewed(service, r, { action });
+        expect({ name, ignored: (review.plan as { ignoredReplaced?: number }).ignoredReplaced }).toEqual({ name, ignored: 1 });
+        expect({ name, ...outcome(await service.response(sendSync(service, r, review.syncReviewToken))) }).toEqual({ name, ...SUCCEEDED });
+      });
+      expect({ name, u: h.read(`${f.repo}/u.txt`)?.toString(), other: h.read(`${f.repo}/other.txt`)?.toString() }).toEqual({ name, u: "u\n", other: "other\n" });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "contract Δ4: discards counts more than 100 paths, shows 100, keeps special characters, and refuses above the listing bound", SHELL, async () => {
+    const h = hostFor("t035-many");
+    const f = build(h, "many");
+    gitRun(h, f.repo, ["cherry-pick", ...f.side], { allowExit: [1], env: INTEGRATE_ENV });
+    const names = ["a b [1] \u00fc\u20ac.txt", ...Array.from({ length: 101 }, (_, i) => `n${String(i).padStart(3, "0")}.txt`)];
+    for (const name of names) h.write(`${f.repo}/${name}`, `${name}\n`);
+    gitRun(h, f.repo, ["--literal-pathspecs", "add", "--", ...names]);
+    await withSync("t035-many", async (service) => {
+      const r = await approved(service, f.repo);
+      expect((await reviewPlan(service, r, "abort")).discards).toEqual({ count: 102, paths: names.slice(0, 100) });
+      service.runner.inject.stdout = (call) => (call.arguments.includes("--porcelain=v2") && call.arguments.includes("--no-renames") ? new Uint8Array(STATUS_LISTING_BYTES + 1) : undefined);
+      expect(outcome(await reviewSync(service, r, { action: "skip" }))).toEqual({ state: "failed", code: "OUTPUT_LIMIT" });
+      service.runner.inject.stdout = undefined;
+    });
   }, TIMEOUT_MS);
 
   caseTest(TASK, "FR-061: Abort with quit ends a sequence without CHERRY_PICK_HEAD or REVERT_HEAD and keeps HEAD, the index, and every file; another state refuses it", SHELL, async () => {

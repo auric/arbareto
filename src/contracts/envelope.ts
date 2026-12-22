@@ -1947,8 +1947,10 @@ export const SyncPlan = z
     skippedCommit: z.strictObject({ objectId: ObjectId, subject: z.string().nullable() }).meta({ title: "SkippedCommit" }).optional(),
     // Feature 017 T041: Abort, Continue, and Skip of `cherry-picking` with the `sequencer` marker. The Abort body is plan.md D12 G48.
     sequence: z.literal(true).optional(),
-    // Feature 017 contract Δ4, Skip and Abort: the tracked paths with changes that the action discards and that do not come from the stopped commit. Absent without such a path.
+    // Feature 017 contract Δ4, Skip and Abort: the tracked paths with local changes that the action discards. Absent without such a path.
     discards: StashPaths.optional(),
+    // Feature 010 FR-044: the ignored files that Skip or Abort replaces. Absent without such a file.
+    ignoredReplaced: Count.min(1).optional(),
     quit: z.literal(true).optional(),
     needsDestination: NeedsDestination.optional(),
     // Feature 011 data-model §3: the local branch of the combined delete.
@@ -1974,6 +1976,7 @@ export const ReviewSyncResult = z
           (r.plan?.skippedCommit !== undefined) === (r.action === "skip") &&
           (r.plan?.sequence === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan?.operationState === "cherry-picking")) &&
           (r.plan?.discards === undefined || (r.plan.discards.count > 0 && (r.action === "skip" || r.action === "abort") && r.plan.operationState !== undefined)) &&
+          (r.plan?.ignoredReplaced === undefined || ((r.action === "skip" || r.action === "abort") && r.plan.operationState !== undefined)) &&
           (r.plan?.quit === undefined || (r.action === "abort" && r.plan.operationState === undefined)) &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
           (r.action !== "delete-remote-branch" || (r.plan?.destination !== undefined && r.plan?.lease !== undefined)) &&
@@ -1984,13 +1987,17 @@ export const ReviewSyncResult = z
     // Feature 011 contract Δ3: the combined delete refuses with a local branch reason. `heldElsewhere` names the worktree of two of them.
     z
       .strictObject({
-        reason: z.enum([...SYNC_UNAVAILABLE_REASONS, ...SYNC_OUTPUT_LIMIT_REASONS, ...DELETE_LOCAL_REASONS]).optional(),
+        reason: z.enum([...SYNC_UNAVAILABLE_REASONS, ...SYNC_OUTPUT_LIMIT_REASONS, ...DELETE_LOCAL_REASONS, ...UNTRACKED_IN_WAY_REASONS]).optional(),
         unmerged: Count.optional(),
         remedy: SyncRemedy.optional(),
         worktree: ChannelPath.optional(),
         // Feature 011 contract Δ3: the remote that the review resolved, as `git remote` names it. The texts X13 and X14 name it.
         remote: RemoteName.optional(),
+        // Feature 017 contract Δ4: the untracked files in the way of Skip and Abort, as in a workbench refusal.
+        paths: z.array(Text.min(1)).min(1).max(IN_THE_WAY_PATHS).optional(),
+        more: Count.optional(),
       })
+      .refine((r) => (r.reason === "untracked-in-way") === (r.paths !== undefined) && (r.paths !== undefined) === (r.more !== undefined))
       .refine((r) => r.worktree === undefined || r.reason === "other-worktree" || r.reason === "head-unresolved")
       .refine((r) => (r.remote !== undefined) === (r.reason === "default-branch" || r.reason === "default-unknown"))
       .meta({ title: "SyncRefused" }),

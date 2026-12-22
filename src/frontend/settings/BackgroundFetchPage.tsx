@@ -55,8 +55,12 @@ export function BackgroundFetchPage({ settings, change, bridge }: { settings: Sy
     q.size += 1;
     q.tail = q.tail
       .then(async (previous) => {
-        const { enabled, minutes, remotes } = { ...((idle ? null : previous) ?? stored), ...next };
-        return (await change(() => bridge.setBackgroundFetch({ enabled, minutes, remotes }), REFUSALS))?.backgroundFetch ?? null;
+        const base = (idle ? null : previous) ?? stored;
+        const { enabled, minutes, remotes } = { ...base, ...next };
+        const saved = (await change(() => bridge.setBackgroundFetch({ enabled, minutes, remotes }), REFUSALS))?.backgroundFetch ?? null;
+        // After a failed save, the field shows the stored minutes. Text that the user typed after the send stays.
+        if (saved === null && next.minutes !== undefined) setDraft((text) => (minutesOf(text) === minutes ? String(base.minutes) : text));
+        return saved;
       })
       .catch(() => null)
       .finally(() => void (q.size -= 1));

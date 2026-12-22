@@ -312,6 +312,8 @@ export type SubmodulePane = { reader: SubmoduleReader; work: WorkRead | null; ch
 export type CommitActions = {
   ignore: IgnoreStore;
   onBlame(entry: ChangeEntry): void;
+  /** The `blameLineRef` of the shown comparison. */
+  blameLine: RefObject<(() => number) | null>;
   onOpenSubmodule(path: string): void;
   submoduleReason(pathBytes: string): string | null;
 };
@@ -677,7 +679,7 @@ export function ChangesPaneMount({ state, requests, profile, density, textScale,
 const PatchPool = lazy(() => import("../changes/PatchPool"));
 
 /** The T134 comparison view of the selected entry, with the T145 hunk controls in its heading. */
-export function ComparisonViewMount({ state, requests, staging, workbench, onStatus, askTrust, submodules, fileTools }: WorkbenchPaneProps) {
+export function ComparisonViewMount({ state, requests, staging, workbench, onStatus, askTrust, submodules, fileTools, commitActions }: WorkbenchPaneProps) {
   const { entry, target, comparison } = shownComparison(state, staging);
   const response = entry !== null && state.comparison?.entryId === entry.entryId ? state.comparison : null;
   const file = entry === null ? null : `${entry.category}:${entry.pathBytes}`;
@@ -799,6 +801,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
       controls={controls}
       hunkAction={hunkAction}
       anchor={anchor}
+      blameLineRef={commitActions?.blameLine}
       notice={failed === null ? undefined : <FileFailure response={failed} />}
     />
   );
@@ -1898,10 +1901,11 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // Feature 005 spec FR-054: Blame of a Commit view row opens in History. Escape and Back return to that row.
   const blameReturn = useRef<{ pathBytes: string; category: ChangeEntry["category"] } | null>(null);
   const focusReturn = useRef<{ pathBytes: string; category: ChangeEntry["category"] } | null>(null);
+  const blameLine = useRef<(() => number) | null>(null);
   function blameEntry(entry: ChangeEntry) {
-    const w = requests.state().workspace;
+    const { workspace: w, selection } = requests.state();
     if (w === null || w.head.state === "unborn") return;
-    inspection.openBlame({ source: { snapshotId: w.snapshotId, entryId: entry.entryId }, path: entry.path, oid: w.head.oid });
+    inspection.openBlame({ source: { snapshotId: w.snapshotId, entryId: entry.entryId }, path: entry.path, oid: w.head.oid }, selection?.entryId === entry.entryId ? blameLine.current?.() : undefined);
     blameReturn.current = { pathBytes: entry.pathBytes, category: entry.category };
     store.setView(viewKey, "history");
   }
@@ -2719,6 +2723,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     commitActions: {
       ignore,
       onBlame: blameEntry,
+      blameLine,
       onOpenSubmodule: openSubmodule,
       submoduleReason: (pathBytes) => openSubmoduleReason(submoduleUpdate.rows, pathBytes, parents.length),
     },

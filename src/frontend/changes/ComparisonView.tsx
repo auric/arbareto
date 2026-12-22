@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { Copy01Icon } from "@hugeicons/core-free-icons";
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { ChangeEntry, Comparison, ReadComparisonResult } from "../../contracts/envelope";
 import type { ErrorCode } from "../../contracts/errors";
 import { ErrorState, LimitedOutput, Loading, NoSelection, UnsupportedState, useCopy } from "../app/RepositoryStates";
@@ -11,6 +11,7 @@ import { IconButton } from "../components/icon-button";
 import { shrinkInOrder, type Part } from "../lib/fit";
 import { GIT_SEPARATORS, splitPath } from "../lib/path";
 import { isEditable, scopedAction } from "../keyboard/shortcuts";
+import { readingLine } from "../history/reading-line";
 import { DiffToolbar, viewBlocks, WhitespaceOnly } from "./DiffToolbar";
 import { WordRows } from "./WordRows";
 import { decodePatch, mapHunks, patchRows, stepRange, type HunkMapping, type LineRange, type Patch } from "./hunk-mapping";
@@ -122,6 +123,8 @@ export type ComparisonViewProps = {
   hunkAction?(comparison: Comparison, displayFailed: boolean, index: number, lines: LineState): ReactNode;
   /** The last own successful hunk action of this file: the acted hunk ordinal and the patch that it replaced. */
   anchor?: { ordinal: number; patch: string } | null;
+  /** Gets the line of HEAD that the user reads, for Blame. */
+  blameLineRef?: RefObject<(() => number) | null>;
   /** Content below the heading, such as a failed file action output (T202). */
   notice?: ReactNode;
 };
@@ -225,7 +228,7 @@ function Body({ result, ...diff }: { result: ReadComparisonResult } & DiffProps)
 }
 
 /** The comparison pane of the selected entry. */
-export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLinesDropped, helpLine, controls, hunkAction, anchor = null, notice }: ComparisonViewProps) {
+export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLinesDropped, helpLine, controls, hunkAction, anchor = null, blameLineRef, notice }: ComparisonViewProps) {
   const result = resultOf(response);
   const applied = result !== null && "patch" in result ? result.view : undefined;
   const viewBlocked = viewBlocks(applied);
@@ -262,6 +265,15 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLin
   const action = useRef<LineState["action"]["current"]>(null);
   const revert = useRef<LineState["revert"]["current"]>(null);
   const lineState: LineState = { range, patch: rows, clear: () => onLines(null), action, revert };
+  const region = useRef<HTMLDivElement>(null);
+  useImperativeHandle(blameLineRef, () => () => {
+    // Blame shows HEAD. The old side of an unstaged diff is the index, which equals HEAD only without a staged change (porcelain v2 X is `.`).
+    if (entry === null || (entry.category !== "staged" && entry.xy?.[0] !== ".")) return 1;
+    const mapping = mapped?.mapping.ok ? mapped.mapping : null;
+    const hunk = selectedHunk === null || mapping === null ? -1 : mapping.hunkIds.indexOf(selectedHunk);
+    const words = showsDiff(result) ? (result as Comparison).words : undefined;
+    return readingLine(region.current?.querySelector('[data-slot="diff-body"]') ?? null, { words, rows: rows?.rows ?? null, range, hunk: hunk < 0 ? null : hunk, old: true, starts: mapping?.file.hunks ?? [] });
+  });
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((rows === null && !viewBlocked) || isEditable(event.target as HTMLElement)) return;
     const key = scopedAction(event.nativeEvent, "diff");
@@ -287,7 +299,7 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLin
   if (entry === null) return <NoSelection helpLine={helpLine} />;
   const scope = result !== null && "scope" in result ? SIDES[result.scope] : null;
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={region} className="flex h-full min-h-0 flex-col">
       <ComparisonHeading
         path={entry.path}
         scope={SCOPE[entry.category]}

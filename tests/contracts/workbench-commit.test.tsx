@@ -672,8 +672,8 @@ describe("Untracked menu and ignore items (FR-045, FR-046, plan D9)", () => {
 const PATCH = ["diff --git a/f.ts b/f.ts", "index 1..2 100644", "--- a/f.ts", "+++ b/f.ts", "@@ -1,4 +1,5 @@", " a", "-b", "+B", "+C", " d", " e", "@@ -10,2 +11,3 @@", " x", "+y", " z", ""].join("\n");
 const hunk = (ordinal: number, oldStart: number, oldCount: number, newStart: number, newCount: number) => ({ hunkId: fixtureId(0x700 + ordinal), ordinal, oldStart, oldCount, newStart, newCount, digest: String(ordinal).repeat(64) });
 
-async function shownDiff(category: "unstaged" | "staged" = "unstaged", patch = PATCH, hunks = [hunk(0, 1, 4, 1, 5), hunk(1, 10, 2, 11, 3)], fileChange: Comparison["fileChange"] = "modified") {
-  const file = entry(category, "f.ts", category === "staged" ? "M." : ".M");
+async function shownDiff(category: "unstaged" | "staged" = "unstaged", patch = PATCH, hunks = [hunk(0, 1, 4, 1, 5), hunk(1, 10, 2, 11, 3)], fileChange: Comparison["fileChange"] = "modified", xy = category === "staged" ? "M." : ".M") {
+  const file = entry(category, "f.ts", xy);
   const world = createWorld({ entries: [file] });
   world.answers.readComparison = (args) => {
     const payload = args[1] as { snapshotId: string; entryId: string };
@@ -936,6 +936,28 @@ describe("line selection (FR-041 to FR-044, contract Δ4)", () => {
     await press(diffBody(), "ArrowDown", { shiftKey: true });
     expect(button("Stage 2 lines (S)")).not.toBeNull();
   });
+
+  // 005 FR-053: Blame shows HEAD, so only an old side that equals HEAD names a line of it.
+  for (const [name, category, xy, range, line] of [
+    ["the topmost selected line", "staged", "M.", { start: 11, side: "additions", end: 4, endSide: "additions" }, 3],
+    ["the next HEAD line for an added line", "staged", "M.", { start: 2, side: "additions", end: 2 }, 3],
+    ["the HEAD line of an unstaged diff without a staged change", "unstaged", ".M", { start: 3, side: "deletions", end: 3 }, 3],
+    ["the first line of the selected hunk", "unstaged", ".M", null, 10],
+    ["line 1 for an unstaged diff with a staged change, whose old side is the index", "unstaged", "MM", { start: 3, side: "deletions", end: 3 }, 1],
+  ] as const)
+    test(`Blame opens at ${name} (track 41)`, async () => {
+      const { double } = await shownDiff(category, PATCH, undefined, undefined, xy);
+      if (range !== null) await act(async () => pierre.onLines!(range));
+      else for (let i = 0; i < 2; i++) await click(button("Next hunk", commitView()!));
+      await settle();
+      await contextMenu(item(category === "staged" ? "Staged" : "Changes", "f.ts"));
+      await click(menuItems().find((i) => itemLabel(i) === "Blame")!);
+      const oid = "c".repeat(40);
+      const commit = { oid, author: b64("Ann"), authorMail: b64("<a@example.invalid>"), authorTime: 0, authorTz: "+0000", summary: b64("s"), previous: null, filenameBytes: b64("f.ts"), shallow: false };
+      const group = { commit: 0, origStart: 1, finalStart: 1, count: 12, ignored: false, unblamable: false };
+      await answer(double.pending("readBlame"), succeeded({ blameId: fixtureId(0x9001), commit: oid, pathBytes: b64("f.ts"), content: b64("l\n".repeat(12)), lines: 12, ignoreList: "none", groups: [group], commits: [commit] }));
+      expect(document.querySelector<HTMLElement>('[data-slot="blame-view"] [aria-selected="true"]')!.dataset.line).toBe(String(line));
+    });
 
   test("U unstages selected lines of a staged diff, and a staged new file refuses with new-file", async () => {
     const added = "diff --git a/f.ts b/f.ts\nnew file mode 100644\n--- /dev/null\n+++ b/f.ts\n@@ -0,0 +1,2 @@\n+a\n+b\n";

@@ -222,6 +222,43 @@ describe("Settings > Background fetch (T017)", () => {
     expect(text(content().querySelector('[role="alert"]')!)).toBe(RANGE);
   });
 
+  const NOT_SAVED = { requestId: fixtureId(41), state: "rejected", code: "SETTINGS_NOT_SAVED" };
+  const alert = () => text(content().querySelector('[role="alert"]')!);
+
+  test("a failed save shows the stored values again with the failure text (track 41)", async () => {
+    const double = await render(ok({ ...OFF, enabled: true }));
+    await type(minutes(), "30");
+    await enter(minutes());
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(minutes().value).toBe("15");
+    expect(alert()).toStartWith("The setting did not change: ");
+    await click(labelled("All remotes"));
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect([labelled("Default remote").checked, labelled("All remotes").checked]).toEqual([true, false]);
+    await click(checkbox());
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(checkbox().checked).toBe(true);
+  });
+
+  test("a failed save keeps the minutes text that the user types after it (track 41)", async () => {
+    const double = await render(ok({ ...OFF, enabled: true }));
+    await type(minutes(), "30");
+    await enter(minutes());
+    await type(minutes(), "45");
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(minutes().value).toBe("45");
+  });
+
+  test("a failed save of the switch choice shows the stored choice with the failure text (track 41)", async () => {
+    const double = await render(ok(OFF, { switchChoice: "keep" }), "Branch switch");
+    const [keep, stash] = [...content().querySelectorAll<HTMLInputElement>('[data-slot="switch-choice"] input')];
+    expect(keep!.checked).toBe(true);
+    await click(stash!);
+    await answer(double.pending("setSwitchChoice"), NOT_SAVED);
+    expect([keep!.checked, stash!.checked]).toEqual([true, false]);
+    expect(alert()).toStartWith("The setting did not change: ");
+  });
+
   test("keyboard order: the checkbox, the minutes field, then one Tab stop for the Remotes group", async () => {
     await render(ok({ ...OFF, enabled: true }));
     const inputs = [...content().querySelectorAll<HTMLInputElement>('[data-slot="background-fetch"] input')];

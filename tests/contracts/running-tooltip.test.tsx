@@ -11,8 +11,10 @@ import { click, hoverTooltip, press, settle } from "./sync-fake";
 // Control mutation: `if (reason == null) return children;` in `RunningTooltip`.
 
 printOrigin("../../src/frontend/components/running-tooltip.tsx", import.meta.dir);
+printOrigin("../../src/frontend/components/text-tooltip.tsx", import.meta.dir);
 registerDom();
 const { createRoot } = await import("react-dom/client");
+const { TextTooltip } = await import("../../src/frontend/components/text-tooltip");
 const { RunningTooltip, RUNNING_REASON } = await import("../../src/frontend/components/running-tooltip");
 const { Button } = await import("../../src/frontend/components/ui/button");
 const { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } = await import("../../src/frontend/components/ui/dropdown-menu");
@@ -178,4 +180,16 @@ describe("RunningTooltip", () => {
     await press(document.activeElement!, "Enter", { ctrlKey: true });
     expect(runs).toBe(2);
   });
+});
+
+test("TextTooltip keeps the slot of its control, which index.css \"Motion\" names (track 41)", async () => {
+  await show(() => (
+    <>
+      <TextTooltip text="Tip"><Button>Stage</Button></TextTooltip>
+      <TextTooltip text="Tip"><span data-slot="own">Own</span></TextTooltip>
+    </>
+  ));
+  expect(document.querySelector("button")!.dataset.slot).toBe("button");
+  const own = document.querySelector<HTMLElement>('[data-slot="own"]')!;
+  expect(await hoverTooltip(own)).toEqual(["Tip"]);
 });

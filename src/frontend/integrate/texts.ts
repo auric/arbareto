@@ -91,6 +91,6 @@ export function stoppedConflicts(operationState: unknown, unmerged: unknown): st
 }
 
 /** The shared text of a stale review and of a second REPOSITORY_CHANGED (010 T025, 017 T054). Only `rejected` and `failed` state that nothing changed, so another state gives null. */
-export function staleText(response: BridgeResponse): string | null {
+export function staleText(response: { state: string; code?: string }): string | null {
   return (response.state === "rejected" || response.state === "failed") && (response.code === "STALE_REVIEW" || response.code === "REPOSITORY_CHANGED") ? TEXTS.stale : null;
 }

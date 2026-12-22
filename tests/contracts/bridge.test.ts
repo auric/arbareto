@@ -310,6 +310,37 @@ describe("frontend bridge", () => {
     expect(other.state).toBeUndefined();
   });
 
+  const PICKERS = ["chooseGit", "chooseRepository", "chooseSyncPath", "chooseCloneParent", "chooseWorktreeFolder", "importDictionary", "saveFiles"];
+  test("while a native picker is open, no operation opens a second one (track 41)", async () => {
+    const h = harness({ answer: () => undefined });
+    for (const operation of PICKERS) {
+      const first = SAMPLE_CALLS[operation](h.bridge);
+      await settle();
+      const before = h.calls.length;
+      for (const other of PICKERS) expect(await SAMPLE_CALLS[other](h.bridge)).toEqual({ requestId: null, state: "canceled" });
+      expect(h.calls.length).toBe(before);
+      h.emit("service-stopped");
+      expect(await first).toMatchObject({ state: "unknown" });
+    }
+  });
+
+  test("the first progress event ends the picker, and the end of an older operation does not free a newer picker (track 41)", async () => {
+    let end = (_: unknown) => {};
+    const h = harness({ answer: (command) => (command === "choose_repository" ? new Promise((resolve) => (end = resolve)) : undefined) });
+    const seen: unknown[] = [];
+    const opening = h.bridge.chooseRepository((event) => void seen.push(event));
+    await settle();
+    const { requestId } = h.calls.at(-1)!.request;
+    h.emit("operation-progress", { requestId, operationId: id(), state: "running", phase: "register", counters: {} });
+    expect(seen).toHaveLength(1);
+    void h.bridge.chooseCloneParent();
+    await settle();
+    expect(h.calls.at(-1)!.command).toBe("choose_clone_parent");
+    end({ requestId, state: "succeeded", result: {} });
+    await opening;
+    expect(await h.bridge.chooseRepository()).toEqual({ requestId: null, state: "canceled" });
+  });
+
   test("a service-session event refreshes the session without a reload", async () => {
     const h = harness();
     await settle();

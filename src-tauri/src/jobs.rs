@@ -900,6 +900,7 @@ pub(crate) mod tests {
     use std::os::windows::io::AsRawHandle;
     use std::path::{Path, PathBuf};
     use std::process::{Child, ChildStdin, Command, Stdio};
+    use std::sync::Once;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc::{self, Receiver};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -912,6 +913,7 @@ pub(crate) mod tests {
         CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_NAME_NORMALIZED, FILE_SHARE_READ,
         FILE_SHARE_WRITE, GetFinalPathNameByHandleW, OPEN_EXISTING,
     };
+    use windows::Win32::System::Com::CoIncrementMTAUsage;
     use windows::Win32::System::JobObjects::{
         IsProcessInJob, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST,
@@ -1126,6 +1128,10 @@ pub(crate) mod tests {
 
     impl Fixture {
         pub(crate) fn new() -> Fixture {
+            static COM: Once = Once::new();
+            // While the last COM thread leaves, Shell code in another thread can abort the process. So COM stays open until the end.
+            // SAFETY: the call has no preconditions.
+            COM.call_once(|| _ = unsafe { CoIncrementMTAUsage() }.expect("CoIncrementMTAUsage"));
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let nanos = SystemTime::now()
                 .duration_since(UNIX_EPOCH)

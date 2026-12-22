@@ -14,6 +14,7 @@ import { RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuShortcut } from "../components/ui/dropdown-menu";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
+import { useSizeFactor } from "../layout/fonts";
 import { Splitter } from "../layout/Splitter";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { DiscardDialog } from "./DiscardDialog";
@@ -225,8 +226,9 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
   }, []);
   const enter = useCallback(() => field.current?.focus(), []);
 
-  const stacked = textScale >= STACKED_SCALE || (width > 0 && width < SIDE_BY_SIDE * textScale);
-  const paneMax = Math.max(PANE_MIN, width - LIST_MIN * textScale);
+  const size = textScale * useSizeFactor();
+  const stacked = textScale >= STACKED_SCALE || (width > 0 && width < SIDE_BY_SIDE * size);
+  const paneMax = Math.max(PANE_MIN, width - LIST_MIN * size);
   const pane = Math.min(Math.max(paneWidth ?? width / 2.6, PANE_MIN), paneMax);
   const shown = s === null ? null : paneOf(s, fields, byId);
   const text = shown?.kind === "field" ? (s!.drafts.get(shown.field.draft) ?? shown.field.prefill) : "";

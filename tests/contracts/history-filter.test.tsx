@@ -338,7 +338,7 @@ describe("Windows text size (014 T067)", () => {
   test("the filter is 256 DIPs times --text-scale wide and can shrink; the name and tooltip keep the full text", async () => {
     const { input } = await mount({ total: 30, loaded: 30 });
     const classes = input.className.split(" ");
-    expect(classes).toContain("w-[calc(256px*var(--text-scale))]");
+    expect(classes).toContain("w-[max(calc(256px*var(--text-scale)),19em)]");
     expect(classes).toContain("min-w-0");
     expect(classes.filter((c) => /^w-\d/.test(c))).toEqual([]);
     for (const wrapper of [input.parentElement!, input.parentElement!.parentElement!]) {
@@ -354,7 +354,7 @@ describe("Windows text size (014 T067)", () => {
     const authors = [...host.querySelectorAll<HTMLElement>("[data-row-id] span")].filter((s) => s.textContent === "Ada");
     expect(authors.length).toBeGreaterThan(0);
     for (const author of authors) {
-      expect(author.className.split(" ")).toContain("max-w-[calc(192px*var(--text-scale))]");
+      expect(author.className.split(" ")).toContain("max-w-[max(calc(192px*var(--text-scale)),14em)]");
       expect(author.closest('[role="option"]')!.getAttribute("aria-label")).toContain("Ada");
     }
   });

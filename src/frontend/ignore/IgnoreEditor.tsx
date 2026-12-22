@@ -212,7 +212,7 @@ function TextPane({ editor, label, onEdit }: { editor: IgnoreEditorState; label:
   };
   return (
     <div className="relative flex min-w-0 flex-1 bg-canvas">
-      <div data-slot="line-numbers" aria-hidden="true" className="relative shrink-0 overflow-hidden border-r border-divider font-mono text-muted-text" style={{ width: 44 }}>
+      <div data-slot="line-numbers" aria-hidden="true" className="relative shrink-0 overflow-hidden border-r border-divider font-mono text-muted-text" style={{ minWidth: 44, width: `calc(${String(lines).length}ch + 13px)` }}>
         {Array.from({ length: count }, (_, i) => first + i).map((line) => (
           <span key={line} className={`absolute right-2 ${line === caretLine ? "text-text" : ""}`} style={{ top: PAD + line * lineHeight - view.top, lineHeight: `${lineHeight}px` }}>
             {line + 1}
@@ -343,7 +343,7 @@ export function DiscardConfirm({ file, onKeep, onDiscard }: { file: string; onKe
   return (
     <Dialog open onOpenChange={(next) => void (next || onKeep())}>
       <DialogContent showCloseButton={false} initialFocus={keep} className="flex flex-col gap-0 p-0">
-        <DialogTitle className="px-4 pt-4 pb-3 text-sm/5 font-semibold">{`Discard changes to ${file}?`}</DialogTitle>
+        <DialogTitle className="px-4 pt-4 pb-3 text-sm leading-[calc(20px+var(--grow))] font-semibold">{`Discard changes to ${file}?`}</DialogTitle>
         <div className="flex justify-end gap-2 border-t border-divider px-3 py-2">
           <Button ref={keep} variant="outline" onClick={onKeep}>
             Keep editing

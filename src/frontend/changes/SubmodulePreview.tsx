@@ -6,6 +6,7 @@ import type { ChangeEntry, RequestOf, SubmoduleChange, SubmoduleWork } from "../
 import type { BridgeResponse, OnProgress } from "../bridge";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
+import { labelColumns } from "../layout/fonts";
 import { notInitializedText } from "../submodules/SubmodulesGroup";
 import { NOT_LOCATED_TEXT } from "./limitation-text";
 
@@ -294,7 +295,7 @@ export function SubmodulePreview({ path, pathBytes, change, work, reader, reason
         </p>
       )}
       {reasonLine === undefined ? null : <div className="flex shrink-0 px-2 pt-1">{reasonLine}</div>}
-      <dl className="grid shrink-0 gap-x-4 gap-y-1 p-2" style={{ gridTemplateColumns: "96px minmax(0, 1fr)" }}>
+      <dl className="grid shrink-0 gap-x-4 gap-y-1 p-2" style={{ gridTemplateColumns: labelColumns(96) }}>
         {change === null ? null : (
           <>
             <dt className="text-muted-text">Commit</dt>

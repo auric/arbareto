@@ -88,7 +88,7 @@ describe("entry points and layout (FR-034, FR-035, IgnoreEditor board)", () => {
     expect(field().getAttribute("spellcheck")).toBe("false");
     expect(field().getAttribute("wrap")).toBe("off");
     expect(field().getAttribute("aria-label")).toBe("Edit .gitignore");
-    expect(e.querySelector<HTMLElement>('[data-slot="line-numbers"]')!.style.width).toBe("44px");
+    expect(e.querySelector<HTMLElement>('[data-slot="line-numbers"]')!.style).toMatchObject({ minWidth: "44px", width: "calc(1ch + 13px)" });
     expect(preview().style.width).toBe("340px");
     expect([...e.querySelectorAll('[role="separator"]')].map((s) => s.getAttribute("aria-label"))).toContain("Resize editor and preview");
     expect([...e.querySelectorAll('[data-slot="ignore-actions"] button')].map((b) => text(b))).toEqual(["Close", "Save"]);
@@ -218,6 +218,7 @@ describe("preview (FR-038 to FR-041, plan D9)", () => {
     const list = preview().querySelector<HTMLElement>('[data-slot="preview-list"] > ul')!;
     await expectTextRows(22, 1000, () => ({ rows: [...list.children].map((e) => (e as HTMLElement).style.height), total: list.style.height }));
     const numbers = () => [...editor()!.querySelectorAll<HTMLElement>('[data-slot="line-numbers"] > span')];
+    expect(editor()!.querySelector<HTMLElement>('[data-slot="line-numbers"]')!.style.width).toBe(`calc(${String(field().value.split("\n").length).length}ch + 13px)`);
     const caret = () => field().previousElementSibling as HTMLElement;
     await expectTextRows(18, 1, () => ({ rows: [...numbers().map((e) => e.style.lineHeight), caret().style.height], total: field().style.lineHeight }));
   }

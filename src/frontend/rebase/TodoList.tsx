@@ -274,6 +274,9 @@ type TodoRowProps = {
 };
 
 const scaled = (dips: number) => `calc(${dips}px * var(--text-scale))`;
+// The text columns also follow a chosen text size. The default fonts keep the scaled width.
+const ACTION_WIDTH = `max(${scaled(184)}, 14em)`;
+const AUTHOR_WIDTH = `max(${scaled(120)}, 9em)`;
 
 const TodoRow = memo(function TodoRow({ id, commit, action, active, folded, mark, remade, dragging, fixed, still, off, stacked, height, start, position, count, calls }: TodoRowProps) {
   const { oid, title, author } = commit;
@@ -318,7 +321,7 @@ const TodoRow = memo(function TodoRow({ id, commit, action, active, folded, mark
           )}
         </span>
         {/* A folded row sits under its group head with an indent and a bracket, so a group never depends on color. */}
-        <span className="relative flex shrink-0 items-center" style={{ width: scaled(184), paddingLeft: folded ? scaled(16) : undefined }}>
+        <span className="relative flex shrink-0 items-center" style={{ width: ACTION_WIDTH, paddingLeft: folded ? scaled(16) : undefined }}>
           {folded ? <span data-slot="todo-bracket" aria-hidden="true" className="absolute top-0 bottom-1/2 rounded-bl-sm border-b-2 border-l-2 border-control-border forced-colors:border-current" style={{ left: scaled(4), width: scaled(9) }} /> : null}
           {fixed ? (
             <span className={`${box} border-dashed border-control-border text-muted-text`} style={{ height: "var(--h-row-button)" }}>
@@ -380,7 +383,7 @@ function RowInfo({ title, author, dropped, mark, remade }: { title: string; auth
         </TextTooltip>
       )}
       <TextTooltip text={author}>
-        <span className={`shrink-0 truncate text-muted-text ${dropped}`} style={{ width: scaled(120) }}>
+        <span className={`shrink-0 truncate text-muted-text ${dropped}`} style={{ width: AUTHOR_WIDTH }}>
           {author}
         </span>
       </TextTooltip>

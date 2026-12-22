@@ -230,6 +230,7 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
   const text = useMemo(() => contentText(result.content).split("\n"), [result]);
   const virtual = result.lines > VIRTUAL_MIN;
   const height = useTextRow(ROW_HEIGHT);
+  const columns = `4px ${FACTS_WIDTH} max(16px, 1.2em) max(40px, calc(${String(result.lines).length}ch + 8px)) minmax(0, 1fr)`;
   const virtualizer = useVirtualizer({
     count: result.lines,
     enabled: virtual,
@@ -322,7 +323,7 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
         {items.map((item) => {
           const n = item.index + 1;
           const group = groupAt(result, n)!;
-          return <Line key={n} n={n} group={group} facts={facts[group.commit]!} content={text[item.index] ?? ""} selected={n === line} top={item.start} height={height} events={events} />;
+          return <Line key={n} n={n} group={group} facts={facts[group.commit]!} content={text[item.index] ?? ""} selected={n === line} top={item.start} height={height} columns={columns} events={events} />;
         })}
       </div>
     </div>
@@ -330,9 +331,12 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
 }
 
 type LineEvents = { ref(n: number, element: HTMLElement | null): void; click(n: number, row: HTMLElement): void };
-type LineProps = { n: number; group: Blame["groups"][number]; facts: CommitFacts; content: string; selected: boolean; top: number; height: number; events: LineEvents };
+type LineProps = { n: number; group: Blame["groups"][number]; facts: CommitFacts; content: string; selected: boolean; top: number; height: number; columns: string; events: LineEvents };
 
-const Line = memo(function Line({ n, group, facts, content, selected, top, height, events }: LineProps) {
+// The short ID uses the code font. The author and the date use the UI font. The default sizes of both densities give 236 px at 100%. The other columns keep 40% of a narrow pane.
+const FACTS_WIDTH = "max(236px, min(60%, calc((14 * var(--font-ui) + 10 * var(--font-code)) * var(--text-scale) - 76px)))";
+
+const Line = memo(function Line({ n, group, facts, content, selected, top, height, columns, events }: LineProps) {
   const first = n === group.finalStart;
   // Plan.md D15: the shallow text goes on the second line of the run, or into the tooltip of a run of one line.
   const shallowLine = facts.shallow && n === group.finalStart + 1;
@@ -359,7 +363,7 @@ const Line = memo(function Line({ n, group, facts, content, selected, top, heigh
       {mark}
     </span>
   );
-  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height, minHeight: height, transform: `translateY(${top}px)`, gridTemplateColumns: "4px 236px 16px 40px minmax(0, 1fr)" };
+  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height, minHeight: height, transform: `translateY(${top}px)`, gridTemplateColumns: columns };
   return (
     <div
       ref={(element) => events.ref(n, element)}

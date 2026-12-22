@@ -9,6 +9,7 @@ import type { SyncPlan } from "../../contracts/envelope";
 import { IconButton } from "../components/icon-button";
 import { Button } from "../components/ui/button";
 import { branchName } from "../history/HistoryView";
+import { labelColumns } from "../layout/fonts";
 
 // Feature 003 spec FR-014 and FR-016, plan.md D4 step 0, contract Δ3 `reviewSync` (`needsDestination`), and the approved "Push panel" mockup.
 
@@ -70,8 +71,8 @@ export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
         }}
       >
         <p className="text-muted-text">{plan.setUpstream ? "This branch has no upstream. Choose where the push goes." : "Git's push configuration names no single destination for this branch. Choose one."}</p>
-        <fieldset className="grid items-start gap-x-3 gap-y-1" style={{ gridTemplateColumns: "110px minmax(0, 1fr)" }}>
-          <legend className="float-left w-[110px]">Remote</legend>
+        <fieldset className="grid items-start gap-x-3 gap-y-1" style={{ gridTemplateColumns: labelColumns(110) }}>
+          <legend className="float-left">Remote</legend>
           <div className="flex flex-col gap-1">
             {plan.remotes.map((r) => (
               <label key={r} className="flex items-center gap-2">
@@ -81,7 +82,7 @@ export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
             ))}
           </div>
         </fieldset>
-        <div className="grid items-center gap-3" style={{ gridTemplateColumns: "110px minmax(0, 1fr)" }}>
+        <div className="grid items-center gap-3" style={{ gridTemplateColumns: labelColumns(110) }}>
           <label htmlFor={ids.branch}>Remote branch</label>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <input

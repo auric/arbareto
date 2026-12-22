@@ -1159,7 +1159,7 @@ describe("Windows text size (014 T067)", () => {
   test("the page list is 208 DIPs times --text-scale wide and scrolls by itself", async () => {
     await render();
     const classes = section("pageList").className.split(" ");
-    expect(classes).toContain("w-[calc(208px*var(--text-scale))]");
+    expect(classes).toContain("w-[max(calc(208px*var(--text-scale)),16em)]");
     expect(classes.filter((c) => /^w-\d/.test(c))).toEqual([]);
     expect(classes).toContain("overflow-y-auto");
   });

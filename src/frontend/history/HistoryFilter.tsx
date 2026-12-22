@@ -67,7 +67,7 @@ export function HistoryFilter({ view, search, unavailable, describedBy, inputRef
                 placeholder={FILTER_LABEL}
                 disabled={unavailable !== null}
                 spellCheck={false}
-                className="h-(--h-button) w-[calc(256px*var(--text-scale))] min-w-0 rounded-sm border border-control-border bg-surface pr-7 pl-7"
+                className="h-(--h-button) w-[max(calc(256px*var(--text-scale)),19em)] min-w-0 rounded-sm border border-control-border bg-surface pr-7 pl-7"
                 value={text}
                 onChange={(event) => {
                   // Spec FR-030: a changed or cleared text stops the search, and the full history returns. `search` is still null while Enter waits for a load (T069).

@@ -9,6 +9,7 @@ import type { createBridge } from "../bridge";
 import { useCopy } from "../app/RepositoryStates";
 import { DockedPanel } from "../components/docked-panel";
 import { Button } from "../components/ui/button";
+import { textWidth } from "../layout/fonts";
 import type { Clock } from "../state/requests";
 
 // Contract Δ3 `SAVE_TEXT_FILE_BYTES` and `SAVE_TEXT_FILE_NAME`. `contracts/command-log.ts` loads zod, so the renderer keeps its own copy. The DOM test pins both.
@@ -66,7 +67,7 @@ const cellsOf = (r: CommandRecord) => [TIME.format(r.startedAt), r.repository ??
 const rowText = (r: CommandRecord) => cellsOf(r).join("\t");
 
 // One grid for the head and the rows. The command takes the rest and wraps, so no text is cut.
-const GRID = { gridTemplateColumns: "6rem minmax(0, 14rem) minmax(0, 1fr) 5rem 6rem 6rem" };
+const GRID = { gridTemplateColumns: `${textWidth(96, 14)} minmax(0, 14rem) minmax(0, 1fr) ${textWidth(80, 10)} ${textWidth(96, 14)} ${textWidth(96, 14)}` };
 
 type Log = { rows: CommandRecord[]; first: number; last: number; cut: boolean };
 type ReadResult = { records: CommandRecord[]; cut: boolean; firstSequence: number; lastSequence: number };
@@ -238,7 +239,7 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
 
   return (
     <DockedPanel title={TEXTS.title} closeLabel={TEXTS.close} actions={actions} opener={opener} onClose={onClose}>
-      <div className="grid shrink-0 gap-2 border-b border-divider px-2 font-semibold text-muted-text" style={GRID}>
+      <div className="grid shrink-0 gap-2 [overflow-wrap:anywhere] border-b border-divider px-2 font-semibold text-muted-text" style={GRID}>
         {TEXTS.columns.map((c) => (
           <span key={c}>{c}</span>
         ))}
@@ -275,14 +276,14 @@ const Row = memo(function Row({ record, selected, tabStop, onPick }: RowProps) {
       data-sequence={record.sequence}
       aria-selected={selected}
       tabIndex={tabStop ? 0 : -1}
-      className="list-row grid items-start gap-2 px-2 select-text"
+      className="list-row grid items-start gap-2 px-2 [overflow-wrap:anywhere] select-text"
       style={GRID}
       onFocus={() => onPick(record.sequence)}
       onClick={(event) => event.currentTarget.focus()}
     >
       <span className="num">{cells[0]}</span>
-      <span className="[overflow-wrap:anywhere]">{cells[1]}</span>
-      <span className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{cells[2]}</span>
+      <span>{cells[1]}</span>
+      <span className="font-mono whitespace-pre-wrap">{cells[2]}</span>
       <span className="num">{cells[3]}</span>
       <span>{cells[4]}</span>
       <span className="num">{cells[5]}</span>

@@ -88,7 +88,7 @@ function RoutineConfirm({ title, body, button, children, onConfirm, onCancel, fi
     <AlertDialog.Root open onOpenChange={(next) => void (next || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={cancel} finalFocus={finalFocus ?? true} className="flex flex-col gap-0 p-0 sm:max-w-lg">
         <div className="px-4 pt-4 pb-2">
-          <DialogTitle className="text-sm/5 font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
+          <DialogTitle className="text-sm leading-[calc(20px+var(--grow))] font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
         </div>
         <div className="flex min-h-0 flex-col gap-2 px-4 pb-3">
           <DialogDescription className="text-xs/relaxed text-foreground">{body}</DialogDescription>

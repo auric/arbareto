@@ -274,12 +274,12 @@ describe("row labels", () => {
     expect(option.getAttribute("aria-label")).toStartWith("HEAD, branch main, Branches: main, topic, remote-tracking: origin/main, tags: v1, ");
   });
 
-  test("each label has its kind icon, and its name ends with an ellipsis beyond 160 DIPs", async () => {
+  test("each label has its kind icon, and its name ends with an ellipsis beyond 160 DIPs or 12 em", async () => {
     const { host } = await mount({ text: labels });
     for (const chip of commits(host)[0]!.querySelectorAll<HTMLElement>(".chip")) {
       expect(chip.querySelector("svg")).not.toBeNull();
       const name = chip.querySelector<HTMLElement>("[data-chip-name]")!;
-      expect(name.className.split(/\s+/)).toEqual(expect.arrayContaining(["truncate", "max-w-[160px]"]));
+      expect(name.className.split(/\s+/)).toEqual(expect.arrayContaining(["truncate", "max-w-[max(160px,12em)]"]));
     }
   });
 

@@ -53,6 +53,11 @@ export function textRow(base: number): number {
   return Math.ceil(Math.max(base + textGrowth(density, scale), LEADING * scale * Math.max(uiSize ?? size, codeSize ?? size)));
 }
 
+/** The width of a text column that is `px` wide with the default fonts at 100%. It follows the text size of its element. The larger density text size is 13 px, so no density changes the default width. The growth stops at `share` percent of the grid. */
+export const textWidth = (px: number, share: number) => `max(${px}px, min(${share}%, ${Math.floor(px / TEXT.comfortable.size)}em))`;
+/** A label column and its field column. A wrapped label keeps its longest word, and the field keeps 60% of the width. */
+export const labelColumns = (px: number) => `minmax(min-content, ${textWidth(px, 40)}) minmax(0, 1fr)`;
+
 function changed() {
   diffLine = chosenDiffLine(scale);
   set("--diffs-line-height", diffLine === null ? null : `${diffLine}px`);
@@ -89,6 +94,8 @@ const subscribe = (listener: () => void) => (listeners.add(listener), () => void
 /** The diff line height in px, or null while Pierre uses its own. */
 export const useDiffLine = () => useSyncExternalStore(subscribe, () => diffLine);
 export const useTextRow = (base: number) => useSyncExternalStore(subscribe, () => textRow(base));
+/** The larger chosen size as a factor of the density text size, at least 1. A width limit in DIPs grows with it. */
+export const useSizeFactor = () => useSyncExternalStore(subscribe, () => Math.max(1, (uiSize ?? 0) / TEXT[density].size, (codeSize ?? 0) / TEXT[density].size));
 /** A component that calls `metrics()` in its render needs this subscription. */
 export const useFontChanges = () => void useSyncExternalStore(subscribe, () => version);
 

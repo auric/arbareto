@@ -164,7 +164,7 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
           // Read-only, not disabled: the field keeps the focus, so Escape and Tab still act.
           readOnly={matching}
           aria-disabled={matching || undefined}
-          className="h-(--h-button) w-64 min-w-0 rounded-sm border border-control-border bg-surface px-2"
+          className="h-(--h-button) w-[max(256px,19em)] min-w-0 rounded-sm border border-control-border bg-surface px-2"
           value={s.text}
           onChange={(event) => search.setText(event.target.value)}
           onKeyDown={(event) => {

@@ -14,6 +14,7 @@ import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
 import { IconButton } from "../components/icon-button";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
+import { labelColumns } from "../layout/fonts";
 import { isObject } from "../lib/utils";
 import { ConnectButton, puttyUnavailableText } from "../settings/ConnectTerminal";
 import { readStallRemedy, STALL_NOTICE, STALL_SENTENCE } from "../status/OperationStatus";
@@ -271,7 +272,7 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
         }}
       >
         {settings.state === "failed" ? <p className="text-muted-text">{settings.text}</p> : null}
-        <div className="grid items-center gap-x-3 gap-y-2" style={{ gridTemplateColumns: "130px minmax(0, 1fr)" }}>
+        <div className="grid items-center gap-x-3 gap-y-2" style={{ gridTemplateColumns: labelColumns(130) }}>
           <label htmlFor={ids.url}>Remote URL</label>
           <input
             ref={urlField}

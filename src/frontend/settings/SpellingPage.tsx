@@ -697,7 +697,7 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
                         }}
                       >
                         <span aria-hidden="true" className="absolute top-1.5 left-px hidden h-4 w-0.5 rounded-[1px] bg-accent-role group-focus-within:block forced-colors:bg-[CanvasText]" />
-                        <span className="w-4 text-muted-text tabular-nums">{index + 1}</span>
+                        <span className="w-[max(16px,1.2em)] text-muted-text tabular-nums">{index + 1}</span>
                         <span className="min-w-0 flex-1 truncate">{name}</span>
                         <TipButton data-cell icon={ArrowUp01Icon} label={SPELLING_PAGE.moveUp(name)} tip={SPELLING_PAGE.moveUpTip} aria-keyshortcuts="Alt+ArrowUp" reason={index === 0 ? SPELLING_PAGE.first(name) : null} onClick={() => move(index, -1)} />
                         <TipButton data-cell icon={ArrowDown01Icon} label={SPELLING_PAGE.moveDown(name)} tip={SPELLING_PAGE.moveDownTip} aria-keyshortcuts="Alt+ArrowDown" reason={index === selection.languages.length - 1 ? SPELLING_PAGE.last(name) : null} onClick={() => move(index, 1)} />
@@ -779,7 +779,7 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
         </span>
       </div>
       <p className="shrink-0 text-muted-text">{TEXTS.appSetting}</p>
-      <div className="grid min-h-0 flex-1 gap-4" style={{ gridTemplateColumns: compact ? "340px minmax(0, 1fr)" : "minmax(0, 1fr) 312px" }}>
+      <div className="grid min-h-0 flex-1 gap-4" style={{ gridTemplateColumns: compact ? "max(340px, min(50%, 26em)) minmax(0, 1fr)" : "minmax(0, 1fr) max(312px, min(50%, 24em))" }}>
         {compact ? (
           <>
             <div className="flex min-h-0 flex-col gap-3">

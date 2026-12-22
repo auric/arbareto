@@ -274,6 +274,13 @@ describe("gutter and age (spec FR-055)", () => {
     await expectTextRows(20, lines(m.host).length, () => rowsOf(view(m.host), '[role="option"]'));
   });
 
+  test("018 FR-017: the columns follow the font sizes, and the number column holds the digits of the last line", async () => {
+    const m = await answered(blameResult([{ oid: C1, author: "Ann Lee", time: NOW_S - 2 * DAY, previous: P }], [{ commit: 0, count: 120 }]));
+    expect(lines(m.host)[0]!.style.gridTemplateColumns).toBe(
+      "4px max(236px, min(60%, calc((14 * var(--font-ui) + 10 * var(--font-code)) * var(--text-scale) - 76px))) max(16px, 1.2em) max(40px, calc(3ch + 8px)) minmax(0, 1fr)",
+    );
+  });
+
   test("the first line of each run shows the short ID, the author, and the relative date; the tooltip gives the author, the date, and the other path (T071)", async () => {
     const m = await answered();
     const gutter = (n: number) => line(m.host, n).querySelector<HTMLElement>('[data-slot="blame-gutter"]')!;

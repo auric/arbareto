@@ -18,7 +18,7 @@ printOrigin("../../src/frontend/layout/fonts.ts", import.meta.dir);
 printOrigin("../../src/frontend/history/CommitChanges.tsx", import.meta.dir);
 registerDom();
 const { createRoot } = await import("react-dom/client");
-const { applyFonts, DEFAULT_FONTS, scaleFonts, setFontDensity, textRow } = await import("../../src/frontend/layout/fonts");
+const { applyFonts, DEFAULT_FONTS, labelColumns, scaleFonts, setFontDensity, textRow, textWidth } = await import("../../src/frontend/layout/fonts");
 const { metrics } = await import("../../src/frontend/layout/profiles");
 const { FileTree } = await import("../../src/frontend/history/CommitChanges");
 const { buttonVariants } = await import("../../src/frontend/components/ui/button");
@@ -139,9 +139,23 @@ describe("the Workbench", () => {
 
 test("no text has a fixed line height, and each button size with text grows", () => {
   const root = join(import.meta.dir, "../../src/frontend");
-  const fixed = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && /(?<![\w-])leading-(\[[\d.]+(px|rem)\]|\d)/.test(readFileSync(join(root, f), "utf8")));
+  const fixed = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && /(?<![\w-])(leading-|text-(xs|sm|base|lg|\d?xl|\[[^\]]+\])\/)(\[[\d.]+(px|rem)\]|\d)/.test(readFileSync(join(root, f), "utf8")));
   expect(fixed).toEqual([]);
   for (const size of ["default", "xs", "sm", "lg"] as const) expect(buttonVariants({ size })).toMatch(/(^| )h-\[calc\(\d+px\+var\(--grow\)\)\]( |$)/);
+});
+
+test("no column that holds text has a fixed width", () => {
+  const root = join(import.meta.dir, "../../src/frontend");
+  const sources = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => [f, readFileSync(join(root, f), "utf8")] as const);
+  // A second fixed track, or a fixed track before the field track. The 4 px age bar of the blame holds no text.
+  const fixed = sources.filter(([, source]) => /gridTemplateColumns: [^\n]*["`? ](?!4px)[\d.]+(px|rem) /.test(source) || /data-slot="status-letter" className=\{`w-\d/.test(source));
+  expect(fixed.map(([f]) => f)).toEqual([]);
+  // The default text sizes, 12 px and 13 px, keep each width at 100%.
+  for (const px of [80, 96, 110, 130, 150, 220]) {
+    const em = Number(/, (\d+)em\)\)$/.exec(textWidth(px, 40))![1]);
+    expect(em * 13).toBeLessThanOrEqual(px);
+    expect(labelColumns(px)).toBe(`minmax(min-content, max(${px}px, min(40%, ${em}em))) minmax(0, 1fr)`);
+  }
 });
 
 describe("virtual lists", () => {

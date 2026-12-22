@@ -335,7 +335,7 @@ function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; 
   return (
     <span data-kind={label.kind} data-label-active={active ? "" : undefined} className="chip flex shrink-0 items-center gap-1" onContextMenu={menu}>
       {icon === undefined ? null : <HugeiconsIcon icon={icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />}
-      <span data-chip-name className="max-w-[160px] truncate">
+      <span data-chip-name className="max-w-[max(160px,12em)] truncate">
         {chipText(label)}
       </span>
       {count === null ? null : <span className="num shrink-0">{count.text}</span>}
@@ -383,7 +383,7 @@ function RowLabels({ labels, tracking, onMenu, active = null }: { labels: ViewRo
           return (
             <span key={`${l.kind}:${l.name}`} className="chip-measure flex items-center gap-1">
               <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-(--icon-size)" />
-              <span className="max-w-[160px] truncate">{chipText(l)}</span>
+              <span className="max-w-[max(160px,12em)] truncate">{chipText(l)}</span>
               {count === null ? null : <span className="num">{count.text}</span>}
             </span>
           );
@@ -941,7 +941,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
         </span>
         {wide && row.author !== undefined ? (
           <>
-            <span aria-hidden="true" className="max-w-[calc(192px*var(--text-scale))] shrink truncate text-muted-text">
+            <span aria-hidden="true" className="max-w-[max(calc(192px*var(--text-scale)),14em)] shrink truncate text-muted-text">
               {row.author.name}
             </span>
             <span aria-hidden="true" className="num shrink-0 text-muted-text">

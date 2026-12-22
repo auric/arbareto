@@ -1173,7 +1173,7 @@ const Row = memo(function Row({ row, selected, tabStop, top, height, events }: {
         {folder === "" ? null : <span className="min-w-0 shrink-[1000] truncate text-muted-text">{folder}</span>}
         <span className="min-w-0 truncate">{name}</span>
       </span>
-      <span aria-hidden="true" data-slot="status-letter" className={`w-4 shrink-0 text-center ${LETTER_COLOR[status]}`}>
+      <span aria-hidden="true" data-slot="status-letter" className={`w-[max(16px,1.2em)] shrink-0 text-center ${LETTER_COLOR[status]}`}>
         {STATUS_LETTER[status]}
       </span>
     </div>

@@ -1354,7 +1354,7 @@ const Row = memo(function Row({ row, list, layout, sectionReason, sectionReasonI
   // Plan D15 "Conflict guidance": the name states the kind of the porcelain v2 `u` record.
   const kind = conflicted && entry.xy !== undefined ? KIND_TEXTS[entry.xy] : undefined;
   const letterMark = (
-    <span aria-hidden="true" data-slot="status-letter" className={`w-4 shrink-0 text-center ${LETTER_COLOR[mark] ?? "text-text"}`}>
+    <span aria-hidden="true" data-slot="status-letter" className={`w-[max(16px,1.2em)] shrink-0 text-center ${LETTER_COLOR[mark] ?? "text-text"}`}>
       {mark}
     </span>
   );

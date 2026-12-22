@@ -242,6 +242,10 @@
               "minimum": 1,
               "maximum": 9007199254740991
             },
+            "laterUnchecked": {
+              "type": "boolean",
+              "const": true
+            },
             "quit": {
               "type": "boolean",
               "const": true

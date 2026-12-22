@@ -4,8 +4,8 @@
 // Feature 003 contract Δ3 `reviewSync` reads 1 to 9, data-model §2 and §3, and plan.md D3 to D7.
 // `sync` runs the same reads again with the bound payload (contract Δ3 `sync` step 2). No read contacts a remote.
 
-import { constants } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { FileFact } from "../contracts/channel";
 import type { ServiceRequest } from "../contracts/envelope";
 import type { ErrorCode, SyncUnavailableReason, WorkbenchUnavailableReason } from "../contracts/errors";
@@ -24,8 +24,8 @@ import { markerPlan, planFor, readBounded, type PlanMeta } from "./rebase-state"
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
 import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
-import { commitIdsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
-import { autoSetupRemote, decidePull, defaultRemote, decidePushDestination, holdsExec, invalidRemoteValue, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, todoPicks, upstreamRebase, type PushDestination } from "./sync-parsers";
+import { commitParentsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stdinConfigArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
+import { autoSetupRemote, decidePull, defaultRemote, decidePushDestination, holdsExec, invalidRemoteValue, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PushDestination } from "./sync-parsers";
 import { parseIndexListing, type WorkspaceReader } from "./status";
 import { GITLINK, IN_THE_WAY_PATHS, pathFacts } from "./switch-check";
 import { parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
@@ -86,11 +86,13 @@ export interface SyncBinding {
   quit?: true;
   // Feature 017 contract Δ4, `skip` and `abort`: the byte paths of `discardedPaths`.
   discards?: string[];
-  // Feature 010 FR-044 and feature 017 contract Δ4, `skip` and `abort`: the ignored files that the reset replaces.
+  // Feature 010 FR-044 and feature 017 contract Δ4, `skip`, `abort`, and `continue`: the ignored files that the action replaces.
   ignoredReplaced?: number;
+  // Feature 017 contract Δ4, `skip` and `continue`: no fact names all files that the later steps write.
+  laterUnchecked?: true;
   // Feature 017 research.md D-6, `skip` and `abort`: each path of `diff-files --name-only -z` with its file facts and digest.
   files?: { path: string; fact: FileFact }[];
-  // `continue` and `skip` while rebasing: the SHA-256 of `rebase-merge/git-rebase-todo`, or null without that file.
+  // `continue` and `skip` of a rebase or a sequence: the SHA-256 of `rebase-merge/git-rebase-todo` or `sequencer/todo`, or null without that file.
   todo?: string | null;
   // Feature 023 plan.md D9: the plan of an own rebase. The run uses the `rebase` policy with its ID. D8 decides with its branch and old tip.
   plan?: { id: string } & PlanMeta;
@@ -126,7 +128,7 @@ export type Observation =
   | Stop
   | Failure;
 
-export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "discards" | "ignoredReplaced" | "quit" | "files" | "todo" | "plan" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
+export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "discards" | "ignoredReplaced" | "laterUnchecked" | "quit" | "files" | "todo" | "plan" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
 
 const HEADS = "refs/heads/";
 const LF = 0x0a;
@@ -349,30 +351,44 @@ export async function gitPathExists(ctx: ObserveContext, name: string): Promise<
 }
 
 // Plan.md D7: the todo of a merge-backend rebase or of a cherry-pick sequence. Null: no todo file, as for the apply backend. `exec`: an `exec` line remains.
-// `picks`: the commits of the lines that apply one commit. `unreadable`: the file cannot be read within the bound.
-async function todoFacts(ctx: ObserveContext, name: "rebase-merge/git-rebase-todo" | "sequencer/todo"): Promise<Fact<{ digest: string | null; exec: boolean; picks: string[] } | { unreadable: true }>> {
+// `unreadable`: the file cannot be read within the bound.
+// `picks`: the commits that Git applies after this step. `mainline`: the recorded `-m`. `unchecked`: the state does not name each file that the later steps write.
+interface Todo { digest: string | null; exec: boolean; picks: string[]; mainline: number | null; unchecked: boolean }
+type TodoName = "rebase-merge/git-rebase-todo" | "sequencer/todo";
+async function todoFacts(ctx: ObserveContext, name: TodoName): Promise<Fact<Todo | { unreadable: true }>> {
   const path = await gitPathOf(ctx, name);
   if (!("value" in path)) return path;
-  let handle;
-  try {
-    handle = await open(path.value, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-  } catch (error) {
-    return { value: isMissing(error) ? { digest: null, exec: false, picks: [] } : { unreadable: true } };
+  const state = dirname(path.value);
+  const bytes = await readBounded(path.value, SYNC_REBASE_TODO_BYTES);
+  if (bytes === "unreadable") return { value: { unreadable: true } };
+  if (bytes === null) {
+    // builtin/am.c: `next` is the number of the stopped patch, and `last` is the number of the last patch.
+    const [next, last] = await Promise.all(["next", "last"].map((file) => readBounded(join(dirname(state), "rebase-apply", file), REBASE_STATE_LINE_BYTES)));
+    const done = next instanceof Uint8Array && last instanceof Uint8Array && next.length > 0 && Buffer.from(next).equals(last);
+    return { value: { digest: null, exec: false, picks: [], mainline: null, unchecked: !done } };
   }
-  try {
-    const st = await handle.stat();
-    if (!st.isFile() || st.size > SYNC_REBASE_TODO_BYTES) return { value: { unreadable: true } };
-    const buffer = Buffer.alloc(SYNC_REBASE_TODO_BYTES + 1);
-    let size = 0;
-    for (let n = -1; n !== 0 && size < buffer.length; size += n) n = (await handle.read(buffer, size, buffer.length - size, null)).bytesRead;
-    if (size > SYNC_REBASE_TODO_BYTES) return { value: { unreadable: true } };
-    const bytes = buffer.subarray(0, size);
-    return { value: { digest: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"), exec: holdsExec(bytes), picks: todoPicks(bytes) } };
-  } catch {
-    return { value: { unreadable: true } };
-  } finally {
-    await handle.close();
+  const { picks, other } = todoPicks(bytes);
+  const facts = { digest: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"), exec: holdsExec(bytes), picks, mainline: null, unchecked: other };
+  if (name !== "sequencer/todo") {
+    // sequencer.c: Git writes these files only for a rebase with a strategy or a strategy option, which can write other files.
+    const strategy = await Promise.all(["strategy", "strategy_opts"].map((file) => readBounded(join(state, file), SYNC_REBASE_TODO_BYTES)));
+    return { value: { ...facts, unchecked: other || strategy.some((file) => file !== null) } };
   }
+  // sequencer.c `sequencer_continue`: the first line of a cherry-pick todo is the stopped commit. A rebase moves that line to `done`.
+  const rest = { ...facts, picks: picks.slice(1) };
+  const saved = await readBounded(join(state, "opts"), REBASE_STATE_LINE_BYTES * 64);
+  if (saved === null) return { value: rest };
+  if (saved === "unreadable") return { value: { ...rest, unchecked: true } };
+  const listed = await readOut(ctx, stdinConfigArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, saved);
+  if ("stop" in listed) return listed;
+  const options = "value" in listed ? parseSequencerOptions(listed.value) : null;
+  return { value: options === null ? { ...rest, unchecked: true } : { ...rest, mainline: options.mainline, unchecked: other || options.other } };
+}
+
+// The SHA-256 of the todo after a step. A step that ends at another todo line changes it, also when both lines name one commit.
+export async function todoDigest(ctx: ObserveContext, state: OperationState): Promise<Fact<string | null>> {
+  const read = await todoFacts(ctx, state === "rebasing" ? "rebase-merge/git-rebase-todo" : "sequencer/todo");
+  return !("value" in read) ? read : "unreadable" in read.value ? { code: "GIT_FAILED" } : { value: read.value.digest };
 }
 
 // Contract §4 "Quoting rule": the terminal command of a refused Continue or Skip. A WSL Git or no selected Git gives text only.
@@ -501,22 +517,40 @@ async function abortTarget(ctx: ObserveContext, state: OperationState, sequence:
   return state === "rebasing" ? { code: "GIT_FAILED" } : { value: null };
 }
 
-// Feature 010 FR-044: the reset replaces an ignored file at a path that it restores, and it deletes a nested repository in an ignored folder. Git refuses an untracked file.
-// `later`: the commits that Skip applies next, which write their own paths. The reset first removes each file of `unmerged`.
-async function replacedFiles(ctx: ObserveContext, target: string | null, later: readonly string[], unmerged: readonly string[]): Promise<Fact<number> | Observation> {
+// The `diff-tree --stdin` lines of the commits that Git applies next. Git compares a merge with its mainline, and without one it writes no file. Null: Git cannot name them.
+async function laterCommits(ctx: ObserveContext, later: Pick<Todo, "picks" | "mainline">): Promise<Fact<Uint8Array | null>> {
+  // `diff-tree --stdin` takes only full object IDs, and a sequencer todo holds short ones.
+  const named = await readOut(ctx, commitParentsArgs(), STATUS_LISTING_BYTES, Buffer.from(later.picks.map((c) => `${c}\n`).join("")));
+  if ("stop" in named) return named;
+  if (!("value" in named)) return { value: null };
+  const lines = latin1(named.value).split("\n").slice(0, -1).map((line) => {
+    const [commit, ...parents] = line.split(" ");
+    const base = parents.length > 1 && later.mainline !== null ? parents[later.mainline - 1] : undefined;
+    return `${base === undefined ? commit : `${commit} ${base}`}\n`;
+  });
+  return { value: Buffer.from(lines.join("")) };
+}
+
+// Feature 010 FR-044: the reset of Skip and Abort replaces an ignored file at a path that it restores, and it deletes a nested repository in an ignored folder. Git refuses an untracked file.
+// `reset`: the commit that the reset restores (null: HEAD), and the unmerged paths, whose files the reset removes first. Null: Continue, which resets nothing.
+// `later`: the commits that Git applies after the step, which write their own paths. `laterUnchecked`: no fact names all of these paths.
+async function replacedFiles(ctx: ObserveContext, reset: { target: string | null; unmerged: readonly string[] } | null, later: Pick<Todo, "picks" | "mainline" | "unchecked"> | null): Promise<Fact<{ ignoredReplaced?: number; laterUnchecked?: true }> | Observation> {
   // `switch.ts` registers its actions in a module that loads this one first, so a static import fails.
   const { inTheWayCheck } = await import("./switch");
-  let commits: Uint8Array = new Uint8Array();
-  if (later.length > 0) {
-    // `diff-tree --stdin` takes only full object IDs, and a sequencer todo holds short ones.
-    const named = await readOut(ctx, commitIdsArgs(), SYNC_REBASE_TODO_BYTES, Buffer.from(later.map((c) => `${c}\n`).join("")));
-    if ("limited" in named) return { code: "OUTPUT_LIMIT" };
-    if (!("value" in named)) return named;
-    commits = named.value;
-  }
+  const commits = later === null || later.picks.length === 0 ? { value: new Uint8Array() } : await laterCommits(ctx, later);
+  if (!("value" in commits)) return commits;
+  const restored = reset === null ? [] : [restoredPathsArgs(reset.target, ctx.workspace.objectFormat)];
+  const picked = commits.value === null || commits.value.length === 0 ? [] : [pickedPathsArgs(false)];
   // Tracked entries are never in the way here, so the input omits the read of the assume-unchanged entries.
-  const way = await inTheWayCheck(ctx, [restoredPathsArgs(target, ctx.workspace.objectFormat), ...(later.length > 0 ? [pickedPathsArgs(false)] : [])], true, commits, new Set(unmerged));
-  if ("value" in way) return { value: way.value.ignored };
+  const check = (listings: string[][]) => (listings.length === 0 ? { value: { ignored: 0 } } : inTheWayCheck(ctx, listings, true, commits.value ?? new Uint8Array(), new Set(reset?.unmerged)));
+  let unchecked = later?.unchecked === true || commits.value === null;
+  let way = await check([...restored, ...picked]);
+  // A bound of the check must not refuse a step that Git can do, so the later commits stay unchecked.
+  if (picked.length > 0 && !("value" in way) && !("stop" in way) && !("refused" in way && way.refused === "UNTRACKED_IN_WAY")) {
+    unchecked = true;
+    way = await check(restored);
+  }
+  if ("value" in way) return { value: { ...(way.value.ignored === 0 ? {} : { ignoredReplaced: way.value.ignored }), ...(unchecked ? { laterUnchecked: true } : {}) } };
   if (!("refused" in way)) return way;
   if (way.refused === "UNTRACKED_IN_WAY") return { refused: way.refused, way: way.result as unknown as { paths: string[]; more: number } };
   return { code: way.result?.reason === "limit" ? "OUTPUT_LIMIT" : "UNSUPPORTED_REPOSITORY" };
@@ -567,7 +601,10 @@ async function handEdits(ctx: ObserveContext): Promise<Fact<Set<string> | null>>
 // Feature 017 contract Δ4: the tracked paths with the user's work that Skip or Abort discards, and the unmerged paths. A resolved conflict is the user's work.
 // `reset --merge` of a merge, a cherry-pick, or a revert discards the staged changes (git-merge(1) `--abort`). It keeps an unstaged change, or Git refuses (git-reset(1)). A rebase discards both.
 async function discardedPaths(ctx: ObserveContext, state: IntegrationKind): Promise<Fact<{ paths: string[]; unmerged: string[] }>> {
-  const out = await readOut(ctx, stopStatusArgs(), STATUS_LISTING_BYTES);
+  const [out, edited] = await Promise.all([readOut(ctx, stopStatusArgs(), STATUS_LISTING_BYTES), handEdits(ctx)]);
+  // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
+  const end = firstEnd(["stop" in out ? out : null, "stop" in edited ? edited : null], isDeadlineStop);
+  if (end !== null) return end;
   if ("limited" in out) return { code: "OUTPUT_LIMIT" };
   if (!("value" in out)) return out;
   const records = statusRecords(out.value, ctx.workspace.objectFormat, false);
@@ -589,14 +626,14 @@ async function discardedPaths(ctx: ObserveContext, state: IntegrationKind): Prom
     else if (xy[0] !== ".") staged.push(path);
   }
   if (staged.length === 0 && unmerged.size === 0) return { value: { paths: unstaged, unmerged: [] } };
-  const edited = unmerged.size === 0 ? { value: null } : await handEdits(ctx);
-  if (!("value" in edited)) return edited;
+  if (unmerged.size > 0 && !("value" in edited)) return edited;
+  const byHand = "value" in edited ? edited.value : null;
   const steps = await stepsAgain(ctx, state);
   if (!("value" in steps)) return steps;
   const mine = [
     ...staged.filter((path) => steps.value.every((s) => s.differs.has(path) || s.conflicts.has(path))),
     // A conflict that the step does not give with the same stages comes from another command, such as `stash pop`.
-    ...[...unmerged].filter(([path, stages]) => edited.value === null || edited.value.has(path) || steps.value.every((s) => s.conflicts.get(path)?.join(" ") !== stages)).map(([path]) => path),
+    ...[...unmerged].filter(([path, stages]) => byHand === null || byHand.has(path) || steps.value.every((s) => s.conflicts.get(path)?.join(" ") !== stages)).map(([path]) => path),
   ];
   return { value: { paths: [...unstaged, ...mine], unmerged: [...unmerged.keys()] } };
 }
@@ -646,15 +683,15 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
   }
   // Repository content is untrusted, so a remaining `exec` line refuses Continue and Skip. Abort runs no todo line.
   let todo: { todo: string | null } | Record<string, never> = {};
-  // The commits that Git applies after a Skip.
-  let later: string[] = [];
-  if (state === "rebasing" && action !== "abort") {
-    const read = await todoFacts(ctx, "rebase-merge/git-rebase-todo");
+  let later: Todo | null = null;
+  if (action !== "abort" && (state === "rebasing" || none.sequence === true)) {
+    const read = await todoFacts(ctx, state === "rebasing" ? "rebase-merge/git-rebase-todo" : "sequencer/todo");
     if (!("value" in read)) return read;
-    if ("unreadable" in read.value) return { refused: "SYNC_UNAVAILABLE", reason: "rebase-exec", remedy: terminalRemedy(ctx, action, REBASE_TODO_UNREADABLE_TEXT) };
-    if (read.value.exec) return { refused: "SYNC_UNAVAILABLE", reason: "rebase-exec", remedy: terminalRemedy(ctx, action, REBASE_EXEC_TEXT) };
+    if ("unreadable" in read.value) return state !== "rebasing" ? { code: "GIT_FAILED" } : { refused: "SYNC_UNAVAILABLE", reason: "rebase-exec", remedy: terminalRemedy(ctx, action, REBASE_TODO_UNREADABLE_TEXT) };
+    // Git runs no shell command of a cherry-pick todo.
+    if (state === "rebasing" && read.value.exec) return { refused: "SYNC_UNAVAILABLE", reason: "rebase-exec", remedy: terminalRemedy(ctx, action, REBASE_EXEC_TEXT) };
     todo = { todo: read.value.digest };
-    later = read.value.picks;
+    later = read.value;
   }
   if (action === "continue") {
     const index = await indexState(ctx);
@@ -672,32 +709,23 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
       if (!("value" in same)) return same;
       if (same.value) return unavailable("nothing-to-commit");
     }
-    return bound({ ...none, ...todo, ...plan, index: index.value });
+    const replaced = await replacedFiles(ctx, null, later);
+    if (!("value" in replaced)) return replaced;
+    return bound({ ...none, ...todo, ...plan, index: index.value, ...replaced.value });
   }
   const hidden = state === "rebasing" ? await hiddenChanges(ctx) : { value: [] };
   if (!("value" in hidden)) return hidden;
-  const [read, discards] = await Promise.all([localFiles(ctx, hidden.value), discardedPaths(ctx, state as IntegrationKind)]);
-  // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
-  if (!("value" in read) || !("value" in discards)) return firstEnd([read, discards].map((f) => ("value" in f ? null : f)), isDeadlineStop)!;
+  const [read, discards, skipped] = await Promise.all([localFiles(ctx, hidden.value), discardedPaths(ctx, state as IntegrationKind), action === "skip" ? rebaseHead(ctx, state === "rebasing" ? "REBASE_HEAD" : "CHERRY_PICK_HEAD") : null]);
+  // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads.
+  if (!("value" in read) || !("value" in discards)) return firstEnd([read, discards, skipped !== null && "stop" in skipped ? skipped : null].map((f) => (f === null || "value" in f ? null : f)), isDeadlineStop)!;
+  if (skipped !== null && !("value" in skipped)) return skipped;
   const target = action === "abort" ? await abortTarget(ctx, state, none.sequence === true) : { value: null };
   if (!("value" in target)) return target;
-  if (action === "skip" && state === "cherry-picking") {
-    const rest = await todoFacts(ctx, "sequencer/todo");
-    if (!("value" in rest)) return rest;
-    if ("unreadable" in rest.value) return { code: "GIT_FAILED" };
-    // sequencer.c `sequencer_continue`: the first line of a cherry-pick todo is the stopped commit. A rebase moves that line to `done`.
-    later = rest.value.picks.slice(1);
-  }
-  const replaced = await replacedFiles(ctx, target.value, later, discards.value.unmerged);
+  const replaced = await replacedFiles(ctx, { target: target.value, unmerged: discards.value.unmerged }, later);
   if (!("value" in replaced)) return replaced;
   const lost = [...new Set([...discards.value.paths, ...hidden.value])].sort();
-  const guard = { ...read.value, ...(lost.length === 0 ? {} : { discards: lost }), ...(replaced.value === 0 ? {} : { ignoredReplaced: replaced.value }) };
-  if (action === "skip") {
-    const skipped = await rebaseHead(ctx, state === "rebasing" ? "REBASE_HEAD" : "CHERRY_PICK_HEAD");
-    if (!("value" in skipped)) return skipped;
-    return bound({ ...none, ...todo, ...plan, ...guard, skippedCommit: skipped.value });
-  }
-  return bound({ ...none, ...plan, ...guard });
+  const guard = { ...read.value, ...(lost.length === 0 ? {} : { discards: lost }), ...replaced.value };
+  return bound({ ...none, ...todo, ...plan, ...guard, ...(skipped === null ? {} : { skippedCommit: skipped.value }) });
 }
 
 // Data-model §2 `modeConfig`: `decidePull` reads `pull.ff`, `branch.<name>.rebase`, and `pull.rebase`. Git's merge reads `merge.ff`.
@@ -885,6 +913,7 @@ export function planOf(b: SyncBinding) {
     ...(b.sequence === undefined ? {} : { sequence: b.sequence }),
     ...(b.discards === undefined ? {} : { discards: { count: b.discards.length, paths: b.discards.slice(0, IN_THE_WAY_PATHS).map((path) => Buffer.from(path, "latin1").toString("utf8")) } }),
     ...(b.ignoredReplaced === undefined ? {} : { ignoredReplaced: b.ignoredReplaced }),
+    ...(b.laterUnchecked === undefined ? {} : { laterUnchecked: b.laterUnchecked }),
     ...(b.quit === undefined ? {} : { quit: b.quit }),
     ...(b.local === undefined ? {} : { local: { ref: b.local.ref, oid: b.local.oid, reflogKeeps: b.local.reflogKeeps } }),
     ...(b.tag === undefined ? {} : { tag: b.tag }),

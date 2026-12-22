@@ -274,11 +274,35 @@ export function holdsExec(todo: Uint8Array): boolean {
     });
 }
 
-// The commits of the todo lines that apply one commit, in order (sequencer.c `todo_command_info`, and `-C` or `-c` of `fixup`). Git writes object IDs there, full or short.
-// shortcut: a `merge` or `reset` line of `rebase --rebase-merges` gives no commit; read it when a user needs the exact files.
-export function todoPicks(todo: Uint8Array): string[] {
-  const line = /^[ \t]*(?:pick|p|reword|r|edit|e|squash|s|fixup|f)[ \t]+(?:-[cC][ \t]+)?([0-9a-f]{4,64})(?=[ \t\r]|$)/gm;
-  return [...Buffer.from(todo).toString("latin1").matchAll(line)].map((m) => m[1]!);
+// `picks`: the commits of the todo lines that apply one commit, in order (sequencer.c `todo_command_info`, and `-C` or `-c` of `fixup`). Git writes object IDs there, full or short.
+// `other`: a line that can write files that no commit here names, such as `merge` and `reset` of `rebase --rebase-merges`. `exec` refuses before (`holdsExec`).
+// shortcut: with another `core.commentChar` than `#`, a comment gives `other` too; read the setting when a user meets this.
+export function todoPicks(todo: Uint8Array): { picks: string[]; other: boolean } {
+  const picks: string[] = [];
+  let other = false;
+  for (const line of Buffer.from(todo).toString("latin1").split("\n")) {
+    const pick = /^[ \t]*(?:pick|p|reword|r|edit|e|squash|s|fixup|f)[ \t]+(?:-[cC][ \t]+)?([0-9a-f]{4,64})(?=[ \t\r]|$)/.exec(line);
+    if (pick !== null) picks.push(pick[1]!);
+    else if (!/^[ \t]*(?:#|\r?$|(?:drop|d|label|l|break|b|noop|update-ref|u|exec|x)(?=[ \t\r]|$))/.test(line)) other = true;
+  }
+  return { picks, other };
+}
+
+// `git config --null --list` of `sequencer/opts` (sequencer.c `save_opts`). `mainline`: the parent number of `-m`. `other`: a strategy or a strategy option, which can write other files.
+export function parseSequencerOptions(stdout: Uint8Array): { mainline: number | null; other: boolean } | null {
+  const text = utf8.decode(stdout);
+  if (text !== "" && !text.endsWith("\0")) return null;
+  let mainline: number | null = null;
+  let other = false;
+  for (const entry of text.split("\0").slice(0, -1)) {
+    const at = entry.indexOf("\n");
+    const key = at < 0 ? entry : entry.slice(0, at);
+    if (key === "options.strategy" || key === "options.strategy-option") other = true;
+    if (key !== "options.mainline") continue;
+    if (at < 0 || !/^[1-9][0-9]{0,8}$/.test(entry.slice(at + 1))) return null;
+    mainline = Number(entry.slice(at + 1));
+  }
+  return { mainline, other };
 }
 
 // git-rev-list(1) `--count`: one decimal line. Plan.md D5 counts the commits that a force push removes.

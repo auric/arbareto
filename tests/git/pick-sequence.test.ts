@@ -219,10 +219,11 @@ describeGit("cherry-pick sequence finish (T035)", () => {
         const same = await hold(service, r, "skip", () => h.write(lock, ""));
         rmSync(native(lock));
         expect({ kind, state: same.state, result: same.result as unknown }).toMatchObject({ kind, state: "failed", result: { integration: { state: "stopped" }, stopCommits: { before: s2, after: s2 } } });
+        expect((same.result as { stopCommits?: object }).stopCommits).toEqual({ before: s2, after: s2 });
         h.write(`${f.repo}/f.txt`, "resolved\n");
         gitRun(h, f.repo, ["add", "--", "f.txt"]);
         const next = await hold(service, r, "continue", () => {});
-        expect({ kind, ...outcome(next), result: next.result as unknown }).toMatchObject({ kind, ...WITH_EFFECTS, result: { stopCommits: { before: s2, after: s3 } } });
+        expect({ kind, ...outcome(next), result: next.result as unknown }).toMatchObject({ kind, ...WITH_EFFECTS, result: { stopCommits: { before: s2, after: s3, advanced: true } } });
         const gone = await hold(service, r, "abort", () => gitRun(h, f.repo, [kind, "--quit"]));
         expect({ kind, ...outcome(gone), result: gone.result as unknown }).toMatchObject({ kind, ...WITH_EFFECTS, result: { integration: { state: "refused" }, abortEnd: "no-operation-left" } });
       });
@@ -396,7 +397,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     }
   }, TIMEOUT_MS);
 
-  const reviewPlan = async (service: Service, r: RegistrationResult, action: "skip" | "abort") => (await reviewed(service, r, { action })).plan as { discards?: { count: number; paths: string[] }; ignoredReplaced?: number };
+  const reviewPlan = async (service: Service, r: RegistrationResult, action: "skip" | "abort" | "continue") => (await reviewed(service, r, { action })).plan as { discards?: { count: number; paths: string[] }; ignoredReplaced?: number; laterUnchecked?: true };
 
   caseTest(TASK, "constitution I: AUTO_MERGE and a resolve-undo record of an earlier step hide no local work", SHELL, async () => {
     const h = hostFor("t035-stale-facts");
@@ -529,6 +530,70 @@ describeGit("cherry-pick sequence finish (T035)", () => {
           expect({ name, h3: h.read(`${f.repo}/h3.txt`)?.toString() }).toEqual({ name, h3: "3\n" });
         });
       }
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "010 FR-044: Skip and Continue count the ignored files of later steps, or say that the steps are not checked", SHELL, async () => {
+    const h = hostFor("t035-unchecked");
+    const UNCHECKED = { ignored: undefined, unchecked: true };
+    const CLEAR = { ignored: undefined, unchecked: undefined };
+    const stops: [string, (f: Fixture, merge: string) => string[], object][] = [
+      // The sequencer records the mainline, so the merge gives its exact files.
+      ["mainline", (f, merge) => ["cherry-pick", "-m", "1", f.side[1]!, merge], { ignored: 1, unchecked: undefined }],
+      // Without a mainline, Git stops at the merge and writes no file.
+      ["no-mainline", (f, merge) => ["cherry-pick", f.side[1]!, merge], CLEAR],
+      ["pick-option", (f, merge) => ["cherry-pick", "-m", "1", "-X", "patience", f.side[1]!, merge], { ignored: 1, unchecked: true }],
+      ["rebase-merges", () => ["rebase", "--rebase-merges", "main", "side"], { ignored: 1, unchecked: true }],
+      ["rebase-option", () => ["rebase", "-X", "patience", "main", "side~1"], UNCHECKED],
+      ["apply", (_, merge) => ["rebase", "--apply", "main", `${merge}^2`], UNCHECKED],
+      // No patch is left.
+      ["apply-last", (f) => ["rebase", "--apply", "main", f.side[1]!], CLEAR],
+    ];
+    for (const [name, stop, facts] of stops) {
+      const f = build(h, name);
+      gitRun(h, f.repo, ["checkout", "-q", "-B", "topic", f.side[1]!]);
+      h.write(`${f.repo}/topic.txt`, "topic\n");
+      gitRun(h, f.repo, ["add", "--", "topic.txt"]);
+      gitRun(h, f.repo, ["commit", "-q", "-m", "topic"], { env: INTEGRATE_ENV });
+      gitRun(h, f.repo, ["checkout", "-q", "side"]);
+      gitRun(h, f.repo, ["merge", "-q", "--no-ff", "--no-edit", "topic"], { env: INTEGRATE_ENV });
+      const merge = gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim();
+      gitRun(h, f.repo, ["checkout", "-q", "main"]);
+      gitRun(h, f.repo, stop(f, merge), { allowExit: [1], env: INTEGRATE_ENV });
+      expect({ name, unmerged: unmergedPaths(h, f.repo) }).toEqual({ name, unmerged: ["f.txt"] });
+      h.write(`${f.repo}/.git/info/exclude`, "topic.txt\n");
+      h.write(`${f.repo}/topic.txt`, "mine\n");
+      await withSync(`t035-unchecked-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const factsOf = async (action: "skip" | "continue") => {
+          const plan = await reviewPlan(service, r, action);
+          return { name, action, ignored: plan.ignoredReplaced, unchecked: plan.laterUnchecked };
+        };
+        expect((await factsOf("skip")) as object).toEqual({ name, action: "skip", ...facts } as object);
+        h.write(`${f.repo}/f.txt`, "resolved\n");
+        gitRun(h, f.repo, ["add", "--", "f.txt"]);
+        expect((await factsOf("continue")) as object).toEqual({ name, action: "continue", ...facts } as object);
+        if (name !== "mainline") return;
+        h.write(`${f.repo}/.git/info/exclude`, "");
+        const refusal = await reviewSync(service, r, { action: "continue" });
+        expect({ ...outcome(refusal), result: refusal.result as unknown }).toEqual({ state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: ["topic.txt"], more: 0 } });
+      });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "contract Δ4: a Skip that stops at a second todo line of the same commit succeeds in part and says that Git advanced", SHELL, async () => {
+    const h = hostFor("t035-same-commit");
+    for (const name of ["pick", "rebase"]) {
+      const f = build(h, name);
+      const commit = f.side[1]!;
+      gitRun(h, f.repo, name === "pick" ? ["cherry-pick", commit, f.side[0]!, commit] : ["rebase", "main", "side~1"], { allowExit: [1], env: INTEGRATE_ENV });
+      h.write(`${f.repo}/.git/${name === "pick" ? "sequencer/todo" : "rebase-merge/git-rebase-todo"}`, `pick ${commit}\n`.repeat(name === "pick" ? 2 : 1));
+      await withSync(`t035-same-commit-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const review = await reviewed(service, r, { action: "skip" });
+        const response = await service.response<SyncResult>(sendSync(service, r, review.syncReviewToken));
+        expect({ name, ...outcome(response), result: response.result as unknown }).toEqual({ name, ...WITH_EFFECTS, result: { action: "skip", integration: { state: "stopped", operation: name === "pick" ? "cherry-picking" : "rebasing", unmerged: 1 }, stopCommits: { before: commit, after: commit, advanced: true } } });
+      });
     }
   }, TIMEOUT_MS);
 

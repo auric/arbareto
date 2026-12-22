@@ -1949,8 +1949,10 @@ export const SyncPlan = z
     sequence: z.literal(true).optional(),
     // Feature 017 contract Δ4, Skip and Abort: the tracked paths with local changes that the action discards. Absent without such a path.
     discards: StashPaths.optional(),
-    // Feature 010 FR-044: the ignored files that Skip or Abort replaces. Absent without such a file.
+    // Feature 010 FR-044: the ignored files that Skip, Abort, or Continue replaces. Absent without such a file.
     ignoredReplaced: Count.min(1).optional(),
+    // Feature 017 contract Δ4, Skip and Continue: Arbareto cannot name all files that the later steps write, so they can replace ignored files that `ignoredReplaced` does not count.
+    laterUnchecked: z.literal(true).optional(),
     quit: z.literal(true).optional(),
     needsDestination: NeedsDestination.optional(),
     // Feature 011 data-model §3: the local branch of the combined delete.
@@ -1976,7 +1978,8 @@ export const ReviewSyncResult = z
           (r.plan?.skippedCommit !== undefined) === (r.action === "skip") &&
           (r.plan?.sequence === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan?.operationState === "cherry-picking")) &&
           (r.plan?.discards === undefined || (r.plan.discards.count > 0 && (r.action === "skip" || r.action === "abort") && r.plan.operationState !== undefined)) &&
-          (r.plan?.ignoredReplaced === undefined || ((r.action === "skip" || r.action === "abort") && r.plan.operationState !== undefined)) &&
+          (r.plan?.ignoredReplaced === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan.operationState !== undefined)) &&
+          (r.plan?.laterUnchecked === undefined || ((r.action === "skip" || r.action === "continue") && (r.plan.operationState === "rebasing" || r.plan.sequence === true))) &&
           (r.plan?.quit === undefined || (r.action === "abort" && r.plan.operationState === undefined)) &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
           (r.action !== "delete-remote-branch" || (r.plan?.destination !== undefined && r.plan?.lease !== undefined)) &&
@@ -2095,8 +2098,8 @@ export const SyncResult = z
     counts: z.strictObject({ ahead: Count, behind: Count }).meta({ title: "SyncCounts" }).optional(),
     integration: Integration.optional(),
     // Feature 017 contract Δ4, Continue and Skip of a pick, a revert, or a rebase that is still in progress: the stopped commit before and after the step.
-    // Equal IDs: Git stops at the same commit. Null: Git names no commit there.
-    stopCommits: z.strictObject({ before: ObjectId.nullable(), after: ObjectId.nullable() }).meta({ title: "StopCommits" }).optional(),
+    // `advanced`: Git left the stopped step, also when the next one names the same commit. Absent: Git stays at the same step. Null: Git names no commit there.
+    stopCommits: z.strictObject({ before: ObjectId.nullable(), after: ObjectId.nullable(), advanced: z.literal(true).optional() }).meta({ title: "StopCommits" }).optional(),
     // Feature 017 contract Δ4: why an Abort did not return the branch.
     abortEnd: z.enum(["head-moved", "operation-left", "no-operation-left"]).optional(),
     // Data-model §6. Null: no payload and no configuration value decided.

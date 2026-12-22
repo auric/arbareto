@@ -49,7 +49,7 @@ async function mount(options: Partial<FakeOptions> = {}, cacheLimit?: number) {
   const menus: string[] = [];
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  await act(async () => root.render(<HistoryList view={view} entries={[]} density="compact" profile="wide" onSelect={(id) => void shown.push(id)} onScope={() => {}} onCommitMenu={(id) => void menus.push(id)} />));
+  await act(async () => root.render(<HistoryList view={view} entries={[]} density="compact" onSelect={(id) => void shown.push(id)} onScope={() => {}} onCommitMenu={(id) => void menus.push(id)} />));
   unmounts.push(async () => {
     await act(async () => root.unmount());
     host.remove();

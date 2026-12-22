@@ -112,6 +112,28 @@ async function type(host: HTMLElement, value: string) {
 }
 const click = (element: HTMLElement) => act(async () => element.click());
 
+// Track 27 UX8. Git peels a tag of a tag to its commit (`%(*objectname)`), so its entry has a commit ID.
+describe("UX8: a tag click", () => {
+  const TAGS: RefsResult = {
+    ...REFS,
+    refs: [ref("tag", "docs-tree", null, { objectType: "tag", peeledId: C, peeledType: "tree" }), ref("tag", "v1-again", B, { objectId: C, objectType: "tag", peeledId: B, peeledType: "commit" })],
+  };
+  test("a tag of a tag gives its commit; a tag that names no commit gives its name; the focus stays on the row", async () => {
+    const none: string[] = [];
+    const { host, selected } = await sidebar({ refs: TAGS, onNoCommit: (name) => void none.push(name) });
+    await click(item(host, "Tags"));
+    await click(item(host, "v1-again"));
+    expect([selected, none]).toEqual([[B], []]);
+    const row = item(host, "docs-tree");
+    row.focus();
+    await click(row);
+    expect([selected, none]).toEqual([[B], ["docs-tree"]]);
+    expect(document.activeElement).toBe(row);
+    await key(row, "Enter");
+    expect(none).toEqual(["docs-tree", "docs-tree"]);
+  });
+});
+
 describe("heading and filter field (004 plan.md:528, Main board, T075)", () => {
   test("the heading row shows References and the reference count; the heading names the tree without the count", async () => {
     const { host } = await sidebar();

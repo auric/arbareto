@@ -361,6 +361,17 @@ export function createFake(options: FakeOptions) {
 
 export const TARGET = () => ({ repositoryId: fixtureId(1), repositoryGeneration: 1 });
 
+/** happy-dom has no layout. This gives the history list the width `width`, and returns the restore step. */
+export function stubListWidth(width: number): () => void {
+  const proto = HTMLElement.prototype;
+  const saved = Object.getOwnPropertyDescriptor(proto, "offsetWidth");
+  Object.defineProperty(proto, "offsetWidth", { configurable: true, get: function (this: Element) { return this.hasAttribute("data-history-list") ? width : 0; } });
+  return () => {
+    if (saved === undefined) delete (proto as unknown as Record<string, unknown>).offsetWidth;
+    else Object.defineProperty(proto, "offsetWidth", saved);
+  };
+}
+
 /**
  * happy-dom has no layout. This stubs the viewport of the history list, the references scroller, and the Blame scroller: `clientHeight` and `offsetHeight` give `height`,
  * `scrollHeight` gives the height of the sized child, and `scrollTop` clamps as a browser does. `scrollTo` sends a scroll event. It returns the restore step.

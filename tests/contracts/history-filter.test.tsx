@@ -9,7 +9,7 @@ import { act, type ReactNode } from "react";
 import { SearchHistoryResult } from "../../src/contracts/envelope";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { createFake, oid, operationIdOf, stubLayout, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
+import { createFake, oid, operationIdOf, stubLayout, stubListWidth, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
 import { keyboardFocus, tooltipText } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/HistoryFilter.tsx", import.meta.dir);
@@ -17,6 +17,7 @@ registerDom();
 const { createRoot } = await import("react-dom/client");
 const { HistoryList } = await import("../../src/frontend/history/HistoryList");
 const { createHistoryView } = await import("../../src/frontend/state/history-view");
+type HistoryViewStore = ReturnType<typeof createHistoryView>;
 
 let restore: () => void = () => {};
 beforeAll(() => void (restore = stubLayout(800)));
@@ -45,7 +46,7 @@ const text = (element: Element | null) => (element?.textContent ?? "").replace(/
 async function mount(options: FakeOptions) {
   const fake = createFake(options);
   const view = createHistoryView(fake.bridge, TARGET);
-  const host = await show(<HistoryList view={view} entries={[]} density="compact" profile="wide" onSelect={() => {}} onScope={() => {}} />);
+  const host = await show(<HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={() => {}} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   const input = host.querySelector<HTMLInputElement>('input[aria-label="Filter commit messages"]')!;
@@ -347,12 +348,106 @@ describe("Windows text size (014 T067)", () => {
   });
 
   test("the author cap is 192 DIPs times --text-scale, and the option name holds the full author", async () => {
-    const { host } = await mount({ total: 30, loaded: 30 });
+    const restoreWidth = stubListWidth(1000);
+    const { host } = await mount({ total: 30, loaded: 30 }).finally(restoreWidth);
     const authors = [...host.querySelectorAll<HTMLElement>("[data-row-id] span")].filter((s) => s.textContent === "Ada");
     expect(authors.length).toBeGreaterThan(0);
     for (const author of authors) {
       expect(author.className.split(" ")).toContain("max-w-[calc(192px*var(--text-scale))]");
       expect(author.closest('[role="option"]')!.getAttribute("aria-label")).toContain("Ada");
     }
+  });
+});
+
+// Track 27 UX10: the history view owns the text of the box.
+describe("UX10: the box says what the list shows, or holds the text that the user types", () => {
+  const BASE: FakeOptions = { total: 100, loaded: 100, matches: (i) => i % 10 === 0 };
+  const applied = async (options: FakeOptions = BASE) => {
+    const m = await mount(options);
+    await type(m.input, "Commit");
+    await key(m.input, "Enter");
+    expect(m.view.getState().search).toMatchObject({ text: "Commit", state: "finished" });
+    return m;
+  };
+  const run = async (action: () => unknown) => {
+    await act(async () => void (await action()));
+    await settle();
+  };
+
+  test("a search that the store starts shows its text", async () => {
+    const { view, input } = await mount(BASE);
+    await run(() => view.search("Commit", "filter"));
+    expect(input.value).toBe("Commit");
+  });
+
+  test("a refresh and a scope switch keep typed text that has no search yet", async () => {
+    const { view, input } = await mount(BASE);
+    await type(input, "Com");
+    await run(() => view.refresh());
+    expect([input.value, view.getState().search]).toEqual(["Com", null]);
+    await run(() => view.setScope("current"));
+    expect([input.value, view.getState().search]).toEqual(["Com", null]);
+  });
+
+  test("a path filter and its end keep typed text that has no search yet", async () => {
+    const { view, input } = await mount(BASE);
+    await type(input, "Com");
+    await run(() => view.setPaths(["a.txt"]));
+    expect(input.value).toBe("Com");
+    await run(() => view.clearPaths());
+    expect(input.value).toBe("Com");
+  });
+
+  test("a typed character renders no list row again", async () => {
+    const { view, input } = await mount(BASE);
+    const before = view.getState();
+    await type(input, "C");
+    expect(input.value).toBe("C");
+    expect(view.getState()).toBe(before);
+  });
+
+  for (const [name, open] of [["another repository", (view: HistoryViewStore) => view.open("all", false)], ["a repository close", (view: HistoryViewStore) => view.close()]] as const)
+    test(`${name} empties the box, applied or not`, async () => {
+      const first = await applied();
+      await run(() => open(first.view));
+      expect([first.input.value, first.view.getState().search]).toEqual(["", null]);
+      const second = await mount(BASE);
+      await type(second.input, "Com");
+      await run(() => open(second.view));
+      expect(second.input.value).toBe("");
+    });
+
+  test("Clear filter in the notice empties the box", async () => {
+    const { view, input, host } = await applied();
+    await run(() => view.goToOid(oid(5)));
+    const clear = [...host.querySelectorAll<HTMLElement>('[data-slot="nav-notice"] button')].find((b) => text(b) === "Clear filter")!;
+    await act(async () => clear.click());
+    await settle();
+    expect([input.value, view.getState().search, view.getState().selection?.id]).toEqual(["", null, oid(5)]);
+  });
+
+  test("Escape empties the box and shows the full history", async () => {
+    const { view, input } = await applied();
+    await key(input, "Escape");
+    expect([input.value, view.getState().search]).toEqual(["", null]);
+  });
+
+  test("Back and Forward give the text of the shown list", async () => {
+    const { view, input } = await mount(BASE);
+    await act(async () => (view.select(oid(10), 10), view.select(oid(20), 20)));
+    await type(input, "Com");
+    await run(() => view.back());
+    expect([input.value, view.getState().search]).toEqual(["", null]);
+    await type(input, "Commit");
+    await key(input, "Enter");
+    await run(() => view.forward());
+    expect([input.value, view.getState().search?.text]).toEqual(["Commit", "Commit"]);
+  });
+
+  test("a refused text stays in the box", async () => {
+    const { view, input } = await mount(BASE);
+    await type(input, "a\\Eb");
+    await key(input, "Enter");
+    expect([input.value, view.getState().search?.state]).toEqual(["a\\Eb", "refused"]);
   });
 });

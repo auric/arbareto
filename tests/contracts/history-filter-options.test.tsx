@@ -11,7 +11,7 @@ import { HISTORY_DATE_MAX_SECONDS } from "../../src/contracts/limits";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { oid, stubLayout, type FakeOptions } from "./history-fake";
-import { hoverTooltip } from "./sync-fake";
+import { hoverTooltip, keyboardFocus, tooltipText } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/FilterOptions.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/HistoryList.tsx", import.meta.dir);
@@ -52,6 +52,29 @@ describe("FR-030 to FR-033: the Filter options popover", () => {
     expect(typeof sent.since).toBe("number");
     // Plan.md D12: a started search closes the popover.
     expect(popup()).toBeNull();
+  });
+
+  test("UX10: Apply and a removed chip send the text of the box, so the box says what the list shows", async () => {
+    const { fake, view, host } = await mountNav(BASE);
+    await type(filterBox(host), "Com");
+    await click(button(host, "Filter options")!);
+    await type(input("Author"), "Ann");
+    await click(button(popup()!, "Apply")!);
+    expect(fake.of("searchHistory").at(-1)).toMatchObject({ text: "Com", author: "Ann" });
+    await type(filterBox(host), "Commit");
+    await click(chip(host, "author-chip")!.querySelector("button")!);
+    expect([filterBox(host).value, view.getState().search?.text]).toEqual(["Commit", "Commit"]);
+  });
+
+  test("UX20f: the tooltip of a text field opens beside the popover, not over the label above the field", async () => {
+    const { host } = await mountNav(BASE);
+    await click(button(host, "Filter options")!);
+    for (const label of ["Author", "Committer"]) {
+      await keyboardFocus(input(label));
+      expect(tooltipText()).toBe("Matches the name and the email address.");
+      // happy-dom has no layout, so this reads the side that the tooltip asks for.
+      expect(document.querySelector('[data-slot="tooltip-content"]')?.getAttribute("data-side")).toBe("left");
+    }
   });
 
   test("Enter in a field applies, and Clear empties the fields", async () => {

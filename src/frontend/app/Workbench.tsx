@@ -281,6 +281,8 @@ export type WorkbenchPaneProps = {
   commitMenu?: ReturnType<typeof useCommitActions>;
   /** Feature 016 spec FR-032: the commit that is marked for comparison, or null. */
   marked?: string | null;
+  /** The dock shows the details of a stash entry. */
+  stashShown?: boolean;
   /** Feature 005 plan.md P8: the ignore editor, Blame, and Open submodule of the Commit view row menu. */
   commitActions?: CommitActions;
   /** Feature 005 plan.md D19: the preview reads, the work state of the shown snapshot, the change of the selected row, and the selected row with only local edits. */
@@ -855,7 +857,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
 }
 
 /** The feature 002 history list with the Working directory and Index rows (plan.md D6). */
-export function HistoryViewMount({ state, history, density, profile, textScale, onSelectRow, onActivateRow, filterRef, tracking, branches, commitMenu, submodules, marked = null }: WorkbenchPaneProps) {
+export function HistoryViewMount({ state, history, density, textScale, onSelectRow, onActivateRow, filterRef, tracking, branches, commitMenu, submodules, marked = null, stashShown }: WorkbenchPaneProps) {
   // Plan D19 "Rows": the Working directory count adds the rows with only local edits.
   const complete = state.workspace?.completeness.state === "complete" ? state.entries : null;
   const work = workOf(submodules?.work ?? null);
@@ -873,7 +875,6 @@ export function HistoryViewMount({ state, history, density, profile, textScale, 
       view={history}
       entries={entries}
       density={density}
-      profile={profile}
       textScale={textScale}
       onSelect={onSelectRow}
       onActivate={onActivateRow}
@@ -885,6 +886,7 @@ export function HistoryViewMount({ state, history, density, profile, textScale, 
       onCommitMenu={commitMenu === undefined ? undefined : onCommitMenu}
       bar={HISTORY_BAR}
       marked={marked}
+      stashShown={stashShown}
     />
   );
 }
@@ -1440,7 +1442,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       if (requests.state().repository?.repositoryId === id) store.readRemotes();
     });
   });
-  const selectCommit = useLatest((oid: string) => historyView.selectOid(oid));
+  const selectCommit = useLatest((oid: string) => historyView.goToOid(oid));
+  const noCommit = useLatest((name: string) => historyView.noCommit(name));
   const showBranchHistory = useLatest(() => void historyView.setScope("current"));
   const trustReads = useLatest(() => void approveTrust("read"));
   const referencesElement = useLatest(() => referencesSection.current);
@@ -1827,6 +1830,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     store.setView(viewKey, "history");
   }
   function blameBack() {
+    historyView.showApplied();
     const back = blameReturn.current;
     blameReturn.current = null;
     if (back === null) {
@@ -2287,7 +2291,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         operationState={operationState}
         onMark={(mark) => bisectState.head !== null && commitMenu.bisect.mark(bisectState.head, mark)}
         onNext={commitMenu.bisect.next}
-        onSelect={(oid) => void historyView.revealOid(oid)}
+        onSelect={(oid) => void selectCommit(oid)}
         onRefresh={requests.refreshBisect}
         onStop={() => commitMenu.bisect.stop(document.activeElement)}
       />
@@ -2607,6 +2611,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     branches,
     commitMenu,
     marked: compareMarked,
+    stashShown: stashEntry !== null,
     onTrustReads: () => void approveTrust("read"),
     askTrust,
     commitActions: {
@@ -2850,13 +2855,15 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           onPanes={onHistoryPanes}
           tools={historyTools === undefined ? undefined : { ...historyTools, stash: true }}
           onTrust={() => approveTrust("read")}
-          onCommit={(oid) => {
-            setStashShown(null);
-            void historyView.selectOid(oid);
-          }}
-          onBlame={(request) => {
+          onCommit={(oid) =>
+            void selectCommit(oid).then((target) => {
+              // The link leaves with the details, so the focus goes to the History list.
+              if (target === "found" && (document.activeElement === document.body || document.activeElement?.closest('[data-slot="stash-details"]') != null)) sections.current?.querySelector<HTMLElement>("[data-history-list]")?.focus();
+            })
+          }
+          onBlame={(request, line) => {
             blameReturn.current = null;
-            inspection.openBlame(request);
+            inspection.openBlame(request, line);
           }}
         />
       ) : panel === "details" && kept !== null && pushPanel === null ? (
@@ -2886,9 +2893,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 paths={pathTools}
                 onFindInFiles={historyOpened === null ? undefined : () => openFind({ kind: "commit", viewId: historyOpened.viewId, oid: kept })}
                 diffTarget={diffTarget}
-                onBlame={(request) => {
+                onBlame={(request, line) => {
                   blameReturn.current = null;
-                  inspection.openBlame(request);
+                  inspection.openBlame(request, line);
                 }}
               />
             }
@@ -2955,6 +2962,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         failure={state.refsFailure}
         rowHeight={m.row}
         onSelectCommit={selectCommit}
+        onNoCommit={noCommit}
         onRefresh={refresh}
         collapsible={profile === "constrained"}
         scrollElement={constrained ? referencesElement : undefined}
@@ -3003,7 +3011,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         {null}
         <div className="flex min-h-0 flex-1 flex-col">
           <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className="flex min-h-0 flex-col" style={changesOpen ? { flex: "0 0 auto", height: listFloor, maxHeight: `calc(100% - ${m.changesDockMin}px)`, minHeight: m.paneHeading + m.row } : { flex: "1 1 0", minHeight: detailsInDock ? listFloor : undefined }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
-            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope} targets={searchTargets}>
+            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.goToOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope} targets={searchTargets}>
               <HistoryBar value={bisectBar}>
                 <HistoryView {...pane} />
               </HistoryBar>
@@ -3032,7 +3040,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onKeyDown={onHistoryKey}
             onDoubleClick={onHistoryDoubleClick}
           >
-            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope} targets={searchTargets}>
+            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.goToOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope} targets={searchTargets}>
               <HistoryBar value={bisectBar}>
                 <HistoryView {...pane} />
               </HistoryBar>

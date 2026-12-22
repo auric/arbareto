@@ -5,6 +5,7 @@
 // Spec FR-010 to FR-015 and FR-024, plan.md D3, D11, D12, and "Texts". The rows come from the T038 fake bridge: row i is commit `oid(i)`.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { act } from "react";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -215,5 +216,41 @@ describe("FR-014 and FR-024: the notice and its actions", () => {
     expect(notes(host)).toContain("is not in the shown history.");
     await click(host.querySelector<HTMLElement>('[role="option"][data-item="3"]')!);
     expect(notes(host)).not.toContain("is not in the shown history.");
+  });
+});
+
+// Track 27 UX8: each click that names a commit gives a selection or a notice.
+describe("UX8: a named commit that the list cannot select gives a notice", () => {
+  test("a running highlight search states that the search still runs", async () => {
+    const { view, host } = await mountNav({ total: 20, loaded: 10, matches: () => true, hold: { search: true, load: true } });
+    void view.search("Commit", "highlight");
+    await settle();
+    let target: unknown;
+    await act(async () => void (target = await view.goToOid(oid(15))));
+    await settle();
+    expect(target).toBe("unknown");
+    expect(notes(host)).toContain("The filter search is still running. Try again when it ends.");
+  });
+
+  test("a reference that names no commit gives its notice, keeps the selection, and a later selection clears it", async () => {
+    const { view, host } = await mountNav({ total: 10, loaded: 10 });
+    view.select(oid(2), 2);
+    await act(async () => view.noCommit("docs-tree"));
+    expect(notes(host)).toContain('Git did not resolve "docs-tree" to a commit.');
+    expect(host.querySelectorAll('[data-slot="nav-notice"] button')).toHaveLength(0);
+    expect(selected(view)).toBe(oid(2));
+    await act(async () => view.select(oid(3), 3));
+    expect(host.querySelector('[data-slot="nav-notice"]')).toBeNull();
+  });
+
+  test("a reference that names no commit ends an older click that still reads", async () => {
+    const { view } = await mountNav({ total: 10, loaded: 10 });
+    await act(async () => {
+      const older = view.goToOid(oid(5));
+      view.noCommit("docs-tree");
+      expect(await older).toBeNull();
+    });
+    expect(selected(view)).toBeNull();
+    expect(view.getState().notice).toEqual({ kind: "noCommit", name: "docs-tree" });
   });
 });

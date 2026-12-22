@@ -7,8 +7,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { useSyncExternalStore } from "react";
-import { createFake, oid as fakeOid, stubLayout, TARGET, viewIdOf } from "./history-fake";
+import { useState, useSyncExternalStore } from "react";
+import { createFake, oid as fakeOid, stubLayout, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
 import { hoverTooltip } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/CommitDetails.tsx", import.meta.dir);
@@ -49,13 +49,23 @@ const settle = () =>
   });
 
 // The fake history: row i has the parent i + 1, and row 9 is the root. Its details fields come from `fields`.
-async function details(selected: number, fields: (i: number) => Partial<ViewRow> = () => ({})) {
-  const fake = createFake({ total: 10, loaded: 10, details: (i) => ({ body: i === 2 ? BODY : "", ...fields(i) }) });
+async function details(selected: number, fields: (i: number) => Partial<ViewRow> = () => ({}), options: Partial<FakeOptions> = {}) {
+  const fake = createFake({ total: 10, loaded: 10, details: (i) => ({ body: i === 2 ? BODY : "", ...fields(i) }), ...options });
   const view = createHistoryView(fake.bridge, TARGET);
   await act(async () => void (await view.open("all", false)));
-  const host = await show(<ViewCommitDetails view={view} oid={fakeOid(selected)} dateFormat={dateFormat} />);
+  let setOid: (oid: string) => void = () => {};
+  function Shown() {
+    const [shown, set] = useState(fakeOid(selected));
+    setOid = set;
+    return <ViewCommitDetails view={view} oid={shown} dateFormat={dateFormat} />;
+  }
+  const host = await show(<Shown />);
   await settle();
-  return Object.assign(host, { view });
+  const showOid = async (i: number) => {
+    await act(async () => setOid(fakeOid(i)));
+    await settle();
+  };
+  return Object.assign(host, { view, showOid });
 }
 const field = (host: HTMLElement, label: string) => {
   const term = [...host.querySelectorAll("dt")].find((d) => text(d) === label);
@@ -138,6 +148,31 @@ describe("Selected commit", () => {
     await settle();
     expect(host.view.getState().selection?.id).toBe(fakeOid(0));
     expect(field(await details(0), "Children").querySelectorAll("button")).toHaveLength(0);
+  });
+
+  test("UX8: a parent that is not loaded loads, and a commit that filter mode hides gives the notice", async () => {
+    const host = await details(2, (i) => (i === 2 ? { parents: [fakeOid(5)], children: [fakeOid(1)] } : {}), { total: 40, loaded: 4 });
+    await act(async () => field(host, "Parents").querySelector<HTMLElement>(`button[aria-label="${fakeOid(5)}"]`)!.click());
+    await settle();
+    expect(host.view.getState().selection?.id).toBe(fakeOid(5));
+
+    const filtered = await details(2, (i) => (i === 2 ? { children: [fakeOid(1)] } : {}), { total: 40, loaded: 40, matches: (i) => i % 2 === 0 });
+    await act(async () => void (await filtered.view.search("Commit", "filter")));
+    await settle();
+    const before = filtered.view.getState().selection;
+    await act(async () => field(filtered, "Children").querySelector<HTMLElement>(`button[aria-label="${fakeOid(1)}"]`)!.click());
+    await settle();
+    expect(filtered.view.getState().selection).toBe(before);
+    expect(filtered.view.getState().notice).toEqual({ kind: "missing", oid: fakeOid(1), causes: ["filter"], limit: false });
+  });
+
+  test("UX8: a parent link that leaves with focus moves the focus to the details region, not to the page", async () => {
+    const host = await details(2, (i) => (i === 2 ? { parents: [fakeOid(5)] } : {}));
+    const link = field(host, "Parents").querySelector<HTMLElement>(`button[aria-label="${fakeOid(5)}"]`)!;
+    link.focus();
+    await host.showOid(5);
+    expect(link.isConnected).toBe(false);
+    expect(document.activeElement).toBe(host.querySelector("section"));
   });
 
   test("the 268 px region cuts no meaning: parent and child links show the short ID with the full ID as name and tooltip, and the values wrap (T070)", async () => {
@@ -295,7 +330,7 @@ describe("details reads beside page reads", () => {
     const id = state.selection?.id;
     return (
       <>
-        <HistoryList view={view} entries={[]} density="compact" profile="wide" onSelect={() => {}} onScope={() => {}} />
+        <HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={() => {}} />
         <div data-pane="">{id !== undefined && id.length === 40 ? <ViewCommitDetails view={view} oid={id} dateFormat={dateFormat} /> : null}</div>
       </>
     );

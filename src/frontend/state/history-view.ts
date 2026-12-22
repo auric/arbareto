@@ -27,8 +27,8 @@ export type Scope = "all" | "current" | "selected";
 export type SelectSource = "step" | "user" | "back" | "forward" | "store";
 /** Feature 019 data-model §2. An absent or empty field is inactive. `from` and `to` are local days in the `YYYY-MM-DD` form. */
 export type SearchFields = { author?: string; committer?: string; from?: string; to?: string };
-/** Feature 019 data-model §6: the FR-014 and FR-024 notice. `running`: the filter search has not reached the commit yet. `pickLimit`: feature 017 FR-054 refused a larger selection. */
-export type NavNotice = { kind: "missing"; oid: string; causes: ("scope" | "firstParent" | "filter")[]; limit: boolean } | { kind: "running" } | { kind: "pickLimit" };
+/** Feature 019 data-model §6: the FR-014 and FR-024 notice. `running`: the search has not reached the commit yet. `pickLimit`: feature 017 FR-054 refused a larger selection. `noCommit`: the reference `name` peels to a tree or a blob. */
+export type NavNotice = { kind: "missing"; oid: string; causes: ("scope" | "firstParent" | "filter")[]; limit: boolean } | { kind: "running" } | { kind: "pickLimit" } | { kind: "noCommit"; name: string };
 /** Feature 019 data-model §6: the `resolveRevision` outcome. A refusal with `code` null is a `succeeded` response with a result of unknown form. */
 export type Resolved = { state: "resolved"; oid: string } | { state: "refused"; code: string | null; reason?: string } | { state: "canceled" };
 export type HistoryMode = "filter" | "highlight";
@@ -76,6 +76,8 @@ export type HistoryState = {
   navigation: nav.Navigation;
   /** Feature 019 FR-014 and FR-024. The next selection clears it. */
   notice: NavNotice | null;
+  /** Counts the `goToOid` calls that found their commit, also the selected one. The list then docks the commit, as a row click does. */
+  arrivals: number;
   view: Opened | null;
   /** The `nextRequestSeq()` value when the `openHistory` response arrived. Only reads sent later can be newer than the view (contract Δ8). */
   openedSeq: number;
@@ -124,7 +126,7 @@ export type Details = { state: "found"; row: ViewRow } | { state: "none" | "unkn
 
 const NONE_PICKED: readonly Picked[] = [];
 
-const INITIAL: Omit<HistoryState, "scope" | "refs" | "firstParent" | "navigation"> = {
+const INITIAL: Omit<HistoryState, "scope" | "refs" | "firstParent" | "navigation" | "arrivals"> = {
   notice: null,
   view: null,
   openedSeq: 0,
@@ -209,8 +211,17 @@ export type HistoryView = ReturnType<typeof createHistoryView>;
 
 /** One history view of one repository. `target` gives the repository of each request. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
 export function createHistoryView(bridge: HistoryBridge, target: () => { repositoryId: string; repositoryGeneration: number }, cacheLimit = HISTORY_RENDERER_CACHE_BYTES, readsSettled: () => Promise<void> = () => Promise.resolve()) {
-  let state: HistoryState = { ...INITIAL, scope: "all", refs: [], firstParent: false, navigation: nav.EMPTY_NAVIGATION };
+  let state: HistoryState = { ...INITIAL, scope: "all", refs: [], firstParent: false, navigation: nav.EMPTY_NAVIGATION, arrivals: 0 };
   const listeners = new Set<() => void>();
+  // The text of the filter box. It is outside `state`, so a typed character does not render the list.
+  let boxText = "";
+  const setBox = (text: string) => {
+    if (boxText === text) return;
+    boxText = text;
+    for (const listener of listeners) listener();
+  };
+  /** The box shows the text of the shown list. A text without a search ends here. */
+  const showApplied = () => setBox(state.search?.text ?? "");
   // LRU order: Map insertion order, oldest first.
   const pages = new Map<number, Page>();
   let cacheBytes = 0;
@@ -650,6 +661,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (!keep) {
       [scope, refs] = ["all", []];
       takeTurn();
+      setBox("");
     }
     const oid = keep && state.selection !== null && state.selection.index !== null ? state.selection.id : null;
     const search = keep ? state.search : null;
@@ -1023,7 +1035,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** FR-014: the notice of a target that the shown list does not hold, or null when no notice applies. */
   function noticeFor(oid: string, target: "none" | "unknown"): NavNotice | null {
-    if (target === "unknown" && filterMode() && searching()) return { kind: "running" };
+    if (target === "unknown" && searching()) return { kind: "running" };
     // A canceled or failed load leaves the list incomplete. Its target stays unknown, and no notice shows.
     if (target === "unknown" && !listComplete()) return null;
     const limit = !filterMode() && state.limit?.reason === "HISTORY_VIEW_COMMITS";
@@ -1040,10 +1052,17 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const view = state.view;
     const target = await revealOid(oid, source);
     if (state.view !== view) return null;
+    if (target === "found") set({ arrivals: state.arrivals + 1 });
     if (target === "found" || target === null) return target;
     const notice = noticeFor(oid, target);
     if (notice !== null) set({ notice });
     return target;
+  }
+
+  /** Selects nothing and states that the reference `name` names no commit. It ends an older selection action that still reads. */
+  function noCommit(name: string) {
+    takeTurn();
+    set({ notice: { kind: "noCommit", name } });
   }
 
   /** FR-021, FR-024: Back and Forward move the position and add no entry, also when the list does not hold the target. */
@@ -1052,6 +1071,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const navigation = direction === "back" ? nav.back(state.navigation) : nav.forward(state.navigation);
     if (navigation === state.navigation) return null;
     set({ navigation });
+    showApplied();
     return goToOid(nav.current(navigation)!, direction);
   }
 
@@ -1065,6 +1085,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     else {
       // Default chosen 2026-12-14 at the merge of 014 and 019: Clear filter also clears the feature 014 path filter.
       set({ filterPaths: [], moved: null });
+      setBox("");
       await clearSearch();
     }
     return mine === turn ? goToOid(notice.oid) : null;
@@ -1152,6 +1173,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   function close() {
     const view = state.view;
     takeTurn();
+    setBox("");
     stopSearch();
     cancelFind();
     epoch++;
@@ -1194,20 +1216,31 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     /** A selection action takes the turn. `hasTurn` is false after a later action of any kind. */
     takeTurn,
     hasTurn: (mine: number) => mine === turn,
-    search,
-    clearSearch,
+    /** The text of the filter box. The searches that the store runs again do not change it. */
+    filterText: () => boxText,
+    showApplied,
+    search: (text: string, mode: HistoryMode, fields?: SearchFields) => {
+      setBox(text);
+      return search(text, mode, fields);
+    },
+    clearSearch: () => {
+      setBox("");
+      return clearSearch();
+    },
     setPaths,
     clearPaths,
-    editText,
+    editText: (text: string) => {
+      setBox(text);
+      return editText();
+    },
     setMode,
     match,
     cancelSearch,
     cancelPaths,
-    selectOid,
-    revealOid,
     resolve,
     cancelResolve,
     goToOid,
+    noCommit,
     back: () => move("back"),
     forward: () => move("forward"),
     applyNotice,

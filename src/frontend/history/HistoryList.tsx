@@ -10,7 +10,7 @@ import { WarningIcon } from "../app/NoticeBand";
 import { Button } from "../components/ui/button";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
-import { metrics, type Density, type Profile } from "../layout/profiles";
+import { metrics, type Density } from "../layout/profiles";
 import type { TrackLabel } from "../state/tracking";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import { shortRef } from "../refs/ReferencesSidebar";
@@ -57,6 +57,9 @@ export function revealTop(item: number, virtualTop: number, rowHeight: number, c
   const next = top < virtualTop ? top : top + rowHeight > virtualTop + clientHeight ? top + rowHeight - clientHeight : virtualTop;
   return Math.max(0, Math.min(next, total * rowHeight - clientHeight));
 }
+
+/** 001 plan.md "Document the shell": in the wide profile, the width beside the sidebar is at least 768 DIPs. A narrower list hides the author and the date. */
+const AUTHOR_DATE_MIN = 768;
 
 const fmt = new Intl.NumberFormat("en-US");
 const commits = (n: number) => `${fmt.format(n)} ${n === 1 ? "commit" : "commits"}`;
@@ -143,6 +146,7 @@ export function refusedText(search: Pick<SearchState, "code" | "reason" | "found
 function noticeText(notice: NavNotice): string {
   if (notice.kind === "running") return NAV.running;
   if (notice.kind === "pickLimit") return PICK_LIMIT;
+  if (notice.kind === "noCommit") return NAV.notResolved(notice.name);
   return notice.limit ? NAV.limit(shortId(notice.oid)) : NAV.missing(shortId(notice.oid));
 }
 const CAUSE_ACTION = { scope: NAV.showAllBranches, firstParent: NAV.showAllParents, filter: NAV.clearFilter } as const;
@@ -355,12 +359,11 @@ export type HistoryListProps = {
   /** The entries of the latest complete `readWorkspace`, or null before one. */
   entries: readonly Counted[] | null;
   density: Density;
-  profile: Profile;
   textScale?: number;
   dateFormat?: Intl.DateTimeFormat;
   /** Docks the panel of the selected row. It never checks out and never moves a reference. */
   onSelect(id: string): void;
-  /** Feature 015 FR-009: each row activation by click or key, also of the selected row. */
+  /** Feature 015 FR-009: each row activation by click or key, also of the selected row, and each commit that `goToOid` found. */
   onActivate?(): void;
   /** The chip removal selects all branches (spec FR-049). */
   onScope(scope: Scope): void;
@@ -380,10 +383,12 @@ export type HistoryListProps = {
   bar?: ReactNode;
   /** Feature 016 spec FR-032: the commit that is marked for comparison, or null. */
   marked?: string | null;
+  /** The dock shows a stash entry in place of the selected row, so no single row shows as selected. */
+  stashShown?: boolean;
 };
 
 /** The feature 002 history list: a fixed-height window over the service view (plan.md D6). One listbox, one Tab stop, focus on the list. */
-export function HistoryList({ view, entries, density, profile, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onActivate, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null, bar = null, marked = null }: HistoryListProps) {
+export function HistoryList({ view, entries, density, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onActivate, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null, bar = null, marked = null, stashShown = false }: HistoryListProps) {
   const state = useSyncExternalStore(view.subscribe, view.getState);
   const ids = { heading: useId(), count: useId(), notes: useId(), list: useId() };
   const list = useRef<HTMLDivElement>(null);
@@ -408,6 +413,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
 
   // `top` is the virtual offset. `scrollTop` and `height` mirror the list element.
   const [box, setBox] = useState({ scrollTop: 0, top: 0, height: 0 });
+  const [wide, setWide] = useState(false);
   const written = useRef<number | null>(null);
   const [active, setActive] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -430,7 +436,10 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   useLayoutEffect(() => {
     const element = list.current;
     if (element === null) return;
-    const measure = () => setBox((b) => (b.height === element.clientHeight ? b : { ...b, height: element.clientHeight }));
+    const measure = () => {
+      setBox((b) => (b.height === element.clientHeight ? b : { ...b, height: element.clientHeight }));
+      setWide(element.offsetWidth >= AUTHOR_DATE_MIN);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
@@ -478,6 +487,13 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     notified.current = selectedId;
     onSelect(selectedId);
   }, [selectedId]);
+  // A named commit that is already selected gives no new selection, so its arrival counts as an activation of its row.
+  const arrived = useRef(state.arrivals);
+  useEffect(() => {
+    if (arrived.current === state.arrivals) return;
+    arrived.current = state.arrivals;
+    onActivate?.();
+  }, [state.arrivals]);
 
   const height = box.height;
   const first = Math.max(0, Math.floor(box.top / rowHeight));
@@ -707,7 +723,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     : null;
   const isPicked = (item: number) => state.picked.some((p) => p.index === item - SPECIAL_ROWS);
   const isSelected = (item: number) =>
-    isPicked(item) || (item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : state.selection?.index === item - SPECIAL_ROWS && state.selection.mode === listMode);
+    isPicked(item) || (!stashShown && (item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : state.selection?.index === item - SPECIAL_ROWS && state.selection.mode === listMode));
 
   const paths = state.filterPaths;
   // Feature 014 spec FR-012: until Git ends a path walk, the bar shows no count.
@@ -829,7 +845,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         <span aria-hidden="true" className="shrink-0 font-mono text-muted-text">
           {shortId(row.oid)}
         </span>
-        {profile === "wide" && row.author !== undefined ? (
+        {wide && row.author !== undefined ? (
           <>
             <span aria-hidden="true" className="max-w-[calc(192px*var(--text-scale))] shrink truncate text-muted-text">
               {row.author.name}
@@ -1049,7 +1065,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     if (search === null) return;
     const next = { ...search.fields };
     for (const k of keys) delete next[k];
-    void view.search(search.text, search.mode, next);
+    void view.search(view.filterText(), search.mode, next);
   };
   const chips: ReactNode[] = [];
   if (state.scope === "current") chips.push(chip("scope", GitBranchIcon, CHIP_TEXT, { label: NAV.showAllBranches, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, run: () => onScope("all") }));
@@ -1110,16 +1126,16 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
           </span>
         )}
         <HistoryFilter
+          view={view}
           search={search}
           unavailable={empty ? FILTER_UNAVAILABLE : null}
           describedBy={ids.notes}
           inputRef={filterRef}
           onSearch={(text, mode) => void view.search(text, mode)}
-          onClear={() => void view.editText()}
           onMode={(mode) => void view.setMode(mode)}
           onMatch={(direction) => void view.match(direction)}
         />
-        <FilterOptions search={search} unavailable={empty ? FILTER_UNAVAILABLE : null} refusal={search !== null && search.state === "refused" ? refusedText(search) : null} onApply={(fields) => void view.search(search?.text ?? "", search?.mode ?? "filter", fields)} />
+        <FilterOptions search={search} unavailable={empty ? FILTER_UNAVAILABLE : null} refusal={search !== null && search.state === "refused" ? refusedText(search) : null} onApply={(fields) => void view.search(view.filterText(), search?.mode ?? "filter", fields)} />
       </div>
       {chips.length === 0 && findText === null ? null : (
         // Plan.md D12 (approved 2026-12-11): the chips take their own heading row, which wraps.

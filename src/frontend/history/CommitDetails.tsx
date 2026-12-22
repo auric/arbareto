@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { Copy01Icon } from "@hugeicons/core-free-icons";
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { HistoryRow } from "../../contracts/envelope";
 import { unknownReadText, useCopy } from "../app/RepositoryStates";
 import { IconButton } from "../components/icon-button";
@@ -100,6 +100,11 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
   const width = given ?? own;
   const setWidth = onWidth ?? setOwn;
   const headingId = useId();
+  // A parent or child link leaves with the facts of its commit. Its focus then goes to the region.
+  const region = useRef<HTMLElement>(null);
+  const [bindFacts] = useState(() => (element: HTMLDListElement) => () => {
+    if (element.contains(document.activeElement)) region.current?.focus();
+  });
   const copy = useCopy();
   const [read, setRead] = useState<{ oid: string; details: Details } | null>(null);
   // A canceled read shows Loading… and reads again. The store runs one text read at a time, so the list never cancels it.
@@ -144,7 +149,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
               <span className="min-w-0 break-words font-semibold">{row.subject}</span>
               {row.subject === undefined ? null : <IconButton icon={Copy01Icon} label="Copy message" onClick={() => copy(messageText({ subject: row.subject!, body: row.body ?? "" }))} />}
             </p>
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
+            <dl ref={bindFacts} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
               <dt className="text-muted-text">ID</dt>
               <dd className="flex items-start gap-1">
                 <span className="min-w-0 font-mono break-all">{row.oid}</span>
@@ -159,7 +164,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
                 <ol className="flex flex-col items-start gap-1">
                   {row.parents.map((parent) => (
                     <li key={parent} className="flex items-center gap-1">
-                      <CommitLink oid={parent} onSelect={(o) => void view.selectOid(o)} />
+                      <CommitLink oid={parent} onSelect={(o) => void view.goToOid(o)} />
                       <IconButton icon={Copy01Icon} label={`Copy parent ID ${shortId(parent)}`} onClick={() => copy(parent)} />
                     </li>
                   ))}
@@ -172,7 +177,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
                 <ol className="flex flex-col items-start gap-1">
                   {(row.children ?? []).map((child) => (
                     <li key={child}>
-                      <CommitLink oid={child} onSelect={(o) => void view.selectOid(o)} />
+                      <CommitLink oid={child} onSelect={(o) => void view.goToOid(o)} />
                     </li>
                   ))}
                 </ol>
@@ -201,7 +206,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
   );
   const bodyClass = "flex min-h-0 flex-col gap-1 overflow-auto select-text";
   return (
-    <section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
+    <section ref={region} tabIndex={-1} aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
         <h2 id={headingId} className="font-semibold">
           Selected commit

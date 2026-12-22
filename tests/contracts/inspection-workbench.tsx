@@ -88,9 +88,13 @@ export async function mountWorkbench(blame: (payload: Record<string, unknown>) =
             ...(payload.text === "none" ? {} : { subject: `Commit ${i}`, author: person, date: 1_700_000_000, encoding: null, invalidUtf8: false }),
             ...(payload.text === "details" ? { body: "", bodyCut: false, committer: person, committerDate: 1_700_000_000, children: [] } : {}),
           });
-          const rows = first < 0 || first >= OIDS.length ? [] : Array.from({ length: Math.min(payload.count!, OIDS.length - first) }, (_, k) => row(first + k));
-          const counts = { rowCount: OIDS.length, lanes: 1, complete: true, bytes: 1024 };
+          const length = payload.mode === "filter" ? 1 : OIDS.length;
+          const rows = first < 0 || first >= length ? [] : Array.from({ length: Math.min(payload.count!, length - first) }, (_, k) => row(first + k));
+          const counts = { rowCount: length, lanes: 1, complete: true, bytes: 1024 };
           result = rows.length === 0 ? { target: "none", ...counts } : { target: "found", rows, cut: false, ...counts };
+        } else if (call.operation === "searchHistory") {
+          // The commit HEAD is the one match.
+          result = { matches: 1, shallow: false };
         } else if (call.operation === "readCommitChanges") {
           changesId = fixtureId(0x6000 + calls.length);
           result = {

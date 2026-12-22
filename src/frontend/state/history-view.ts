@@ -242,6 +242,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   let cancelWanted = false;
   // Feature 017: the list that `state.picked` belongs to, and the row index where its range starts.
   let pickedList = "";
+  // The list that the index of `state.selection` belongs to.
+  let selectedList = "";
   let anchor = 0;
 
   const set = (next: Partial<HistoryState>) => {
@@ -257,7 +259,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return search !== null && search.searchId !== null && (search.state === "running" || search.state === "finished") ? search : null;
   };
   const filterMode = () => liveSearch()?.mode === "filter";
-  const listNow = () => `${state.view?.viewId}:${filterMode() ? "filter" : "full"}`;
+  /** The identity of the shown list. Each filter search gives its own list. */
+  const listNow = () => `${state.view?.viewId}:${filterMode() ? `filter:${state.search!.searchId}` : "full"}`;
   const searching = () => state.search?.state === "running";
   /** Feature 014 spec FR-012: no row of a path search is known until Git ends its walk. */
   const pathWalk = () => searching() && state.filterPaths.length > 0;
@@ -292,6 +295,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const old = state.selection;
     // A store selection of the same row, as after a highlight search, keeps the multi-selection.
     const rows = picked ?? (source === "store" && old?.id === id && old.index === index && old.mode === mode ? state.picked : NONE_PICKED);
+    selectedList = mode === (filterMode() ? "filter" : "full") ? listNow() : "";
     set({ selection: { id, index, mode }, picked: rows, selectedIn: state.view?.viewId ?? null, matchEnd: null, moved: null, notice: null, navigation, ...(reveal !== false && item !== null ? { reveal: { item, seq: ++revealSeq, ...(reveal === "still" ? { still: true } : {}) } } : {}) });
   }
 
@@ -314,7 +318,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   type PickRun = { turn: number; list: string; last: Promise<void> };
   // The multi-select actions that share one turn, until the last one ends.
   let picking: PickRun | null = null;
-  const pickWaits = () => picking !== null && picking.turn === turn;
+  const pickWaits = () => picking !== null && picking.turn === turn && picking.list === listNow();
 
   /**
    * `toggle`: Ctrl+click. `range`: Shift+click, Shift+Up, and Shift+Down, from the anchor to `index`. The row must be loaded. A refused action changes no selection.
@@ -347,7 +351,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     }
     const index = target.index;
     const selection = state.selection;
-    const focus = selection !== null && selection.index !== null && state.selectedIn === state.view?.viewId && selection.mode === (filterMode() ? "filter" : "full") ? { oid: selection.id, index: selection.index } : null;
+    const focus = selection !== null && selection.index !== null && selectedList === listNow() ? { oid: selection.id, index: selection.index } : null;
     const range = how === "range";
     const start = range && state.picked.length > 0 ? anchor : (focus?.index ?? null);
     const refuse = () => set({ notice: { kind: "pickLimit" } });
@@ -363,6 +367,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     }
     const added = { oid: target.oid, index };
     const show = (rows: readonly Picked[], to: Picked, from: number) => {
+      // The shown row proves each commit.
+      if (rows.some((p) => (cachedRows(p.index, 1)?.[0]?.oid ?? p.oid) !== p.oid)) return;
       [pickedList, anchor] = [run.list, from];
       // A removed row stays under the pointer, so the focus moves without a scroll.
       select(to.oid, to.index, undefined, to.index === index ? true : "still", step === 0 ? "user" : "step", rows.length > 1 ? rows : NONE_PICKED);
@@ -438,10 +444,10 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     evict();
   }
 
-  /** The cache holds the rows of one list: the view, the mode, and the search of highlight rows. */
+  /** The cache holds the rows of one list: the view, the mode, and the search. */
   const keyNow = () => {
     const live = liveSearch();
-    return `${state.view?.viewId}:${live?.mode === "filter" ? "filter" : "full"}:${live?.mode === "highlight" ? live.searchId : ""}`;
+    return `${state.view?.viewId}:${live?.mode === "filter" ? "filter" : "full"}:${live?.searchId ?? ""}`;
   };
 
   /** One row read in flight per view. The newest window wins: a read starts for it when the previous one ends. */

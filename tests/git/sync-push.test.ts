@@ -239,7 +239,7 @@ describeGit("sync push (T034)", () => {
     });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "D4 step 4: a triangular simple branch pushes to refs/heads/<branch> on the push remote as Git does, keeps its upstream bytes, and Force push with lease gives no-lease", SHELL, async () => {
+  caseTest(TASK, "D4 step 4: a triangular simple branch pushes to refs/heads/<branch> on the push remote as Git does, keeps its upstream bytes, and Force push with lease gives push-remote-differs", SHELL, async () => {
     const a = own("topic", [["branch.topic.pushRemote", "second"]]);
     const b = own("topic", [["branch.topic.pushRemote", "second"]]);
     gitRun(b.h, b.repo, ["push", "-q"]);
@@ -252,7 +252,7 @@ describeGit("sync push (T034)", () => {
       expect(refMap(a.h, a.remotes.second!)).toEqual(refMap(b.h, b.remotes.second!));
       expect(configDigests(a.h, a.repo)).toEqual(before);
       const force = await reviewSync(service, r, { action: "force-push" });
-      expect(refusalOf(force)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "no-lease" } });
+      expect(refusalOf(force)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "push-remote-differs" } });
     });
   }, TIMEOUT_MS);
 

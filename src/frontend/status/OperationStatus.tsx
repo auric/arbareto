@@ -182,7 +182,13 @@ const PUSH_CANCELED = "The remote can hold this push. Fetch to see the remote st
 const REMOTE_REJECTED = "Rejected by the remote";
 // Feature 003 plan.md D5 "Helper refusal". A refused review has no plan, so the text names no ref.
 const HELPER_FORCE_PUSH = "This branch pushes through a remote helper. Git cannot show that a remote helper keeps the lease, so Arbareto does not force push this branch.";
-const NO_LEASE = "Git has no record of the remote branch, so it cannot check a lease. Arbareto changed nothing.";
+const FORCE_PUSH_REFUSALS = new Map([
+  ["remote-helper", HELPER_FORCE_PUSH],
+  ["no-lease", "Git has no record of the remote branch, so it cannot check a lease. Arbareto changed nothing."],
+  ["no-upstream", "The branch has no upstream, so Arbareto cannot check a lease. Push once with Set upstream, then try again. Arbareto changed nothing."],
+  ["push-remote-differs", "The branch pushes to another remote than its upstream, so Arbareto cannot check a lease. Arbareto changed nothing."],
+  ["no-push-destination", "Arbareto cannot read one push destination of the branch from Git, so it cannot check a lease. Arbareto changed nothing."],
+]);
 // Feature 010 plan.md D11 "Band" (`sequence`). Feature 023 spec FR-044, plan.md "Texts": the Continue reasons. The conflict row and the status bar share them.
 export const REFUSAL_TEXT = new Map([
   ["sequence", "A cherry-pick or revert sequence is in progress. Finish it in a terminal."],
@@ -491,9 +497,8 @@ function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, h
   if (response.state === "succeeded" && outcome.integration === "mode-required") return { lead: MODE_REQUIRED_TEXT, tail: "" };
   const source = response.state === "succeeded" && typeof outcome.modeSource === "string" ? MODE_SOURCE[outcome.modeSource]?.(head) : null;
   if (source) return { lead: `${name} completed. ${source} selected the mode.`, tail: "" };
-  if (response.code === "SYNC_UNAVAILABLE" && outcome.reason === "remote-helper" && name === SYNC_NAMES["force-push"]) return { lead: HELPER_FORCE_PUSH, tail: "" };
-  if (response.code === "SYNC_UNAVAILABLE" && outcome.reason === "no-lease" && name === SYNC_NAMES["force-push"]) return { lead: NO_LEASE, tail: "" };
-  const refusal = response.code === "SYNC_UNAVAILABLE" && outcome.reason !== undefined ? REFUSAL_TEXT.get(outcome.reason) : undefined;
+  const forceRefusal = name === SYNC_NAMES["force-push"] && outcome.reason !== undefined ? FORCE_PUSH_REFUSALS.get(outcome.reason) : undefined;
+  const refusal = response.code === "SYNC_UNAVAILABLE" && outcome.reason !== undefined ? (forceRefusal ?? REFUSAL_TEXT.get(outcome.reason)) : undefined;
   if (refusal !== undefined) return { lead: refusal, tail: "" };
   if (response.state === "canceled" && (name === SYNC_NAMES.push || name === SYNC_NAMES["force-push"])) return { lead: `${name} canceled. ${PUSH_CANCELED}`, tail: "" };
   const push = outcome.push;

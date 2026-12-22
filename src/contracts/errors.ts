@@ -98,6 +98,7 @@ export const SYNC_UNAVAILABLE_REASONS = [
   "push-remote-differs",
   "invalid-config",
   "no-lease",
+  "no-push-destination",
   "ff-only",
   "interactive-rebase",
   "upstream-gone",

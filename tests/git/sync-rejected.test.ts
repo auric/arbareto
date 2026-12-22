@@ -188,6 +188,26 @@ describeGit("rejected push and force push with lease (T035)", () => {
     });
   }, TIMEOUT_MS);
 
+  caseTest("T104", "D5: a force push without a push destination names its cause: no upstream only when the configuration has none", SHELL, async () => {
+    const cases: [string, string[][], string][] = [
+      ["no upstream, with a tracking ref of the same name", [["config", "--unset", "branch.topic.merge"]], "no-upstream"],
+      ["matching, with an upstream", [["config", "push.default", "matching"]], "no-push-destination"],
+      ["simple, with an upstream of another name", [["update-ref", "refs/remotes/origin/other", "refs/remotes/origin/topic"], ["config", "branch.topic.merge", "refs/heads/other"]], "no-push-destination"],
+      ["an upstream that no fetch refspec maps", [["config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other"]], "no-push-destination"],
+    ];
+    const seen: unknown[] = [];
+    for (const [i, [name, commands]] of cases.entries()) {
+      const a = diverged(true);
+      for (const args of commands) gitRun(a.h, a.repo, args);
+      expect(revParse(a.h, a.repo, "refs/remotes/origin/topic")).not.toBe("");
+      await withSync(`t104-cause-${i}`, async (service) => {
+        const response = await reviewSync(service, await register(service, a.repo), { action: "force-push" });
+        seen.push([name, refusalOf(response)]);
+      });
+    }
+    expect(seen).toEqual(cases.map(([name, , reason]) => [name, { state: "failed", code: "SYNC_UNAVAILABLE", result: { reason } }]));
+  }, TIMEOUT_MS);
+
   caseTest("T104", "D5: the push sends the reviewed lease value after the remote moved, and the remote keeps its commits", SHELL, async () => {
     const a = diverged(true);
     const reviewedOid = revParse(a.h, a.repo, "refs/remotes/origin/topic");

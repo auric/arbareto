@@ -164,6 +164,47 @@ describe("Push menu (FR-024, FR-025, FR-039)", () => {
     expect(statusText()).not.toContain("SYNC_UNAVAILABLE");
   });
 
+  test("each other refusal without a lease names its own cause", async () => {
+    for (const [reason, expected] of [
+      ["no-upstream", "The branch has no upstream, so Arbareto cannot check a lease. Push once with Set upstream, then try again. Arbareto changed nothing."],
+      ["push-remote-differs", "The branch pushes to another remote than its upstream, so Arbareto cannot check a lease. Arbareto changed nothing."],
+      ["no-push-destination", "Arbareto cannot read one push destination of the branch from Git, so it cannot check a lease. Arbareto changed nothing."],
+    ] as const) {
+      await force({ requestId: "r", state: "failed", code: "SYNC_UNAVAILABLE", result: { reason } });
+      expect(dialog()).toBeNull();
+      expect(statusText()).toContain(expected);
+      expect(statusText()).not.toContain("no record");
+      await unmountAll();
+    }
+  });
+
+  test("the focus returns to Push options after Escape in the menu, after Cancel in the dialog, and after the push", async () => {
+    const { double } = await open();
+    const trigger = button("Push options");
+    const answered = reviewed("force-push", { destination: DESTINATION, lease: LEASE });
+    trigger.focus();
+    await click(trigger);
+    expect(document.activeElement).not.toBe(trigger);
+    await press(document.activeElement!, "Escape");
+    await settle();
+    expect(items()).toEqual([]);
+    expect(document.activeElement).toBe(trigger);
+    for (const end of ["Cancel", "Force push with lease"]) {
+      await click(trigger);
+      await click(menuItem(FORCE));
+      await answer(double.pending("reviewSync"), answered);
+      await settle();
+      expect(document.activeElement).toBe(button("Cancel", dialog()!));
+      await click(button(end, dialog()!));
+      await settle();
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    }
+    await answer(double.pending("sync"), succeeded({ action: "force-push", push: { status: "updated", oldObjectId: oid(9), newObjectId: oid(1), reasonText: null, lease: true, upstreamWritten: false, outputTail: "" } }));
+    await settle();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   test("a stale review shows its typed refusal and starts no second push", async () => {
     const double = await force(reviewed("force-push", { destination: DESTINATION, lease: LEASE }));
     await click(button("Force push with lease", dialog()!));

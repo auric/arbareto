@@ -16,7 +16,7 @@ import { shortId } from "../status/OperationStatus";
 export type ForcePlan = {
   /** `url` is the redacted push URL (data-model §3). */
   destination: { remote: string; ref: string; url: string };
-  lease: { trackingRef: string; count: number; commits: { objectId: string; subject: string | null }[] };
+  lease: { trackingRef: string; expect: string; count: number; commits: { objectId: string; subject: string | null }[] };
 };
 
 export type ForcePushConfirmProps = {

@@ -1432,7 +1432,7 @@ export function createBunRunner(options: BunRunnerOptions) {
     const linux = linuxRoots(inst, roots);
     if (linux === null) return wslFilesResults(null, new Uint8Array(), request);
     // Feature 023 contract Δ6: the plan modes have their own text and read no root.
-    const plan = request.mode === "rebasePlan" || request.mode === "rebasePlanFind" || request.mode === "rebasePlanRemove";
+    const plan = request.mode === "rebasePlan" || request.mode === "rebasePlanRemove";
     const args = plan ? ["-e", perlText("rebasePlan"), "--", request.mode] : ["-e", WSL_FILES_TEXT, "--", request.mode, ...linux, inst.git, inst.sha256sum];
     const result = wslExec(wslWrapped(inst, operationId, "probe", "", WSL_PERL, args), { env: wslEnvironment(), input: wslFilesInput(request) });
     const out = started(result.bytes);

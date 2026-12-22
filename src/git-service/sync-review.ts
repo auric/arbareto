@@ -32,7 +32,6 @@ import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasN
 import { applyHooks, parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
 import { indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
 import { parseTrackedStatus, statusRecords, unstagedRecords } from "./workbench-parsers";
-import { wslFindPlan } from "./wsl-files";
 
 // Feature 010 plan.md D6: the sync reads also take the marker facts of the reader, for the `sequence` refusal.
 // Feature 023 plan.md D5: `rebasePlans` is `<launch directory>/rebase-plans`.
@@ -704,10 +703,6 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     if (!("value" in own) && action !== "abort") return own;
     const planId = "value" in own ? own.value : null;
     const meta = planId === null ? null : await planFor(ctx.rebasePlans, planId, ctx.workspace);
-    // Plan.md D11: `XDG_STATE_HOME` can change during a stop. Then the wrapper finds no plan.
-    const found = meta?.distroFolder === undefined || action === "abort" ? { value: true } : await wslFindPlan(ctx, planId!);
-    if (!("value" in found)) return found;
-    if (!found.value) return unavailable("rebase-plan-missing");
     if (planId !== null && meta !== null) plan = { plan: { id: planId, ...meta } };
     else if (planId !== null && action !== "abort") return unavailable("rebase-plan-missing");
   }

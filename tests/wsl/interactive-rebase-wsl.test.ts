@@ -304,7 +304,7 @@ W("T044: a plan folder that is gone from the distro refuses Continue and Skip wi
 });
 
 // The record names the old folder, and the wrapper finds no plan in the new one.
-W("T044 FR-044: a state folder that changes during a stop refuses Continue and Skip with rebase-plan-missing, Abort works, and a Start removes the plan when the folder is back", async (w) => {
+W("T044 FR-044: a state folder that changes during a stop stops Continue and Skip with PROCESS_OWNERSHIP_FAILED, Abort works, and a Start removes the plan when the folder is back", async (w) => {
   const g = fresh(w);
   const r = repos(g, files(["a", "b"]));
   const [a, b] = r.ids as [string, string];
@@ -318,9 +318,9 @@ W("T044 FR-044: a state folder that changes during a stop refuses Continue and S
     const before = readFileSync(record);
     sh(w, 'mkdir -- "$1/old" && mv -- "$1/arbareto" "$1/old/"', [home]);
     writeFileSync(record, uncPath(w, `${home}/old/arbareto/rebase-plans/${id}`));
-    for (const action of ["continue", "skip"]) {
-      const refused = await reviewSync(s, await target(s, w, r), { action });
-      expect({ action, ...outcome(refused), result: refused.result }).toEqual({ action, state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "rebase-plan-missing" } } as never);
+    for (const action of ["continue", "skip"] as const) {
+      expect({ action, ...outcome(await act(s, w, r, action)) }).toEqual({ action, state: "failed", code: "PROCESS_OWNERSHIP_FAILED" } as never);
+      expect((await facts(s, w, r)).operationState).toBe("rebasing");
     }
     expect(outcome(await act(s, w, r, "abort"))).toEqual(SUCCEEDED);
     expect({ tip: tip(g, r.app), state: (await facts(s, w, r)).operationState }).toEqual({ tip: b, state: "normal" });
@@ -463,11 +463,11 @@ W("T044: a plan write that fails in the distro starts no rebase and ends with GI
       // The removal has no proof that the distro holds no plan, so the record stays. It holds no message text.
       const [left] = windowsPlans(s) as [string];
       expect(readFileSync(join(s.runner.rebasePlans, left, "messages", b), "utf8")).toBe("");
-      // Another user can open this folder, so the write refuses it.
-      sh(w, 'rm -- "$1" && mkdir -m 0755 -- "$1"', [arbareto]);
+      // Another user can write in this folder, so the plan write refuses it.
+      sh(w, 'rm -- "$1" && mkdir -m 0777 -- "$1"', [arbareto]);
       expect(await start(s, w, r, rows, messages)).toEqual(refused);
       expect(plans(s, w)).toEqual(NONE);
-      sh(w, 'rmdir -- "$1"', [arbareto]);
+      sh(w, 'chmod 0755 -- "$1"', [arbareto]);
       expect((await start(s, w, r, rows, messages)).result.outcome).toBe("done");
       expect(plans(s, w)).toEqual(NONE);
     });

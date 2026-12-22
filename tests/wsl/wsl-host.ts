@@ -258,7 +258,7 @@ const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
 
 // Stdin of the text: the bound in bytes, then the entries and the mode fields, each ended by NUL.
 export function wslFilesInput(request: WslFilesCall): Uint8Array {
-  if (request.mode === "rebasePlanFind" || request.mode === "rebasePlanRemove") return new TextEncoder().encode(`${request.planId}\0`);
+  if (request.mode === "rebasePlanRemove") return new TextEncoder().encode(`${request.planId}\0`);
   if (request.mode === "rebasePlan") {
     // `editor.sh` comes from the shell. Each file is its name, its size, and its raw bytes.
     const program = new TextEncoder().encode(`${rebaseEditor.program.join("\n")}\n`);
@@ -409,8 +409,6 @@ function modeRecord(r: Records, request: WslFilesCall, i: number): WslFileResult
       const folder = kind === "written" && length !== null && length >= 1 && length <= LINK_BYTES ? r.raw(BigInt(length)) : null;
       return folder === null || !isUtf8(folder) ? null : { kind: "written", folder: Buffer.from(folder).toString("utf8") };
     }
-    case "rebasePlanFind":
-      return kind === "directory" || kind === "absent" ? { kind } : kind === "error" ? errorRecord(r, 0) : null;
     case "rebasePlanRemove":
       return kind === "removed" || kind === "absent" ? { kind } : kind === "error" ? errorRecord(r, 0) : null;
   }

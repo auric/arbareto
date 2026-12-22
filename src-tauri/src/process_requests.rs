@@ -14916,24 +14916,6 @@ pub(crate) mod tests {
                 json!({ "kind": "written", "folder": "/home/u/\u{457} x/y" }),
             ),
             (
-                json!({ "mode": "rebasePlanFind", "planId": id }),
-                format!("{id}\x00"),
-                "Sdirectory\0",
-                json!({ "kind": "directory" }),
-            ),
-            (
-                json!({ "mode": "rebasePlanFind", "planId": id }),
-                format!("{id}\x00"),
-                "Sabsent\0",
-                json!({ "kind": "absent" }),
-            ),
-            (
-                json!({ "mode": "rebasePlanFind", "planId": id }),
-                format!("{id}\x00"),
-                "Sremoved\0",
-                json!({ "kind": "error", "component": 0, "code": "other-error" }),
-            ),
-            (
                 json!({ "mode": "rebasePlanRemove", "planId": id }),
                 format!("{id}\x00"),
                 "Sremoved\0",
@@ -15006,7 +14988,6 @@ pub(crate) mod tests {
         for bad in crate::rebase_plan::tests::bad_ids(&id) {
             cases.push(json!({ "mode": "rebasePlan", "planId": bad, "files": one }));
             cases.push(json!({ "mode": "rebasePlanRemove", "planId": bad }));
-            cases.push(json!({ "mode": "rebasePlanFind", "planId": bad }));
         }
         for fields in cases {
             let call = uuid();

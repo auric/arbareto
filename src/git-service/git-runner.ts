@@ -629,7 +629,6 @@ const MODE_KINDS: Record<WslFilesCall["mode"], readonly string[]> = {
   remove: ["removed", "notOwned", "error"],
   tool: ["toolFile", "error"],
   rebasePlan: ["written", "error"],
-  rebasePlanFind: ["directory", "absent", "error"],
   rebasePlanRemove: ["removed", "absent", "error"],
 };
 

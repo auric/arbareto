@@ -48,7 +48,6 @@ describe("rebase plan frames", () => {
     for (const planId of BAD_IDS) {
       expect({ planId, accepted: write([file("id")], planId) }).toEqual({ planId, accepted: false });
       expect({ planId, accepted: accepts({ type: "wslFiles", ...context(), mode: "rebasePlanRemove", planId }) }).toEqual({ planId, accepted: false });
-      expect({ planId, accepted: accepts({ type: "wslFiles", ...context(), mode: "rebasePlanFind", planId }) }).toEqual({ planId, accepted: false });
     }
   });
 
@@ -120,9 +119,9 @@ describeGit("rebase plan texts of the WSL route", (git) => {
     }
   }, 60_000);
 
-  type PlanCall = { mode: "rebasePlan"; planId: string; files: { name: string; bytes: string }[] } | { mode: "rebasePlanFind" | "rebasePlanRemove"; planId: string };
-  // Git for Windows' Perl reads no Linux mode from NTFS, so the case gives the mode of `arbareto`, `rebase-plans`, and the plan, in that order.
-  const MODE_SEAM = 'BEGIN { my $n = 0; *CORE::GLOBAL::stat = sub (;*) { my @s = CORE::stat($_[0]); $s[2] = ($s[2] & ~0777) | oct((split / /, $ENV{PLAN_MODE})[$n++]); @s } }\n';
+  type PlanCall = { mode: "rebasePlan"; planId: string; files: { name: string; bytes: string }[] } | { mode: "rebasePlanRemove"; planId: string };
+  // Git for Windows' Perl reads no Linux mode from NTFS, so the case gives the mode of `arbareto`, `rebase-plans`, and the plan, in that order. `:1` gives another owner.
+  const MODE_SEAM = 'BEGIN { my $n = 0; *CORE::GLOBAL::stat = sub (;*) { my @s = CORE::stat($_[0]); my ($m, $u) = split /:/, (split / /, $ENV{PLAN_MODE})[$n++]; $s[2] = ($s[2] & ~0777) | oct($m); $s[4] += $u // 0; @s } }\n';
   const files = (state: string, request: PlanCall, mode = "0700 0700 0700") => {
     const r = spawn("perl", ["-e", MODE_SEAM + perlText("rebasePlan"), "--", request.mode], { XDG_STATE_HOME: posix(state), PLAN_MODE: mode }, wslFilesInput(request as unknown as WslFilesCall));
     return { code: r.code, out: r.out, err: r.err };
@@ -139,7 +138,7 @@ describeGit("rebase plan texts of the WSL route", (git) => {
     const message = `messages/${"b".repeat(40)}`;
     const bytes = (text: string) => Buffer.from(text).toString("base64");
     const write: PlanCall = { mode: "rebasePlan", planId, files: [{ name: "id", bytes: bytes(`${planId}\n`) }, { name: message, bytes: bytes("\0\r\n\n") }, { name: "todo", bytes: "" }] };
-    for (const mode of ["rebasePlanFind", "rebasePlanRemove"] as const) expect(files(state, { mode, planId })).toEqual({ code: 0, out: "absent\0", err: "" });
+    expect(files(state, { mode: "rebasePlanRemove", planId })).toEqual({ code: 0, out: "absent\0", err: "" });
     expect(files(state, write)).toEqual(written(state, planId));
     const plans = join(state, "arbareto", "rebase-plans");
     expect(readdirSync(join(plans, planId)).sort()).toEqual(["commands", "editor.sh", "id", "messages", "todo"]);
@@ -154,27 +153,28 @@ describeGit("rebase plan texts of the WSL route", (git) => {
     link(outside, join(plans, planId, "commands", "link"));
     const other = id();
     expect(files(state, { ...write, planId: other })).toEqual(written(state, other));
-    expect(files(state, { mode: "rebasePlanFind", planId })).toEqual({ code: 0, out: "directory\0", err: "" });
     expect(files(state, { mode: "rebasePlanRemove", planId })).toEqual({ code: 0, out: "removed\0", err: "" });
-    expect(files(state, { mode: "rebasePlanFind", planId })).toEqual({ code: 0, out: "absent\0", err: "" });
     expect(readdirSync(plans)).toEqual([other]);
     expect(readdirSync(outside)).toEqual(["keep"]);
   }, 60_000);
 
-  caseIf("a plan folder that others can open gets no file, for example on a file system without Linux modes", () => {
+  caseIf("a plan folder that others can open, or a parent that others can write, gets no file, for example on a file system without Linux modes", () => {
     const state = stateHome("open-mode");
     const planId = id();
     const write: PlanCall = { mode: "rebasePlan", planId, files: [{ name: "id", bytes: Buffer.from("x").toString("base64") }] };
     const refused = { code: 0, out: "error\0" + "0\0access-denied\0", err: "" };
-    for (const bad of ["0777", "0740", "0701"]) {
+    for (const bad of ["0777", "0740", "0701", "0700:1"]) {
       expect({ bad, ...files(state, write, `0700 0700 ${bad}`) }).toEqual({ bad, ...refused });
       expect(readdirSync(join(state, "arbareto", "rebase-plans", planId))).toEqual([]);
       expect(files(state, { mode: "rebasePlanRemove", planId }).out).toBe("removed\0");
+    }
+    for (const bad of ["0777", "0775", "0702", "0755:1"]) {
       for (const mode of [`${bad} 0700 0700`, `0700 ${bad} 0700`]) {
         expect({ mode, ...files(state, write, mode) }).toEqual({ mode, ...refused });
         expect(readdirSync(join(state, "arbareto", "rebase-plans"))).toEqual([]);
       }
     }
+    expect(files(state, write, "0755 0755 0700")).toEqual(written(state, planId));
   }, 60_000);
 
   caseIf("a link as the plan, as its parent, or as the application folder stops a write and a removal", () => {

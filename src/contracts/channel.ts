@@ -438,7 +438,6 @@ export const WslFilesGroup = z
       // zod can run a refinement on a value whose fields failed.
       .refine((r) => Array.isArray(r.files) && r.files.reduce((sum, f) => sum + (typeof f?.bytes === "string" ? decodedBytes(f.bytes) : 0), 0) <= REBASE_PLAN_BYTES)
       .meta({ title: "WslFilesRebasePlan" }),
-    z.strictObject({ ...wslFiles, mode: z.literal("rebasePlanFind"), planId: Identifier }).meta({ title: "WslFilesRebasePlanFind" }),
     z.strictObject({ ...wslFiles, mode: z.literal("rebasePlanRemove"), planId: Identifier }).meta({ title: "WslFilesRebasePlanRemove" }),
   ])
   .meta({ title: "WslFilesGroup" });

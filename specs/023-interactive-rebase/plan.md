@@ -243,11 +243,11 @@ Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 - The wrapper (`wsl-process.json`) gains the mode `rebase` and the argument `plan`. It exports `GIT_TERMINAL_PROMPT=0`, `GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, and `ARBARETO_REBASE_PLAN` with the D13 constant values.
 - The distro's `/bin/sh` runs the program (research R11). The `rebase-merge` path is the Linux path that the distro's Git prints.
 - The Windows store keeps a record of a WSL plan: `meta.json`, one empty file per message, the notes of the service (`offered`, `delivered`, `reword`, `uncommitted`), and `wsl-folder`. It holds no message text and no program. The shell accepts a plan ID only when `meta.json` names the repository of the run.
-- Mode `rebasePlan` reads the owner and the mode of `arbareto`, `rebase-plans`, and the new folder. Another owner, or a bit for others, gives `error`, and the mode writes no file. An example is a state folder on a file system without Linux modes.
+- Mode `rebasePlan` reads the owner and the mode of `arbareto`, `rebase-plans`, and the new folder. Another owner gives `error`. A write bit for others on a parent, or a bit for others on the new folder, gives `error`. The mode then writes no file. An example is a state folder on a file system without Linux modes.
 - The service writes no file in the distro through a UNC path (001 §11). It reads only `id`, `result`, and `offered` there.
 - A removal goes to the distro first. The Windows record goes only after `removed` or `absent`, and only when the recorded folder holds no `id`. So a distro that stopped, or a changed `XDG_STATE_HOME`, keeps a known plan.
 - After a stopped plan write, the removal waits for the process-end fact (001 §12). Without the fact, the record stays.
-- `XDG_STATE_HOME` can change during a stop. The review of Continue and Skip asks mode `rebasePlanFind`. `absent` gives `rebase-plan-missing`. Abort sends no plan (FR-044).
+- `XDG_STATE_HOME` can change during a stop. Then the wrapper finds no plan, and Continue and Skip end with `PROCESS_OWNERSHIP_FAILED`. Abort sends no plan (FR-044).
 - The service start skips each WSL plan, because a read of its worktree starts the distro. A Start in a WSL worktree removes the ended plans of that worktree first.
 - The state file reads of D8 use the 003 path route (`gitPathOf`, `sync-review.ts:278`).
 

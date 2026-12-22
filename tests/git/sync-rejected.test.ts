@@ -194,6 +194,7 @@ describeGit("rejected push and force push with lease (T035)", () => {
       ["matching, with an upstream", [["config", "push.default", "matching"]], "no-push-destination"],
       ["simple, with an upstream of another name", [["update-ref", "refs/remotes/origin/other", "refs/remotes/origin/topic"], ["config", "branch.topic.merge", "refs/heads/other"]], "no-push-destination"],
       ["an upstream that no fetch refspec maps", [["config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other"]], "no-push-destination"],
+      ["current, with an upstream that no fetch refspec maps", [["config", "push.default", "current"], ["config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other"]], "no-lease"],
     ];
     const seen: unknown[] = [];
     for (const [i, [name, commands]] of cases.entries()) {

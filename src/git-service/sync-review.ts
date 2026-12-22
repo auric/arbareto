@@ -619,13 +619,15 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
   } else {
     const decision = decidePushDestination(record, remotes.value, entries);
     if (decision.kind === "refused") return unavailable(decision.reason);
-    if (decision.kind === "panel") {
-      if (payload.action === "force-push") return unavailable(hasNoUpstream(entries, branch) ? "no-upstream" : "no-push-destination");
+    if (decision.kind === "panel" && payload.action === "force-push") {
+      if (hasNoUpstream(entries, branch)) return unavailable("no-upstream");
+      if (decision.prefill === null) return unavailable("no-push-destination");
+      destination = { ...decision.prefill, setUpstream: false, upstreamRebase: false };
+    } else if (decision.kind === "panel") {
       if (remotes.value.length === 0) return unavailable("no-remotes");
       const prefill = decision.prefill === null ? null : { remote: decision.prefill.remote, ref: decision.prefill.ref };
       return { panel: { remotes: remotes.value, prefill, setUpstream: record.upstream === "", upstreamRebase: rebase }, operationState: state };
-    }
-    destination = { ...decision.destination, setUpstream: false, upstreamRebase: false };
+    } else destination = { ...decision.destination, setUpstream: false, upstreamRebase: false };
   }
 
   // O-11: exactly one push URL.

@@ -134,7 +134,7 @@ export type LineState = {
   /** `focused` is the index of the hunk that holds the focus, or null. */
   action: RefObject<((direction: "stage" | "unstage", focused: number | null) => void) | null>;
   /** Feature 008 plan.md D12: R in the diff. */
-  revert: RefObject<(() => void) | null>;
+  revert: RefObject<((focused: number | null) => void) | null>;
 };
 
 // plan.md "Selection, scroll, and stored context".
@@ -260,24 +260,23 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLin
     onLinesDropped?.();
   }, [dropped]);
   const action = useRef<LineState["action"]["current"]>(null);
-  const revert = useRef<(() => void) | null>(null);
+  const revert = useRef<LineState["revert"]["current"]>(null);
   const lineState: LineState = { range, patch: rows, clear: () => onLines(null), action, revert };
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((rows === null && !viewBlocked) || isEditable(event.target as HTMLElement)) return;
     const key = scopedAction(event.nativeEvent, "diff");
+    const index = (event.target as HTMLElement).closest<HTMLElement>("[data-hunk-index]")?.dataset.hunkIndex;
+    const focused = index === undefined ? null : Number(index);
     if (key === "stageLines" || key === "unstageLines") {
       event.preventDefault();
       // A line action clears the line selection, so a held key would then take the whole hunk.
-      if (!event.repeat) {
-        const focused = (event.target as HTMLElement).closest<HTMLElement>("[data-hunk-index]")?.dataset.hunkIndex;
-        action.current?.(key === "stageLines" ? "stage" : "unstage", focused === undefined ? null : Number(focused));
-      }
+      if (!event.repeat) action.current?.(key === "stageLines" ? "stage" : "unstage", focused);
       return;
     }
     // Feature 008 spec FR-046: a held R opens at most one modal.
     if (key === "revertLines") {
       event.preventDefault();
-      if (!event.repeat) revert.current?.();
+      if (!event.repeat) revert.current?.(focused);
       return;
     }
     if (rows === null || viewBlocked || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;

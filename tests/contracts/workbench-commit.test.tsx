@@ -884,6 +884,22 @@ describe("line selection (FR-041 to FR-044, contract Δ4)", () => {
       expect(double.pending("applyHunk")!.args[1]).toEqual({ comparisonId: fixtureId(0x7ff), hunkId: fixtureId(0x701), snapshotId: expect.any(String), direction });
     });
 
+  for (const [name, range, expected] of [
+    ["reviews the hunk that holds the focus, not the selected hunk", null, { hunkId: fixtureId(0x701) }],
+    ["reviews the selected lines, not the hunk that holds the focus", { start: 2, side: "additions", end: 2 }, { hunkId: fixtureId(0x700), lines: [3] }],
+  ] as const)
+    test(`UX15: R ${name}`, async () => {
+      const { double } = await shownDiff();
+      await click(button("Next hunk", commitView()!));
+      if (range !== null) await act(async () => pierre.onLines!(range));
+      await settle();
+      const second = buttons("Stage hunk", commitView()!)[1]!;
+      await act(async () => second.focus());
+      await press(second, "r");
+      const payload = double.pending("reviewWorkbench")!.args[1];
+      expect(payload).toEqual({ action: "revert-lines", snapshotId: expect.any(String), comparisonId: fixtureId(0x7ff), ...expected });
+    });
+
   test("UX15: S in the open More actions menu of a hunk stages nothing", async () => {
     const { double } = await shownDiff();
     await click(button("Next hunk", commitView()!));

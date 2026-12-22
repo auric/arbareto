@@ -592,6 +592,28 @@ describe("submodule update mount", () => {
     });
   });
 
+  for (const name of ["Keyboard shortcuts", "About Arbareto"])
+    test(`UX19: a canceled update leaves the focus in the open ${name} dialog`, async () => {
+      await sized(1600, 900, async () => {
+        const environment = { buildIdentity: { version: "0.1.0", commit: "c".repeat(40), channel: "local" }, platformScope: "qualification-target", detectedVersion: "2.55.0.windows.3", minimumVersion: "2.55.0.windows.3", qualification: "unverified", markers: [], damagedMarkers: [] } as unknown as Environment;
+        const double = await mount(succeeded(REGISTRATION), environment);
+        await serveHistory(double);
+        await resolve(double.pending("readWorkspace"), succeeded(snapshot(NOTICE)));
+        await act(async () => document.querySelector<HTMLElement>("[data-submodules-update]")!.click());
+        await settle();
+        await resolve(latest(double, "reviewSubmodules"), succeeded(REVIEW()));
+        const update = latest(double, "updateSubmodules");
+        await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Help")!.click());
+        await settle();
+        await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((e) => e.textContent === name)!.click());
+        await settle();
+        const focused = document.activeElement;
+        expect(dialog()!.contains(focused)).toBe(true);
+        await resolve(update, { requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "canceled", result: {} });
+        expect(document.activeElement === focused).toBe(true);
+      });
+    });
+
   test("a failed review shows its code in the status bar and opens no dialog", async () => {
     const double = await mount(succeeded(REGISTRATION));
     await resolve(double.pending("readWorkspace"), succeeded(snapshot(NOTICE)));

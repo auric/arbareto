@@ -380,9 +380,9 @@ export function HunkControls(props: HunkControlsProps) {
     if (lineReason !== null || picked === null || lineHunk === undefined) return;
     void act(lineHunk, picked.lines);
   };
-  // Feature 008 spec FR-012 and FR-046: R reverts the line selection, else the selected hunk.
+  // Feature 008 spec FR-012 and FR-046: R reverts the line selection, else the hunk that holds the focus, else the selected hunk.
   const revert = revertState(props);
-  const runRevert = () => {
+  const runRevert = (focused: number | null) => {
     if (props.onRevert === undefined) return;
     // Mockup board M2: R states the 008 REVERT_UNAVAILABLE lead in the reason line and opens no modal.
     if (viewBlocked) return setNotice({ comparisonId: comparison.comparisonId, text: REVERT_UNAVAILABLE(actionName(revert.lines?.label ?? REVERT_HUNK_LABEL)) });
@@ -394,9 +394,10 @@ export function HunkControls(props: HunkControlsProps) {
       if (lines.reason !== null || lines.pick === null || target === undefined) return refuse(lines.label, lines.reason ?? MAPPING_FAILED);
       return props.onRevert({ comparison, hunkId: target.hunkId, lines: lines.pick.lines, opener });
     }
-    if (hunk === undefined) return props.onRevertRefused?.(NO_HUNK);
+    const target = focused === null ? hunk : comparison.hunks[focused];
+    if (target === undefined) return props.onRevertRefused?.(NO_HUNK);
     if (revert.hunkReason !== null) return refuse(REVERT_HUNK_LABEL, revert.hunkReason);
-    props.onRevert({ comparison, hunkId: hunk.hunkId, lines: null, opener });
+    props.onRevert({ comparison, hunkId: target.hunkId, lines: null, opener });
   };
   // React forbids a ref write during render. S, U, and R call the action of the committed render.
   useLayoutEffect(() => {

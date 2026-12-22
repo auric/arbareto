@@ -931,13 +931,14 @@ const FILE_TAB_STOP = '[data-file-tree] [role="treeitem"][tabindex="0"]';
 
 // The About dialog and the notices load on first open (plan.md "Startup chunk budget").
 const AboutMount = lazy(() => import("../about/AboutMount"));
+const ShortcutsDialog = lazy(() => import("../about/ShortcutsDialog"));
 // The Settings view and its pages load on first open (plan.md "Startup chunk budget").
 const SettingsView = lazy(() => import("../settings/SettingsView").then((m) => ({ default: m.SettingsView })));
 
 // plan.md "Required visible states", About failed. `NOTICES_MISSING` comes from `AboutMount`. Any other failure, such as a chunk that did not load, is `LOAD_FAILED`.
 
-/** Shows the About failure in a dialog, so the window never goes blank. */
-class AboutBoundary extends Component<{ onClose(): void; children: ReactNode }, { code: string | null }> {
+/** Shows the load failure of a Help dialog in a dialog, so the window never goes blank. */
+class HelpBoundary extends Component<{ name: string; onClose(): void; children: ReactNode }, { code: string | null }> {
   state = { code: null as string | null };
   static getDerivedStateFromError(error: unknown) {
     return { code: (error as { code?: unknown } | null)?.code === "NOTICES_MISSING" ? "NOTICES_MISSING" : "LOAD_FAILED" };
@@ -947,9 +948,9 @@ class AboutBoundary extends Component<{ onClose(): void; children: ReactNode }, 
     return (
       <Dialog open onOpenChange={(open) => !open && this.props.onClose()}>
         <DialogContent showCloseButton={false} className="flex flex-col gap-2">
-          <DialogTitle>About Arbareto</DialogTitle>
+          <DialogTitle>{this.props.name}</DialogTitle>
           <p role="alert">
-            {codeText("About Arbareto did not load: ", this.state.code)}
+            {codeText(`${this.props.name} did not load: `, this.state.code)}
           </p>
           <Button variant="outline" className="self-end" onClick={this.props.onClose}>
             Close
@@ -1336,7 +1337,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     },
   });
   const pushNoticeShown = sync.notice !== null;
-  const modalOpen = sync.confirm !== null || sync.conflictConfirm !== null;
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const modalOpen = sync.confirm !== null || sync.conflictConfirm !== null || aboutOpen || shortcutsOpen;
   const switcher = useRef<HTMLDivElement>(null);
   const menubar = useRef<HTMLDivElement>(null);
   const beforeMenu = useRef<HTMLElement | null>(null);
@@ -1368,7 +1371,6 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const [fileReason, setFileReason] = useState<{ text: string | null; quiet: boolean }>({ text: null, quiet: false });
   const [paneReason, setPaneReason] = useState<{ text: string | null; quiet: boolean }>({ text: null, quiet: false });
   const [toolbarSuccess, setToolbarSuccess] = useState<{ entryId: string } | null>(null);
-  const [aboutOpen, setAboutOpen] = useState(false);
   const [fileFailure, setFileFailure] = useState<Staging["fileFailure"]>(null);
   const fileReasonId = useId();
   const paneReasonId = useId();
@@ -3269,6 +3271,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                     <MenubarLabel className="whitespace-normal">{scopeLine(environment?.buildIdentity.channel)}</MenubarLabel>
                   </MenubarGroup>
                   <MenubarSeparator />
+                  <MenubarItem onClick={() => setShortcutsOpen(true)}>Keyboard shortcuts</MenubarItem>
                   <MenubarItem disabled={environment === null} onClick={() => setAboutOpen(true)}>
                     About Arbareto
                   </MenubarItem>
@@ -3477,8 +3480,15 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         {sync.conflictConfirm === null ? null : (
           <ConflictConfirm action={sync.conflictConfirm.action} plan={sync.conflictConfirm.plan} onConfirm={sync.confirmConflict} onCancel={sync.cancelConflict} />
         )}
+        {shortcutsOpen ? (
+          <HelpBoundary name="Keyboard shortcuts" onClose={() => setShortcutsOpen(false)}>
+            <Suspense fallback={null}>
+              <ShortcutsDialog client={client} finalFocus={helpTrigger} onClose={() => setShortcutsOpen(false)} />
+            </Suspense>
+          </HelpBoundary>
+        ) : null}
         {aboutOpen && environment !== null ? (
-          <AboutBoundary onClose={() => setAboutOpen(false)}>
+          <HelpBoundary name="About Arbareto" onClose={() => setAboutOpen(false)}>
             <Suspense fallback={null}>
               <AboutMount
               open
@@ -3490,7 +3500,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
               onClose={() => setAboutOpen(false)}
             />
             </Suspense>
-          </AboutBoundary>
+          </HelpBoundary>
         ) : null}
         {branches.overlays}
         {tagActions.overlays}

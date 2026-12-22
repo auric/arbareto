@@ -222,6 +222,8 @@
     "tests/contracts/shortcuts-013.test.ts",
     "tests/contracts/shortcuts-014.test.ts",
     "tests/contracts/shortcuts-026.test.ts",
+    "tests/contracts/shortcut-list.test.ts",
+    "tests/contracts/shortcuts-dialog.test.tsx",
     "tests/contracts/shortcuts.test.ts",
     "tests/contracts/spell-words.test.ts",
     "tests/contracts/spelling-contract.test.ts",

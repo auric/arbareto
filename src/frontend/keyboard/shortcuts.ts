@@ -94,7 +94,7 @@ export const WINDOW_KEYS = {
   menuBarAlt: { aria: "Alt", text: "Alt" },
   openFolder: { aria: "Control+O", text: "Ctrl+O" },
   openSwitcher: { aria: "Control+R", text: "Ctrl+R" },
-  fetch: { aria: "Control+Shift+ArrowDown", text: "Ctrl+Shift+Down" },
+  "fetch": { aria: "Control+Shift+ArrowDown", text: "Ctrl+Shift+Down" },
   pull: { aria: "Control+ArrowDown", text: "Ctrl+Down" },
   push: { aria: "Control+ArrowUp", text: "Ctrl+Up" },
   focusFilter: { aria: "Control+F", text: "Ctrl+F" },

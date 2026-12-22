@@ -682,7 +682,7 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
   const footer = () => text(document.querySelector("footer")!);
   const review = (action: "abort" | "continue" | "skip", token = TOKEN, commit = { objectId: oid(77), subject: "Fix parser" as string | null }) =>
     succeeded({ action, plan: { remotes: [], operationState: "cherry-picking", sequence: true, ...(action === "skip" ? { skippedCommit: commit } : {}) }, syncReviewToken: token });
-  const stopped = (action: "abort" | "skip", unmerged: number) => ({ requestId: "r", operationId: "o", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action, integration: { state: "stopped", operation: "cherry-picking", unmerged } } });
+  const stopped = (action: "abort" | "skip", unmerged: number, facts: object = {}) => ({ requestId: "r", operationId: "o", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action, integration: { state: "stopped", operation: "cherry-picking", unmerged }, ...facts } });
   const STALE = { requestId: "r", state: "failed", code: "STALE_REVIEW" };
 
   async function openSequence(entries: ChangeEntry[] = []) {
@@ -711,7 +711,7 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
     expect(dialog()).toBeNull();
     expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN, start: true });
     w.entries = [conflicted("b.txt"), conflicted("c.txt")];
-    await answer(double.pending("sync"), stopped("skip", 2));
+    await answer(double.pending("sync"), stopped("skip", 2, { stopCommits: { before: oid(77), after: oid(78) } }));
     await settle();
     expect(footer()).toContain("The commit was skipped. Git stopped again at the next commit.");
     expect(footer()).not.toContain("FAILED_WITH_EFFECTS");
@@ -848,7 +848,7 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
   });
 
   // Control: drop `losesFit` in useSync.ts. The bridge double of the window refuses such a plan, so the hook runs alone.
-  test.each([{ discards: 5 }, { discards: { count: 1 } }, { discards: { count: "1", paths: ["a"] } }, { ignoredReplaced: "2" }])("a review with the malformed field %j starts nothing and asks nothing", async (fields) => {
+  test.each([{ discards: 5 }, { discards: { count: 1 } }, { discards: { count: "1", paths: ["a"] } }, { ignoredReplaced: "2" }, { laterUnchecked: false }])("a review with the malformed field %j starts nothing and asks nothing", async (fields) => {
     const { useSync } = await import("../../src/frontend/sync/useSync");
     const { createRoot } = await import("react-dom/client");
     const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -942,13 +942,122 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
     });
   }
 
+  // Contract Δ4 `stopCommits`: only a proven move of Git says that the commit was skipped.
+  const STOPPED = "The cherry-pick stopped. Read the Git output, then select an action in the Notices band. If the commit makes no change, select Skip commit.";
+  const SKIPPED = "The commit was skipped. Git stopped again at the next commit.";
+  const SAME = "Git did not go on. It stopped at the same commit.";
+  const [X, Y] = [oid(77), oid(78)];
+  const outcome = async (action: string, plan: object, state: string, result: object, code = "FAILED_WITH_EFFECTS") => {
+    const { conflictOutcome } = await import("../../src/frontend/sync/conflict-texts");
+    return conflictOutcome(action, plan as never, { requestId: "r", state, code, result } as never).outcome;
+  };
+  test.each([
+    ["skip", 0, { before: X, after: Y }, SKIPPED],
+    ["skip", 2, { before: X, after: X, advanced: true }, SKIPPED],
+    ["skip", 2, { before: X, after: X }, SAME],
+    ["skip", 0, { before: X, after: null }, STOPPED],
+    ["skip", 0, undefined, STOPPED],
+    // The general text then gives the conflict count.
+    ["skip", 2, undefined, undefined],
+    ["continue", 0, { before: X, after: X }, SAME],
+    ["continue", 0, { before: X, after: Y }, STOPPED],
+    ["continue", 0, { before: X, after: X, advanced: true }, STOPPED],
+    ["continue", 2, { before: X, after: X }, undefined],
+  ] as const)("%s of a sequence with %d conflicts and stopCommits %j says only what Git proved", async (action, unmerged, stopCommits, line) => {
+    expect(await outcome(action, { operationState: "cherry-picking", sequence: true }, "failed-with-effects", { integration: { state: "stopped", operation: "cherry-picking", unmerged }, stopCommits })).toBe(line);
+  });
+
+  const REBASE_STOP = "The rebase stopped. Read the Git output, then select Continue or Abort in the Notices band.";
+  test.each([
+    ["skip", "rebasing", "failed-with-effects", { integration: { state: "stopped", operation: "rebasing", unmerged: 0 }, stopCommits: { before: X, after: Y } }, REBASE_STOP],
+    ["continue", "rebasing", "failed", { integration: { state: "stopped", operation: "rebasing", unmerged: 0 }, stopCommits: { before: X, after: X } }, SAME],
+    ["continue", "merging", "failed", { integration: { state: "stopped", operation: "merging", unmerged: 0 } }, "The merge stopped. Read the Git output, then select Continue or Abort in the Notices band."],
+    ["skip", "rebasing", "failed-with-effects", { integration: { state: "refused", outputTail: "x" } }, "Git reported an error. Check the history."],
+  ] as const)("%s of %s that ends %s with %j shows a sentence", async (action, operationState, state, result, line) => {
+    expect(await outcome(action, { operationState }, state, result, state === "failed" ? "GIT_FAILED" : undefined)).toBe(line);
+  });
+  test("a step that Git never ran keeps its code", async () => {
+    expect(await outcome("continue", { operationState: "merging" }, "failed", { integration: { state: "stopped", operation: "merging", unmerged: 0 } }, "PROCESS_OWNERSHIP_FAILED")).toBeUndefined();
+  });
+
+  const LEFT = { state: "stopped", operation: "cherry-picking", unmerged: 0, outputTail: "x" };
+  const GONE = { state: "refused", outputTail: "x" };
+  test.each([
+    ["cherry-picking", LEFT, "head-moved", "HEAD moved outside Arbareto, so Git did not return the branch to its old commit. Check the history."],
+    ["merging", GONE, "head-moved", "HEAD moved outside Arbareto, so Git did not return the branch to its old commit. Check the history."],
+    ["cherry-picking", LEFT, "operation-left", "Git did not abort. Git's message:"],
+    ["merging", GONE, "no-operation-left", "Git reported an error, but no operation is in progress. Check the history."],
+    ["rebasing", GONE, "no-operation-left", "Git reported an error, but no operation is in progress. Check the history."],
+    ["cherry-picking", GONE, undefined, "Git did not return the branch to its old commit. Check the history."],
+  ] as const)("an Abort of %s with %j and abortEnd %s names its true end", async (operationState, integration, abortEnd, line) => {
+    expect(await outcome("abort", { operationState }, "failed-with-effects", { integration, abortEnd })).toBe(line);
+  });
+
+  // Contract Δ4 `laterUnchecked` and `ignoredReplaced` of Continue. The plan schema of this branch does not have them yet, so the hook runs alone.
+  const UNCHECKED = "Arbareto could not check if Git replaces ignored files.";
+  test.each([
+    ["continue", "rebasing", { laterUnchecked: true }, "Continue the rebase?", [UNCHECKED]],
+    ["continue", "cherry-picking", { sequence: true, ignoredReplaced: 2 }, "Continue the cherry-pick?", ["Git replaces 2 ignored files with tracked files."]],
+    ["skip", "cherry-picking", { sequence: true, laterUnchecked: true }, "Skip this commit?", [UNCHECKED]],
+    ["skip", "cherry-picking", { sequence: true, laterUnchecked: true, ignoredReplaced: 2 }, "Skip this commit?", ["Git replaces 2 ignored files with tracked files.", "Arbareto could not check if Git replaces more ignored files."]],
+  ] as const)("%s of %s with %j asks first and starts only after the confirmation", async (action, operationState, fields, title, lines) => {
+    const { useSync } = await import("../../src/frontend/sync/useSync");
+    const { ConflictConfirm } = await import("../../src/frontend/sync/ConflictActions");
+    const { createRoot } = await import("react-dom/client");
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    let started = 0;
+    let hook!: ReturnType<typeof useSync>;
+    const plan = { remotes: [], operationState, ...(action === "skip" ? { skippedCommit: { objectId: X, subject: null } } : {}), ...fields };
+    const bridge = { reviewSync: async () => succeeded({ action, plan, syncReviewToken: TOKEN }), sync: async () => (started++, succeeded({ action, integration: { state: "done" } })) };
+    const Probe = () => {
+      hook = useSync({ bridge: bridge as never, target: () => ({ repositoryId: "one", repositoryGeneration: 1 }), repositoryId: "one", worktreeKey: "one", headTarget: undefined, headOid: undefined, onOperation: () => {}, onRefused: () => {}, onEnded: () => {}, operationState });
+      const c = hook.conflictConfirm;
+      return c === null ? null : <ConflictConfirm action={c.action} plan={c.plan} onConfirm={hook.confirmConflict} onCancel={hook.cancelConflict} />;
+    };
+    await act(async () => root.render(<Probe />));
+    await act(async () => void (await hook.conflictAction(action)));
+    await settle();
+    expect(started).toBe(0);
+    expect(text(dialog()!)).toContain(title);
+    for (const line of lines) expect(described()).toContain(line);
+    expect(document.activeElement).toBe(button("Cancel", dialog()!));
+    await click(button("Cancel", dialog()!));
+    expect(started).toBe(0);
+    await act(async () => void (await hook.conflictAction(action)));
+    await settle();
+    await click(button(action === "skip" ? "Skip commit" : "Continue", dialog()!));
+    expect(started).toBe(1);
+    await act(async () => root.unmount());
+  });
+
+  // No refusal of a review shows a code when a true sentence exists.
+  test.each([
+    ["skip", "OUTPUT_LIMIT", {}, "Skip is unavailable: Git lists more than Arbareto reads for its check. Finish the operation in a terminal."],
+    ["abort", "OUTPUT_LIMIT", {}, "Abort is unavailable: Git lists more than Arbareto reads for its check. Finish the operation in a terminal."],
+    ["skip", "UNSUPPORTED_REPOSITORY", {}, "Skip is unavailable: Arbareto cannot check the files of this repository. Finish the operation in a terminal."],
+    ["continue", "CONFLICTED", { unmerged: 2 }, "Resolve the 2 conflicted files first."],
+    ["continue", "SYNC_UNAVAILABLE", { reason: "nothing-to-commit" }, "Continue is unavailable: there is no change to commit."],
+    ["skip", "SYNC_UNAVAILABLE", { reason: "no-skip-commit" }, "Skip is unavailable: Git names no commit at this stop."],
+    ["skip", "SYNC_UNAVAILABLE", { reason: "no-operation" }, CHANGED],
+    ["skip", "SYNC_UNAVAILABLE", { reason: "not-rebasing" }, CHANGED],
+    ["abort", "SYNC_UNAVAILABLE", { reason: "unknown-operation" }, "Arbareto cannot tell which operation is in progress. Finish it in a terminal."],
+    ["continue", "SYNC_UNAVAILABLE", { reason: "rebase-exec", remedy: { text: "Read the todo list.", command: null } }, "Read the todo list."],
+  ] as const)("a refused %s review with %s %j shows a sentence in the status bar", async (action, code, result, line) => {
+    const { double } = await open("rebasing");
+    await click(button(action === "skip" ? "Skip…" : action === "abort" ? "Abort rebase…" : "Continue", row()!));
+    await answer(double.pending("reviewSync"), { requestId: "r", state: "failed", code, ...(Object.keys(result).length === 0 ? {} : { result }) });
+    expect(footer()).toContain(line);
+    expect(footer()).not.toContain(code);
+    expect(double.count("sync")).toBe(0);
+  });
+
   test("a stop after Continue names no code and does not say that a commit was skipped", async () => {
     const { double } = await openSequence();
     await click(button("Continue", row()!));
     await answer(double.pending("reviewSync"), review("continue"));
     await answer(double.pending("sync"), { ...stopped("skip", 0), result: { action: "continue", integration: { state: "stopped", operation: "cherry-picking", unmerged: 0, outputTail: "hook failed" } } });
     await settle();
-    expect(text(document.body)).toContain("The cherry-pick stopped. Read the Git output, then select Continue or Abort in the Notices band.");
+    expect(text(document.body)).toContain(STOPPED);
     expect(text(document.body)).toContain("hook failed");
     expect(text(document.body)).not.toContain("FAILED_WITH_EFFECTS");
     expect(text(document.body)).not.toContain("was skipped");

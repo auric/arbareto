@@ -49,10 +49,10 @@ function namesOf(action: SyncAction, plan: Plan): { names?: SyncNames; tag?: str
 
 const isReviewed = (value: unknown): value is Reviewed => isObject(value) && isObject(value.plan) && Array.isArray(value.plan.remotes);
 const PUSHING: readonly SyncAction[] = ["push", "force-push"];
-type Confirmed = "abort" | "skip";
+type Confirmed = "abort" | "continue" | "skip";
 type Stopped = NonNullable<ConflictPlan["operationState"]>;
-/** Contract Δ4 `discards` and `ignoredReplaced`. A field in another form gives no fact, so the review is incomplete. */
-const losesFit = ({ discards: d, ignoredReplaced: n }: Plan) => (d === undefined || (isObject(d) && typeof d.count === "number" && Array.isArray(d.paths))) && (n === undefined || typeof n === "number");
+/** Contract Δ4 `discards`, `ignoredReplaced`, and `laterUnchecked`. A field in another form gives no fact, so the review is incomplete. */
+const losesFit = ({ discards: d, ignoredReplaced: n, laterUnchecked: u }: Plan) => (d === undefined || (isObject(d) && typeof d.count === "number" && Array.isArray(d.paths))) && (n === undefined || typeof n === "number") && (u === undefined || u === true);
 const CLEARS_MODE: readonly SyncAction[] = ["pull", "integrate", "abort", "continue", "skip"];
 
 export type UseSyncOptions = {
@@ -97,7 +97,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   const kept = useRef(new Map<string, StatusOperation>());
   // FR-027: a pull that needs a mode, with the HEAD commit that it belongs to.
   const [modeChoice, setModeChoice] = useState<{ oid: string | null } | null>(null);
-  // FR-042, FR-044: the reviewed Abort or Skip that waits for its confirmation.
+  // FR-042, FR-044: the reviewed Abort, Skip, or Continue that waits for its confirmation.
   const [conflictConfirm, setConflictConfirm] = useState<{ action: Confirmed; plan: Plan & { operationState: Stopped }; token: string } | null>(null);
   // The repository IDs with a sync that runs. The service refuses an overlap in one common directory with BUSY.
   const busy = useRef(new Set<string>());
@@ -191,8 +191,10 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       // FR-024: a force push starts only from the confirmation, and the confirmation needs the destination and the lease.
       const force = payload.action === "force-push";
       // FR-042, FR-044: the confirmations need the operation kind, and Skip also the skipped commit.
-      const confirmed = !quit && (payload.action === "abort" || payload.action === "skip") ? payload.action : null;
+      // Feature 017 contract Δ4: Continue asks only when Git replaces files, or when Arbareto could not check it.
       const plan = result.plan;
+      const loses = plan.discards !== undefined || plan.ignoredReplaced !== undefined || plan.laterUnchecked !== undefined;
+      const confirmed = !quit && (payload.action === "abort" || payload.action === "skip" || (payload.action === "continue" && loses)) ? payload.action : null;
       const incomplete =
         typeof token !== "string" ||
         quit !== (plan.quit === true) ||
@@ -213,8 +215,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         setConfirm({ plan: plan as Plan & ForcePlan, token });
         return null;
       }
-      // Feature 017 FR-061: Skip of a sequence runs at once only when Git discards and replaces no file. After a stale review it asks, because the commit can be another one.
-      const loses = plan.discards !== undefined || plan.ignoredReplaced !== undefined;
+      // Feature 017 FR-061: Skip of a sequence runs at once only when the review proves that Git discards and replaces no file. After a stale review it asks, because the commit can be another one.
       if (confirmed !== null && (ask || loses || confirmed === "abort" || plan.sequence !== true)) {
         setConflictConfirm({ action: confirmed, plan: plan as Plan & { operationState: Stopped }, token });
         return null;

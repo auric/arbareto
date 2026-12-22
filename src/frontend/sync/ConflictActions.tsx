@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { visiblePath } from "../lib/path";
 import { isObject } from "../lib/utils";
 import { REFUSAL_TEXT, shortId, SYNC_NAMES } from "../status/OperationStatus";
-import { DISCARDS, IGNORED, MORE, QUIT } from "./conflict-texts";
+import { DISCARDS, IGNORED, MORE, NO_SKIP, QUIT, UNCHECKED } from "./conflict-texts";
 import { stopText, TEXTS as REBASE, type RebaseFacts } from "../rebase/texts";
 import { quietReason } from "./SyncToolbar";
 
@@ -32,7 +32,6 @@ type Refusal = { reason: string; remedy?: Remedy };
 const SKIP_COMMIT = "Skip commit";
 const SEQUENCE_SKIP = "Skip leaves the current commit out. Git goes on with the next commit.";
 const SEQUENCE_ABORT = "Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch.";
-const SEQUENCE_NO_SKIP = "Skip is unavailable: Git names no commit at this stop.";
 const SEQUENCE_NOTHING = "This commit makes no change. Select Skip commit to go on.";
 /**
  * What `git rebase --skip` does: it resets to HEAD and goes on. `kept` tells that HEAD holds the commit of an Edit stop. HEAD does not hold it at a conflict that Git made.
@@ -216,7 +215,7 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
       {planLost ? <span>{REFUSAL_TEXT.get("rebase-plan-missing")}</span> : null}
       {lines.map(([name, r]) =>
         name === "skip" && r.reason === "no-skip-commit" ? (
-          <span key={name}>{sequence ? SEQUENCE_NO_SKIP : NO_SKIP_TEXT}</span>
+          <span key={name}>{sequence ? NO_SKIP : NO_SKIP_TEXT}</span>
         ) : REFUSAL_TEXT.has(r.reason) || (r.reason === "nothing-to-commit" && kind?.nothing !== undefined) ? (
           <span key={name}>{REFUSAL_TEXT.get(r.reason) ?? (sequence ? SEQUENCE_NOTHING : kind?.nothing)}</span>
         ) : (
@@ -258,11 +257,13 @@ export type ConflictPlan = {
   /** Feature 017 contract Δ4: the files whose changes Git discards. `paths` holds the first of them. */
   discards?: { count: number; paths: string[] };
   ignoredReplaced?: number;
+  /** Feature 017 contract Δ4: the later steps can replace ignored files that `ignoredReplaced` does not count. */
+  laterUnchecked?: true;
   quit?: true;
 };
 
 export type ConflictConfirmProps = {
-  action: "abort" | "skip";
+  action: ConflictAction;
   plan: ConflictPlan & { operationState: Kind };
   /** The stop facts of the latest `readWorkspace`. They count only for the commit that the review names. */
   rebase?: RebaseFacts;
@@ -271,14 +272,14 @@ export type ConflictConfirmProps = {
   finalFocus?: () => HTMLElement | null;
 };
 
-/** The modal confirmation of Abort (FR-042) and Skip (FR-044). Cancel has the initial focus. Skip of a sequence asks only when Git discards or replaces files, and after a stale review (feature 017 FR-061). */
+/** The modal confirmation of Abort (FR-042), Skip (FR-044), and a Continue that can replace ignored files. Cancel has the initial focus. Skip of a sequence asks only when Git can discard or replace files, and after a stale review (feature 017 FR-061). */
 export function ConflictConfirm({ action, plan, rebase, onConfirm, onCancel, finalFocus }: ConflictConfirmProps) {
   const cancel = useRef<HTMLButtonElement>(null);
   const kind = KINDS[plan.operationState];
   const commit = plan.skippedCommit;
   const discards = plan.discards;
   const skip = plan.sequence ? SKIP.sequence : skipOf(rebase?.stopped?.oid === commit?.objectId ? rebase : undefined);
-  const title = action === "abort" ? kind.title : skip.title;
+  const title = action === "abort" ? kind.title : action === "continue" ? kind.title.replace("Abort", "Continue") : skip.title;
   const warning = (line: string) => (
     <p className="flex items-center gap-2">
       <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 text-warning" />
@@ -296,7 +297,7 @@ export function ConflictConfirm({ action, plan, rebase, onConfirm, onCancel, fin
               <p>{plan.sequence ? SEQUENCE_ABORT : kind.body}</p>
               {plan.operationState === "merging" ? <p>Git can fail to restore uncommitted changes from before the merge.</p> : null}
             </>
-          ) : (
+          ) : action === "continue" ? null : (
             <>
               <p>{skip.body(shortId(commit!.objectId))}</p>
               <ul>
@@ -309,6 +310,7 @@ export function ConflictConfirm({ action, plan, rebase, onConfirm, onCancel, fin
             </>
           )}
           {plan.ignoredReplaced === undefined ? null : warning(IGNORED(plan.ignoredReplaced))}
+          {plan.laterUnchecked === undefined ? null : warning(UNCHECKED(plan.ignoredReplaced !== undefined))}
           {discards === undefined ? null : warning(DISCARDS)}
         </DialogDescription>
         {discards === undefined ? null : (
@@ -328,7 +330,7 @@ export function ConflictConfirm({ action, plan, rebase, onConfirm, onCancel, fin
             Cancel
           </Button>
           <Button className="bg-removed text-surface hover:bg-removed/80" onClick={onConfirm}>
-            {action === "abort" ? kind.button : skip.button}
+            {action === "abort" ? kind.button : action === "continue" ? SYNC_NAMES.continue : skip.button}
           </Button>
         </div>
       </DialogContent>

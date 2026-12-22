@@ -17,6 +17,7 @@ import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
 import { Button } from "../components/ui/button";
 import { EXPIRED } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
+import { conflictRefusal } from "../sync/conflict-texts";
 import { inTheWayText, staleText, stoppedConflicts } from "../integrate/texts";
 import { isEditable, type Panel } from "../keyboard/shortcuts";
 import { cn, isObject } from "../lib/utils";
@@ -534,8 +535,8 @@ function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, h
   const forceRefusal = name === SYNC_NAMES["force-push"] && outcome.reason !== undefined ? FORCE_PUSH_REFUSALS.get(outcome.reason) : undefined;
   const refusal = response.code === "SYNC_UNAVAILABLE" && outcome.reason !== undefined ? (forceRefusal ?? REFUSAL_TEXT.get(outcome.reason)) : undefined;
   if (refusal !== undefined) return { lead: refusal, tail: "" };
-  const inTheWay = inTheWayText(response);
-  if (inTheWay !== null) return { lead: inTheWay, tail: "" };
+  const refused = inTheWayText(response) ?? (sync?.action === "abort" || sync?.action === "continue" || sync?.action === "skip" ? conflictRefusal(name, response) : null);
+  if (refused !== null) return { lead: refused, tail: "" };
   if (response.state === "canceled" && (name === SYNC_NAMES.push || name === SYNC_NAMES["force-push"])) return { lead: `${name} canceled. ${PUSH_CANCELED}`, tail: "" };
   const failed = FAILED_STATES.includes(response.state);
   if (failed && isPull(sync) && outcome.integration === "refused" && outcome.outputTail !== undefined) return { lead: PULL_REFUSED, tail: "" };

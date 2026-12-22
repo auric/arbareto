@@ -16,7 +16,7 @@ import { ConfirmPopover } from "../components/confirm-popover";
 import { Button } from "../components/ui/button";
 import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { AlertConfirm } from "../changes/RevertConfirm";
-import { inTheWayText, TEXTS } from "../integrate/texts";
+import { inTheWayText, SEQUENCE_STOPPED, TEXTS } from "../integrate/texts";
 import { FIND_IN_FILES_KEYS, KEYS } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
@@ -410,7 +410,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       if (r.state === "succeeded") return { outcome: o.commits.length > 1 ? SEVERAL.done(o.commits.length) : PICK.done(pick, o.commits[0]!, branch) };
       if (r.state !== "failed-with-effects" || (result.operationState !== "cherry-picking" && result.operationState !== "reverting")) return {};
       const unmerged = typeof result.unmerged === "number" ? result.unmerged : 0;
-      return unmerged > 0 ? { outcome: PICK.stoppedConflicts(pick, unmerged) } : { outcome: PICK.stopped(pick), opens: typeof result.outputTail === "string" };
+      return unmerged > 0 ? { outcome: PICK.stoppedConflicts(pick, unmerged) } : { outcome: o.commits.length > 1 ? SEQUENCE_STOPPED : PICK.stopped(pick), opens: typeof result.outputTail === "string" };
     });
   }
 

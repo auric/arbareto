@@ -152,6 +152,14 @@ describe("the cherry-pick of several commits (FR-052 to FR-055)", () => {
     expect(statusBar()).toContain("Cherry-picked 2 commits.");
   });
 
+  test("a stop without a conflicted file names Skip commit, because Continue refuses an empty commit", async () => {
+    const double = await openPick();
+    await answer(double.pending("reviewWorkbench"), reviewed("cherry-pick", several()));
+    await click(button("Cherry-pick", popover()!));
+    await answer(double.pending("runWorkbench"), { requestId: "r", operationId: "o", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "cherry-pick", head: { state: "branch", target: "refs/heads/main", oid: B }, refs: [], operationState: "cherry-picking", unmerged: 0, outputTail: "empty" } });
+    expect(statusBar()).toContain("The cherry-pick stopped. Read the Git output, then select an action in the Notices band. If the commit makes no change, select Skip commit.");
+  });
+
   test("the origin check box starts unchecked, and a change drops the token and reviews again", async () => {
     const double = await openPick();
     await answer(double.pending("reviewWorkbench"), reviewed("cherry-pick", several()));

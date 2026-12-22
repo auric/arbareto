@@ -632,7 +632,7 @@ describe("the focus after the last conflicted file is resolved", () => {
 describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062)", () => {
   const G47A = "Skip leaves the current commit out. Git goes on with the next commit.";
   const G48 = "Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch.";
-  const CHANGED = "The cherry-pick changed after the review. Nothing changed.";
+  const CHANGED = "The repository changed before the action started. Arbareto changed nothing. Try again.";
   const footer = () => text(document.querySelector("footer")!);
   const review = (action: "abort" | "continue" | "skip", token = TOKEN, commit = { objectId: oid(77), subject: "Fix parser" as string | null }) =>
     succeeded({ action, plan: { remotes: [], operationState: "cherry-picking", sequence: true, ...(action === "skip" ? { skippedCommit: commit } : {}) }, syncReviewToken: token });
@@ -781,7 +781,7 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
       sync: async () => ((id = "two"), STALE),
     };
     const Probe = () => {
-      hook = useSync({ bridge: bridge as never, target: () => ({ repositoryId: id, repositoryGeneration: 1 }), repositoryId: "one", headTarget: undefined, headOid: undefined, onOperation: () => {}, onRefused: () => {}, onEnded: () => {}, operationState: "cherry-picking" });
+      hook = useSync({ bridge: bridge as never, target: () => ({ repositoryId: id, repositoryGeneration: 1 }), repositoryId: "one", worktreeKey: "one", headTarget: undefined, headOid: undefined, onOperation: () => {}, onRefused: () => {}, onEnded: () => {}, operationState: "cherry-picking" });
       return null;
     };
     await act(async () => root.render(<Probe />));
@@ -803,13 +803,13 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
     expect(second.double.pending("approveTrust")!.args[1]).toEqual({ action: "cherry-pick" });
   });
 
-  // The rebase, revert, and single cherry-pick forms keep their stale line and send no second review.
+  // The rebase, revert, and single cherry-pick forms show the shared stale text and send no second review.
   for (const [state, label, confirm] of [
     ["rebasing", "Abort rebase…", "Abort rebase"],
     ["reverting", "Abort revert…", "Abort revert"],
     ["cherry-picking", "Abort cherry-pick…", "Abort cherry-pick"],
   ] as const) {
-    test(`${state} without a sequence: a stale Abort keeps its coded line and asks no second time`, async () => {
+    test(`${state} without a sequence: a stale Abort shows the shared text and asks no second time`, async () => {
       const { double } = await open(state);
       await click(button(label, row()!));
       await answer(double.pending("reviewSync"), succeeded({ action: "abort", plan: { remotes: [], operationState: state }, syncReviewToken: TOKEN }));
@@ -818,7 +818,7 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
       await settle();
       expect(double.count("reviewSync")).toBe(1);
       expect(dialog()).toBeNull();
-      expect(footer()).toContain("STALE_REVIEW");
+      expect(footer()).toContain(CHANGED);
     });
   }
 });

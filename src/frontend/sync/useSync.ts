@@ -49,8 +49,6 @@ const isReviewed = (value: unknown): value is Reviewed => isObject(value) && isO
 const PUSHING: readonly SyncAction[] = ["push", "force-push"];
 type Confirmed = "abort" | "skip";
 type Stopped = NonNullable<ConflictPlan["operationState"]>;
-/** Feature 017 FR-061: the status text of a sequence action that the service refused as stale. */
-const SEQUENCE_CHANGED = "The cherry-pick changed after the review. Nothing changed.";
 const CLEARS_MODE: readonly SyncAction[] = ["pull", "integrate", "abort", "continue", "skip"];
 
 export type UseSyncOptions = {
@@ -118,7 +116,8 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   const oid = useRef(headOid);
   oid.current = headOid;
 
-  async function start(action: SyncAction, plan: Plan, token: string) {
+  /** Resolves with true when a stale Skip or Abort of a cherry-pick sequence needs a new review. */
+  async function start(action: SyncAction, plan: Plan, token: string): Promise<boolean> {
     const t = target();
     if (t === null) return false;
     let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan) }, progress: null, response: null };
@@ -152,18 +151,17 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       if (integrated) setNotice((n) => (n === null ? n : { ...n, kind: "pulled", stopped: undefined }));
       else if (integration?.state === "stopped") setNotice((n) => (n === null ? n : { ...n, kind: "rejected", stopped: integration.operation }));
     }
-    if (left) return;
+    if (left) return false;
     // Data-model §7: only `mode-required` asks. Its outcome is `succeeded`, and no integration ran.
     if (action === "pull" && response.state === "succeeded" && result.integration?.state === "mode-required" && oid.current !== undefined) setModeChoice({ oid: oid.current });
     onEnded(response);
-    // Another repository can open while the action runs. Its state gets no review.
-    return stale && target()?.repositoryId === t.repositoryId;
+    return response.code === "STALE_REVIEW" && plan.sequence === true && (action === "skip" || action === "abort");
   }
 
   const sendReview = (payload: ReviewPayload) => reviewHere(target, (t) => bridge.reviewSync(t, payload), syncTrust(payload.action, operationState), askTrust);
 
-  /** Resolves with the review response when the review refused, else with null. */
-  async function run(payload: ReviewPayload): Promise<BridgeResponse | null> {
+  /** Resolves with the review response when the review refused, else with null. `ask`: Skip of a sequence also asks. */
+  async function run(payload: ReviewPayload, ask = false): Promise<BridgeResponse | null> {
     const t = target();
     if (t === null || busy.current.has(t.repositoryId)) return null;
     busy.current.add(t.repositoryId);
@@ -211,19 +209,21 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         setConflictConfirm({ action: confirmed, plan: plan as Plan & { operationState: Stopped }, token });
         return null;
       }
-      await start(payload.action, plan, token);
-      return null;
+      if (!(await start(payload.action, plan, token))) return null;
+      busy.current.delete(t.repositoryId);
+      return await run(payload, true);
     } finally {
       busy.current.delete(t.repositoryId);
     }
   }
 
-  /** Starts a reviewed plan. A second start in one repository while one runs does nothing. */
+  /** Starts a reviewed plan. A second start in one repository while one runs does nothing. A stale Skip or Abort of a sequence reviews again and asks. */
   async function startOnce(action: SyncAction, plan: Plan, token: string) {
     const id = target()?.repositoryId;
     if (id === undefined || busy.current.has(id)) return;
     busy.current.add(id);
-    await start(action, plan, token).finally(() => busy.current.delete(id));
+    const again = await start(action, plan, token).finally(() => busy.current.delete(id));
+    if (again) await run({ action } as ReviewPayload, true);
   }
 
   return {

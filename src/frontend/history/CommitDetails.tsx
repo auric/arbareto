@@ -34,14 +34,14 @@ const HIDDEN = /\r(?!\n)|[^\P{Cc}\t\n\r]|\p{Bidi_Control}/gu;
 const visibleText = (text: string) => text.replace(HIDDEN, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase().padStart(2, "0")}}`);
 
 /** Equal name bytes and equal email bytes. A replacement character stands for unknown bytes, so it proves nothing. */
-const samePerson = ({ author, committer, invalidUtf8 }: Pick<ViewRow, "author" | "committer" | "invalidUtf8">) => invalidUtf8 === false && author!.name === committer!.name && author!.email === committer!.email;
+const samePerson = ({ author, committer }: Pick<ViewRow, "author" | "committer">) => author!.name === committer!.name && author!.email === committer!.email && !`${author!.name}${author!.email}`.includes("\uFFFD");
 
 function Person({ person, seconds, dateFormat }: { person?: HistoryRow["author"]; seconds: number; dateFormat: Intl.DateTimeFormat }) {
   return (
     <dd className="flex flex-wrap gap-x-2 break-words">
       {person === undefined ? null : (
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          {person.name} &lt;{person.email}&gt;
+          {visibleText(person.name)} &lt;{visibleText(person.email)}&gt;
         </span>
       )}
       <time dateTime={isoText(seconds)}>{dateFormat.format(seconds * 1000)}</time>

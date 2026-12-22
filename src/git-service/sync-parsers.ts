@@ -574,3 +574,15 @@ export function decidePull(input: PullInput): PullDecision {
   if (!diverged && ff === "--ff") return { kind: "fast-forward", source };
   return { kind: "merge", ff, source };
 }
+
+// Git finds a file with `core.ignoreCase`, so on a file system without case a tracked file answers for a path that differs only in ASCII case (name-hash.c `index_file_exists`). Such a path is no untracked file.
+// `stdout`: `ls-files -z -t --cached --others` of `entries` in any case. `?` marks an untracked file, which counts, as on a file system with case.
+export function withoutCaseTwins(entries: readonly string[], stdout: Uint8Array): string[] | "malformed" {
+  const records = Buffer.from(stdout).toString("latin1").split("\0");
+  if (records.pop() !== "" || !records.every((record) => /^[HSM?] [^]/.test(record))) return "malformed";
+  const fold = (path: string) => path.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const others = new Set(records.filter((record) => record[0] === "?").map((record) => fold(record.slice(2))));
+  const tracked = records.filter((record) => record[0] !== "?").map((record) => record.slice(2));
+  const twins = new Map(tracked.map((path) => [fold(path), path]));
+  return entries.filter((path) => others.has(fold(path)) || !twins.has(fold(path)) || tracked.includes(path));
+}

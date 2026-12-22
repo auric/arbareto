@@ -531,30 +531,34 @@ async function laterCommits(ctx: ObserveContext, later: Pick<Todo, "picks" | "ma
   return { value: Buffer.from(lines.join("")) };
 }
 
-// Feature 010 FR-044: the reset of Skip and Abort replaces an ignored file at a path that it restores, and it deletes a nested repository in an ignored folder. Git refuses an untracked file.
-// `reset`: the commit that the reset restores (null: HEAD), and the unmerged paths, whose files the reset removes first. Null: Continue, which resets nothing.
-// `later`: the commits that Git applies after the step. An untracked file in their way refuses nothing, because Git stops there and keeps it. `laterUnchecked`: no fact names all files that they replace.
-async function replacedFiles(ctx: ObserveContext, reset: { target: string | null; unmerged: readonly string[] } | null, later: Pick<Todo, "picks" | "mainline" | "unchecked"> | null): Promise<Fact<{ ignoredReplaced?: number; laterUnchecked?: true }> | Observation> {
+// Feature 010 FR-044: the reset of Skip and Abort replaces an ignored file at a path that it restores, and it deletes a repository in a folder. Git refuses an untracked file, or a hard reset deletes it.
+// `reset`: the commit that the reset restores (null: HEAD), and the unmerged paths, whose files the reset replaces. `hard`: the reset of a rebase. Null: Continue, which resets nothing.
+// `later`: the commits that Git applies after the step. `laterUnchecked`: no fact names all files that they replace.
+async function replacedFiles(ctx: ObserveContext, reset: { target: string | null; hard: boolean; unmerged: readonly string[] } | null, later: Pick<Todo, "picks" | "mainline" | "unchecked"> | null): Promise<Fact<{ ignoredReplaced?: number; laterUnchecked?: true }> | Observation> {
   // `switch.ts` registers its actions in a module that loads this one first, so a static import fails.
-  const { inTheWayCheck, laterCheck } = await import("./switch");
-  const gone = new Set(reset?.unmerged);
-  // Tracked entries are never in the way here, so `gone` omits the read of the assume-unchanged entries.
-  const way = reset === null ? { value: { ignored: 0, replaced: [] } } : await inTheWayCheck(ctx, [restoredPathsArgs(reset.target, ctx.workspace.objectFormat)], true, gone);
-  if ("refused" in way) return way.refused === "UNTRACKED_IN_WAY" ? { refused: way.refused, way: way.result as unknown as { paths: string[]; more: number } } : { code: way.result?.reason === "limit" ? "OUTPUT_LIMIT" : "UNSUPPORTED_REPOSITORY" };
-  if (!("value" in way)) return way;
+  const { inTheWayCheck, replacedCheck } = await import("./switch");
+  const listing = (types: boolean) => (reset === null ? null : restoredPathsArgs(reset.target, reset.hard, types, ctx.workspace.objectFormat));
+  const ended = (f: Exclude<Awaited<ReturnType<typeof replacedCheck>>, { value: unknown }>): Observation => {
+    if (!("refused" in f)) return f;
+    return f.refused === "UNTRACKED_IN_WAY" ? { refused: f.refused, way: f.result as unknown as { paths: string[]; more: number } } : { code: f.result?.reason === "limit" ? "OUTPUT_LIMIT" : "UNSUPPORTED_REPOSITORY" };
+  };
+  const step = listing(false);
+  const way = step === null ? { value: { ignored: 0 } } : await inTheWayCheck(ctx, [step], true);
+  if (!("value" in way)) return ended(way);
+  const commits = later === null || later.picks.length === 0 ? { value: new Uint8Array() } : await laterCommits(ctx, later);
+  if (!("value" in commits)) return commits;
+  const check = commits.value === null ? null : await replacedCheck(ctx, listing(true), commits.value, reset?.unmerged ?? []);
   let ignored = way.value.ignored;
   let unchecked = later?.unchecked === true;
-  if (later !== null && later.picks.length > 0) {
-    const commits = await laterCommits(ctx, later);
-    if (!("value" in commits)) return commits;
-    const check = commits.value === null ? null : await laterCheck(ctx, commits.value, new Set([...gone, ...way.value.replaced]));
-    if (check !== null && "stop" in check) return check;
-    // A bound of the check must not refuse a step that Git can do. A nested repository goes with its ignored folder.
-    if (check === null || !("value" in check)) unchecked = true;
-    else {
-      ignored += check.value.ignored;
-      unchecked ||= check.value.unsure > 0 || check.value.nested !== null;
-    }
+  if (check !== null && "value" in check) {
+    const { sure, unsure } = check.value;
+    if (sure.repositories !== null) return { refused: "UNTRACKED_IN_WAY", way: sure.repositories };
+    ignored = sure.ignored;
+    unchecked ||= unsure.ignored > 0 || unsure.repositories !== null;
+  } else {
+    if (check !== null && (later === null || "stop" in check)) return ended(check);
+    // A bound of the check must not refuse a step that Git can do.
+    unchecked = true;
   }
   return { value: { ...(ignored === 0 ? {} : { ignoredReplaced: ignored }), ...(unchecked ? { laterUnchecked: true } : {}) } };
 }
@@ -731,7 +735,7 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
   if (skipped !== null && !("value" in skipped)) return skipped;
   const target = action === "abort" ? await abortTarget(ctx, state, none.sequence === true) : { value: null };
   if (!("value" in target)) return target;
-  const replaced = await replacedFiles(ctx, { target: target.value, unmerged: discards.value.unmerged }, later);
+  const replaced = await replacedFiles(ctx, { target: target.value, hard: state === "rebasing", unmerged: discards.value.unmerged }, later);
   if (!("value" in replaced)) return replaced;
   const lost = [...new Set([...discards.value.paths, ...hidden.value])].sort();
   const guard = { ...read.value, ...(lost.length === 0 ? {} : { discards: lost }), ...replaced.value };

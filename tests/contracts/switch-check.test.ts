@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
 import type { FileFact } from "../../src/contracts/channel";
 import { DISCARD_CHECK_PATHS } from "../../src/contracts/limits";
-import { assumedOf, discardCandidates, ignoredFilesOf, ignoreRead, inTheWay, IN_THE_WAY_PATHS, nestedVerdict, sortFacts, untrackedOf, withoutCaseTwins } from "../../src/git-service/switch-check";
+import { assumedOf, discardCandidates, ignoredFilesOf, ignoreRead, inTheWay, IN_THE_WAY_PATHS, nestedVerdict, sortFacts, untrackedOf } from "../../src/git-service/switch-check";
 
 printOrigin("../../src/git-service/switch-check.ts", import.meta.dir);
 
@@ -241,15 +241,7 @@ describe("check-ignore (research.md R21 F1)", () => {
 
 // Feature 010 research.md R2 P18: `ls-files -z --others --ignored` prints a nested repository as its folder with a trailing `/`.
 describe("ignored files below the folders in the way", () => {
-   // git-ls-files(1) `-t`. The same name alone is an unmerged entry, which has no stage-0 entry.
-  test("withoutCaseTwins drops a path only when a tracked file differs in ASCII case and no untracked file has the name", () => {
-    expect(withoutCaseTwins(["KEEP.txt", "new.txt", "f.txt", "Two"], raw("H keep.txt\0? New.txt\0M f.txt\0M f.txt\0H two\0? Two\0"))).toEqual(["new.txt", "f.txt", "Two"]);
-    expect(withoutCaseTwins(["\u00c9"], raw("H \u00e9\0"))).toEqual(["\u00c9"]);
-    expect(withoutCaseTwins(["a"], raw(""))).toEqual(["a"]);
-    for (const text of ["H a", "X a\0", "H\0"]) expect(withoutCaseTwins(["a"], raw(text))).toBe("malformed");
-  });
-
- test("files count, and a record with a trailing slash names a nested repository", () => {
+  test("files count, and a record with a trailing slash names a nested repository", () => {
     expect(ignoredFilesOf(["x"], raw("x/a.txt\0x/z/w.txt\0"))).toEqual({ files: 2, nested: [] });
     expect(ignoredFilesOf(["x"], raw("x/\0"))).toEqual({ files: 0, nested: ["x"] });
     expect(ignoredFilesOf(["x", "y"], raw("x/plain.txt\0x/sub/\0y/b\0"))).toEqual({ files: 2, nested: ["x/sub"] });

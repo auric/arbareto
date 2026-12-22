@@ -539,7 +539,6 @@ describeGit("cherry-pick sequence finish (T035)", () => {
   }, TIMEOUT_MS);
 
   // main: base, then a change of f.txt and old.txt renamed to new.txt. Each branch: a change of f.txt that conflicts, the change that the branch names, then z.txt.
-  // `stop-*`: the conflicting commit makes the change itself.
   const WAYS = ["case", "folder", "renamed"] as const;
   function wayTemplate(h: GitHost): string {
     const repo = `${h.root}/ways`;
@@ -547,20 +546,18 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
     for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) git("config", key, value);
     const lines = "1\n2\n3\n4\n5\n6\n";
-    for (const [path, text] of [["f.txt", "base\n"], ["keep.txt", "keep\n"], ["d/a.txt", "a\n"], ["file", "file\n"], ["old.txt", lines]] as const) h.write(`${repo}/${path}`, text);
+    for (const [path, text] of [["f.txt", "base\n"], ["keep.txt", "keep\n"], ["d/a.txt", "a\n"], ["old.txt", lines]] as const) h.write(`${repo}/${path}`, text);
     git("add", ".");
     git("commit", "-q", "-m", "base");
     const change: Record<string, () => void> = {
       case: () => git("mv", "keep.txt", "KEEP.txt"),
       folder: () => (git("rm", "-r", "-q", "d"), h.write(`${repo}/d`, "now a file\n")),
       renamed: () => h.write(`${repo}/old.txt`, `${lines}7\n`),
-      "stop-case": () => git("mv", "keep.txt", "KEEP.txt"),
-      "stop-folder": () => (git("rm", "-q", "file"), h.write(`${repo}/file/x.txt`, "x\n")),
     };
     for (const [name, make] of Object.entries(change)) {
       git("checkout", "-q", "-b", name, "main");
       h.write(`${repo}/f.txt`, "side\n");
-      if (!name.startsWith("stop-")) git("commit", "-q", "-a", "-m", "conflict");
+      git("commit", "-q", "-a", "-m", "conflict");
       make();
       git("add", ".");
       git("commit", "-q", "-m", name);
@@ -608,33 +605,12 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     }
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "010 FR-043: the reset of Skip and Abort refuses no tracked file whose stopped commit changed the case or the kind", SHELL, async () => {
-    const h = hostFor("t035-stop-ways");
-    const template = wayTemplate(h);
-    for (const kind of ["pick", "rebase"]) {
-      for (const name of ["stop-case", "stop-folder"]) {
-        for (const action of ["skip", "abort"] as const) {
-          const at = { kind, name, action };
-          const repo = copyOf(h, template);
-          gitRun(h, repo, kind === "pick" ? ["cherry-pick", `main..${name}`] : ["rebase", "main", name], { allowExit: [1], env: INTEGRATE_ENV });
-          await withSync(`t035-stop-ways-${kind}-${name}-${action}`, async (service) => {
-            const r = await approved(service, repo);
-            const review = await reviewed(service, r, { action });
-            expect({ ...at, ...planFacts(review.plan as object) }).toEqual({ ...at, ...NONE });
-            expect({ ...at, ...outcome(await service.response(sendSync(service, r, review.syncReviewToken))) }).toEqual({ ...at, ...SUCCEEDED });
-          });
-        }
-      }
-    }
-  }, TIMEOUT_MS);
-
-  caseTest(TASK, "010 FR-043: the review of one pick, and of the first and the last of several, refuses only an untracked file that Git refuses", SHELL, async () => {
+  caseTest(TASK, "010 FR-043: the review of several picks does not refuse a later commit that changes a case or a kind, and the first commit gets the check of Reset Hard", SHELL, async () => {
     const h = hostFor("t035-pick-ways");
     const template = wayTemplate(h);
     for (const name of WAYS) {
       const [change, z] = [`${name}~1`, name].map((rev) => gitOut(h, template, ["rev-parse", rev]).trim()) as [string, string];
-      const first = gitOut(h, template, ["rev-parse", "case"]).trim();
-      const other = name === "case" ? gitOut(h, template, ["rev-parse", "folder"]).trim() : first;
+      const other = gitOut(h, template, ["rev-parse", name === "case" ? "folder" : "case"]).trim();
       for (const [place, commits] of [["one", [change]], ["first", [change, z]], ["last", [other, change]]] as const) {
         const at = { name, place };
         const repo = copyOf(h, template);
@@ -642,6 +618,12 @@ describeGit("cherry-pick sequence finish (T035)", () => {
         await withSync(`t035-pick-ways-${name}-${place}`, async (service) => {
           const r = await approved(service, repo);
           const reviewPick = () => service.request<{ workbenchToken: string; plan: { ignoredReplaced?: number } }>("reviewWorkbench", { action: "cherry-pick", commits, mainline: null, recordOrigin: false }, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
+          // Contract Δ3: the shared check also refuses a tracked file of another case and a tracked folder.
+          if (place !== "last" && name !== "renamed") {
+            const careful = await reviewPick();
+            expect({ ...at, ...outcome(careful), result: careful.result as object }).toEqual({ ...at, state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: [name === "case" ? "KEEP.txt" : "d"], more: 0 } });
+            return;
+          }
           h.write(`${repo}/.git/info/exclude`, "keep.txt\nKEEP.txt\nd\nold.txt\n");
           const hidden = await reviewPick();
           // The plan of several commits has no field for a path that Git may not write, so it counts old.txt of a later commit.

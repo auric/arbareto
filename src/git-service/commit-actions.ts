@@ -15,7 +15,7 @@ import { latin1 } from "./read-steps";
 import { revCount, subjectsOf, unavailable, type Refused } from "./ref-facts";
 import type { Workspace } from "./registration";
 import type { Head } from "./snapshot";
-import { detachCommit, detachCommits, inTheWayCheck, laterCheck, trackedStatus } from "./switch";
+import { detachCommit, detachCommits, inTheWayCheck, replacedCheck, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
 import { copyRefs, indexMatches, indexState, readOut, refKey, stepTree, trackedChanges } from "./sync-review";
@@ -294,22 +294,21 @@ async function pickGraph(ctx: ObserveContext, commits: string[]): Promise<Fact<{
 }
 
 // Git refuses the first commit over an untracked file, and it replaces an ignored file. The computed step names the exact paths, also when HEAD renamed a file or a folder.
-// At a later commit, Git stops and keeps an untracked file, so the review only counts the ignored files.
+// At a later commit, Git stops and keeps an untracked file, but it deletes a submodule or a nested repository with no stop.
 // shortcut: the plan has no field for `unsure`, so the count includes it; add one when a user meets a wrong count.
 async function pickWay(ctx: ObserveContext, head: string, base: string, theirs: string, later: readonly string[]): Promise<Fact<Pick<PickPlan, "ignoredReplaced">> | Refused> {
   const step = await stepTree(ctx, base, theirs);
   if (!("value" in step)) return step;
   if (step.value === null) return { code: "GIT_FAILED" };
-  const way = await inTheWayCheck(ctx, [changedPathsArgs(head, step.value.tree, ctx.workspace.objectFormat)], true, new Set());
+  const listing = changedPathsArgs(head, step.value.tree, ctx.workspace.objectFormat);
+  const way = await inTheWayCheck(ctx, [listing], true);
   if (!("value" in way)) return way;
-  let { ignored } = way.value;
-  if (later.length > 0) {
-    const rest = await laterCheck(ctx, new TextEncoder().encode(later.map((line) => `${line}\n`).join("")), new Set(way.value.replaced));
-    if (!("value" in rest)) return rest;
-    // Git deletes a nested repository with its ignored folder, and it does not stop there.
-    if (rest.value.nested !== null) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...rest.value.nested } };
-    ignored += rest.value.ignored + rest.value.unsure;
-  }
+  const check = await replacedCheck(ctx, listing, new TextEncoder().encode(later.map((line) => `${line}\n`).join("")), []);
+  if (!("value" in check)) return check;
+  const { sure, unsure } = check.value;
+  const repositories = sure.repositories ?? unsure.repositories;
+  if (repositories !== null) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...repositories } };
+  const ignored = sure.ignored + unsure.ignored;
   return { value: ignored === 0 ? {} : { ignoredReplaced: ignored } };
 }
 

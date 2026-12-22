@@ -10,6 +10,7 @@ import {
   holdsExec,
   parseSequencerOptions,
   todoPicks,
+  withoutCaseTwins,
   parseAheadBehind,
   parsePushPorcelain,
   parsePushRecord,
@@ -445,4 +446,12 @@ describe("exec lines of a rebase todo", () => {
   const no = ["# exec true\n", "pick 1234 exec\n", "execute true\n", "xx true\n", "  # x true\n", "edit 1234 x\n", "", "\n\n", "break\n", "e 1234 a\n"];
   for (const text of yes) test(`${JSON.stringify(text)} holds an exec line`, () => expect(exec(text)).toBe(true));
   for (const text of no) test(`${JSON.stringify(text)} holds no exec line`, () => expect(exec(text)).toBe(false));
+});
+
+// git-ls-files(1) `-t`. The same name alone is an unmerged entry, which has no stage-0 entry.
+test("withoutCaseTwins drops a path only when a tracked file differs in ASCII case and no untracked file has the name", () => {
+  expect(withoutCaseTwins(["KEEP.txt", "new.txt", "f.txt", "Two"], bytes("H keep.txt\0? New.txt\0M f.txt\0M f.txt\0H two\0? Two\0"))).toEqual(["new.txt", "f.txt", "Two"]);
+  expect(withoutCaseTwins(["\u00c9"], Buffer.from("H \u00e9\0", "latin1"))).toEqual(["\u00c9"]);
+  expect(withoutCaseTwins(["a"], bytes(""))).toEqual(["a"]);
+  for (const text of ["H a", "X a\0", "H\0"]) expect(withoutCaseTwins(["a"], bytes(text))).toBe("malformed");
 });

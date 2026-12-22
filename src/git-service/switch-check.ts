@@ -139,23 +139,6 @@ export function untrackedOf(entries: readonly string[], stdout: Uint8Array, obje
   return entries.filter((path) => !tracked.has(path));
 }
 
-// Git finds a file with `core.ignoreCase`, so on a file system without case a tracked file answers for a path that differs only in ASCII case (name-hash.c `index_file_exists`). Such a path is no untracked file.
-// `stdout`: `ls-files -t --cached --others` of `entries` in any case. An untracked file of that name counts, as on a file system with case.
-export function withoutCaseTwins(entries: readonly string[], stdout: Uint8Array): string[] | "malformed" {
-  const records = fields(stdout);
-  if (records === null) return "malformed";
-  const fold = (path: string) => path.replace(/[A-Z]/g, (c) => c.toLowerCase());
-  const tracked = new Map<string, string[]>();
-  const others = new Set<string>();
-  for (const record of records) {
-    if (!/^[HSM?] [^]/.test(record)) return "malformed";
-    const path = record.slice(2);
-    if (record[0] === "?") others.add(fold(path));
-    else tracked.set(fold(path), [...(tracked.get(fold(path)) ?? []), path]);
-  }
-  return entries.filter((path) => others.has(fold(path)) || !tracked.get(fold(path))?.some((twin) => twin !== path));
-}
-
 // git-ls-files(1) `-t` and `-v`: each record is a tag, a space, and the path. A lowercase tag marks the assume-unchanged bit.
 // The read lists index entries only, so the tags are `H`, `S`, and `M`. `reset --hard` rewrites a changed `h` entry and keeps a skip-worktree entry (feature 010 research.md R2 P19).
 // The result holds each path whose tag `marks` holds: the `h` paths by default.

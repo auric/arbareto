@@ -682,7 +682,7 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
       const r = await approved(service, repo);
       const review = await reviewed(service, r, { action: "abort" });
       const isArgs = (args: readonly string[]) => (call: { arguments: readonly string[] }) => call.arguments.length === args.length && call.arguments.every((a, i) => a === args[i]);
-      const [index, refs, restored] = [isArgs(indexStageArgs()), isArgs(syncRefsArgs()), isArgs(restoredPathsArgs(null, "sha1"))];
+      const [index, refs, restored] = [isArgs(indexStageArgs()), isArgs(syncRefsArgs()), isArgs(restoredPathsArgs(null, false, true, "sha1"))];
       const from = service.runner.calls.length;
       // The new review of the run reads the index too, and it ends with the `restored` read. The target is the index read after it.
       const release = siblingDeadline(service, (call) => index(call) && service.runner.calls.slice(from).some(restored), refs);

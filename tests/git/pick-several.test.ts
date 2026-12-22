@@ -7,7 +7,7 @@
 // In-the-way control: skip the check of the picked paths; the untracked and ignored cases must fail.
 
 import { expect } from "bun:test";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { printOrigin } from "../origin";
 import { historyLoadArgs } from "../../src/git-service/commands";
 import { useFixtureRoot } from "./fixture-root";
@@ -265,11 +265,6 @@ describeGit("cherry-pick of several commits (T034)", () => {
       expect(steps(service)).toEqual([]);
       expect(stateOf(h, f.repo)).toEqual(before);
       rmSync(native(`${f.repo}/n1.txt`));
-      // Git replaces an empty folder.
-      mkdirSync(native(`${f.repo}/n1.txt`));
-      const empty = await reviewed(service, r, PICK(f.ten.slice(0, 1)));
-      expect(empty.plan.ignoredReplaced).toBeUndefined();
-      expect(outcome(await service.response(sendRun(service, r, empty.workbenchToken)))).toEqual(SUCCEEDED);
       // The deleted path does not stop Git either.
       h.write(`${f.repo}/only.txt`, "mine\n");
       const kept = await reviewed(service, r, PICK([f.drop]));

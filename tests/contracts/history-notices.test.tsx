@@ -57,14 +57,15 @@ async function mount(options: FakeOptions) {
   let rowsFailure: { state: "rejected" | "failed"; code: string } | null = null;
   // `holdRows`: the reads that locate a row wait for it.
   let rowsHold: Promise<void> | null = null;
-  const readHistoryRows: typeof fake.bridge.readHistoryRows = async (...args) => (args[1].text === "none" && (await rowsHold), rowsFailure !== null && args[1].text === "none" ? ({ requestId: "r", ...rowsFailure } as never) : fake.bridge.readHistoryRows(...args));
+  let locates = 0;
+  const readHistoryRows: typeof fake.bridge.readHistoryRows = async (...args) => (args[1].text === "none" && (locates++, await rowsHold), rowsFailure !== null && args[1].text === "none" ? ({ requestId: "r", ...rowsFailure } as never) : fake.bridge.readHistoryRows(...args));
   const view = createHistoryView({ ...fake.bridge, openHistory, readHistoryRows }, TARGET);
   const scopes: string[] = [];
   const host = await show(<HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={(scope) => void scopes.push(scope)} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
-  return { fake, view, host, list, scopes, setHead: (next: object) => void (head = next), failRows: (next: typeof rowsFailure) => void (rowsFailure = next), holdRows: (next: typeof rowsHold) => void (rowsHold = next) };
+  return { fake, view, host, list, scopes, setHead: (next: object) => void (head = next), failRows: (next: typeof rowsFailure) => void (rowsFailure = next), holdRows: (next: typeof rowsHold) => void (rowsHold = next), locates: () => locates };
 }
 async function run(step: () => Promise<unknown> | unknown) {
   await act(async () => void (await step()));
@@ -367,6 +368,40 @@ describe("contract Δ8: References changed", () => {
       expect(m.view.selectedIndex()).toBe(503);
       await arrow(m.list);
       expect(m.view.getState().selection?.id).toBe(oid(504));
+    });
+
+    test("a held move key during a running filter search has at most one read of the kept commit", async () => {
+      const options: FakeOptions = { total: 1_000, loaded: 1_000, matches: () => true, hold: { search: false } };
+      const m = await mount(options);
+      await run(() => m.view.search("Commit", "filter"));
+      await run(() => m.view.select(oid(500), 500));
+      await act(async () => m.list.focus());
+      options.hold!.search = true;
+      void m.view.refresh(amend);
+      await settle();
+      let release = () => {};
+      m.holdRows(new Promise((resolve) => (release = resolve)));
+      const reads = m.locates();
+      for (let i = 0; i < 30; i++) await arrow(m.list);
+      expect(m.locates()).toBe(reads + 1);
+      m.holdRows(null);
+      await run(release);
+      expect(m.view.selectedIndex()).toBe(503);
+    });
+
+    test("a move key in an ended view without the row of the kept commit opens a new view, as Refresh does", async () => {
+      const m = await mount({ total: 1_000 });
+      await run(() => m.view.select(oid(500), 500));
+      await act(async () => m.list.focus());
+      m.failRows({ state: "rejected", code: "UNKNOWN_TARGET" });
+      await run(() => m.view.refresh(amend));
+      expect(m.view.getState().stale?.code).toBe("UNKNOWN_TARGET");
+      m.failRows(null);
+      const opens = m.fake.of("openHistory").length;
+      await arrow(m.list);
+      expect(m.fake.of("openHistory")).toHaveLength(opens + 1);
+      expect(m.view.getState().stale).toBeNull();
+      expect(m.view.selectedIndex()).toBe(503);
     });
 
     test("a kept commit that is gone after a BUSY row read: the first key states it, the next one starts at the top", async () => {

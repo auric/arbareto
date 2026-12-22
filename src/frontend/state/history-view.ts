@@ -274,6 +274,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   let revealSeq = 0;
   // The code of the last failed `readAt` since the search for the kept row started.
   let rowFailure: string | null = null;
+  // One `placeAgain` runs at a time.
+  let lookingAgain = false;
   let reading = false;
   // True when a pump came while a row read was in flight. Plan.md D6: the latest request wins.
   let pumpMissed = false;
@@ -799,11 +801,15 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** Looks for the kept commit while its row in the shown list is not known. Only a running search shows rows before `open` looks for the commit. */
   async function placeAgain() {
-    if (state.view === null || state.selection === null || state.selection.index === null || selectedIndex() !== null || (state.place?.state === "reading" && !searching())) return;
+    if (lookingAgain || state.view === null || state.selection === null || state.selection.index === null || selectedIndex() !== null || (state.place?.state === "reading" && !searching())) return;
+    // An ended view gives no row, so this does the Refresh of its note.
+    if (state.stale !== null) return open(state.scope, true, state.refs, state.firstParent);
+    lookingAgain = true;
     const view = state.view;
     rowFailure = null;
     set({ place: { state: "reading" } });
     await goToOid(state.selection.id);
+    lookingAgain = false;
     if (view === state.view) endPlace();
   }
 

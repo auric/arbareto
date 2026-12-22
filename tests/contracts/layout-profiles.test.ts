@@ -374,8 +374,8 @@ describe("clamping", () => {
   });
 });
 
-// plan.md "Constrained sizes": the collapsed references heading row, the history list at the reduced pane minimum, and the commit panel heading take their height first.
-// The other panes keep their minima, then shrink: the tray to `trayFieldMin`, and the others to the reduced pane minimum. The work area scrolls only when these minima do not fit.
+// The Commit view shows only the file band, the comparison, and the tray. The history rows take no height there (UX1).
+// The tray shrinks first to `trayFieldMin`, then the comparison to the reduced pane minimum, then the file band to one row. The work area scrolls only when these minima do not fit.
 describe("constrained sizes", () => {
   const input = (width: number, height: number, textScale: number, density: Density, bandRows = 0) => ({ client: { width, height }, textScale, density, bandRows, statusArea: 0 });
 
@@ -385,27 +385,27 @@ describe("constrained sizes", () => {
     expect(metrics("compact", TEXT_225).referencesCollapsed).toBeCloseTo(54.5, 6);
   });
 
-  test("commit panel: the file band and the tray keep their minima, and the comparison takes the rest; remembered sizes do not apply", () => {
+  test("commit panel: the file band keeps three rows, the tray and then the comparison shrink, and the comparison takes the rest; remembered sizes do not apply", () => {
     for (const [width, height, scale, density, bandRows, expected] of [
-      // plan.md example: 568 DIPs hold 32 + 58 + 32 + 82 + 220 + 144.
-      [960, 640, TEXT_100, "compact", 0, { fileBand: 82, tray: 144, comparison: 220, scrolls: false }],
-      [960, 640, TEXT_100, "comfortable", 0, { fileBand: 70, tray: 128, comparison: 220, scrolls: false }],
-      [960, 640, TEXT_100, "compact", 2, { fileBand: 58, tray: 104, comparison: 220, scrolls: false }],
-      // The file band shrinks first, then the tray, then the comparison.
-      [1280, 800, 1.5, "compact", 0, { fileBand: 112, tray: 153, comparison: 238, scrolls: false }],
-      [1280, 800, 1.5, "comfortable", 0, { fileBand: 90, tray: 134, comparison: 240, scrolls: false }],
-      [1280, 800, TEXT_225, "compact", 0, { fileBand: 103, tray: 152.5, comparison: 153, scrolls: false }],
-      // The minima need 61 + 120 + 61 + 120 + 120 + 166 = 648 DIPs, more than the 601 DIP work area.
-      [1280, 800, TEXT_225, "comfortable", 0, { fileBand: 120, tray: 166, comparison: 120, scrolls: true }],
-      // plan.md example: 368 DIPs hold 32 + 58 + 32 + 58 + 103 + 85.
-      [720, 480, TEXT_100, "compact", 0, { fileBand: 58, tray: 85, comparison: 103, scrolls: false }],
-      // plan.md: the minima need 373 DIPs, more than the 356 DIP work area.
-      [720, 480, TEXT_100, "comfortable", 0, { fileBand: 70, tray: 91, comparison: 70, scrolls: true }],
-      // plan.md: the minima need 323 DIPs, more than the 304 DIPs below two band rows.
-      [720, 480, TEXT_100, "compact", 2, { fileBand: 58, tray: 85, comparison: 58, scrolls: true }],
-      // plan.md: the minima need 570.5 and 648 DIPs, more than the 300.5 and 281 DIP work areas.
-      [720, 480, TEXT_225, "compact", 0, { fileBand: 103, tray: 152.5, comparison: 103, scrolls: true }],
-      [720, 480, TEXT_225, "comfortable", 0, { fileBand: 120, tray: 166, comparison: 120, scrolls: true }],
+      // 568 DIPs hold 146 + 278 + 144.
+      [960, 640, TEXT_100, "compact", 0, { fileBand: 146, tray: 144, comparison: 278, scrolls: false }],
+      [1280, 640, TEXT_100, "compact", 1, { fileBand: 146, tray: 144, comparison: 246, scrolls: false }],
+      // The tray shrinks first.
+      [960, 640, TEXT_100, "comfortable", 0, { fileBand: 182, tray: 158, comparison: 220, scrolls: false }],
+      [960, 640, TEXT_100, "compact", 2, { fileBand: 146, tray: 138, comparison: 220, scrolls: false }],
+      [900, 600, TEXT_100, "compact", 1, { fileBand: 146, tray: 90, comparison: 220, scrolls: false }],
+      [1280, 800, 1.5, "compact", 0, { fileBand: 191, tray: 153, comparison: 317, scrolls: false }],
+      [1280, 800, 1.5, "comfortable", 0, { fileBand: 232, tray: 170, comparison: 244, scrolls: false }],
+      // Then the comparison shrinks.
+      [1280, 800, TEXT_225, "compact", 0, { fileBand: 258.5, tray: 152.5, comparison: 209.5, scrolls: false }],
+      [720, 480, TEXT_100, "compact", 0, { fileBand: 146, tray: 85, comparison: 137, scrolls: false }],
+      [720, 480, TEXT_100, "comfortable", 0, { fileBand: 182, tray: 91, comparison: 83, scrolls: false }],
+      [720, 480, TEXT_100, "compact", 2, { fileBand: 146, tray: 85, comparison: 73, scrolls: false }],
+      // Then the file band shrinks toward one row.
+      [900, 600, TEXT_225, "compact", 0, { fileBand: 165, tray: 152.5, comparison: 103, scrolls: false }],
+      // One file row, the constrained tray, and the reduced comparison need 417 and 475 DIPs, more than the 300.5 and 281 DIP work areas.
+      [720, 480, TEXT_225, "compact", 0, { fileBand: 161.5, tray: 152.5, comparison: 103, scrolls: true }],
+      [720, 480, TEXT_225, "comfortable", 0, { fileBand: 189, tray: 166, comparison: 120, scrolls: true }],
     ] as const) {
       expect(chooseProfile({ width, height }, scale, density)).toBe("constrained");
       for (const remembered of [{ fileBand: 128, tray: 192 }, { fileBand: 160, tray: 400 }]) {
@@ -416,6 +416,36 @@ describe("constrained sizes", () => {
         expect(result.scrolls).toBe(expected.scrolls);
         expect(result.tray).toBeGreaterThanOrEqual(metrics(density, scale).trayFieldMin);
       }
+    }
+  });
+
+  test("the file band minimum is the filter row, one heading, and three rows, and it never shrinks below one row", () => {
+    for (const density of DENSITIES) {
+      expect(metrics(density, TEXT_100).commitBandMin).toBe(both(146, 182)(density));
+      for (const scale of [TEXT_100, 1.5, TEXT_225]) {
+        const m = metrics(density, scale);
+        for (let height = 480; height <= 1100; height++) {
+          const area = workAreaHeight({ width: 900, height }, scale, density);
+          const result = clampPanes({ ...input(900, height, scale, density), fileBand: 128, tray: 192 });
+          const rows = (result.fileBand! - 8 - m.button - m.paneHeading) / m.row;
+          expect(rows).toBeGreaterThanOrEqual(1 - 1e-6);
+          if (rows < 3 - 1e-6) expect(result.comparison).toBeCloseTo(m.reducedPaneMin, 6);
+          if (result.comparison < m.constrainedRegionMin - 1e-6) expect(result.tray).toBeCloseTo(m.trayFieldMin, 6);
+          if (!result.scrolls) expect(result.fileBand! + result.tray + result.comparison).toBeCloseTo(area, 6);
+        }
+      }
+    }
+  });
+
+  test("the Conflicted group adds its heading, three rows, and its border: the tray gives way first, and the comparison keeps its minimum", () => {
+    for (const [width, height, bandRows, fileBand, tray, comparison] of [
+      [1024, 768, 1, 257, 144, 263],
+      [1280, 640, 1, 231, 85, 220],
+      [900, 600, 1, 151, 85, 220],
+      [720, 480, 2, 146, 85, 73],
+    ] as const) {
+      const result = clampPanes({ ...input(width, height, TEXT_100, "compact", bandRows), fileBand: 128, tray: 168, conflicts: true });
+      expect(result).toEqual({ fileBand, tray, comparison, scrolls: false });
     }
   });
 

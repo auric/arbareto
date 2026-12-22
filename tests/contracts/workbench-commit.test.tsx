@@ -1308,16 +1308,92 @@ describe("status letters and the Staged block (plan D16, T091)", () => {
     expect(letterOf("r.ts")).toEqual(["R", "text-text"]);
   });
 
-  test("without a shown comparison, the Staged list starts directly below the splitter, with no empty stage bar", async () => {
+  // UX11: the elements and classes that take room in the stage bar. Hidden texts take none.
+  const room = (e: Element): string => (e.hasAttribute("hidden") ? "" : `${e.tagName}.${e.className}(${[...e.children].map(room).join("")})`);
+  const stageBar = () => commitView()!.querySelector<HTMLElement>('[style*="--h-stage-bar"]')!;
+  const stageButton = () => stageBar().querySelector("button")!;
+
+  test("the stage bar keeps its row and its elements when a selection starts, moves by keyboard, and ends (UX11)", async () => {
+    const world = createWorld({ entries: [entry("unstaged", "a.ts", ".M"), entry("unstaged", "b.ts", ".M")] });
+    world.answers.readComparison = undefined;
+    const double = await openCommitView(world);
+    const deliver = async () => {
+      const call = double.calls.filter((c) => c.operation === "readComparison").at(-1)!;
+      const payload = call.args[1] as { snapshotId: string; entryId: string };
+      await answer(call, succeeded({ comparisonId: crypto.randomUUID(), snapshotId: payload.snapshotId, entryId: payload.entryId, scope: "index-to-worktree", completeness: { state: "complete" }, patch: b64(PATCH), hunks: [hunk(0, 1, 4, 1, 5), hunk(1, 10, 2, 11, 3)], support: "supported", fileAction: "stage", remedy: null, fileChange: "modified" }));
+      await settle();
+    };
+    const PENDING = "Stage file is unavailable: Its comparison is still loading.";
+    const bar = stageBar();
+    const before = room(bar);
+    expect(stageButton().textContent).toBe("Stage file (Space)");
+    expect(stageButton().getAttribute("aria-disabled")).toBe("true");
+    expect(describedBy(stageButton())).toBe("Stage file is unavailable: No file is selected.");
+    expect(await hoverTooltip(stageButton())).toContain("No file is selected.");
+    const seen = new Set<string>();
+    const observer = new MutationObserver(() => void seen.add(bar.isConnected ? room(bar) : "gone"));
+    observer.observe(commitView()!, { childList: true, subtree: true, attributes: true });
+    await click(item("Changes", "a.ts"));
+    expect(describedBy(stageButton())).toBe(PENDING);
+    await deliver();
+    expect(stageButton().getAttribute("aria-disabled")).not.toBe("true");
+    await act(async () => item("Changes", "a.ts").focus());
+    await press(item("Changes", "a.ts"), "ArrowDown");
+    expect(item("Changes", "b.ts").getAttribute("aria-selected")).toBe("true");
+    expect(describedBy(stageButton())).toBe(PENDING);
+    await deliver();
+    expect(stageButton().getAttribute("aria-disabled")).not.toBe("true");
+    const field = document.querySelector<HTMLInputElement>('input[aria-label="Filter files"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "a.ts");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    expect(describedBy(stageButton())).toBe("Stage file is unavailable: No file is selected.");
+    observer.disconnect();
+    expect(stageBar()).toBe(bar);
+    expect([...seen]).toEqual([before]);
+  });
+
+  test("without a user size, Changes and Staged share the room beside the stage bar equally", async () => {
     const restore = sizeTrees(600);
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: HTMLElement) { return (this.getAttribute("style") ?? "").includes("--h-stage-bar") ? 40 : own.get!.call(this); } });
     try {
       await openCommitView(createWorld({ entries: board().all }));
-      const staged = commitView()!.querySelector<HTMLElement>('[data-section="staged"]')!;
-      expect(staged.previousElementSibling?.getAttribute("aria-label")).toBe("Resize Changes and Staged");
-      expect(commitView()!.innerHTML).not.toContain("--h-stage-bar");
+      expect(document.querySelector('[role="separator"][aria-label="Resize Changes and Staged"]')!.getAttribute("aria-valuenow")).toBe("280");
     } finally {
       restore();
     }
+  });
+
+  test("the unavailable stage button names the action of the selected row", async () => {
+    const [staged, conflicted] = [entry("staged", "s.ts", "M."), entry("conflicted", "c.ts", "UU")];
+    for (const [row, label] of [[staged, "Unstage file"], [conflicted, "Mark resolved"]] as const) {
+      const host = await render(<ChangesPane entries={[staged, conflicted]} selection={{ entryId: row.entryId, comparisonId: null }} onSelect={() => {}} onFileAction={() => new Promise(() => {})} stageBar={null} stageReason="Its comparison is still loading." />);
+      const idle = host.querySelector('[style*="--h-stage-bar"] button')!;
+      expect(idle.textContent).toBe(`${label} (Space)`);
+      expect(describedBy(idle)).toBe(`${label} is unavailable: Its comparison is still loading.`);
+    }
+  });
+
+  test("in the file band, the Conflicted group takes at most its heading, three rows, and its border; in the lane, 40% (UX1)", async () => {
+    const entries = [entry("conflicted", "c.ts", "UU"), entry("unstaged", "a.ts", ".M")];
+    for (const sideBySide of [true, false]) {
+      const host = await render(<ChangesPane entries={entries} selection={null} onSelect={() => {}} onFileAction={() => new Promise(() => {})} sideBySide={sideBySide} />);
+      const group = host.querySelector<HTMLElement>('[data-section="conflicted"]')!;
+      expect(group.style.maxHeight).toBe(sideBySide ? "calc(var(--h-pane-heading) + 79px)" : "");
+      expect(group.className.includes("max-h-[40%]")).toBe(!sideBySide);
+    }
+  });
+
+  test("the row button of Mark resolved shows the check mark of its menu item, not the plus (UX20d)", async () => {
+    const host = await render(<ChangesPane entries={[entry("conflicted", "c.ts", "UU"), entry("unstaged", "a.ts", ".M")]} selection={null} onSelect={() => {}} onFileAction={() => new Promise(() => {})} />);
+    const icon = (from: Element) => from.querySelector("svg")!.innerHTML;
+    const resolve = icon(button("Mark resolved c.ts", host));
+    expect(resolve).not.toBe(icon(button("Stage file a.ts", host)));
+    await contextMenu(item("Conflicted", "c.ts"));
+    expect(resolve).toBe(icon(menuItem("Mark resolved")));
   });
 });
 

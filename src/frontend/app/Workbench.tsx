@@ -458,7 +458,8 @@ function shownComparison(state: RequestState, staging: Staging | undefined) {
 
 /** The refusal reason of a file action without a `Comparison`: the typed code of the comparison read (contract §3, §9). */
 function noDecisionText(state: RequestState): string {
-  const response = state.comparison;
+  // Until the new read ends, `state.comparison` can hold the read of the previous selection.
+  const response = state.comparison?.entryId === state.selection?.entryId ? state.comparison : null;
   const completeness = (response?.result as { completeness?: { code?: string } } | undefined)?.completeness;
   const code = completeness?.code ?? response?.code ?? response?.state;
   return code === undefined ? NO_DECISION_PENDING : `${NO_DECISION}: ${code}`;
@@ -647,6 +648,7 @@ export function ChangesPaneMount({ state, requests, profile, density, textScale,
         onUntrackedOpen={view === null ? undefined : (untrackedOpen) => workbench.setCommitView(key, { untrackedOpen })}
         files={files}
         submodules={submodules === undefined ? undefined : { work: workOf(submodules.work), change: changeOf(submodules.change) }}
+        stageReason={shown.entry === null ? null : noDecisionText(state)}
         stageBar={
           staging === undefined ? undefined : controls === null ? null : (
             <FileControls
@@ -2135,7 +2137,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // The status area is an empty slot until T138, so it takes no rows here.
   const fit = { client, textScale, density: preferences.density, bandRows, statusArea: 0 };
   const remembered = { ...fit, fileBand: panes.fileBand ?? band.default, tray: panes.tray ?? tray.default };
-  const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined });
+  const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined, conflicts: conflicted > 0 });
   const history = historyFit({ ...fit, referencesShown });
   const content = workArea - bandRows * m.bandRow;
   const detailsBounds = dockBounds("details", { width: client.width, available: content, density: preferences.density, textScale });

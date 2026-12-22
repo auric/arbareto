@@ -40,6 +40,7 @@ export const BUSY_REASON = "A file action is running. Wait for its result.";
 export const cutHeading = (n: number) => `At least ${formatCount(n)} untracked files. Git lists more than Arbareto reads.`;
 export const FILTER_FILES = "Filter files";
 export const NO_FILE_MATCH = "No file matches the filter.";
+export const NO_FILE = "No file is selected.";
 
 /** Feature 003 FR-052: `resolve` is Mark resolved of a Conflicted entry. */
 export type FileDirection = "stage" | "unstage" | "resolve";
@@ -121,8 +122,10 @@ export type ChangesPaneProps = {
   helpLine?: string;
   /** True in a file band: Changes and Staged sit side by side (plan.md "Chosen layout, sizes, and DPI"). */
   sideBySide?: boolean;
-  /** The T202 file controls. The stage bar between Changes and Staged holds them. */
+  /** The T202 file controls. The stage bar between Changes and Staged holds them. With null, the bar keeps its size and shows an unavailable button. */
   stageBar?: ReactNode;
+  /** The reason of that unavailable button while a file is selected. */
+  stageReason?: string | null;
   /** The fixed row height in DIPs (plan.md density table). */
   rowHeight?: number;
   /** Data-model §14: the layout and the Untracked state of the window session. Without them, the pane keeps its own. */
@@ -725,17 +728,26 @@ export function ChangesPane(props: ChangesPaneProps) {
   // Splitter between Changes and Staged: the Staged size in DIPs, measured from the pane, for the window session.
   const [stagedSize, setStagedSize] = useState<number | null>(null);
   const [box, setBox] = useState(0);
+  // Without a user size, the two lists share the room beside the stage bar equally.
+  const bar = useRef<HTMLDivElement>(null);
+  const [barSize, setBarSize] = useState(0);
+  const hasBar = stageBar !== undefined;
   useLayoutEffect(() => {
     const element = body.current;
     if (element === null || typeof ResizeObserver === "undefined") return;
-    const measure = () => setBox(sideBySide ? element.clientWidth : element.clientHeight);
+    const measure = () => {
+      setBox(sideBySide ? element.clientWidth : element.clientHeight);
+      setBarSize((sideBySide ? bar.current?.offsetWidth : bar.current?.offsetHeight) ?? 0);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    if (bar.current !== null) observer.observe(bar.current);
     return () => observer.disconnect();
-  }, [sideBySide]);
+  }, [sideBySide, hasBar]);
   const minPane = rowHeight * 3;
-  const staged = stagedSize ?? Math.round(box / 2);
+  const staged = stagedSize ?? Math.round((box - barSize) / 2);
+  const selectedEntry = selection === null ? undefined : alive.get(selection.entryId);
 
   // The no-match line shows only when no hidden row can match: a collapsed Untracked section creates no rows (spec FR-030).
   const collapsed = rows.changes.some((r) => r.kind === "section" && !r.expanded);
@@ -774,7 +786,13 @@ export function ChangesPane(props: ChangesPaneProps) {
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
           {conflictedCount === 0 ? null : (
             // Plan D15 "Conflict guidance": always expanded, with no collapse control and no layout buttons.
-            <section data-section="conflicted" tabIndex={-1} className="flex max-h-[40%] min-h-0 shrink-0 flex-col border-b border-divider">
+            // In a file band, 40% is less than the heading and one row. The group then takes at most three rows and its border (profiles.ts `conflictedGroup`).
+            <section
+              data-section="conflicted"
+              tabIndex={-1}
+              className={`flex min-h-0 shrink-0 flex-col border-b border-divider ${sideBySide ? "" : "max-h-[40%]"}`}
+              style={sideBySide ? { maxHeight: `calc(var(--h-pane-heading) + ${3 * rowHeight + 1}px)` } : undefined}
+            >
               <ListHeading level={2} label="Conflicted" count={conflictedCount} rowHeight={rowHeight} />
               <TreeList {...listProps("conflicted")} label="Conflicted" layout="flat" cut={false} untrackedCount={0} section={null} fit />
             </section>
@@ -837,10 +855,10 @@ export function ChangesPane(props: ChangesPaneProps) {
           )}
           <TreeList {...listProps("changes")} label="Changes" describedBy={helpId} layout={layout} cut={files?.cut === true} untrackedCount={untrackedCount} section={{ reason: untrackedReason, reasonId: untrackedReasonId, quiet }} />
         </section>
-        {stageBar === undefined || stageBar === null ? null : (
+        {!hasBar ? null : (
           // plan.md "Section minima": one row-button row. In a file band, the bar stands between the two lists.
-          <div className={`flex shrink-0 gap-2 border-divider px-2 ${sideBySide ? "flex-col justify-center border-l" : "items-center border-t"}`} style={{ minHeight: "var(--h-stage-bar)" }}>
-            {stageBar}
+          <div ref={bar} className={`flex shrink-0 gap-2 border-divider px-2 ${sideBySide ? "flex-col justify-center border-l" : "items-center border-t"}`} style={{ minHeight: "var(--h-stage-bar)" }}>
+            {stageBar ?? <IdleStageBar label={ROW_LABEL[selectedEntry === undefined ? "stage" : directionOf(selectedEntry.category)]} reason={selection === null ? NO_FILE : selection.entryId.startsWith(EXTRA_ID) ? STAGE_UNCHANGED : (props.stageReason ?? NO_FILE)} />}
           </div>
         )}
         {box > minPane * 2 ? (
@@ -893,6 +911,25 @@ export function ChangesPane(props: ChangesPaneProps) {
       {revertConfirm === null ? null : (
         <RevertConfirm plan={revertConfirm.plan} hidden={revertConfirm.hidden} finalFocus={() => (revertConfirm.anchor.isConnected ? revertConfirm.anchor : null)} onCancel={() => setRevertConfirm(null)} onConfirm={() => void confirmRevert(revertConfirm)} />
       )}
+    </div>
+  );
+}
+
+/** The stage bar without file controls. The elements match `FileControls`, so the lists keep their size when a selection starts or ends. */
+function IdleStageBar({ label, reason }: { label: string; reason: string }) {
+  const reasonId = useId();
+  return (
+    <div className="flex min-w-0 flex-col gap-1 py-1">
+      <RunningTooltip reason={reason}>
+        <Button variant="outline" size="sm" className="self-start" aria-keyshortcuts="Space" disabled focusableWhenDisabled aria-describedby={reasonId}>
+          {label} (Space)
+        </Button>
+      </RunningTooltip>
+      <p>
+        <span id={reasonId} hidden>
+          {`${label} is unavailable: ${reason}`}
+        </span>
+      </p>
     </div>
   );
 }
@@ -1348,7 +1385,7 @@ const Row = memo(function Row({ row, list, layout, sectionReason, sectionReasonI
       ) : (
         letterMark
       )}
-      {rowButton(`${ROW_LABEL[direction]} ${name}`, direction === "unstage" ? MinusSignIcon : PlusSignIcon, direction === "resolve" ? null : (stageReason?.text ?? null), stageReason?.id)}
+      {rowButton(`${ROW_LABEL[direction]} ${name}`, ROW_ICON[direction], direction === "resolve" ? null : (stageReason?.text ?? null), stageReason?.id)}
     </div>
   );
 });

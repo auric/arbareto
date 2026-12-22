@@ -86,7 +86,7 @@ async function render(node: ReactNode) {
 /** The repository that is open now. */
 let open = TARGET;
 type Mount = { double: Double; ended: unknown[]; closed: number[]; opener: HTMLButtonElement; ops: StatusOperation[] };
-async function mount(action: "merge" | "rebase", fields: { blockedReason?: string | null; operationRunning?: boolean } = {}): Promise<Mount> {
+async function mount(action: "merge" | "rebase", fields: { blockedReason?: string | null; operationRunning?: boolean; askTrust?: IntegratePanelProps["askTrust"] } = {}): Promise<Mount> {
   const double = createDouble();
   const ended: unknown[] = [];
   const closed: number[] = [];
@@ -105,6 +105,7 @@ async function mount(action: "merge" | "rebase", fields: { blockedReason?: strin
       liveTarget={() => open}
       blockedReason={fields.blockedReason ?? null}
       operationRunning={fields.operationRunning ?? false}
+      askTrust={fields.askTrust}
       onOperation={(op) => ops.push(op)}
       onEnded={(response) => ended.push(response)}
       onClose={() => closed.push(1)}
@@ -181,6 +182,14 @@ describe("Merge panel (FR-021, FR-022, plan D5)", () => {
     await answer(review, reviewed(action, plan));
     expect(double.of("runWorkbench").length).toBe(0);
     expect(ops.length).toBe(0);
+  });
+
+  test("a review that needs trust asks nothing after another repository opened", async () => {
+    const asked: string[] = [];
+    const { double } = await mount("merge", { askTrust: async (action) => (asked.push(action), false) });
+    open = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+    await answer(double.pending("reviewWorkbench"), refused("TRUST_REQUIRED"));
+    expect(asked).toEqual([]);
   });
 
   test("Don't commit with a possible fast-forward selects No fast-forward and locks it", async () => {

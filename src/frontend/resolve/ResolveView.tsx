@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { leftRepository, reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { KIND_TEXTS, TEXTS, type Side } from "./texts";
 
 // Feature 004 spec FR-089 to FR-096, plan.md D7 and D15 "P2 regions" and "Resolve view texts", contract Δ3 `choose-side` and `mergetool`, data-model §11.
@@ -172,14 +172,15 @@ export function ResolveView(props: ResolveViewProps) {
 
   async function review(item: Item): Promise<Review | null> {
     if (target === null) return null;
-    const send = () => {
+    const send = (t: StagingTarget) => {
       const now = live.current;
       // A changed selection keeps the IDs of this entry, so the review refuses as stale.
       const same = now.entry.pathBytes === entry.pathBytes;
-      return bridge.reviewWorkbench(now.liveTarget() ?? target, payloadOf(item, same ? now.snapshotId : snapshotId, same ? now.entry.entryId : entry.entryId));
+      return bridge.reviewWorkbench(t, payloadOf(item, same ? now.snapshotId : snapshotId, same ? now.entry.entryId : entry.entryId));
     };
-    const again = reviewOf(await reviewWithTrust(send, WORKBENCH_TRUST[payloadOf(item, snapshotId, entry.entryId).action], props.askTrust));
-    if (leftRepository(props.liveTarget(), target)) return null;
+    const response = await reviewHere(() => live.current.liveTarget() ?? target, send, WORKBENCH_TRUST[payloadOf(item, snapshotId, entry.entryId).action], props.askTrust);
+    if (response === null) return null;
+    const again = reviewOf(response);
     if (again.token === null) say(refusalText(item, again), null);
     return again.token === null ? null : again;
   }

@@ -83,6 +83,7 @@ describe("push panel (FR-016)", () => {
 
   test("Push starts only at the explicit start and sends the chosen destination", async () => {
     const p = await renderPanel();
+    expect([...panel()!.querySelectorAll("form button")].map((b) => text(b))).toEqual(["Cancel", "Push"]);
     await act(async () => radios()[1]!.click());
     await click(button("Push", panel()!));
     expect(p.pushes).toEqual([{ remote: "backup", branch: "feature/x", setUpstream: true }]);
@@ -335,6 +336,18 @@ describe("a push that ends after another repository opened", () => {
     expect(footer()).not.toContain("Push");
     await openOther(double, home, REPO_A);
     expect(footer()).toBe(running);
+  });
+
+  test("a force push review from Push options that ends there opens no question", async () => {
+    const double = await mountWorkbench(workbench, createWorld());
+    await click(button("Push options"));
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => text(i).startsWith("Force push with lease"))!);
+    const review = double.pending("reviewSync")!;
+    expect(review.args[1]).toEqual({ action: "force-push" });
+    await openOther(double, fixtureId(77), "b".repeat(64));
+    await answer(review, succeeded({ action: "force-push", plan: { remotes: ["origin"], destination: DESTINATION, lease: { trackingRef: "refs/remotes/origin/main", expect: oid(9), count: 1, commits: [{ objectId: oid(9), subject: "Sample" }] } }, syncReviewToken: fixtureId(0x103) }));
+    expect(document.querySelector('[role="dialog"], [role="alertdialog"]') === null).toBe(true);
+    expect(double.count("sync")).toBe(0);
   });
 
   test("a review that ends there starts no push", async () => {

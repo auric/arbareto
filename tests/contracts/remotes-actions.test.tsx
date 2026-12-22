@@ -42,6 +42,7 @@ describe("Add form (FR-007, FR-011, FR-012)", () => {
     await click(tool("Add remote"));
     expect(text(page())).toContain("Arbareto does not fetch the new remote. Select Fetch to get its branches.");
     expect(buttons("Cancel", page()).length).toBe(1);
+    expect([...page().querySelectorAll('[data-slot="remote-form"] button')].map((b) => text(b))).toEqual(["Cancel", "Add"]);
     const pending = await submitAddFromOpen(double, "backup", "https://git.example.invalid/b.git");
     expect(pending!.args[1]).toEqual({ action: "remote-change", change: { kind: "add", name: "backup", url: "https://git.example.invalid/b.git" } });
     await answer(pending, reviewed(plan("add", "backup")));

@@ -341,6 +341,11 @@
                     "RELEASE_LINK_UNAVAILABLE",
                     "RELEASE_LINK_OPEN_FAILED",
                     "UNAVAILABLE_LOCAL_BUILD",
+                    "PROGRAM_MISSING",
+                    "FOLDER_MISSING",
+                    "FOLDER_REFUSED",
+                    "START_FAILED",
+                    "SETTINGS_NOT_SAVED",
                     "AMEND_PUSH_REFUSED",
                     "FIXUP_NOT_CONTAINED",
                     "WSL_UNSUPPORTED"
@@ -1059,6 +1064,11 @@
                     "RELEASE_LINK_UNAVAILABLE",
                     "RELEASE_LINK_OPEN_FAILED",
                     "UNAVAILABLE_LOCAL_BUILD",
+                    "PROGRAM_MISSING",
+                    "FOLDER_MISSING",
+                    "FOLDER_REFUSED",
+                    "START_FAILED",
+                    "SETTINGS_NOT_SAVED",
                     "AMEND_PUSH_REFUSED",
                     "FIXUP_NOT_CONTAINED",
                     "WSL_UNSUPPORTED"

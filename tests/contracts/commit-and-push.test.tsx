@@ -33,6 +33,7 @@ afterEach(async () => {
 });
 
 type Call = { operation: string; args: unknown[]; resolve(response: BridgeResponse): void };
+const COMMIT_PUSH = "Commit and push (Ctrl+Shift+Enter)";
 const KEY = "a".repeat(64);
 const TARGET = { repositoryId: fixtureId(1), repositoryGeneration: 1 };
 const HEAD = { state: "branch", target: "refs/heads/main", oid: oid(1) } as const;
@@ -45,14 +46,14 @@ const typeInto = (field: HTMLTextAreaElement, value: string) =>
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-async function tray() {
+async function tray(fields: Record<string, unknown> = {}) {
   const calls: Call[] = [];
   const bridge = contractChecked(new Proxy({}, { get: (_, operation) => (...args: unknown[]) => new Promise<BridgeResponse>((resolve) => calls.push({ operation: String(operation), args, resolve })) }));
   const drafts = createDrafts({ write: async () => "saved", remove: async () => "saved", read: async () => null } as never);
   const pushes: number[] = [];
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const props = { bridge, target: TARGET, snapshotId: fixtureId(0x301), worktreeKey: KEY, drafts, head: HEAD, staged: 1, status: null, requestTrust: async () => true, onPush: () => void pushes.push(1), session: NO_SESSION };
+  const props = { bridge, target: TARGET, snapshotId: fixtureId(0x301), worktreeKey: KEY, drafts, head: HEAD, staged: 1, status: null, requestTrust: async () => true, onPush: () => void pushes.push(1), session: NO_SESSION, ...fields };
   await act(async () => root.render(<CommitTray {...(props as unknown as Parameters<typeof CommitTray>[0])} />));
   await typeInto(host.querySelector("textarea")!, "Fix the parser");
   const reply = async (operation: string, response: BridgeResponse) => {
@@ -71,12 +72,12 @@ describe("Commit and push (FR-038)", () => {
     const t = await tray();
     const labels = [...t.host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? text(b));
     // Feature 020 plan D8: two icon buttons come before Commit.
-    expect(labels.slice(0, 4)).toEqual(["Earlier messages", "Commit options", "Commit (Ctrl+Enter)", "Commit and push"]);
+    expect(labels.slice(0, 4)).toEqual(["Earlier messages", "Commit options", "Commit (Ctrl+Enter)", COMMIT_PUSH]);
   });
 
   test("the push starts only after a succeeded commit", async () => {
     const t = await tray();
-    await click(button("Commit and push", t.host));
+    await click(button(COMMIT_PUSH, t.host));
     await t.reply("readTrust", ok(REPORT));
     await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
     expect(t.pushes).toEqual([]);
@@ -87,12 +88,45 @@ describe("Commit and push (FR-038)", () => {
   for (const state of ["failed", "completed-with-effects", "unknown", "failed-with-effects", "canceled"] as const) {
     test(`a ${state} commit starts no push`, async () => {
       const t = await tray();
-      await click(button("Commit and push", t.host));
+      await click(button(COMMIT_PUSH, t.host));
       await t.reply("readTrust", ok(REPORT));
       await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
       await t.reply("commit", { requestId: "r", operationId: fixtureId(0x201), state, code: state === "unknown" ? "STATE_UNKNOWN" : undefined, result: { commitOid: oid(7) } } as BridgeResponse);
       expect(t.pushes).toEqual([]);
       });
+  }
+
+  // UX15: Ctrl+Shift+Enter takes the path and the conditions of the button.
+  const chord = { ctrlKey: true, shiftKey: true };
+  test("UX15: Ctrl+Shift+Enter in the message field commits with the push review and then pushes; Ctrl+Enter only commits", async () => {
+    const t = await tray();
+    expect(button(COMMIT_PUSH, t.host).getAttribute("aria-keyshortcuts")).toBe("Control+Shift+Enter");
+    const field = t.host.querySelector("textarea")!;
+    await press(field, "Enter", chord);
+    await t.reply("readTrust", ok(REPORT));
+    expect((t.calls.findLast((c) => c.operation === "reviewCommit")!.args[1] as { push?: boolean }).push).toBe(true);
+    await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
+    await t.reply("commit", ok({ commitOid: oid(7) }));
+    expect(t.pushes).toEqual([1]);
+    const plain = await tray();
+    await press(plain.host.querySelector("textarea")!, "Enter", { ctrlKey: true });
+    await plain.reply("readTrust", ok(REPORT));
+    expect(plain.calls.findLast((c) => c.operation === "reviewCommit")!.args[1]).not.toHaveProperty("push");
+  });
+
+  for (const [name, fields, init] of [
+    ["a push reason", { pushReason: "HEAD is detached." }, chord],
+    ["a Commit reason", { staged: 0 }, chord],
+    ["no push action", { onPush: undefined }, chord],
+    ["a key repeat", {}, { ...chord, repeat: true }],
+    ["an IME composition", {}, { ...chord, isComposing: true }],
+  ] as const) {
+    test(`UX15: with ${name}, Ctrl+Shift+Enter starts nothing, also no plain commit`, async () => {
+      const t = await tray(fields);
+      const before = t.calls.length;
+      await press(t.host.querySelector("textarea")!, "Enter", init);
+      expect(t.calls.slice(before).map((c) => c.operation)).toEqual([]);
+    });
   }
 
   test("Commit alone starts no push", async () => {
@@ -110,7 +144,7 @@ describe("Commit and push (FR-038)", () => {
     // Feature 004 T042 (plan.md P5 risk): the Commit view replaces the docked commit panel.
     await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
     await typeInto(document.querySelector("textarea")!, "First commit");
-    const control = button("Commit and push");
+    const control = button(COMMIT_PUSH);
     expect(control.hasAttribute("disabled") || control.getAttribute("aria-disabled") === "true").toBe(false);
     expect(text()).not.toContain("Commit and push: The branch has no commits yet.");
     expect(button("Push").getAttribute("aria-disabled")).toBe("true");
@@ -122,7 +156,7 @@ describe("Commit and push (FR-038)", () => {
     // Feature 004 T042 (plan.md P5 risk): the Commit view replaces the docked commit panel.
     await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
     await typeInto(document.querySelector("textarea")!, "Fix the parser");
-    await click(button("Commit and push"));
+    await click(button(COMMIT_PUSH));
     await answer(double.pending("readTrust"), ok(REPORT));
     await answer(double.pending("reviewCommit"), ok(commitReviewed(fixtureId(0x106))));
     // Contract §8 "Token invalidation": the reconcile read records the new HEAD and advances the generation.
@@ -178,7 +212,7 @@ describe("Commit and push (FR-038)", () => {
     world.entries = [{ ...file, category: "staged" }, staged] as never;
     await answer(double.pending("applyHunk"), succeeded({ lingeringDescendants: 0 }));
     // Commit and push waits for its own reconcile read before the push review, so the read does not block it.
-    expect(disabled(button("Commit and push"))).toBe(false);
+    expect(disabled(button(COMMIT_PUSH))).toBe(false);
     expect(text(document.querySelector('[data-section="composer"]')!)).not.toContain(RECONCILING);
     await syncWaitsForReconcile(double, world, 2);
   });
@@ -361,7 +395,7 @@ describe("Commit and push (FR-038)", () => {
     await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
     const field = document.querySelector("textarea")!;
     await typeInto(field, "Fix the parser");
-    await click(button("Commit and push"));
+    await click(button(COMMIT_PUSH));
     await answer(double.pending("readTrust"), ok(REPORT));
     await answer(double.pending("reviewCommit"), ok(commitReviewed(fixtureId(0x106))));
     await answer(double.pending("commit"), ok({ commitOid: oid(7) }));

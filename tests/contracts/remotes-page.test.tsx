@@ -150,6 +150,7 @@ describe("page states (plan.md UI states)", () => {
     await mountPage(RemotesPage, createRemotesDouble(THREE()), { operationRunning: true });
     expect(page().querySelectorAll('[role="option"]').length).toBe(3);
     for (const label of ["Add remote", "Change URL…", "Prune…", "Remove…"]) expect(tool(label).getAttribute("aria-disabled")).toBe("true");
+    for (const label of ["Add remote", "Prune…"]) expect(document.getElementById(tool(label).getAttribute("aria-describedby")!)?.textContent).toBe(BUSY);
     expect(await hoverTooltip(tool("Add remote"))).toEqual([BUSY]);
   });
 });

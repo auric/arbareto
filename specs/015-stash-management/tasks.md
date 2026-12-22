@@ -577,3 +577,10 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 - [ ] T112 Probe plan.md O-22 in `Ubuntu-26.04`: for a stash without `-u`, run `rev-list --ignore-missing --topo-order -n 1 --stdin` with stdin `W^3`, then the same read without `--ignore-missing`. Repeat with a replace ref on W (replacement parent H only). Record each exit code and the exact stdout. Compare with the T077 probe on Git 2.56.0.windows.2. Local: WSL.
 - [ ] T113 Check plan.md O-23 by a code read: does the runner that History uses reuse a stdout frame buffer after it delivers a frame (`src/git-service/git-runner.ts` and the native runner it calls)? Record the file and line facts. If the runner reuses the buffer, the D9 step 3 frame copy stays required. If not, record that the copy is not necessary and change no code. Local: Windows.
 
+
+## Phase 24: 0.1.9 UX changes (user decision 2026-12-22)
+
+**Source**: the UX audit of 2026-12-22 (local scratch ux-audit). The user approved the list UX1 to UX20i on 2026-12-22. A text marked "Draft" is not approved.
+
+- [ ] T132 [US1] UX20c: Close or Escape in the Stash panel returns to the view from which the user opened it. Cause: the Stash button switches from Commit to History, and the close stays there. Files: `src/frontend/app/Workbench.tsx` and `src/frontend/stash/StashPanel.tsx`. Red test first in `tests/contracts/stash-ui.test.tsx`: open from Commit, then Escape and Close return to Commit; open from History, then both stay in History. Focus returns to the Stash button. Spec: FR-011, FR-034. Plan: D10 "Stash panel"; 004 plan.md D15 "Docked panel". Agent: frontend-implementer. Target: 0.1.9.
+- [ ] T133 [US2] UX20e: do not highlight a History row while the stash details show. Files: `src/frontend/history/HistoryList.tsx` and `src/frontend/app/Workbench.tsx`. The highlight comes back when the commit details show again. Red test first in `tests/contracts/stash-ui.test.tsx`: with a selected stash, no History row has `aria-selected="true"`. Spec: FR-009. Plan: D10 "Stashes group". Agent: frontend-implementer. Target: 0.1.9.

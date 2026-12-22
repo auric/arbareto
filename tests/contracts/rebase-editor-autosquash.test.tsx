@@ -56,7 +56,7 @@ test("the switch asks first on an edited list", async () => {
   await press(list(), "e");
   await click(toggle());
   expect(rows()).toEqual(["1:edit", "2:pick", "3:pick"]);
-  expect(text(dialog()!)).toBe("Discard your changes to the list?Git builds the list again. Your changes are lost.DiscardCancel");
+  expect(text(dialog()!)).toBe("Discard your changes to the list?Git builds the list again. Your changes are lost.CancelDiscard");
   await click(button("Cancel"));
   expect(rows()[0]).toBe("1:edit");
   expect(toggle().getAttribute("aria-checked")).toBe("false");

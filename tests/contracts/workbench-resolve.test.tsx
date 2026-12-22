@@ -408,6 +408,18 @@ describe("Trust ask of the resolve items (plan D12 \"Ask\", spec US6 scenario 5)
     expect(m.double.pending("runWorkbench")!.args[1]).toEqual({ workbenchToken: TOKEN2, start: true });
   });
 
+  test("a trust refusal that arrives after another repository opened asks nothing", async () => {
+    const asks: string[] = [];
+    let open = TARGET;
+    const m = await mount({ liveTarget: () => open, askTrust: async (action) => (asks.push(action), true) });
+    await answerReviews(m.double, chosen("ours"), chosen("theirs"), refused("TRUST_REQUIRED"));
+    await click(button("Open in merge tool", view()));
+    open = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+    await answer(m.double.pending("reviewWorkbench"), refused("TRUST_REQUIRED"));
+    expect(asks).toEqual([]);
+    expect(m.double.of("runWorkbench")).toHaveLength(0);
+  });
+
   test("Choose ours asks with the action resolve, and the second review takes the snapshot of the full read", async () => {
     const asks: string[] = [];
     const NEW_TARGET = { ...TARGET, repositoryGeneration: 2 };

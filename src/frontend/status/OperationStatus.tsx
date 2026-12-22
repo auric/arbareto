@@ -190,6 +190,13 @@ const PUSH_CANCELED = "The remote can hold this push. Fetch to see the remote st
 const REMOTE_REJECTED = "Rejected by the remote";
 // Feature 003 plan.md D5 "Helper refusal". A refused review has no plan, so the text names no ref.
 const HELPER_FORCE_PUSH = "This branch pushes through a remote helper. Git cannot show that a remote helper keeps the lease, so Arbareto does not force push this branch.";
+const FORCE_PUSH_REFUSALS = new Map([
+  ["remote-helper", HELPER_FORCE_PUSH],
+  ["no-lease", "Git has no record of the remote branch, so it cannot check a lease. Arbareto changed nothing."],
+  ["no-upstream", "The branch has no upstream, so Arbareto cannot check a lease. Push once with Set upstream, then try again. Arbareto changed nothing."],
+  ["push-remote-differs", "The branch pushes to another remote than its upstream, so Arbareto cannot check a lease. Arbareto changed nothing."],
+  ["no-push-destination", "Arbareto cannot read one push destination of the branch from Git, so it cannot check a lease. Arbareto changed nothing."],
+]);
 // Feature 010 plan.md D11 "Band" (`sequence`). Feature 023 spec FR-044, plan.md "Texts": the Continue reasons. The conflict row and the status bar share them.
 export const REFUSAL_TEXT = new Map([
   ["sequence", "A cherry-pick or revert sequence is in progress. Finish it in a terminal."],
@@ -372,7 +379,7 @@ function operationText(op: StatusOperation, worktreeRoot: string, head: Head | n
   }
   if (op.outcome !== undefined) return { lead: op.outcome, tail: "" };
   const outcome = outcomeOf(response);
-  // Two stale responses do not fit the text: a pull that ran its fetch, and a submodule host that needs a confirmation (004 contract Δ12).
+  // Two stale responses do not fit the text: a pull that already fetched, and a submodule host that needs a confirmation (004 contract Δ12).
   const stale = outcome.remotes === undefined && outcome.reason !== "hosts" ? staleText(response) : null;
   if (stale !== null) return { lead: stale, tail: "" };
   const tag = op.sync?.tag;
@@ -495,7 +502,7 @@ const PULL_REFUSED = "Git refused the pull. Its message is below.";
 const FAILED_STATES: readonly string[] = ["failed", "failed-with-effects"];
 const isPull = (sync: StatusOperation["sync"]) => sync?.action === "pull" || sync?.action === "integrate";
 
-/** A failed fetch, pull, or push whose failed step gave Git output. The output of a fetch that succeeded does not count. */
+/** A failed "fetch", pull, or push whose failed step gave Git output. The output of an earlier step that succeeded does not count. */
 function failedWithOutput(sync: StatusOperation["sync"], response: BridgeResponse, outcome: Outcome): boolean {
   if (sync === undefined || !FAILED_STATES.includes(response.state)) return false;
   if (!isPull(sync) && sync.action !== "fetch" && sync.action !== "push" && sync.action !== "force-push") return false;
@@ -520,8 +527,8 @@ function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, h
   if (response.state === "succeeded" && outcome.integration === "mode-required") return { lead: MODE_REQUIRED_TEXT, tail: "" };
   const source = response.state === "succeeded" && typeof outcome.modeSource === "string" ? MODE_SOURCE[outcome.modeSource]?.(head) : null;
   if (source) return { lead: `${name} completed. ${source} selected the mode.`, tail: "" };
-  if (response.code === "SYNC_UNAVAILABLE" && outcome.reason === "remote-helper" && name === SYNC_NAMES["force-push"]) return { lead: HELPER_FORCE_PUSH, tail: "" };
-  const refusal = response.code === "SYNC_UNAVAILABLE" && outcome.reason !== undefined ? REFUSAL_TEXT.get(outcome.reason) : undefined;
+  const forceRefusal = name === SYNC_NAMES["force-push"] && outcome.reason !== undefined ? FORCE_PUSH_REFUSALS.get(outcome.reason) : undefined;
+  const refusal = response.code === "SYNC_UNAVAILABLE" && outcome.reason !== undefined ? (forceRefusal ?? REFUSAL_TEXT.get(outcome.reason)) : undefined;
   if (refusal !== undefined) return { lead: refusal, tail: "" };
   if (response.state === "canceled" && (name === SYNC_NAMES.push || name === SYNC_NAMES["force-push"])) return { lead: `${name} canceled. ${PUSH_CANCELED}`, tail: "" };
   const failed = FAILED_STATES.includes(response.state);

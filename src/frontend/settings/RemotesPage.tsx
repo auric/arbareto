@@ -3,7 +3,7 @@
 
 import { Add01Icon, Copy01Icon, Delete02Icon, Link01Icon, Loading03Icon, MoreHorizontalIcon, PencilEdit01Icon, Scissor01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { z } from "zod";
 import type { RemotesView } from "../../contracts/envelope";
 import { REMOTE_SOURCES, type RemoteSource } from "../../contracts/errors";
@@ -199,7 +199,7 @@ function refusalOf(response: BridgeResponse, names: readonly string[], name: str
 
 /** The Settings view page "Remotes" (FR-001). Actions apply at once and never wait for Save. */
 export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRunning, onOperation, onEnded, onKeyFile, askTrust, start: initialStart = null, onStarted, onRemotesRead }: RemotesPageProps) {
-  const ids = { heading: useId(), list: useId() };
+  const ids = { heading: useId(), list: useId(), tool: useId() };
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
@@ -513,20 +513,28 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     read.state === "ready" && view !== null ? (
       <div role="toolbar" aria-labelledby={ids.heading} className="flex flex-wrap items-center gap-1" onKeyDown={onToolKey}>
         {tools.map((a, index) => (
-          <RunningTooltip key={a.label} reason={a.reason}>
-            <Button
-              variant="outline"
-              size="sm"
-              tabIndex={index === toolStop ? 0 : -1}
-              aria-disabled={a.reason === null ? undefined : true}
-              data-danger={a.danger ? "true" : undefined}
-              onFocus={() => setToolAt(index)}
-              onClick={(event) => (a.reason === null ? a.start(event.currentTarget) : undefined)}
-            >
-              {a.icon === undefined ? null : <HugeiconsIcon icon={a.icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />}
-              {a.label}
-            </Button>
-          </RunningTooltip>
+          <Fragment key={a.label}>
+            <RunningTooltip reason={a.reason}>
+              <Button
+                variant="outline"
+                size="sm"
+                tabIndex={index === toolStop ? 0 : -1}
+                aria-disabled={a.reason === null ? undefined : true}
+                aria-describedby={a.reason === null ? undefined : `${ids.tool}-${index}`}
+                data-danger={a.danger ? "true" : undefined}
+                onFocus={() => setToolAt(index)}
+                onClick={(event) => (a.reason === null ? a.start(event.currentTarget) : undefined)}
+              >
+                {a.icon === undefined ? null : <HugeiconsIcon icon={a.icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />}
+                {a.label}
+              </Button>
+            </RunningTooltip>
+            {a.reason === null ? null : (
+              <span id={`${ids.tool}-${index}`} hidden>
+                {a.reason}
+              </span>
+            )}
+          </Fragment>
         ))}
         {actions === null ? null : (
           <IconButton
@@ -825,11 +833,11 @@ function RemoteForm({ form, onChange, onSubmit, onCancel }: { form: Form; onChan
       )}
       {form.kind === "add" ? <p className="text-muted-text">{T.addNote}</p> : form.kind === "rename" ? <p className="text-muted-text">{T.renameNote}</p> : null}
       <div className="flex gap-2">
-        <Button type="submit" size="sm">
-          {button}
-        </Button>
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           {T.cancel}
+        </Button>
+        <Button type="submit" size="sm">
+          {button}
         </Button>
       </div>
     </form>

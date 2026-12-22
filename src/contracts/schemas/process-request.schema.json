@@ -2325,6 +2325,12 @@
     },
     {
       "$ref": "#/definitions/NetworkFacts"
+    },
+    {
+      "$ref": "#/definitions/OpenTerminal"
+    },
+    {
+      "$ref": "#/definitions/OpenFolder"
     }
   ],
   "definitions": {
@@ -3580,6 +3586,75 @@
       ],
       "additionalProperties": false,
       "title": "NetworkFacts"
+    },
+    "OpenTerminal": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "openTerminal"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "windows",
+            "wsl"
+          ]
+        },
+        "distro": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+        },
+        "linuxPath": {
+          "type": "string",
+          "pattern": "^\\/[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "type",
+        "callId",
+        "folder",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "title": "OpenTerminal"
+    },
+    "OpenFolder": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "openFolder"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "type",
+        "callId",
+        "folder"
+      ],
+      "additionalProperties": false,
+      "title": "OpenFolder"
     }
   },
   "title": "ProcessRequest"

@@ -168,6 +168,7 @@ export function RecentList({ bridge, busy, onOpenFolder, onOpened, onClose, popu
       <input
         role="combobox"
         aria-label="Filter recent repositories"
+        placeholder="Filter recent repositories"
         aria-expanded="true"
         aria-controls={ids.list}
         aria-autocomplete="list"

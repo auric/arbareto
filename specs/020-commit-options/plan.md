@@ -118,7 +118,7 @@ After exit 0 and the 001 reconcile read, one read `git log -1 --format=%an%x00%a
 
 ### D5 Identity read (FR-036)
 
-research.md R11. `readCommitIdentity` reuses the 004 config list read and parse, and applies Git's documented key order. User decision 2026-12-11 (late batch): for a Windows repository it also reads `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `EMAIL` from the service environment, in Git's order. A WSL repository reads none. The renderer calls it at workspace open and after a settings save. It feeds the sign-off line, the author prefill, and the picker.
+research.md R11. `readCommitIdentity` reuses the 004 config list read and parse, and applies Git's documented key order. User decision 2026-12-11 (late batch): for a Windows repository it also reads `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `EMAIL` from the service environment, in Git's order. A WSL repository reads none. The renderer calls it at workspace open and after a settings save. It feeds the sign-off line, the author prefill, and the picker. User decision 2026-12-22: the renderer also calls it after a failed commit (T051).
 
 ### D6 Earlier messages read (FR-017 to FR-021)
 

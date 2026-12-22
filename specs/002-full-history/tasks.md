@@ -420,3 +420,9 @@ The spec requires all three stories for qualification. No partial increment coun
 - Verify that each test fails before its implementation task starts.
 - The orchestrator session commits after each task or logical group. Never commit fixture repositories, performance fixtures, or executables.
 - The application never writes a commit-graph, a message index, or other repository data (FR-044).
+
+## Phase 8: 0.1.9 UX changes (user decision 2026-12-22)
+
+**Source**: the UX audit of 2026-12-22 (local scratch ux-audit). The user approved the list UX1 to UX20i on 2026-12-22. A text marked "Draft" is not approved.
+
+- [ ] T070 [US2] UX10: the filter box always shows the applied filter. Cause: `src/frontend/history/HistoryFilter.tsx` keeps its own copy of the text. So an old text stays after a repository change and after "Clear filter" in the notice (019 FR-014). Keep one source for the applied text in `src/frontend/state/history-view.ts`, and read it in `HistoryFilter.tsx` and `HistoryList.tsx`. Red test first in `tests/contracts/history-filter.test.tsx`: apply a filter, open another repository, and expect an empty box; apply a filter, select "Clear filter" in the notice, and expect an empty box. Text that the user types stays in the box until Enter (FR-029). Spec: FR-029, FR-030, 019 FR-014. Plan: D6. Agent: frontend-implementer. Target: 0.1.9.

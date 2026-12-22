@@ -62,16 +62,17 @@ Moved to 0.1.9 (user decision 2026-12-15): T006, T007, T008, T009, T010, T023, T
 
 Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Git, or distro version. Run each with a hard timeout, and end every started process by PID.
 
-- [ ] T006 [P] Probe P1 (research R2): `wt.exe -d .` started with a working folder that holds a space, `;`, and non-ASCII characters opens in that folder. `Local: Windows`.
-  - Open 2026-12-11: needs a `Local: Windows` probe.
-- [ ] T007 [P] Probe P2 (research R2): `<root>\git-bash.exe --cd=<folder>` opens in the same folders. Record the Git for Windows version. `Local: Windows`.
-  - Open 2026-12-11: needs a `Local: Windows` probe.
-- [ ] T008 [P] Probe P3 (research R2): `wt.exe wsl.exe --distribution Ubuntu-26.04 --cd <path>` with `\;` escapes, for a Linux path with a space and a `;`. `Local: WSL`.
-  - Open 2026-12-11: needs a `Local: WSL` probe.
-- [ ] T009 [P] Probe P4 (research R3): `ShellExecuteExW` with the verb `explore` opens a local folder, a UNC folder, and a `\\wsl.localhost\` folder itself, not its parent. `Local: Windows`.
-  - Open 2026-12-11: needs a `Local: Windows` probe.
+- [x] T006 [P] Probe P1 (research R2): `wt.exe -d .` started with a working folder that holds a space, `;`, and non-ASCII characters opens in that folder. `Local: Windows`.
+  - Done 2026-12-22: Windows 11 26300, Windows Terminal 1.25.2611.9001: 5 folder names pass.
+- [x] T007 [P] Probe P2 (research R2): `<root>\git-bash.exe --cd=<folder>` opens in the same folders. Record the Git for Windows version. `Local: Windows`.
+  - Done 2026-12-22: Git 2.56.0.windows.2: 5 folder names pass.
+- [x] T008 [P] Probe P3 (research R2): `wt.exe wsl.exe --distribution Ubuntu-26.04 --cd <path>` with `\;` escapes, for a Linux path with a space and a `;`. `Local: WSL`.
+  - Done 2026-12-22: WSL 3.0.5.0: 5 folder names pass. The shell now refuses `;` and `%` for `wt.exe` (research R2).
+- [x] T009 [P] Probe P4 (research R3): `ShellExecuteExW` with the verb `explore` opens a local folder, a UNC folder, and a `\\wsl.localhost\` folder itself, not its parent. `Local: Windows`.
+  - Done 2026-12-22: 5 local names, 1 UNC folder, and 3 WSL folders pass, with a separator at the end of the path (research R3).
 - [ ] T010 [P] Probe P5 (research R5): `for-each-ref` fields `push:remotename`, `push:remoteref`, and `push`, and `remote get-url --push --all`, on the 001 minimum Git version and on Git 2.55 in the distro. Cover `remote.pushDefault`, `branch.<name>.pushRemote`, `push.default` values, and `pushInsteadOf`.
   - Open 2026-12-11: the queue does not run probes. The Git 2.55 part needs `Local: WSL`.
+  - Status 2026-12-22: the probe ran on Git 2.56.0.windows.2, and `tests/git/pull-request.test.ts` prints the `OBSERVATION T010` lines. `%(push:remoteref)` is empty without a matching `remote.<name>.push` refspec. `%(push)` is empty for a triangular `simple` push. Not ticked: the minimum Git 2.55.0.windows.3 and the distro did not run.
 
 ## Phase 3: Contracts (contracts/operations.md)
 
@@ -173,12 +174,15 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 
 ## Phase 8: User Story 5 — Create pull request (P2)
 
-- [ ] T038 [P] [US5] Failing vector tests in `tests/contracts/pull-request-vectors.test.ts` for every URL vector of research R5 and the encoding rule of contracts Δ5 (SC-007). Control mutation: accept `gitlab.com`.
-  - Open 2026-12-11: `tests/contracts/pull-request-vectors.test.ts` does not exist.
+- [x] T038 [P] [US5] Failing vector tests in `tests/contracts/pull-request-vectors.test.ts` for every URL vector of research R5 and the encoding rule of contracts Δ5 (SC-007). Control mutation: accept `gitlab.com`.
+  - Open 2026-12-11: `tests/contracts/pull-request-vectors.test.ts` does not exist. (closed 2026-12-22)
+  - Evidence 2026-12-22: all vector tests pass on Windows. ORIGIN lines name files in the worktree under test. The control mutation (accept `gitlab.com`) turned red.
 - [ ] T039 [P] [US5] Failing service tests in `tests/git/pull-request.test.ts` on real disposable repositories, no network: each refusal code, `pushRemote` and `pushDefault`, `pushInsteadOf`, several push URLs, `refs/remotes/<remote>/HEAD` present and absent, same branch, detached HEAD (FR-024 to FR-027). Depends on T010.
-  - Open 2026-12-11: `tests/git/pull-request.test.ts` does not exist.
+  - Open 2026-12-11: `tests/git/pull-request.test.ts` does not exist. (closed 2026-12-22)
+  - Status 2026-12-22: the tests pass on Git 2.56.0.windows.2 and cover each service refusal code, forks, and a detached HEAD. `DETACHED` itself is a menu code (contract Δ1), so T043 tests it. The control mutation (restore the `%(push)` rule) turned red. Not ticked: T010 is open.
 - [ ] T040 [US5] Implement the URL parse (reuse `urlHost`) and the `reviewPullRequest` service steps of plan.md D6 in `src/git-service/pull-request.ts`. Depends on T012, T038, T039.
-  - Open 2026-12-11: `src/git-service/pull-request.ts` does not exist.
+  - Open 2026-12-11: `src/git-service/pull-request.ts` does not exist. (closed 2026-12-22)
+  - Status 2026-12-22: `reviewPullRequest` and the URL parse are implemented, and the T038 and T039 tests pass. The operation is not registered. Not ticked: T012 (schema export) and T039 are open.
 - [ ] T041 [P] [US5] Failing Rust tests for `openPullRequest`: the URL comes only from the service, the prefix and character check, refusals pass through, the launcher gets the exact URL (FR-028, FR-029). `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
 - [ ] T042 [US5] Implement `openPullRequest` in `src-tauri/src/ipc.rs` and `links.rs`. Depends on T040, T041. `Local: Rust`.

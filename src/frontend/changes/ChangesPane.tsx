@@ -1290,7 +1290,8 @@ const Row = memo(function Row({ row, list, layout, sectionReason, sectionReasonI
       className="invisible group-hover:visible group-focus:visible group-focus-within:visible"
       onClick={(event) => {
         event.stopPropagation();
-        onRowAction();
+        // After click 1, the next row can be under the pointer. Click 2 of a double click does nothing.
+        if (event.detail < 2) onRowAction();
       }}
     />
   );

@@ -1359,6 +1359,47 @@ describe("status letters and the Staged block (plan D16, T091)", () => {
     expect([...seen]).toEqual([before]);
   });
 
+  // After click 1, the selection moves to the next file, and its row moves under the pointer.
+  test.each([
+    ["the stage button", "unstaged", () => stageButton()],
+    ["Mark resolved in the stage bar", "conflicted", () => stageButton()],
+    ["the row button", "unstaged", (path: string) => button(`Stage file ${path}`, commitView()!)],
+    ["the row button of Mark resolved", "conflicted", (path: string) => button(`Mark resolved ${path}`, commitView()!)],
+  ] as const)("a double click on %s acts on one file", async (_, category, target) => {
+    const entries = ["a.ts", "b.ts"].map((path) => entry(category, path, category === "conflicted" ? "UU" : ".M"));
+    const world = mergeWorld(entries);
+    if (category === "unstaged") world.operationState = "normal";
+    const double = await openCommitView(world);
+    const list = category === "conflicted" ? "Conflicted" : "Changes";
+    const files = () => double.calls.filter((c) => c.operation === "applyFile").length;
+    await click(item(list, "a.ts"));
+    await clickWith(target("a.ts"), { detail: 1 });
+    expect(files()).toBe(1);
+    // The status read ends after the file action, as with the real service.
+    world.answers.readWorkspace = undefined;
+    world.entries = [entries[1]!];
+    await answer(double.pending("applyFile"), succeeded({}));
+    await answer(double.pending("readWorkspace"), succeeded(snapshotOf(world)));
+    await settle();
+    expect(item(list, "b.ts").getAttribute("aria-selected")).toBe("true");
+    expect(target("b.ts").getAttribute("aria-disabled")).not.toBe("true");
+    await clickWith(target("b.ts"), { detail: 2 });
+    expect(files()).toBe(1);
+    // A key press has `detail` 0.
+    await clickWith(target("b.ts"), { detail: 0 });
+    expect(files()).toBe(2);
+  });
+
+  test("a held Enter presses the stage button once", async () => {
+    await openCommitView(mergeWorld([entry("conflicted", "a.ts", "UU")]));
+    await click(item("Conflicted", "a.ts"));
+    for (const repeat of [false, true]) {
+      const event = new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true });
+      await act(async () => void stageButton().dispatchEvent(event));
+      expect(event.defaultPrevented).toBe(repeat);
+    }
+  });
+
   // The pane is `width` wide and 600 high, and the stage bar takes 40.
   function sizeBand(size: { width: number }) {
     const restore = sizeTrees(600);

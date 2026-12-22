@@ -169,7 +169,9 @@ export function FileControls(props: FileControlsProps | IdleControls) {
           disabled={decision.reason !== null}
           focusableWhenDisabled
           aria-describedby={live === null ? idleId : decision.reason === null ? undefined : live.reasonId}
-          onClick={() => void activate()}
+          // After click 1, the button acts on the next file, so click 2 of a double click does nothing. A key press has `detail` 0.
+          onClick={(event) => void (event.detail < 2 && activate())}
+          onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
         >
           {decision.label} (Space)
         </Button>

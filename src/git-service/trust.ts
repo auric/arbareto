@@ -1532,6 +1532,9 @@ export function controlledHook(listing: Pick<TrustListing, "hooks">, event: stri
 // githooks(5) `post-rewrite`: `git commit --amend` runs it. The 001 class `commit` lists no such event, so an amend also needs approval for it.
 export const rewriteHooks = (listing: Pick<TrustListing, "hooks">): boolean => controlledHook(listing, "post-rewrite");
 
+// builtin/am.c runs these hooks for a rebase with the apply backend. No class lists them.
+export const applyHooks = (listing: Pick<TrustListing, "hooks">): boolean => ["applypatch-msg", "pre-applypatch", "post-applypatch"].some((event) => controlledHook(listing, event));
+
 // Plan.md D14: a name that is empty, that holds invalid UTF-8, or that holds a character of the Unicode general category Cc, Cf, Zl, or Zp
 // shows as this text. Such a character, such as U+202E RIGHT-TO-LEFT OVERRIDE, can make a name read differently from its bytes.
 export const UNSHOWN_NAME = "a name that Arbareto cannot show";

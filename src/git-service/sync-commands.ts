@@ -210,6 +210,11 @@ export function continueArgs(state: IntegrationKind): string[] {
   return k === "merge" ? [L, "commit", "--quiet"] : [L, k, "--continue"];
 }
 
+// sequencer.c `run_git_commit` for a Reword: `git commit --amend` with the editor and the hooks.
+export function rewordArgs(): string[] {
+  return [L, "commit", "--quiet", "--amend", "--edit", "--allow-empty"];
+}
+
 // Contract Δ3 read 8: status 2 of `--exists` means no REBASE_HEAD (git-show-ref(1)).
 // Feature 017 research.md D-4: a cherry-pick Skip reads CHERRY_PICK_HEAD the same way (gitrevisions(7)).
 export type StopHead = "REBASE_HEAD" | "CHERRY_PICK_HEAD";

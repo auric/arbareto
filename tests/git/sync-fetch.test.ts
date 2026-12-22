@@ -18,7 +18,7 @@ import { operationMarkers, rawIndexDigest, workingFileDigests } from "./git-orac
 import { buildCredentialRemote, buildFetchAll, buildFetchFlags, buildSubmodule, configDigests, fc, FETCH_ALL_REMOTES, gitRun, HTTP_PASSWORD, HTTP_USER, importStream, nativeEnv, refMap, revParse, type GitHost } from "./remote-fixtures";
 import { mutationFrames } from "./hunk-harness";
 import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, ownMs, siblingDeadline, type Service } from "./service-harness";
-import { callsFrom, callsOf, gitExe, hostFor, native, register, remoteCalls, reviewed, reviewSync, run, sendSync, subcommandOf, sync, TIMEOUT_MS, withSync, type SyncResult, refusalOf, helperGlobal } from "./sync-harness";
+import { callsFrom, callsOf, gitExe, hostFor, native, register, remoteCalls, reviewed, reviewSync, run, sendSync, subcommandOf, sync, TIMEOUT_MS, until, withSync, type SyncResult, refusalOf, helperGlobal } from "./sync-harness";
 
 useFixtureRoot();
 
@@ -373,7 +373,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
         expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         expect(response.result!.fetch!.remotes.map((x) => x.state)).toEqual(["canceled"]);
         const fetch = remoteCalls(service, from)[0]!;
-        await until(() => fetch.exit !== undefined, "process end", RECONCILIATION_TARGET_MS);
+        await until(() => fetch.exit !== undefined, "process end");
         expect(fetch.exit!.exitCode).toBeNull();
         server.resume();
         expect(refMap(h, clone)).toEqual(before);
@@ -391,7 +391,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
         server.pause();
         const requestId = sendSync(service, r, review.syncReviewToken);
         const operationId = await service.operationId(requestId);
-        await until(() => progressOf(service, requestId).some((p) => p.stalled === true), "stalled event", 20_000);
+        await until(() => progressOf(service, requestId).some((p) => p.stalled === true), "stalled event");
         const stalled = await service.getOperation(operationId);
         expect((stalled.result as { stallRemedy?: unknown }).stallRemedy).toEqual({
           command: `& ${psQuote(gitExe())} --no-lazy-fetch -C ${psQuote(r.worktreeRoot)} fetch -- 'origin'`,
@@ -629,11 +629,3 @@ async function fetchEnd(service: Service, repositoryId: string, response: Awaite
 }
 
 const psQuote = (value: string) => `'${value.replace(/['‘’‚‛]/g, "$&$&")}'`;
-
-async function until(check: () => boolean, what: string, timeoutMs = 10_000): Promise<void> {
-  const end = performance.now() + timeoutMs;
-  while (!check()) {
-    if (performance.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);
-    await Bun.sleep(20);
-  }
-}

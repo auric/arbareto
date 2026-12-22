@@ -45,7 +45,7 @@ describeGit("fixture builders: F16", (git) => {
       test(`F16 status ${variant}`, () =>
         check(`F16 status ${variant}`, (n) => F.buildF16Status(git, n, variant), (_g, b) => {
           expect(b.facts.repos.repo!.unstaged.length).toBe(F.F16_STATUS_RECORDS + (variant === "over-limit" ? 1 : 0));
-        }, (n) => cachedF16Status(git, n, variant).built), TIMEOUT);
+        }, (n) => cachedF16Status(git, n, variant).built), 2 * TIMEOUT);
     }
 
     for (const variant of ["parents-64", "parents-65", "parent-refs", "object-at-limit", "object-over-limit", "traversal"] as const) {

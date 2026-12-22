@@ -645,6 +645,22 @@ export function ownMs(service: Service, from: number, to: number): number {
   }
   return own + Math.max(0, to - at);
 }
+
+// Holds each `setTimeout` of exactly `ms`, so the test decides when a deadline passes. `fire` runs the held timers and gives their count. A read that ended ignores its timer.
+export function heldTimers(ms: number): { fire(): number; restore(): void } {
+  const held: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => (delay === ms ? (held.push(run), real(() => {}, 0)) : real(run, delay))) as never);
+  return {
+    fire() {
+      const due = held.splice(0);
+      for (const run of due) run();
+      return due.length;
+    },
+    restore: () => spy.mockRestore(),
+  };
+}
+
 // Contract §5 "Ordinary read deadline": `reviewSubmodules`, the `updateSubmodules` preflight, and its level reads have no total read deadline. A case that sets this wait has a test budget below the 120-second case timeout.
 export const NO_TOTAL_DEADLINE_WAIT_MS = 90_000;
 

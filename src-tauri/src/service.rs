@@ -39,7 +39,8 @@ use crate::schema::trust_reply::ConfirmRunReplyResult;
 use crate::schema::{self, reply, trust_request::TrustRequest};
 use crate::settings::{
     self, BackgroundFetch, BackgroundRemotes, Confirm, Damaged, KeyFile, Marker, Markers, SavedGit,
-    Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice, SyncSettings, Trust,
+    Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice, SyncSettings,
+    TerminalChoice, Trust,
 };
 use crate::spawn::{Input, SpawnRequest, spawn};
 use crate::update_check::{self, Step};
@@ -274,6 +275,14 @@ impl Service {
                 .as_ref()
                 .and_then(|me| me.stores.get())
                 .map(|stores| lock(&stores.settings).sync.clone())
+                .unwrap_or_default()
+        }));
+        let me = Arc::downgrade(&service);
+        service.requests.set_terminal_choice(Box::new(move || {
+            me.upgrade()
+                .as_ref()
+                .and_then(|me| me.stores.get())
+                .map(|stores| lock(&stores.settings).terminal)
                 .unwrap_or_default()
         }));
         let me = Arc::downgrade(&service);
@@ -824,11 +833,7 @@ impl NativeFirst for Service {
         }
         let stores = self.stores.get().ok_or(UNAVAILABLE)?;
         if operation == "setUpdateCheck" {
-            let enabled = update_check::set(env!("ARBARETO_RELEASE_CHANNEL"), payload)?;
-            let mut settings = lock(&stores.settings);
-            settings.update_check = enabled;
-            let _ = settings::save(&stores.settings_path, &settings);
-            return Ok(Some(json!({ "ok": true })));
+            return set_update_check(stores, env!("ARBARETO_RELEASE_CHANNEL"), payload);
         }
         native_answer(
             stores,
@@ -986,6 +991,16 @@ fn push_background(signal: Value, sent: &mut Option<Value>, write: &dyn Fn(Value
     }
 }
 
+/// Stores `change` in the settings file, then in memory. A failed save changes neither.
+fn save_changed(stores: &Stores, change: impl FnOnce(&mut Settings)) -> Result<(), &'static str> {
+    let mut settings = lock(&stores.settings);
+    let mut next = settings.clone();
+    change(&mut next);
+    settings::save(&stores.settings_path, &next).map_err(|_| "SETTINGS_NOT_SAVED")?;
+    *settings = next;
+    Ok(())
+}
+
 /// The native answer of `listRecentRepositories` and `removeRecentRepository` (contract §3). No folder check and no process.
 /// Feature 003 contract Δ3: the six settings operations. `Ok(None)` is a canceled picker.
 /// Feature 004 contract Δ3: `setSwitchChoice` stores data-model §13 `switchChoice` and answers the same settings result.
@@ -1006,6 +1021,18 @@ fn answer(
         settings.switch_choice = choice;
         let _ = settings::save(&stores.settings_path, &settings);
         return Ok(Some(settings_result(&settings)));
+    }
+    // Feature 018 contract Δ3 and data-model §2. The font entries join with their settings (T031 to T034).
+    if operation == "readToolSettings" {
+        let settings = lock(&stores.settings);
+        return Ok(Some(
+            json!({ "terminal": settings.terminal.text(), "updateCheck": settings.update_check }),
+        ));
+    }
+    if operation == "setTerminal" {
+        let terminal = TerminalChoice::parse(&payload["terminal"]).ok_or(INVALID)?;
+        save_changed(stores, |settings| settings.terminal = terminal)?;
+        return Ok(Some(json!({ "ok": true })));
     }
     // Feature 027 contract Δ2 `setBackgroundFetch`: data-model §1. A value outside its range writes nothing.
     if operation == "setBackgroundFetch" {
@@ -1099,6 +1126,17 @@ fn licence_link(launcher: &dyn Launcher, payload: &Value) -> Result<Option<Value
         "DICTIONARY_UNAVAILABLE",
         json!({ "reason": "link", "url": url }),
     ))
+}
+
+/// Feature 018 contract Δ3 `setUpdateCheck`. `channel` is the build channel.
+fn set_update_check(
+    stores: &Stores,
+    channel: &str,
+    payload: &Value,
+) -> Result<Option<Value>, Ended> {
+    let enabled = update_check::set(channel, payload)?;
+    save_changed(stores, |settings| settings.update_check = enabled)?;
+    Ok(Some(json!({ "ok": true })))
 }
 
 /// Feature 018 plan.md D8: the setting and the build channel decide before any service call. `channel` is the build channel.
@@ -3566,6 +3604,65 @@ mod tests {
                 &json!({ "choice": "discard" })
             ),
             Err(Ended::Rejected("INVALID_REQUEST"))
+        );
+    }
+
+    /// Feature 018 contract Δ3 and T029: `setTerminal` stores one of the four choices, and `readToolSettings` answers data-model §2.
+    #[test]
+    fn set_terminal_stores_the_choice_that_read_tool_settings_answers() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let shell = Shell::new();
+        let send = |operation: &str, payload: Value| {
+            answer(&shell.stores, &Fake::default(), &[], operation, &payload)
+        };
+        assert_eq!(
+            send("readToolSettings", json!({})),
+            Ok(Some(
+                json!({ "terminal": "windowsTerminal", "updateCheck": false })
+            ))
+        );
+        for terminal in ["pwsh", "windowsPowerShell", "gitBash", "windowsTerminal"] {
+            assert_eq!(
+                send("setTerminal", json!({ "terminal": terminal })),
+                Ok(Some(json!({ "ok": true })))
+            );
+            assert_eq!(
+                send("readToolSettings", json!({})),
+                Ok(Some(json!({ "terminal": terminal, "updateCheck": false })))
+            );
+            let stored = settings::load(&shell.stores.settings_path).terminal;
+            assert_eq!(stored.text(), terminal);
+        }
+        for payload in [json!({ "terminal": "cmd.exe" }), json!({})] {
+            assert_eq!(
+                send("setTerminal", payload),
+                Err(Ended::Rejected("INVALID_REQUEST"))
+            );
+        }
+    }
+
+    /// A choice that the settings file does not hold is no choice. A folder at the file path makes the save fail.
+    #[test]
+    fn a_failed_save_refuses_the_terminal_and_the_update_choice_and_keeps_the_old_ones() {
+        let shell = Shell::new();
+        let _ = std::fs::remove_file(&shell.stores.settings_path);
+        std::fs::create_dir_all(&shell.stores.settings_path).expect("folder");
+        let send = |operation: &str, payload: Value| {
+            answer(&shell.stores, &Fake::default(), &[], operation, &payload)
+        };
+        assert_eq!(
+            send("setTerminal", json!({ "terminal": "pwsh" })),
+            Err(Ended::Rejected("SETTINGS_NOT_SAVED"))
+        );
+        assert_eq!(
+            set_update_check(&shell.stores, "preview", &json!({ "enabled": true })),
+            Err(Ended::Rejected("SETTINGS_NOT_SAVED"))
+        );
+        assert_eq!(
+            send("readToolSettings", json!({})),
+            Ok(Some(
+                json!({ "terminal": "windowsTerminal", "updateCheck": false })
+            ))
         );
     }
 

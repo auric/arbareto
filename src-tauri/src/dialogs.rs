@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-use std::ffi::OsString;
-use std::os::windows::ffi::OsStringExt;
+use std::ffi::{OsStr, OsString};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::Instant;
@@ -1169,30 +1169,49 @@ impl Native for Dialogs {
     }
 
     fn search_path(&self) -> Option<PathBuf> {
-        // An empty `lpPath` would not search; a null one would search other directories.
-        let path = std::env::var_os("PATH").filter(|path| !path.is_empty())?;
-        let mut found = vec![0u16; PATH_UNITS + 1];
-        // SAFETY: both strings live for the call, and the buffer length is its slice length.
-        let length = unsafe {
-            SearchPathW(
-                &HSTRING::from(path.as_os_str()),
-                w!("git.exe"),
-                PCWSTR::null(),
-                Some(&mut found),
-                None,
-            )
-        } as usize;
-        // A length at or above the buffer size is the size that the call needs.
-        if length == 0 || length >= found.len() {
-            return None;
-        }
-        let found = PathBuf::from(OsString::from_wide(&found[..length]));
-        found.is_absolute().then_some(found)
+        search_path("git.exe")
     }
 
     fn program_files(&self) -> Option<PathBuf> {
         std::env::var_os("ProgramFiles").map(PathBuf::from)
     }
+}
+
+/// The first `name` in the absolute folders of PATH (`SearchPathW`). Another entry depends on the current folder, so a planted
+/// file could win.
+pub(crate) fn search_path(name: &str) -> Option<PathBuf> {
+    search_folders(&std::env::var_os("PATH")?, name)
+}
+
+fn search_folders(path: &OsStr, name: &str) -> Option<PathBuf> {
+    // `SearchPathW` splits at each `;` and knows no quotes, so this split is the same.
+    let units: Vec<u16> = path.encode_wide().collect();
+    let absolute: Vec<&[u16]> = units
+        .split(|unit| *unit == u16::from(b';'))
+        .filter(|entry| Path::new(&OsString::from_wide(entry)).is_absolute())
+        .collect();
+    // An empty `lpPath` would not search; a null one would search other directories.
+    if absolute.is_empty() {
+        return None;
+    }
+    let path = absolute.join(&u16::from(b';'));
+    let mut found = vec![0u16; PATH_UNITS + 1];
+    // SAFETY: both strings live for the call, and the buffer length is its slice length.
+    let length = unsafe {
+        SearchPathW(
+            &HSTRING::from_wide(&path),
+            &HSTRING::from(name),
+            PCWSTR::null(),
+            Some(&mut found),
+            None,
+        )
+    } as usize;
+    // A length at or above the buffer size is the size that the call needs.
+    if length == 0 || length >= found.len() {
+        return None;
+    }
+    let found = PathBuf::from(OsString::from_wide(&found[..length]));
+    found.is_absolute().then_some(found)
 }
 
 #[cfg(test)]
@@ -1424,6 +1443,38 @@ pub(crate) mod tests {
     }
 
     // ---- chooseGit candidate and picker ----
+
+    /// A planted program below the current folder never wins. Each entry form below reaches `src\\lib.rs` from the current folder.
+    #[test]
+    fn the_program_search_skips_each_path_entry_that_depends_on_the_current_folder() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let source = std::env::current_dir()
+            .expect("the current folder")
+            .join("src");
+        let (drive, rooted) = source.to_str().expect("UTF-8").split_at(2);
+        for entry in ["src", r".\src", rooted, &format!("{drive}src")] {
+            assert!(Path::new(entry).join("lib.rs").is_file(), "{entry}");
+            let found = search_folders(OsStr::new(entry), "lib.rs");
+            assert_eq!(found, None, "{entry}");
+        }
+        // Cargo starts a test in the package folder, which holds `Cargo.toml`.
+        for path in ["", ";", ";;", ".", ".\\", " ", "\".\"", "C:"] {
+            assert_eq!(
+                search_folders(OsStr::new(path), "Cargo.toml"),
+                None,
+                "{path}"
+            );
+        }
+        let fixture = Fixture::new();
+        let named = fixture.path("named ї");
+        std::fs::create_dir(&named).expect("folder");
+        std::fs::write(named.join("lib.rs"), b"").expect("file");
+        let path = format!(";src;.;{}", named.display());
+        assert_eq!(
+            search_folders(OsStr::new(&path), "lib.rs"),
+            Some(named.join("lib.rs"))
+        );
+    }
 
     #[test]
     fn a_saved_path_is_the_candidate_and_no_picker_opens() {
@@ -2426,6 +2477,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(
@@ -2460,6 +2512,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
@@ -2493,6 +2546,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
@@ -2527,6 +2581,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(
@@ -2551,6 +2606,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(startup_context(&settings, &contexts, Instant::now()), None);
@@ -2571,6 +2627,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
             background_fetch: Default::default(),
         };
         let chosen = restore_workspace(&settings, &contexts, Instant::now());

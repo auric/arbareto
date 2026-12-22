@@ -1531,6 +1531,61 @@ pub mod reply {
         }))
     }
 
+    /// Feature 018 contract Δ2 `openTerminal`.
+    pub fn open_terminal(call_id: &str, outcome: &crate::terminal::Outcome) -> Value {
+        use crate::terminal::Outcome as O;
+        let ended = |result| p::OpenTerminalGroup::Ended {
+            call_id: field(call_id),
+            result,
+            type_: "openTerminal".into(),
+        };
+        encode(p::ProcessReply::OpenTerminalGroup(match outcome {
+            O::Started => ended(p::OpenTerminalEndedResult::Started),
+            O::FolderMissing => ended(p::OpenTerminalEndedResult::FolderMissing),
+            O::ProgramMissing { program, searched } => p::OpenTerminalGroup::ProgramMissing {
+                call_id: field(call_id),
+                program: field(program),
+                result: "programMissing".into(),
+                searched: searched.as_ref().map(|path| field(&path.to_string_lossy())),
+                type_: "openTerminal".into(),
+            },
+            O::FolderRefused { program } => p::OpenTerminalGroup::FolderRefused {
+                call_id: field(call_id),
+                program: field(program),
+                result: "folderRefused".into(),
+                type_: "openTerminal".into(),
+            },
+            O::StartFailed { program, code } => p::OpenTerminalGroup::StartFailed {
+                call_id: field(call_id),
+                code: (*code).into(),
+                program: field(program),
+                result: "startFailed".into(),
+                type_: "openTerminal".into(),
+            },
+        }))
+    }
+
+    /// Feature 018 contract Δ2 `openFolder`.
+    pub fn open_folder(call_id: &str, opened: &crate::folder_open::Opened) -> Value {
+        use crate::folder_open::Opened as O;
+        let ended = |result| p::OpenFolderGroup::Ended {
+            call_id: field(call_id),
+            result,
+            type_: "openFolder".into(),
+        };
+        encode(p::ProcessReply::OpenFolderGroup(match opened {
+            O::Started => ended(p::OpenFolderEndedResult::Started),
+            O::FolderMissing => ended(p::OpenFolderEndedResult::FolderMissing),
+            O::FolderRefused => ended(p::OpenFolderEndedResult::FolderRefused),
+            O::Failed(code) => p::OpenFolderGroup::StartFailed {
+                call_id: field(call_id),
+                code: (*code).into(),
+                result: "startFailed".into(),
+                type_: "openFolder".into(),
+            },
+        }))
+    }
+
     pub fn wsl_distros_path(call_id: &str, path: &str) -> Value {
         encode(p::ProcessReply::WslDistrosGroup(p::WslDistrosGroup::Path {
             call_id: field(call_id),
@@ -2082,9 +2137,10 @@ mod tests {
         // Feature 017 T009 and T029 add 2 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2, plan.md D5).
         // Feature 027 G7 and G8 add 3 `event` vectors of the list `failures` and 4 of the list `skipped` (user decisions 2026-12-14).
         // A `skipped` entry with a helper `value` and a refused `value: null` add 2 `event` vectors (orchestrator default 2026-12-14).
+        // Feature 018 T011 adds 3 vectors of the terminal and the tool settings (contract Δ2, Δ3).
         assert_eq!(
             checked,
-            if cfg!(windows) { 331 } else { 326 },
+            if cfg!(windows) { 334 } else { 329 },
             "shell-read vectors"
         );
     }
@@ -2529,6 +2585,48 @@ mod tests {
                 typed::<process_reply::NetworkFactsGroup>(&built).is_some(),
                 "{built}"
             );
+        }
+        // Feature 018 contract Δ2: each `openTerminal` and `openFolder` reply equals its vector.
+        {
+            use crate::folder_open::Opened;
+            use crate::terminal::Outcome;
+            let git = std::path::PathBuf::from("C:\\Program Files\\Git\\git-bash.exe");
+            for (outcome, name) in [
+                (Outcome::Started, "started"),
+                (
+                    Outcome::ProgramMissing {
+                        program: "wt.exe",
+                        searched: None,
+                    },
+                    "program-missing",
+                ),
+                (
+                    Outcome::ProgramMissing {
+                        program: "git-bash.exe",
+                        searched: Some(git),
+                    },
+                    "program-missing-file",
+                ),
+                (Outcome::FolderRefused { program: "wt.exe" }, "refused"),
+                (
+                    Outcome::StartFailed {
+                        program: "pwsh.exe",
+                        code: 5,
+                    },
+                    "start-failed",
+                ),
+            ] {
+                let expected = vector(&format!("tools-reply-open-terminal-{name}.json"));
+                assert_eq!(reply::open_terminal(call, &outcome), expected);
+            }
+            for (opened, name) in [
+                (Opened::FolderMissing, "missing"),
+                (Opened::FolderRefused, "refused"),
+                (Opened::Failed(5), "start-failed"),
+            ] {
+                let expected = vector(&format!("tools-reply-open-folder-{name}.json"));
+                assert_eq!(reply::open_folder(call, &opened), expected);
+            }
         }
         assert_eq!(deadline("identity"), vector("identity-reply-deadline.json"));
         for (built, expected) in cases {

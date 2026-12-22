@@ -62,14 +62,14 @@ Moved to 0.1.9 (user decision 2026-12-15): T006, T007, T008, T009, T010, T023, T
 
 Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Git, or distro version. Run each with a hard timeout, and end every started process by PID.
 
-- [ ] T006 [P] Probe P1 (research R2): `wt.exe -d .` started with a working folder that holds a space, `;`, and non-ASCII characters opens in that folder. `Local: Windows`.
-  - Open 2026-12-11: needs a `Local: Windows` probe.
-- [ ] T007 [P] Probe P2 (research R2): `<root>\git-bash.exe --cd=<folder>` opens in the same folders. Record the Git for Windows version. `Local: Windows`.
-  - Open 2026-12-11: needs a `Local: Windows` probe.
-- [ ] T008 [P] Probe P3 (research R2): `wt.exe wsl.exe --distribution Ubuntu-26.04 --cd <path>` with `\;` escapes, for a Linux path with a space and a `;`. `Local: WSL`.
-  - Open 2026-12-11: needs a `Local: WSL` probe.
-- [ ] T009 [P] Probe P4 (research R3): `ShellExecuteExW` with the verb `explore` opens a local folder, a UNC folder, and a `\\wsl.localhost\` folder itself, not its parent. `Local: Windows`.
-  - Open 2026-12-11: needs a `Local: Windows` probe.
+- [x] T006 [P] Probe P1 (research R2): `wt.exe -d .` started with a working folder that holds a space, `;`, and non-ASCII characters opens in that folder. `Local: Windows`.
+  - Done 2026-12-22: Windows 11 26300, Windows Terminal 1.25.2611.9001: 5 folder names pass.
+- [x] T007 [P] Probe P2 (research R2): `<root>\git-bash.exe --cd=<folder>` opens in the same folders. Record the Git for Windows version. `Local: Windows`.
+  - Done 2026-12-22: Git 2.56.0.windows.2: 5 folder names pass.
+- [x] T008 [P] Probe P3 (research R2): `wt.exe wsl.exe --distribution Ubuntu-26.04 --cd <path>` with `\;` escapes, for a Linux path with a space and a `;`. `Local: WSL`.
+  - Done 2026-12-22: WSL 3.0.5.0: 5 folder names pass. The shell now refuses `;` and `%` for `wt.exe` (research R2).
+- [x] T009 [P] Probe P4 (research R3): `ShellExecuteExW` with the verb `explore` opens a local folder, a UNC folder, and a `\\wsl.localhost\` folder itself, not its parent. `Local: Windows`.
+  - Done 2026-12-22: 5 local names, 1 UNC folder, and 3 WSL folders pass, with a separator at the end of the path (research R3).
 - [ ] T010 [P] Probe P5 (research R5): `for-each-ref` fields `push:remotename`, `push:remoteref`, and `push`, and `remote get-url --push --all`, on the 001 minimum Git version and on Git 2.55 in the distro. Cover `remote.pushDefault`, `branch.<name>.pushRemote`, `push.default` values, and `pushInsteadOf`.
   - Open 2026-12-11: the queue does not run probes. The Git 2.55 part needs `Local: WSL`.
   - Status 2026-12-22: the probe ran on Git 2.56.0.windows.2, and `tests/git/pull-request.test.ts` prints the `OBSERVATION T010` lines. `%(push:remoteref)` is empty without a matching `remote.<name>.push` refspec. `%(push)` is empty for a triangular `simple` push. Not ticked: the minimum Git 2.55.0.windows.3 and the distro did not run.

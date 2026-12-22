@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-tool-settings"
+description = "Enables the read_tool_settings command without any pre-configured scope."
+commands.allow = ["read_tool_settings"]
+
+[[permission]]
+identifier = "deny-read-tool-settings"
+description = "Denies the read_tool_settings command without any pre-configured scope."
+commands.deny = ["read_tool_settings"]

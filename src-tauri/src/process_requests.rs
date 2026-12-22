@@ -38,6 +38,7 @@ use crate::dialogs::Registered;
 use crate::file_delete;
 use crate::file_facts;
 use crate::file_replace;
+use crate::folder_open;
 use crate::git_env::child_environment;
 use crate::jobs::{Event, Supervisor, Tracker};
 use crate::network;
@@ -52,9 +53,10 @@ use crate::schema::process_reply::{
 };
 use crate::schema::process_request::{self as frame, EnvironmentPolicy};
 use crate::schema::{self, reply, typed};
-use crate::settings::{SavedWslGit, SshClient, SyncSettings};
+use crate::settings::{SavedWslGit, SshClient, SyncSettings, TerminalChoice};
 use crate::shadow;
 use crate::spawn::{Input, SpawnError, SpawnRequest, command_line, spawn};
+use crate::terminal;
 use crate::wsl;
 
 /// Contract §5 "Native stdout/stderr chunk": decoded bytes in one `output` or `input` frame.
@@ -212,6 +214,16 @@ pub type OwnerWindow = Box<dyn Fn() -> Option<isize> + Send + Sync>;
 /// Tests inject it.
 pub type NetworkRead = Box<dyn Fn(Option<isize>) -> network::Facts + Send + Sync>;
 
+/// Reads the feature 018 `terminal` setting (data-model §2). Without it, the default applies.
+pub type TerminalChoiceRead = Box<dyn Fn() -> TerminalChoice + Send + Sync>;
+
+/// Feature 018 contract Δ2 `openTerminal`. Without it, `terminal::open` starts the program. Tests inject it.
+pub type TerminalOpen =
+    Box<dyn Fn(TerminalChoice, &Path, &terminal::Target) -> terminal::Outcome + Send + Sync>;
+
+/// Feature 018 contract Δ2 `openFolder`. Without it, `folder_open::open` starts Explorer. Tests inject it.
+pub type FolderOpen = Box<dyn Fn(&Path) -> folder_open::Opened + Send + Sync>;
+
 pub struct Config {
     /// The application-owned launch directory of a `gitProbe` run (contract §6 "Channel frames").
     pub launch_directory: PathBuf,
@@ -229,9 +241,17 @@ enum Git {
     Windows {
         program: PathBuf,
         identity: Identity,
+        /// The file that the user selected. `resolveGit` can move `program` to another folder of the installation.
+        selected: PathBuf,
     },
     /// gaps.md W1: the shell compares a WSL Git identity only at `wslProbe`, so no `FileIdInfo` read runs for it.
     Wsl(wsl::Installation),
+}
+
+/// Research R2: the folder two levels above the selected Git file. A drive root is its own parent folder.
+fn installation_root(selected: &Path) -> PathBuf {
+    let folder = selected.parent().unwrap_or(selected);
+    folder.parent().unwrap_or(folder).to_path_buf()
 }
 
 struct Repository {
@@ -412,6 +432,15 @@ struct State {
     saves: HashMap<String, SaveAction>,
 }
 
+impl State {
+    /// The Git of a repository whose registered worktree root is `folder`.
+    fn git_of(&self, folder: &Path) -> Option<&Git> {
+        let mut repositories = self.repositories.values();
+        let repository = repositories.find(|repository| repository.worktree_root == folder)?;
+        self.gits.get(&repository.git_installation_id)
+    }
+}
+
 /// Feature 013 contract Δ4: the frame side of one Save as action.
 struct SaveAction {
     steps: mpsc::Sender<SaveStep>,
@@ -578,6 +607,9 @@ pub struct ProcessRequests {
     owner_window: OnceLock<OwnerWindow>,
     network_read: OnceLock<NetworkRead>,
     shell_launch: OnceLock<ShellLaunch>,
+    terminal_choice: OnceLock<TerminalChoiceRead>,
+    terminal_open: OnceLock<TerminalOpen>,
+    folder_open: OnceLock<FolderOpen>,
     /// Feature 013: set while this shell holds the mutex of the service session. Without it, `shellOpen` has no revisions root.
     session: Mutex<Option<Session>>,
 }
@@ -621,6 +653,9 @@ impl ProcessRequests {
             owner_window: OnceLock::new(),
             network_read: OnceLock::new(),
             shell_launch: OnceLock::new(),
+            terminal_choice: OnceLock::new(),
+            terminal_open: OnceLock::new(),
+            folder_open: OnceLock::new(),
             session: Mutex::new(None),
         })
     }
@@ -726,6 +761,23 @@ impl ProcessRequests {
     )]
     pub fn set_terminal_start(&self, start: TerminalStart) {
         let _ = self.terminal_start.set(start);
+    }
+
+    pub fn set_terminal_choice(&self, read: TerminalChoiceRead) {
+        let _ = self.terminal_choice.set(read);
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only tests inject the terminal")
+    )]
+    pub fn set_terminal_open(&self, open: TerminalOpen) {
+        let _ = self.terminal_open.set(open);
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "only tests inject Explorer"))]
+    pub fn set_folder_open(&self, open: FolderOpen) {
+        let _ = self.folder_open.set(open);
     }
 
     fn sync_settings(&self) -> SyncSettings {
@@ -1130,6 +1182,9 @@ impl ProcessRequests {
                 typed::<frame::NetworkFacts>(request).ok_or(INVALID)?;
                 self.network_facts(call()?)
             }
+            // Feature 018 contract Δ2.
+            Some("openTerminal") => self.open_terminal(&typed(request).ok_or(INVALID)?, call()?),
+            Some("openFolder") => self.open_folder(&typed(request).ok_or(INVALID)?, call()?),
             _ => Err(INVALID),
         }
     }
@@ -1392,6 +1447,64 @@ impl ProcessRequests {
                 None => network::read(owner),
             };
             me.send(generation, reply::network_facts(&call, facts));
+        });
+        Ok(())
+    }
+
+    /// Feature 018 contract Δ2 `openTerminal`. The folder and the WSL fields must equal one registration.
+    /// The request names no program: the shell reads the `terminal` setting itself.
+    fn open_terminal(&self, request: &frame::OpenTerminal, call_id: &str) -> Result<(), Code> {
+        let folder = native_path(&request.folder)?;
+        let target = match (request.kind, &self.state().git_of(&folder).ok_or(UNKNOWN)?) {
+            (frame::OpenTerminalKind::Windows, Git::Windows { selected, .. }) => {
+                terminal::Target::Windows {
+                    git_root: installation_root(selected),
+                }
+            }
+            (frame::OpenTerminalKind::Wsl, Git::Wsl(installation)) => {
+                let distro = request.distro.as_ref().ok_or(INVALID)?.to_string();
+                let linux_path = request.linux_path.as_ref().ok_or(INVALID)?.to_string();
+                if distro != installation.distro
+                    || wsl::linux_path(&folder, &distro).as_ref() != Some(&linux_path)
+                {
+                    return Err(UNKNOWN);
+                }
+                terminal::Target::Wsl { distro, linux_path }
+            }
+            _ => return Err(UNKNOWN),
+        };
+        let choice = self
+            .terminal_choice
+            .get()
+            .map(|read| read())
+            .unwrap_or_default();
+        let system_folder = putty::system_folder().ok_or(OWNERSHIP)?;
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let (generation, call) = (self.current(), call_id.to_string());
+        std::thread::spawn(move || {
+            let outcome = match me.terminal_open.get() {
+                Some(open) => open(choice, &folder, &target),
+                None => {
+                    terminal::open(&terminal::Windows, &system_folder, choice, &folder, &target)
+                }
+            };
+            me.send(generation, reply::open_terminal(&call, &outcome));
+        });
+        Ok(())
+    }
+
+    /// Feature 018 contract Δ2 `openFolder`, only for a registered worktree root.
+    fn open_folder(&self, request: &frame::OpenFolder, call_id: &str) -> Result<(), Code> {
+        let folder = native_path(&request.folder)?;
+        self.state().git_of(&folder).ok_or(UNKNOWN)?;
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let (generation, call) = (self.current(), call_id.to_string());
+        std::thread::spawn(move || {
+            let opened = match me.folder_open.get() {
+                Some(open) => open(&folder),
+                None => folder_open::open(&folder),
+            };
+            me.send(generation, reply::open_folder(&call, &opened));
         });
         Ok(())
     }
@@ -3413,7 +3526,9 @@ impl ProcessRequests {
         let git = |state: &State| -> Result<Result<(PathBuf, Identity), wsl::Installation>, Code> {
             let id = git_id.ok_or(INVALID)?;
             Ok(match state.gits.get(id).ok_or(UNKNOWN)? {
-                Git::Windows { program, identity } => Ok((program.clone(), *identity)),
+                Git::Windows {
+                    program, identity, ..
+                } => Ok((program.clone(), *identity)),
                 Git::Wsl(installation) => Err(installation.clone()),
             })
         };
@@ -3608,9 +3723,12 @@ impl ProcessRequests {
             .ok_or(UNKNOWN)?;
         let (program, git_identity, current_dir, wsl) =
             match (&shadow.folder, state.gits.get(git_id).ok_or(UNKNOWN)?) {
-                (ShadowFolder::Windows(folder), Git::Windows { program, identity }) => {
-                    (program.clone(), Some(*identity), folder.join(sub), None)
-                }
+                (
+                    ShadowFolder::Windows(folder),
+                    Git::Windows {
+                        program, identity, ..
+                    },
+                ) => (program.clone(), Some(*identity), folder.join(sub), None),
                 // Contract §11 "Process launch": `wsl.exe` runs in the launch folder, and `-C` takes `/tmp/<shadow>/<s|c>`.
                 (ShadowFolder::Wsl(bound, name), Git::Wsl(installation))
                     if bound == installation =>
@@ -4236,7 +4354,15 @@ impl ProcessRequests {
                                         return Some(reply::refused(&call, INVALID));
                                     }
                                     let program = proposal.executable_path;
-                                    state.gits.insert(git, Git::Windows { program, identity });
+                                    let selected = proposal.selected_path;
+                                    state.gits.insert(
+                                        git,
+                                        Git::Windows {
+                                            program,
+                                            identity,
+                                            selected,
+                                        },
+                                    );
                                     approved = true;
                                     Some(reply::register(&call, RegisterResultResult::Approved))
                                 });
@@ -5069,10 +5195,16 @@ impl ProcessRequests {
                 } else {
                     state.issued.insert(git_id.clone());
                     let program = proposal.executable_path.clone();
+                    let selected = proposal.selected_path.clone();
                     state.confirmed.insert(git_id.clone(), proposal);
-                    state
-                        .gits
-                        .insert(git_id, Git::Windows { program, identity });
+                    state.gits.insert(
+                        git_id,
+                        Git::Windows {
+                            program,
+                            identity,
+                            selected,
+                        },
+                    );
                 }
             }
             me.send(generation, registered.reply(&call_id));
@@ -6327,6 +6459,15 @@ pub(crate) mod tests {
                 .1
         }
 
+        /// The arrival of the last output frame of `call` until `until`.
+        fn last_output(&self, call: &str, until: Instant) -> Option<Instant> {
+            self.replies_for(call)
+                .iter()
+                .filter(|(at, v)| v["type"] == "output" && *at <= until)
+                .map(|(at, _)| *at)
+                .max()
+        }
+
         fn replies_for(&self, call_id: &str) -> Vec<(Instant, Value)> {
             self.replies
                 .0
@@ -7130,10 +7271,16 @@ pub(crate) mod tests {
             assert_eq!(exit["deadline"], reason);
             assert_eq!(exit["exitCode"], Value::Null, "{reason}");
             let elapsed = at - sent;
+            // The inactivity limit counts from the `PID` line, so a slow process start is no part of it.
+            let last = match reason {
+                "inactivity" => harness.last_output(&call, at).unwrap_or(sent),
+                _ => sent,
+            };
             assert!(
                 elapsed >= Duration::from_millis(bound)
-                    && elapsed < Duration::from_millis(bound + 2500),
-                "{reason}: {elapsed:?}"
+                    && at - last < Duration::from_millis(bound + 2500),
+                "{reason}: {elapsed:?} after the send, {:?} after the last activity",
+                at - last
             );
             assert!(
                 !harness
@@ -12929,8 +13076,23 @@ pub(crate) mod tests {
         found
     }
 
+    /// The creation time of the newest process in the Job.
+    fn newest_process(harness: &Harness, operation: &str) -> Instant {
+        /// The `FILETIME` of 1970-01-01, in units of 100 ns.
+        const UNIX_EPOCH_FILETIME: u64 = 116_444_736_000_000_000;
+        let created = harness
+            .jobs
+            .process_ids(operation)
+            .into_iter()
+            .filter_map(|pid| shadow::process_created(pid).ok().flatten())
+            .max()
+            .expect("the Job holds a process");
+        let created = UNIX_EPOCH + Duration::from_micros((created - UNIX_EPOCH_FILETIME) / 10);
+        Instant::now() - created.elapsed().expect("a time in the past")
+    }
+
     /// An idle Git sends one `stalled` event 15 to 17 seconds after its last output. Cancel then closes the Job with every process.
-    /// The reference is the last output frame, or the send time when no output came.
+    /// The reference is the last output frame or the creation of the newest process: the I/O of each process start is activity.
     fn assert_stall_then_close(
         fixture: &GitFixture,
         variant: &str,
@@ -12940,31 +13102,27 @@ pub(crate) mod tests {
     ) {
         let harness = &fixture.harness;
         let (stalled_at, stalled) = harness
-            .wait_reply(Duration::from_secs(25), |v| {
+            .wait_reply(Duration::from_secs(30), |v| {
                 v["callId"] == call && (v["type"] == "activity" || v["type"] == "exit")
             })
-            .unwrap_or_else(|| panic!("{variant}: no activity event within 25 s"));
+            .unwrap_or_else(|| panic!("{variant}: no activity event within 30 s"));
         assert_eq!(
             stalled,
             json!({ "type": "activity", "callId": call, "state": "stalled" }),
             "{variant}"
         );
-        let last = harness
-            .replies_for(call)
-            .iter()
-            .filter(|(at, v)| v["type"] == "output" && *at <= stalled_at)
-            .map(|(at, _)| *at)
-            .max()
-            .unwrap_or(sent);
+        let last = harness.last_output(call, stalled_at).unwrap_or(sent);
         let quiet = stalled_at - last;
+        let idle = stalled_at - last.max(newest_process(harness, operation));
         println!(
-            "OBSERVATION T225: {variant} sent stalled {} ms after its last activity frame, {} ms after the send",
+            "OBSERVATION T225: {variant} sent stalled {} ms after its newest process or frame, {} ms after its last frame, {} ms after the send",
+            idle.as_millis(),
             quiet.as_millis(),
             (stalled_at - sent).as_millis()
         );
         assert!(
-            quiet >= Duration::from_secs(15) && quiet < Duration::from_secs(17),
-            "{variant}: {quiet:?}"
+            idle >= Duration::from_secs(15) && idle < Duration::from_secs(17),
+            "{variant}: {quiet:?} after the last frame, {idle:?} after the newest process"
         );
         let processes: Vec<Proc> = harness
             .jobs
@@ -13027,6 +13185,7 @@ pub(crate) mod tests {
     }
 
     /// Plan.md F30 "stall" (research.md R14 S24): `core.sshCommand` runs `ssh-keygen -y` on a passphrase key.
+    /// `sleep` makes the last process start late, as a loaded PC does.
     /// The trailing `#` comments out the arguments that Git appends.
     #[test]
     fn a_network_fetch_whose_ssh_command_waits_on_ssh_keygen_sends_stalled_after_15_seconds() {
@@ -13035,7 +13194,11 @@ pub(crate) mod tests {
         };
         let fixture = GitFixture::new(git, |_| "#!/bin/sh\n".to_string());
         let key = passphrase_key(&keygen, &fixture.harness.fixture);
-        let command = format!("'{}' -y -f '{}' #", sh_path(&keygen), sh_path(&key));
+        let command = format!(
+            "sleep 3; '{}' -y -f '{}' #",
+            sh_path(&keygen),
+            sh_path(&key)
+        );
         for args in [
             ["config", "remote.origin.url", "ssh://localhost/x.git"],
             ["config", "core.sshCommand", &command],
@@ -18918,6 +19081,211 @@ pub(crate) mod tests {
         assert!(harness.exit(&tool, WAIT).is_some(), "the tool exits");
         assert!(harness.exit(&read, WAIT).is_some(), "the read exits");
         assert_eq!(running.tools(), 0, "the exit ends the count");
+    }
+
+    type ToolStarts = Arc<Mutex<Vec<(TerminalChoice, PathBuf, terminal::Target)>>>;
+
+    /// Records each terminal start, and answers `outcome`.
+    fn record_tool_terminals(harness: &Harness, outcome: terminal::Outcome) -> ToolStarts {
+        let starts: ToolStarts = Arc::default();
+        let record = Arc::clone(&starts);
+        harness
+            .requests
+            .set_terminal_open(Box::new(move |choice, folder, target| {
+                let start = (choice, folder.to_path_buf(), target.clone());
+                record.lock().expect("starts").push(start);
+                outcome.clone()
+            }));
+        starts
+    }
+
+    /// Feature 018 contract Δ2 and T027: `openTerminal` starts the stored choice in a registered worktree root.
+    /// Another folder, a WSL form, a program name, or a `gitRoot` starts nothing.
+    #[test]
+    fn an_open_terminal_request_starts_the_stored_choice_in_a_registered_folder() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo; ї");
+        let root = test_exe().ancestors().nth(2).expect("a root").to_path_buf();
+        let starts = record_tool_terminals(
+            &harness,
+            terminal::Outcome::ProgramMissing {
+                program: "wt.exe",
+                searched: None,
+            },
+        );
+        harness
+            .requests
+            .set_terminal_choice(Box::new(|| TerminalChoice::GitBash));
+        let call = uuid();
+        harness.send(json!({ "type": "openTerminal", "callId": call, "folder": workspace.worktree, "kind": "windows" }));
+        assert_eq!(
+            harness.reply(&call),
+            json!({ "type": "openTerminal", "callId": call, "result": "programMissing", "program": "wt.exe", "searched": null })
+        );
+        for (fields, code) in [
+            (
+                json!({ "folder": workspace.worktree.join("src"), "kind": "windows" }),
+                "UNKNOWN_TARGET",
+            ),
+            (
+                json!({ "folder": workspace.worktree, "kind": "windows", "gitRoot": root }),
+                "INVALID_REQUEST",
+            ),
+            (
+                json!({ "folder": workspace.worktree, "kind": "wsl", "distro": "Ubuntu", "linuxPath": "/a" }),
+                "UNKNOWN_TARGET",
+            ),
+            (
+                json!({ "folder": workspace.worktree, "kind": "windows", "program": "cmd.exe" }),
+                "INVALID_REQUEST",
+            ),
+            (
+                json!({ "folder": "repo", "kind": "windows" }),
+                "INVALID_REQUEST",
+            ),
+        ] {
+            let (call, mut body) = (uuid(), fields);
+            body["type"] = json!("openTerminal");
+            body["callId"] = json!(call);
+            harness.send(body);
+            assert_eq!(harness.reply(&call), refused(&call, code));
+        }
+        assert_eq!(
+            *starts.lock().expect("starts"),
+            [(
+                TerminalChoice::GitBash,
+                workspace.worktree,
+                terminal::Target::Windows { git_root: root }
+            )]
+        );
+    }
+
+    #[test]
+    fn a_git_file_in_a_drive_root_has_the_drive_as_its_root() {
+        for (file, root) in [
+            (r"C:\Git\cmd\git.exe", r"C:\Git"),
+            (r"C:\bin\git.exe", r"C:\"),
+            (r"C:\git.exe", r"C:\"),
+        ] {
+            assert_eq!(installation_root(Path::new(file)), Path::new(root));
+        }
+    }
+
+    /// Research R2: the root is two levels above the selected Git file, also when the registered program is another file.
+    #[test]
+    fn an_open_terminal_request_takes_the_git_root_of_the_selected_file() {
+        for confirm in [true, false] {
+            let harness = Harness::child();
+            let selected = git_copy(&harness, "Git\\cmd");
+            let resolved = git_copy(&harness, "Git\\ucrt64\\libexec\\git-core");
+            harness
+                .requests
+                .set_git_confirmation(Box::new(|_, _, _| Registered::Approved));
+            let now = Instant::now();
+            let context = match confirm {
+                true => harness
+                    .contexts
+                    .create(ContextKind::GitProbe, &selected, now),
+                false => harness.contexts.create_startup(&selected, now),
+            }
+            .expect("context");
+            let (operation, call, git) = (uuid(), uuid(), uuid());
+            harness.send(json!({ "type": "resolveGit", "callId": call, "operationId": operation, "bootstrapId": context, "executablePath": resolved }));
+            let moved = harness.reply(&call)["bootstrapId"].clone();
+            let call = uuid();
+            harness.send(json!({ "type": "register", "callId": call, "operationId": operation, "bootstrapId": moved, "gitInstallationId": git, "version": "2.56.0.windows.1", "digest": DIGEST, "confirm": confirm }));
+            assert_eq!(harness.reply(&call)["result"], "approved");
+            let worktree = harness.fixture.path("repo");
+            std::fs::create_dir_all(worktree.join(".git")).expect("worktree");
+            harness.register_repository(&git, &worktree);
+            let starts = record_tool_terminals(&harness, terminal::Outcome::Started);
+            let call = uuid();
+            harness.send(json!({ "type": "openTerminal", "callId": call, "folder": worktree, "kind": "windows" }));
+            assert_eq!(harness.reply(&call)["result"], "started");
+            assert_eq!(
+                starts.lock().expect("starts")[0].2,
+                terminal::Target::Windows {
+                    git_root: harness.fixture.path("Git")
+                }
+            );
+        }
+    }
+
+    /// Feature 018 contract Δ2: the distro and the Linux path must be the ones of the registration.
+    #[test]
+    fn an_open_terminal_request_of_a_wsl_repository_names_its_distro_and_linux_path() {
+        let wsl = wsl_harness(true);
+        wsl_repository(&wsl);
+        let starts = record_tool_terminals(&wsl.harness, terminal::Outcome::Started);
+        let distro = "Ubuntu-24.04";
+        let linux = wsl::linux_path(Path::new(WSL_PATH), distro).expect("a Linux path");
+        let send = |distro: &str, linux: &str| {
+            let call = uuid();
+            wsl.harness.send(json!({ "type": "openTerminal", "callId": call, "folder": WSL_PATH, "kind": "wsl", "distro": distro, "linuxPath": linux }));
+            (wsl.harness.reply(&call), call)
+        };
+        for (distro, path) in [("Other", linux.as_str()), (distro, "/etc")] {
+            let (reply, call) = send(distro, path);
+            assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"));
+        }
+        let (reply, call) = send(distro, &linux);
+        assert_eq!(
+            reply,
+            json!({ "type": "openTerminal", "callId": call, "result": "started" })
+        );
+        let mixed = WSL_PATH.replace('\\', "/");
+        let known = wsl
+            .harness
+            .requests
+            .state()
+            .git_of(Path::new(&mixed))
+            .is_some();
+        assert!(known, "the separator is no part of the folder identity");
+        assert_eq!(
+            *starts.lock().expect("starts"),
+            [(
+                TerminalChoice::WindowsTerminal,
+                PathBuf::from(WSL_PATH),
+                terminal::Target::Wsl {
+                    distro: distro.to_string(),
+                    linux_path: linux
+                }
+            )]
+        );
+    }
+
+    /// Feature 018 contract Δ2 and T028: `openFolder` opens only a registered worktree root.
+    #[test]
+    fn an_open_folder_request_opens_only_a_registered_folder() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo; ї");
+        let opened: Shown = Arc::default();
+        let record = Arc::clone(&opened);
+        harness
+            .requests
+            .set_folder_open(Box::new(move |folder: &Path| {
+                record.lock().expect("folders").push(folder.to_path_buf());
+                folder_open::Opened::Failed(5)
+            }));
+        let call = uuid();
+        harness.send(json!({ "type": "openFolder", "callId": call, "folder": workspace.worktree }));
+        assert_eq!(
+            harness.reply(&call),
+            json!({ "type": "openFolder", "callId": call, "result": "startFailed", "code": 5 })
+        );
+        // Git registers `C:/…` and the service sends `C:\…`. The separator is no part of the folder identity.
+        let call = uuid();
+        let mixed = workspace.worktree.to_string_lossy().replace('\\', "/");
+        harness.send(json!({ "type": "openFolder", "callId": call, "folder": mixed }));
+        assert_eq!(harness.reply(&call)["result"], "startFailed");
+        let call = uuid();
+        harness.send(json!({ "type": "openFolder", "callId": call, "folder": harness.fixture.path("other") }));
+        assert_eq!(harness.reply(&call), refused(&call, "UNKNOWN_TARGET"));
+        assert_eq!(
+            *opened.lock().expect("folders"),
+            [workspace.worktree.clone(), workspace.worktree]
+        );
     }
 
     /// Feature 027 contract Δ3: `networkFacts` replies with the facts of the read for the bound main window.

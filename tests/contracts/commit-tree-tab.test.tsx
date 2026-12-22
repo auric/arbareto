@@ -547,6 +547,21 @@ describe("the FR-030 recovery (plan.md D5)", () => {
     expect(text(m.host)).not.toContain("Loading…");
   });
 
+  test("a reload whose reveal passes the depth limit shows Reveal limit; a second UNKNOWN_TARGET then shows the failure state and sends no third readTree (tasks.md T058)", async () => {
+    const m = await opened();
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
+    await answer(m.d.last("readTree"), { requestId: crypto.randomUUID(), state: "failed", code: "OUTPUT_LIMIT", result: { reason: "FILE_TREE_REVEAL_DEPTH" } } as BridgeResponse);
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(2) });
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), false)));
+    expect(text(liveRegion(m.host))).toBe("src/app.ts has more than 64 folder levels. Arbareto cannot reveal it.");
+    await act(async () => void m.tree.toggle(`${m.tree.getState().tree!.root}:0`));
+    const reads = m.d.calls.length;
+    await answer(m.d.last("readTree"), failed("UNKNOWN_TARGET", "rejected"));
+    expect(m.d.calls.length).toBe(reads);
+    expect(text(liveRegion(m.host))).toContain("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
+  });
+
   test("late responses of an older readTree and of a read on an older tree change nothing and show no text", async () => {
     const m = await opened();
     const first = m.d.last("readTree");

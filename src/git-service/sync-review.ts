@@ -19,6 +19,7 @@ import { createCollector, firstEnd, isChannelPath, isDeadlineStop, settleSteps }
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { inTheWayCheck, replacedCheck } from "./in-the-way";
 import { isMissing, latin1 } from "./read-steps";
 import { markerPlan, planFor, readBounded, type PlanMeta } from "./rebase-state";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
@@ -535,8 +536,6 @@ async function laterCommits(ctx: ObserveContext, later: Pick<Todo, "picks" | "ma
 // `reset`: the commit that the reset restores (null: HEAD), and the unmerged paths, whose files the reset replaces. `hard`: the reset of a rebase. Null: Continue, which resets nothing.
 // `later`: the commits that Git applies after the step. `laterUnchecked`: no fact names all files that the step or they replace.
 async function replacedFiles(ctx: ObserveContext, reset: { target: string | null; hard: boolean; unmerged: readonly string[] } | null, later: Pick<Todo, "picks" | "mainline" | "unchecked"> | null): Promise<Fact<{ ignoredReplaced?: number; laterUnchecked?: true }> | Observation> {
-  // `switch.ts` registers its actions in a module that loads this one first, so a static import fails.
-  const { inTheWayCheck, replacedCheck } = await import("./switch");
   const listing = (types: boolean) => (reset === null ? null : restoredPathsArgs(reset.target, reset.hard, types, ctx.workspace.objectFormat));
   const ended = (f: Exclude<Awaited<ReturnType<typeof replacedCheck>>, { value: unknown }>): Observation => {
     if (!("refused" in f)) return f;
@@ -576,9 +575,9 @@ async function replacedFiles(ctx: ObserveContext, reset: { target: string | null
 }
 
 // The tree that a merge, a cherry-pick, or a revert on HEAD gives, and its `<mode> <object> <stage> TAB <path>` entries of the conflicts. Null: Git cannot compute it.
-export async function stepTree(ctx: ObserveContext, base: string | null, theirs: string): Promise<Fact<{ tree: string; entries: string[] } | null>> {
+export async function stepTree(ctx: ObserveContext, base: string | null, theirs: string, noReplace = false): Promise<Fact<{ tree: string; entries: string[] } | null>> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
-  const step = await stepOf(ctx, stepAgainArgs(base, theirs), out);
+  const step = await stepOf(ctx, stepAgainArgs(base, theirs, noReplace), out);
   if (!("exit" in step)) return step;
   if (out.limited) return { code: "OUTPUT_LIMIT" };
   // git-merge-tree(1) EXIT STATUS: 0 clean, 1 with conflicts. Another status gives no result.

@@ -143,7 +143,7 @@ const RESET = { ...STEP, submodule: LATER.submodule };
 // `reset --merge` keeps a changed file that the index holds as HEAD does.
 const KEPT = { case: "succeeded, kept" };
 const DIRTY = { case: "refused dirty-tree, kept" };
-// The shared check does not see the row `excluded` of Reset, Switch, and Stash changes. Git replaces an ignored file, and a submodule, at an Apply or a Pop. These known limits have no row.
+// `ignored-loss.test.ts` has the rows of Apply, Pop, and Create branch.
 const GROUPS: Record<string, Record<string, Partial<Record<Kind, string>>>> = {
   "Hard reset, Switch, and Stash refuse a folder in the way": {
     reset: REFUSED,

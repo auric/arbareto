@@ -261,6 +261,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - `SAME_BRANCH`: "This branch is the default branch of {remote}."
 - `UNKNOWN_HOST`: "Arbareto opens pull requests only on github.com. {remote} is on {host}."
 - `UNKNOWN_URL_FORM`: "Arbareto cannot find a GitHub repository in the URL of {remote}."
+- `START_FAILED` with a Windows error: "The browser did not start. Windows error {n}." (waits for the approval of the user, 2026-12-22)
 
 ### Update check
 

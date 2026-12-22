@@ -4,8 +4,9 @@
 // Feature 016 T015 (SC-004, spec FR-021): direct service requests for every hunk and line action on a comparison read with a non-default view.
 // Each refuses with UNSUPPORTED_COMPARISON and reason `view-options`, starts no Git process, and changes no index byte and no working byte.
 
-import { describe, expect } from "bun:test";
+import { describe, expect, spyOn } from "bun:test";
 import type { DiffView } from "../../src/contracts/diff-view";
+import * as approvals from "../../src/git-service/approvals";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { approve, withService } from "./hunk-harness";
@@ -122,6 +123,52 @@ describe("the service block of hunk and line actions (SC-004)", () => {
           expect(state(repo)).toEqual(before);
         }
       }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(
+    TASK,
+    "a read with a non-default view issues no hunk approval, and a refused action accepts and consumes none; the default view issues them",
+    [],
+    async () => {
+      const create = approvals.createApprovals;
+      const log: string[] = [];
+      const spy = spyOn(approvals, "createApprovals").mockImplementation((now) => {
+        const store = create(now);
+        return {
+          ...store,
+          issue: (approval) => ("hunkId" in approval && log.push("issue"), store.issue(approval)),
+          accept: (key) => {
+            const answer = store.accept(key);
+            if (answer.ok) log.push("accept");
+            return answer;
+          },
+          consume: (...args) => (log.push("consume"), store.consume(...args)),
+        };
+      });
+      try {
+        await withService({ name: "t015-approvals" }, async (service) => {
+          const repo = fixture("approvals");
+          const { repositoryId } = await service.register(repo);
+          await approve(service, repositoryId);
+          log.length = 0;
+          for (const view of VIEWS)
+            for (const [path, category, direction] of [["f.txt", "unstaged", "stage"], ["s.txt", "staged", "unstage"]] as const) {
+              const c = await comparisonOf(service, repositoryId, path, category, view);
+              for (const extra of [{}, { lines: [1] }]) {
+                const target = { repositoryId, repositoryGeneration: c.read.generation };
+                expect(refusal(await service.request("applyHunk", { comparisonId: c.comparisonId, hunkId: c.hunkId, snapshotId: c.read.snapshotId, direction, ...extra }, target))).toEqual(REFUSED);
+                expect(refusal(await service.request("reviewWorkbench", { action: "revert-lines", snapshotId: c.read.snapshotId, comparisonId: c.comparisonId, hunkId: c.hunkId, ...extra }, target))).toEqual(REFUSED);
+              }
+              expect({ view, path, log }).toEqual({ view, path, log: [] });
+            }
+          await comparisonOf(service, repositoryId, "f.txt", "unstaged", { whitespace: "all", context: 3, words: false });
+          expect(new Set(log)).toEqual(new Set(["issue"]));
+        });
+      } finally {
+        spy.mockRestore();
+      }
+    },
     TIMEOUT_MS,
   );
 

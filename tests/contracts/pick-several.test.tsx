@@ -8,6 +8,7 @@ import { printOrigin } from "../origin";
 import { statusBar } from "./commit-fake";
 import { A, B, C, groups, historyList, keyMenu, menu, menuName, menuWorld, option, pickPlan, popover, refused, reviewed, reviews, rightClick, selectRow, short, TOKEN, TOKEN_2 } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
+import { UNCHECKED } from "../../src/frontend/sync/conflict-texts";
 import { answer, button, click, itemLabel, menuItem, mountWorkbench, press, settle, succeeded, text, unmountAll } from "./sync-fake";
 
 // Feature 017 T040 and T042. Spec FR-050 to FR-057. Plan D1, D7, D12 G40 to G46. Contract Δ3.
@@ -139,11 +140,12 @@ describe("the cherry-pick of several commits (FR-052 to FR-055)", () => {
   test("the review gets the oldest commit first, and shows the count, the order, and the branch; nothing runs before the confirmation", async () => {
     const double = await openPick();
     expect(reviews(double)).toEqual([{ action: "cherry-pick", commits: [C, B], mainline: null, recordOrigin: false }]);
-    await answer(double.pending("reviewWorkbench"), reviewed("cherry-pick", several({ ignoredReplaced: 1200 })));
+    await answer(double.pending("reviewWorkbench"), reviewed("cherry-pick", several({ ignoredReplaced: 1200, laterUnchecked: true })));
     const p = popover()!;
     expect(text(p)).toContain("Cherry-pick 2 commits to main?");
     expect(text(p)).toContain(`Git applies the commits oldest first: ${short(C)}, ${short(B)}.`);
     expect(text(p)).toContain("Git replaces 1,200 ignored files with files of the picked commits.");
+    expect(text(p)).toContain(UNCHECKED);
     expect(document.activeElement).toBe(button("Cancel", p));
     expect(double.count("runWorkbench")).toBe(0);
     await click(button("Cherry-pick", p));
@@ -182,6 +184,7 @@ describe("the cherry-pick of several commits (FR-052 to FR-055)", () => {
     await answer(double.pending("reviewWorkbench"), reviewed("cherry-pick", pickPlan({ ignoredReplaced: 1 })));
     expect(checkbox().checked).toBe(false);
     expect(text(popover()!)).toContain("Git replaces 1 ignored file with a file of the picked commit.");
+    expect(text(popover()!)).not.toContain(UNCHECKED);
     await click(button("Cancel", popover()!));
     await keyMenu(B);
     await click(menuItem("Revert commit…"));

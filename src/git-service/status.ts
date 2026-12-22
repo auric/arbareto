@@ -1016,12 +1016,14 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     const rebaseKind = kind !== null && "value" in kind ? kind.value : undefined;
     // Feature 023 data-model §7. A failed fact leaves the object out.
     let rebase: RebaseFacts | undefined;
+    let partial = operationState === "rebasing";
     if (rebaseDir !== null && rebaseKind !== undefined) {
       const facts = await stopFacts({ ...t, runner, trust, reader: { operationState: stateNow } }, rebaseDir, rebaseKind, rebasePlans, st.stopped);
       if ("stop" in facts) return end({ result: facts.stop });
       if ("value" in facts) {
         const { planId: _, ...value } = facts.value;
         rebase = value;
+        partial = facts.partial === true;
       }
     }
     finish();
@@ -1117,11 +1119,10 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     };
     if (recorded) {
       // Contract §8 "Change check": a complete read and a read limited with OUTPUT_LIMIT keep a tuple. A HEAD with another branch ref file than the tuple keeps none.
-      // A `rebasing` read without the `rebase` object keeps none, so the next poll reads the failed fact again.
+      // A `rebasing` read with an unreadable rebase fact keeps none, so the next poll reads that fact again.
       const sameRef = branchRef(w, assumed) === branchRef(w, head);
       const keeps = value.completeness.state === "complete" || (value.completeness.state === "limited" && value.completeness.code === "OUTPUT_LIMIT");
-      const factless = operationState === "rebasing" && rebase === undefined;
-      st.kept = keeps && !factless && tuple !== null && sameRef ? { ...tuple, hints, listing: lst, policy, value } : null;
+      st.kept = keeps && !partial && tuple !== null && sameRef ? { ...tuple, hints, listing: lst, policy, value } : null;
       st.head = head;
     }
     return { kind: "done", outcome: outcomeOf(value) };

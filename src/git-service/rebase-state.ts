@@ -58,9 +58,9 @@ export type StopKind = RebaseFacts["kind"];
 export type PlanMeta = { branch: string; oldTip: string };
 
 // Data-model §4: `meta.json` of a plan names the worktree Git directory of its rebase, the branch, and the old tip (plan.md D8). Null: no such plan.
-export async function planFor(plans: string | undefined, planId: string, w: { gitDirectory: string; objectFormat: ObjectFormat }): Promise<PlanMeta | null> {
+export async function planFor(plans: string | undefined, planId: string, w: { gitDirectory: string; objectFormat: ObjectFormat }, read = readBounded): Promise<PlanMeta | null> {
   if (plans === undefined || !PLAN_ID.test(planId)) return null;
-  const meta = await readBounded(join(plans, planId, "meta.json"), REBASE_STATE_LINE_BYTES * 64);
+  const meta = await read(join(plans, planId, "meta.json"), REBASE_STATE_LINE_BYTES * 64);
   if (!(meta instanceof Uint8Array)) return null;
   try {
     const value = JSON.parse(Buffer.from(meta).toString("utf8")) as { planId?: unknown; gitDirectory?: unknown; branch?: unknown; oldTip?: unknown };
@@ -125,16 +125,23 @@ async function stoppedOf(ctx: ObserveContext, cache: StoppedCache): Promise<Fact
 }
 
 // The stop facts of a known kind. `dir` is the absolute `rebase-merge` path. `cache` holds the last stopped commit of the workspace.
-export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind, plans: string | undefined, cache: StoppedCache = { last: null }): Promise<Fact<RebaseFacts & { planId: string | null }>> {
-  const read = (name: (typeof REBASE_FACT_FILES)[number]) => readBounded(join(dir, name), REBASE_STATE_LINE_BYTES);
+// `partial`: a file was unreadable, so a fact can hold its default. An absent file is a fact.
+export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind, plans: string | undefined, cache: StoppedCache = { last: null }): Promise<Fact<RebaseFacts & { planId: string | null }> & { partial?: boolean }> {
+  let partial = false;
+  const tracked: typeof readBounded = async (path, max) => {
+    const bytes = await readBounded(path, max);
+    partial ||= bytes === "unreadable";
+    return bytes;
+  };
+  const read = (name: (typeof REBASE_FACT_FILES)[number]) => tracked(join(dir, name), REBASE_STATE_LINE_BYTES);
   const [msgnum, end, marker] = await Promise.all([read("msgnum"), read("end"), read("arbareto-plan")]);
   const stopped = await stoppedOf(ctx, cache);
   if (!("value" in stopped)) return stopped;
   const own = markerPlan(marker);
   if (!("value" in own)) return own;
   const planId = own.value;
-  const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace)) !== null;
-  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId } };
+  const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace, tracked)) !== null;
+  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId }, partial };
 }
 
 // Plan.md D5 "Removal" at service start: a plan stays only while its worktree holds a marker with its ID. Only UUID-named children of `plans` go.

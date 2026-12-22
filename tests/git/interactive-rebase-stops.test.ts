@@ -340,6 +340,24 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
         expect({ name, ...(await settle()) }).toEqual({ name, operationState: "rebasing", readKind: "retained", rebase: facts });
       }
 
+      // An unreadable file behind an optional fact keeps the object with its default. Each poll still reads in full until the file is back.
+      const meta = join(service.runner.rebasePlans, readdirSync(service.runner.rebasePlans)[0]!, "meta.json");
+      for (const [path, expected] of [
+        [at("msgnum"), { step: null }],
+        [at("end"), { step: null }],
+        [meta, { planPresent: false }],
+      ] as const) {
+        const before = readFileSync(path);
+        rmSync(path);
+        mkdirSync(path);
+        const reads = [];
+        for (const payload of [FULL, CHANGES, CHANGES]) reads.push(await read(payload));
+        expect({ path, reads }).toEqual({ path, reads: Array.from({ length: 3 }, () => ({ operationState: "rebasing", readKind: "full", rebase: { ...facts, ...expected } })) });
+        rmSync(path, { recursive: true });
+        writeFileSync(path, before);
+        expect({ path, ...(await settle()) }).toEqual({ path, operationState: "rebasing", readKind: "retained", rebase: facts });
+      }
+
       for (const name of readdirSync(service.runner.rebasePlans)) rmSync(join(service.runner.rebasePlans, name), { recursive: true });
       expect((await read(FULL)).rebase).toEqual({ ...facts, planPresent: false });
 

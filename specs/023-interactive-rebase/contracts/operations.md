@@ -10,7 +10,7 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 
 - `readRebaseRange` request {repositoryId, base: ObjectId}. Result: data-model §2, or a refusal (Δ9).
 - `reviewWorkbench` union gains `interactive-rebase` (data-model §3). `rows` holds at most `INTERACTIVE_REBASE_COMMITS` items. `messages[].text` is a `CommitMessage` without NUL.
-- `readWorkspace` result gains the optional `rebase` object (data-model §7). The object is absent when `amend`, `done`, the plan marker, or the value of `REBASE_HEAD` is unreadable. An unreadable `msgnum` or `end` gives `step` null. A read without the object keeps no stat tuple (001 §8 "Change check").
+- `readWorkspace` result gains the optional `rebase` object (data-model §7). The object is absent when `amend`, `done`, the plan marker, or the value of `REBASE_HEAD` is unreadable. An unreadable `msgnum` or `end` gives `step` null. An unreadable `meta.json` gives `planPresent` false. A read with an unreadable file keeps no stat tuple (001 §8 "Change check"). An absent file is a fact.
 
 ## Δ3 Public operations (001 §3)
 

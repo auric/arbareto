@@ -313,7 +313,7 @@ impl Held {
 
 /// Opens a folder relative to `parent`. `delete` adds `DELETE` to the access. The share never includes `FILE_SHARE_DELETE`.
 /// `OBJ_DONT_REPARSE` fails the open at a reparse point, so a link on the way or at a candidate gives `not-regular`.
-fn open_folder(
+pub(crate) fn open_folder(
     parent: HANDLE,
     name: &str,
     delete: bool,

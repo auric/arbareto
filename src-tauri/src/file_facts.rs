@@ -9,6 +9,8 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Component, Path, Prefix};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
 use windows::Wdk::Foundation::OBJECT_ATTRIBUTES;
@@ -57,7 +59,8 @@ use windows::Win32::System::SystemServices::{IO_REPARSE_TAG_MOUNT_POINT, IO_REPA
 use windows::core::PWSTR;
 
 use crate::bootstrap::open as open_for_identity;
-use crate::process_requests::Code;
+use crate::process_requests::{Code, is_identifier};
+use crate::rebase_plan;
 use crate::schema::process_reply::{
     FileFactErrorCode, FileFactFileBound, FileFactFileCreationTime, FileFactFileDacl,
     FileFactFileGroup, FileFactFileOwner, FileFactLinkTag, FileFactLinkTarget,
@@ -196,6 +199,7 @@ pub(crate) fn wsl_files_request<'a>(
         entries,
         fields,
         shared: false,
+        files: vec![],
     };
     let request = match request {
         G::Digest {
@@ -343,8 +347,40 @@ pub(crate) fn wsl_files_request<'a>(
             }
             files("tool", FileBound::Compared, vec![], vec![name])
         }
+        // Feature 023 contract Δ6: the plan modes have no bound token. The schema pattern admits only the names of the service files.
+        G::RebasePlan {
+            plan_id,
+            files: written,
+            ..
+        } => {
+            let decoded = written
+                .iter()
+                .map(|file| {
+                    let bytes = STANDARD.decode(file.bytes.as_str()).map_err(|_| INVALID)?;
+                    Ok((file.name.to_string(), bytes))
+                })
+                .collect::<Result<Vec<_>, Code>>()?;
+            let total: usize = decoded.iter().map(|(_, bytes)| bytes.len()).sum();
+            if decoded.is_empty() || total > rebase_plan::PLAN_BYTES {
+                return Err(INVALID);
+            }
+            let id = plan_field(plan_id)?;
+            let mut request = files("rebasePlan", FileBound::Compared, vec![], id);
+            request.files = decoded;
+            request
+        }
+        G::RebasePlanRemove { plan_id, .. } => {
+            let id = plan_field(plan_id)?;
+            files("rebasePlanRemove", FileBound::Compared, vec![], id)
+        }
     };
     Ok((ids, request))
+}
+
+fn plan_field(plan_id: &str) -> Result<Vec<String>, Code> {
+    is_identifier(plan_id)
+        .then(|| vec![plan_id.to_string()])
+        .ok_or(INVALID)
 }
 
 /// The index of the `walk` root and the name components of one entry.

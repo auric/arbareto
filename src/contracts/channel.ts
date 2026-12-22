@@ -16,6 +16,7 @@ import {
   INLINE_PROCESS_INPUT_BYTES,
   MUTATION_RAW_INDEX_BYTES,
   PROCESS_EXIT_CODE_MAX,
+  REBASE_PLAN_BYTES,
   RECOVERY_MARKER_BYTES,
   RECOVERY_MARKERS_PER_HANDSHAKE,
   REGISTER_VERSION_BYTES,
@@ -254,7 +255,8 @@ const InlineInput = Base64.refine((data) => decodedBytes(data) >= 1 && decodedBy
 // Feature 003 contract Δ6 and Δ7: `remote` and `integrate` take the network limits. Feature 004 contract Δ7: `mergetool` takes the ceiling limits.
 // Feature 013 contract Δ2 and Δ6: `difftool`.
 // Feature 027 contract Δ5: `background` is the 003 `remote` policy plus GCM_INTERACTIVE and SSH_ASKPASS_REQUIRE.
-const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background"] as const;
+// Feature 023 plan.md D13: `rebase` runs the shell-owned editor program of one plan folder. Its run carries `planId`.
+const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background", "rebase"] as const;
 // The `id` gives the shell one generated `EnvironmentPolicy` type for the three `run` context kinds.
 export const EnvironmentPolicy = z.enum(ENVIRONMENT_POLICIES).meta({ id: "EnvironmentPolicy" });
 
@@ -376,6 +378,8 @@ export const WSL_FILE_BOUNDS = { COMPARED_RAW_VERSION_BYTES, WHOLE_FILE_STAGE_IN
 const INDEX_BOUND = { bound: z.literal("MUTATION_RAW_INDEX_BYTES") };
 const WHOLE_BOUND = { bound: z.literal("WHOLE_FILE_STAGE_INPUT_BYTES") };
 const WorktreeEntry = z.strictObject({ root: z.literal("worktreeRoot"), path: z.array(Component).min(1) });
+// Feature 023 data-model §4: the plan files that the service writes. `editor.sh` comes only from the shell.
+const RebasePlanFile = z.string().regex(/^(?:id|expect|rebase-dir|todo|(?:commands|messages)\/(?:[0-9a-f]{40}|[0-9a-f]{64}))$/);
 const wslFiles = { type: z.literal("wslFiles"), ...call, operationId: Identifier, ...REGISTERED };
 // typify tags the group by `mode`, because each branch has its own `mode` value.
 export const WslFilesGroup = z
@@ -428,6 +432,13 @@ export const WslFilesGroup = z
       .strictObject({ ...wslFiles, mode: z.literal("tool"), name: z.string().min(1).max(255) })
       .refine((r) => typeof r.name === "string" && !/[/\0]/.test(r.name) && r.name !== "." && r.name !== "..")
       .meta({ title: "WslFilesTool" }),
+    // Feature 023 contract Δ6: the plan folder of one interactive rebase in the distro. The shell derives the plan root in the distro and adds `editor.sh`.
+    z
+      .strictObject({ ...wslFiles, mode: z.literal("rebasePlan"), planId: Identifier, files: z.array(z.strictObject({ name: RebasePlanFile, bytes: Base64 }).meta({ title: "RebasePlanFile" })).min(1) })
+      // zod can run a refinement on a value whose fields failed.
+      .refine((r) => Array.isArray(r.files) && r.files.reduce((sum, f) => sum + (typeof f?.bytes === "string" ? decodedBytes(f.bytes) : 0), 0) <= REBASE_PLAN_BYTES)
+      .meta({ title: "WslFilesRebasePlan" }),
+    z.strictObject({ ...wslFiles, mode: z.literal("rebasePlanRemove"), planId: Identifier }).meta({ title: "WslFilesRebasePlanRemove" }),
   ])
   .meta({ title: "WslFilesGroup" });
 type WslFilesFrame = z.infer<typeof WslFilesGroup>;
@@ -512,7 +523,12 @@ export const ProcessRequest = z.xor([
     z.strictObject({ ...run, ...DISCOVERY }).refine(registeredCap(false)).meta({ title: "RunDiscovery" }),
     // Feature 002 contract Δ6: only a registered run takes `script`. Feature 008 contract Δ3: only a registered run takes the size rule.
     // Feature 005 contract Δ6 (T115): `script` adds `submoduleWork`.
-    z.strictObject({ ...run, ...REGISTERED, script: z.enum(["matchingProbe", "submoduleWork"]).optional() }).refine(registeredCap(true)).meta({ title: "RunRegistered" }),
+    // Feature 023 plan.md D13: the policy `rebase` and `planId` come only together. The shell checks the rule again, because typify drops it.
+    z
+      .strictObject({ ...run, ...REGISTERED, script: z.enum(["matchingProbe", "submoduleWork"]).optional(), planId: Identifier.optional() })
+      .refine(registeredCap(true))
+      .refine((r) => (r.environmentPolicy === "rebase") === (r.planId !== undefined))
+      .meta({ title: "RunRegistered" }),
     // Feature 003 contract Δ6: the shell admits only the fixed clone array with the bound destination as the last item.
     z.strictObject({ ...run, ...CLONE }).refine(registeredCap(false)).meta({ title: "RunClone" }),
     // Feature 004 contract Δ6: the shell admits only the fixed arrays of each context.
@@ -845,6 +861,8 @@ export const WslFileResult = z.union([
   z.strictObject({ kind: z.literal("removed") }).meta({ title: "WslFileRemoved" }),
   // Mode `tool`: `test -f` of the tool file.
   z.strictObject({ kind: z.literal("toolFile"), regular: z.boolean() }).meta({ title: "WslFileToolFile" }),
+  // Mode `rebasePlan`: every file of the plan exists.
+  z.strictObject({ kind: z.literal("written") }).meta({ title: "WslFileWritten" }),
 ]);
 export type WslFileResult = z.infer<typeof WslFileResult>;
 export const WslFilesReply = z.union([

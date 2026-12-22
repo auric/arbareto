@@ -6,10 +6,11 @@
 import { describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stopKind, sweepPlans } from "../../src/git-service/rebase-state";
+import { INTERACTIVE_REBASE_COMMITS } from "../../src/contracts/limits";
+import { planFor, stopKind, sweepPlans } from "../../src/git-service/rebase-state";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { applyHunk, blobOf, compare, copyRepo, git, gitText, outcome, readOk, selectHunks, SUCCEEDED, withService } from "./hunk-harness";
+import { applyHunk, blobOf, compare, copyRepo, git, gitText, outcome, putHook, readOk, selectHunks, SUCCEEDED, withService } from "./hunk-harness";
 import { commitsAfter, ownRebase, reviewRebase, sendRun, startRebase, twin, type Row } from "./rebase-oracle";
 import { caseTest, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { reviewed, reviewSync, sendSync, until } from "./sync-harness";
@@ -493,4 +494,47 @@ describe("Plan removal keeps the plan without a fact (plan.md D5)", () => {
     await sweepPlans(plans);
     expect(readdirSync(plans).sort()).toEqual([ids.unreadable, ids.own, ids.meta].sort());
   });
+
+  // Two application processes share the launch directory, and a plan has no marker until Git runs the sequence editor.
+  caseTest("T059", "the start sweep keeps a plan of a live service process and removes a plan of an ended one", SHELL, async () => {
+    const root = fixtureDir("f023-sweep-live");
+    const plans = join(root, "plans");
+    const ids = { live: crypto.randomUUID(), ended: crypto.randomUUID() };
+    const ended = Bun.spawnSync([process.execPath, "--version"], { timeout: 60_000 }).pid;
+    for (const [name, servicePid] of [["live", process.pid], ["ended", ended]] as const) {
+      mkdirSync(join(plans, ids[name]), { recursive: true });
+      writeFileSync(join(plans, ids[name], "meta.json"), JSON.stringify({ planId: ids[name], gitDirectory: join(root, "git"), servicePid }));
+    }
+    await sweepPlans(plans);
+    expect(readdirSync(plans)).toEqual([ids.live]);
+  });
+
+  caseTest("T059", "a plan of 1,000 SHA-256 commits is present at a stop, and the sweep removes it after the rebase", SHELL, async () => {
+    const root = fixtureDir("f023-large-meta");
+    const plans = join(root, "plans");
+    const planId = crypto.randomUUID();
+    const gitDirectory = join(root, "git");
+    const oid = "f".repeat(64);
+    const meta = { planId, gitDirectory, branch: "refs/heads/main", base: oid, oldTip: oid, rows: Array.from({ length: INTERACTIVE_REBASE_COMMITS }, () => ({ oid, action: "fixup-c" })), rebaseMerges: false, wsl: null, created: new Date().toISOString() };
+    mkdirSync(join(plans, planId), { recursive: true });
+    writeFileSync(join(plans, planId, "meta.json"), JSON.stringify(meta));
+    expect(JSON.stringify(meta).length).toBeGreaterThan(64 * 1024);
+    expect(await planFor(plans, planId, { gitDirectory, objectFormat: "sha256" })).toEqual({ branch: "refs/heads/main", oldTip: oid });
+    await sweepPlans(plans);
+    expect(readdirSync(plans)).toEqual([]);
+  });
+
+  caseTest("T013", "a repository pre-commit hook alone needs an approval for Continue and for Skip", SHELL, () =>
+    withService({ name: "f023-continue-pre-commit" }, async (service) => {
+      const t = twin("continue-pre-commit", files(["a", "b"]));
+      const [a, b] = t.ids as [string, string];
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "edit" }, { oid: b, action: "pick" }]))).toBe("edit");
+      const plans = service.runner.rebasePlans;
+      expect(JSON.parse(readFileSync(join(plans, readdirSync(plans)[0]!, "meta.json"), "utf8")).servicePid).toBe(process.pid);
+      putHook(t.app, "pre-commit", "exit 1\n");
+      const r = await target(service, t.app);
+      for (const action of ["continue", "skip"] as const) expect(await reviewSync(service, r, { action })).toMatchObject({ state: "failed", code: "TRUST_REQUIRED" });
+    }),
+    TIMEOUT_MS,
+  );
 });

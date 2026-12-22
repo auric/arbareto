@@ -46,6 +46,8 @@ mod process_requests;
 mod profile;
 #[cfg(windows)]
 mod putty;
+#[cfg(windows)]
+mod rebase_plan;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod release_link;
 #[cfg(windows)]

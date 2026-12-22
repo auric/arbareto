@@ -304,16 +304,15 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
   return {
     async run(call) {
       checkCall(call);
-      // Feature 023 plan.md D13: the shell has no `rebase` policy yet. A fallback to `integrate` would start the user's sequence editor.
-      if (call.rebasePlan !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "rebase policy");
       const input = call.input?.length ? call.input : undefined;
       const streamed = input && input.length > INLINE_PROCESS_INPUT_BYTES ? input : undefined;
-      const { context, operationId, environmentPolicy, transaction, script, limits } = call;
+      const { context, operationId, environmentPolicy, transaction, script, planId, limits } = call;
       const body = {
         type: "run",
         operationId,
         ...context,
         ...(script ? { script } : {}),
+        ...(planId === undefined ? {} : { planId }),
         arguments: [...call.arguments],
         ...(streamed ? { inputBytes: streamed.length } : input ? { input: input.toBase64() } : {}),
         environmentPolicy,

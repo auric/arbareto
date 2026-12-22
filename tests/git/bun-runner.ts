@@ -5,13 +5,14 @@
 // It does not reproduce the shell console flags or Jobs. T024 and T027 cover them.
 // T206 adds the contract §11 WSL process requests. T212 takes their types from the zod frames of `src/contracts/channel.ts`.
 
-import { chmodSync, chownSync, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, opendirSync, readdirSync, readFileSync, readSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, chownSync, closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, opendirSync, readdirSync, readFileSync, readSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Subprocess } from "bun";
 import policyFile from "../../src/contracts/git-environment.json";
 import wslProcess from "../../src/contracts/wsl-process.json";
 import rebaseEditor from "../../src/contracts/rebase-editor.json";
+import { decodeStrictJson, isObject } from "../../src/contracts/strict-json";
 import { GIT_PROCESS_DEADLINE_MS, IGNORE_TARGET_BYTES, NATIVE_CHUNK_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
 import { NATIVE } from "../../src/contracts/native-path";
 import { isIdentifier } from "../../src/contracts/operations";
@@ -101,6 +102,7 @@ import {
   WSL_EXE,
   WSL_FILES_TEXT,
   wslExec,
+  perlText,
   wslFilesInput,
   wslFilesResults,
   type FactEntry,
@@ -130,14 +132,8 @@ printOrigin("../../src/git-service/git-runner.ts", import.meta.dir);
 const POLL_MS = 10;
 const DISPOSE_WAIT_MS = 10_000;
 
-type Policy = { remove: string[]; removePrefixes: string[]; set: Record<string, string>; indexFileVariable: string | null };
+type Policy = { remove: string[]; removePrefixes: string[]; set: Record<string, string>; indexFileVariable: string | null; planVariable?: string };
 const POLICIES: Record<string, Policy> = policyFile.policies;
-// Feature 023 plan.md D13: the shell `rebase` policy, until `git-environment.json` holds it (open integration task).
-const REBASE_POLICY: Policy = {
-  ...POLICIES.integrate!,
-  remove: [...POLICIES.integrate!.remove, "GIT_SEQUENCE_EDITOR", "ARBARETO_REBASE_PLAN"],
-  set: { ...POLICIES.integrate!.set, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: 'sh "$ARBARETO_REBASE_PLAN/editor.sh" message', GIT_SEQUENCE_EDITOR: 'sh "$ARBARETO_REBASE_PLAN/editor.sh" todo' },
-};
 const REBASE_PROGRAM = `${rebaseEditor.program.join("\n")}\n`;
 
 // The handshake records. A test can put a version 1 record here (feature 004 plan.md O-5).
@@ -173,7 +169,7 @@ const SCRIPT_MODES = { matchingProbe: "search", submoduleWork: "read" } as const
 const WSL_START_CAP_MS = 60_000;
 const WSL_PREFIX = /^\\\\(?:wsl\$|wsl\.localhost)\\([^\\/]+)(?:[\\/](.*))?$/i;
 
-export type WslMode = "probe" | "read" | "mutation" | "network" | "search" | "remote" | "integrate" | "mergetool" | "difftool" | "background";
+export type WslMode = "probe" | "read" | "mutation" | "network" | "search" | "remote" | "integrate" | "mergetool" | "difftool" | "background" | "rebase";
 
 // The approved Linux Git of one distro (data-model §1). The shell takes it from its own parse of the probe output.
 export interface WslInstallation {
@@ -1432,7 +1428,9 @@ export function createBunRunner(options: BunRunnerOptions) {
   function wslFilesWalk(operationId: string, inst: WslInstallation, roots: Roots, request: WslFilesCall): WslFileResult[] {
     const linux = linuxRoots(inst, roots);
     if (linux === null) return wslFilesResults(null, new Uint8Array(), request);
-    const args = ["-e", WSL_FILES_TEXT, "--", request.mode, ...linux, inst.git, inst.sha256sum];
+    // Feature 023 contract Δ6: the plan modes have their own text and read no root.
+    const plan = request.mode === "rebasePlan" || request.mode === "rebasePlanRemove";
+    const args = plan ? ["-e", perlText("rebasePlan"), "--", request.mode] : ["-e", WSL_FILES_TEXT, "--", request.mode, ...linux, inst.git, inst.sha256sum];
     const result = wslExec(wslWrapped(inst, operationId, "probe", "", WSL_PERL, args), { env: wslEnvironment(), input: wslFilesInput(request) });
     const out = started(result.bytes);
     return wslFilesResults(out === null ? null : result.exitCode, out ?? result.bytes, request);
@@ -1565,19 +1563,27 @@ export function createBunRunner(options: BunRunnerOptions) {
 
   // Mirrors `src-tauri/src/git_env.rs` `child_environment`. Windows variable names ignore case.
   function environment(call: GitCall): Record<string, string> {
-    if (call.rebasePlan !== undefined) return { ...policyEnvironment(call, REBASE_POLICY), ARBARETO_REBASE_PLAN: rebasePlanFolder(call.rebasePlan) };
-    const env = policyEnvironment(call, Object.hasOwn(POLICIES, call.environmentPolicy) ? POLICIES[call.environmentPolicy] : undefined);
-    for (const key of Object.keys(env)) if (key.toUpperCase() === "ARBARETO_REBASE_PLAN") delete env[key];
+    const policy = Object.hasOwn(POLICIES, call.environmentPolicy) ? POLICIES[call.environmentPolicy] : undefined;
+    const env = policyEnvironment(call, policy);
+    if (policy?.planVariable !== undefined) env[policy.planVariable] = rebasePlanFolder(call);
     return env;
   }
 
-  // Feature 023 plan.md D13: the folder `<launch>/rebase-plans/<planId>` must exist with no link in it. The shell replaces `editor.sh` from its embedded copy.
-  function rebasePlanFolder(planId: string): string {
+  // Mirrors `src-tauri/src/rebase_plan.rs` `hold`: the folder `<launch>/rebase-plans/<planId>` must exist with no link in it, and its `meta.json` must name
+  // the plan and the Git directory of the registered repository. The shell replaces `editor.sh` from its embedded copy.
+  function rebasePlanFolder(call: GitCall): string {
+    const planId = call.planId!;
     const folder = join(rebasePlans, planId);
     for (const part of [rebasePlans, folder]) {
       const st = lstatSync(part, { throwIfNoEntry: false });
       if (st === undefined || !st.isDirectory() || st.isSymbolicLink()) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan folder");
     }
+    const context = call.context as { repositoryId: string };
+    const file = join(folder, "meta.json");
+    // The strict decoder of the shell. So a run test also proves that the shell can read the file of the service.
+    const decoded = existsSync(file) ? decodeStrictJson(readFileSync(file)) : null;
+    const meta = decoded?.ok && isObject(decoded.value) ? decoded.value : {};
+    if (meta.planId !== planId || meta.gitDirectory !== repositories.get(context.repositoryId)?.gitDirectory) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan repository");
     writeFileSync(join(folder, "editor.sh"), REBASE_PROGRAM);
     return folder.replaceAll("\\", "/");
   }
@@ -1940,8 +1946,8 @@ export function createBunRunner(options: BunRunnerOptions) {
       if (call.context.contextKind === "worktreeAdd") contexts.delete(call.context.bootstrapId);
       return execute(call, [target.program, ...call.arguments], target.cwd, env, recorded);
     }
-    // Feature 023 plan.md D11: the WSL plan route is not built.
-    if (call.rebasePlan !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan needs a Windows Git");
+    // Feature 023 T056: the shell refuses a plan for a WSL route.
+    if (call.planId !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan needs a Windows Git");
     // Contract §11 "Process launch": `--no-lazy-fetch` stays first, and `-C` takes the Linux directory.
     // Feature 002 contract Δ6: a script run gets `/bin/sh`, the script text, and the approved Git from the shell. `checkCall` checked its arguments.
     const run = inject.wslRun?.(call);

@@ -171,15 +171,21 @@ describeGit("bun runner", (git) => {
   });
 
   // Feature 023 plan.md D13: the plan folders exist, so only the `checkCall` rule refuses these calls.
-  test("a rebase plan runs only with the integrate policy and a plan ID", async () => {
+  test("the rebase policy runs only with the plan ID of a plan of this repository, and no other policy takes a plan ID", async () => {
     const before = runner.spawned;
     const planId = id();
-    for (const name of [planId, "not-a-plan-id"]) mkdirSync(join(runner.rebasePlans, name), { recursive: true });
-    for (const fields of [{ environmentPolicy: "read" as const, rebasePlan: planId }, { environmentPolicy: "integrate" as const, rebasePlan: "not-a-plan-id" }, { environmentPolicy: "integrate" as const, rebasePlan: ".." }]) {
+    const other = id();
+    for (const name of [planId, other, "not-a-plan-id"]) {
+      mkdirSync(join(runner.rebasePlans, name), { recursive: true });
+      writeFileSync(join(runner.rebasePlans, name, "meta.json"), JSON.stringify({ planId: name, gitDirectory: name === other ? join(repo, "other", ".git") : commonDirectory }));
+    }
+    const limits = PROCESS_LIMITS.network;
+    const rebase = { environmentPolicy: "rebase" as const, limits };
+    for (const fields of [{ environmentPolicy: "read" as const, planId }, { environmentPolicy: "integrate" as const, limits, planId }, rebase, { ...rebase, planId: "not-a-plan-id" }, { ...rebase, planId: ".." }, { ...rebase, planId: planId.toUpperCase() }, { ...rebase, planId: other }, { ...rebase, planId: id() }]) {
       await expect(runner.run(call(fields))).rejects.toMatchObject({ code: "INVALID_REQUEST" });
     }
     expect(runner.spawned).toBe(before);
-    expect(await runner.run(call({ environmentPolicy: "integrate", rebasePlan: planId, limits: PROCESS_LIMITS.network }))).toEqual({ exitCode: 0, activeDescendants: 0 });
+    expect(await runner.run(call({ ...rebase, planId }))).toEqual({ exitCode: 0, activeDescendants: 0 });
   });
 
   test("gitProbe runs only the version probe, and an array without --no-lazy-fetch is refused", async () => {

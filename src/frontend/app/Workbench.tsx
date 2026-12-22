@@ -1784,6 +1784,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   };
 
   const workspace = state.workspace;
+  const loading = workspace === null || state.entries.length < workspace.entryCount;
+  const currentHead = workspace?.head ?? null;
+  const pushBranch = currentHead !== null && currentHead.state !== "detached" ? branchName(currentHead.target) : null;
   const path = workspace?.identity.worktreeRoot ?? null;
   // plan.md "Header layout": status texts and the window title name the repository by its last folder name.
   useEffect(() => {
@@ -1791,19 +1794,22 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   }, [path]);
 
   // plan.md "Marker and frame source": one mark in the next frame after each ready state commits.
-  const marked = useRef({ history: 0, commit: -1, details: -1, refs: null as object | null });
+  const marked = useRef({ history: 0, commit: null as string | null, details: -1, refs: null as object | null });
   const readReady = completeRead(state.workspace) && !state.refreshing;
   // plan.md D7: the History-ready frame shows the visible rows with their text and cells.
   const historyReady = historyWindowReady && readReady;
+  // The push panel hides the commit panel in the Commit view.
+  const commitShown = view === "commit" && (sync.panel === null || pushBranch === null);
   const detailsShown = panel === "details" && kept !== null && detailsRead === row.epoch;
   const marks: [boolean, () => boolean, () => void, string][] = [
     [historyReady, () => marked.current.history !== state.historyEpoch, () => void (marked.current.history = state.historyEpoch), "arbareto:history-painted"],
-    [panel === "commit" && readReady, () => marked.current.commit !== row.epoch, () => void (marked.current.commit = row.epoch), "arbareto:commit-panel-ready"],
+    [commitShown && readReady && !loading, () => marked.current.commit !== viewKey, () => void (marked.current.commit = viewKey), "arbareto:commit-panel-ready"],
     [detailsShown, () => marked.current.details !== row.epoch, () => void (marked.current.details = row.epoch), "arbareto:details-ready"],
     [historyReady && state.refs !== null, () => marked.current.refs !== state.refs, () => void (marked.current.refs = state.refs), "arbareto:refs-ready"],
   ];
   const due = marks.filter(([ready, open]) => ready && open());
   useEffect(() => {
+    if (!commitShown) marked.current.commit = null;
     if (due.length === 0) return;
     const frame = requestAnimationFrame(() => {
       for (const [, open, done, name] of due) {
@@ -2315,7 +2321,6 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const waiting = running || detachedSaves > 0;
   // 005 SC-009: the sidebar reads the busy state through a getter, so a run does not render it.
   const operationRunning = useLatest(() => waiting);
-  const loading = workspace === null || state.entries.length < workspace.entryCount;
   // Spec FR-103 and SC-017: the dock names the conflicted count only in the states of the conflict row, and only from a complete read. Feature 010 plan.md D6 adds a cherry-pick and a revert.
   const conflictCount = loading || !IN_APP_STATES.includes(workspace.operationState) ? 0 : conflicted;
   // Data-model 001 §2: `refreshing` and `reconciling` end without a user action, so they are not State unknown (plan.md "State unknown").
@@ -2334,7 +2339,6 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const trackingFailure = shownTracking?.failure ?? null;
   const labels = useMemo(() => trackingLabels(entries, state.refs), [entries, state.refs]);
   // Plan.md D8: the toolbar uses the `*` entry of the checked-out branch.
-  const currentHead = workspace?.head ?? null;
   const currentEntry = currentHead !== null && currentHead.state === "branch" ? (entries?.find((e) => e.current && `refs/heads/${e.name}` === currentHead.target && e.objectId === currentHead.oid) ?? null) : null;
   const currentLabel = currentEntry === null ? null : (labels.get(currentEntry.name) ?? null);
   // The reason that blocks every sync action: a running mutation, an unknown state, or the reconcile read after a mutation.
@@ -2885,7 +2889,6 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const statusText = starting !== null ? wslStartingText(starting.distro) : busyLine !== null ? busyLine.text : state.refreshing ? "Refreshing…" : state.blocked && stateBlocked !== "reconciling" ? "State unknown" : (notice ?? (state.repository === null && !restoring ? NO_REPOSITORY : counts));
   const gitVersion = wslGit?.version ?? environment?.detectedVersion ?? null;
 
-  const pushBranch = currentHead !== null && currentHead.state !== "detached" ? branchName(currentHead.target) : null;
   const pushPanel = sync.panel !== null && pushBranch !== null ? <PushPanel branch={pushBranch} plan={sync.panel} onPush={sync.push} onCancel={sync.closePanel} /> : null;
   // Feature 004 spec FR-029 and plan.md D15 "Commit view layout": the lists on the left, the diff on the right, and the message editor below the diff.
   const commitPanel = (

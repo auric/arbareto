@@ -67,7 +67,7 @@ Each item names the authoritative signal that a rule uses. Items marked "Probe" 
 ## R7 `http.proxy`
 
 - Git `Documentation/config/http.adoc`: `http.proxy` "Override the HTTP proxy, normally configured using the http_proxy, https_proxy, and all_proxy environment variables." The value can hold `user:password@`. Git asks the credential helper for proxy credentials when the URL has no password (`http.c` `proxy_auth`, `credential_fill`, Git 2.8 and later).
-- The 004 view reads values with scope and origin through one machine-readable read (004 FR-059) and writes through `git config` (004 FR-064). The key joins the FR-060 list. The 001 §7 parse decides "holds URL user information".
+- The 004 view reads values with scope and origin through one machine-readable read (004 FR-059) and writes through `git config` (004 FR-064). The key joins the FR-060 list. Amended (2026-12-22, T037): each `@` in the value counts as user information (contract Δ6).
 
 ## R8 Fonts and the settings store
 

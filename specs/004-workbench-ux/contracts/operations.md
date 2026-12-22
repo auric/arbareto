@@ -115,11 +115,11 @@ A payload `ref` lies under `refs/heads/` for a local branch, under `refs/remotes
   3. Run the steps of the action. Honor Cancel at any time; Cancel closes the Job, and no later step starts.
   4. Reconcile: HEAD, the refs listing, the index, the markers, the unmerged count, `refs/stash` and its reflog, the worktree list, and for `config-save` the listing. WSL first waits for the 001 §4 process-end fact.
 - Steps [policy `integrate` unless stated]:
-  - `switch` keep: `checkout --no-guess --no-recurse-submodules <branch> --`; track: `checkout --no-guess --no-recurse-submodules -b <name> --track=direct <ref> --`; detach: `checkout --no-recurse-submodules --detach <oid> --`.
+  - `switch` keep: `checkout --no-guess --no-recurse-submodules <branch> --`; track: `checkout --no-guess --no-recurse-submodules -b <name> --track=direct <ref> --`; detach: `checkout --no-recurse-submodules --detach <oid>^{commit} --`. Amended (2026-12-22): the `^{commit}` suffix makes Git read the value as an object ID. Git can take a bare ID as the name of a branch or a tag.
   - `switch` stash: `stash push --quiet -m "Arbareto: switch to <branch>"`; the S checks (plan D3); the checkout; then `stash apply --index <S>`; then the drop step.
   - `switch` discard: the stash steps without the apply. A succeeded checkout runs the drop step. A refused checkout runs `stash apply --index <S>` on the unchanged HEAD. The drop step then runs only after exit 0 with no unmerged entry.
   - Drop step: `log -g -z --no-show-signature --format=%H refs/stash --` (bound 10,000 entries; `--no-show-signature` as in the `delete-branch` read); with exactly one entry n equal to S, `stash drop --quiet stash@{n}`. A reflog above the bound proves no single entry, so S stays with state `kept-not-found`. Changed by 015 (2026-12-05, T033): `stash drop --quiet refs/stash@{n}` with `--no-replace-objects`, position from `%gD`.
-  - `create-branch`: `checkout --no-recurse-submodules -b <name> <oid> --`, or `branch --end-of-options <name> <oid>`.
+  - `create-branch`: `checkout --no-recurse-submodules -b <name> <oid>^{commit} --`, or `branch --end-of-options <name> <oid>^{commit}`. Amended (2026-12-22): the `^{commit}` suffix, as for `switch`.
   - `rename-branch`: `branch -m --end-of-options <old> <new>`.
   - `delete-branch`: `update-ref --no-deref -d refs/heads/<name> <oid>`; then, when the local file held a `branch.<name>` key, `config --local --remove-section branch.<name>`. A non-zero `update-ref` exit runs no second step. A branch that moves after the re-read makes `update-ref` exit non-zero, and the branch stays. The fresh reads see the move, so the outcome is `failed-with-effects`.
   - `merge` with `result: "merge"`: `merge --no-autostash --no-edit [--no-ff] [--no-commit] --no-log -m <message> --end-of-options <ref>`. `<ref>` is the full ref. `<message>` is the bound preview or the edited text.
@@ -130,7 +130,7 @@ A payload `ref` lies under `refs/heads/` for a local branch, under `refs/remotes
   - `mergetool` [`mergetool`]: `--literal-pathspecs mergetool --tool=<tool> --no-prompt -- <path>`, with empty stdin (plan D7).
     - A run that stages nothing and changes nothing ends `no-effects` with `GIT_FAILED` and the output tail. The exit status decides nothing (spec FR-096).
   - `ignore`: the `fileAppend` request (Δ6). No Git process.
-  - `worktree-add`: `worktree add -b <new> -- <path> <oid>`, `worktree add -- <path> <branch short name>`, or for `track` `worktree add --track -b <name> -- <path> <remote ref>`. `<path>` is the `path` of the `destinationFacts` reply (Δ6). Git resolves `<remote ref>` at its step, so the `took` check of the bound commit decides the effect (plan D10).
+  - `worktree-add`: `worktree add -b <new> -- <path> <oid>^{commit}`, `worktree add -- <path> <branch short name>`, or for `track` `worktree add --track -b <name> -- <path> <remote ref>`. `<path>` is the `path` of the `destinationFacts` reply (Δ6). Git resolves `<remote ref>` at its step, so the `took` check of the bound commit decides the effect (plan D10). Amended (2026-12-22): the `^{commit}` suffix, as for `switch`.
   - `worktree-remove`: `worktree remove [--force] -- <path>`; then, after a fresh list without that path, the `delete-branch` steps.
   - `worktree-prune`: `worktree prune`.
   - `config-save`: per change, the listing again, then `config set --<scope> -- <key> <value>` or `config unset --<scope> -- <key>`.

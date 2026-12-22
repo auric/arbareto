@@ -162,7 +162,7 @@ Keyboard and accessibility (arbareto-ux skill §2, 004 FR-085 and FR-087, 008 FR
 
 ### D2 Check out, Create branch, Copy
 
-- Check out reuses the 004 `switch` with `target: { detach: <oid> }` (`envelope.ts:282-286`, `switch.ts:208-359`). The step is `checkout --no-recurse-submodules --detach <oid> --` (`workbench-commands.ts:241-243`).
+- Check out reuses the 004 `switch` with `target: { detach: <oid> }` (`envelope.ts:282-286`, `switch.ts:208-359`). The step is `checkout --no-recurse-submodules --detach <oid>^{commit} --` (`workbench-commands.ts:241-243`). Amended (2026-12-22): the `^{commit}` suffix (004 plan.md "Remote-tracking target").
 - Frontend: `useBranchActions` gets `checkout(oid, anchor)`. It calls `reviewSwitch({ detach: oid }, shortId(oid), anchor, true, await preset())` (`BranchActions.tsx:168`). `confirm = true`, so the confirmation always shows.
 - `SwitchConfirm` (`BranchActions.tsx:527-569`) for a detach target uses `CHECKOUT_TITLE`, `T.detachNote`, and `CHECKOUT_BUTTON` (D11). With the Discard choice, the button is `CHECKOUT_DISCARD_BUTTON`, as `T.discardSwitch` is for a switch. The first focus stays on Cancel, the `ConfirmPopover` default (`confirm-popover.tsx:38`). The Keep, Stash, and Discard choices, the unreachable note, and the in-the-way refusal stay as 004 FR-009 to FR-013. The outcome is `OUTCOME.detached`.
 - Refusals and binding stay as in 004 (`switch.ts:222-263`).
@@ -192,7 +192,7 @@ Payload `{ action: "create-tag", name: TagName | null, target: ObjectId, message
 
 ### D4 Reset current branch to here
 
-Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`. The popover preselects Mixed each time (user decision, 2026-11-04). A mode change reviews again, because the token binds the payload, as the switch choice does (`BranchActions.tsx:192-193`).
+Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`. The popover preselects Mixed each time (user decision, 2026-11-04). A mode change reviews again, because the token binds the payload, as the switch choice does (`BranchActions.tsx:192-193`). Amended (2026-12-22, T029): "Undo last commit…" preselects Soft.
 
 - Reads, in order, after the dispatcher:
   1. An unborn HEAD gives `unborn`. A detached HEAD gives `detached` (reviewer default, as 004 FR-028).
@@ -451,7 +451,7 @@ These codes and reasons reuse existing texts. They get no new text:
 - `CONFLICTED` of a sync Continue review: the same `TEXTS.conflicted(n)`. Resolve conflicts replaces Continue while files are unmerged, so only a race gives this refusal.
 - `UNKNOWN_TARGET`, `INVALID_REQUEST`, `limit`, and `GIT_FAILED`: the 004 fallback of `refusalText` with the code and the reason (`branches/texts.ts:120`).
 - `mainline-needed`: no text. The popover shows the parent choice from the refusal `{ parents }`, with parent 1 preselected.
-- `STALE_REVIEW`: the existing 004 stale text. No such text exists. T025 (0.1.9) adds it.
+- `STALE_REVIEW`: "The repository changed before the action started. Arbareto changed nothing. Try again." Amended (2026-12-22, T025): the four views and the status bar share this text. The text awaits the approval of the user.
 
 Band:
 

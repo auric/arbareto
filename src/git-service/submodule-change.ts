@@ -526,13 +526,11 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
     const pair = `${recorded} ${head}`;
     const kept = known.get(pair);
     if (kept !== undefined) return kept;
+    // A shallow history can lack the path from `head` to `recorded`, so there exit 1 is no proof. This read comes first, because an unshallow can run between the two.
+    const shallow = await lineOf(runner, t, submoduleShallowArgs(location));
     const asked = await lineOf(runner, t, submoduleAncestorArgs(location, recorded, head, t.workspace.objectFormat));
     if (!("exit" in asked) || (asked.exit.exitCode !== 0 && asked.exit.exitCode !== 1)) return "unknown";
-    if (asked.exit.exitCode === 1) {
-      // A shallow history can lack the path from `head` to `recorded`, so there exit 1 is no proof.
-      const shallow = await lineOf(runner, t, submoduleShallowArgs(location));
-      if (!("exit" in shallow) || shallow.exit.exitCode !== 0 || shallow.line !== "false") return "unknown";
-    }
+    if (asked.exit.exitCode === 1 && !("exit" in shallow && shallow.exit.exitCode === 0 && shallow.line === "false")) return "unknown";
     const relation = asked.exit.exitCode === 0 ? "ahead" : "not-ahead";
     // `HEAD` names no fixed commit.
     if (head !== "HEAD") {

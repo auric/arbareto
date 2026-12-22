@@ -728,7 +728,7 @@ describe("readSubmoduleWork relation (004 T188, git-merge-base(1) --is-ancestor)
     TIMEOUT_MS,
   );
 
-  caseTest("004 T188", "each moved submodule costs one more process for its first work read only, and a submodule at its recorded commit costs none", SHELL, () =>
+  caseTest("004 T188", "each moved submodule costs two more processes for its first work read only, and a submodule at its recorded commit costs none", SHELL, () =>
     withService({ name: "t188-cost" }, async (service) => {
       const w = world("relation-cost");
       const index: string[] = [];
@@ -750,7 +750,7 @@ describe("readSubmoduleWork relation (004 T188, git-merge-base(1) --is-ancestor)
         const again = await workPages<Work>(service, repositoryId, await readOk(service, repositoryId));
         expect({ moved, checks: (await pageRuns(service, again.responses, isRelation)).length }).toEqual({ moved, checks: 0 });
       }
-      expect(counts).toEqual({ 0: { runs: 60, checks: 0 }, 1: { runs: 61, checks: 1 }, 20: { runs: 80, checks: 20 } });
+      expect(counts).toEqual({ 0: { runs: 60, checks: 0 }, 1: { runs: 62, checks: 1 }, 20: { runs: 100, checks: 20 } });
     }),
     TIMEOUT_MS,
   );
@@ -1078,14 +1078,14 @@ const framesOf = (run: StubRun, facts: Record<string, StubFacts> = {}) =>
     }),
   );
 
-// A runner that answers each `submoduleWork` run through `reply`. `relation` answers a `merge-base` run in the folder. Only the folder `shallow` is a shallow repository. Any other Git run fails the case. `absent` names the folders that do not exist.
-function workStub(reply: (run: StubRun) => StubReply, absent: ReadonlySet<string> = new Set(), relation?: (folder: string) => Partial<GitExit>) {
+// A runner that answers each `submoduleWork` run through `reply`. `relation` answers a `merge-base` run in the folder. `shallow` answers its `--is-shallow-repository` run. By default, only the folder `shallow` is a shallow repository. Any other Git run fails the case. `absent` names the folders that do not exist.
+function workStub(reply: (run: StubRun) => StubReply, absent: ReadonlySet<string> = new Set(), relation?: (folder: string) => Partial<GitExit>, shallow = (folder: string) => folder.endsWith("/shallow")) {
   const runs: StubRun[] = [];
   const runner = {
     async run(call: GitCall): Promise<GitExit> {
       if (relation !== undefined && call.script === undefined && call.arguments.includes("merge-base")) return { exitCode: 0, activeDescendants: 0, ...relation(gitLocation(call.arguments)!) };
       if (relation !== undefined && call.script === undefined && call.arguments.includes("--is-shallow-repository")) {
-        call.stdout.push(Buffer.from(gitLocation(call.arguments)!.endsWith("/shallow") ? "true\n" : "false\n"));
+        call.stdout.push(Buffer.from(shallow(gitLocation(call.arguments)!) ? "true\n" : "false\n"));
         return { exitCode: 0, activeDescendants: 0 };
       }
       if (call.script !== "submoduleWork") throw new Error(`a Git run without the script: ${call.arguments.join(" ")}`);
@@ -1189,7 +1189,7 @@ describe("readSubmoduleWork WSL route through a stub runner (contract Δ3 \"WSL 
     expect(asked.sort()).toEqual(["a", "b", "c", "d", "e", "shallow"]);
   });
 
-  caseTest("004 T188", "16 moved targets start 16 relation processes in the first cycle and none in the next one; a new HEAD or recorded commit starts one, and unknown is asked again", [], async () => {
+  caseTest("004 T188", "16 moved targets start 32 relation processes in the first cycle and none in the next one; a new HEAD or recorded commit starts two, and unknown is asked again", [], async () => {
     const oid = (n: number) => n.toString(16).padStart(40, "0");
     const paths = mPaths(SUBMODULE_WORK_PAGE);
     const heads = new Map(paths.map((p, i) => [p, oid(i + 1)]));
@@ -1199,6 +1199,7 @@ describe("readSubmoduleWork WSL route through a stub runner (contract Δ3 \"WSL 
       (run) => ({ out: run.phase === "a" ? framesOf(run) : Buffer.concat(run.targets.map((t, i) => frame(i, 0, headersOf(heads.get(t.slice(WSL_SUPER.length + 1))!)))) }),
       new Set(),
       (folder) => (asked.push(folder), { exitCode }),
+      (folder) => (asked.push(folder), false),
     );
     const reads = createSubmoduleReads({ runner: stub.runner, trust: STUB_TRUST, environment: {}, readDeadlineMs: READ_DEADLINE_MS });
     const cycle = async (index = paths.map(gitlinkOf)) => {
@@ -1208,18 +1209,35 @@ describe("readSubmoduleWork WSL route through a stub runner (contract Δ3 \"WSL 
     };
     expect(paths).toHaveLength(16);
     const runs = stub.runs.length;
-    expect([await cycle(), await cycle()]).toEqual([16, 0]);
+    expect([await cycle(), await cycle()]).toEqual([32, 0]);
     expect(stub.runs.length - runs).toBe(4);
     heads.set(paths[0]!, oid(100));
-    expect([await cycle(), await cycle()]).toEqual([1, 0]);
+    expect([await cycle(), await cycle()]).toEqual([2, 0]);
     const staged = paths.map((p, i) => ({ ...gitlinkOf(p), ...(i === 1 ? { oid: oid(200) } : {}) }));
-    expect([await cycle(staged), await cycle(staged)]).toEqual([1, 0]);
+    expect([await cycle(staged), await cycle(staged)]).toEqual([2, 0]);
     exitCode = 128;
     heads.set(paths[2]!, oid(101));
-    expect([await cycle(), await cycle()]).toEqual([1, 1]);
+    expect([await cycle(), await cycle()]).toEqual([2, 2]);
     exitCode = 0;
     reads.release(STUB_WORKSPACE.repositoryId);
-    expect(await cycle()).toBe(16);
+    expect(await cycle()).toBe(32);
+  });
+
+  caseTest("004 T188", "an unshallow between the two relation processes keeps no false not-ahead", [], async () => {
+    let shallow = true;
+    let started = 0;
+    // The history becomes complete after the first of the two processes.
+    const after = <T>(answer: T): T => (++started === 1 && (shallow = false), answer);
+    const stub = workStub(
+      (run) => ({ out: framesOf(run) }),
+      new Set(),
+      () => after({ exitCode: shallow ? 1 : 0 }),
+      () => after(shallow),
+    );
+    const reads = createSubmoduleReads({ runner: stub.runner, trust: STUB_TRUST, environment: {}, readDeadlineMs: READ_DEADLINE_MS });
+    for (let cycle = 0; cycle < 2; cycle++) await stubPage(stub.runner, ["a"], 0, READ_DEADLINE_MS, ["a"], { reads });
+    const work = await stubPage(stub.runner, ["a"], 0, READ_DEADLINE_MS, ["a"], { reads });
+    expect(work.entries.map((e) => ("relation" in e ? e.relation : null))).toEqual(["ahead"]);
   });
 
   caseTest("004 T188", "the relations of one repository have a cap, and the oldest one goes first", [], async () => {

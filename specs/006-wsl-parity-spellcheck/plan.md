@@ -282,7 +282,7 @@ Each step writes its tests first. P0.1 and P0.2 are the riskiest proofs and run 
 - Shell setting `spelling: {enabled, languages}` in `settings.json` (data-model §8), beside `defaultPullAction` and `switchChoice`. The default is `{enabled: true, languages: ["en"]}` (spec Assumptions).
 - `setSpelling {enabled, languages}` is shell-only, as `setSwitchChoice` (004 Δ3). It answers the `readSyncSettings` result with `spelling`. The shell refuses with `INVALID_REQUEST`: more than 3 languages, a repeat, or an ID that is not `en` and not a catalog ID of the embedded catalog.
 - At load, the shell drops each stored ID that is not `en` and not a catalog ID. So a release that removes a language also removes it from the selection (spec FR-017). The renderer then saves nothing.
-- The renderer sends `setSpelling` for each change on the Spelling page at once, with no Save footer (O-3). A failure shows the existing 004 text "The setting did not change: <code>".
+- The renderer sends `setSpelling` for each change on the Spelling page at once, with no Save footer (O-3). A failure shows the existing 004 text "The setting did not change: <code>", or the 004 text of `SETTINGS_NOT_SAVED`.
 
 ### D12 Licence link and licence text
 

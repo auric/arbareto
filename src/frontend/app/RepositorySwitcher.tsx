@@ -78,6 +78,7 @@ function PathText({ path }: { path: string }) {
   );
 }
 
+const NOT_REMOVED_TEXT = "Arbareto could not save the list. The repository stays in it.";
 const entryName = (e: Entry) => [folderName(e.path), e.path, ...(e.location.kind === "wsl" ? [`WSL: ${e.location.distro}`] : [])].join(", ");
 
 const isAbsent = (result: unknown): result is Absent => typeof result === "object" && result !== null && (result as { reason?: unknown }).reason === "absent";
@@ -124,7 +125,8 @@ export function RecentList({ bridge, busy, onOpenFolder, onOpened, onClose, popu
 
   async function remove(entryId: string) {
     const response = await bridge.removeRecentRepository({ entryId });
-    if (refusal?.entryId === entryId) setRefusal(null);
+    if (response.code === "SETTINGS_NOT_SAVED") setRefusal({ entryId, response });
+    else if (refusal?.entryId === entryId || refusal?.response.code === "SETTINGS_NOT_SAVED") setRefusal(null);
     // An unknown entry means a stale list. A new read shows the stored list.
     if (response.state === "succeeded") take(response);
     else load();
@@ -229,7 +231,10 @@ export function RecentList({ bridge, busy, onOpenFolder, onOpened, onClose, popu
         </p>
       )}
       {empty ? <p className="text-muted-text">{EMPTY_TEXT}</p> : !empty && entries !== null && shown.length === 0 ? <p className="text-muted-text">{NO_MATCH_TEXT}</p> : null}
-      {refused === undefined ? null : absent !== null ? (
+      {refused === undefined ? null : refused.code === "SETTINGS_NOT_SAVED" ? (
+        // Only Remove gives this code: the shell could not write the new list.
+        <p role="alert">{NOT_REMOVED_TEXT}</p>
+      ) : absent !== null ? (
         // plan.md "Required visible states", Recent entry not found: the texts come from the shell result.
         <div role="alert" className="flex flex-col items-start gap-2">
           <p>{absent.text}</p>

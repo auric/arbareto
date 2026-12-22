@@ -435,7 +435,7 @@ describe("multi-select and multi-file actions (FR-034 to FR-036, FR-038 to FR-04
       await act(async () => double.pending("applyFiles")!.resolve({ requestId: fixtureId(0x5ff), state: "rejected", code: "STALE_SELECTION" }));
       await settle();
       const footer = text(document.querySelector("footer")!);
-      expect(footer).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+      expect(footer).toContain("The files changed after the status read. Arbareto changed nothing. Check the changes, then try again.");
       expect(footer).not.toContain("STALE_SELECTION");
     }
   });

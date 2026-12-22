@@ -426,7 +426,7 @@ Each phase writes its tests first. P0.2 and P0.3 are the riskiest proofs and run
   - The folder state text follows, except after `DESTINATION_NOT_EMPTY`. Then the output tail and the remedy with Copy command follow.
   - The URL shows in its field. User information of the URL never shows. The remedy and the output tail can name the URL without its user information (contract Δ3 "Remedies").
 - Settings panel (FR-032 to FR-037): a non-modal panel in the main area. "Settings…" in the repository menu opens it. Escape and "Close settings" close it. Heading "Settings". Feature 004 moves its content into the Settings view (004 O-7).
-  - While `readSyncSettings` runs: "The settings are still loading…". A failed read: "The settings did not load: <code>." A failed change: "The setting did not change: <code>.", or the `PUTTY_UNAVAILABLE` text.
+  - While `readSyncSettings` runs: "The settings are still loading…". A failed read: "The settings did not load: <code>." A failed change: "The setting did not change: <code>.", or the `PUTTY_UNAVAILABLE` text. `SETTINGS_NOT_SAVED` shows the 004 text of a failed app setting write.
   - Group "SSH client" with "Git's own configuration" and "PuTTY (plink)". The note reads "PuTTY applies only to Windows repositories. A WSL repository uses the SSH setup of its distro."
   - "PuTTY (plink)" without a plink program opens the plink picker first. A canceled picker keeps the setting.
   - "Plink program": the path or "Not set", with "Choose plink…" and "Clear plink". While the client is "PuTTY (plink)", "Clear plink" is unavailable with the reason "Select Git's own configuration before you clear the plink program." (FR-033).

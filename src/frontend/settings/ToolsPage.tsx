@@ -7,7 +7,7 @@ import { unknownReadText } from "../app/RepositoryStates";
 import type { createBridge } from "../bridge";
 import { TERMINAL_NAMES } from "../tools/open-tools";
 import { AppChoice } from "./AppChoice";
-import { TEXTS } from "./git/texts";
+import { appFailedText } from "./git/texts";
 
 // Feature 018 plan.md D5, spec FR-011. Board B3 accepted 2026-12-10.
 
@@ -34,7 +34,7 @@ export function ToolsPage({ bridge }: { bridge: ToolsBridge }) {
     busy.current = true;
     try {
       const response = await bridge.setTerminal({ terminal: next });
-      if (response.state !== "succeeded") return setFailure(`${TEXTS.appFailed}${response.code ?? response.state}.`);
+      if (response.state !== "succeeded") return setFailure(appFailedText(response));
       setFailure(null);
       setTerminal(next);
     } finally {

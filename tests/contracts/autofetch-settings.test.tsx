@@ -231,7 +231,7 @@ describe("Settings > Background fetch (T017)", () => {
     await enter(minutes());
     await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
     expect(minutes().value).toBe("15");
-    expect(alert()).toStartWith("The setting did not change: ");
+    expect(alert()).toBe("Arbareto could not save the setting. The setting did not change.");
     await click(labelled("All remotes"));
     await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
     expect([labelled("Default remote").checked, labelled("All remotes").checked]).toEqual([true, false]);
@@ -285,7 +285,7 @@ describe("Settings > Background fetch (T017)", () => {
     await click(stash!);
     await answer(double.pending("setSwitchChoice"), NOT_SAVED);
     expect([keep!.checked, stash!.checked]).toEqual([true, false]);
-    expect(alert()).toStartWith("The setting did not change: ");
+    expect(alert()).toBe("Arbareto could not save the setting. The setting did not change.");
   });
 
   test("keyboard order: the checkbox, the minutes field, then one Tab stop for the Remotes group", async () => {

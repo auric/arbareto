@@ -131,3 +131,5 @@ export const TEXTS = {
   stash: "Stash and reapply",
   appFailed: "The setting did not change: ",
 };
+/** A failed write of an app setting. */
+export const appFailedText = (response: { state: string; code?: string }) => (response.code === "SETTINGS_NOT_SAVED" ? "Arbareto could not save the setting. The setting did not change." : `${TEXTS.appFailed}${response.code ?? response.state}.`);

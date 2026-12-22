@@ -451,7 +451,7 @@ These codes and reasons reuse existing texts. They get no new text:
 - `CONFLICTED` of a sync Continue review: the same `TEXTS.conflicted(n)`. Resolve conflicts replaces Continue while files are unmerged, so only a race gives this refusal.
 - `UNKNOWN_TARGET`, `INVALID_REQUEST`, `limit`, and `GIT_FAILED`: the 004 fallback of `refusalText` with the code and the reason (`branches/texts.ts:120`).
 - `mainline-needed`: no text. The popover shows the parent choice from the refusal `{ parents }`, with parent 1 preselected.
-- `STALE_REVIEW`: "The repository changed before the action started. Arbareto changed nothing. Try again." Amended (2026-12-22, T025): the four views and the status bar share this text. The text awaits the approval of the user.
+- `STALE_REVIEW`: "The repository changed before the action started. Arbareto changed nothing. Try again." Amended (2026-12-22, T025): the four views and the status bar share this text. The text awaits the approval of the user. `STALE_SELECTION` of a `rejected` or `failed` result shows "The files changed after the status read. Arbareto changed nothing. Check the changes, then try again." (2026-12-22, awaits the approval of the user).
 
 Band:
 

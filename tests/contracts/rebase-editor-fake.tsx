@@ -53,7 +53,7 @@ afterEach(async () => {
 export async function mount(first: RebaseRange | RebaseEditorProps["state"] = range(), over: Partial<RebaseEditorProps> = {}) {
   const started: StartPayload[] = [];
   const events: string[] = [];
-  const edits: boolean[] = [];
+  const saved: RebaseEditorProps["saved"] = { current: null };
   const opener = document.body.appendChild(document.createElement("button"));
   opener.focus();
   const host = document.body.appendChild(document.createElement("div"));
@@ -69,7 +69,7 @@ export async function mount(first: RebaseRange | RebaseEditorProps["state"] = ra
     operationRunning: false,
     rowHeight: 26,
     generation: 1,
-    onEdited: (edited) => void edits.push(edited),
+    saved,
     textScale: 1,
     // A payload outside the contract is missing here, so each start test fails on it.
     onStart: (payload) => void (accepts(payload) && started.push(payload)),
@@ -91,7 +91,7 @@ export async function mount(first: RebaseRange | RebaseEditorProps["state"] = ra
     await act(async () => root.unmount());
     host.remove();
   });
-  return { started, events, edits, opener, update, unmount: () => act(async () => root.unmount()) };
+  return { started, events, saved, opener, update, unmount: () => act(async () => root.unmount()) };
 }
 
 /** happy-dom has no layout. Gives each element a height and a box at the top of the page, and returns the restore function. */

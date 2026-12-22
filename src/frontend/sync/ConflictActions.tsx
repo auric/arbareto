@@ -26,7 +26,15 @@ type Remedy = { text?: string; command?: string | null };
 /** Contract Δ3 `SyncRefused`: the `SYNC_UNAVAILABLE` reason and the `rebase-exec` remedy. */
 type Refusal = { reason: string; remedy?: Remedy };
 
-export const SKIP_TOOLTIP = "Skip leaves the current commit out of the rebased branch.";
+/**
+ * What `git rebase --skip` does: it resets to HEAD and goes on. HEAD holds the commit at an Edit stop and does not hold it at a conflict.
+ * At another stop, only the output of Git tells it: a refused Reword keeps the commit, and a refused Pick, Squash, or Fixup does not.
+ */
+const SKIP = {
+  conflict: { tooltip: "Skip leaves the current commit out of the rebased branch.", title: "Skip this commit?", body: (id: string) => `Skip leaves commit ${id} out of the rebased branch.`, button: "Skip commit" },
+  edit: { tooltip: "Skip keeps the current commit and discards the later changes of this step.", title: "Skip this step?", body: (id: string) => `Commit ${id} stays in the rebased branch.`, button: "Skip step" },
+  stopped: { tooltip: "Skip can leave the current commit out of the rebased branch.", title: "Skip this step?", body: (id: string) => `Skip can leave commit ${id} out of the rebased branch.`, button: "Skip step" },
+};
 export const NO_SKIP_TEXT = "Skip is unavailable: Git names no commit at this rebase stop.";
 export const RESOLVE_CONFLICTS = "Resolve conflicts";
 export const RESOLVE_TOOLTIP = "Open the Commit view and select the first conflicted file.";
@@ -98,8 +106,10 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
   const exec = refusals.continue?.reason === "rebase-exec" ? refusals.continue : refusals.skip?.reason === "rebase-exec" ? refusals.skip : undefined;
   // Plan.md D5: only Abort works without the prepared messages.
   const planLost = rebase?.own === true && !rebase.planPresent;
+  // Feature 003 plan.md D7: without a commit that Git names, the service refuses Skip.
+  const noCommit = rebase !== undefined && rebase.stopped === null;
   const hidden = (action: ConflictAction) =>
-    unknown || (planLost && action !== "abort") || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing");
+    unknown || (action === "skip" && noCommit) || (planLost && action !== "abort") || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing");
 
   async function activate(action: ConflictAction) {
     const refusal = refusalOf(await onAction(action));
@@ -146,9 +156,9 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
       </TooltipContent>
     </Tooltip>
   );
-  const skip = tip("skip", action("skip", "Skip…", NextIcon, reason, reasonId), SKIP_TOOLTIP);
+  const skip = tip("skip", action("skip", "Skip…", NextIcon, reason, reasonId), SKIP[rebase?.kind ?? "stopped"].tooltip);
   // Refusals other than `rebase-exec` and `unknown-operation` name their action and reason.
-  const lines = (Object.entries(refusals) as [ConflictAction, Refusal][]).filter(([, r]) => r.reason !== "rebase-exec" && r.reason !== "unknown-operation" && !(r.reason === "unstaged-changes" && unstagedReason !== null) && !(r.reason === "rebase-plan-missing" && planLost));
+  const lines = (Object.entries(refusals) as [ConflictAction, Refusal][]).filter(([, r]) => r.reason !== "rebase-exec" && r.reason !== "unknown-operation" && !(r.reason === "unstaged-changes" && unstagedReason !== null) && !(r.reason === "rebase-plan-missing" && planLost) && !(r.reason === "no-skip-commit" && noCommit));
   return (
     <div ref={rowRef} data-slot="conflict-row" className="flex flex-wrap items-center gap-2 py-1" style={{ minHeight: "var(--h-band-row)" }}>
       <WarningIcon />
@@ -183,6 +193,7 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
           {continueReason}
         </span>
       )}
+      {noCommit && operationState === "rebasing" && !planLost && !unknown && exec === undefined ? <span>{NO_SKIP_TEXT}</span> : null}
       {planLost ? <span>{REFUSAL_TEXT.get("rebase-plan-missing")}</span> : null}
       {lines.map(([name, r]) =>
         name === "skip" && r.reason === "no-skip-commit" ? (
@@ -226,16 +237,19 @@ export type ConflictPlan = { operationState?: Kind; skippedCommit?: { objectId: 
 export type ConflictConfirmProps = {
   action: "abort" | "skip";
   plan: ConflictPlan & { operationState: Kind };
+  /** The stop facts of the latest `readWorkspace`. They count only for the commit that the review names. */
+  rebase?: RebaseFacts;
   onConfirm(): void;
   onCancel(): void;
   finalFocus?: () => HTMLElement | null;
 };
 
 /** The modal confirmation of Abort (FR-042) and Skip (FR-044). Cancel has the initial focus. */
-export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus }: ConflictConfirmProps) {
+export function ConflictConfirm({ action, plan, rebase, onConfirm, onCancel, finalFocus }: ConflictConfirmProps) {
   const cancel = useRef<HTMLButtonElement>(null);
   const kind = KINDS[plan.operationState];
   const commit = plan.skippedCommit;
+  const skip = SKIP[rebase !== undefined && rebase.stopped?.oid === commit?.objectId ? rebase.kind : "stopped"];
   return (
     <Dialog open onOpenChange={(next) => void (next || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={cancel} finalFocus={finalFocus ?? true} className="flex flex-col gap-2 sm:max-w-lg">
@@ -247,8 +261,8 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
           </>
         ) : (
           <>
-            <DialogTitle>Skip this commit?</DialogTitle>
-            <p>{`Skip leaves commit ${shortId(commit!.objectId)} out of the rebased branch.`}</p>
+            <DialogTitle>{skip.title}</DialogTitle>
+            <p>{skip.body(shortId(commit!.objectId))}</p>
             <ul>
               <li className="flex gap-2">
                 <code className="shrink-0">{shortId(commit!.objectId)}</code>
@@ -266,7 +280,7 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
             Cancel
           </Button>
           <Button className="bg-removed text-surface hover:bg-removed/80" onClick={onConfirm}>
-            {action === "abort" ? kind.button : "Skip commit"}
+            {action === "abort" ? kind.button : skip.button}
           </Button>
         </div>
       </DialogContent>

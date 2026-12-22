@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
 import type { WorkspaceSnapshot } from "../../src/contracts/envelope";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -10,7 +10,7 @@ import { fixtureId } from "./bridge-contract";
 import { describedBy, entry, openCommitView } from "./commit-fake";
 import { stubLayout } from "./history-fake";
 import { hunkRow, PatchDouble, shownDiff } from "./revert-fake";
-import { answer, button, click, createWorld, keyboardFocus, mountWorkbench, oid, press, settle, snapshot, succeeded, text, tooltipText, unmountAll, warmWorkbench, type World } from "./sync-fake";
+import { answer, button, click, createWorld, keyboardFocus, menuItem, mountWorkbench, oid, press, settle, snapshot, succeeded, text, tooltipText, unmountAll, warmWorkbench, type World } from "./sync-fake";
 
 // Feature 023 tasks.md T029. Spec FR-040 to FR-044, plan.md D8 to D10, mockup boards M5 to M7.
 
@@ -59,8 +59,41 @@ describe("the band text of a stop (FR-040, FR-041)", () => {
     test(name, async () => {
       await mountWorkbench(workbench, stopped(stop, entries).w);
       expect(text(row().querySelector("span")!)).toBe(sentence);
-      expect(actions()).toEqual(entries.length === 0 ? ALL : ["Resolve conflicts", "Abort rebase…", "Skip…"]);
+      // 003 plan.md D7: Git names no commit at a break or after a failed exec line, so Skip has no commit to leave out.
+      expect(actions()).toEqual(stop.stopped === null ? ["Abort rebase…", "Continue"] : entries.length === 0 ? ALL : ["Resolve conflicts", "Abort rebase…", "Skip…"]);
+      expect(text(row()).includes("Skip is unavailable: Git names no commit at this rebase stop.")).toBe(stop.stopped === null);
       expect(row().querySelector("details")).toBeNull();
+    });
+  }
+});
+
+// `git rebase --skip` of Git 2.56 resets to HEAD and goes on. At an Edit stop, HEAD holds the commit already.
+// At a conflict, HEAD does not hold it. A refused Reword keeps it, and a refused Pick, Squash, or Fixup does not.
+describe("Skip tells the truth at each stop", () => {
+  const TOKEN = fixtureId(0x2021);
+  const cases: [Facts | undefined, tooltip: string, title: string, body: string, button: string][] = [
+    [facts({ kind: "conflict" }), "Skip leaves the current commit out of the rebased branch.", "Skip this commit?", `Skip leaves commit ${SHORT} out of the rebased branch.`, "Skip commit"],
+    [facts({ kind: "edit" }), "Skip keeps the current commit and discards the later changes of this step.", "Skip this step?", `Commit ${SHORT} stays in the rebased branch.`, "Skip step"],
+    [facts(), "Skip can leave the current commit out of the rebased branch.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
+    // A failed fact read leaves the facts out, and other facts can name another stop.
+    [undefined, "Skip can leave the current commit out of the rebased branch.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
+    [facts({ kind: "edit", stopped: { oid: oid(0xdef), title: "Other" } }), "Skip keeps the current commit and discards the later changes of this step.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
+  ];
+  for (const [stop, tooltip, title, body, name] of cases) {
+    test(`${stop?.kind ?? "no facts"} ${stop?.stopped?.title ?? ""}`, async () => {
+      const { w } = stopped(stop);
+      w.answers.reviewSync = () => succeeded({ action: "skip", plan: { remotes: [], operationState: "rebasing", skippedCommit: { objectId: S, subject: "Add login" } }, syncReviewToken: TOKEN });
+      w.answers.sync = undefined;
+      const double = await mountWorkbench(workbench, w);
+      await keyboardFocus(button("Skip…", row()));
+      expect(tooltipText()).toBe(tooltip);
+      await click(button("Skip…", row()));
+      const d = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+      expect(text(d.querySelector("h2")!)).toBe(title);
+      expect(text(d)).toContain(body);
+      expect(text(d)).toContain("Git discards the index and working-file changes of this step.");
+      await click(button(name, d));
+      expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN, start: true });
     });
   }
 });
@@ -111,6 +144,43 @@ describe("the end of a step (FR-042, FR-047)", () => {
     const double = await go(stopped(facts()));
     await answer(double.pending("sync"), ended({ outcome: "unchanged", tip: oid(0xa) }));
     expect(status()).toContain(`The rebase ended. main still points at ${oid(0xa).slice(0, 12)}.`);
+  });
+
+  test("a conflict stop and an Edit stop show no output (FR-042)", async () => {
+    for (const kind of ["conflict", "edit"] as const) {
+      const at = stopped(facts());
+      const double = await go(at);
+      const next = facts({ kind, step: { n: 5, m: 9 } });
+      at.at.facts = next;
+      await answer(double.pending("sync"), ended({ outcome: "stopped", rebase: next, outputTail: "CONFLICT" }, "failed-with-effects"));
+      await settle();
+      expect(text(row())).toContain("Step 5 of 9.");
+      expect(row().querySelector("details")).toBeNull();
+      await unmountAll();
+    }
+  });
+
+  test("a saved .gitignore keeps the output of the stop", async () => {
+    const at = stopped(facts(), [entry("untracked", "a.txt")]);
+    at.w.answers.reviewSync = () => succeeded({ action: "continue", plan: { remotes: [], operationState: "rebasing" }, syncReviewToken: TOKEN });
+    at.w.answers.sync = undefined;
+    at.w.answers.readIgnoreFile = () => succeeded({ target: "gitignore", file: "C:\\repo\\.gitignore", state: "file", text: "x\n", lineEnding: "lf", bom: false, expected: { size: 2, sha256: "a".repeat(64) } });
+    at.w.answers.reviewWorkbench = () => succeeded({ action: "ignore-save", plan: { target: "gitignore", file: "C:\\repo\\.gitignore", size: 9, sha256: "b".repeat(64) }, workbenchToken: TOKEN });
+    at.w.answers.runWorkbench = () => succeeded({ action: "ignore-save", outcome: "replaced" });
+    const double = await openCommitView(workbench, at.w);
+    await click(button("Continue", row()));
+    const next = facts({ step: { n: 5, m: 9 } });
+    at.at.facts = next;
+    await answer(double.pending("sync"), ended({ outcome: "stopped", rebase: next, outputTail: "hook refused" }, "failed-with-effects"));
+    await settle();
+    const target = [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((i) => i.getAttribute("aria-label")?.startsWith("a.txt"))!;
+    await act(async () => void target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    await settle();
+    await click(menuItem("Add to .gitignore…"));
+    await click(button("Save", document.querySelector<HTMLElement>('[data-slot="ignore-editor"]')!));
+    await settle();
+    expect(status()).toContain("Saved .gitignore.");
+    expect(text(row().querySelector("details pre")!)).toBe("hook refused");
   });
 
   test("the next stop shows its text and the output of Git, which ends with that stop", async () => {

@@ -108,7 +108,7 @@ import { suppressPageMenu } from "../components/action-menu";
 import { DockRegion } from "../components/docked-panel";
 import { RECONCILING_REASON } from "../components/running-tooltip";
 import { IntegratePanel, type IntegrateRequest } from "../integrate/IntegratePanel";
-import { stopKey, stopOutput, type StopOutput } from "../rebase/texts";
+import { endsStep, stopKey, stopOutput, type StopOutput } from "../rebase/texts";
 import { useRebase } from "../rebase/useRebase";
 import { ResolveView } from "../resolve/ResolveView";
 import { Segmented } from "../components/segmented";
@@ -1407,8 +1407,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     else homes.delete(op.requestId);
     if (leftRepository(home)) return;
     showOperation(op);
-    // Feature 023 spec FR-042: each ended step replaces the output of the last stop.
-    if (op.response !== null && home !== null && isObject(op.response.result) && op.response.result.outcome !== undefined) setRebaseOutput(stopOutput(home, op.response.result));
+    // Feature 023 spec FR-042: each ended step of a rebase replaces the output of the last stop.
+    if (op.response !== null && home !== null && endsStep(op.response.result)) setRebaseOutput(stopOutput(home, op.response.result));
   };
   reportOperation.current = setOperation;
   // A progress callback reads the shown operation here, not from the render that started the request.
@@ -2222,7 +2222,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const connectShown = connect !== null && connect.repositoryId === state.repository?.repositoryId;
   const recoveryShown = recovery !== null && recovery.repositoryId === state.repository?.repositoryId && hasRecoveryRow(recovery.statement);
   // plan.md "Overflow": the band reserves at most two rows and scrolls inside them. The conflict row replaces the blocking row.
-  const shownOutput = rebaseOutput !== null && workspace?.rebase !== undefined && rebaseOutput.repositoryId === state.repository?.repositoryId && rebaseOutput.stop === stopKey(workspace.rebase) ? rebaseOutput.tail : undefined;
+  const shownOutput = rebaseOutput !== null && workspace?.rebase?.kind === "stopped" && rebaseOutput.repositoryId === state.repository?.repositoryId && rebaseOutput.stop === stopKey(workspace.rebase) ? rebaseOutput.tail : undefined;
   // Once the band showed the output, a read without this stop ends it. A later equal stop of another Git tool shows no old output.
   const [outputSeen, setOutputSeen] = useState<StopOutput | null>(null);
   if (shownOutput !== undefined && outputSeen !== rebaseOutput) setOutputSeen(rebaseOutput);
@@ -2321,7 +2321,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     bridge: actionBridge,
     askTrust,
     target: requests.target,
-    repositoryId,
+    worktreeKey,
     snapshotId: workspace?.snapshotId ?? null,
     generation: workspace?.generation ?? 0,
     branch: currentHead?.state === "branch" ? currentHead.target : null,
@@ -3528,7 +3528,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                 <Loading hasContent={false} refreshing={false} />
               ) : (
                 <div className="min-h-0 flex-1 overflow-y-auto">
-                  <StartPage bridge={bridge} busy={false} channel={environment?.buildIdentity.channel} onOpenFolder={() => void openRepository()} onOpened={registered} onClone={() => setMainPanel("clone")} />
+                  <StartPage bridge={bridge} busy={false} guard={leaveGuard} channel={environment?.buildIdentity.channel} onOpenFolder={() => void openRepository()} onOpened={registered} onClone={() => setMainPanel("clone")} />
                 </div>
               )
             ) : (
@@ -3607,7 +3607,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           <ForcePushConfirm plan={sync.confirm.plan} branch={pushBranch} onConfirm={sync.confirmForce} onCancel={sync.cancelForce} />
         )}
         {sync.conflictConfirm === null ? null : (
-          <ConflictConfirm action={sync.conflictConfirm.action} plan={sync.conflictConfirm.plan} onConfirm={sync.confirmConflict} onCancel={sync.cancelConflict} />
+          <ConflictConfirm action={sync.conflictConfirm.action} plan={sync.conflictConfirm.plan} rebase={workspace?.rebase} onConfirm={sync.confirmConflict} onCancel={sync.cancelConflict} />
         )}
         {shortcutsOpen ? (
           <HelpBoundary name="Keyboard shortcuts" onClose={() => setShortcutsOpen(false)}>

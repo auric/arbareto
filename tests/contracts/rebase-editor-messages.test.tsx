@@ -6,6 +6,8 @@ import { act } from "react";
 import { commit, field, focused, id, list, live, mount, off, option, order, range, reasons, rows, short, slotText, type } from "./rebase-editor-fake";
 import { button, click, press, text } from "./sync-fake";
 
+const { createFields, editorReducer, openEditor } = await import("../../src/frontend/rebase/editor-state");
+
 // tasks.md T023 (feature 023). Spec FR-012 to FR-015, FR-063.
 
 const START = "Start rebase (Ctrl+Enter)";
@@ -81,6 +83,7 @@ test("a typed Reword message is part of the group message", async () => {
   await press(list(), "Home");
   await press(list(), "p");
   expect(field()!.value).toStartWith("Title 1\n");
+  expect(noted()).toEqual([1]);
 });
 
 test("a typed group message never moves to other commits, and comes back with the same group", async () => {
@@ -183,6 +186,84 @@ test("a typed group message that loses a commit is made again with a note, until
   await click(option(1));
   await type("New\n");
   expect(noted()).toEqual([]);
+});
+
+test("an older typed text that comes back shows the note while a newer typed text of its commits is not in it", async () => {
+  const m = await mount();
+  await set(2, "s");
+  await type("one\n");
+  await set(3, "s");
+  await type("two\n");
+  await set(3, "p");
+  expect(live()).toBe(`${short(3)}: Pick. ${REMADE}`);
+  expect(noted()).toEqual([1]);
+  await click(button(START));
+  expect(m.started[0]!.messages).toEqual([{ oid: id(2), text: "one\n" }]);
+  // The note stays until the user opens the field, also when the group grows again.
+  await set(4, "s");
+  await set(3, "d");
+  expect(noted()).toEqual([1]);
+});
+
+test("a typed Reword message that a group does not use gives the note, also after the user saw the field", async () => {
+  await mount();
+  await set(2, "r");
+  await type("Reworded two\n");
+  await set(2, "s");
+  expect(noted()).toEqual([1]);
+  await set(4, "r");
+  await type("Reworded four\n");
+  await set(5, "r");
+  await type("Reworded five\n");
+  await set(5, "s");
+  expect(noted()).toEqual([1, 4]);
+  await press(list(), "Enter");
+  expect(noted()).toEqual([1]);
+  await set(4, "p");
+  expect(noted()).toEqual([1, 4]);
+});
+
+// The rule: a typed text is in the message that Start sends, or the row shows the note, or the user typed over it or opened the field with the note.
+test("no order of edits drops a typed text without the note", () => {
+  let seed = 7;
+  const next = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), Math.floor((seed / 2147483648) * n));
+  const commits = [1, 2, 3, 4, 5].map((n) => commit(n));
+  const byId = new Map(commits.map((c) => [c.oid, c]));
+  const r = range({ commits }, 5);
+  let losses = 0;
+  for (let round = 0; round < 2000; round++) {
+    let s = openEditor(r);
+    // The commits that gave the message of each typed text.
+    const typed = new Map<string, string[]>();
+    const steps: string[] = [];
+    for (let step = 0; step < 14; step++) {
+      const fields = createFields(byId)(s);
+      const giving = (f: (typeof fields)[number]) => [f.group.head, ...(f.group.squash ? f.group.folds : [])].filter((i) => s.rows[i]!.action !== "fixup").map((i) => s.rows[i]!.oid);
+      const kind = next(6);
+      const f = fields[next(fields.length)];
+      const settled = (own: string[], shown: string) => [...typed].forEach(([token, oids]) => !shown.includes(token) && oids.some((o) => own.includes(o)) && typed.delete(token));
+      if (kind === 0 && f !== undefined) {
+        const token = `<${round}.${step}>`;
+        settled(giving(f), "");
+        typed.set(token, giving(f));
+        s = editorReducer(s, { type: "message", draft: f.draft, text: `${token}\n`, prefill: f.prefill });
+      } else if (kind === 1 && f !== undefined) {
+        settled(giving(f), s.drafts.get(f.draft) ?? f.prefill);
+        s = editorReducer(s, { type: "opened", draft: f.draft });
+      } else if (kind === 2) s = editorReducer(s, { type: "move", from: next(5), to: next(5) });
+      else s = editorReducer(s, { type: "action", oid: s.rows[next(5)]!.oid, action: (["pick", "reword", "squash", "squash", "fixup", "fixup-c", "drop"] as const)[next(7)]! });
+      steps.push(s.rows.map((row) => `${row.oid.slice(-1)}${row.action}`).join(" "));
+      for (const now of createFields(byId)(s)) {
+        const own = [now.group.head, ...(now.group.squash ? now.group.folds : [])].filter((i) => s.rows[i]!.action !== "fixup").map((i) => s.rows[i]!.oid);
+        const shown = s.drafts.get(now.draft) ?? now.prefill;
+        const lost = [...typed].filter(([token, oids]) => !shown.includes(token) && oids.some((o) => own.includes(o))).map(([token]) => token);
+        if (lost.length === 0) continue;
+        losses++;
+        if (!now.remade) throw new Error(`${lost.join()} lost without the note:\n${steps.join("\n")}\n${JSON.stringify([...s.drafts])}`);
+      }
+    }
+  }
+  expect(losses).toBeGreaterThan(100);
 });
 
 test("a commit that joins while another leaves, a new head, and two typed groups that join give the note", async () => {

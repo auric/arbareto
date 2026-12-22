@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { codeText } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
-import { Button } from "../components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { EXPIRED } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { leftRepository, needsTrust, reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { DiscardDialog } from "./DiscardDialog";
+import { listChanged, type EditorState } from "./editor-state";
 import { RebaseEditor, type RangeState, type StartPayload } from "./RebaseEditor";
 import { endText, RANGE_REFUSAL_TEXTS, reviewRefusalText, TEXTS } from "./texts";
 
@@ -25,7 +25,7 @@ export type RebaseRequest = { oid: string; title: string; opener: Element | null
 export type UseRebaseOptions = {
   bridge: Pick<Bridge, "readRebaseRange" | "reviewWorkbench" | "runWorkbench">;
   target(): Target | null;
-  repositoryId: string | null;
+  worktreeKey: string | null;
   /** The newest status read. A new read can hold another HEAD or another clean fact, so it reads the range again. */
   snapshotId: string | null;
   generation: number;
@@ -41,24 +41,25 @@ export type UseRebaseOptions = {
   onEnded(response: BridgeResponse): void;
 };
 
-/** `id` names one opening, so a late answer changes no later opening. */
-type Panel = { id: number; base: { oid: string; title: string }; branch: string; opener: Element | null; state: RangeState; running: boolean; stale: boolean; failure: ReactNode };
+/** `id` names one opening, so a late answer changes no later opening. `blocked`: a refused read whose fact is not about the branch. */
+type Panel = { id: number; base: { oid: string; title: string }; branch: string; opener: Element | null; state: RangeState; running: boolean; stale: boolean; failure: ReactNode; blocked: string | null };
 type Leave = { go(): void; stay?(): void };
 
 const reasonOf = (response: BridgeResponse) => (isObject(response.result) && typeof response.result.reason === "string" ? response.result.reason : null);
 const isRange = (value: unknown): value is Range => isObject(value) && Array.isArray(value.commits) && typeof value.digest === "string" && isObject(value.head);
 
-/** The text of a refused range read. `moved` is true when the refusal states a fact of the range and not of the read. */
-function rangeRefusal(response: BridgeResponse): { text: string; moved: boolean } {
+/** The text of a refused range read. `about` tells what the refusal states: the branch, the repository, or only this read. */
+function rangeRefusal(response: BridgeResponse): { text: string; about: "branch" | "repository" | "read" } {
   const reason = response.code === "OPERATION_IN_PROGRESS" ? response.code : response.code === "WORKBENCH_UNAVAILABLE" ? reasonOf(response) : null;
-  if (reason !== null && Object.hasOwn(RANGE_REFUSAL_TEXTS, reason)) return { text: RANGE_REFUSAL_TEXTS[reason as keyof typeof RANGE_REFUSAL_TEXTS], moved: reason !== "OPERATION_IN_PROGRESS" };
-  return { text: needsTrust(response) ? INTEGRATE.trust : INTEGRATE.unavailable("Rebase") + (reason ?? response.code ?? response.state), moved: false };
+  if (reason !== null && Object.hasOwn(RANGE_REFUSAL_TEXTS, reason)) return { text: RANGE_REFUSAL_TEXTS[reason as keyof typeof RANGE_REFUSAL_TEXTS], about: reason === "OPERATION_IN_PROGRESS" ? "read" : reason === "invalid-config" || reason === "unknown-operation" ? "repository" : "branch" };
+  return { text: needsTrust(response) ? INTEGRATE.trust : INTEGRATE.unavailable("Rebase") + (reason ?? response.code ?? response.state), about: "read" };
 }
 
 /** The interactive rebase editor of the open repository: its reads, its start, and the question before its list goes. */
-export function useRebase({ bridge, target, repositoryId, snapshotId, generation, branch, blockedReason, operationRunning, rowHeight, textScale, askTrust, onOperation, onEnded }: UseRebaseOptions): {
+export function useRebase({ bridge, target, worktreeKey, snapshotId, generation, branch, blockedReason, operationRunning, rowHeight, textScale, askTrust, onOperation, onEnded }: UseRebaseOptions): {
   panel: ReactNode;
   overlays: ReactNode;
+  /** The caller asks through `guard` first. */
   open(request: RebaseRequest): void;
   /** Runs `go`, or asks first when the list has changes. */
   guard(go: () => void): void;
@@ -67,17 +68,18 @@ export function useRebase({ bridge, target, repositoryId, snapshotId, generation
 } {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [leave, setLeave] = useState<Leave | null>(null);
-  const edited = useRef(false);
+  const saved = useRef<EditorState | null>(null);
+  const edited = () => saved.current !== null && listChanged(saved.current);
   const shown = useRef<number | null>(null);
   const opened = useRef(0);
   const reads = useRef(0);
-  const cancel = useRef<HTMLButtonElement>(null);
   const kept = useRef(true);
-  const bodyId = useId();
   // Another repository shows neither the panel nor the question (001 plan.md "Closing").
-  const [shownFor, setShownFor] = useState(repositoryId);
-  if (shownFor !== repositoryId) {
-    setShownFor(repositoryId);
+  // A service restart clears the key and gives the same worktree a new `repositoryId`, so the panel stays.
+  const [shownFor, setShownFor] = useState(worktreeKey);
+  if (worktreeKey !== null && shownFor !== worktreeKey) {
+    setShownFor(worktreeKey);
+    saved.current = null;
     setPanel(null);
     setLeave(null);
   }
@@ -86,7 +88,7 @@ export function useRebase({ bridge, target, repositoryId, snapshotId, generation
   const patch = (id: number, next: (p: Panel) => Partial<Panel>) => setPanel((p) => (p === null || p.id !== id ? p : { ...p, ...next(p) }));
   function close() {
     shown.current = null;
-    edited.current = false;
+    saved.current = null;
     setPanel(null);
     setLeave(null);
   }
@@ -99,14 +101,15 @@ export function useRebase({ bridge, target, repositoryId, snapshotId, generation
     const result = response.result;
     if (response.state === "succeeded" && isRange(result)) {
       const name = branchName(result.head.branch);
-      return patch(id, (p) => ({ state: { kind: "ready", range: result }, stale: false, branch: edited.current ? p.branch : name }));
+      return patch(id, (p) => ({ state: { kind: "ready", range: result }, stale: false, blocked: null, branch: edited() ? p.branch : name }));
     }
     const refused = rangeRefusal(response);
     patch(id, (p) => {
       if (p.state.kind !== "ready") return { state: { kind: "refused", text: refused.text } };
-      if (!refused.moved) return {};
-      // The editor keeps a changed list and shows its stale banner.
-      return edited.current ? { stale: true } : { state: { kind: "refused", text: refused.text } };
+      if (refused.about === "read") return {};
+      if (!edited()) return { state: { kind: "refused", text: refused.text } };
+      // The editor keeps a changed list and shows its stale banner, or the fact as the reason of Start.
+      return refused.about === "branch" ? { stale: true } : { blocked: refused.text };
     });
   }
 
@@ -118,16 +121,15 @@ export function useRebase({ bridge, target, repositoryId, snapshotId, generation
     void read(panel.id, panel.base.oid, false);
   }, [panel?.id, running, snapshotId]);
 
-  const guard = (go: () => void, stay?: () => void) => (edited.current ? setLeave({ go, stay }) : go());
+  const guard = (go: () => void, stay?: () => void) => (edited() ? setLeave({ go, stay }) : go());
 
   function open({ oid, title, opener }: RebaseRequest) {
     if (branch === null) return;
-    guard(() => {
-      const id = ++opened.current;
-      readFor.current = snapshotId;
-      setPanel({ id, base: { oid, title }, branch: branchName(branch), opener, state: { kind: "loading" }, running: false, stale: false, failure: null });
-      void read(id, oid, true);
-    });
+    const id = ++opened.current;
+    readFor.current = snapshotId;
+    saved.current = null;
+    setPanel({ id, base: { oid, title }, branch: branchName(branch), opener, state: { kind: "loading" }, running: false, stale: false, failure: null, blocked: null });
+    void read(id, oid, true);
   }
 
   async function start(id: number, name: string, payload: StartPayload) {
@@ -138,7 +140,10 @@ export function useRebase({ bridge, target, repositoryId, snapshotId, generation
     patch(id, () => ({ running: true, failure: null }));
     const review = await reviewHere(target, (now) => bridge.reviewWorkbench(now, payload), WORKBENCH_TRUST["interactive-rebase"], askTrust);
     // The user can leave the editor during the review. Nothing starts then.
-    if (review === null || shown.current !== id) return;
+    if (shown.current !== id) return;
+    const failed = (response: BridgeResponse) => codeText(INTEGRATE.failed("Rebase"), response.code ?? response.state);
+    // A restarted service holds no token of this review.
+    if (review === null) return end(INTEGRATE.unavailable("Rebase") + "SERVICE_UNAVAILABLE");
     const token = review.state === "succeeded" && isObject(review.result) && typeof review.result.workbenchToken === "string" ? review.result.workbenchToken : null;
     if (token === null) return isStale(review) ? end(null, true) : end(reviewRefusalText(review, payload));
     const texts: StatusOperation["texts"] = [INTEGRATE.runRebase[0], INTEGRATE.runRebase[1], TEXTS.output];
@@ -153,7 +158,8 @@ export function useRebase({ bridge, target, repositoryId, snapshotId, generation
         onOperation({ ...op, texts, ...(outcome === null ? {} : { outcome }), ...(opens ? { opens } : {}) });
       },
     );
-    if (leftRepository(target(), t)) return;
+    // After a service restart, the panel of the same worktree is still there.
+    if (leftRepository(target(), t)) return end(failed(response));
     onEnded(response);
     if (isStale(response)) return end(null, true);
     const outcome = isObject(response.result) ? response.result.outcome : undefined;
@@ -162,7 +168,7 @@ export function useRebase({ bridge, target, repositoryId, snapshotId, generation
       if (shown.current === id) close();
       return;
     }
-    end(response.code === "APPROVAL_EXPIRED" ? EXPIRED(TEXTS.start) : (endText(response.result, name) ?? codeText(INTEGRATE.failed("Rebase"), response.code ?? response.state)));
+    end(response.code === "APPROVAL_EXPIRED" ? EXPIRED(TEXTS.start) : (endText(response.result, name) ?? failed(response)));
   }
 
   return {
@@ -176,16 +182,16 @@ export function useRebase({ bridge, target, repositoryId, snapshotId, generation
           running={panel.running}
           stale={panel.stale}
           failure={panel.failure}
-          blockedReason={blockedReason}
+          blockedReason={blockedReason ?? panel.blocked}
           operationRunning={operationRunning}
           rowHeight={rowHeight}
           generation={generation}
           textScale={textScale}
           opener={panel.opener}
           onStart={(payload) => void start(panel.id, panel.branch, payload)}
-          onEdited={(on) => void (edited.current = on)}
+          saved={saved}
           onReload={() => {
-            patch(panel.id, () => ({ state: { kind: "loading" }, stale: false, failure: null }));
+            patch(panel.id, () => ({ state: { kind: "loading" }, stale: false, failure: null, blocked: null }));
             void read(panel.id, panel.base.oid, true);
           }}
           onClose={close}
@@ -193,52 +199,21 @@ export function useRebase({ bridge, target, repositoryId, snapshotId, generation
       ),
     overlays:
       leave === null ? null : (
-        <Dialog
-          open
-          onOpenChange={(next) => {
-            if (next) return;
+        <DiscardDialog
+          body={TEXTS.discardBody}
+          // After Discard, the next panel or view takes the focus itself.
+          finalFocus={() => (kept.current ? (document.querySelector<HTMLElement>('[data-slot="rebase-main"] [role="listbox"]') ?? true) : false)}
+          onCancel={() => {
             kept.current = true;
             setLeave(null);
             leave.stay?.();
           }}
-        >
-          <DialogContent
-            role="alertdialog"
-            aria-describedby={bodyId}
-            showCloseButton={false}
-            initialFocus={cancel}
-            // After Discard, the next panel or view takes the focus itself.
-            finalFocus={() => (kept.current ? (document.querySelector<HTMLElement>('[data-slot="rebase-main"] [role="listbox"]') ?? true) : false)}
-            className="flex flex-col gap-2 sm:max-w-lg"
-          >
-            <DialogTitle>{TEXTS.discardTitle}</DialogTitle>
-            <p id={bodyId}>{TEXTS.discardBody}</p>
-            <div className="flex justify-end gap-2">
-              <Button
-                ref={cancel}
-                variant="outline"
-                className="h-(--h-button)"
-                onClick={() => {
-                  kept.current = true;
-                  setLeave(null);
-                  leave.stay?.();
-                }}
-              >
-                {TEXTS.cancel}
-              </Button>
-              <Button
-                className="danger-button h-(--h-button)"
-                onClick={() => {
-                  kept.current = false;
-                  close();
-                  leave.go();
-                }}
-              >
-                {TEXTS.discard}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+          onDiscard={() => {
+            kept.current = false;
+            close();
+            leave.go();
+          }}
+        />
       ),
     open,
     guard: (go) => guard(go),

@@ -3,7 +3,7 @@
 
 import { Alert02Icon, ArrangeIcon, Loading03Icon, RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 // Type-only imports keep zod out of the renderer bundle.
 import type { RebaseRange, RebaseRowAction } from "../../contracts/envelope";
 import { PUBLIC_REQUEST_BYTES } from "../../contracts/limits";
@@ -12,11 +12,11 @@ import type { createBridge } from "../bridge";
 import { DockedPanel } from "../components/docked-panel";
 import { RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuShortcut } from "../components/ui/dropdown-menu";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import { Splitter } from "../layout/Splitter";
 import { shortRef } from "../refs/ReferencesSidebar";
+import { DiscardDialog } from "./DiscardDialog";
 import { actionReason, createFields, editorReducer, fitsMerges, isFixed, listChanged, listEdited, openEditor, paneOf, reviewEditor, type EditorEvent, type EditorState } from "./editor-state";
 import { ACTION_TEXTS, ACTIONS, TEXTS } from "./texts";
 import { ACTION_ICONS, TodoList, type MenuRequest } from "./TodoList";
@@ -53,8 +53,8 @@ export type RebaseEditorProps = {
   textScale: number;
   /** Start is the confirmation (FR-022). */
   onStart(payload: StartPayload): void;
-  /** True while the list has changes that an unmount loses, and false after the unmount. The dock asks before it replaces the panel. */
-  onEdited(edited: boolean): void;
+  /** The newest editor state, also after an unmount: a service restart takes the dock away for a moment. The next mount shows it again. */
+  saved: RefObject<EditorState | null>;
   /** Reads the range again. The user already confirmed the discard. */
   onReload(): void;
   /** Removes the panel. The user already confirmed the discard. */
@@ -84,9 +84,9 @@ type Confirm = { event: EditorEvent; rebuilds: boolean; then?: "close" | "reload
 const reduce = (state: EditorState | null, event: EditorEvent | { type: "open"; range: RebaseRange }) => (event.type === "open" ? openEditor(event.range) : state === null ? null : editorReducer(state, event));
 
 /** The docked todo editor. */
-export function RebaseEditor({ branch, base, state, running, stale: staleRun, failure, blockedReason, operationRunning, rowHeight, generation, textScale, onStart, onEdited, onReload, onClose, opener }: RebaseEditorProps) {
+export function RebaseEditor({ branch, base, state, running, stale: staleRun, failure, blockedReason, operationRunning, rowHeight, generation, textScale, onStart, saved, onReload, onClose, opener }: RebaseEditorProps) {
   const read = state.kind === "ready" ? state.range : null;
-  const [editor, dispatch] = useReducer(reduce, read, (range) => (range === null ? null : openEditor(range)));
+  const [editor, dispatch] = useReducer(reduce, read, (range) => (range === null ? null : (saved.current ?? openEditor(range))));
   const moved = read !== null && editor !== null && read.digest !== editor.range.digest;
   if (read !== null && (editor === null || (moved && !listChanged(editor)))) dispatch({ type: "open", range: read });
   // A new range never replaces a changed list without the confirmation.
@@ -103,13 +103,9 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
   const review = useMemo(() => (s === null ? null : reviewEditor(s, clean, fields, byId)), [s, clean, fields, byId]);
 
   const edited = editor !== null && listChanged(editor);
-  const report = useRef(onEdited);
-  report.current = onEdited;
   useLayoutEffect(() => {
-    if (!edited) return;
-    report.current(true);
-    return () => report.current(false);
-  }, [edited]);
+    saved.current = editor;
+  }, [saved, editor]);
 
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
@@ -130,12 +126,11 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
     };
   }, []);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   // The `DockedPanel` rule for the opener.
   const [home] = useState(() => (opener ?? document.activeElement) as HTMLElement | null);
-  const ids = { reasons: useId(), autosquash: useId(), autosquashNote: useId(), message: useId(), messageNote: useId(), confirmBody: useId() };
+  const ids = { reasons: useId(), autosquash: useId(), autosquashNote: useId(), message: useId(), messageNote: useId() };
 
   const phase = state.kind;
   const mounted = useRef(false);
@@ -431,28 +426,17 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
       {/* The menu and the dialog stay outside the panel tree, so their Escape never reaches the panel. */}
       {s === null || menu === null || !byId.has(menu.oid) ? null : <ActionPicker request={menu} state={s} reasonOf={(action) => actionReason(s, s.rows.findIndex((row) => row.oid === menu.oid), action, byId)} onPick={(action) => setAction(menu.oid, action)} onClose={() => setMenu(null)} finalFocus={() => list.current} />}
       {confirm === null ? null : (
-        <Dialog open onOpenChange={(next) => void (next || setConfirm(null))}>
-          <DialogContent role="alertdialog" aria-describedby={ids.confirmBody} showCloseButton={false} initialFocus={cancel} finalFocus={() => (returnTo.current?.isConnected ? returnTo.current : (list.current ?? false))} className="flex flex-col gap-2 sm:max-w-lg">
-            <DialogTitle>{TEXTS.discardTitle}</DialogTitle>
-            <p id={ids.confirmBody}>{confirm.rebuilds ? TEXTS.rebuildBody : TEXTS.discardBody}</p>
-            <div className="flex justify-end gap-2">
-              <Button ref={cancel} variant="outline" className="h-(--h-button)" onClick={() => setConfirm(null)}>
-                {TEXTS.cancel}
-              </Button>
-              <Button
-                className="danger-button h-(--h-button)"
-                onClick={() => {
-                  // The dialog gives the focus back last, after the panel is gone.
-                  if (confirm.then === "close") returnTo.current = home;
-                  setConfirm(null);
-                  apply(confirm);
-                }}
-              >
-                {TEXTS.discard}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <DiscardDialog
+          body={confirm.rebuilds ? TEXTS.rebuildBody : TEXTS.discardBody}
+          finalFocus={() => (returnTo.current?.isConnected ? returnTo.current : (list.current ?? false))}
+          onCancel={() => setConfirm(null)}
+          onDiscard={() => {
+            // The dialog gives the focus back last, after the panel is gone.
+            if (confirm.then === "close") returnTo.current = home;
+            setConfirm(null);
+            apply(confirm);
+          }}
+        />
       )}
     </>
   );

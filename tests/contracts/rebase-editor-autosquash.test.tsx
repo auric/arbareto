@@ -5,6 +5,8 @@ import { expect, test } from "bun:test";
 import { dialog, field, list, mount, off, order, range, reasons, rows, slot, slotText, type } from "./rebase-editor-fake";
 import { button, click, press, text } from "./sync-fake";
 
+const { listChanged } = await import("../../src/frontend/rebase/editor-state");
+
 // tasks.md T033 (feature 023). Spec FR-017, FR-018, FR-022.
 
 const AUTO = order([1, "pick"], [3, "fixup"], [2, "pick"]);
@@ -72,7 +74,7 @@ test("Reset list and the switch drop typed messages after the confirmation", asy
     await type("Typed\n");
     await change();
     await click(button("Discard"));
-    expect(m.edits.at(-1)).toBe(toggle().getAttribute("aria-checked") === "true");
+    expect(listChanged(m.saved.current!)).toBe(toggle().getAttribute("aria-checked") === "true");
     await press(list(), "r");
     expect(field()!.value).toBe("Title 1\n\nBody 1\n");
     await press(list(), "p");

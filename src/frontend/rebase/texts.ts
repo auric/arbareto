@@ -138,6 +138,8 @@ export function reviewRefusalText(response: BridgeResponse, payload: StartPayloa
     "published-unconfirmed": TEXTS.publishedFirst,
     "dirty-tree": TEXTS.dirty,
     "nothing-to-change": TEXTS.nothing,
+    "rows-mismatch": "The list does not match the commits of the range. The rebase did not start. Close the editor and open it again.",
+    "message-keys": "The messages do not match the actions. The rebase did not start. Close the editor and open it again.",
   };
   return texts[reason] ?? INTEGRATE.unavailable("Rebase") + reason;
 }
@@ -166,6 +168,10 @@ export function endText(result: unknown, branch: string | undefined): string | n
   if (result.outcome === "unchanged" && typeof result.tip === "string") return TEXTS.unchanged(branch, result.tip);
   return null;
 }
+
+/** The actions that end in a stop of a rebase or at its end. */
+const STEPS: ReadonlySet<unknown> = new Set(["interactive-rebase", "continue", "skip", "abort"]);
+export const endsStep = (result: unknown) => isObject(result) && result.outcome !== undefined && STEPS.has(result.action);
 
 /** The output tail of the step that Arbareto ran last, for the band of that stop only. */
 export type StopOutput = { repositoryId: string; stop: string; tail: string };

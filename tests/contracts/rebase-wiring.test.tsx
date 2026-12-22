@@ -8,9 +8,9 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { describedBy } from "./commit-fake";
-import { A, B, C, groups, keyMenu, menuWorld, refused, reviewed, reviews, rightClick, short, TOKEN } from "./commit-menu-fake";
+import { A, B, C, groups, keyMenu, menuWorld, popover, refused, reviewed, reviews, rightClick, short, TOKEN } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, itemLabel, menuItem, mountWorkbench, oid, press, settle, snapshot, succeeded, text, unmountAll, warmWorkbench, type World } from "./sync-fake";
+import { answer, button, click, itemLabel, menuItem, mountWorkbench, oid, press, settle, REGISTRATION, snapshot, succeeded, text, unmountAll, warmWorkbench, type World } from "./sync-fake";
 
 // Feature 023 tasks.md T019 and T020, the wiring: the menu item, the dock, the start, and the results. Spec FR-001 to FR-003, FR-022 to FR-024, FR-047.
 
@@ -29,6 +29,8 @@ afterEach(unmountAll);
 const ITEM = "Rebase current branch (main) interactively onto here…";
 const QUESTION = "Discard your changes to the list?";
 const STALE = "The branch changed after you opened the editor. The rebase did not start. Reload the list.";
+const MISMATCH = "The list does not match the commits of the range. The rebase did not start. Close the editor and open it again.";
+const KEYS_TEXT = "The messages do not match the actions. The rebase did not start. Close the editor and open it again.";
 const X = "e5f6a1b2c3d4".padEnd(40, "5");
 const Y = "f6a1b2c3d4e5".padEnd(40, "6");
 const commit = (id: string, title: string) => ({ oid: id, parents: [oid(7)], title, author: { name: "N", email: "n@example.invalid" }, message: `${title}\n`, messageCut: false, invalidUtf8: false });
@@ -234,6 +236,148 @@ describe("another repository", () => {
     expect(double.count("chooseRepository")).toBe(1);
   });
 
+  const RECENT = { entryId: fixtureId(0x8f0), path: "C:\\other", location: { kind: "native" }, openedAt: "2026-10-10T08:00:00Z", current: false };
+  const wt = (path: string, branch: string, own: boolean) => ({ path, invalidUtf8: false, head: "1".repeat(40), branch: `refs/heads/${branch}`, bare: false, detached: false, headUnresolved: false, locked: null, prunable: null, main: own, current: own });
+  const references = async () => {
+    const toggle = document.querySelector<HTMLElement>('button[aria-label="Show references"]');
+    if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") await click(toggle);
+  };
+  const doubleClick = async (element: Element) => {
+    await act(async () => void element.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true })));
+    await settle();
+  };
+  const row = (slot: string, name: string) => [...document.querySelectorAll<HTMLElement>(slot)].find((e) => (e.getAttribute("aria-label") ?? "").startsWith(name))!;
+  const typeInto = async (input: HTMLInputElement, value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+  };
+  // Open folder has its own case above, and Open parent has its own case below.
+  const EXITS: [name: string, operation: string, run: () => Promise<void>][] = [
+    [
+      "a recent repository",
+      "openRecentRepository",
+      async () => {
+        await click(document.querySelector<HTMLElement>('header button[aria-keyshortcuts="Control+R"]')!);
+        await click([...document.querySelectorAll<HTMLElement>('[role="listbox"][aria-label="Recent repositories"] [role="option"]')][1]!);
+      },
+    ],
+    ["another worktree", "openWorktree", async () => (await references(), doubleClick(row('[data-slot="worktrees-group"] [role="option"]', "repo-other,")))],
+    ["a branch of another worktree", "openWorktree", async () => {
+      await references();
+      await doubleClick(row('[role="treeitem"]', "held"));
+      await click([...popover()!.querySelectorAll<HTMLElement>("button")].find((b) => text(b).startsWith("Open"))!);
+    }],
+    ["a submodule", "openSubmodule", async () => (await references(), doubleClick(document.querySelector('[data-slot="submodules-group"] [role="treeitem"][data-path="lib"]')!))],
+    [
+      "a clone",
+      "clone",
+      async () => {
+        const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === "Repository")!;
+        await act(async () => trigger.focus());
+        await click(trigger);
+        await click(menuItem("Clone…"));
+        const panel = document.querySelector<HTMLElement>('section[data-slot="clone-panel"]')!;
+        const input = (label: string) => {
+          const found = [...panel.querySelectorAll<HTMLLabelElement>("label")].find((l) => text(l) === label)!;
+          return (found.control ?? found.querySelector("input")) as HTMLInputElement;
+        };
+        await typeInto(input("Remote URL"), "https://example.invalid/team/tool.git");
+        await typeInto(input("Destination folder"), "D:\\src\\tool");
+        await click(button("Clone", panel));
+      },
+    ],
+  ];
+  const exitWorld = () => {
+    const track = { state: "none" } as const;
+    const w = world({ branches: ["main", "held"].map((name) => ({ name, objectId: A, upstream: null, upstreamObjectId: null, track, current: name === "main" })) });
+    w.answers.listRecentRepositories = () => succeeded({ entries: [RECENT] });
+    w.answers.readWorktrees = () => succeeded({ entries: [wt("C:/repo", "main", true), wt("C:/wt/repo-other", "held", false)] });
+    w.answers.readBranches = () => succeeded({ entries: [branchEntry("main", true), { ...branchEntry("held", false), heldBy: "C:/wt/repo-other" }] });
+    w.answers.readStashes = () => succeeded({ entries: [], complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } });
+    w.answers.reviewSubmodules = () =>
+      succeeded({ generation: 1, rows: [{ rowId: fixtureId(0x5001), pathBytes: Buffer.from("lib").toString("base64"), path: "lib", name: "lib", depth: 0, parentRowId: null, url: "https://example.invalid/lib.git", head: "1".repeat(40), target: "1".repeat(40), remotes: [], action: "none", active: true, notes: [], refusal: null }], branches: [], programs: [], refusals: [], hosts: [], submoduleReviewToken: fixtureId(0x9e1) });
+    return w;
+  };
+  for (const [name, operation, run] of EXITS) {
+    test(`${name} asks first. Cancel opens nothing, and Discard opens it`, async () => {
+      const double = await openEdited(exitWorld());
+      await run();
+      expect(text(dialog()!)).toContain(QUESTION);
+      expect(double.count(operation)).toBe(0);
+      await click(button("Discard", dialog()!));
+      await settle();
+      expect(double.count(operation)).toBe(1);
+    });
+  }
+
+  test("the parent of a submodule asks first", async () => {
+    const w = exitWorld();
+    w.answers.listRecentRepositories = () => succeeded({ entries: [{ ...RECENT, path: "C:\\repo", current: true }] });
+    w.answers.openSubmodule = () => succeeded({ repositoryId: fixtureId(2), generation: 1, worktreeKey: "b".repeat(64) });
+    const double = await mountWorkbench(workbench, w);
+    await references();
+    await doubleClick(document.querySelector('[data-slot="submodules-group"] [role="treeitem"][data-path="lib"]')!);
+    await settle();
+    await keyMenu(B);
+    await click(menuItem(ITEM));
+    await edit();
+    await click(document.querySelector<HTMLElement>('header button[data-slot="parent-button"]')!);
+    expect(text(dialog()!)).toContain(QUESTION);
+    expect(double.count("openRecentRepository")).toBe(0);
+    await click(button("Discard", dialog()!));
+    await settle();
+    expect(double.count("openRecentRepository")).toBe(1);
+  });
+
+  /** A service restart gives the same worktree a new `repositoryId`. */
+  const restarted = (worktreeKey: string) => succeeded({ repositoryId: fixtureId(88), generation: 1, worktreeKey });
+
+  test("a service restart keeps the changed list of the same worktree, and another worktree does not show it", async () => {
+    for (const same of [true, false]) {
+      const w = world();
+      w.answers.listRecentRepositories = () => succeeded({ entries: [RECENT] });
+      w.answers.restoreWorkspace = undefined;
+      const double = await openEdited(w);
+      await double.rerender({ session: 1 });
+      // The window shows no repository until the restore ends. Another folder asks first in that time too.
+      expect(editor()).toBeNull();
+      await press(document.body, "o", { ctrlKey: true });
+      expect(text(dialog()!)).toContain(QUESTION);
+      await click(button("Cancel", dialog()!));
+      await click([...document.querySelectorAll<HTMLElement>('section[aria-label="Start page"] [role="listbox"] [role="option"]')][1]!);
+      expect(text(dialog()!)).toContain(QUESTION);
+      expect(double.count("openRecentRepository")).toBe(0);
+      await click(button("Cancel", dialog()!));
+      await answer(double.pending("restoreWorkspace"), restarted(same ? REGISTRATION.worktreeKey : "c".repeat(64)));
+      await settle();
+      expect(dialog()).toBeNull();
+      if (same) expect(rows()).toEqual(["e5:drop", "f6:pick"]);
+      else expect(editor()).toBeNull();
+      await unmountAll();
+    }
+  });
+
+  test("a restart during the review or the run ends the running state and keeps the list", async () => {
+    for (const at of ["reviewWorkbench", "runWorkbench"] as const) {
+      const w = world();
+      w.answers.restoreWorkspace = undefined;
+      const double = await openEdited(w);
+      if (at === "runWorkbench") await start(double);
+      else await click(startButton());
+      const late = double.pending(at);
+      await double.rerender({ session: 1 });
+      await answer(double.pending("restoreWorkspace"), restarted(REGISTRATION.worktreeKey));
+      await answer(late, refused("BUSY"));
+      expect(double.count("runWorkbench")).toBe(at === "runWorkbench" ? 1 : 0);
+      expect(rows()).toEqual(["e5:drop", "f6:pick"]);
+      expect(button("Close", editor()!).getAttribute("aria-disabled")).not.toBe("true");
+      await unmountAll();
+    }
+  });
+
   test("a question, a range, and a review of the old repository show and start nothing in the new one", async () => {
     const w = world();
     w.answers.chooseRepository = undefined;
@@ -351,6 +495,41 @@ describe("the start and its result (FR-022, FR-024, FR-047)", () => {
     expect(startButton().getAttribute("aria-disabled")).not.toBe("true");
   });
 
+  test("a canceled trust question starts nothing, keeps the list, and names the trust chip", async () => {
+    const w = world();
+    w.answers.approveTrust = undefined;
+    const double = await openEdited(w);
+    await click(startButton());
+    await answer(double.pending("reviewWorkbench"), refused("TRUST_REQUIRED"));
+    expect(double.pending("approveTrust")!.args[1]).toEqual({ action: "rebase" });
+    await answer(double.pending("approveTrust"), { ...refused("CANCELED"), state: "canceled" });
+    expect(double.count("reviewWorkbench")).toBe(1);
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(rows()).toEqual(["e5:drop", "f6:pick"]);
+    expect(text(editor()!)).toContain("Trust the repository first with the trust chip in the status bar.");
+    expect(startButton().getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  test("a refused list keeps the typed message", async () => {
+    for (const [reason, line] of [["rows-mismatch", MISMATCH], ["message-keys", KEYS_TEXT]] as const) {
+      const double = await open();
+      await act(async () => list().focus());
+      await press(list(), "R");
+      const field = () => editor()!.querySelector("textarea")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "Typed\n");
+        field().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await click(startButton());
+      await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason }));
+      await press(document.body, "F5");
+      await settle();
+      expect(text(editor()!)).toContain(line);
+      expect(field().value).toBe("Typed\n");
+      await unmountAll();
+    }
+  });
+
   test("each data-model §6 reason has its text", () => {
     const payload = { action: "interactive-rebase" as const, base: B, digest: "a".repeat(64), rows: [{ oid: X, action: "squash" as const }, { oid: Y, action: "reword" as const }], messages: [{ oid: Y, text: " \n" }], rebaseMerges: false, confirmPublished: false };
     const of = (reason: string) => reviewRefusalText(refused("WORKBENCH_UNAVAILABLE", { reason }) as never, payload);
@@ -363,8 +542,8 @@ describe("the start and its result (FR-022, FR-024, FR-047)", () => {
     expect(of("published-unconfirmed")).toBe("Select Rewrite published commits first.");
     expect(of("dirty-tree")).toBe("Commit or stash your changes first.");
     expect(of("nothing-to-change")).toBe("Nothing to change.");
-    // No approved text: the reason itself shows.
-    for (const reason of ["rows-mismatch", "message-keys"]) expect(of(reason)).toEndWith(reason);
+    expect(of("rows-mismatch")).toBe(MISMATCH);
+    expect(of("message-keys")).toBe(KEYS_TEXT);
     expect(reviewRefusalText(refused("OPERATION_IN_PROGRESS") as never, payload)).toBe(RANGE_REFUSAL_TEXTS.OPERATION_IN_PROGRESS);
   });
 
@@ -399,6 +578,24 @@ describe("a new status read", () => {
     await settle();
     expect(rows()).toEqual(["e5:drop", "f6:pick"]);
     expect(text(document.querySelector('[data-slot="rebase-stale"]')!)).toContain(STALE);
+  });
+
+  test("an invalid rebase.autoSquash and an unknown operation state their own text, not a changed branch", async () => {
+    for (const reason of ["invalid-config", "unknown-operation"] as const) {
+      const w = world();
+      await openEdited(w);
+      w.answers.readRebaseRange = () => refused("WORKBENCH_UNAVAILABLE", { reason });
+      await press(document.body, "F5");
+      await settle();
+      expect(rows()).toEqual(["e5:drop", "f6:pick"]);
+      expect(document.querySelector('[data-slot="rebase-stale"]')).toBeNull();
+      expect(text(document.querySelector('[data-slot="rebase-reasons"]')!)).toBe(RANGE_REFUSAL_TEXTS[reason]);
+      w.answers.readRebaseRange = () => succeeded(range());
+      await press(document.body, "F5");
+      await settle();
+      expect(startButton().getAttribute("aria-disabled")).not.toBe("true");
+      await unmountAll();
+    }
   });
 
   test("a working-file change turns Start off, and a failed read keeps the list", async () => {

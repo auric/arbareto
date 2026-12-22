@@ -145,7 +145,7 @@ describe("tray", () => {
 
   test("the reason kind places the Commit and push reason, also when both reasons share one text (tasks.md T113)", async () => {
     const shared = "The Staged list is empty.";
-    const push = (host: HTMLElement) => [...host.querySelectorAll("button")].find((b) => b.textContent === "Commit and push")!;
+    const push = (host: HTMLElement) => [...host.querySelectorAll("button")].find((b) => b.textContent === "Commit and push (Ctrl+Shift+Enter)")!;
     const both = await mount({ staged: 0, pushReason: shared, onPush: () => {} });
     await both.type("Message");
     expect(push(both.host).getAttribute("aria-describedby")).toBe(both.commit.getAttribute("aria-describedby"));

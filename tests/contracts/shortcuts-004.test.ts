@@ -21,6 +21,7 @@ const D15: [ScopedAction, string, string, KeyScope[]][] = [
   ["delete", "Delete", "Del", ["localBranchRow", "remoteBranchRow"]],
   ["stageLines", "S", "S", ["diff"]],
   ["unstageLines", "U", "U", ["diff"]],
+  ["commitAndPush", "Control+Shift+Enter", "Ctrl+Shift+Enter", ["message"]],
   ["stageEntry", "Space", "Space", ["fileList"]],
   ["previousHunk", "Alt+ArrowUp", "Alt+Up", ["diff"]],
   ["nextHunk", "Alt+ArrowDown", "Alt+Down", ["diff"]],

@@ -22,7 +22,7 @@ export const OTHER_KEY = "b".repeat(64);
 export const TARGET = { repositoryId: fixtureId(1), repositoryGeneration: 1 };
 export const HEAD = { state: "branch", target: "refs/heads/main", oid: "1".repeat(40) } as const;
 export const COMMIT_LABEL = "Commit (Ctrl+Enter)";
-export const PUSH_LABEL = "Commit and push";
+export const PUSH_LABEL = "Commit and push (Ctrl+Shift+Enter)";
 
 export const ok = (result: unknown): BridgeResponse => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "succeeded", result }) as BridgeResponse;
 export const failed = (code: string, state = "failed", result?: unknown): BridgeResponse => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state, code, ...(result === undefined ? {} : { result }) }) as BridgeResponse;

@@ -369,7 +369,7 @@ export type HistoryListProps = {
   onCreateBranch?: (oid: string, anchor: HTMLElement) => void;
   /** Feature 010 plan.md D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `merge` is true for a row with two or more parents. */
   /** `pointerX` is the client x of a right-click, or undefined for a key. */
-  onCommitMenu?: (oid: string, anchor: HTMLElement, byKey: boolean, merge: boolean, pointerX?: number) => void;
+  onCommitMenu?: (oid: string, anchor: HTMLElement, byKey: boolean, parents: readonly string[], pointerX?: number) => void;
   /** Feature 004 spec FR-072: the reason that no workspace read ran, in place of Loading…, or null. */
   unread?: string | null;
   /** Feature 024 plan.md D6: the bisect bar under the heading row, above the list. Pass a stable element, so the memo list keeps its render. */
@@ -613,7 +613,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       if (label === null) {
         if (onCommitMenu === undefined || selectedRow === undefined) return;
         event.preventDefault();
-        return onCommitMenu(selectedOid, option ?? event.currentTarget, true, selectedRow.parents.length >= 2);
+        return onCommitMenu(selectedOid, option ?? event.currentTarget, true, selectedRow.parents);
       }
       if (onLabelMenu === undefined) return;
       event.preventDefault();
@@ -823,7 +823,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
             : (event: ReactMouseEvent<HTMLDivElement>) => {
                 event.preventDefault();
                 pick(item);
-                onCommitMenu(row.oid, event.currentTarget, false, row.parents.length >= 2, event.clientX);
+                onCommitMenu(row.oid, event.currentTarget, false, row.parents, event.clientX);
               },
       },
     );

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -26,7 +26,6 @@ use windows::Win32::System::JobObjects::{
 use windows::Win32::System::SystemServices::JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO;
 #[cfg(test)]
 use windows::Win32::System::SystemServices::JOB_OBJECT_MSG_NEW_PROCESS;
-use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTimePrecise;
 use windows::core::{HRESULT, PCWSTR};
 
 use crate::bootstrap::PhysicalIdentity;
@@ -38,10 +37,35 @@ const WAKE_KEY: usize = 0;
 /// Contract §6 "Activity and stall notice": the shell reads each activity sum once per second.
 const SAMPLE_PERIOD: Duration = Duration::from_secs(1);
 
-/// The clock of the idle time. It stops while the PC sleeps or hibernates. `Instant` reads QPC, which counts that time too.
-fn awake() -> Duration {
-    // SAFETY: the call has no arguments and no precondition. The unit is 100 ns.
-    Duration::from_nanos(unsafe { QueryUnbiasedInterruptTimePrecise() }.saturating_mul(100))
+/// The longest gap between two reads of the idle clock that counts in full. The port thread reads it each `SAMPLE_PERIOD`.
+const OBSERVED_GAP: Duration = Duration::from_secs(2);
+
+/// The clock of the idle time. `Instant` also counts the time in which the PC sleeps or Windows suspends this process.
+/// Such a gap adds at most `OBSERVED_GAP`.
+struct Observed {
+    last: Instant,
+    total: Duration,
+}
+
+impl Observed {
+    fn read(&mut self, now: Instant) -> Duration {
+        self.total += now.saturating_duration_since(self.last).min(OBSERVED_GAP);
+        self.last = now;
+        self.total
+    }
+}
+
+fn observed() -> Duration {
+    static CLOCK: LazyLock<Mutex<Observed>> = LazyLock::new(|| {
+        Mutex::new(Observed {
+            last: Instant::now(),
+            total: Duration::ZERO,
+        })
+    });
+    let mut clock = CLOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    clock.read(Instant::now())
 }
 
 /// One Job object. It has kill-on-close and no breakaway, and its handle is not inheritable (contract §6).
@@ -219,7 +243,7 @@ pub enum Event {
 pub struct Activity {
     stall: Duration,
     inactivity: Option<Duration>,
-    /// `awake` time.
+    /// `observed` time.
     last: Duration,
     sum: Option<u64>,
     /// The last sample was unknown, so the next known sample is the new base (contract §6 "Unknown sample").
@@ -247,6 +271,13 @@ impl Activity {
     /// A forwarded output byte.
     pub fn output(&mut self, now: Duration) -> Option<Event> {
         self.active(now)
+    }
+
+    /// The sample at `track`. It is only the base, so the idle time starts here, also after a slow anchor exchange.
+    fn base(&mut self, now: Duration, sum: Option<u64>) {
+        self.last = now;
+        self.sum = sum;
+        self.unknown = sum.is_none();
     }
 
     /// One sample of the activity sum. `None` is an unknown sample: it is neither activity nor idle time (contract §6 "Unknown sample").
@@ -293,8 +324,6 @@ impl Activity {
 pub struct Tracker {
     activity: Mutex<Activity>,
     sink: Box<dyn Fn(Event) + Send + Sync>,
-    /// `awake`. A test gives its own clock.
-    clock: fn() -> Duration,
 }
 
 impl Tracker {
@@ -304,9 +333,8 @@ impl Tracker {
         sink: impl Fn(Event) + Send + Sync + 'static,
     ) -> Arc<Tracker> {
         Arc::new(Tracker {
-            activity: Mutex::new(Activity::new(awake(), stall, inactivity)),
+            activity: Mutex::new(Activity::new(observed(), stall, inactivity)),
             sink: Box::new(sink),
-            clock: awake,
         })
     }
 
@@ -318,23 +346,19 @@ impl Tracker {
 
     pub fn output(&self) {
         let mut activity = self.activity();
-        if let Some(event) = activity.output((self.clock)()) {
+        if let Some(event) = activity.output(observed()) {
             (self.sink)(event);
         }
     }
 
-    /// The sample at `track`. It is only the base, so the idle time starts here, also after a slow anchor exchange.
     /// It calls no sink: a sink can need the supervisor lock, which `track` holds.
     fn base(&self, sum: Option<u64>) {
-        let mut activity = self.activity();
-        activity.last = (self.clock)();
-        activity.sum = sum;
-        activity.unknown = sum.is_none();
+        self.activity().base(observed(), sum);
     }
 
     fn sample(&self, sum: Option<u64>) {
         let mut activity = self.activity();
-        if let Some(event) = activity.sample((self.clock)(), sum) {
+        if let Some(event) = activity.sample(observed(), sum) {
             (self.sink)(event);
         }
     }
@@ -455,6 +479,8 @@ impl Shared {
         while !self.stop.load(Ordering::SeqCst) {
             if Instant::now() >= next {
                 next = Instant::now() + SAMPLE_PERIOD;
+                // A WSL sample can take longer than `OBSERVED_GAP`, so this thread keeps the clock running.
+                observed();
                 self.sample();
             }
             // Contract §6 "Lingering Jobs": each wait lasts at most 1 second. It ends at the next sample.
@@ -874,7 +900,7 @@ pub(crate) mod tests {
     use std::os::windows::io::AsRawHandle;
     use std::path::{Path, PathBuf};
     use std::process::{Child, ChildStdin, Command, Stdio};
-    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc::{self, Receiver};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -2306,7 +2332,7 @@ pub(crate) mod tests {
         let tracker = Tracker::new(STALL, None, recorder().1);
         assert!(supervisor.track("op-base", &tracker));
         // A tick of the port thread can sample the I/O before `sample`, so the reference comes before the read.
-        let start = awake();
+        let start = observed();
         let base = supervisor.io_sum("op-base");
         assert!(eventually(WAIT, || supervisor.io_sum("op-base") != base));
         supervisor.shared.sample();
@@ -2320,42 +2346,75 @@ pub(crate) mod tests {
         supervisor.shutdown();
     }
 
-    /// The PC can sleep for hours in a run. The clock of the tracker stands still then, so the idle time does too.
-    #[test]
-    fn the_idle_time_follows_the_awake_clock_from_the_base_sample() {
-        static SECONDS: AtomicU64 = AtomicU64::new(100);
-        let clock = || Duration::from_secs(SECONDS.load(Ordering::SeqCst));
-        let (events, sink) = recorder();
-        let tracker = Tracker {
-            activity: Mutex::new(Activity::new(clock(), STALL, None)),
-            sink: Box::new(sink),
-            clock,
+    /// The seconds of `Stalled` and of `Inactivity` for a Job without I/O. `gaps`: the seconds between the clock reads, repeated.
+    /// A sample follows each `reads` clock reads.
+    fn events_of(gaps: &[u64], reads: usize) -> Vec<(Event, u64)> {
+        let start = Instant::now();
+        let mut clock = Observed {
+            last: start,
+            total: Duration::ZERO,
         };
-        // The first anchor exchange took 20 seconds.
-        SECONDS.store(120, Ordering::SeqCst);
-        tracker.base(Some(1));
-        for (second, expected) in [(121, 0), (134, 0), (135, 1)] {
-            SECONDS.store(second, Ordering::SeqCst);
-            tracker.sample(Some(1));
-            assert_eq!(kinds(&events).len(), expected, "second {second}");
+        let mut a = Activity::new(clock.total, STALL, Some(Duration::from_secs(300)));
+        a.base(clock.total, Some(1));
+        let (mut second, mut events) = (0, Vec::new());
+        for (index, gap) in gaps.iter().cycle().take(2_000).enumerate() {
+            second += gap;
+            let now = clock.read(start + Duration::from_secs(second));
+            if (index + 1) % reads == 0
+                && let Some(event) = a.sample(now, Some(1))
+            {
+                events.push((event, second));
+            }
         }
+        events
     }
 
-    /// Microsoft Learn: `QueryUnbiasedInterruptTime` does not count sleep or hibernation. Its value is up to one clock tick old.
+    /// Contract §6: a gap adds at most 2 seconds to the idle time, and each hang still ends.
     #[test]
-    fn the_awake_clock_is_the_unbiased_interrupt_time() {
-        use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
-        let unbiased = || {
-            let mut time = 0u64;
-            assert!(unsafe { QueryUnbiasedInterruptTime(&mut time) }.as_bool());
-            Duration::from_nanos(time * 100)
-        };
-        let tick = Duration::from_millis(20);
-        let (before, now, after) = (unbiased(), awake(), unbiased());
-        assert!(
-            before <= now + tick && now <= after + tick,
-            "{before:?} {now:?} {after:?}"
+    fn a_sleep_or_a_suspended_shell_is_no_idle_time_and_each_hang_ends() {
+        use Event::{Inactivity, Stalled};
+        assert_eq!(
+            events_of(&[1], 1),
+            [(Stalled, 15), (Inactivity, 300)],
+            "a hang"
         );
+        assert_eq!(
+            events_of(&[1], 31),
+            [(Stalled, 31), (Inactivity, 310)],
+            "a hang with WSL samples of 30 s"
+        );
+        assert_eq!(
+            events_of(&[5], 1),
+            [(Stalled, 40), (Inactivity, 750)],
+            "a hang with a slow sampler: later, never earlier"
+        );
+        // 10 seconds awake, then 10 minutes asleep: each round adds 12 seconds.
+        let sleeps = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 600];
+        assert_eq!(
+            events_of(&sleeps, 1),
+            [(Stalled, 613), (Inactivity, 15_250)],
+            "a hang with sleeps"
+        );
+    }
+
+    #[test]
+    fn the_base_sample_restarts_the_idle_time() {
+        let at = Duration::from_secs;
+        let mut a = Activity::new(at(100), STALL, None);
+        // The first anchor exchange took 20 seconds.
+        a.base(at(120), Some(1));
+        assert_eq!(a.sample(at(121), Some(1)), None);
+        assert_eq!(a.sample(at(134), Some(1)), None);
+        assert_eq!(a.sample(at(135), Some(1)), Some(Event::Stalled));
+    }
+
+    #[test]
+    fn the_port_thread_keeps_the_idle_clock_running() {
+        let supervisor = Supervisor::start().expect("supervisor");
+        let start = observed();
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(observed() - start > OBSERVED_GAP);
+        supervisor.shutdown();
     }
 
     #[test]

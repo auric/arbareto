@@ -10,6 +10,7 @@ import type { ErrorCode } from "../contracts/errors";
 import { GREP_PROBE_COMMIT, GREP_PROBE_LINES, GREP_PROBE_PATH, GREP_PROBE_RUNS, GREP_PROBE_STREAM } from "../contracts/grep-probe";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, GIT_PROCESS_DEADLINE_MS, SEARCH_MATCHES, SEARCH_OUTPUT_BYTES, SEARCH_RESULT_BYTES, SEARCH_STDERR_BYTES } from "../contracts/limits";
 import { NATIVE } from "../contracts/native-path";
+import { redactUrlUserInfo } from "../contracts/submodules";
 import { argsOf, type InspectionTarget } from "./commit-changes";
 import { grepArgs, grepProbeArgs, probeImportArgs, probeInitArgs } from "./commands";
 import { createCollector, RunnerRefusal, type Collector, type GitExit, type GitRunner } from "./git-runner";
@@ -34,7 +35,12 @@ const utf8 = new TextEncoder();
 const lossy = new TextDecoder("utf-8");
 const encoded = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const failed = (code: ErrorCode, value?: unknown): Outcome => ({ result: "failed", code, ...(value === undefined ? {} : { value }) });
-const stderrText = (stderr: ReturnType<typeof createCollector>) => (stderr.bytes === 0 ? null : lossy.decode(stderr.take()));
+// 001 contract §7 "URL user information". The byte limit can cut the last URL before its `@`, so a cut authority goes whole. The redaction can lengthen the text.
+const stderrText = (stderr: ReturnType<typeof createCollector>) => {
+  if (stderr.bytes === 0) return null;
+  const text = lossy.decode(stderr.take());
+  return redactUrlUserInfo(stderr.limited ? text.replace(/:\/\/[^/]*$/, "://<redacted>") : text).slice(0, SEARCH_STDERR_BYTES);
+};
 
 export function createFileSearch({ runner, trust }: { runner: GitRunner; trust: Trust }) {
   // Contract Δ3: one answer per Git installation per service session. A stop or a failed setup step keeps no answer.

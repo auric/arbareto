@@ -171,32 +171,54 @@ export function parseSubmoduleProgress(stderr: string): number | null {
   return percent <= 100 ? percent : null;
 }
 
-// Contract §7 "URL user information". Each `://` starts its own authority, so a match never hides a later URL.
-// Git `transport_anonymize_url` ends the authority at `/` only (research R5).
-export function redactUrlUserInfo(text: string): string {
-  let out = "";
+// Contract §7 "URL user information": the marks that end the user information. `%40` counts as `@`, because connect.c `parse_connect_url` decodes an `ssh://` or `git://` URL before it reads the host.
+// Git decodes once, so `%2540` gives no host. The text in front can still be a secret, so it counts too. Only after `[<IPv6 address>` it is the valid zone 40 (RFC 6874).
+const USER_INFO_END = /@|%40|(?<!(?:^|@|%40)\[[\da-f:.]+)%(?:25)+40/gi;
+// connect.c `host_end` takes the first `@[` of the whole decoded URL, also after a `/`.
+const BRACKET_HOST = /(?:@|%40)(?:\[|%5b)/gi;
+
+// The place of each user information in `text`. Every redaction and every refusal reads this one rule.
+// Each `://` starts its own authority. Git `transport_anonymize_url` ends the authority at `/` only (research R5).
+export function urlUserInfos(text: string): { start: number; end: number }[] {
+  const found: { start: number; end: number }[] = [];
   let from = 0;
+  let bracket = -1;
   for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 1)) {
     const start = at + 3;
     if (start < from) continue;
-    const end = text.indexOf("/", start) - start;
-    const authority = end < 0 ? text.slice(start) : text.slice(start, start + end);
-    const userEnd = authority.lastIndexOf("@");
-    if (userEnd < 0) continue;
+    const slash = text.indexOf("/", start);
+    const last = [...text.slice(start, slash < 0 ? text.length : slash).matchAll(USER_INFO_END)].at(-1);
+    let end = last === undefined ? -1 : start + last.index;
+    if (/(?:ssh|git)$/.test(text.slice(Math.max(0, at - 3), at))) {
+      // One search serves every `://` before its match, so a hostile value takes linear time.
+      if (bracket < start) {
+        BRACKET_HOST.lastIndex = start;
+        bracket = BRACKET_HOST.exec(text)?.index ?? Number.POSITIVE_INFINITY;
+      }
+      if (Number.isFinite(bracket)) end = Math.max(end, bracket);
+    }
+    if (end < 0) continue;
+    found.push({ start, end });
+    from = end;
+  }
+  return found;
+}
+
+export function redactUrlUserInfo(text: string): string {
+  let out = "";
+  let from = 0;
+  for (const { start, end } of urlUserInfos(text)) {
     out += `${text.slice(from, start)}<redacted>`;
-    from = start + userEnd;
+    from = end;
   }
   return out + text.slice(from);
 }
 
-// Contract §7 "URL user information": true when an authority holds an `@`. The redaction cannot show this, because `<redacted>@` stays the same.
-export function hasUrlUserInfo(text: string): boolean {
-  for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 1)) {
-    const slash = text.indexOf("/", at + 3);
-    if ((slash < 0 ? text.slice(at + 3) : text.slice(at + 3, slash)).includes("@")) return true;
-  }
-  return false;
-}
+// The redaction cannot show this, because `<redacted>@` stays the same.
+export const hasUrlUserInfo = (text: string): boolean => urlUserInfos(text).length > 0;
+
+// RFC 3986 section 3.2.1: a `:` in the user information starts the password. Git decodes `%3A` in an `ssh://` URL.
+export const hasUrlPassword = (text: string): boolean => urlUserInfos(text).some(({ start, end }) => /:|%3a/i.test(text.slice(start, end)));
 
 // Feature 004 plan.md D13: the host of a URL. `local` is this computer. `unknown` means that no exact host follows from the URL.
 export const SubmoduleHost = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("host"), name: Text }), z.strictObject({ kind: z.literal("local") }), z.strictObject({ kind: z.literal("unknown") })]);

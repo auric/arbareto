@@ -4,10 +4,12 @@
 import { describe, expect, test } from "bun:test";
 import { ProgressEvent } from "../../src/contracts/envelope";
 import { COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES } from "../../src/contracts/limits";
+import { createTailCollector } from "../../src/git-service/discovery";
 import {
   buildRefusalRemedy,
   buildSubmoduleOutputTail,
   buildSubmoduleRemedy,
+  hasUrlUserInfo,
   parseSubmoduleProgress,
   redactUrlUserInfo,
   StallRemedy,
@@ -404,6 +406,75 @@ describe("URL redaction (contract §7 'URL user information')", () => {
     expect(redactUrlUserInfo("https://host.example/a@b")).toBe("https://host.example/a@b");
     expect(redactUrlUserInfo("https://host/p?x=a@b")).toBe("https://host/p?x=a@b");
     expect(redactUrlUserInfo("git@host.example:x.git")).toBe("git@host.example:x.git");
+  });
+
+  // Probes on Git 2.56 and curl 8.22: `git fetch-pack --diag-url` and the argv of a fake `GIT_SSH` for the Git transports, `git ls-remote` at a refused local port for the curl transports.
+  // Controls: drop `%40`; drop `%(?:25)+40`; drop its lookbehind; drop the `@[` search.
+  const HIDDEN: [string, string][] = [
+    ...["ssh", "git+ssh", "ssh+git", "git", "https", "http", "ftp", "ftps", "file", "SSH", "x"].map((s): [string, string] => [`${s}://SAMPLE%40host.example/o/r`, `${s}://<redacted>%40host.example/o/r`]),
+    ["https://alice:SAMPLE%40host.example/o/r", "https://<redacted>%40host.example/o/r"],
+    ["ssh://alice%3ASAMPLE%40host.example:22/o/r", "ssh://<redacted>%40host.example:22/o/r"],
+    ["ssh://a@SAMPLE%40host.example/o/r", "ssh://<redacted>%40host.example/o/r"],
+    ["ssh://a%40SAMPLE@host.example/o/r", "ssh://<redacted>@host.example/o/r"],
+    ["ssh://SAM?P#LE%40host.example/o/r", "ssh://<redacted>%40host.example/o/r"],
+    ["ssh://SAM%2FPLE%40host.example/o/r", "ssh://<redacted>%40host.example/o/r"],
+    ["https://SAMPLE%40host.example", "https://<redacted>%40host.example"],
+    // Git decodes once, so no host follows from these. The text in front can still be a secret.
+    ["ssh://SAMPLE%2540host.example/o/r", "ssh://<redacted>%2540host.example/o/r"],
+    ["https://alice:SAMPLE%252540host.example/o/r", "https://<redacted>%252540host.example/o/r"],
+    // connect.c `host_end`: the first `@[` ends the user information, also after a `/`.
+    ["ssh://SAM/PLE@[host.example]/o/r", "ssh://<redacted>@[host.example]/o/r"],
+    ["git+ssh://SAM/PLE%40%5Bhost.example%5D/o/r", "git+ssh://<redacted>%40%5Bhost.example%5D/o/r"],
+    ["git://SAM/PLE%40%5bhost.example]/o/r", "git://<redacted>%40%5bhost.example]/o/r"],
+    // Git gives the user `fe80::1` and no host, and curl gives "Bad IPv6 address".
+    ["ssh://[fe80::1%40SAMPLE]/o/r", "ssh://<redacted>%40SAMPLE]/o/r"],
+    ["ssh://alice:SAMPLE%40[fe80::1%2540]:22/o/r", "ssh://<redacted>%40[fe80::1%2540]:22/o/r"],
+    ["https://alice:SAMPLE[::1%2540host.example/o/r", "https://<redacted>%2540host.example/o/r"],
+    ["https::https://alice:SAMPLE%40host.example/o/r", "https::https://<redacted>%40host.example/o/r"],
+  ];
+  for (const [url, shown] of HIDDEN) {
+    test(`hides the user information of ${url}`, () => {
+      expect(redactUrlUserInfo(url)).toBe(shown);
+      expect(redactUrlUserInfo(shown)).toBe(shown);
+      expect(hasUrlUserInfo(url)).toBe(true);
+    });
+  }
+
+  test("a host, an IPv6 zone, an escaped host character, a path, and the scp form stay", () => {
+    for (const url of [
+      "ssh://[fe80::1%2540]/o/r",
+      "https://[fe80::1%2540]:8443/o/r",
+      "ssh://[fe80::1%25eth0]:22/o/r",
+      "https://12%37.0.0.1:8443/o/r",
+      "ssh://host.example/a%40b",
+      "https://host.example/a%40b",
+      "https://host.example/a@[b]/c",
+      // Git does not decode the scp form.
+      "a%40host.example:o/r",
+    ])
+      expect({ url, shown: redactUrlUserInfo(url), has: hasUrlUserInfo(url) }).toEqual({ url, shown: url, has: false });
+  });
+
+  test("the rule holds in a sentence, in quotes, twice in one line, and over two chunks of output", () => {
+    const line = "fatal: unable to access 'https://alice:SAMPLE%40host.example/o/r/': see \"ssh://SAMPLE%40host.example/o/r\", then https://host.example/a%40b.\n";
+    const shown = "fatal: unable to access 'https://<redacted>%40host.example/o/r/': see \"ssh://<redacted>%40host.example/o/r\", then https://host.example/a%40b.\n";
+    expect(redactUrlUserInfo(line)).toBe(shown);
+    const bytes = new TextEncoder().encode(line);
+    for (let cut = 0; cut <= bytes.length; cut++) {
+      const tail = createTailCollector("plain");
+      tail.push(bytes.subarray(0, cut));
+      tail.push(bytes.subarray(cut));
+      expect(tail.outputTail()).toBe(shown);
+    }
+  });
+
+  // Control: search for `@[` again at each `://`. A repository can write such a value.
+  test("a value of many URLs takes linear time", () => {
+    const value = "ssh://%4".repeat(40_000);
+    const start = performance.now();
+    expect(redactUrlUserInfo(value) === value).toBe(true);
+    // Measured with one search for each `://`: 13 s.
+    expect(performance.now() - start).toBeLessThan(2_000);
   });
 });
 

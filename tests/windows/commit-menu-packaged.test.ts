@@ -15,7 +15,7 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, waitFocus, type Element } from "./uia";
@@ -110,7 +110,6 @@ const statusTexts = `[...(document.querySelector('[data-slot=status-region] foot
 const GROUP_LABELS = `[...((${MENU})?.querySelectorAll('[data-slot=dropdown-menu-group]') ?? [])].map((g) => [...g.querySelectorAll('[role=menuitem]')].map((i) => i.querySelector('[data-slot=menu-label]')?.textContent ?? null))`;
 // Every item has its icon (plan.md D1).
 const ICONS = `[...((${MENU})?.querySelectorAll('[role=menuitem]') ?? [])].map((i) => !!i.querySelector('[data-slot=menu-icon] svg'))`;
-const inside = `const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;`;
 
 const FACTS = `(() => {
   const text = (e) => (e?.textContent ?? '').trim().slice(0, 300);
@@ -390,7 +389,7 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
         const place = async (path: string) => {
           await settle(s.c);
           const geometry = await s.c.evaluate<{ menu: { left: number; right: number; top: number; bottom: number }; window: { width: number; height: number }; inside: boolean; items: { label: string | null; inside: boolean }[] }>(
-            `(() => { ${inside} const m = ${MENU}; const b = m.getBoundingClientRect(); return { menu: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, window: { width: innerWidth, height: innerHeight }, inside: inside(b), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`,
+            `(() => { ${INSIDE_WINDOW} const m = ${MENU}; const b = m.getBoundingClientRect(); return { menu: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, window: { width: innerWidth, height: innerHeight }, inside: inside(b), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`,
           );
           console.log(`GEOMETRY ${TASK}: ${path} ${js(geometry)}`);
           expect({ path, inside: geometry.inside, outside: geometry.items.filter((i) => !i.inside).map((i) => i.label) }).toEqual({ path, inside: true, outside: [] });
@@ -533,7 +532,7 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
           await assertTextScale(s.c, `${TASK} SC-009 ${size}%`, size);
           const box = async (what: string, expression: string) => {
             await settle(s.c);
-            const r = await s.c.evaluate<{ inside: boolean; overflow: boolean }>(`(() => { ${inside} const e = ${expression}; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
+            const r = await s.c.evaluate<{ inside: boolean; overflow: boolean }>(`(() => { ${INSIDE_WINDOW} const e = ${expression}; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
             console.log(`GEOMETRY ${TASK}: ${size}% ${what} ${js(r)}`);
             expect({ what, ...r }).toEqual({ what, inside: true, overflow: false });
           };

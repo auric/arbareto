@@ -237,7 +237,7 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
     const owned = new Set<OwnedProcess>();
     afterAll(() => {
       for (const app of owned) app.stop();
-    });
+    }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
     useFixtureRoot();
     const found = findInstalledApp();
     const live = "app" in found ? found.app : null;

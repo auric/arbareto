@@ -8,16 +8,17 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
+import { keyText, PLACES, SHORTCUT_GROUPS } from "../../src/frontend/keyboard/shortcut-list";
 import { sectionOrder } from "../../src/frontend/keyboard/shortcuts";
 import { printOrigin } from "../origin";
 import { fixtureDir, fixturePath, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { buildF02 } from "../git/fixtures";
 import { GIT } from "../git/git-binary";
 import { connectPage, freePort, MOD, showReferences, type Cdp } from "./cdp";
-import { appEnv, findInstalledApp, processRecords, startInstalledApp, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, type OwnedProcess } from "./installed-app";
 import { close, ControlType, expand, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "../git/fixtures.ts", "../git/fixture-root.ts", "../../src/frontend/keyboard/shortcuts.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "../git/fixtures.ts", "../git/fixture-root.ts", "../../src/frontend/keyboard/shortcuts.ts", "../../src/frontend/keyboard/shortcut-list.ts"]) printOrigin(helper, import.meta.dir);
 
 const TASK = "T124";
 const CASE_MS = 120_000;
@@ -62,7 +63,7 @@ describe.skipIf(process.platform !== "win32")("T124 packaged keys through CDP", 
     cdp?.close();
     app?.stop();
     close();
-  });
+  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();
@@ -207,6 +208,32 @@ describe.skipIf(process.platform !== "win32")("T124 packaged keys through CDP", 
       expect(await c.evaluate<boolean>(`!!document.querySelector('[role=dialog]')`)).toBe(true);
       await c.key("Escape");
       expect(await c.poll<boolean>(`!!document.querySelector('[role=dialog]')`, (v) => !v, KEY_WAIT_MS)).toBe(false);
+    },
+    CASE_MS,
+  );
+
+  test.skipIf(reason !== null)(
+    "Help > Keyboard shortcuts lists each key of the window, and Escape returns the focus to Help",
+    async () => {
+      const { pid, cdp: c } = await open();
+      await uia(pid, "Help", ControlType.MenuItem, expand);
+      await uia(pid, "Keyboard shortcuts", ControlType.MenuItem, invoke);
+      const region = `document.querySelector('[role=dialog] [role=region]')`;
+      expect(await c.poll<boolean>(`!!${region} && document.activeElement === ${region}`, (v) => v, KEY_WAIT_MS)).toBe(true);
+      await uia(pid, "Keyboard shortcuts", undefined, () => {});
+      // The first section holds the keys that depend on the focus. Each other section is one group.
+      const listed = await c.evaluate<{ title: string; rows: string[][] }[]>(
+        `[...${region}.querySelectorAll('section')].map((s) => ({ title: s.querySelector('h3').textContent, rows: [...s.querySelectorAll('tbody tr')].map((r) => [...r.children].map((e) => e.textContent)) }))`,
+      );
+      console.log(`SHORTCUTS ${TASK}: ${JSON.stringify(listed.map((s) => [s.title, s.rows.length]))}`);
+      expect(listed).toEqual([
+        { title: "S and R depend on the place", rows: PLACES.map((p) => [p.place, p.s ?? "No action", p.r ?? "No action"]) },
+        ...SHORTCUT_GROUPS.map((g) => ({ title: g.title, rows: g.rows.map((r) => [r.keys.map(keyText).join(", "), r.text]) })),
+      ]);
+      await c.key("Escape");
+      expect(await c.poll<boolean>(`!!document.querySelector('[role=dialog]')`, (v) => !v, KEY_WAIT_MS)).toBe(false);
+      const focus = `(() => { const a = document.activeElement; return { role: a?.getAttribute('role') ?? null, text: a?.textContent ?? null }; })()`;
+      expect(await c.poll<{ role: string | null; text: string | null }>(focus, (a) => a.text === "Help", KEY_WAIT_MS)).toEqual({ role: "menuitem", text: "Help" });
     },
     CASE_MS,
   );

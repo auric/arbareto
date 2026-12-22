@@ -17,7 +17,7 @@ import { startHttp401 } from "../git/http-401";
 import { printOrigin } from "../origin";
 import { keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { ACTION_WAIT_MS, appGate, ATTEMPT_MS, backgroundOn, END_MS, isEnd, js, LINE, START_MS, STEP_MS, tapped, uia, until, useApps, waitEvent, type Session } from "./autofetch-app";
+import { ACTION_WAIT_MS, appGate, ATTEMPT_MS, backgroundOn, connectionProfile, END_MS, isEnd, js, LINE, START_MS, STEP_MS, tapped, uia, until, useApps, waitEvent, type Session } from "./autofetch-app";
 import { contrastThemeOn, ControlType, expand, invoke } from "./uia";
 
 printOrigin("./autofetch-app.ts", import.meta.dir);
@@ -223,10 +223,10 @@ describe("feature 027 settings page and status line", () => {
   );
 
   kase(
-    "T046 B1 and B2: names, keyboard, contrast, and forced colors in both densities",
+    "T046 B1: names, keyboard, contrast, and forced colors in both densities",
     async () => {
-      const { repo, origin, seed } = smallRepo("t046");
-      const s = await apps.start(gate.installed!, "t046", repo, { settings: backgroundOn() });
+      const { repo } = smallRepo("t046-b1");
+      const s = await apps.start(gate.installed!, "t046-b1", repo, { settings: backgroundOn() });
       for (const d of ["Compact", "Comfortable"] as const) {
         await density(s, d);
         await openPage(s);
@@ -247,8 +247,20 @@ describe("feature 027 settings page and status line", () => {
         await press(s.c, "Escape");
         await until<boolean>(s.c, "the closed Settings", `!(${PAGE})`, (v) => v, ACTION_WAIT_MS);
       }
+      await apps.end(s);
+    },
+    START_MS + 300 * STEP_MS + END_MS,
+  );
 
-      // B2: three real attempts. Each state stays on the line until the next attempt, so both densities use the same attempt.
+  // src-tauri/src/network.rs reads the same profile. Without one, each attempt pauses with the reason `offline` (autofetch-facts.test.ts P7), so no B2 state can show.
+  const offline = gate.reason === null && connectionProfile() === "null" ? "missing capability network-profile: GetInternetConnectionProfile gives null" : null;
+  if (offline !== null) console.log(`SKIP ${TASK} B2: ${offline}`);
+  (gate.reason === null && offline === null ? test : test.skip)(
+    "T046 B2: names, keyboard, contrast, and forced colors in both densities",
+    async () => {
+      const { repo, origin, seed } = smallRepo("t046-b2");
+      const s = await apps.start(gate.installed!, "t046-b2", repo, { settings: backgroundOn() });
+      // Three real attempts. Each state stays on the line until the next attempt, so both densities use the same attempt.
       const steps: [string, () => (() => void) | void, (e: { outcome: string; reason?: string }) => boolean, string | null][] = [
         ["fetched", () => {
           fixtureGit(GIT!, seed, ["commit", "-q", "--allow-empty", "-m", "two"]);

@@ -114,7 +114,7 @@ describe.skipIf(process.platform !== "win32")("T154 packaged Update submodules s
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();

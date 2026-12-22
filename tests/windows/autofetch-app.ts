@@ -347,6 +347,18 @@ export async function windowCheckControl(task: string): Promise<void> {
   });
 }
 
+// ---- Network profile ----
+
+// Microsoft Learn `NetworkInformation.GetInternetConnectionProfile`. Windows PowerShell 5.1 loads WinRT types; PowerShell 7 does not.
+const PROFILE_SCRIPT = `[void][Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]; if ($null -eq [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()) { 'null' } else { 'profile' }`;
+export function connectionProfile(): "null" | "profile" {
+  const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const proc = Bun.spawnSync([powershell, "-NoProfile", "-NonInteractive", "-Command", PROFILE_SCRIPT], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
+  const out = proc.stdout.toString().trim();
+  if (proc.exitCode !== 0 || (out !== "null" && out !== "profile")) throw new Error(`the profile read exited ${proc.exitCode}: ${JSON.stringify(out)} ${proc.stderr.toString()}`);
+  return out;
+}
+
 // ---- App sessions ----
 
 export interface Session {

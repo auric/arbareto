@@ -154,7 +154,7 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();

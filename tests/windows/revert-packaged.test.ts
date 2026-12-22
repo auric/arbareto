@@ -20,7 +20,7 @@ import type { GitHost } from "../git/remote-fixtures";
 import { holdFile, type HeldFile } from "../git/win32";
 import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslHost, type WslCapability, type WslHost } from "../wsl/wsl-host";
-import { assertTextScale, connectPage, freePort, keyEvents, MOD, showReferences, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, showReferences, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, UiaError, waitFocus, type Element } from "./uia";
@@ -794,9 +794,8 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
           await assertTextScale(s.c, `${TASK} SC-009 ${size}%`, size);
           await rowByKeyboard(s, PATH);
           await fileConfirm(s);
-          const inside = `const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;`;
           const modal = await s.c.evaluate<{ dialog: boolean; overflow: boolean; buttons: { text: string; inside: boolean }[] }>(
-            `(() => { ${inside} const d = ${DIALOG}; return { dialog: inside(d.getBoundingClientRect()), overflow: d.scrollWidth > d.clientWidth, buttons: [...d.querySelectorAll('button')].map((b) => ({ text: b.textContent.trim(), inside: inside(b.getBoundingClientRect()) })) }; })()`,
+            `(() => { ${INSIDE_WINDOW} const d = ${DIALOG}; return { dialog: inside(d.getBoundingClientRect()), overflow: d.scrollWidth > d.clientWidth, buttons: [...d.querySelectorAll('button')].map((b) => ({ text: b.textContent.trim(), inside: inside(b.getBoundingClientRect()) })) }; })()`,
           );
           console.log(`GEOMETRY ${TASK}: ${size}% modal ${js(modal)}`);
           expect(modal).toEqual({ dialog: true, overflow: false, buttons: [{ text: "Cancel", inside: true }, { text: FILE_BUTTON, inside: true }] });
@@ -808,7 +807,7 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
           await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
           await settle(s.c);
           const menu = await s.c.evaluate<{ menu: boolean; items: { label: string | null; inside: boolean }[] }>(
-            `(() => { ${inside} const m = ${MENU}; return { menu: inside(m.getBoundingClientRect()), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`,
+            `(() => { ${INSIDE_WINDOW} const m = ${MENU}; return { menu: inside(m.getBoundingClientRect()), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`,
           );
           console.log(`GEOMETRY ${TASK}: ${size}% menu ${js(menu)}`);
           expect({ menu: menu.menu, outside: menu.items.filter((i) => !i.inside).map((i) => i.label), revert: menu.items.some((i) => i.label === REVERT_FILE_ITEM) }).toEqual({ menu: true, outside: [], revert: true });

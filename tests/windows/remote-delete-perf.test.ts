@@ -385,7 +385,7 @@ describe.skipIf(process.platform !== "win32")("T020 packaged remote branch delet
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 
   // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, the uninstall entry names the app.

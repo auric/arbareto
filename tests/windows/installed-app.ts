@@ -73,6 +73,24 @@ export function explorerWindows(): number[] {
   return powershellJson("ConvertTo-Json -Compress -InputObject @(@((New-Object -ComObject Shell.Application).Windows() | ForEach-Object { [int64]$_.HWND }))") as number[];
 }
 
+// Explorer opens a reveal in the shell process, and Shell.Application reads the windows of that process. Another user cannot reach either one.
+// Microsoft Learn `GetShellWindow` gives the shell window. CIM `GetOwnerSid` gives the owner of its process.
+// The result is a skip reason only when both SIDs are known and differ. An unknown owner gives null, so the case runs.
+export function shellOwnerSkip(): string | null {
+  const facts = powershellJson(`$u = Add-Type -PassThru -Namespace Arbareto -Name Shell -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetShellWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint id);'
+$id = [uint32]0
+$window = $u::GetShellWindow()
+if ($window -ne [IntPtr]::Zero) { [void]$u::GetWindowThreadProcessId($window, [ref]$id) }
+$owner = $null
+if ($id -ne 0) {
+  $process = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+  if ($null -ne $process) { $r = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid; if ($r.ReturnValue -eq 0) { $owner = $r.Sid } }
+}
+ConvertTo-Json -Compress -InputObject @{ pid = $id; owner = $owner; self = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }`) as { pid: number; owner: string | null; self: string };
+  console.log(`OBSERVATION shell process: ${JSON.stringify(facts)}`);
+  return facts.owner === null || facts.owner === facts.self ? null : `missing capability own-shell: the shell process ${facts.pid} belongs to ${facts.owner}, and the test runs as ${facts.self}`;
+}
+
 const REVEAL_WAIT_MS = 15_000;
 const REVEAL_POLL_MS = 20;
 

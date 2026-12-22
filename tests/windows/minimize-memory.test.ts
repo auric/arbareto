@@ -82,7 +82,7 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 
   // Windows paths ignore case. Callers fold both sides.

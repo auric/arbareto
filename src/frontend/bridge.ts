@@ -220,6 +220,8 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => pick("saveTextFile", payload, onProgress),
     openTerminal: <T extends Target<"openTerminal">>(target: Exact<"openTerminal", T>, onProgress?: OnProgress) => call("openTerminal", target, {}, onProgress),
     openRepositoryFolder: <T extends Target<"openRepositoryFolder">>(target: Exact<"openRepositoryFolder", T>, onProgress?: OnProgress) => call("openRepositoryFolder", target, {}, onProgress),
+    reviewPullRequest: <T extends Target<"reviewPullRequest">>(target: Exact<"reviewPullRequest", T>, payload: Payload<"reviewPullRequest">, onProgress?: OnProgress) => call("reviewPullRequest", target, payload, onProgress),
+    openPullRequest: <T extends Target<"openPullRequest">>(target: Exact<"openPullRequest", T>, payload: Payload<"openPullRequest">, onProgress?: OnProgress) => call("openPullRequest", target, payload, onProgress),
     readToolSettings: (onProgress?: OnProgress) => call("readToolSettings", {}, {}, onProgress),
     setTerminal: (payload: Payload<"setTerminal">, onProgress?: OnProgress) => call("setTerminal", {}, payload, onProgress),
     // Feature 024 contract Δ2.

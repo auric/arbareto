@@ -107,7 +107,9 @@
         "findHistoryRow",
         "searchFiles",
         "readWorkingFile",
-        "readCompareChanges"
+        "readCompareChanges",
+        "reviewPullRequest",
+        "openPullRequest"
       ]
     },
     "state": {

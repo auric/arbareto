@@ -624,8 +624,8 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await mountWorkbench(workbench, branchWorld());
     await contextMenu(await sidebarRow("login-form"));
     const items = openMenuItems();
-    expect(items.map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…", "Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…", "Push", "Copy branch name", "Show only this branch's history"]);
-    expect(items.map((i) => i.getAttribute("aria-keyshortcuts"))).toEqual(["Control+.", "Control+M", "Control+Shift+E", "Control+B", null, null, "F2", null, "Delete", null, null, null, null]);
+    expect(items.map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…", "Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…", "Push", "Create pull request", "Copy branch name", "Show only this branch's history"]);
+    expect(items.map((i) => i.getAttribute("aria-keyshortcuts"))).toEqual(["Control+.", "Control+M", "Control+Shift+E", "Control+B", null, null, "F2", null, "Delete", null, null, null, null, null]);
     for (const item of items) expect(item.hasAttribute("aria-label")).toBe(false);
     for (const key of document.querySelectorAll('[data-slot="dropdown-menu-content"] [data-slot$="shortcut"]')) expect(key.getAttribute("aria-hidden")).toBe("true");
     // Push on another branch stays focusable and states its reason.
@@ -643,7 +643,8 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
       ["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…"],
       // Feature 017 plan D1: G30 follows Rename…, and G20 follows Delete…. Feature 016 spec FR-031: the compare item follows Add worktree for this branch….
       ["Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…"],
-      ["Push", "Copy branch name"],
+      // Feature 018 plan D6: Create pull request follows Push.
+      ["Push", "Create pull request", "Copy branch name"],
       // Feature 019 FR-051 and plan.md D12 "Menu icons".
       ["Show only this branch's history"],
     ]);

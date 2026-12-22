@@ -125,6 +125,9 @@ export const OPERATION_NAMES = [
   "readWorkingFile",
   // Feature 016 contract Δ3.
   "readCompareChanges",
+  // Feature 018 contract Δ1 and Δ3.
+  "reviewPullRequest",
+  "openPullRequest",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
@@ -143,7 +146,7 @@ export const MUTATIONS: readonly OperationName[] = MUTATION_NAMES;
 export const MutationKind = z.enum(["applyHunk", "applyFile", "commit", "updateSubmodules", "sync", "workbench", "applyFiles"]);
 
 // Contract §3: the shell answers these natively and never forwards them to the service.
-// The shell forwards `openRecentRepository` as `restoreWorkspace`, so the service never gets that name.
+// The shell forwards `openRecentRepository` as `restoreWorkspace` and `openPullRequest` as `reviewPullRequest`, so the service never gets those names.
 export const SHELL_ONLY: readonly OperationName[] = [
   "requestClose",
   "currentSession",
@@ -174,6 +177,8 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "setTerminal",
   // Feature 027 contract Δ2.
   "setBackgroundFetch",
+  // Feature 018 contract Δ3.
+  "openPullRequest",
 ];
 
 // Contract §2: UUID-shaped ASCII identifiers.

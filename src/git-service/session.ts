@@ -84,6 +84,7 @@ import "./file-move";
 import "./switch";
 import "./branch-ops";
 import { listRemotes as readRemotes } from "./remotes";
+import { reviewPullRequest as reviewTarget } from "./pull-request";
 import { releasePlans } from "./remotes-prune";
 import "./merge-rebase";
 import "./commit-actions";
@@ -624,7 +625,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readTreeFile"
         | "resolveRevision"
         | "searchFiles"
-        | "readWorkingFile";
+        | "readWorkingFile"
+        | "reviewPullRequest";
       repositoryId: string;
       background?: true;
     },
@@ -869,6 +871,18 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
       "listRemotes",
+    );
+  };
+  // Feature 018 contract Δ1 `reviewPullRequest`. Without a selection key, a menu read never cancels the read of an `openPullRequest`.
+  const reviewPullRequest: Handler<"reviewPullRequest"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    scheduleRead(
+      request,
+      async (t) => factResult(await reviewTarget({ runner, trust, reader, ...t, workspace, installation }, request.payload.branch), (v) => v),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+      { result: "failed", code: "GIT_FAILED" },
     );
   };
   // Feature 023 contract Δ3 `readRebaseRange`: one read slot, and the generation decides at acceptance as for `readStashes`.
@@ -1941,6 +1955,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     searchFiles,
     readWorkingFile,
     readCompareChanges,
+    // Feature 018 contract Δ1.
+    reviewPullRequest,
   };
 
   function receiveHandshake(frame: Fields) {

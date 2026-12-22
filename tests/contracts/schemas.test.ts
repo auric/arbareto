@@ -86,6 +86,7 @@ describe("envelope schemas", () => {
     // Feature 013 contract Δ1: `saveFiles` is native-first.
     // Feature 018 contract Δ3: `checkForUpdate` is native-first, and the shell answers `readUpdateStatus`, `setUpdateCheck`, `saveTextFile`, `readToolSettings`, and `setTerminal`.
     // Feature 027 contract Δ2: the shell answers `setBackgroundFetch`.
+    // Feature 018 contract Δ3: `openPullRequest` is native-first, and the shell forwards it as `reviewPullRequest`.
     expect(names(NativeFirstEnvelope).toSorted()).toEqual([
       "checkForUpdate",
       "chooseCloneParent",
@@ -100,6 +101,7 @@ describe("envelope schemas", () => {
       "launchPuttygen",
       "listRecentRepositories",
       "openLicenceLink",
+      "openPullRequest",
       "openRecentRepository",
       "openReleaseLink",
       "openSubmodule",

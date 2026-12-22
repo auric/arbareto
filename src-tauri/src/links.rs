@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 //! Feature 006 plan.md D12: `openLicenceLink` opens a catalog URL in the default browser.
+//! Feature 018 plan.md D6: the URL check of `openPullRequest`.
 
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
@@ -47,6 +48,17 @@ impl Launcher for Shell {
         // SAFETY: `initialize` succeeded on this thread.
         unsafe { CoUninitialize() }
     }
+}
+
+/// Feature 018 plan.md D6: the shell opens only a `https://github.com/` URL of RFC 3986 unreserved characters, `%`, `/`, `?`, and `=`.
+/// No other character can pass, so the URL holds no user information, port, quote, or space.
+pub fn is_pull_request_url(url: &str) -> bool {
+    url.strip_prefix("https://github.com/").is_some_and(|rest| {
+        !rest.is_empty()
+            && rest
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-._~%/?=".contains(&byte))
+    })
 }
 
 /// Opens `url` on a new thread with COM initialized, as Microsoft Learn `ShellExecuteW` asks.
@@ -119,6 +131,42 @@ pub(crate) mod tests {
 
         fn uninitialize(&self) {
             self.record("CoUninitialize".to_string());
+        }
+    }
+
+    /// Feature 018 T041 and spec FR-029.
+    #[test]
+    fn a_pull_request_url_has_the_exact_host_prefix_and_only_the_allowed_characters() {
+        for url in [
+            "https://github.com/o/r/compare/main...topic?quick_pull=1",
+            "https://github.com/o/r/compare/main...feature/a%23b%20c_~?quick_pull=1",
+        ] {
+            assert!(is_pull_request_url(url), "{url}");
+        }
+        for url in [
+            "",
+            "https://github.com/",
+            "https://github.com",
+            "http://github.com/o/r/compare/main...topic?quick_pull=1",
+            "HTTPS://github.com/o/r",
+            "https://github.com.evil.example/o/r",
+            "https://github.com:443/o/r",
+            "https://user:token@github.com/o/r",
+            "https://github.com/o/r@x",
+            "https://gitlab.com/o/r",
+            "file:///C:/Windows/System32/calc.exe",
+            "C:\\Windows\\System32\\calc.exe",
+            "https://github.com/o/r\\..",
+            "https://github.com/o/r compare",
+            "https://github.com/o/r\"x",
+            "https://github.com/o/r#x",
+            "https://github.com/o/r&x",
+            "https://github.com/o/r\n",
+            "https://github.com/o/r\0",
+            "https://github.com/o/Київ",
+            " https://github.com/o/r",
+        ] {
+            assert!(!is_pull_request_url(url), "{url:?}");
         }
     }
 

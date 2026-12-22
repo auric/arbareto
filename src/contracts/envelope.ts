@@ -43,6 +43,7 @@ import {
 } from "./errors";
 import { FILE_ACTION_REASONS, LINE_ACTION_REASONS, type FileActionReason, type LineActionReason } from "./file-action";
 import { CommitOptions } from "./commit-options";
+import { ReviewPullRequestRequest } from "./pull-request";
 import * as limits from "./limits";
 import {
   BLAME_FILE_BYTES,
@@ -773,6 +774,9 @@ const SaveTextFile = op("saveTextFile", {}, SaveTextFilePayload);
 // Feature 018 contract Δ1: the renderer names only the repository. It sends no program, folder, or argument.
 const OpenTerminal = op("openTerminal", { repositoryId: Identifier }, empty());
 const OpenRepositoryFolder = op("openRepositoryFolder", { repositoryId: Identifier }, empty());
+// Feature 018 contract Δ1 and Δ3: the renderer never sends a URL. The shell opens only the URL of the service answer.
+const ReviewPullRequest = op("reviewPullRequest", { repositoryId: Identifier }, ReviewPullRequestRequest);
+const OpenPullRequest = op("openPullRequest", { repositoryId: Identifier }, ReviewPullRequestRequest);
 // Feature 018 contract Δ3 and data-model §2.
 const ReadToolSettings = op("readToolSettings", {}, empty());
 const SetTerminal = op("setTerminal", {}, SetTerminalPayload);
@@ -976,6 +980,8 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   SearchFiles,
   ReadWorkingFile,
   ReadCompareChanges,
+  ReviewPullRequest,
+  OpenPullRequest,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -1021,6 +1027,8 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   SetTerminal,
   // Feature 027 contract Δ2.
   SetBackgroundFetch,
+  // Feature 018 contract Δ3: the shell forwards it as `reviewPullRequest`.
+  OpenPullRequest,
 ]);
 
 // Contract §6 "Dismissal": without `bootstrapId`, the stored worktree path does not exist.
@@ -1116,6 +1124,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadWorkingFile,
   // Feature 016 contract Δ3.
   ReadCompareChanges,
+  // Feature 018 contract Δ1.
+  ReviewPullRequest,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 

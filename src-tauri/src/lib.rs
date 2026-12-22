@@ -212,6 +212,8 @@ pub fn run() {
             ipc::search_files,
             ipc::read_working_file,
             ipc::read_compare_changes,
+            ipc::review_pull_request,
+            ipc::open_pull_request,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

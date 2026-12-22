@@ -89,6 +89,7 @@ import type { TrustAction } from "../../contracts/channel";
 import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
 import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
 import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
+import { headPullRequest, usePullRequests } from "../tools/pull-request";
 import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, SETTING_NOT_SAVED_TEXT, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
 import { folderName, RepositorySwitcher } from "./RepositorySwitcher";
 import { GIT_NOT_SAVED_TEXT, gitSaveFailed, hasMarkers, RecoveryMarkers, unsupportedGitText } from "../boot/BootView";
@@ -212,6 +213,8 @@ export type WorkbenchBridge = RequestBridge &
     | "saveTextFile"
     | "openTerminal"
     | "openRepositoryFolder"
+    | "reviewPullRequest"
+    | "openPullRequest"
     | "readToolSettings"
     | "setTerminal"
     | "setBackgroundTarget"
@@ -2310,6 +2313,23 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // Feature 019 spec FR-051: the sidebar and branch menu items of the selected-branches scope.
   const shownRefs = historyScope === "selected" ? historyRefs : null;
   const shownHistory = useMemo(() => ({ selected: shownRefs, setRefs: (refs: readonly string[]) => void historyView.setRefs(refs) }), [shownRefs, historyView]);
+  // Feature 018 plan.md D6. The full text stays in the tooltip when the status bar cuts it.
+  const pullRequests = usePullRequests({
+    bridge,
+    repositoryId,
+    onNotice: (text) => {
+      if (!leftRepository())
+        setNotice(
+          text === null ? null : (
+            <TextTooltip text={text}>
+              <span className="select-text">{text}</span>
+            </TextTooltip>
+          ),
+        );
+    },
+    onRefusal: setPaneStatus,
+  });
+  const headPull = headPullRequest(currentHead, branchName, pullRequests);
   const branches = useBranchActions({
     bridge: actionBridge,
     askTrust,
@@ -2340,6 +2360,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       submoduleManage.closeAdd();
     },
     onCompare: openComparison,
+    pullRequests,
   });
   // Feature 017 plan.md D1 to D4: the tag menu of a sidebar tag row and its actions. Spec FR-017: only a running mutation blocks them.
   const tagActions = useTagActions({ bridge: actionBridge, askTrust, target: requests.target, repositoryId, running: waiting, onOperation: setOperation, onNotice: setNotice, workbench: store, sync, shownHistory });
@@ -3283,7 +3304,11 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                 }
                 onOpenTerminal={repositoryId === null ? undefined : () => void openTool("openTerminal", { repositoryId })}
                 onOpenInExplorer={repositoryId === null ? undefined : () => void openTool("openRepositoryFolder", { repositoryId })}
-                onOpenChange={onMenuOpen("repository")}
+                pullRequest={headPull}
+                onOpenChange={(open, details) => {
+                  onMenuOpen("repository")(open, details);
+                  if (open) headPull?.check();
+                }}
                 finalFocus={finalFocus}
               />
               <MenubarMenu onOpenChange={onMenuOpen("view")}>

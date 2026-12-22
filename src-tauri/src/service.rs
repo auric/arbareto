@@ -853,6 +853,9 @@ impl NativeFirst for Service {
             self.update.finish(&response);
             return response;
         }
+        if operation == "openPullRequest" {
+            return open_pull_request(&links::Shell, response);
+        }
         let Some(stores) = self.stores.get() else {
             return response;
         };
@@ -1214,6 +1217,26 @@ fn release_link(
     }
 }
 
+/// Feature 018 contract Δ3 `openPullRequest`: opens the URL of a `reviewPullRequest` answer and marks the result `opened`.
+/// A refusal and any other state pass unchanged. A URL that fails the check opens nothing and does not reach the renderer.
+fn open_pull_request(launcher: &dyn Launcher, mut response: Value) -> Value {
+    if response["state"] != "succeeded" || response["result"].get("url").is_none() {
+        return response;
+    }
+    let started = response["result"]["url"]
+        .as_str()
+        .filter(|url| links::is_pull_request_url(url))
+        .and_then(|url| links::run(launcher, url));
+    if started.is_some_and(|value| value > 32) {
+        response["result"]["result"] = json!("opened");
+        return response;
+    }
+    response["state"] = json!("failed");
+    response["code"] = json!("START_FAILED");
+    response["result"] = started.map_or(json!({}), |value| json!({ "code": value }));
+    response
+}
+
 /// The `readSyncSettings` result (feature 003 contract Δ3) with `switchChoice` (feature 004 contract Δ14) and `spelling` (feature 006 contract Δ12).
 /// Feature 027 contract Δ2 adds `backgroundFetch`.
 fn settings_result(settings: &Settings) -> Value {
@@ -1325,6 +1348,13 @@ fn prepare(
             return Ok(Some(Prepared {
                 payload: json!({ "repositoryId": repository_id, "bootstrapId": bootstrap_id, "path": text }),
                 path: Some(path),
+            }));
+        }
+        // Feature 018 contract Δ3: the payload names only the branch, and the service checks its name.
+        "openPullRequest" => {
+            return Ok(Some(Prepared {
+                payload: payload.clone(),
+                path: None,
             }));
         }
         // Feature 004 contract Δ1 and Δ6: the `worktree-add` review binds its path and the envelope `repositoryId`.
@@ -4278,6 +4308,84 @@ mod tests {
                 "{language}"
             );
             assert!(launcher.steps().is_empty(), "{language}");
+        }
+    }
+
+    /// Feature 018 T041, spec FR-028 and FR-029: the launcher gets exactly the URL of the service answer.
+    #[test]
+    fn open_pull_request_opens_only_the_checked_url_of_the_service() {
+        let url = "https://github.com/o/r/compare/main...feature/a%23b?quick_pull=1";
+        let answer = |url: Value| json!({ "requestId": "r", "operationId": "o", "state": "succeeded", "result": { "url": url, "remote": "origin", "pushUrlCount": 2 } });
+        let launcher = Recorder::returning(42);
+        assert_eq!(
+            open_pull_request(&launcher, answer(json!(url))),
+            json!({ "requestId": "r", "operationId": "o", "state": "succeeded", "result": { "result": "opened", "url": url, "remote": "origin", "pushUrlCount": 2 } })
+        );
+        assert_eq!(
+            launcher.steps(),
+            [
+                "CoInitializeEx".to_string(),
+                format!("ShellExecuteW {url}"),
+                "CoUninitialize".to_string()
+            ]
+        );
+        let shell = Shell::new();
+        let prepared = shell.prepare(
+            &Fake::default(),
+            "openPullRequest",
+            json!({ "branch": "feature/a#b" }),
+        );
+        assert_eq!(
+            prepared,
+            Ok(Some(Prepared {
+                payload: json!({ "branch": "feature/a#b" }),
+                path: None
+            }))
+        );
+        // A bad URL opens nothing, and no part of it reaches the renderer.
+        for bad in [
+            json!("https://user:token@github.com/o/r"),
+            json!("https://gitlab.com/o/r"),
+            json!("file:///C:/x.exe"),
+            json!(7),
+            json!(null),
+        ] {
+            let launcher = Recorder::returning(42);
+            assert_eq!(
+                open_pull_request(&launcher, answer(bad.clone())),
+                json!({ "requestId": "r", "operationId": "o", "state": "failed", "code": "START_FAILED", "result": {} }),
+                "{bad}"
+            );
+            assert!(launcher.steps().is_empty(), "{bad}");
+        }
+        // Microsoft Learn `ShellExecuteW`: a value of 32 or less is an error.
+        for returned in [32, 2, 0] {
+            let launcher = Recorder::returning(returned);
+            assert_eq!(
+                open_pull_request(&launcher, answer(json!(url))),
+                json!({ "requestId": "r", "operationId": "o", "state": "failed", "code": "START_FAILED", "result": { "code": returned } })
+            );
+        }
+    }
+
+    /// Feature 018 T041: a refusal and each other state pass unchanged, and nothing opens.
+    #[test]
+    fn open_pull_request_passes_each_other_answer_unchanged() {
+        let url = "https://github.com/o/r/compare/main...topic?quick_pull=1";
+        for response in [
+            json!({ "requestId": "r", "state": "succeeded", "result": { "code": "UNKNOWN_HOST", "remote": "origin", "host": "gitlab.com" } }),
+            json!({ "requestId": "r", "state": "succeeded" }),
+            json!({ "requestId": "r", "state": "rejected", "code": "BUSY" }),
+            json!({ "requestId": "r", "state": "failed", "code": "GIT_FAILED", "result": { "url": url } }),
+            json!({ "requestId": "r", "state": "unknown", "code": "STATE_UNKNOWN" }),
+        ] {
+            let launcher = Recorder::returning(42);
+            assert_eq!(
+                open_pull_request(&launcher, response.clone()),
+                response,
+                "{response}"
+            );
+            assert!(launcher.steps().is_empty(), "{response}");
         }
     }
 

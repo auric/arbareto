@@ -4,7 +4,7 @@
 // T222: `reviewSubmodules` and the `submoduleNotice` of `readWorkspace` (contract §12 "Discovery notice", "Review reads", "Plan", "Refusals", "Trust").
 // `src/git-service/submodule-review.ts` and the notice of `src/git-service/status.ts` come with T229. T229 registers `reviewSubmodules`, and T230 registers `updateSubmodules`.
 
-import { describe, expect, spyOn } from "bun:test";
+import { afterEach, describe, expect, spyOn } from "bun:test";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { APPROVAL_LIFETIME_MS, SUBMODULE_REVIEW_SUBMODULES, SUBMODULE_WORK_PARALLEL, TRUST_INPUT_BYTES, UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION, WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
@@ -25,7 +25,7 @@ import { countPath, countWorld, deepWorld, flatName, flatWorld, folderWorld } fr
 import { buildF27, buildF28, buildF29, F27_TOKEN_URL, put, type Built, type F27Variant, type F28Variant } from "./fixtures";
 import { fileSha256, rawIndexDigest, refState, workingFileDigests } from "./git-oracle";
 import { gitPath, outcome, readOk, SUCCEEDED, TIMEOUT_MS, until, valuesOf, withService, workPages } from "./hunk-harness";
-import { caseTest, NO_TOTAL_DEADLINE_WAIT_MS, once, withFsCalls, type Capability, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, heldTimers, restoreHeldTimers, NO_TOTAL_DEADLINE_WAIT_MS, once, withFsCalls, type Capability, type Service, type ServiceResponse } from "./service-harness";
 import {
   actionsOf,
   callsSince,
@@ -74,6 +74,7 @@ const SHELL: Capability[] = ["shell-double"];
 const reviewCase = (name: string, fn: () => Promise<void>) => caseTest(TASK, name, SHELL, fn, TIMEOUT_MS);
 
 useFixtureRoot();
+afterEach(restoreHeldTimers);
 
 const review = () => underTestSubmodule("submodule-review");
 
@@ -786,29 +787,52 @@ describe("programs (contract §12 \"Trust\")", () => {
     });
   });
 
-  // The task names a test-injected walk. No seam lowers the §5 bound, so the copy holds one folder more than SUBMODULE_REVIEW_SUBMODULES under `modules`.
-  const walkLimit = (name: string, readDeadlineMs?: number) => {
-    const b = buildF27(gitPath(), name, "base");
+  // No seam lowers the §5 bound, so the copy holds one folder more than SUBMODULE_REVIEW_SUBMODULES under `modules`. The walk runs Git in series for each folder,
+  // so Git reads only the first one. The other equal folders get its exit code from the runner double.
+  // Contract §5 "Ordinary read deadline": `reviewSubmodules` has no total read deadline. The test runs each read deadline timer while the walk waits at the first folder.
+  reviewCase(`T382: a modules walk above ${SUBMODULE_REVIEW_SUBMODULES} folders gives limit after the read deadline passes`, async () => {
+    const READ_DEADLINE = 3_000;
+    const b = buildF27(gitPath(), "t382-programs-walk", "base");
     const modules = join(superOf(b), ".git", "modules", "walk");
     for (let i = 0; i <= SUBMODULE_REVIEW_SUBMODULES; i++) mkdirSync(join(modules, `f${i}`), { recursive: true });
-    return withFixture(
-      b,
-      name,
-      async (service) => {
-        const start = performance.now();
-        const { r } = await reviewed(service, b);
-        const elapsed = performance.now() - start;
-        console.log(`${name}: review ${Math.round(elapsed)} ms`);
-        // A review inside the injected deadline proves nothing about the missing total timer.
-        if (readDeadlineMs !== undefined) expect({ premise: "review outlasts the injected read deadline", readDeadlineMs, elapsed, ok: elapsed > readDeadlineMs }).toEqual({ premise: "review outlasts the injected read deadline", readDeadlineMs, elapsed, ok: true });
-        expect({ state: r.response.state, code: r.response.code, refusals: r.refusals.map((x) => ({ reason: x.reason, text: x.text })) }).toEqual({ state: "succeeded", code: undefined, refusals: [{ reason: "limit", text: TEXTS.limit }] });
-      },
-      readDeadlineMs === undefined ? {} : { readDeadlineMs },
-    );
-  };
-
-  // Contract §5 "Ordinary read deadline": `reviewSubmodules` has no total read deadline.
-  reviewCase(`T382: a modules walk above ${SUBMODULE_REVIEW_SUBMODULES} folders gives limit after the read deadline passes`, () => walkLimit("t382-programs-walk", 3_000));
+    const folderOf = (args: readonly string[]) => args.map((arg) => /[\\/]modules[\\/]walk[\\/](f\d+)$/.exec(arg)?.[1]).find((name) => name !== undefined);
+    const timers = heldTimers(READ_DEADLINE);
+    try {
+      await withFixture(
+        b,
+        "t382-programs-walk",
+        async (service) => {
+          const walked: string[] = [];
+          service.runner.inject.exit = (call) => {
+            const name = folderOf(call.arguments);
+            if (name === undefined) return undefined;
+            walked.push(name);
+            return name === "f0" ? undefined : 128;
+          };
+          const isFirst = (c: { arguments: readonly string[] }) => folderOf(c.arguments) === "f0";
+          const release = service.runner.holdStart(isFirst);
+          try {
+            const pending = reviewed(service, b);
+            await until(() => service.runner.calls.some(isFirst), "the first walk read", NO_TOTAL_DEADLINE_WAIT_MS);
+            // The registration and the workspace read armed theirs, so the seam works.
+            expect(timers.fire()).toBeGreaterThan(0);
+            release();
+            const { r } = await pending;
+            expect({ state: r.response.state, code: r.response.code, refusals: r.refusals.map((x) => ({ reason: x.reason, text: x.text })) }).toEqual({ state: "succeeded", code: undefined, refusals: [{ reason: "limit", text: TEXTS.limit }] });
+            expect(service.runner.calls.find(isFirst)!.exit?.exitCode).toBe(128);
+            // Contract Δ12 "Submodule count": each row, the folder `walk`, and each `f<i>` count, so the walk stops at the bound.
+            expect({ distinct: new Set(walked).size === walked.length, count: walked.length }).toEqual({ distinct: true, count: SUBMODULE_REVIEW_SUBMODULES - 1 - r.rows.length });
+          } finally {
+            release();
+            service.runner.inject.exit = undefined;
+          }
+        },
+        { readDeadlineMs: READ_DEADLINE },
+      );
+    } finally {
+      timers.restore();
+    }
+  });
 
   reviewCase(`F29 base: inside submodules, the runner sees only the review reads, each with --no-lazy-fetch --no-optional-locks first`, () => {
     const b = buildF29(gitPath(), "t222-programs-reads", "base");

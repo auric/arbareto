@@ -455,6 +455,53 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   );
 
   test.skipIf(reason !== null)(
+    "Track 27 UX9 by keyboard: Blame opens at the selected diff line, and Back returns the focus to the History list",
+    async () => {
+      const f = buildFiles(GIT!, "t38-blame-line");
+      const text = (changed: number[]) => Array.from({ length: 300 }, (_, i) => `line ${i + 1}${changed.includes(i + 1) ? " changed" : ""}\n`).join("");
+      write(f.repo, "long.txt", text([]));
+      git(f.repo, ["--literal-pathspecs", "add", "--", "long.txt"]);
+      git(f.repo, ["commit", "-q", "--no-verify", "-m", "long file"]);
+      write(f.repo, "long.txt", text([5, 150]));
+      git(f.repo, ["--literal-pathspecs", "add", "--", "long.txt"]);
+      git(f.repo, ["commit", "-q", "--no-verify", "-m", "two lines"]);
+      const oid = git(f.repo, ["rev-parse", "HEAD"]).trim();
+      // The new start line of the second hunk, from Git.
+      const line = [...git(f.repo, ["diff", "-U0", "HEAD~1", "HEAD", "--", "long.txt"]).matchAll(/^@@ -\S+ \+(\d+)/gm)][1]![1]!;
+      const s = await session("blame-line", f.repo);
+      try {
+        const list = `document.querySelector('[data-history-list]')`;
+        const activeRow = `document.getElementById(${list}.getAttribute('aria-activedescendant'))?.dataset.rowId ?? null`;
+        await focusOn(s.c, list, "the History list");
+        await press(s.c, "Home");
+        for (let i = 0; i < 5 && (await s.c.evaluate<string | null>(activeRow)) !== oid; i++) await press(s.c, "ArrowDown");
+        expect(await s.c.evaluate<string | null>(activeRow)).toBe(oid);
+        await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (1)", ACTION_WAIT_MS);
+        await openChanges(s.c);
+        // The hunk buttons come with the hunk mapping, which the hunk and line keys need.
+        await until<boolean>(s.c, "the two hunks", `document.querySelectorAll('[data-section=historyDiff] button[aria-label="More actions"]').length === 2`, (v) => v, ACTION_WAIT_MS);
+        await focusOn(s.c, `document.querySelector('[data-section=historyDiff] [data-slot=diff-body]')`, "the diff body");
+        for (let i = 0; i < 2; i++) await press(s.c, "ArrowDown", MOD.Alt);
+        await press(s.c, "ArrowDown", MOD.Shift);
+        await settle(s.c);
+        const blame = `[...document.querySelectorAll('[data-section=historyDiff] button')].find((e) => e.textContent.trim() === 'Blame')`;
+        await focusOn(s.c, blame, "Blame");
+        await press(s.c, "Enter");
+        const view = `document.querySelector('[data-slot=blame-view]')`;
+        await until<string | null>(s.c, `the selected blame line ${line}`, `${view}?.querySelector('[role=option][aria-selected=true]')?.dataset.line ?? null`, (v) => v === line, ACTION_WAIT_MS);
+        // The line is in the shown part of the list.
+        await until<boolean>(s.c, "the visible blame line", `(() => { const r = ${view}.querySelector('[role=option][aria-selected=true]'), l = r.closest('[role=listbox]').getBoundingClientRect(), b = r.getBoundingClientRect(); return b.height > 0 && b.top >= l.top - 1 && b.bottom <= l.bottom + 1; })()`, (v) => v);
+        await until<Active>(s.c, "the focus on Back", ACTIVE, (a) => a.label === "Back");
+        await press(s.c, "Enter");
+        await until<boolean>(s.c, "the focus on the History list", `!${view} && document.activeElement === ${list}`, (v) => v, ACTION_WAIT_MS);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
+  );
+
+  test.skipIf(reason !== null)(
     "T105, plan.md D3 \"Diff scrolling\": a commit diff with a long line scrolls in both directions in one element of the pane height, so the horizontal scroll bar shows at once",
     async () => {
       const f = buildFiles(GIT!, "t105-long-line");
@@ -1285,6 +1332,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       const f = stageWorld("t120-stage");
       const s = await session("t120-stage", f.sup);
       try {
+        const ipc = await watchIpc(s.c);
         await toCommitView(s.app.pid);
         // The `edit` row comes with the submodule work read, after the rows of the status read. It moves the other rows.
         await until<boolean>(s.c, "the edit row", `!!(${changesRow("edit")})`, (v) => v, ACTION_WAIT_MS);
@@ -1299,6 +1347,10 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await buttonState(s.app.pid, rowStage("sub"), true);
         // The reason line always mounts, so its text is the fact.
         expect(await s.c.evaluate<string>(`(${region}).querySelector('[data-slot="reason-line"]').innerText.trim()`)).toBe("");
+        // The page does not repeat a read that ends BUSY, so Stage file would stay unavailable.
+        const busy: string[] = [];
+        for (const command of new Set(ipc.calls().map((call) => call.command))) for (const call of ipc.finished(command)) if ((await ipc.body<{ code?: string } | null>(call))?.code === "BUSY") busy.push(command);
+        expect(busy).toEqual([]);
         for (const params of SPACE_KEYS) await s.c.send("Input.dispatchKeyEvent", params);
         console.log(`KEY ${TASK}: Space mods=0`);
 

@@ -5,14 +5,13 @@
 // Notify-only: the check reads one release list and returns a version. It downloads, installs, and runs nothing.
 
 import { rootCertificates } from "node:tls";
-import { RELEASE_LIST_BYTES, ReleaseEntry, UPDATE_CHECK_DEADLINE_MS, type CheckUpdateRequest, type UpdateCheckResult } from "../contracts/update-check";
+import { RELEASE_LIST_BYTES, ReleaseEntry, ReleaseVersion, UPDATE_CHECK_DEADLINE_MS, type CheckUpdateRequest, type UpdateCheckResult } from "../contracts/update-check";
 
 // Bun `fetch` with the 006 FR-010 request options, as `DictionaryFetch`.
 export type UpdateFetch = (url: string, init: RequestInit & { proxy: false; tls: { rejectUnauthorized: true; ca: readonly string[] } }) => Promise<Response>;
 
 // GitHub REST "List releases", API version 2022-11-28. The User-Agent names no version (research.md R6).
 export const RELEASE_HEADERS = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Arbareto" } as const;
-const TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 const failed = (code: Extract<UpdateCheckResult, { result: "failed" }>["code"], status?: number): UpdateCheckResult => ({ result: "failed", code, ...(status === undefined ? {} : { status }) });
 // The parts can exceed the safe integer range, so the order uses BigInt.
@@ -50,9 +49,8 @@ export function newestVersion(list: unknown[], preview: boolean): string | null 
   for (const element of list) {
     const entry = ReleaseEntry.safeParse(element);
     if (!entry.success || entry.data.draft || (entry.data.prerelease && !preview)) continue;
-    const tag = TAG.exec(entry.data.tag_name);
-    if (tag === null) continue;
-    const text = `${tag[1]}.${tag[2]}.${tag[3]}`;
+    const text = entry.data.tag_name.slice(1);
+    if (!entry.data.tag_name.startsWith("v") || !ReleaseVersion.safeParse(text).success) continue;
     const p = parts(text);
     if (best === null || above(p, best.parts)) best = { text, parts: p };
   }

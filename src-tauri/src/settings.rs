@@ -68,6 +68,8 @@ pub struct Settings {
     pub update_check: bool,
     /// Feature 018 data-model §2 `terminal`.
     pub terminal: TerminalChoice,
+    /// Feature 018 data-model §2 `fonts`.
+    pub fonts: Fonts,
     /// Feature 027 data-model §1.
     pub background_fetch: BackgroundFetch,
 }
@@ -182,6 +184,77 @@ impl TerminalChoice {
             .into_iter()
             .find(|choice| choice.text() == text)
     }
+}
+
+/// Feature 018 spec FR-017: `src/contracts/font-name.ts` `FONT_SIZE_MIN` and `FONT_SIZE_MAX`.
+const FONT_SIZES: std::ops::RangeInclusive<u8> = 10..=20;
+/// Feature 018 spec FR-018: `src/contracts/font-name.ts` `FONT_NAME_CHARACTERS`. The count is in code points.
+const FONT_NAME_CHARACTERS: usize = 64;
+
+/// Feature 018 data-model §2 `fonts`. `None` is the density size, and the default code font list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fonts {
+    pub ui_size: Option<u8>,
+    pub code_size: Option<u8>,
+    pub code_font: Option<String>,
+}
+
+/// Why `Fonts::parse` refuses a value (contract Δ3 `setFonts`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum FontRefusal {
+    Form,
+    Character(char),
+    Length,
+    Space,
+}
+
+impl Fonts {
+    pub fn parse(value: &Value) -> Result<Fonts, FontRefusal> {
+        if !has_keys(value, &["uiSize", "codeSize", "codeFont"]) {
+            return Err(FontRefusal::Form);
+        }
+        Ok(Fonts {
+            ui_size: font_size(&value["uiSize"])?,
+            code_size: font_size(&value["codeSize"])?,
+            code_font: font_name(&value["codeFont"])?,
+        })
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({ "uiSize": self.ui_size, "codeSize": self.code_size, "codeFont": self.code_font })
+    }
+}
+
+fn font_size(value: &Value) -> Result<Option<u8>, FontRefusal> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    value
+        .as_u64()
+        .and_then(|size| u8::try_from(size).ok())
+        .filter(|size| FONT_SIZES.contains(size))
+        .map(Some)
+        .ok_or(FontRefusal::Form)
+}
+
+/// Spec FR-018. `fontNameRefusal` in `src/contracts/font-name.ts` applies the same checks in the same order.
+fn font_name(value: &Value) -> Result<Option<String>, FontRefusal> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let name = value.as_str().ok_or(FontRefusal::Form)?;
+    let forbidden =
+        |c: &char| c.is_control() || matches!(c, '"' | '\\' | ';' | '{' | '}' | '<' | '>');
+    if let Some(character) = name.chars().find(forbidden) {
+        return Err(FontRefusal::Character(character));
+    }
+    if !(1..=FONT_NAME_CHARACTERS).contains(&name.chars().count()) {
+        return Err(FontRefusal::Length);
+    }
+    if name.starts_with(' ') || name.ends_with(' ') {
+        return Err(FontRefusal::Space);
+    }
+    Ok(Some(name.to_string()))
 }
 
 // ---- Feature 006 language selection and catalog (data-model §1, §2, §8) ----
@@ -940,7 +1013,17 @@ pub fn load(path: &Path) -> Settings {
             .get("terminal")
             .and_then(TerminalChoice::parse)
             .unwrap_or_default(),
+        fonts: file.get("fonts").map(stored_fonts).unwrap_or_default(),
         background_fetch: background_fetch(&file),
+    }
+}
+
+/// Feature 018 data-model §2: each missing or invalid entry reads as its default.
+fn stored_fonts(value: &Value) -> Fonts {
+    Fonts {
+        ui_size: font_size(&value["uiSize"]).unwrap_or_default(),
+        code_size: font_size(&value["codeSize"]).unwrap_or_default(),
+        code_font: font_name(&value["codeFont"]).unwrap_or_default(),
     }
 }
 
@@ -1032,6 +1115,9 @@ fn save_with(path: &Path, settings: &Settings, fault: Fault) -> io::Result<()> {
     }
     if settings.terminal != TerminalChoice::default() {
         file.insert("terminal".to_string(), json!(settings.terminal.text()));
+    }
+    if settings.fonts != Fonts::default() {
+        file.insert("fonts".to_string(), settings.fonts.to_json());
     }
     let (fetch, default) = (settings.background_fetch, BackgroundFetch::default());
     if fetch.enabled != default.enabled {
@@ -2734,6 +2820,7 @@ mod tests {
             spelling: Default::default(),
             update_check: false,
             terminal: TerminalChoice::default(),
+            fonts: Fonts::default(),
             background_fetch: Default::default(),
         }
     }
@@ -3261,6 +3348,76 @@ mod tests {
             std::fs::write(&path, json!({ "terminal": value }).to_string()).expect("write");
             assert_eq!(load(&path).terminal, default, "{value}");
         }
+    }
+
+    /// Feature 018 spec FR-018: the shell and `fontNameRefusal` give the same answer for each vector.
+    #[test]
+    fn a_font_name_gives_the_answer_of_the_shared_vectors() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../tests/vectors/font-names.json"))
+                .expect("vectors");
+        for vector in vectors.as_array().expect("array") {
+            let answer = match font_name(&vector["name"]) {
+                Ok(name) => {
+                    assert_eq!(json!(name), vector["name"]);
+                    json!(null)
+                }
+                Err(FontRefusal::Character(character)) => {
+                    json!({ "code": "FONT_NAME_CHARACTER", "character": character })
+                }
+                Err(FontRefusal::Length) => json!({ "code": "FONT_NAME_LENGTH" }),
+                Err(FontRefusal::Space) => json!({ "code": "FONT_NAME_SPACE" }),
+                Err(FontRefusal::Form) => json!("form"),
+            };
+            assert_eq!(answer, vector["refusal"], "{vector}");
+        }
+    }
+
+    /// Feature 018 data-model §2, spec FR-017 and FR-020: the fonts round-trip. The default writes no key.
+    /// Each missing or invalid stored entry reads as its default, and the other entries stay.
+    #[test]
+    fn the_fonts_setting_round_trips_and_an_invalid_entry_reads_as_its_default() {
+        let fixture = Fixture::new();
+        let path = fixture.path("settings.json");
+        assert_eq!(load(&path).fonts, Fonts::default(), "missing file");
+        for (ui_size, code_size, code_font) in [
+            (None, None, None),
+            (Some(10), None, None),
+            (None, Some(20), None),
+            (Some(20), Some(10), Some("JetBrains Mono".to_string())),
+        ] {
+            let fonts = Fonts {
+                ui_size,
+                code_size,
+                code_font,
+            };
+            assert_eq!(Fonts::parse(&fonts.to_json()), Ok(fonts.clone()));
+            let settings = Settings {
+                fonts: fonts.clone(),
+                ..Settings::default()
+            };
+            save(&path, &settings).expect("save");
+            assert_eq!(load(&path).fonts, fonts);
+            let file: Value =
+                serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("JSON");
+            assert_eq!(
+                file.get("fonts").cloned(),
+                (fonts != Fonts::default()).then(|| fonts.to_json())
+            );
+        }
+        for size in [json!(9), json!(21), json!(12.5), json!("12"), json!(-12)] {
+            let value = json!({ "uiSize": size, "codeSize": null, "codeFont": null });
+            assert_eq!(Fonts::parse(&value), Err(FontRefusal::Form), "{value}");
+            let stored = json!({ "fonts": { "uiSize": size, "codeSize": 15, "codeFont": "a;b" } });
+            std::fs::write(&path, stored.to_string()).expect("write");
+            let expected = Fonts {
+                code_size: Some(15),
+                ..Fonts::default()
+            };
+            assert_eq!(load(&path).fonts, expected, "{stored}");
+        }
+        std::fs::write(&path, r#"{ "fonts": 1 }"#).expect("write");
+        assert_eq!(load(&path).fonts, Fonts::default());
     }
 
     /// Feature 018 data-model §2 and T047: `updateCheck` defaults to false. Only `true` reads as on. The default writes no key.

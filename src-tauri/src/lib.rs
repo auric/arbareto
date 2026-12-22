@@ -198,6 +198,7 @@ pub fn run() {
             ipc::open_repository_folder,
             ipc::read_tool_settings,
             ipc::set_terminal,
+            ipc::set_fonts,
             ipc::read_commit_identity,
             ipc::read_earlier_messages,
             ipc::read_commit_template,

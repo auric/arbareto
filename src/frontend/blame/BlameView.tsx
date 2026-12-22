@@ -5,6 +5,7 @@ import { ArrowLeft01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { Blame } from "../../contracts/envelope";
 import type { BlameUnavailableReason } from "../../contracts/errors";
 import { OutputTail, unknownFormText } from "../app/RepositoryStates";
@@ -137,7 +138,6 @@ export function BlameView({ inspection, onBack, onSelectCommit, now = Date.now, 
         <Button
           variant="outline"
           size="sm"
-          style={{ height: 24 }}
           aria-keyshortcuts="Alt+ArrowLeft"
           disabled={previous === null}
           focusableWhenDisabled
@@ -154,14 +154,14 @@ export function BlameView({ inspection, onBack, onSelectCommit, now = Date.now, 
       </div>
       <div role="toolbar" aria-label="Blame options" className="flex shrink-0 items-center gap-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
         {TOGGLES.map(([option, label]) => (
-          <Button key={option} variant="outline" size="sm" style={{ height: 24 }} aria-pressed={blame.options[option]} onClick={() => inspection.setBlameOptions({ [option]: !blame.options[option] })}>
+          <Button key={option} variant="outline" size="sm" aria-pressed={blame.options[option]} onClick={() => inspection.setBlameOptions({ [option]: !blame.options[option] })}>
             {label}
           </Button>
         ))}
         {showSkip ? (
           <>
             <span aria-hidden="true" className="h-5 w-px bg-divider" />
-            <Button variant="outline" size="sm" style={{ height: 24 }} aria-pressed={blame.options.ignoreList} onClick={() => inspection.setBlameOptions({ ignoreList: !blame.options.ignoreList })}>
+            <Button variant="outline" size="sm" aria-pressed={blame.options.ignoreList} onClick={() => inspection.setBlameOptions({ ignoreList: !blame.options.ignoreList })}>
               {blame.options.ignoreList ? <HugeiconsIcon icon={Tick02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) text-accent-role" /> : null}
               Skip commits in the ignore list
             </Button>
@@ -229,11 +229,13 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
   const facts = useMemo(() => commitFacts(result, now()), [result]);
   const text = useMemo(() => contentText(result.content).split("\n"), [result]);
   const virtual = result.lines > VIRTUAL_MIN;
+  const height = useTextRow(ROW_HEIGHT);
+  const columns = `4px ${FACTS_WIDTH} max(16px, 1.2em) max(40px, calc(${String(result.lines).length}ch + 8px)) minmax(0, 1fr)`;
   const virtualizer = useVirtualizer({
     count: result.lines,
     enabled: virtual,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => height,
     overscan: 8,
     // The selected row stays mounted (plan.md D15 "Text selection").
     rangeExtractor: (range) => {
@@ -241,6 +243,7 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
       return line < 1 || line > result.lines || shown.includes(line - 1) ? shown : [...shown, line - 1].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, height);
 
   // A new result (Blame before this commit, an option) shows its selected line. Focus stays in the list when it was there, and comes back when a state change removed it (plan.md D15 "Blame focus").
   useLayoutEffect(() => {
@@ -283,7 +286,7 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
       if (oid !== null) onSelectCommit(oid);
       return;
     }
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT));
+    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / height));
     const to =
       event.key === "ArrowDown" ? line + 1
       : event.key === "ArrowUp" ? line - 1
@@ -313,14 +316,14 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
       if (oid !== null) latest.current.onSelectCommit(oid);
     },
   }));
-  const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: result.lines }, (_, index) => ({ index, start: index * ROW_HEIGHT }));
+  const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: result.lines }, (_, index) => ({ index, start: index * height }));
   return (
     <div ref={scroller} role="listbox" aria-labelledby={headingId} className="relative min-h-0 flex-1 overflow-auto font-mono" onKeyDown={onKeyDown}>
-      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : result.lines * ROW_HEIGHT }}>
+      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : result.lines * height }}>
         {items.map((item) => {
           const n = item.index + 1;
           const group = groupAt(result, n)!;
-          return <Line key={n} n={n} group={group} facts={facts[group.commit]!} content={text[item.index] ?? ""} selected={n === line} top={item.start} events={events} />;
+          return <Line key={n} n={n} group={group} facts={facts[group.commit]!} content={text[item.index] ?? ""} selected={n === line} top={item.start} height={height} columns={columns} events={events} />;
         })}
       </div>
     </div>
@@ -328,9 +331,12 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
 }
 
 type LineEvents = { ref(n: number, element: HTMLElement | null): void; click(n: number, row: HTMLElement): void };
-type LineProps = { n: number; group: Blame["groups"][number]; facts: CommitFacts; content: string; selected: boolean; top: number; events: LineEvents };
+type LineProps = { n: number; group: Blame["groups"][number]; facts: CommitFacts; content: string; selected: boolean; top: number; height: number; columns: string; events: LineEvents };
 
-const Line = memo(function Line({ n, group, facts, content, selected, top, events }: LineProps) {
+// The short ID uses the code font. The author and the date use the UI font. The default sizes of both densities give 236 px at 100%. The other columns keep 40% of a narrow pane.
+const FACTS_WIDTH = "max(236px, min(60%, calc((14 * var(--font-ui) + 10 * var(--font-code)) * var(--text-scale) - 76px)))";
+
+const Line = memo(function Line({ n, group, facts, content, selected, top, height, columns, events }: LineProps) {
   const first = n === group.finalStart;
   // Plan.md D15: the shallow text goes on the second line of the run, or into the tooltip of a run of one line.
   const shallowLine = facts.shallow && n === group.finalStart + 1;
@@ -357,7 +363,7 @@ const Line = memo(function Line({ n, group, facts, content, selected, top, event
       {mark}
     </span>
   );
-  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, minHeight: ROW_HEIGHT, transform: `translateY(${top}px)`, gridTemplateColumns: "4px 236px 16px 40px minmax(0, 1fr)" };
+  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height, minHeight: height, transform: `translateY(${top}px)`, gridTemplateColumns: columns };
   return (
     <div
       ref={(element) => events.ref(n, element)}

@@ -86,7 +86,7 @@ export function LicencePanel({ name, licence, documents, failure, onClose }: Lic
   );
   return (
     <section data-slot="licence-panel" aria-labelledby={heading} className="flex min-h-0 min-w-0 flex-col rounded-[4px] border border-divider bg-canvas">
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-3">
+      <div className="flex h-[calc(32px+var(--grow))] shrink-0 items-center gap-2 border-b border-divider pr-2 pl-3">
         <h4 id={heading} className="font-semibold">
           {name}
         </h4>

@@ -12,6 +12,7 @@ import { RUNNING_REASON, RunningTooltip } from "../../components/running-tooltip
 import { matches } from "../../components/switcher-popover";
 import { Button } from "../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
+import { labelColumns } from "../../layout/fonts";
 import { KEYS } from "../../keyboard/shortcuts";
 import { isObject } from "../../lib/utils";
 import { trackOperation, type StatusOperation } from "../../status/OperationStatus";
@@ -439,7 +440,7 @@ function PresetControl(props: RowProps & { presets: readonly Preset[]; wsl: bool
           setCustom(v === "custom");
           if (v !== "custom") onChange(v === "" ? null : v);
         }}
-        className="h-(--h-row) w-56 rounded-sm border border-control-border bg-surface px-1"
+        className="h-(--h-row) w-[max(224px,17em)] max-w-full rounded-sm border border-control-border bg-surface px-1"
       >
         <option value="">{TEXTS.notSet}</option>
         {presets.map((p) => (
@@ -492,7 +493,7 @@ function KeyRow({ value, scope, files, pending, wslDistro, onChange }: { value: 
     );
   }
   return (
-    <div data-key={value.key} className="grid gap-x-3 gap-y-1 border-b border-divider py-2" style={{ gridTemplateColumns: "220px minmax(0, 1fr)" }}>
+    <div data-key={value.key} className="grid gap-x-3 gap-y-1 border-b border-divider py-2" style={{ gridTemplateColumns: labelColumns(220) }}>
       <div className="flex min-w-0 flex-col">
         <span>{label}</span>
         <span className="font-mono break-all text-muted-text">{value.key}</span>

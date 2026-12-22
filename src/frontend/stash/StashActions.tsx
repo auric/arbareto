@@ -424,7 +424,7 @@ export function PathList({ inTheWay, body, remedy }: { inTheWay: InTheWay; body:
   return (
     <div className="flex min-h-0 flex-col gap-1">
       {body === null ? null : <p id={id}>{body}</p>}
-      <ul aria-labelledby={body === null ? undefined : id} className="max-h-[160px] min-h-0 overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+      <ul aria-labelledby={body === null ? undefined : id} className="max-h-[160px] min-h-0 overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
         {inTheWay.paths.map((path) => (
           <li key={path} className="break-all">
             {path}

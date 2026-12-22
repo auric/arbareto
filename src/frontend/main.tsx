@@ -6,12 +6,14 @@ import { createRoot } from "react-dom/client";
 import { ChangesPaneMount, ComparisonViewMount, HistoryViewMount, Workbench } from "./app/Workbench";
 import { createBridge, type BridgeResponse, type OnProgress, type ProgressEvent } from "./bridge";
 import { BootView, bootActions, gitSaveFailed, markBootView, type Environment } from "./boot/BootView";
+import { applyFonts, fontsOf, scaleFonts } from "./layout/fonts";
 import { createTextScale } from "./layout/text-scale";
 import "./index.css";
 
 let sessionChanged = () => {};
 // The capability grants no `unlisten`, so the bridge must exist once for the page life, outside React.
 const textScale = createTextScale(document.documentElement);
+textScale.subscribe(() => scaleFonts(textScale.current()));
 // Feature 027 data-model §4: the renderer keeps only the latest background result. A new service session has no result yet.
 let background: unknown = null;
 const backgroundListeners = new Set<() => void>();
@@ -32,6 +34,11 @@ const load = () => ({
   environment: bridge.getEnvironment(),
   hasSession: bridge.currentSession().then((response) => {
     textScale.session(response);
+    // A failed read keeps the default fonts. Settings > Appearance shows the failure.
+    void bridge.readToolSettings().then(({ result }) => {
+      const fonts = fontsOf(result);
+      if (fonts !== null) applyFonts(fonts);
+    });
     return response.state === "succeeded";
   }),
 });

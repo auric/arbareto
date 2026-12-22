@@ -93,6 +93,7 @@ const COMMANDS: &[&str] = &[
     "open_repository_folder",
     "read_tool_settings",
     "set_terminal",
+    "set_fonts",
     "read_commit_identity",
     "read_earlier_messages",
     "read_commit_template",

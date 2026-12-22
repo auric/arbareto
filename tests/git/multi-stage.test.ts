@@ -130,13 +130,15 @@ describe("file sets stage and unstage as Git's own commands (spec FR-034 to FR-0
   caseTest(TASK, `a set whose step 7 status read needs several processes under the command-line bound stages as git add`, SHELL, () =>
     withService({ name: "t024-batches" }, async (service) => {
       const repo = tree();
-      // 3,200 names of 11 units hold more than the 32,767 units of one command line (contract §6). A batch then ends less than one name below the bound,
-      // so a measure with a shorter program path than the shell's gives a refused process. The oracle adds the folder, which holds only these names.
-      const names = Array.from({ length: 3200 }, (_, i) => `s/${String(i).padStart(4, "0")}.txt`);
+      // 300 names of 101 units and then 300 names of 11 units hold more than the 32,767 units of one command line (contract §6). The first batch ends at a short name,
+      // less than 11 units below the bound, so a measure with a shorter program path than the shell's gives a refused process. The oracle adds the folder, which holds only these names.
+      // Each file takes one proof process (plan.md O-17), about 23 ms per file on a loaded PC. So long names fill the most units, and the file count stays low.
+      const names = Array.from({ length: 600 }, (_, i) => `s/${String(i).padStart(i < 300 ? 94 : 4, "0")}.txt`);
       for (const name of names) put(repo, name, `${name}\n`);
       const operationId = await accepted(service, repo, "stage", "selected", (all) => all.filter((e) => e.category === "untracked" && e.path.startsWith("s/")), ["add", "--", "s"]);
       const statuses = callsOf(service, operationId).filter((c) => subcommand(c.arguments) === "status");
       expect(statuses.length).toBeGreaterThan(1);
+      expect(statuses[0]!.arguments.at(-1)).toMatch(/^s\/\d{4}\.txt$/);
     }),
     TIMEOUT_MS,
   );

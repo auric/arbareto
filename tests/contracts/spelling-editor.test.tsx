@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -902,7 +903,7 @@ describe("dictionary bytes (T058, T061, plan.md D9)", () => {
     const big = dicOf(Array.from({ length: 120_000 }, (_, i) => `слово${i}`));
     const t = await mount({ languages: ["uk"], files: { uk: { "index.aff": UKRAINIAN["index.aff"], "index.dic": big } } });
     await t.type("привіт");
-    await until(() => t.store.state().languages.get("uk") !== "loading", 5_000);
+    await until(() => t.store.state().languages.get("uk") !== "loading", READ_DEADLINE_MS);
     expect(t.store.state().languages.get("uk")).toBe("loaded");
     const size = Buffer.byteLength(big, "utf8");
     expect(size).toBeGreaterThan(1_048_576);
@@ -918,7 +919,7 @@ describe("dictionary bytes (T058, T061, plan.md D9)", () => {
     const big = dicOf(Array.from({ length: 120_000 }, (_, i) => `слово${i}`));
     const t = await mount({ languages: ["uk"], files: { uk: { "index.aff": UKRAINIAN["index.aff"], "index.dic": big } } });
     await t.type("привіт");
-    await until(() => t.store.state().languages.get("uk") !== "loading", 5_000);
+    await until(() => t.store.state().languages.get("uk") !== "loading", READ_DEADLINE_MS);
     expect(t.store.state().languages.get("uk")).toBe("loaded");
     const posted = t.worker("uk")!.posted.filter((m) => m.type === "chunk").map((m) => m.data);
     expect(posted.length).toBe(3);

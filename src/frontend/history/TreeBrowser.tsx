@@ -5,6 +5,7 @@ import { ArrowDown01Icon, ArrowRight01Icon, CubeIcon, File01Icon, FileLinkIcon, 
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import { unknownReadText } from "../app/RepositoryStates";
 import { WarningIcon } from "../app/NoticeBand";
 import { entryKey, nameOf, noteKey, type CommitTree, type CommitTreeState, type TreeEntry, type TreeFailure, type TreeKind, type TreeNotice } from "../state/commit-tree";
@@ -109,12 +110,13 @@ function Tree({ tree, rows, selectedKey, focus }: TreeProps) {
   // The Tab stop: the last focused row, else the selected entry, else the first row.
   const activeIndex = activeAt >= 0 ? activeAt : selectedIndex >= 0 ? selectedIndex : rows.length > 0 ? 0 : -1;
   const virtual = rows.length > VIRTUAL_MIN;
+  const height = useTextRow(ROW_HEIGHT);
   // No `getItemKey`: the virtualizer calls it for every row. Rows have a fixed height, so index keys are exact.
   const virtualizer = useVirtualizer({
     count: rows.length,
     enabled: virtual,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => height,
     overscan: 8,
     // The focused row stays mounted.
     rangeExtractor: (range) => {
@@ -122,6 +124,7 @@ function Tree({ tree, rows, selectedKey, focus }: TreeProps) {
       return activeIndex < 0 || shown.includes(activeIndex) ? shown : [...shown, activeIndex].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, height);
   function focusKey(key: string, i = indexOf(key)) {
     if (i < 0) return;
     setActiveKey(key);
@@ -164,7 +167,7 @@ function Tree({ tree, rows, selectedKey, focus }: TreeProps) {
       for (let i = at - 1; i >= 0; i--) if (rows[i]!.depth < row.depth) return focusKey(rowKey(rows[i]!));
       return;
     }
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT));
+    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / height));
     const to =
       event.key === "ArrowDown" ? at + 1
       : event.key === "ArrowUp" ? at - 1
@@ -194,14 +197,14 @@ function Tree({ tree, rows, selectedKey, focus }: TreeProps) {
       if (row.entry.kind === "folder") void tree.toggle(key);
     },
   }));
-  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * ROW_HEIGHT }));
+  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * height }));
   return (
     <div ref={scroller} role="tree" aria-label="File tree" className="relative min-h-(--h-row) flex-1 overflow-y-auto px-1" onKeyDown={onKeyDown}>
-      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * ROW_HEIGHT }}>
+      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * height }}>
         {items.map((item) => {
           const row = rows[item.index]!;
           const key = rowKey(row);
-          return <Row key={key} row={row} selected={key === selectedKey} tabStop={item.index === activeIndex} top={item.start} events={events} />;
+          return <Row key={key} row={row} selected={key === selectedKey} tabStop={item.index === activeIndex} top={item.start} height={height} events={events} />;
         })}
       </div>
     </div>
@@ -210,9 +213,9 @@ function Tree({ tree, rows, selectedKey, focus }: TreeProps) {
 
 type RowEvents = { ref(key: string, element: HTMLElement | null): void; focus(row: TreeRow): void; click(row: TreeRow): void };
 
-const Row = memo(function Row({ row, selected, tabStop, top, events }: { row: TreeRow; selected: boolean; tabStop: boolean; top: number; events: RowEvents }) {
+const Row = memo(function Row({ row, selected, tabStop, top, height, events }: { row: TreeRow; selected: boolean; tabStop: boolean; top: number; height: number; events: RowEvents }) {
   // Feature 005 plan.md D15: 26 px rows, 8 px plus 16 px per level.
-  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${top}px)`, paddingLeft: 8 + 16 * row.depth };
+  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height, transform: `translateY(${top}px)`, paddingLeft: 8 + 16 * row.depth };
   const key = rowKey(row);
   const common = {
     ref: (element: HTMLElement | null) => events.ref(key, element),

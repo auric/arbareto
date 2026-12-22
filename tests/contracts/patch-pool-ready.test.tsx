@@ -20,12 +20,14 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("@pierre/diffs/react", () => ({
   useWorkerPool: () => pool,
   Virtualizer: ({ children }: { children: ReactNode }) => <div data-slot="virtualizer">{children}</div>,
-  FileDiff: () => <pre data-slot="file-diff" />,
+  FileDiff: ({ metrics }: { metrics?: { lineHeight: number } }) => <pre data-slot="file-diff" data-line-height={metrics?.lineHeight} />,
 }));
 registerDom();
 const { act, Suspense } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const PatchView = (await import("../../src/frontend/changes/PatchView")).default;
+
+const { applyFonts, DEFAULT_FONTS } = await import("../../src/frontend/layout/fonts");
 
 const PATCH = ["diff --git a/a.txt b/a.txt", "index 1..2 100644", "--- a/a.txt", "+++ b/a.txt", "@@ -1 +1 @@", "-a", "+b", ""].join("\n");
 let unmount: () => void = () => {};
@@ -58,5 +60,18 @@ describe("PatchView before the Pierre pool starts", () => {
     expect(host.querySelector('[data-slot="reading"]')).toBeNull();
     expect(host.querySelector('[data-slot="virtualizer"] [data-slot="file-diff"]')).not.toBeNull();
     expect(started).toBe(1);
+  });
+
+  // Feature 018 FR-017: Pierre places its rows by `metrics`, so a chosen code size must reach it.
+  test("the virtual line height follows the chosen code size", async () => {
+    initialized = true;
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    unmount = () => (act(() => (applyFonts(DEFAULT_FONTS), root.unmount())), host.remove());
+    await act(async () => root.render(<PatchView patch={PATCH} selected={null} />));
+    const lineHeight = () => host.querySelector('[data-slot="file-diff"]')!.getAttribute("data-line-height");
+    expect(lineHeight()).toBeNull();
+    await act(async () => applyFonts({ ...DEFAULT_FONTS, codeSize: 20 }));
+    expect(lineHeight()).toBe("25");
   });
 });

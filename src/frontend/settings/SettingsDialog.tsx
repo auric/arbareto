@@ -4,6 +4,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { Button } from "../components/ui/button";
+import { labelColumns } from "../layout/fonts";
 import { isObject } from "../lib/utils";
 import { PULL_ACTIONS, type DefaultPullAction } from "../sync/PullSplitButton";
 import { PUTTY_PROGRAM_NAMES } from "./ConnectTerminal";
@@ -67,7 +68,7 @@ type SectionProps = { settings: SyncSettings; change: Change; bridge: SettingsBr
 const Path = ({ value }: { value: string | null }) => (value === null ? <span className="text-muted-text">Not set</span> : <code className="break-all">{value}</code>);
 const ROW = "grid items-center gap-x-3 gap-y-1";
 const ARROWS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
-const COLUMNS = { gridTemplateColumns: "150px minmax(0, 1fr)" };
+const COLUMNS = { gridTemplateColumns: labelColumns(150) };
 
 /** FR-032, FR-033, FR-036, FR-037, O-7: the SSH client, plink, the PuTTY programs, and PuTTYgen. */
 export function SshClientSettings({ settings, change, bridge }: SectionProps) {

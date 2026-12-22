@@ -169,4 +169,43 @@ describeGit("bisect start, marks, and next (T040)", () => {
       expect(headOid(h, f.repo)).toBe(f.tip);
     });
   }, TIMEOUT_MS);
+
+  caseTest(TASK, "SC-001: a skip mark on L64 and on MG gives the marks and the next commit of Git's own skip on a copy", SHELL, async () => {
+    const h = hostFor("t040-skip");
+    for (const [name, f] of [["l64", linear(h, "l64")], ["mg", merges(h, "mg")]] as const) {
+      gitRun(h, f.repo, ["bisect", "start", f.tip, f.root]);
+      const copy = copyOf(h, f.repo);
+      await withSync(`t040-skip-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        for (let i = 0; i < 2; i++) {
+          const head = headOid(h, f.repo);
+          const from = service.runner.calls.length;
+          const response = await run(service, r, { action: "bisect-mark", commit: head, mark: "skip" });
+          expect({ name, i, ...outcome(response), skipped: response.result!.bisect.skip.includes(head) }).toEqual({ name, i, state: "succeeded", code: undefined, skipped: true });
+          expect(bisectSteps(service, from)).toEqual([[L, "bisect", "skip", head]]);
+          gitRun(h, copy, ["bisect", "skip", head]);
+          expect({ name, i, shape: bisectShape(h, f.repo) }).toEqual({ name, i, shape: bisectShape(h, copy) });
+        }
+      });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-014: Check out next commit on L64 and on MG checks out the commit of Git's own next on a copy", SHELL, async () => {
+    const h = hostFor("t040-next-both");
+    for (const [name, f, other] of [["l64", linear(h, "l64"), "c3"], ["mg", merges(h, "mg"), "a1"]] as const) {
+      gitRun(h, f.repo, ["bisect", "start", f.tip, f.root]);
+      gitRun(h, f.repo, ["checkout", "-q", "--detach", f.c[other]!]);
+      const copy = copyOf(h, f.repo);
+      await withSync(`t040-next-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const from = service.runner.calls.length;
+        const response = await run(service, r, { action: "bisect-next" });
+        expect(bisectSteps(service, from)).toEqual([[L, "bisect", "next"]]);
+        expect({ name, ...outcome(response) }).toEqual({ name, state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" });
+      });
+      gitRun(h, copy, ["bisect", "next"]);
+      expect({ name, moved: headOid(h, f.repo) !== f.c[other] }).toEqual({ name, moved: true });
+      expect({ name, shape: bisectShape(h, f.repo) }).toEqual({ name, shape: bisectShape(h, copy) });
+    }
+  }, TIMEOUT_MS);
 });

@@ -13,6 +13,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { scopedAction } from "../keyboard/shortcuts";
 import type { StatusOperation } from "../status/OperationStatus";
 import { PULL_ACTIONS } from "../sync/PullSplitButton";
+import type { Environment } from "../../contracts/envelope";
+import { APPEARANCE_PAGE, AppearancePage, type AppearanceBridge } from "./AppearancePage";
 import { AppChoice } from "./AppChoice";
 import { puttyUnavailableText } from "./ConnectTerminal";
 import { GIT_PAGES, GitPage, keyMatches, pageKeys, SaveRow, ScopePicker, useGitSettings, type GitBridge } from "./git/GitSettingsPage";
@@ -23,6 +25,7 @@ import { SpellingPage, type SpellingBridge } from "./SpellingPage";
 import { BACKGROUND_PAGE, BackgroundFetchPage, type BackgroundFetchBridge } from "./BackgroundFetchPage";
 import { TOOLS_PAGE } from "../tools/open-tools";
 import { ToolsPage, type ToolsBridge } from "./ToolsPage";
+import { UPDATES_PAGE, UpdatesPage, type UpdatesBridge } from "./UpdatesPage";
 import { RemotesPage, type RemotesBridge, type RemotesPageProps } from "./RemotesPage";
 import type { RemoteStart } from "./remote-texts";
 
@@ -30,17 +33,19 @@ import type { RemoteStart } from "./remote-texts";
 // Feature 006 plan.md D15: "Spelling" follows "Branch switch".
 
 // Feature 027 plan.md D7: "Background fetch" follows "SSH".
-// Feature 018 plan.md, visible texts: "Tools" is the last app page.
-const APP_PAGES = ["SSH", BACKGROUND_PAGE, "Clone", "Branch switch", "Spelling", TOOLS_PAGE];
+// Feature 018 plan.md, visible texts: "Appearance", "Tools", and "Updates" follow "Spelling".
+const APP_PAGES = ["SSH", BACKGROUND_PAGE, "Clone", "Branch switch", "Spelling", APPEARANCE_PAGE, TOOLS_PAGE, UPDATES_PAGE];
 // Feature 022 plan.md D2: "Remotes" follows the Git pages.
 const PAGES = [...GIT_PAGES.map((p) => p.name), "Remotes", ...APP_PAGES];
 
 export type SettingsViewProps = {
-  bridge: SettingsBridge & GitBridge & SpellingBridge & RemotesBridge & BackgroundFetchBridge & ToolsBridge & Pick<ReturnType<typeof createBridge>, "setDefaultPullAction" | "setSwitchChoice">;
+  bridge: SettingsBridge & GitBridge & SpellingBridge & RemotesBridge & BackgroundFetchBridge & ToolsBridge & AppearanceBridge & UpdatesBridge & Pick<ReturnType<typeof createBridge>, "setDefaultPullAction" | "setSwitchChoice">;
   /** The open repository and its generation, or null. Without it, the Git pages need an open repository (plan D15). */
   target: { repositoryId: string; repositoryGeneration: number } | null;
   /** The distro of a WSL workspace (`location.distro`), else null. The editor and tool presets are Windows commands (004 plan D15). On WSL, Global follows Git's `--global` rule (006 plan D13). */
   wslDistro: string | null;
+  /** The build channel. A `local` build has no update check (018 FR-031). */
+  channel?: Environment["buildIdentity"]["channel"];
   /** Feature 006 plan.md D15: the spelling store of the window session. */
   spelling: SpellingStore;
   /** The open repository: its `worktreeKey` and the `readTrust` key file proposals. Null without a repository. */
@@ -70,7 +75,7 @@ export type SettingsViewProps = {
 type Read = { state: "loading" } | { state: "loaded"; value: SyncSettings } | { state: "failed"; text: string };
 
 /** The Settings view, a full view inside the main window (FR-068). It holds the Git configuration pages and the app pages. */
-export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onPage, onClose }: SettingsViewProps) {
+export function SettingsView({ bridge, target, wslDistro, channel, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onPage, onClose }: SettingsViewProps) {
   const heading = useId();
   const [page, setPage] = useState(initialPage ?? (target === null ? "SSH" : "User"));
   const [scope, setScope] = useState<Scope>("local");
@@ -165,7 +170,9 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
         />
       ));
     if (name === "Spelling") return app(() => <SpellingPage bridge={bridge} store={spelling} change={change} />);
+    if (name === APPEARANCE_PAGE) return <AppearancePage bridge={bridge} />;
     if (name === TOOLS_PAGE) return <ToolsPage bridge={bridge} />;
+    if (name === UPDATES_PAGE) return <UpdatesPage bridge={bridge} channel={channel} />;
     if (name === "Remotes")
       return (
         <RemotesPage
@@ -232,7 +239,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
         <IconButton ref={closeButton} icon={Cancel01Icon} label={TEXTS.close} keys={{ aria: "Escape", text: "Esc" }} onClick={close} />
       </div>
       <Tabs orientation="vertical" value={active} onValueChange={(value) => setPage(String(value))} className="min-h-0 flex-1 gap-0">
-        <div data-section="pageList" tabIndex={-1} className="flex w-[calc(208px*var(--text-scale))] shrink-0 flex-col gap-1 overflow-y-auto border-r border-divider p-1">
+        <div data-section="pageList" tabIndex={-1} className="flex w-[max(calc(208px*var(--text-scale)),16em)] shrink-0 flex-col gap-1 overflow-y-auto border-r border-divider p-1">
           <div className="relative flex shrink-0 items-center">
             <HugeiconsIcon icon={Search01Icon} strokeWidth={2} aria-hidden="true" className="pointer-events-none absolute left-2 size-(--icon-size) text-muted-text" />
             <Tooltip>

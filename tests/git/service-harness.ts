@@ -31,6 +31,7 @@ import {
   RunWorkbenchResult,
 } from "../../src/contracts/envelope";
 import { GIT_PROCESS_DEADLINE_MS, PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
+import { caseLimit, RESPONSE_WAIT_MS } from "../case-limit";
 import { ReviewPullRequestResult } from "../../src/contracts/pull-request";
 import { isObject } from "../../src/contracts/strict-json";
 import type { TemplateOpener } from "../../src/git-service/commit-options";
@@ -176,9 +177,9 @@ export function caseTest(task: string, name: string, needs: readonly Capability[
     await fn();
   };
   const missing = missingCapability(...needs);
-  if (GIT !== null && missing === null) return void test(name, body, timeoutMs);
+  if (GIT !== null && missing === null) return void test(name, body, caseLimit(timeoutMs));
   console.log(GIT === null ? `SKIP ${task} ${name}: Git executable absent` : `SKIP ${task} ${name}: missing capability ${missing} (unverified)`);
-  test.skip(name, body, timeoutMs);
+  test.skip(name, body, caseLimit(timeoutMs));
 }
 
 const digestOf = (file: string) => (existsSync(file) ? new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex") : "absent");
@@ -301,7 +302,7 @@ export function deadlineAfterExit(service: Service, target: CallMatch, first: Ca
 export const endOf = (c: { exit?: { deadline?: unknown; exitCode: number | null } } | undefined) => (c === undefined ? "absent" : c.exit?.deadline !== undefined ? "deadline" : c.exit?.exitCode === null ? "closed" : String(c.exit?.exitCode));
 
 // The `node:fs/promises` file calls of the in-process service while `body` runs, in call order. `onCall` runs before each call.
-function bounded<T>(promise: Promise<T>, timeoutMs: number, what: string): Promise<T> {
+export function bounded<T>(promise: Promise<T>, timeoutMs: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`${what}: not within ${timeoutMs} ms`)), timeoutMs)));
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
@@ -632,8 +633,41 @@ export interface Service {
   dispose(): Promise<void>;
 }
 
-// Contract §5: a read ends by its 30-second deadline, and its outcome follows within the 5-second reconciliation target.
-export const RESPONSE_WAIT_MS = READ_DEADLINE_MS + RECONCILIATION_TARGET_MS;
+export { RESPONSE_WAIT_MS };
+
+// The time from `from` to `to` without the runner calls that started in it, for a limit that a contract sets. So slow Git processes on a loaded PC do not count, and a wait of the service does.
+// `gitCalls` is the exact number of those calls. Without it, extra Git work of the service passes the limit. `distinct` is for a state that the test cannot fix: no two calls have equal arguments.
+export function ownMs(service: Service, from: number, to: number, gitCalls: number | "distinct"): number {
+  let own = 0;
+  let at = from;
+  const calls = service.runner.calls.filter((c) => c.at >= from && c.at < to).sort((a, b) => a.at - b.at);
+  if (calls.length !== (gitCalls === "distinct" ? new Set(calls.map((c) => c.arguments.join("\0"))).size : gitCalls)) throw new Error(`${calls.length} Git calls, expected ${gitCalls}: ${calls.map((c) => c.arguments.join(" ").slice(0, 120)).join(" | ")}`);
+  for (const call of calls) {
+    own += Math.max(0, call.at - at);
+    at = Math.max(at, call.at + (call.durationMs ?? 0));
+  }
+  return own + Math.max(0, to - at);
+}
+
+// Holds each `setTimeout` of exactly `ms`, so the test decides when a deadline passes. `fire` runs the held timers and gives their count. A read that ended ignores its timer.
+// A test file that uses it needs `afterEach(restoreHeldTimers)`: a case that times out never reaches its own `finally`.
+let restoreHeld = () => {};
+export const restoreHeldTimers = (): void => restoreHeld();
+export function heldTimers(ms: number): { fire(): number; restore(): void } {
+  const held: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => (delay === ms ? (held.push(run), real(() => {}, 0)) : real(run, delay))) as never);
+  restoreHeld = () => spy.mockRestore();
+  return {
+    fire() {
+      const due = held.splice(0);
+      for (const run of due) run();
+      return due.length;
+    },
+    restore: restoreHeld,
+  };
+}
+
 // Contract §5 "Ordinary read deadline": `reviewSubmodules`, the `updateSubmodules` preflight, and its level reads have no total read deadline. A case that sets this wait has a test budget below the 120-second case timeout.
 export const NO_TOTAL_DEADLINE_WAIT_MS = 90_000;
 

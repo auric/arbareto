@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
 import { HOOK_LIMIT_MS, spawnOwned, type OwnedProcess } from "./installed-app";
 
-const BODY_TIMEOUT_MS = 5_000;
-const READY_MS = 4_000;
+const BODY_TIMEOUT_MS = 1_000;
+const READY_MS = 60_000;
 
 describe("early hook", () => {
   // Bun 1.5.0 runs `afterAll` hooks in declaration order, also when a test timeout leaves its body running. This hook must come before the fixture root removal.
@@ -27,7 +27,8 @@ describe("early hook", () => {
       // The child holds its working folder in the fixture root, so the root removal fails while it runs.
       const argv = [process.env.ComSpec!, "/d", "/c", process.execPath, join(import.meta.dir, "..", "git", "win32.ts"), records!, "60000", ready!];
       owned = spawnOwned(argv, fixtureDir("tree"), process.env as Record<string, string>);
-      for (const until = performance.now() + READY_MS; !existsSync(ready!) && performance.now() < until; ) await Bun.sleep(10);
+      // The wait blocks the event loop, so the test timeout cannot end the body before the child has its record.
+      for (const until = performance.now() + READY_MS; !existsSync(ready!); Bun.sleepSync(10)) if (performance.now() >= until) throw new Error(`no ready file within ${READY_MS} ms`);
       await Bun.sleep(60_000);
     },
     BODY_TIMEOUT_MS,

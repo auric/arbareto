@@ -38,9 +38,9 @@ use crate::schema::mutation_request::MutationRequest;
 use crate::schema::trust_reply::ConfirmRunReplyResult;
 use crate::schema::{self, reply, trust_request::TrustRequest};
 use crate::settings::{
-    self, BackgroundFetch, BackgroundRemotes, Confirm, Damaged, KeyFile, Marker, Markers, SavedGit,
-    Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice, SyncSettings,
-    TerminalChoice, Trust,
+    self, BackgroundFetch, BackgroundRemotes, Confirm, Damaged, FontRefusal, Fonts, KeyFile,
+    Marker, Markers, SavedGit, Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice,
+    SyncSettings, TerminalChoice, Trust,
 };
 use crate::spawn::{Input, SpawnRequest, spawn};
 use crate::update_check::{self, Step};
@@ -1043,16 +1043,28 @@ fn answer(
         save_locked(stores, &mut settings, |next| next.switch_choice = choice)?;
         return Ok(Some(settings_result(&settings)));
     }
-    // Feature 018 contract Δ3 and data-model §2. The font entries join with their settings (T031 to T034).
+    // Feature 018 contract Δ3 and data-model §2.
     if operation == "readToolSettings" {
         let settings = lock(&stores.settings);
         return Ok(Some(
-            json!({ "terminal": settings.terminal.text(), "updateCheck": settings.update_check }),
+            json!({ "terminal": settings.terminal.text(), "fonts": settings.fonts.to_json(), "updateCheck": settings.update_check }),
         ));
     }
     if operation == "setTerminal" {
         let terminal = TerminalChoice::parse(&payload["terminal"]).ok_or(INVALID)?;
         save_changed(stores, |settings| settings.terminal = terminal)?;
+        return Ok(Some(json!({ "ok": true })));
+    }
+    if operation == "setFonts" {
+        let fonts = Fonts::parse(payload).map_err(|refusal| match refusal {
+            FontRefusal::Form => Ended::Rejected(INVALID),
+            FontRefusal::Character(character) => {
+                Ended::Failed("FONT_NAME_CHARACTER", json!({ "character": character }))
+            }
+            FontRefusal::Length => Ended::Rejected("FONT_NAME_LENGTH"),
+            FontRefusal::Space => Ended::Rejected("FONT_NAME_SPACE"),
+        })?;
+        save_changed(stores, |settings| settings.fonts = fonts)?;
         return Ok(Some(json!({ "ok": true })));
     }
     // Feature 027 contract Δ2 `setBackgroundFetch`: data-model §1. A value outside its range writes nothing.
@@ -3746,7 +3758,7 @@ mod tests {
         assert_eq!(
             send("readToolSettings", json!({})),
             Ok(Some(
-                json!({ "terminal": "windowsTerminal", "updateCheck": false })
+                json!({ "terminal": "windowsTerminal", "fonts": settings::Fonts::default().to_json(), "updateCheck": false })
             ))
         );
         for terminal in ["pwsh", "windowsPowerShell", "gitBash", "windowsTerminal"] {
@@ -3756,7 +3768,9 @@ mod tests {
             );
             assert_eq!(
                 send("readToolSettings", json!({})),
-                Ok(Some(json!({ "terminal": terminal, "updateCheck": false })))
+                Ok(Some(
+                    json!({ "terminal": terminal, "fonts": settings::Fonts::default().to_json(), "updateCheck": false })
+                ))
             );
             let stored = settings::load(&shell.stores.settings_path).terminal;
             assert_eq!(stored.text(), terminal);
@@ -3789,9 +3803,57 @@ mod tests {
         assert_eq!(
             send("readToolSettings", json!({})),
             Ok(Some(
-                json!({ "terminal": "windowsTerminal", "updateCheck": false })
+                json!({ "terminal": "windowsTerminal", "fonts": settings::Fonts::default().to_json(), "updateCheck": false })
             ))
         );
+    }
+
+    /// Feature 018 T031, spec FR-018 and FR-020: `setFonts` stores the whole entry. A refusal and a failed save change nothing.
+    #[test]
+    fn set_fonts_stores_the_fonts_and_a_refusal_or_a_failed_save_keeps_the_old_ones() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let shell = Shell::new();
+        let send = |operation: &str, payload: Value| {
+            answer(&shell.stores, &Fake::default(), &[], operation, &payload)
+        };
+        let named = |name: &str| json!({ "uiSize": 14, "codeSize": 20, "codeFont": name });
+        assert_eq!(
+            send("setFonts", named("JetBrains Mono")),
+            Ok(Some(json!({ "ok": true })))
+        );
+        let before = std::fs::read(&shell.stores.settings_path).expect("settings");
+        for (payload, ended) in [
+            (
+                named("Mono; Bold}"),
+                Ended::Failed("FONT_NAME_CHARACTER", json!({ "character": ";" })),
+            ),
+            (named(""), Ended::Rejected("FONT_NAME_LENGTH")),
+            (named(" Mono"), Ended::Rejected("FONT_NAME_SPACE")),
+            (
+                json!({ "uiSize": 9, "codeSize": null, "codeFont": null }),
+                Ended::Rejected("INVALID_REQUEST"),
+            ),
+            (json!({ "uiSize": 12 }), Ended::Rejected("INVALID_REQUEST")),
+        ] {
+            assert_eq!(send("setFonts", payload.clone()), Err(ended), "{payload}");
+        }
+        assert_eq!(
+            std::fs::read(&shell.stores.settings_path).expect("settings"),
+            before
+        );
+        std::fs::remove_file(&shell.stores.settings_path).expect("remove");
+        std::fs::create_dir_all(&shell.stores.settings_path).expect("folder");
+        assert_eq!(
+            send(
+                "setFonts",
+                json!({ "uiSize": null, "codeSize": null, "codeFont": null })
+            ),
+            Err(Ended::Rejected("SETTINGS_NOT_SAVED"))
+        );
+        let read = send("readToolSettings", json!({}))
+            .expect("answer")
+            .expect("settings");
+        assert_eq!(read["fonts"], named("JetBrains Mono"));
     }
 
     /// A failed save answers the failure, sends no signal, and keeps the old values in memory.
@@ -4591,6 +4653,91 @@ mod tests {
             Err(Ended::Answered(
                 json!({ "result": "skipped", "reason": "off" })
             ))
+        );
+    }
+
+    /// The `checkForUpdate` steps of `Service` for a build of `channel`.
+    struct UpdateSteps {
+        shell: Shell,
+        update: update_check::Status,
+        channel: &'static str,
+    }
+
+    impl NativeFirst for UpdateSteps {
+        fn prepare(&self, operation: &str, _: &Value) -> Result<Option<Prepared>, Ended> {
+            assert_eq!(operation, "checkForUpdate");
+            check_for_update(&self.shell.stores, &self.update, self.channel)
+        }
+
+        fn answer(&self, _: &str, _: &Value) -> Result<Option<Value>, Ended> {
+            unreachable!("checkForUpdate is no native answer")
+        }
+
+        fn finish(&self, _: &str, _: &Prepared, response: Value) -> Value {
+            self.update.finish(&response);
+            response
+        }
+
+        fn request_close(&self, _: close::Request) -> Decision {
+            unreachable!("no close request")
+        }
+    }
+
+    /// Sends one `checkForUpdate` through the renderer route. It returns the service frames and the status for About.
+    fn update_frames(channel: &'static str, enabled: bool, sent: bool) -> (usize, Value) {
+        let steps = Arc::new(UpdateSteps {
+            shell: Shell::new(),
+            update: update_check::Status::default(),
+            channel,
+        });
+        lock(&steps.shell.stores.settings).update_check = enabled;
+        let frames = Arc::new(Mutex::new(0));
+        let counted = Arc::clone(&frames);
+        let ipc = Ipc::new(Arc::new(move |_| {
+            *counted.lock().expect("frames") += 1;
+            sent
+        }));
+        let id = "11111111-1111-4111-8111-111111111111";
+        ipc.set_session(Some(id.to_string()));
+        let native: std::sync::Weak<UpdateSteps> = Arc::downgrade(&steps);
+        ipc.set_native(native);
+        let request = json!({ "version": 1, "sessionId": id, "requestId": id, "operation": "checkForUpdate", "payload": {} });
+        let body = tauri::ipc::InvokeBody::Raw(request.to_string().into_bytes());
+        ipc.handle(
+            MAIN_WINDOW,
+            "http://tauri.localhost/",
+            &body,
+            "checkForUpdate",
+        );
+        let count = *frames.lock().expect("frames");
+        (count, steps.update.read())
+    }
+
+    /// Feature 018 spec FR-030, FR-031, and SC-008: only the service sends the request, and it gets no frame.
+    #[test]
+    fn no_update_request_leaves_the_app_while_the_option_is_off_or_the_build_is_local() {
+        assert!(!Settings::default().update_check, "off by default");
+        assert_eq!(
+            update_frames("preview", false, true),
+            (0, json!({ "result": "skipped", "reason": "off" }))
+        );
+        assert_eq!(
+            update_frames("local", true, true),
+            (0, json!({ "result": "skipped", "reason": "local" }))
+        );
+        // The same route writes one frame when the option is on.
+        assert_eq!(
+            update_frames("preview", true, true),
+            (1, json!({ "result": "checking" }))
+        );
+    }
+
+    /// Feature 018 data-model §4, user decision 2026-12-11.
+    #[test]
+    fn a_failed_forward_is_a_check_without_a_result() {
+        assert_eq!(
+            update_frames("preview", true, false),
+            (1, json!({ "result": "failed", "code": "NO_RESULT" }))
         );
     }
 

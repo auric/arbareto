@@ -4,6 +4,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { OpenRepositoryFolderResult, OpenTerminalResult } from "../../src/contracts/tools";
+import type { BridgeResponse } from "../../src/frontend/bridge";
+import { openToolText } from "../../src/frontend/tools/open-tools";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
@@ -61,7 +63,7 @@ describe("Refusals in the status line (board B5)", () => {
     ["Open terminal", "openTerminal", "PROGRAM_MISSING", { program: "git-bash.exe", searched: "C:\\Git\\git-bash.exe" }, "Arbareto did not find git-bash.exe. It searched C:\\Git\\git-bash.exe.", true],
     ["Open terminal", "openTerminal", "FOLDER_MISSING", { path: "C:\\repo" }, "The folder C:\\repo does not exist.", false],
     ["Open terminal", "openTerminal", "START_FAILED", { program: "wt.exe", code: 2 }, "Windows Terminal did not start. Windows error 2.", false],
-    ["Open terminal", "openTerminal", "FOLDER_REFUSED", { path: "C:\\a%b", program: "wt.exe" }, "Windows Terminal did not start. The path C:\\a%b has a character that can change its command.", false],
+    ["Open terminal", "openTerminal", "FOLDER_REFUSED", { path: "C:\\a%b", program: "wt.exe" }, "Windows Terminal did not start. The path C:\\a%b has a character that can change its command. Select another terminal in Settings > Tools.", false],
     ["Open terminal", "openTerminal", "STATE_UNKNOWN", undefined, "Open terminal did not complete: STATE_UNKNOWN.", false],
     ["Open in Explorer", "openRepositoryFolder", "START_FAILED", { code: 5 }, "Explorer did not start. Windows error 5.", false],
     ["Open in Explorer", "openRepositoryFolder", "FOLDER_MISSING", { path: "C:\\repo" }, "The folder C:\\repo does not exist.", false],
@@ -78,6 +80,10 @@ describe("Refusals in the status line (board B5)", () => {
     expect(statusBar()).not.toContain(shown);
     expect(settingsButton()).toBeUndefined();
   });
+});
+
+test("a path that wsl.exe refuses names no other terminal, because each choice uses wsl.exe", () => {
+  expect(openToolText("openTerminal", failed("FOLDER_REFUSED", { path: "C:\\a", program: "wsl.exe" }) as BridgeResponse)).toBe("wsl.exe did not start. The path C:\\a has a character that can change its command.");
 });
 
 describe("Settings page Tools (board B3)", () => {

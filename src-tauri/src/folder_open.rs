@@ -196,6 +196,24 @@ mod tests {
             assert_eq!(open_with(&win32, real, &folder), opened, "{name}");
             assert_eq!(win32.steps().len(), calls, "{name}");
         }
+        // Explorer reads `desktop.ini` only in a read-only or a system folder (Microsoft Learn, "Desktop.ini").
+        for (name, read_only, opened) in [
+            ("ini", true, Opened::FolderRefused),
+            ("ini, no attribute", false, Opened::Started),
+        ] {
+            let folder = fixture.path(name);
+            std::fs::create_dir(&folder).expect("folder");
+            let ini = "[.ShellClassInfo]\r\nCLSID={645FF040-5081-101B-9F08-00AA002F954E}\r\n";
+            std::fs::write(folder.join("desktop.ini"), ini).expect("desktop.ini");
+            let mut attributes = std::fs::metadata(&folder).expect("folder").permissions();
+            attributes.set_readonly(read_only);
+            std::fs::set_permissions(&folder, attributes.clone()).expect("attribute");
+            let win32 = Recorder::new();
+            let answer = open_with(&win32, real, &folder);
+            attributes.set_readonly(false);
+            std::fs::set_permissions(&folder, attributes).expect("attribute");
+            assert_eq!(answer, opened, "{name}");
+        }
         let win32 = Recorder::new();
         let failed = open_with(
             &win32,

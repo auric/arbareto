@@ -30,7 +30,7 @@ export function openToolText(operation: Operation, response: BridgeResponse): st
   if (response.code === "FOLDER_REFUSED" && path !== undefined)
     return program === undefined
       ? `Explorer did not open ${path}. Windows shows a special view for this folder, not its files.`
-      : `${PROGRAM_NAMES[program]} did not start. The path ${path} has a character that can change its command.`;
+      : `${PROGRAM_NAMES[program]} did not start. The path ${path} has a character that can change its command.${program === "wt.exe" ? ` Select another terminal in Settings > ${TOOLS_PAGE}.` : ""}`;
   if (response.code === "START_FAILED" && code !== undefined) return `${program === undefined ? "Explorer" : PROGRAM_NAMES[program]} did not start. Windows error ${code}.`;
   return `${ITEM[operation]} did not complete: ${response.code ?? response.state}.`;
 }

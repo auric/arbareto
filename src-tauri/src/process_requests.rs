@@ -6459,6 +6459,15 @@ pub(crate) mod tests {
                 .1
         }
 
+        /// The arrival of the last output frame of `call` until `until`.
+        fn last_output(&self, call: &str, until: Instant) -> Option<Instant> {
+            self.replies_for(call)
+                .iter()
+                .filter(|(at, v)| v["type"] == "output" && *at <= until)
+                .map(|(at, _)| *at)
+                .max()
+        }
+
         fn replies_for(&self, call_id: &str) -> Vec<(Instant, Value)> {
             self.replies
                 .0
@@ -7262,10 +7271,16 @@ pub(crate) mod tests {
             assert_eq!(exit["deadline"], reason);
             assert_eq!(exit["exitCode"], Value::Null, "{reason}");
             let elapsed = at - sent;
+            // The inactivity limit counts from the `PID` line, so a slow process start is no part of it.
+            let last = match reason {
+                "inactivity" => harness.last_output(&call, at).unwrap_or(sent),
+                _ => sent,
+            };
             assert!(
                 elapsed >= Duration::from_millis(bound)
-                    && elapsed < Duration::from_millis(bound + 2500),
-                "{reason}: {elapsed:?}"
+                    && at - last < Duration::from_millis(bound + 2500),
+                "{reason}: {elapsed:?} after the send, {:?} after the last activity",
+                at - last
             );
             assert!(
                 !harness
@@ -13061,8 +13076,23 @@ pub(crate) mod tests {
         found
     }
 
+    /// The creation time of the newest process in the Job.
+    fn newest_process(harness: &Harness, operation: &str) -> Instant {
+        /// The `FILETIME` of 1970-01-01, in units of 100 ns.
+        const UNIX_EPOCH_FILETIME: u64 = 116_444_736_000_000_000;
+        let created = harness
+            .jobs
+            .process_ids(operation)
+            .into_iter()
+            .filter_map(|pid| shadow::process_created(pid).ok().flatten())
+            .max()
+            .expect("the Job holds a process");
+        let created = UNIX_EPOCH + Duration::from_micros((created - UNIX_EPOCH_FILETIME) / 10);
+        Instant::now() - created.elapsed().expect("a time in the past")
+    }
+
     /// An idle Git sends one `stalled` event 15 to 17 seconds after its last output. Cancel then closes the Job with every process.
-    /// The reference is the last output frame, or the send time when no output came.
+    /// The reference is the last output frame or the creation of the newest process: the I/O of each process start is activity.
     fn assert_stall_then_close(
         fixture: &GitFixture,
         variant: &str,
@@ -13072,31 +13102,27 @@ pub(crate) mod tests {
     ) {
         let harness = &fixture.harness;
         let (stalled_at, stalled) = harness
-            .wait_reply(Duration::from_secs(25), |v| {
+            .wait_reply(Duration::from_secs(30), |v| {
                 v["callId"] == call && (v["type"] == "activity" || v["type"] == "exit")
             })
-            .unwrap_or_else(|| panic!("{variant}: no activity event within 25 s"));
+            .unwrap_or_else(|| panic!("{variant}: no activity event within 30 s"));
         assert_eq!(
             stalled,
             json!({ "type": "activity", "callId": call, "state": "stalled" }),
             "{variant}"
         );
-        let last = harness
-            .replies_for(call)
-            .iter()
-            .filter(|(at, v)| v["type"] == "output" && *at <= stalled_at)
-            .map(|(at, _)| *at)
-            .max()
-            .unwrap_or(sent);
+        let last = harness.last_output(call, stalled_at).unwrap_or(sent);
         let quiet = stalled_at - last;
+        let idle = stalled_at - last.max(newest_process(harness, operation));
         println!(
-            "OBSERVATION T225: {variant} sent stalled {} ms after its last activity frame, {} ms after the send",
+            "OBSERVATION T225: {variant} sent stalled {} ms after its newest process or frame, {} ms after its last frame, {} ms after the send",
+            idle.as_millis(),
             quiet.as_millis(),
             (stalled_at - sent).as_millis()
         );
         assert!(
-            quiet >= Duration::from_secs(15) && quiet < Duration::from_secs(17),
-            "{variant}: {quiet:?}"
+            idle >= Duration::from_secs(15) && idle < Duration::from_secs(17),
+            "{variant}: {quiet:?} after the last frame, {idle:?} after the newest process"
         );
         let processes: Vec<Proc> = harness
             .jobs
@@ -13159,6 +13185,7 @@ pub(crate) mod tests {
     }
 
     /// Plan.md F30 "stall" (research.md R14 S24): `core.sshCommand` runs `ssh-keygen -y` on a passphrase key.
+    /// `sleep` makes the last process start late, as a loaded PC does.
     /// The trailing `#` comments out the arguments that Git appends.
     #[test]
     fn a_network_fetch_whose_ssh_command_waits_on_ssh_keygen_sends_stalled_after_15_seconds() {
@@ -13167,7 +13194,11 @@ pub(crate) mod tests {
         };
         let fixture = GitFixture::new(git, |_| "#!/bin/sh\n".to_string());
         let key = passphrase_key(&keygen, &fixture.harness.fixture);
-        let command = format!("'{}' -y -f '{}' #", sh_path(&keygen), sh_path(&key));
+        let command = format!(
+            "sleep 3; '{}' -y -f '{}' #",
+            sh_path(&keygen),
+            sh_path(&key)
+        );
         for args in [
             ["config", "remote.origin.url", "ssh://localhost/x.git"],
             ["config", "core.sshCommand", &command],

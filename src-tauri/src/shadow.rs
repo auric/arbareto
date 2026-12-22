@@ -62,7 +62,7 @@ pub(crate) fn parse_name(name: &str) -> Option<(u32, u64)> {
 }
 
 /// The creation time of process `pid`. `Err` holds the `OpenProcess` error. `Ok(None)` is a failed `GetProcessTimes`.
-fn process_created(pid: u32) -> Result<Option<u64>, windows::core::HRESULT> {
+pub(crate) fn process_created(pid: u32) -> Result<Option<u64>, windows::core::HRESULT> {
     // SAFETY: `OpenProcess` returns an owned handle that `CloseHandle` closes below.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
         .map_err(|error| error.code())?;

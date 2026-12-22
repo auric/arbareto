@@ -122,7 +122,7 @@ pub fn open(
         (TerminalChoice::WindowsPowerShell, _) => "powershell.exe",
         (TerminalChoice::GitBash, _) => "git-bash.exe",
     };
-    if can_change_the_command(program, target) {
+    if let Some(program) = refusing_program(program, target) {
         return Outcome::FolderRefused { program };
     }
     match fault(folder) {
@@ -139,20 +139,24 @@ pub fn open(
     }
 }
 
-/// `true` for a WSL name or path that `wt.exe` or `wsl.exe` can read as more than one argument (spec FR-013).
-/// Neither program has an escape for these characters. Windows Terminal quotes an argument only for a space, and it expands
-/// `%NAME%` after that (`AppCommandlineArgs.cpp`, `ConptyConnection.cpp`). `wsl.exe` splits at a space and a tab, reads quotes
-/// only after `--cd`, and gives the rest to the shell of the distro (`WslClient.cpp`).
-fn can_change_the_command(program: &str, target: &Target) -> bool {
+/// The program that can read the WSL name or path as another command (spec FR-013). `wsl.exe` reads both for each choice,
+/// so another choice helps only when the answer is `wt.exe`. Neither program has a safe escape for these characters.
+/// `wt.exe` expands `%NAME%` and splits at `;`. A profile with `elevate: true` drops `\;` and splits a second time
+/// (`ConptyConnection.cpp`, `NewTerminalArgs::ToCommandline`). `wsl.exe` splits at a space and a tab, reads quotes only
+/// after `--cd`, and gives the rest to the shell of the distro (`WslClient.cpp`).
+fn refusing_program(program: &str, target: &Target) -> Option<&'static str> {
     let Target::Wsl { distro, linux_path } = target else {
-        return false;
+        return None;
     };
     // The names that WSL registers (`LxssUserSession.cpp`).
     let name = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-    distro.is_empty()
+    if distro.is_empty()
         || !distro.chars().all(name)
         || linux_path.contains(|c: char| matches!(c, '"' | '\\') || c.is_control())
-        || (program == "wt.exe" && linux_path.contains('%'))
+    {
+        return Some("wsl.exe");
+    }
+    (program == "wt.exe" && linux_path.contains(['%', ';'])).then_some("wt.exe")
 }
 
 fn launch(
@@ -209,10 +213,6 @@ fn launch(
             if program == "wt.exe" {
                 let wsl = fixed("wsl.exe", system_folder.join("wsl.exe"))?;
                 arguments.insert(0, wsl.to_string_lossy().into_owned());
-                // `wt.exe` splits its arguments into commands at each `;` without a backslash.
-                for argument in &mut arguments {
-                    *argument = argument.replace(';', r"\;");
-                }
             }
             // `--cd` carries the folder.
             (arguments, system_folder.to_path_buf())
@@ -329,8 +329,10 @@ mod tests {
         let terminal = TerminalChoice::WindowsTerminal;
         let direct = TerminalChoice::GitBash;
         let paths = [
-            ("/home/me/x%CommonProgramFiles%;touch${IFS}pwned", true),
+            ("/home/me/x%CommonProgramFiles%", true),
             ("/home/me/100%", true),
+            ("/home/me/a;calc.exe", true),
+            ("/home/me/a b;c", true),
             ("/home/me/a\tb", false),
             ("/home/me/a\nb", false),
             ("/home/me/a\u{7f}b", false),
@@ -357,15 +359,15 @@ mod tests {
             }
         };
         for (path, direct_starts) in paths {
-            refused(terminal, "Ubuntu-26.04", path, Some("wt.exe"));
             let program = (!direct_starts).then_some("wsl.exe");
+            refused(terminal, "Ubuntu-26.04", path, program.or(Some("wt.exe")));
             refused(direct, "Ubuntu-26.04", path, program);
         }
         for distro in distros {
-            refused(terminal, distro, "/a", Some("wt.exe"));
+            refused(terminal, distro, "/a", Some("wsl.exe"));
             refused(direct, distro, "/a", Some("wsl.exe"));
         }
-        for path in ["/", "/a b;c", "/$(x)`y`&|<>^!'~*?[z]#", "/Київ 日本"] {
+        for path in ["/", "/a b c", "/$(x)`y`&|<>^!'~*?[z]#", "/Київ 日本"] {
             refused(terminal, "Ubuntu_26.04-x", path, None);
             refused(direct, "Ubuntu_26.04-x", path, None);
         }
@@ -462,7 +464,7 @@ mod tests {
         }
     }
 
-    /// Spec FR-014 and research R2: `wsl.exe` in a new console, or as the command of Windows Terminal with `\;` for each `;`.
+    /// Spec FR-014 and research R2: `wsl.exe` in a new console, or as the command of Windows Terminal.
     #[test]
     fn a_wsl_repository_starts_the_shell_of_its_distro() {
         let pc = Pc::new();
@@ -492,6 +494,10 @@ mod tests {
             assert_eq!(starts[0].current_dir, pc.system);
             assert!(system.searches.borrow().is_empty());
         }
+        let target = Target::Wsl {
+            distro: "Ubuntu-26.04".to_string(),
+            linux_path: "/home/me/a b/Київ".to_string(),
+        };
         let system = Recorder::new();
         assert_eq!(
             pc.open(&system, TerminalChoice::WindowsTerminal, &folder, &target),
@@ -500,7 +506,7 @@ mod tests {
         assert_eq!(
             line(&system.starts.borrow()[0]),
             format!(
-                r#""C:\on path\wt.exe" {} --distribution Ubuntu-26.04 --cd "/home/me/a b\;c/Київ""#,
+                r#""C:\on path\wt.exe" {} --distribution Ubuntu-26.04 --cd "/home/me/a b/Київ""#,
                 pc.system.join("wsl.exe").display()
             )
         );

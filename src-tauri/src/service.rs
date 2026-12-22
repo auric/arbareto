@@ -833,9 +833,7 @@ impl NativeFirst for Service {
         }
         let stores = self.stores.get().ok_or(UNAVAILABLE)?;
         if operation == "setUpdateCheck" {
-            let enabled = update_check::set(env!("ARBARETO_RELEASE_CHANNEL"), payload)?;
-            save_changed(stores, |settings| settings.update_check = enabled)?;
-            return Ok(Some(json!({ "ok": true })));
+            return set_update_check(stores, env!("ARBARETO_RELEASE_CHANNEL"), payload);
         }
         native_answer(
             stores,
@@ -1128,6 +1126,17 @@ fn licence_link(launcher: &dyn Launcher, payload: &Value) -> Result<Option<Value
         "DICTIONARY_UNAVAILABLE",
         json!({ "reason": "link", "url": url }),
     ))
+}
+
+/// Feature 018 contract Δ3 `setUpdateCheck`. `channel` is the build channel.
+fn set_update_check(
+    stores: &Stores,
+    channel: &str,
+    payload: &Value,
+) -> Result<Option<Value>, Ended> {
+    let enabled = update_check::set(channel, payload)?;
+    save_changed(stores, |settings| settings.update_check = enabled)?;
+    Ok(Some(json!({ "ok": true })))
 }
 
 /// Feature 018 plan.md D8: the setting and the build channel decide before any service call. `channel` is the build channel.
@@ -3542,8 +3551,8 @@ mod tests {
             Err(Ended::Rejected("SETTINGS_NOT_SAVED"))
         );
         assert_eq!(
-            save_changed(&shell.stores, |settings| settings.update_check = true),
-            Err("SETTINGS_NOT_SAVED")
+            set_update_check(&shell.stores, "preview", &json!({ "enabled": true })),
+            Err(Ended::Rejected("SETTINGS_NOT_SAVED"))
         );
         assert_eq!(
             send("readToolSettings", json!({})),

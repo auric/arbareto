@@ -514,6 +514,47 @@
       ],
       "title": "Integration"
     },
+    "stopCommits": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "before",
+        "after"
+      ],
+      "additionalProperties": false,
+      "title": "StopCommits"
+    },
+    "abortEnd": {
+      "type": "string",
+      "enum": [
+        "head-moved",
+        "operation-left",
+        "no-operation-left"
+      ]
+    },
     "modeSource": {
       "anyOf": [
         {

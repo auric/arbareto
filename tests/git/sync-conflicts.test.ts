@@ -135,7 +135,9 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
       await withSync(`t045-abort-${copies}`, async (service) => {
         const r = await approved(service, repo);
         const review = await reviewed(service, r, { action: "abort" });
-        expect({ name, plan: review.plan }).toEqual({ name, plan: { remotes: [], operationState: kind === "merge" ? "merging" : "rebasing" } });
+        // The fixture resolves resolved.txt and writes the au, ua, and dd entries after the stop. Without core.fileMode, `git diff` also names the mode conflict of exec.sh.
+        const paths = ["au.txt", "dd.txt", ...(process.platform === "win32" ? ["exec.sh"] : []), "resolved.txt", "ua.txt"];
+        expect({ name, plan: review.plan as object }).toEqual({ name, plan: { remotes: [], operationState: kind === "merge" ? "merging" : "rebasing", ...(name.startsWith("apply") ? {} : { discards: { count: paths.length, paths } }) } });
         const from = service.runner.calls.length;
         const response = await sync(service, r, review.syncReviewToken);
         expect({ name, ...outcome(response), integration: response.result!.integration }).toEqual({ name, ...SUCCEEDED, integration: { state: "done" } });

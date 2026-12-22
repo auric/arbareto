@@ -204,11 +204,12 @@ function batches(paths: readonly string[], ctx: ObserveContext, args: (list: str
 // Plan.md D3 and research.md R4: the untracked-in-the-way check of Discard and Stash. Paths stay byte strings (`latin1`) until an argv or a `fileFacts` entry needs text.
 // Each of `listings` reads candidates in the `--raw -z` form, and the check takes all of them (plan.md D3 notes of 2026-11-06 and 2026-12-05).
 // With `input`, each listing takes commits on stdin and names every path that the step writes. So the check reads no assume-unchanged entry.
+// `replaced` holds unmerged paths that an earlier reset of the step rewrites or removes, so they are not in the way.
 // `ignored` counts the ignored files in the way, which Git replaces (feature 010 research.md R2 P4c). Without `countFolders`, an ignored folder counts as one.
-export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false, input?: Uint8Array): Promise<Fact<{ ignored: number }> | Refused> {
+export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false, input?: Uint8Array, replaced?: ReadonlySet<string>): Promise<Fact<{ ignored: number }> | Refused> {
   const w = ctx.workspace;
   // 001 contract §5 "Deadline outcomes": the reads run at once, so a deadline decides first. The last read gives the assume-unchanged entries (P19).
-  const reads = await Promise.all([...listings, ...(input === undefined ? [assumedArgs()] : [])].map((args) => readOut(ctx, args, STATUS_LISTING_BYTES, input)));
+  const reads = await Promise.all([...listings, ...(input === undefined ? [assumedArgs()] : [])].map((args) => readOut(ctx, args, STATUS_LISTING_BYTES, args.includes("--stdin") ? input : undefined)));
   const end = firstEnd(reads.map((r) => ("limited" in r ? LISTING_LIMIT : "value" in r ? null : r)), isDeadlineStop);
   if (end !== null) return end;
   const outputs = reads.map((r) => ("value" in r ? r.value : new Uint8Array()));
@@ -230,7 +231,7 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
     if (!("value" in listed)) return listed;
     const left = untrackedOf(batch, listed.value, w.objectFormat);
     if (left === "malformed") return MALFORMED;
-    for (const path of left) counted.add(path);
+    for (const path of left) if (!replaced?.has(path)) counted.add(path);
   }
   const ordered = c.paths.filter((path) => counted.has(path));
   if (ordered.length === 0) return { value: { ignored: 0 } };

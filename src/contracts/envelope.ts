@@ -2119,6 +2119,11 @@ export const SyncResult = z
     push: PushResult.optional(),
     counts: z.strictObject({ ahead: Count, behind: Count }).meta({ title: "SyncCounts" }).optional(),
     integration: Integration.optional(),
+    // Feature 017 contract Δ4, Continue and Skip of a pick, a revert, or a rebase that is still in progress: the stopped commit before and after the step.
+    // Equal IDs: Git stops at the same commit. Null: Git names no commit there.
+    stopCommits: z.strictObject({ before: ObjectId.nullable(), after: ObjectId.nullable() }).meta({ title: "StopCommits" }).optional(),
+    // Feature 017 contract Δ4: why an Abort did not return the branch.
+    abortEnd: z.enum(["head-moved", "operation-left", "no-operation-left"]).optional(),
     // Data-model §6. Null: no payload and no configuration value decided.
     modeSource: z.enum(["payload", "branch", "pull", "pull-ff"]).nullable().optional(),
     remedy: SyncRemedy.optional(),
@@ -2150,6 +2155,8 @@ export const SyncResult = z
       (!(PUSH_REJECTED_REASONS as readonly string[]).includes(r.reason ?? "") || PUSHING.includes(r.action)) &&
       ((r.program !== undefined && r.path !== undefined) === (PUTTY_UNAVAILABLE_REASONS as readonly string[]).includes(r.reason ?? "")) &&
       ((r.program === undefined) === (r.path === undefined)) &&
+      (r.stopCommits === undefined || r.action === "continue" || r.action === "skip") &&
+      (r.abortEnd === undefined || (r.action === "abort" && (r.integration?.state === "stopped" || r.integration?.state === "refused"))) &&
       // Feature 017 FR-073: only a conflict action gives Git's text with a stop.
       (r.integration?.state !== "stopped" || r.integration.outputTail === undefined || CONFLICT_ACTIONS.includes(r.action)) &&
       // Feature 010 plan.md D6: only Abort and Continue act on a cherry-pick or a revert. A pull stops only in a merge or a rebase.

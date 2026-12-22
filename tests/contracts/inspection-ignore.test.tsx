@@ -9,7 +9,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { b64, contextMenu, entry, expectChromiumFocus, item, menuItem, openCommitView, pressKey, statusBar, typeInto } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, hoverTooltip, REGISTRATION, settle, succeeded, text, unmountAll, type Call } from "./sync-fake";
+import { answer, button, click, createWorld, hoverTooltip, REGISTRATION, settle, succeeded, text, unmountAll, warmWorkbench, type Call } from "./sync-fake";
 
 // tasks.md T049 (feature 005, WP7). Story US5. Spec FR-034 to FR-046, FR-067, FR-068. Plan D8, D9, D10, D15 ("Ignore editor", "Ignore editor keys", "Ignore editor texts").
 
@@ -23,6 +23,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 const { PREVIEW_PAUSE_MS } = await import("../../src/frontend/state/workbench");
 
 let restoreLayout: () => void = () => {};

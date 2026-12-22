@@ -39,6 +39,8 @@ export type Discovery = { app: InstalledApp } | { skip: string };
 export const PROBE_TIMEOUT_MS = 30_000;
 const PROBE_MAX_BYTES = 16 * 1024 * 1024;
 export const WAIT_MS = 10_000;
+// The time limit of a hook that stops owned applications.
+export const HOOK_LIMIT_MS = 2 * WAIT_MS + PROBE_TIMEOUT_MS;
 
 // App texts that several packaged tests use.
 // `VIEW_OPTIONS` of src/frontend/app/Workbench.tsx: the buttons of the Views control. The Commit view holds the file lists and the message editor (plan.md D15). The History view leaves the UIA tree while it is hidden.
@@ -71,6 +73,24 @@ const quoted = (text: string) => `'${text.replaceAll("'", "''")}'`;
 // The HWND of each Explorer window that Shell.Application lists.
 export function explorerWindows(): number[] {
   return powershellJson("ConvertTo-Json -Compress -InputObject @(@((New-Object -ComObject Shell.Application).Windows() | ForEach-Object { [int64]$_.HWND }))") as number[];
+}
+
+// Explorer opens a reveal in the shell process, and Shell.Application reads the windows of that process. Another user cannot reach either one.
+// Microsoft Learn `GetShellWindow` gives the shell window. CIM `GetOwnerSid` gives the owner of its process.
+// The result is a skip reason only when both SIDs are known and differ. An unknown owner gives null, so the case runs.
+export function shellOwnerSkip(): string | null {
+  const facts = powershellJson(`$u = Add-Type -PassThru -Namespace Arbareto -Name Shell -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetShellWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint id);'
+$id = [uint32]0
+$window = $u::GetShellWindow()
+if ($window -ne [IntPtr]::Zero) { [void]$u::GetWindowThreadProcessId($window, [ref]$id) }
+$owner = $null
+if ($id -ne 0) {
+  $process = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+  if ($null -ne $process) { $r = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid; if ($r.ReturnValue -eq 0) { $owner = $r.Sid } }
+}
+ConvertTo-Json -Compress -InputObject @{ pid = $id; owner = $owner; self = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }`) as { pid: number; owner: string | null; self: string };
+  console.log(`OBSERVATION shell process: ${JSON.stringify(facts)}`);
+  return facts.owner === null || facts.owner === facts.self ? null : `missing capability own-shell: the shell process ${facts.pid} belongs to ${facts.owner}, and the test runs as ${facts.self}`;
 }
 
 const REVEAL_WAIT_MS = 15_000;

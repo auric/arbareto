@@ -6,7 +6,7 @@
 
 import { expect } from "bun:test";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { indexStageArgs, syncRefsArgs } from "../../src/git-service/sync-commands";
+import { indexStageArgs, restoredPathsArgs, syncRefsArgs } from "../../src/git-service/sync-commands";
 import type { RecordedCall } from "./bun-runner";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
@@ -135,11 +135,13 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
       await withSync(`t045-abort-${copies}`, async (service) => {
         const r = await approved(service, repo);
         const review = await reviewed(service, r, { action: "abort" });
-        expect({ name, plan: review.plan }).toEqual({ name, plan: { remotes: [], operationState: kind === "merge" ? "merging" : "rebasing" } });
+        // The fixture resolves resolved.txt and writes the au, ua, and dd entries after the stop. Without core.fileMode, `git diff` also names the mode conflict of exec.sh.
+        const paths = ["au.txt", "dd.txt", ...(process.platform === "win32" ? ["exec.sh"] : []), "resolved.txt", "ua.txt"];
+        expect({ name, plan: review.plan as object }).toEqual({ name, plan: { remotes: [], operationState: kind === "merge" ? "merging" : "rebasing", ...(name.startsWith("apply") ? {} : { discards: { count: paths.length, paths } }) } });
         const from = service.runner.calls.length;
         const response = await sync(service, r, review.syncReviewToken);
         expect({ name, ...outcome(response), integration: response.result!.integration }).toEqual({ name, ...SUCCEEDED, integration: { state: "done" } });
-        expect({ name, calls: integrateCalls(service, from).map((c) => c.arguments) }).toEqual({ name, calls: [["--no-lazy-fetch", kind, "--abort"]] });
+        expect({ name, calls: integrateCalls(service, from).map((c) => c.arguments) }).toEqual({ name, calls: [["--no-lazy-fetch", ...(kind === "merge" ? ["-c", "submodule.recurse=false"] : []), kind, "--abort"]] });
       });
       gitRun(h, oracle, [kind, "--abort"], { env: INTEGRATE_ENV });
       expect({ name, state: stateOf(h, repo) }).toEqual({ name, state: stateOf(h, oracle) });
@@ -299,7 +301,8 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
     await withSync("t045-skip", async (service) => {
       const r = await approved(service, f.repo);
       const review = await reviewed(service, r, { action: "skip" });
-      expect(review.plan).toEqual({ remotes: [], operationState: "rebasing", skippedCommit: { objectId: f.stopped, subject: "step a" } });
+      // The patch of step b is left, and no commit names its files.
+      expect(review.plan as object).toEqual({ remotes: [], operationState: "rebasing", laterUnchecked: true, skippedCommit: { objectId: f.stopped, subject: "step a" } });
       const response = await sync(service, r, review.syncReviewToken);
       expect({ ...outcome(response), integration: response.result!.integration }).toEqual({ ...SUCCEEDED, integration: { state: "done" } });
     });
@@ -511,7 +514,7 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
         const requestId = sendSync(service, r, review.syncReviewToken);
         const response = await service.response<SyncResult>(requestId);
         expect({ kind, ...outcome(response), integration: response.result!.integration }).toEqual({ kind, ...SUCCEEDED, integration: { state: "done" } });
-        expect({ kind, calls: integrateCalls(service, from).map((c) => c.arguments) }).toEqual({ kind, calls: [["--no-lazy-fetch", kind, "--abort"]] });
+        expect({ kind, calls: integrateCalls(service, from).map((c) => c.arguments) }).toEqual({ kind, calls: [["--no-lazy-fetch", "-c", "submodule.recurse=false", kind, "--abort"]] });
         expect({ kind, phases: [...new Set(phasesOf(service, requestId))].filter((p) => p?.startsWith("sync-")) }).toEqual({ kind, phases: [PHASE[kind]] });
       });
       gitRun(h, oracle, [kind, "--abort"], { env: INTEGRATE_ENV });
@@ -679,11 +682,13 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
       const r = await approved(service, repo);
       const review = await reviewed(service, r, { action: "abort" });
       const isArgs = (args: readonly string[]) => (call: { arguments: readonly string[] }) => call.arguments.length === args.length && call.arguments.every((a, i) => a === args[i]);
-      const [index, refs] = [isArgs(indexStageArgs()), isArgs(syncRefsArgs())];
+      const [index, refs, restored] = [isArgs(indexStageArgs()), isArgs(syncRefsArgs()), isArgs(restoredPathsArgs(null, false, true, "sha1"))];
       const from = service.runner.calls.length;
-      const release = siblingDeadline(service, index, refs);
+      // The new review of the run reads the index too, and it ends with the `restored` read. The target is the index read after it.
+      const release = siblingDeadline(service, (call) => index(call) && service.runner.calls.slice(from).some(restored), refs);
       const response = await sync(service, r, review.syncReviewToken).finally(release);
-      const own = service.runner.calls.slice(from).filter((c) => c.operationId === response.operationId);
+      const run = service.runner.calls.slice(from).filter((c) => c.operationId === response.operationId);
+      const own = run.slice(run.findIndex(restored));
       const endOf = (call: RecordedCall | undefined) => call?.exit?.deadline ?? (call?.exit?.exitCode === null ? "closed" : String(call?.exit?.exitCode));
       const exits = [own.find(index), own.find(refs)].map(endOf);
       console.log(`OBSERVATION T399: abort exits=${exits.join(",")} state=${response.state} code=${response.code}`);

@@ -8,7 +8,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, rmSync } from "node:fs";
 import { printOrigin } from "../origin";
-import { exitReason, matchesDestination, overlaps, samePath, readOnlyOf, refspecDestination, urlRefusal, type RemotesState } from "../../src/git-service/remotes";
+import { samePath } from "../../src/contracts/remote-names";
+import { exitReason, matchesDestination, overlaps, readOnlyOf, refspecDestination, urlRefusal, type RemotesState } from "../../src/git-service/remotes";
 import { parseConfigListing } from "../../src/git-service/trust";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
@@ -633,6 +634,57 @@ describeGit("remote-change: Rename and Remove (T012)", () => {
       const token = rowOf(await list(service, r), "origin").token;
       expect(refusal(await review(service, r, { action: "remote-change", remote: "origin", token, change: { kind: "rename", name: "fork" } }))).toEqual(unavailable("remote-refs-exist"));
       expect(state(f)).toEqual(before);
+    });
+  }, TIMEOUT_MS);
+
+  // Git stores the refs of both names at one path. Control mutation: compare the names as on a case-sensitive file system.
+  caseTest("T046", "spec FR-012: Add and Rename to fork or fork/x beside Fork refuse with remote-name-overlap; Git's own Add on a copy lets a fork ref overwrite the Fork ref", [...SHELL, "windows-path-rules"], async () => {
+    const f = fixture("t046-add-case");
+    for (const name of ["origin", "Fork"]) git(f, ["remote", "add", "--", name, "https://example.invalid/o.git"]);
+    const c = copyOf(f);
+    git(c, ["update-ref", "refs/remotes/Fork/main", head(c)]);
+    git(c, ["remote", "add", "--", "fork", "https://example.invalid/f.git"]);
+    git(c, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "later"]);
+    git(c, ["update-ref", "refs/remotes/fork/main", head(c)]);
+    expect(gitOut(c.h, c.repo, ["rev-parse", "refs/remotes/Fork/main"]).trim()).toBe(head(c));
+    const before = state(f);
+    await withSync("t046-add-case", async (service) => {
+      const r = await register(service, f.repo);
+      const token = rowOf(await list(service, r), "origin").token;
+      for (const name of ["fork", "fork/x"]) {
+        expect({ name, ...refusal(await review(service, r, { action: "remote-change", change: { kind: "add", name, url: "https://example.invalid/f.git" } })) }).toEqual({ name, ...unavailable("remote-name-overlap") });
+        expect({ name, ...refusal(await review(service, r, { action: "remote-change", remote: "origin", token, change: { kind: "rename", name } })) }).toEqual({ name, ...unavailable("remote-name-overlap") });
+      }
+      expect(state(f)).toEqual(before);
+      // The `reftable` format keeps the names apart.
+      git(f, ["refs", "migrate", "--ref-format=reftable"]);
+      expect((await changed(service, r, null, { kind: "add", name: "fork", url: "https://example.invalid/f.git" })).response.state).toBe("succeeded");
+    });
+  }, TIMEOUT_MS);
+
+  // Control mutation: check the refs for Add too in `pathConflict`.
+  caseTest("T046", "spec FR-012: Add of c beside leftover refs of c equals Git's own command on a copy", SHELL, async () => {
+    const f = fixture("t046-add-left");
+    git(f, ["update-ref", "refs/remotes/c/main", head(f)]);
+    const c = copyOf(f);
+    git(c, ["remote", "add", "--", "c", "https://example.invalid/c.git"]);
+    await withSync("t046-add-left", async (service) => {
+      const r = await register(service, f.repo);
+      expect((await changed(service, r, null, { kind: "add", name: "c", url: "https://example.invalid/c.git" })).response.state).toBe("succeeded");
+      expect(state(f)).toEqual(state(c));
+    });
+  }, TIMEOUT_MS);
+
+  // Control mutation: keep the renamed remote in the name search of `pathConflict`.
+  caseTest("T046", "spec FR-012: Rename of Fork without refs to fork/x is no overlap with Fork itself and equals Git's own command on a copy", [...SHELL, "windows-path-rules"], async () => {
+    const f = fixture("t046-self-case");
+    git(f, ["remote", "add", "--", "Fork", "https://example.invalid/f.git"]);
+    const c = copyOf(f);
+    git(c, ["remote", "rename", "--", "Fork", "fork/x"]);
+    await withSync("t046-self-case", async (service) => {
+      const r = await register(service, f.repo);
+      expect((await changed(service, r, "Fork", { kind: "rename", name: "fork/x" })).response.state).toBe("succeeded");
+      expect(state(f)).toEqual(state(c));
     });
   }, TIMEOUT_MS);
 

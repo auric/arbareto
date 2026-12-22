@@ -17,7 +17,7 @@ import { printOrigin } from "../origin";
 import { languageFixture } from "../support/language-fixture";
 import { MOD, showReferences, type Cdp } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, COMMIT_VIEW } from "./installed-app";
+import { appEnv, COMMIT_VIEW, HOOK_LIMIT_MS } from "./installed-app";
 import {
   ACTION_WAIT_MS,
   browserVersion,
@@ -284,7 +284,7 @@ describe.skipIf(process.platform !== "win32")("T042 packaged spell check budgets
       s.app.stop();
     }
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
 

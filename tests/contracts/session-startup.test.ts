@@ -5,11 +5,11 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { printOrigin } from "../origin";
-import { PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES } from "../../src/contracts/limits";
+import { PUBLIC_FRAME_BODY_BYTES } from "../../src/contracts/limits";
 import { isWindows, NATIVE } from "../../src/contracts/native-path";
 import { isChannelPath } from "../../src/contracts/operations";
 import type { GitCall, GitExit, GitRunner } from "../../src/git-service/git-runner";
-import { createSession, type SessionOptions } from "../../src/git-service/session";
+import { createSession, STARTUP_FRAMES, type SessionOptions } from "../../src/git-service/session";
 
 printOrigin("../../src/contracts/limits.ts", import.meta.dir);
 printOrigin("../../src/contracts/native-path.ts", import.meta.dir);
@@ -142,10 +142,10 @@ startupTest(
 );
 
 startupTest(
-  `the startup gate holds ${PENDING_READS_GLOBAL} public frames and rejects the rest with SERVICE_UNAVAILABLE after the requestId claim`,
+  `the startup gate holds ${STARTUP_FRAMES} public frames and rejects the rest with SERVICE_UNAVAILABLE after the requestId claim`,
   async () => {
     const { responses, getEnvironment, responseFor } = startSession({ identities: never });
-    const held = Array.from({ length: PENDING_READS_GLOBAL }, () => getEnvironment());
+    const held = Array.from({ length: STARTUP_FRAMES }, () => getEnvironment());
     expect(responses).toEqual([]);
     const extra = getEnvironment();
     expect(responses).toEqual([{ requestId: extra, state: "rejected", code: "SERVICE_UNAVAILABLE" }]);
@@ -164,7 +164,7 @@ startupTest(
   "a held oversize frame counts toward the cap and gets FRAME_LIMIT when the gate opens",
   async () => {
     const { responses, send, sessionId, getEnvironment, responseFor } = startSession({ identities: never });
-    const held = Array.from({ length: PENDING_READS_GLOBAL - 1 }, () => getEnvironment());
+    const held = Array.from({ length: STARTUP_FRAMES - 1 }, () => getEnvironment());
     const pad = "a".repeat(PUBLIC_FRAME_BODY_BYTES);
     send({ kind: "public", request: { version: 1, sessionId, requestId: crypto.randomUUID(), operation: "getEnvironment", payload: {}, pad } });
     expect(responses).toEqual([]);

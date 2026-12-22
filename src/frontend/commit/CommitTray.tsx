@@ -109,6 +109,8 @@ export type CommitTrayProps = {
   /** Why Push cannot run, or null (feature 003 FR-017). */
   pushReason?: string | null;
   operationState?: WorkspaceSnapshot["operationState"];
+  /** Feature 023 spec FR-043: a rebase stopped to edit a commit. */
+  editStop?: boolean;
   /** Feature 004 FR-098: the Amend last commit state of the window session. Without it, the tray shows no check box. */
   amend?: { value: Amend | null; onChange(next: Amend | null): void };
   /** Feature 006 plan.md D8: the spell check of the message editor. Without it, the editor shows no marks and no chip. */
@@ -157,8 +159,9 @@ function amendPushText(result: unknown): string {
   return r === true ? AMEND_PUSH_HELD : r === "unknown" ? AMEND_PUSH_UNKNOWN : unknownFormText("Commit");
 }
 /** FR-098: the box is unavailable for an unborn branch and while a merge, a rebase, a cherry-pick, or a revert is in progress (feature 010 plan.md D6). The second reason is quiet (FR-105). */
-export function amendReason(head: Head | null, operationState: WorkspaceSnapshot["operationState"] | undefined): string | null {
+export function amendReason(head: Head | null, operationState: WorkspaceSnapshot["operationState"] | undefined, editStop = false): string | null {
   if (head?.state === "unborn") return AMEND_UNBORN;
+  if (editStop) return EDIT_STOP;
   return operationState !== undefined && IN_APP_STATES.includes(operationState) ? BLOCKED_TEXT.operation : null;
 }
 
@@ -185,7 +188,9 @@ const noSubscribe = () => () => {};
 const noValue = () => null;
 
 /** The reason of a block. It comes before the trust reason. */
-const blockReason = (blocked: Blocked | undefined): string | null => (runningBlock(blocked) ? RUNNING_REASON : blocked ? BLOCKED_TEXT[blocked] : null);
+const blockReason = (blocked: Blocked | undefined, editStop = false): string | null => (runningBlock(blocked) ? RUNNING_REASON : blocked === "operation" && editStop ? EDIT_STOP : blocked ? BLOCKED_TEXT[blocked] : null);
+/** Feature 023 spec FR-043: `commit.ts` refuses a commit at an Edit stop. Continue amends the stopped commit. */
+const EDIT_STOP = "Continue the rebase to amend the stopped commit with the staged changes.";
 
 /** plan.md Commit row: the visible reason that disables Commit, or null. An amend without staged changes changes only the message (FR-099). `option`: the feature 020 reason of the author field or the unchanged template. */
 function disableReason(props: CommitTrayProps, composing: boolean, option: string | null): string | null {
@@ -194,7 +199,7 @@ function disableReason(props: CommitTrayProps, composing: boolean, option: strin
   // Feature 020 data-model §2: a fixup sends no message, and a squash text can be empty.
   const kind = targetOf(props)?.kind;
   return (
-    blockReason(blocked) ??
+    blockReason(blocked, props.editStop) ??
     props.trustReason ??
     (status === "incomplete" ? BLOCKED_TEXT.incomplete : null) ??
     (status === "loading" || snapshotId === null || target === null ? BLOCKED_TEXT.loading : null) ??
@@ -589,7 +594,7 @@ export function CommitTray(props: CommitTrayProps) {
   }
 
   // FR-098: checking loads the HEAD message through `reviewCommit` with `amend` (contract Δ3). Clearing shows the draft again.
-  const amendBlock = amendReason(head, props.operationState);
+  const amendBlock = amendReason(head, props.operationState, props.editStop);
   async function toggleAmend(checked: boolean) {
     const box = props.amend;
     if (box === undefined || props.session.value.checking?.()) return;

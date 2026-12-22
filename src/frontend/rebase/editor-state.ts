@@ -21,6 +21,8 @@ export type EditorState = {
   rows: Rows;
   /** Changed message texts by `Field.draft`. A text stays when its field hides, so an action change never loses it. */
   drafts: ReadonlyMap<string, string>;
+  /** The keys of `drafts` in the order of typing. */
+  typed: readonly string[];
   /** The `Field.draft` keys of the shown groups whose "made again" note the user saw. */
   seen: ReadonlySet<string>;
   autosquash: boolean;
@@ -47,7 +49,7 @@ const sameRows = (a: Rows, b: Rows) => a === b || (a.length === b.length && a.ev
 export function openEditor(range: RebaseRange): EditorState {
   const autosquash = range.autoSquash?.value === true && range.autosquashOrder !== null;
   const rows = autosquash ? range.autosquashOrder! : commitOrder(range);
-  return { range, opening: rows, baseline: rows, rows, drafts: new Map(), seen: new Set(), autosquash, rebaseMerges: false, confirmPublished: false, active: rows[0]!.oid };
+  return { range, opening: rows, baseline: rows, rows, drafts: new Map(), typed: [], seen: new Set(), autosquash, rebaseMerges: false, confirmPublished: false, active: rows[0]!.oid };
 }
 
 /** The list differs from its opening state (FR-017). */
@@ -68,35 +70,48 @@ const groupKey = (rows: Rows, group: Group) => {
   return `${PREFIX}${[rows[group.head]!.oid, ...giving.sort()].join(" ")}`;
 };
 
-/** The drafts of the shown groups go last, so the order of `drafts` is the order of the last use. A group that leaves the list shows its note again. */
+/** The draft key of the message field of a group, or null when the group has no field. */
+const draftOf = (rows: Rows, group: Group) => (group.squash ? groupKey(rows, group) : rows[group.head]!.action === "reword" ? `reword ${rows[group.head]!.oid}` : null);
+const oidsOf = (draft: string) => draft.slice(draft.indexOf(" ") + 1).split(" ");
+/** Each shown field with the actions that give its message. */
+const shownFields = (rows: Rows) =>
+  new Map(groupsOf(rows).flatMap((group) => {
+    const draft = draftOf(rows, group);
+    return draft === null ? [] : [[draft, [group.head, ...group.folds].map((i) => rows[i]!.action).filter((action) => action !== "fixup").join(" ")] as const];
+  }));
+
+/** The drafts of the shown fields go last, so the order of `drafts` is the order of the last use. A field that leaves the list or takes other actions shows its note again. */
 function withRows(s: EditorState, rows: Rows): EditorState {
   if (s.drafts.size === 0 && s.seen.size === 0) return { ...s, rows };
   const drafts = new Map(s.drafts);
-  const shown = groupsOf(rows).filter((group) => group.squash).map((group) => groupKey(rows, group));
-  for (const key of shown) {
+  const before = shownFields(s.rows);
+  const shown = shownFields(rows);
+  for (const key of shown.keys()) {
     const text = drafts.get(key);
     if (text === undefined) continue;
     drafts.delete(key);
     drafts.set(key, text);
   }
-  return { ...s, rows, drafts, seen: new Set(shown.filter((key) => s.seen.has(key))) };
+  return { ...s, rows, drafts, seen: new Set([...shown].filter(([key, actions]) => s.seen.has(key) && before.get(key) === actions).map(([key]) => key)) };
 }
 
-/**
- * The typed text that a group without its own draft continues. `from` is the last used text of the same head, when the group holds all its commits and no later text shares one.
- * `lost` tells that a typed text of these commits is not in the message.
- */
-function inherited(drafts: EditorState["drafts"], key: string): { from: { oids: ReadonlySet<string>; text: string } | null; lost: boolean } {
-  const oidsOf = (draft: string) => draft.slice(PREFIX.length).split(" ");
+/** The key of the typed text that a group without its own draft continues: the last used text of the same head, when the group holds all its commits and no later text shares one. */
+function inherited(drafts: EditorState["drafts"], key: string): string | null {
   const oids = oidsOf(key);
   const now = new Set(oids);
-  const near = [...drafts].filter(([draft]) => draft.startsWith(PREFIX)).map(([draft, text]) => ({ list: oidsOf(draft), text })).filter(({ list }) => list.some((oid) => now.has(oid)));
+  const near = [...drafts.keys()].filter((draft) => draft !== key && draft.startsWith(PREFIX)).map((draft) => ({ draft, list: oidsOf(draft) })).filter(({ list }) => list.some((oid) => now.has(oid)));
   const at = near.findLastIndex(({ list }) => list[0] === oids[0]);
-  if (at < 0) return { from: null, lost: near.length > 0 };
+  if (at < 0 || !near[at]!.list.every((oid) => now.has(oid))) return null;
   const base = new Set(near[at]!.list);
-  const later = near.slice(at + 1);
-  if (!near[at]!.list.every((oid) => now.has(oid)) || later.some(({ list }) => list.some((oid) => base.has(oid)))) return { from: null, lost: true };
-  return { from: { oids: base, text: near[at]!.text }, lost: near.some(({ list }) => list.some((oid) => now.has(oid) && !base.has(oid))) };
+  return near.slice(at + 1).some(({ list }) => list.some((oid) => base.has(oid))) ? null : near[at]!.draft;
+}
+
+/** A typed text of these commits is not in the message. `held` is the draft that the message holds. The user saw each older text of its commits, or the note of it, before that draft. */
+function lostText(typed: EditorState["typed"], key: string, held: string | null): boolean {
+  const now = new Set(oidsOf(key));
+  const base = new Set(held === null ? [] : oidsOf(held));
+  const since = held === null ? -1 : typed.indexOf(held);
+  return typed.some((draft, i) => draft !== held && oidsOf(draft).some((oid) => now.has(oid) && (i > since || !base.has(oid))));
 }
 
 export function editorReducer(s: EditorState, event: EditorEvent): EditorState {
@@ -117,18 +132,20 @@ export function editorReducer(s: EditorState, event: EditorEvent): EditorState {
       const drafts = new Map(s.drafts);
       drafts.delete(event.draft);
       if (event.text !== event.prefill) drafts.set(event.draft, event.text);
-      return { ...s, drafts, seen: new Set(s.seen).add(event.draft) };
+      const typed = s.typed.filter((draft) => draft !== event.draft);
+      if (drafts.has(event.draft)) typed.push(event.draft);
+      return { ...s, drafts, typed, seen: new Set(s.seen).add(event.draft) };
     }
     case "opened":
       return { ...s, seen: new Set(s.seen).add(event.draft) };
     case "autosquash": {
       const rows = event.on ? s.range.autosquashOrder! : commitOrder(s.range);
-      return { ...s, autosquash: event.on, rows, baseline: rows, drafts: new Map(), seen: new Set() };
+      return { ...s, autosquash: event.on, rows, baseline: rows, drafts: new Map(), typed: [], seen: new Set() };
     }
     case "rebaseMerges": {
       const baseline = commitOrder(s.range);
       if (!event.on || fitsMerges(s)) return { ...s, rebaseMerges: event.on, autosquash: false, baseline };
-      return { ...s, rebaseMerges: true, autosquash: false, rows: baseline, baseline, drafts: new Map(), seen: new Set() };
+      return { ...s, rebaseMerges: true, autosquash: false, rows: baseline, baseline, drafts: new Map(), typed: [], seen: new Set() };
     }
     case "confirmPublished":
       return { ...s, confirmPublished: event.on };
@@ -139,19 +156,26 @@ export function editorReducer(s: EditorState, event: EditorEvent): EditorState {
 export type Field = { oid: string; draft: string; group: Group; prefill: string; remade: boolean };
 
 /** The message fields of the rows. Each call keeps only the prefills of its own groups, so a key press rebuilds at most the changed groups. */
-export function createFields(byId: CommitMap): (s: Pick<EditorState, "rows" | "drafts" | "seen">) => Field[] {
+export function createFields(byId: CommitMap): (s: Pick<EditorState, "rows" | "drafts" | "typed" | "seen">) => Field[] {
   let kept = new Map<string, string>();
   const messageOf = (oid: string) => byId.get(oid)!.message;
-  return ({ rows, drafts, seen }) => {
+  return ({ rows, drafts, typed, seen }) => {
     const next = new Map<string, string>();
     const fields: Field[] = [];
     for (const group of groupsOf(rows)) {
       const head = rows[group.head]!;
+      const draft = draftOf(rows, group);
+      if (draft === null) continue;
+      const own = drafts.has(draft);
       if (group.squash) {
         // Git combines the reworded message of a Reword head.
-        const reworded = head.action === "reword" ? drafts.get(`reword ${head.oid}`) : undefined;
-        const draft = groupKey(rows, group);
-        const { from, lost } = drafts.has(draft) ? { from: null, lost: false } : inherited(drafts, draft);
+        const reword = `reword ${head.oid}`;
+        const reworded = head.action === "reword" ? drafts.get(reword) : undefined;
+        const base = inherited(drafts, draft);
+        const from = base === null ? null : { oids: new Set(oidsOf(base)), text: drafts.get(base)! };
+        // A "Fixup, use message" before each Squash replaces the message of the head.
+        const replaced = group.folds.map((i) => rows[i]!.action).find((action) => action !== "fixup") === "fixup-c";
+        const held = own ? draft : (base ?? (reworded === undefined || replaced ? null : reword));
         const signature = JSON.stringify([from?.text, reworded, ...[group.head, ...group.folds].map((i) => rows[i])]);
         // The typed text holds a Squash already, so a joining "Fixup, use message" adds its message as a Squash does.
         const joining = from === null ? group : { ...group, folds: group.folds.filter((i) => !from.oids.has(rows[i]!.oid)) };
@@ -159,8 +183,8 @@ export function createFields(byId: CommitMap): (s: Pick<EditorState, "rows" | "d
         const first = from?.text ?? reworded ?? messageOf(head.oid);
         const prefill = kept.get(signature) ?? groupMessage(parts, joining, (oid) => (oid === head.oid ? first : messageOf(oid)));
         next.set(signature, prefill);
-        fields.push({ oid: rows[group.end]!.oid, draft, group, prefill, remade: lost && !seen.has(draft) });
-      } else if (head.action === "reword") fields.push({ oid: head.oid, draft: `reword ${head.oid}`, group, prefill: messageOf(head.oid), remade: false });
+        fields.push({ oid: rows[group.end]!.oid, draft, group, prefill, remade: !seen.has(draft) && lostText(typed, draft, held) });
+      } else fields.push({ oid: head.oid, draft, group, prefill: messageOf(head.oid), remade: !seen.has(draft) && lostText(typed, draft, own ? draft : null) });
     }
     kept = next;
     return fields;

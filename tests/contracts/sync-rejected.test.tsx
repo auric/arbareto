@@ -138,7 +138,7 @@ describe("push-rejected notice across a pull that stops", () => {
   const workspace = (world: Bed["world"], state: keyof typeof STOPS | "normal", branch: string | null = "refs/heads/main", behind = 0) => {
     if (state === "normal") Object.assign(world.branches[0]!, { objectId: oid(4), track: { state: "counts", ahead: 2, behind } });
     Object.assign(world, state === "normal" ? { operationState: "normal", head: { state: "branch", target: "refs/heads/main", oid: oid(4) } } : STOPS[state]);
-    const rebase = { kind: "stopped", stopped: null, step: null, own: false, planPresent: false, ...(branch === null ? {} : { branch }) };
+    const rebase = { kind: "stopped", stopped: { oid: oid(5), title: "s" }, step: null, own: false, planPresent: false, ...(branch === null ? {} : { branch }) };
     world.answers.readWorkspace = () => succeeded({ ...snapshot(world), ...(state === "rebasing" ? { rebase } : {}) });
   };
   async function stopped(from: "notice" | "toolbar", state: keyof typeof STOPS, branch?: string | null) {
@@ -175,7 +175,7 @@ describe("push-rejected notice across a pull that stops", () => {
     expect(actions()).toEqual(REJECTED_ACTIONS);
     await click(button("Skip…", band()));
     await review(double, "skip", { operationState: "rebasing", skippedCommit: { objectId: oid(5), subject: "s" } });
-    await click(button("Skip commit", document.querySelector('[role="dialog"]')!));
+    await click(button("Skip step", document.querySelector('[role="dialog"]')!));
     workspace(world, "normal");
     await reply(double, "skip", { state: "done" });
     await settle();

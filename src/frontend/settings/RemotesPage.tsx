@@ -7,6 +7,7 @@ import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type Keyb
 import type { z } from "zod";
 import type { RemotesView } from "../../contracts/envelope";
 import { REMOTE_SOURCES, type RemoteSource } from "../../contracts/errors";
+import { nestedNames } from "../../contracts/remote-names";
 import type { ConfigScope } from "../../contracts/operations";
 import { OutputTail, useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
@@ -16,7 +17,7 @@ import { IconButton } from "../components/icon-button";
 import { RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
 import { AlertConfirm } from "../changes/RevertConfirm";
-import { isObject } from "../lib/utils";
+import { isObject, isPlainName } from "../lib/utils";
 import { itemReasons, readOnlyReason, readOnlyText, type RemoteStart } from "./remote-texts";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, SYNC_TRUST, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
@@ -88,7 +89,7 @@ const T = {
   password: "Remove the password from the URL. Arbareto does not store passwords in Git configuration.",
   stale: "The remote changed outside Arbareto. Review the new values.",
   missing: "This remote no longer exists.",
-  renameBlocked: "Rename is not available. The remote has fetch settings that Git does not rename. Use the command in a terminal.",
+  renameBlocked: "Rename is not available. The remote has fetch settings that Git does not rename.",
   renameCommand: (name: string) => `git remote rename -- ${name} <new name>`,
   inProgress: "Wait for the merge, rebase, cherry-pick, or revert to end.",
   failed: "Git could not change the remote. Git output:",
@@ -111,7 +112,8 @@ const T = {
   pruned: (n: number, remote: string) => `Pruned ${count(n)} remote-tracking branches of ${remote}.`,
   pruneStale: "The remote-tracking branches changed since the check. Nothing was deleted. Select Prune… again.",
   pruneOutside: "Prune is not available. The fetch settings of this remote write outside remote-tracking branches. Use a terminal.",
-  pruneTooMany: "More than 5,000 branches to prune. Use the command in a terminal.",
+  pruneTooMany: "More than 5,000 branches to prune.",
+  useCommand: "Use the command in a terminal.",
   pruneCommand: (remote: string) => `git remote prune -- ${remote}`,
   prunePartial: (n: number, total: number) => `Git did not finish. ${count(n)} of ${count(total)} branches are gone.`,
   pruneApplying: (remote: string) => `Deleting remote-tracking branches of ${remote}…`,
@@ -144,6 +146,9 @@ type FormKind = "add" | "set-url" | "set-push-url" | "rename";
 type Form = { kind: FormKind; remote: Row | null; name: string; url: string; refusal: string | null; output: string | null };
 /** `remote` places the line under that row. Null, or a remote that left the list: the line shows below the list. */
 type Notice = { remote: string | null; text: string; command?: string; output?: string };
+
+/** The notice with its command. A remote name that a shell can read as more than text gets no command. */
+const withCommand = (remote: string, text: string, command: string): Notice => (isPlainName(remote) ? { remote, text: `${text} ${T.useCommand}`, command } : { remote, text });
 type Prune = { state: "checking"; remote: string; operationId: string | null } | { state: "confirm"; remote: string; planId: string; candidates: string[] } | { state: "applying"; remote: string };
 type Removal = { row: Row; token: string; trackingCount: number; upstreamOf: string[]; pushDefault: boolean; otherPushDefault: string[] };
 
@@ -167,18 +172,19 @@ const tokenOf = (response: BridgeResponse): string | null => {
   return response.state === "succeeded" && typeof token === "string" ? token : null;
 };
 
-/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. For a rename, M can be the renamed remote (service `overlaps`). */
-const overlapOf = (names: readonly string[], name: string) => names.find((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`)) ?? null;
+/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. For a rename, M can be the renamed remote (service `overlaps`).
+ * Else the other name that the service refused as one path on a case-insensitive file system (service `pathConflict`). */
+const overlapOf = (names: readonly string[], name: string, renamed: string | null) => names.find((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`)) ?? names.find((m) => m !== renamed && nestedNames(m, name)) ?? null;
 
-/** The approved text of a `remote-change` refusal (plan.md "Refusals"), or the 004 code form. `url` is the URL that the request sent. */
-function refusalOf(response: BridgeResponse, names: readonly string[], name: string, url?: string): string {
+/** The approved text of a `remote-change` refusal (plan.md "Refusals"), or the 004 code form. `url` is the URL that the request sent. `renamed` is the remote of a Rename. */
+function refusalOf(response: BridgeResponse, names: readonly string[], name: string, url?: string, renamed: string | null = null): string {
   const reason = reasonOf(response);
   if (response.code === "OPERATION_IN_PROGRESS") return T.inProgress;
   if (response.code === "STALE_REVIEW" && reason === "stale-remote") return T.stale;
   if (reason === "remote-exists") return T.exists;
   if (reason === "remote-missing") return T.missing;
   if (response.code === "WORKBENCH_UNAVAILABLE") {
-    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name) : null;
+    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name, renamed) : null;
     if (overlap !== null) return T.overlap(overlap);
     if (reason === "remote-name-case") return T.nameCase(name);
     if (reason === "remote-refs-exist") return T.refsExist;
@@ -323,7 +329,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
 
   function openForm(kind: FormKind, r: Row | null) {
     setNotice(null);
-    if (kind === "rename" && r?.renameBlocked === "custom-fetch-refspec") return setNotice({ remote: r.name, text: T.renameBlocked, command: T.renameCommand(r.name) });
+    if (kind === "rename" && r?.renameBlocked === "custom-fetch-refspec") return setNotice(withCommand(r.name, T.renameBlocked, T.renameCommand(r.name)));
     const urls = kind === "set-push-url" ? (r?.pushUrls ?? []) : (r?.fetchUrls ?? []);
     const shown = urls.length === 1 && !urls[0]!.hasUserInfo && urls[0]!.helper === null ? urls[0]!.text : "";
     setForm({ kind, remote: r, name: "", url: kind === "set-url" || kind === "set-push-url" ? shown : "", refusal: null, output: null });
@@ -344,7 +350,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.kind === "rename" ? undefined : f.url), output: null });
+        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.kind === "rename" ? undefined : f.url, f.kind === "rename" ? f.remote!.name : null), output: null });
       }
       setForm(null);
       const subject = f.kind === "add" ? f.name : f.remote!.name;
@@ -423,7 +429,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       setPrune(null);
       if (check.state === "empty") return setNotice({ remote, text: T.pruneEmpty(remote) });
       if (check.reason === "prune-outside-remote-tracking") return setNotice({ remote, text: T.pruneOutside });
-      if (check.reason === "prune-too-many") return setNotice({ remote, text: T.pruneTooMany, command: T.pruneCommand(remote) });
+      if (check.reason === "prune-too-many") return setNotice(withCommand(remote, T.pruneTooMany, T.pruneCommand(remote)));
       setNotice({ remote, text: T.pruneFailed(remote) });
     });
 

@@ -201,7 +201,7 @@ async function started() {
 describe("rows at rest (FR-077)", () => {
   test("the first read lists the rows with one review that starts no update, and the group shows the loading text while it waits", async () => {
     const { double } = await mount({ listed: null });
-    expect(double.of("reviewSubmodules").map((c) => c.args.slice(0, 2))).toEqual([[TARGET, { snapshotId: SNAPSHOT }]]);
+    expect(double.of("reviewSubmodules").map((c) => c.args.slice(0, 2))).toEqual([[{ ...TARGET, background: true }, { snapshotId: SNAPSHOT }]]);
     expect(text(group().querySelector('[data-slot="list-loading"]')!)).toBe("Arbareto reads the submodules.");
     expect(rows()).toHaveLength(0);
     await answer(double.pending("reviewSubmodules"), reviewed());
@@ -233,6 +233,26 @@ describe("rows at rest (FR-077)", () => {
     expect(rows().map((r) => r.dataset.path)).toEqual(["libs/a", "vendor/b"]);
     expect(view.double.of("updateSubmodules")).toHaveLength(1);
   });
+
+  for (const late of ["rows", "a failure"] as const) {
+    test(`a list that was sent before the last review and ends after it with ${late} changes nothing; the next list shows its rows`, async () => {
+      const view = await mount({ listed: null });
+      const list = view.double.pending("reviewSubmodules")!;
+      await view.read(fixtureId(3));
+      await act(async () => view.handle.update!.update());
+      const review = view.double.of("reviewSubmodules")[1]!;
+      await answer(review, reviewed({ rows: [A, B] }));
+      expect(rows().map((r) => r.dataset.path)).toEqual(["libs/a", "vendor/b"]);
+      await answer(list, late === "rows" ? reviewed() : { requestId: fixtureId(30), operationId: fixtureId(31), state: "failed", code: "GIT_FAILED" });
+      expect(rows().map((r) => r.dataset.path)).toEqual(["libs/a", "vendor/b"]);
+      expect(view.handle.update!.listFailure).toBeNull();
+      expect(view.handle.update!.listing).toBe(false);
+      await answer(view.double.pending("updateSubmodules"), ended("succeeded", []));
+      await view.read(fixtureId(4));
+      await answer(view.double.pending("reviewSubmodules"), reviewed());
+      expect(rows().map((r) => r.dataset.path)).toEqual(["libs/a", "libs/a/deps/c", "vendor/b"]);
+    });
+  }
 
   test("the read after a Refresh lists the rows again", async () => {
     const view = await mount();
@@ -283,7 +303,7 @@ describe("one click (FR-076)", () => {
     const { double } = await mount();
     await click(button("Update submodules", group()));
     expect(double.of("reviewSubmodules").map((c) => c.args.slice(0, 2))).toEqual([
-      [TARGET, { snapshotId: SNAPSHOT }],
+      [{ ...TARGET, background: true }, { snapshotId: SNAPSHOT }],
       [TARGET, { snapshotId: SNAPSHOT }],
     ]);
     await answer(double.pending("reviewSubmodules"), reviewed());

@@ -1047,3 +1047,15 @@ describe("stash part rows (spec FR-062; tasks.md T100)", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });
+
+test("a stale rename, stop-tracking, or file action states the change in place of the code (track 41)", async () => {
+  const { renameText, reviewRefusal, stopText } = await import("../../src/frontend/history/file-tools-text");
+  const { filesRefusal } = await import("../../src/frontend/changes/file-actions");
+  const STALE = "The repository changed before the action started. Arbareto changed nothing. Try again.";
+  for (const code of ["STALE_REVIEW", "REPOSITORY_CHANGED"] as const) {
+    const r = { requestId: null, state: "failed", code, result: { reason: "files-changed" } } as const;
+    expect([renameText(r, "Rename / move", "a", "b"), stopText(r, "Stop tracking", "a"), reviewRefusal(r, "Stop tracking"), filesRefusal(r, [], "Stage files")]).toEqual([STALE, STALE, STALE, STALE]);
+    // Git ran, so nothing states that Arbareto changed nothing.
+    expect(renameText({ ...r, state: "failed-with-effects" }, "Rename / move", "a", "b")).toContain(code);
+  }
+});

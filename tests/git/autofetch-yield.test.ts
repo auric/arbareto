@@ -149,6 +149,8 @@ describe("`yield` signal and busy reason (contract Δ4, plan step 5)", () => {
     ] as const) {
       const exclusion = createExclusion({ started: async () => reply, ended() {}, closeJob() {} });
       expect(await exclusion.enter(user())).toEqual(expected);
+      // 027 T064: only a background run gets the reason `cross-instance`. A user result keeps its text.
+      expect(await exclusion.enter(fetchEntry(() => {}))).toEqual({ ok: false, code: "BUSY", reason: "cross-instance", remedy: { text: CROSS_INSTANCE_REMEDY } });
       // The refused mutation frees its slot.
       expect(exclusion.running(COMMON)).toEqual([]);
     }

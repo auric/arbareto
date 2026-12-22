@@ -146,6 +146,9 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   findHistoryRow: (b) => b.findHistoryRow(repo(), { viewId: id(), mode: "full", prefix: "fix", from: 0, direction: "down" }),
   // Feature 016 contract Δ3.
   readCompareChanges: (b) => b.readCompareChanges(gen(), { viewId: id(), left: { kind: "head" }, right: { kind: "working-tree" } }),
+  // Feature 018 contract Δ1 and Δ3.
+  reviewPullRequest: (b) => b.reviewPullRequest(repo(), { branch: "topic" }),
+  openPullRequest: (b) => b.openPullRequest(repo(), { branch: "topic" }),
 };
 
 // tasks.md T389. `tsc` checks this function. It never runs. A target variable with a key outside the contract must not compile.
@@ -308,6 +311,52 @@ describe("frontend bridge", () => {
     // Only `readDictionary` has a raw body. Another operation never turns one into a success.
     const other = (await h.bridge.listDictionaries()) as { state?: unknown };
     expect(other.state).toBeUndefined();
+  });
+
+  const PICKERS = ["chooseGit", "chooseRepository", "chooseSyncPath", "chooseCloneParent", "chooseWorktreeFolder", "importDictionary", "saveFiles", "saveTextFile"];
+  test("while a native picker is open, no operation opens a second one (track 41)", async () => {
+    const h = harness({ answer: () => undefined });
+    for (const operation of PICKERS) {
+      const first = SAMPLE_CALLS[operation](h.bridge);
+      await settle();
+      const before = h.calls.length;
+      for (const other of PICKERS) expect(await SAMPLE_CALLS[other](h.bridge)).toEqual({ requestId: null, state: "canceled" });
+      expect(h.calls.length).toBe(before);
+      h.emit("service-stopped");
+      expect(await first).toMatchObject({ state: "unknown" });
+    }
+  });
+
+  test("a clone with a key file picker follows the picker rule, and a clone without one does not (track 41)", async () => {
+    const h = harness({ answer: () => undefined });
+    const clone = (keyFile: "none" | "picked") => h.bridge.clone({ url: "https://example.test/team/tool.git", destination: "//host/src/tool", keyFile });
+    const first = clone("picked");
+    await settle();
+    expect(await h.bridge.chooseCloneParent()).toEqual({ requestId: null, state: "canceled" });
+    expect(await clone("picked")).toEqual({ requestId: null, state: "canceled" });
+    const before = h.calls.length;
+    const free = clone("none");
+    await settle();
+    expect(h.calls.length).toBe(before + 1);
+    h.emit("service-stopped");
+    await Promise.all([first, free]);
+  });
+
+  test("the first progress event ends the picker, and the end of an older operation does not free a newer picker (track 41)", async () => {
+    let end = (_: unknown) => {};
+    const h = harness({ answer: (command) => (command === "choose_repository" ? new Promise((resolve) => (end = resolve)) : undefined) });
+    const seen: unknown[] = [];
+    const opening = h.bridge.chooseRepository((event) => void seen.push(event));
+    await settle();
+    const { requestId } = h.calls.at(-1)!.request;
+    h.emit("operation-progress", { requestId, operationId: id(), state: "running", phase: "register", counters: {} });
+    expect(seen).toHaveLength(1);
+    void h.bridge.chooseCloneParent();
+    await settle();
+    expect(h.calls.at(-1)!.command).toBe("choose_clone_parent");
+    end({ requestId, state: "succeeded", result: {} });
+    await opening;
+    expect(await h.bridge.chooseRepository()).toEqual({ requestId: null, state: "canceled" });
   });
 
   test("a service-session event refreshes the session without a reload", async () => {

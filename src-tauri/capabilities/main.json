@@ -102,6 +102,8 @@
     "allow-search-files",
     "allow-read-working-file",
     "allow-read-compare-changes",
+    "allow-review-pull-request",
+    "allow-open-pull-request",
     "core:event:allow-listen"
   ]
 }

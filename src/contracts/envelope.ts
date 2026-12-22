@@ -43,6 +43,7 @@ import {
 } from "./errors";
 import { FILE_ACTION_REASONS, LINE_ACTION_REASONS, type FileActionReason, type LineActionReason } from "./file-action";
 import { CommitOptions } from "./commit-options";
+import { ReviewPullRequestRequest } from "./pull-request";
 import * as limits from "./limits";
 import {
   BLAME_FILE_BYTES,
@@ -138,6 +139,8 @@ const ErrorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
 const Generation = Count;
 const repository = { repositoryId: Identifier };
 const snapshot = { repositoryId: Identifier, repositoryGeneration: Generation };
+// Contract §5 "Concurrent reads": the renderer sets it on a read that no user action waits for.
+const background = { background: z.literal(true).optional() };
 const empty = () => z.strictObject({});
 // Data-model §2 `objectFormat`: SHA-1 and SHA-256 object IDs in lowercase hex.
 const ObjectId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
@@ -323,7 +326,7 @@ const Commit = op(
     ),
 );
 // Feature 004 contract Δ12: `scope` names one row, and the review covers it and its nested rows.
-const ReviewSubmodules = op("reviewSubmodules", snapshot, z.strictObject({ snapshotId: Identifier, scope: z.strictObject({ path: Text.min(1) }).optional() }));
+const ReviewSubmodules = op("reviewSubmodules", { ...snapshot, ...background }, z.strictObject({ snapshotId: Identifier, scope: z.strictObject({ path: Text.min(1) }).optional() }));
 const UpdateSubmodules = op("updateSubmodules", snapshot, z.strictObject({ submoduleReviewToken: Identifier, start: z.literal(true), confirmHosts: z.literal(true).optional() }));
 const Cancel = op("cancel", {}, z.strictObject({ operationId: Identifier }));
 const GetOperation = op("getOperation", {}, z.strictObject({ operationId: Identifier }));
@@ -382,7 +385,8 @@ const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("integrate"), mode: SyncMode }).meta({ title: "ReviewIntegrate" }),
   z.strictObject({ action: z.literal("push"), destination: PushDestinationChoice.optional() }).meta({ title: "ReviewPush" }),
   z.strictObject({ action: z.literal("force-push") }).meta({ title: "ReviewForcePush" }),
-  z.strictObject({ action: z.literal("abort") }).meta({ title: "ReviewAbort" }),
+  // Feature 017 contract Δ4: `quit` acts only in state `sequencer-active`. Git forgets the sequence and keeps HEAD, the index, and the files.
+  z.strictObject({ action: z.literal("abort"), quit: z.literal(true).optional() }).meta({ title: "ReviewAbort" }),
   z.strictObject({ action: z.literal("continue") }).meta({ title: "ReviewContinue" }),
   z.strictObject({ action: z.literal("skip") }).meta({ title: "ReviewSkip" }),
   // Feature 011 data-model §1: only the combined delete names `local`. The service checks both names with `isRefName`.
@@ -771,6 +775,9 @@ const SaveTextFile = op("saveTextFile", {}, SaveTextFilePayload);
 // Feature 018 contract Δ1: the renderer names only the repository. It sends no program, folder, or argument.
 const OpenTerminal = op("openTerminal", { repositoryId: Identifier }, empty());
 const OpenRepositoryFolder = op("openRepositoryFolder", { repositoryId: Identifier }, empty());
+// Feature 018 contract Δ1 and Δ3: the renderer never sends a URL. The shell opens only the URL of the service answer.
+const ReviewPullRequest = op("reviewPullRequest", { repositoryId: Identifier }, ReviewPullRequestRequest);
+const OpenPullRequest = op("openPullRequest", { repositoryId: Identifier }, ReviewPullRequestRequest);
 // Feature 018 contract Δ3 and data-model §2.
 const ReadToolSettings = op("readToolSettings", {}, empty());
 const SetTerminal = op("setTerminal", {}, SetTerminalPayload);
@@ -786,7 +793,7 @@ const ReadBisect = op("readBisect", snapshot, empty());
 // Feature 023 contract Δ2 `readRebaseRange`: the base commit of the range.
 const ReadRebaseRange = op("readRebaseRange", snapshot, z.strictObject({ base: ObjectId }));
 // Feature 022 contract Δ3 `listRemotes`: the snapshot target and an empty payload.
-const ListRemotes = op("listRemotes", snapshot, empty());
+const ListRemotes = op("listRemotes", { ...snapshot, ...background }, empty());
 // Feature 026 data-model §1. The service refuses the text with UNSUPPORTED_FILTER_TEXT, as 002 does, so the schema takes any nonempty string.
 const SearchScope = z
   .discriminatedUnion("kind", [z.strictObject({ kind: z.literal("commit"), viewId: Identifier, oid: ObjectId }).meta({ title: "SearchCommitScope" }), z.strictObject({ kind: z.literal("workingTree") }).meta({ title: "SearchWorkingTreeScope" })])
@@ -974,6 +981,8 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   SearchFiles,
   ReadWorkingFile,
   ReadCompareChanges,
+  ReviewPullRequest,
+  OpenPullRequest,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -1019,6 +1028,8 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   SetTerminal,
   // Feature 027 contract Δ2.
   SetBackgroundFetch,
+  // Feature 018 contract Δ3: the shell forwards it as `reviewPullRequest`.
+  OpenPullRequest,
 ]);
 
 // Contract §6 "Dismissal": without `bootstrapId`, the stored worktree path does not exist.
@@ -1114,6 +1125,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadWorkingFile,
   // Feature 016 contract Δ3.
   ReadCompareChanges,
+  // Feature 018 contract Δ1.
+  ReviewPullRequest,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -1188,9 +1201,10 @@ export const EnvironmentResult = z.strictObject({
 export type Environment = z.infer<typeof EnvironmentResult>;
 
 // Contract §3 `chooseGit`. A failed probe reports the versions that it found.
+// The shell adds `gitSaveFailed: true` here and to `Registered` when it uses a Git but could not save the choice.
 export const ChooseGitResult = z.union([
   z
-    .strictObject({ gitInstallationId: Identifier, selectedPath: ChannelPath, executablePath: ChannelPath, version: z.string(), digest: Fingerprint })
+    .strictObject({ gitInstallationId: Identifier, selectedPath: ChannelPath, executablePath: ChannelPath, version: z.string(), digest: Fingerprint, gitSaveFailed: z.boolean().optional() })
     .meta({ title: "ChooseGitSelected" }),
   z
     .strictObject({ detectedVersion: z.string().optional(), reason: GitReason.optional(), path: z.string().optional(), minimumVersion: z.string() })
@@ -1201,7 +1215,7 @@ export const ChooseGitResult = z.union([
 // `path`, `remedy`, and `outputTail` follow contract §6 "Registration bootstrap". `limit` follows contract §9 `WORKSPACE_LIMIT`.
 export const RegistrationResult = z.union([
   // `worktreeRoot` is the Git-resolved worktree root, and for WSL its UNC identity path.
-  z.strictObject({ repositoryId: Identifier, generation: Generation, worktreeKey: Fingerprint, worktreeRoot: ChannelPath }).meta({ title: "Registered" }),
+  z.strictObject({ repositoryId: Identifier, generation: Generation, worktreeKey: Fingerprint, worktreeRoot: ChannelPath, gitSaveFailed: z.boolean().optional() }).meta({ title: "Registered" }),
   z
     .strictObject({
       path: z.string().optional(),
@@ -1461,6 +1475,8 @@ export const WorkspaceLocation = z
 
 // Contract §3 `readWorkspace` with a retained snapshot: the summary, `entryCount`, the first page, and the cursor of the next page or null.
 // A `retained` result holds no page: `entries` is empty and `cursor` is null.
+// Feature 023 data-model §7 and §8: the plan rows whose reviewed message has no proof of delivery, by their old commit IDs. Absent: no such row.
+const MessagesMaybeMissing = z.array(ObjectId).min(1).max(limits.INTERACTIVE_REBASE_COMMITS).optional();
 // Feature 023 data-model §7 and plan.md D8: the stop facts while the state is `rebasing`. `step` holds `msgnum` and `end`.
 export const RebaseFacts = z
   .strictObject({
@@ -1473,10 +1489,13 @@ export const RebaseFacts = z
       .nullable(),
     own: z.boolean(),
     planPresent: z.boolean(),
+    // Only when the last `done` command is `edit` and `amend` exists. True: `amend` names HEAD, so Skip keeps the commit.
+    kept: z.boolean().optional(),
     // The branch that the rebase moves, from `head-name`. Absent: the rebase started detached, or the file gives no valid name.
     branch: LocalRef.optional(),
+    messagesMaybeMissing: MessagesMaybeMissing,
   })
-  .refine((r) => r.own || !r.planPresent)
+  .refine((r) => (r.own || !r.planPresent) && (r.planPresent || r.messagesMaybeMissing === undefined))
   .meta({ title: "RebaseFacts" });
 export const WorkspaceSnapshot = z
   .strictObject({
@@ -1949,6 +1968,13 @@ const RemoteChoice = z
   .meta({ title: "RemoteChoice" });
 const TAG_SYNC_ACTIONS: readonly string[] = ["push-tag", "delete-remote-tag"];
 const CONFLICT_ACTIONS: readonly string[] = ["abort", "continue", "skip"];
+// Contract Δ5: 100 paths in a result, plus a count.
+const IN_THE_WAY_PATHS = 100;
+// Feature 015 data-model §8 and spec FR-018: the count and the first IN_THE_WAY_PATHS paths as display text.
+const StashPaths = z
+  .strictObject({ count: Count, paths: z.array(Text.min(1)).max(IN_THE_WAY_PATHS) })
+  .refine((p) => Array.isArray(p.paths) && p.paths.length === Math.min(p.count, IN_THE_WAY_PATHS))
+  .meta({ title: "StashPaths" });
 // Data-model §2: the bound values for display.
 export const SyncPlan = z
   .strictObject({
@@ -1962,6 +1988,13 @@ export const SyncPlan = z
     skippedCommit: z.strictObject({ objectId: ObjectId, subject: z.string().nullable() }).meta({ title: "SkippedCommit" }).optional(),
     // Feature 017 T041: Abort, Continue, and Skip of `cherry-picking` with the `sequencer` marker. The Abort body is plan.md D12 G48.
     sequence: z.literal(true).optional(),
+    // Feature 017 contract Δ4, Skip and Abort: the tracked paths with local changes that the action discards. Absent without such a path.
+    discards: StashPaths.optional(),
+    // Feature 010 FR-044: the ignored files that Skip, Abort, or Continue replaces. Absent without such a file.
+    ignoredReplaced: Count.min(1).optional(),
+    // Feature 017 contract Δ4, Skip, Abort, and Continue: Arbareto cannot name all files that the action or the later steps write, so they can replace files that `ignoredReplaced` does not count.
+    laterUnchecked: z.literal(true).optional(),
+    quit: z.literal(true).optional(),
     needsDestination: NeedsDestination.optional(),
     // Feature 011 data-model §3: the local branch of the combined delete.
     local: z.strictObject({ ref: Text.min(1), oid: ObjectId, reflogKeeps: z.boolean() }).meta({ title: "PlanLocal" }).optional(),
@@ -1985,6 +2018,10 @@ export const ReviewSyncResult = z
           (r.plan?.needsDestination === undefined || r.action === "push") &&
           (r.plan?.skippedCommit !== undefined) === (r.action === "skip") &&
           (r.plan?.sequence === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan?.operationState === "cherry-picking")) &&
+          (r.plan?.discards === undefined || (r.plan.discards.count > 0 && (r.action === "skip" || r.action === "abort") && r.plan.operationState !== undefined)) &&
+          (r.plan?.ignoredReplaced === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan.operationState !== undefined)) &&
+          (r.plan?.laterUnchecked === undefined || (CONFLICT_ACTIONS.includes(r.action) && (r.action === "abort" ? r.plan.operationState !== undefined : r.plan.operationState === "rebasing" || r.plan.sequence === true))) &&
+          (r.plan?.quit === undefined || (r.action === "abort" && r.plan.operationState === undefined)) &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
           (r.action !== "delete-remote-branch" || (r.plan?.destination !== undefined && r.plan?.lease !== undefined)) &&
           (r.plan?.local === undefined || r.action === "delete-remote-branch"),
@@ -1994,13 +2031,17 @@ export const ReviewSyncResult = z
     // Feature 011 contract Δ3: the combined delete refuses with a local branch reason. `heldElsewhere` names the worktree of two of them.
     z
       .strictObject({
-        reason: z.enum([...SYNC_UNAVAILABLE_REASONS, ...SYNC_OUTPUT_LIMIT_REASONS, ...DELETE_LOCAL_REASONS]).optional(),
+        reason: z.enum([...SYNC_UNAVAILABLE_REASONS, ...SYNC_OUTPUT_LIMIT_REASONS, ...DELETE_LOCAL_REASONS, ...UNTRACKED_IN_WAY_REASONS]).optional(),
         unmerged: Count.optional(),
         remedy: SyncRemedy.optional(),
         worktree: ChannelPath.optional(),
         // Feature 011 contract Δ3: the remote that the review resolved, as `git remote` names it. The texts X13 and X14 name it.
         remote: RemoteName.optional(),
+        // Feature 017 contract Δ4: the untracked files in the way of Skip and Abort, as in a workbench refusal.
+        paths: z.array(Text.min(1)).min(1).max(IN_THE_WAY_PATHS).optional(),
+        more: Count.optional(),
       })
+      .refine((r) => (r.reason === "untracked-in-way") === (r.paths !== undefined) && (r.paths !== undefined) === (r.more !== undefined))
       .refine((r) => r.worktree === undefined || r.reason === "other-worktree" || r.reason === "head-unresolved")
       .refine((r) => (r.remote !== undefined) === (r.reason === "default-branch" || r.reason === "default-unknown"))
       .meta({ title: "SyncRefused" }),
@@ -2051,7 +2092,7 @@ export const Integration = z
     z.strictObject({ state: z.literal("up-to-date") }).meta({ title: "IntegrationUpToDate" }),
     z.strictObject({ state: z.literal("mode-required") }).meta({ title: "IntegrationModeRequired" }),
     z.strictObject({ state: z.literal("done") }).meta({ title: "IntegrationDone" }),
-    z.strictObject({ state: z.literal("stopped"), operation: z.enum(STOPPED_STATES), unmerged: Count }).meta({ title: "IntegrationStopped" }),
+    z.strictObject({ state: z.literal("stopped"), operation: z.enum(STOPPED_STATES), unmerged: Count, outputTail: OutputTail.optional() }).meta({ title: "IntegrationStopped" }),
     z.strictObject({ state: z.literal("refused"), outputTail: OutputTail }).meta({ title: "IntegrationRefused" }),
   ])
   .meta({ title: "Integration" });
@@ -2078,14 +2119,16 @@ const rebaseOutcome = {
   tip: ObjectId.optional(),
   rebase: RebaseFacts.optional(),
   outputTail: OutputTail.optional(),
+  messagesMaybeMissing: MessagesMaybeMissing,
 };
-type RebaseOutcomeFields = { outcome?: string; oldTip?: string; newTip?: string; tip?: string; rebase?: unknown; outputTail?: string };
+type RebaseOutcomeFields = { outcome?: string; oldTip?: string; newTip?: string; tip?: string; rebase?: unknown; outputTail?: string; messagesMaybeMissing?: string[] };
 const rebaseOutcomeFits = (r: RebaseOutcomeFields): boolean =>
   (r.outcome === "done") === (r.oldTip !== undefined && r.newTip !== undefined) &&
   (r.outcome === "done" || (r.oldTip === undefined && r.newTip === undefined)) &&
   (r.outcome === "unchanged") === (r.tip !== undefined) &&
   (r.outcome === "stopped") === (r.rebase !== undefined) &&
-  (r.outputTail === undefined || r.outcome === "stopped" || r.outcome === "not-started");
+  (r.outputTail === undefined || r.outcome === "stopped" || r.outcome === "not-started") &&
+  (r.messagesMaybeMissing === undefined || r.outcome === "done" || r.outcome === "unchanged");
 // Data-model §4 to §8: the parts of the action. The response state holds the outcome.
 // Feature 023 plan.md D8: Continue and Skip of an own rebase give `outcome` and its fields in place of `integration`.
 export const SyncResult = z
@@ -2097,6 +2140,11 @@ export const SyncResult = z
     push: PushResult.optional(),
     counts: z.strictObject({ ahead: Count, behind: Count }).meta({ title: "SyncCounts" }).optional(),
     integration: Integration.optional(),
+    // Feature 017 contract Δ4, Continue and Skip of a pick, a revert, or a rebase that is still in progress: the stopped commit before and after the step.
+    // `advanced`: Git left the stopped step, also when the next one names the same commit. Absent: Git stays at the same step. Null: Git names no commit there.
+    stopCommits: z.strictObject({ before: ObjectId.nullable(), after: ObjectId.nullable(), advanced: z.literal(true).optional() }).meta({ title: "StopCommits" }).optional(),
+    // Feature 017 contract Δ4: why an Abort did not return the branch.
+    abortEnd: z.enum(["head-moved", "operation-left", "no-operation-left"]).optional(),
     // Data-model §6. Null: no payload and no configuration value decided.
     modeSource: z.enum(["payload", "branch", "pull", "pull-ff"]).nullable().optional(),
     remedy: SyncRemedy.optional(),
@@ -2128,6 +2176,10 @@ export const SyncResult = z
       (!(PUSH_REJECTED_REASONS as readonly string[]).includes(r.reason ?? "") || PUSHING.includes(r.action)) &&
       ((r.program !== undefined && r.path !== undefined) === (PUTTY_UNAVAILABLE_REASONS as readonly string[]).includes(r.reason ?? "")) &&
       ((r.program === undefined) === (r.path === undefined)) &&
+      (r.stopCommits === undefined || r.action === "continue" || r.action === "skip") &&
+      (r.abortEnd === undefined || (r.action === "abort" && (r.integration?.state === "stopped" || r.integration?.state === "refused"))) &&
+      // Feature 017 FR-073: only a conflict action gives Git's text with a stop.
+      (r.integration?.state !== "stopped" || r.integration.outputTail === undefined || CONFLICT_ACTIONS.includes(r.action)) &&
       // Feature 010 plan.md D6: only Abort and Continue act on a cherry-pick or a revert. A pull stops only in a merge or a rebase.
       // Feature 017 research.md R7: a Skip of a cherry-pick sequence can stop again.
       (r.integration?.state !== "stopped" || !PICK_STOPS.includes(r.integration.operation) || r.action === "abort" || r.action === "continue" || (r.action === "skip" && r.integration.operation === "cherry-picking")),
@@ -2290,8 +2342,6 @@ export const OpenReleaseLinkResult = z
   .meta({ title: "OpenReleaseLinkResult" });
 // T034 adds the actions of batch 2: switch, the branch actions, merge, rebase, and ignore. Later tasks add the plans of their actions.
 
-// Contract Δ5: 100 paths in a result, plus a count.
-const IN_THE_WAY_PATHS = 100;
 // Contract Δ5 "Moved branches listed in the rebase panel".
 const MOVED_BRANCHES_LISTED = 100;
 const FullRef = Text.min(1);
@@ -2506,15 +2556,17 @@ const CreateTagPlan = z
   .meta({ title: "CreateTagPlan" });
 // The parents of `rev-list --parents -n 1` in Git's order. `subject` is null for a commit object above HISTORY_COMMIT_OBJECT_BYTES.
 const CommitParent = z.strictObject({ oid: ObjectId, subject: z.string().nullable() }).meta({ title: "CommitParent" });
+// Feature 017: the ignored files that the picks or the revert replace. Absent for none. `laterUnchecked`: as in the plan of Skip, for a commit after the first.
+const pickIgnored = { ignoredReplaced: Count.min(1).optional(), laterUnchecked: z.literal(true).optional() };
 // Data-model §6: a merge names a mainline up to its parent count. A commit with one or no parent names none.
 const pickPlan = (title: string) =>
   z
-    .strictObject({ commit: ObjectId, parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef })
+    .strictObject({ commit: ObjectId, parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef, ...pickIgnored })
     .refine((p) => Array.isArray(p.parents) && (p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
     .meta({ title });
 // Feature 017 data-model §5 and research.md D-2: only a single commit names its parents.
 const CherryPickPlan = z
-  .strictObject({ commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS), parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef })
+  .strictObject({ commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS), parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef, ...pickIgnored })
   .refine((p) => Array.isArray(p.parents) && Array.isArray(p.commits) && (p.commits.length > 1 ? p.parents.length === 0 && p.mainline === null : p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
   .meta({ title: "CherryPickPlan" });
 // Feature 017 data-model §1: `onlyHere` counts the commits that only this tag holds, and `commits` holds the first of them.
@@ -3007,11 +3059,6 @@ const UPSTREAM_ACTIONS = ["set-upstream", "unset-upstream"] as const;
 // Feature 015 contract Δ9: Apply never removes the entry, so it gives `kept` and never `dropped`.
 const STASH_APPLY_STATES = ["kept", ...STASH_KEPT_REASONS.map((reason) => `kept-${reason}` as const)] as const;
 const StashState = z.strictObject({ oid: ObjectId, state: z.enum(STASH_STATES) }).meta({ title: "StashState" });
-// Feature 015 data-model §8 and spec FR-018: the count and the first IN_THE_WAY_PATHS paths as display text.
-const StashPaths = z
-  .strictObject({ count: Count, paths: z.array(Text.min(1)).max(IN_THE_WAY_PATHS) })
-  .refine((p) => Array.isArray(p.paths) && p.paths.length === Math.min(p.count, IN_THE_WAY_PATHS))
-  .meta({ title: "StashPaths" });
 const stashApplied = { changed: StashPaths, conflicted: StashPaths, outputTail: OutputTail.optional() };
 // Feature 015 data-model §8: the entries that left the list, each with the `git stash store` remedy. `command` is null for a WSL Git (O-17).
 // `state` (T091): `refs/stash` still holds the OID. `ref-kept-listed` has no command, because the delete would remove the other entries.

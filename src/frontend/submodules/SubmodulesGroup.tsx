@@ -129,6 +129,9 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
   const listedFor = useRef<string | null>(null);
   // The newest `refreshed` read whose list waits for `followed`. No armed list goes out before it.
   const refreshing = useRef<object | null>(null);
+  // The request order of the reviews and lists, and the newest review of every row that gave its rows. An older list response is dropped.
+  const requestSeq = useRef(0);
+  const reviewedSeq = useRef(0);
 
   const same = (target: Target) => latest.current.current()?.target.repositoryId === target.repositoryId;
   const patch = (target: Target, change: (s: GroupState) => GroupState) => setState((s) => (s.repositoryId === target.repositoryId ? change(s) : s));
@@ -138,6 +141,7 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
   };
 
   async function review(target: Target, snapshotId: string, scope: string | null, retried: boolean): Promise<void> {
+    const seq = ++requestSeq.current;
     const response = await latest.current.bridge.reviewSubmodules(target, scope === null ? { snapshotId } : { snapshotId, scope: { path: scope } });
     if (!same(target)) return;
     if (response.state !== "succeeded") {
@@ -148,6 +152,7 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
     }
     const value = response.result;
     if (!isReviewValue(value)) return patch(target, (s) => ({ ...s, listFailure: { code: null } }));
+    if (scope === null) reviewedSeq.current = seq;
     patch(target, (s) => ({ ...s, ...(scope === null || s.rows === null ? { rows: value.rows, branches: marksOf(value) } : {}), refusals: value.refusals, hosts: null, listFailure: null }));
     if (value.refusals.length > 0) return attention(target);
     if (value.hosts.length > 0) {
@@ -163,12 +168,13 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
     if (now === null) return;
     if (busy.current || listingNow.current) return void (queued.current = true);
     listingNow.current = true;
+    const seq = ++requestSeq.current;
     const { target, snapshotId } = now;
     patch(target, (s) => ({ ...s, listing: true }));
     void latest.current.bridge
-      .reviewSubmodules(target, { snapshotId })
+      .reviewSubmodules({ ...target, background: true }, { snapshotId })
       .then((response) => {
-        if (!same(target)) return;
+        if (!same(target) || seq < reviewedSeq.current) return;
         const value = response.result;
         if (response.state === "succeeded") patch(target, (s) => (isReviewValue(value) ? { ...s, rows: value.rows, branches: marksOf(value), listFailure: null } : { ...s, listFailure: { code: null } }));
         else patch(target, (s) => ({ ...s, listFailure: { code: response.code ?? response.state } }));

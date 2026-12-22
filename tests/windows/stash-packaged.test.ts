@@ -18,9 +18,9 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { distroGitHost } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslHost, type WslHost } from "../wsl/wsl-host";
-import { assertTextScale, connectPage, freePort, holdIpc, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, holdIpc, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
 import { appendRecords, commit, copyRepo, entries, entryShape, gitText, initRepo, parseStashList, STASH_LIST, stashPush, stashRows, stateOf, writeFiles, type StashRow, type State } from "./stash-fixture";
 import { acceleratorKey, close, contrastThemeOn, ControlType, expand, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
@@ -374,11 +374,11 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // The 012 discovery form: without `ARBARETO_APP_DIR`, no case starts an app. The installed package does not hold feature 015.
@@ -1281,12 +1281,11 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
     caseTimeout(60),
   );
 
-  const inside = "const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;";
   // The group, the menu, the Drop dialog, the Apply popover, and the Stash panel lie inside the window with no horizontal overflow.
   async function geometry(s: Session, label: string, repo: string, row: StashRow, before: State): Promise<void> {
     const box = async (what: string, expression: string) => {
       await settle(s.c);
-      const r = await s.c.evaluate<{ inside: boolean; overflow: boolean } | null>(`(() => { ${inside} const e = ${expression}; if (!e) return null; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
+      const r = await s.c.evaluate<{ inside: boolean; overflow: boolean } | null>(`(() => { ${INSIDE_WINDOW} const e = ${expression}; if (!e) return null; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
       console.log(`GEOMETRY ${TASK}: ${label} ${what} ${js(r)}`);
       expect({ label, what, r }).toEqual({ label, what, r: { inside: true, overflow: false } });
     };
@@ -1366,7 +1365,7 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
           await press(s.c, "F10", MOD.Shift);
           await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === T.apply);
           // 004 plan.md D16: a menu taller than the space beside its row scrolls. Chromium ScrollIntoView rounds to whole device pixels, so an item edge can pass the popup edge by at most 0.5 device pixel.
-          const geometryOf = `(() => { ${inside} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r }; })()`;
+          const geometryOf = `(() => { ${INSIDE_WINDOW} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r }; })()`;
           const highlighted = `(${MENU})?.querySelector('[role=menuitem][data-highlighted]')?.querySelector('[data-slot=menu-label]')?.textContent ?? null`;
           const outside: string[] = [];
           for (const [index, label] of MENU_LABELS.entries()) {

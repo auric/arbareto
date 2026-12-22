@@ -18,7 +18,8 @@ export const PULL_REQUEST_REFUSALS = ["NO_PUSH_TARGET", "NOT_PUSHED", "NOT_A_BRA
 // Contract Δ5 and plan.md D6: only RFC 3986 unreserved characters, percent escapes, and the `/` of a branch name.
 export const PULL_REQUEST_URL = /^https:\/\/github\.com\/(?:[\w.~-]|%[0-9A-F]{2})+\/(?:[\w.~-]|%[0-9A-F]{2})+\/compare\/(?:[\w.~/-]|%[0-9A-F]{2})+\?quick_pull=1$/;
 
-export const PullRequestTarget = z.strictObject({ url: z.string().regex(PULL_REQUEST_URL), remote: z.string().min(1), pushUrlCount: z.int().min(1) }).meta({ title: "PullRequestTarget" });
+const TARGET = { url: z.string().regex(PULL_REQUEST_URL), remote: z.string().min(1), pushUrlCount: z.int().min(1) };
+export const PullRequestTarget = z.strictObject(TARGET).meta({ title: "PullRequestTarget" });
 
 // `remote` is absent when the configured push remote is not a remote name, such as a URL that can hold a password.
 export const PullRequestRefusal = z
@@ -28,3 +29,8 @@ export type PullRequestRefusal = z.infer<typeof PullRequestRefusal>;
 
 export const ReviewPullRequestResult = z.union([PullRequestTarget, PullRequestRefusal]).meta({ title: "ReviewPullRequestResult" });
 export type ReviewPullRequestResult = z.infer<typeof ReviewPullRequestResult>;
+
+// Contract Δ3 `openPullRequest`: only the shell adds `result`, after the browser start.
+export const PullRequestOpened = z.strictObject({ result: z.literal("opened"), ...TARGET }).meta({ title: "PullRequestOpened" });
+export const OpenPullRequestResult = z.union([PullRequestOpened, PullRequestRefusal]).meta({ title: "OpenPullRequestResult" });
+export type OpenPullRequestResult = z.infer<typeof OpenPullRequestResult>;

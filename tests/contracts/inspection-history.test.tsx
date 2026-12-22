@@ -658,6 +658,9 @@ describe("the diff header and body (spec FR-014)", () => {
       scrolled.rows = 1;
       // Git names the line before an empty side, so the line after it counts.
       expect(await blameLine(m)).toBe(50);
+      // Blame of a deleted file shows the parent, so the old side counts.
+      const deleted = await shown({ status: "deleted", path: "a.txt" }, { words });
+      expect(await blameLine(deleted)).toBe(10);
     });
 
     test("Blame of the file list opens the shown file at the read line", async () => {

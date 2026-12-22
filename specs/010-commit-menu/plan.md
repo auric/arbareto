@@ -431,6 +431,7 @@ Cherry-pick and Revert:
 | `PICK_REASON.already-on-branch` | "<branch> already has this commit." |
 | `PICK_REASON.dirty-tree` | "Commit or stash your changes first. Git cherry-picks only onto a clean working tree." |
 | `NOT_MERGE` (Cherry-pick and Revert) | "This commit is no merge commit." |
+| `TOO_LARGE` (Cherry-pick and Revert, reason `limit`) | "This commit is too large for the check of the review." (waits for the approval of the user, 2026-12-22) |
 | `PICK_DONE` (new in spec) | "Cherry-picked <short ID> to <branch>." |
 | `PICK_STOPPED_CONFLICTS` | "The cherry-pick stopped with <n> conflicted files. Resolve them, then select Continue in the Notices band." |
 | `PICK_STOPPED_CONFLICTS.one` | "The cherry-pick stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band." |
@@ -451,7 +452,7 @@ These codes and reasons reuse existing texts. They get no new text:
 - `CONFLICTED` of a sync Continue review: the same `TEXTS.conflicted(n)`. Resolve conflicts replaces Continue while files are unmerged, so only a race gives this refusal.
 - `UNKNOWN_TARGET`, `INVALID_REQUEST`, `limit`, and `GIT_FAILED`: the 004 fallback of `refusalText` with the code and the reason (`branches/texts.ts:120`).
 - `mainline-needed`: no text. The popover shows the parent choice from the refusal `{ parents }`, with parent 1 preselected.
-- `STALE_REVIEW`: "The repository changed before the action started. Arbareto changed nothing. Try again." Amended (2026-12-22, T025): the four views and the status bar share this text. The text awaits the approval of the user.
+- `STALE_REVIEW`: "The repository changed before the action started. Arbareto changed nothing. Try again." Amended (2026-12-22, T025): the four views and the status bar share this text. The text awaits the approval of the user. `STALE_SELECTION` of a `rejected` or `failed` result shows "The files changed after the status read. Arbareto changed nothing. Check the changes, then try again." (2026-12-22, awaits the approval of the user). A submodule action (025) keeps the `STALE_REVIEW` text for both codes.
 
 Band:
 

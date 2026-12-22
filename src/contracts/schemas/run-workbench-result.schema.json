@@ -3242,9 +3242,21 @@
             "planPresent": {
               "type": "boolean"
             },
+            "kept": {
+              "type": "boolean"
+            },
             "branch": {
               "type": "string",
               "pattern": "^[^\\u0000]*$"
+            },
+            "messagesMaybeMissing": {
+              "minItems": 1,
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              }
             }
           },
           "required": [
@@ -3260,6 +3272,15 @@
         "outputTail": {
           "type": "string",
           "pattern": "^[^\\u0000]*$"
+        },
+        "messagesMaybeMissing": {
+          "minItems": 1,
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+          }
         }
       },
       "required": [
@@ -4346,7 +4367,9 @@
             "findHistoryRow",
             "searchFiles",
             "readWorkingFile",
-            "readCompareChanges"
+            "readCompareChanges",
+            "reviewPullRequest",
+            "openPullRequest"
           ]
         },
         "state": {

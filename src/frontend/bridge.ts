@@ -91,10 +91,27 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     return send(operation, { sessionId, ...target, payload }, onProgress);
   }
 
+  // The operations that open a native picker. The shell sends them to the service only after the picker closes, so the first progress event ends the picker.
+  // A second picker request sends nothing and gives `canceled`, as a canceled picker does.
+  let picker: object | null = null;
+  async function pick<K extends "chooseGit" | "chooseRepository" | "chooseSyncPath" | "chooseCloneParent" | "chooseWorktreeFolder" | "importDictionary" | "saveFiles" | "saveTextFile" | "clone">(operation: K, payload: Payload<K>, onProgress?: OnProgress): Promise<BridgeResponse> {
+    if (picker !== null) return { requestId: null, state: "canceled" };
+    const mine = (picker = {});
+    const closed = () => {
+      if (picker === mine) picker = null;
+    };
+    const response = await call(operation, {} as Target<K>, payload, (event) => {
+      closed();
+      onProgress?.(event);
+    });
+    closed();
+    return response;
+  }
+
   return {
     getEnvironment: (onProgress?: OnProgress) => call("getEnvironment", {}, {}, onProgress),
-    chooseGit: (onProgress?: OnProgress) => call("chooseGit", {}, {}, onProgress),
-    chooseRepository: (onProgress?: OnProgress) => call("chooseRepository", {}, {}, onProgress),
+    chooseGit: (onProgress?: OnProgress) => pick("chooseGit", {}, onProgress),
+    chooseRepository: (onProgress?: OnProgress) => pick("chooseRepository", {}, onProgress),
     restoreWorkspace: (onProgress?: OnProgress) => call("restoreWorkspace", {}, {}, onProgress),
     listRecentRepositories: (onProgress?: OnProgress) => call("listRecentRepositories", {}, {}, onProgress),
     openRecentRepository: (payload: Payload<"openRecentRepository">, onProgress?: OnProgress) => call("openRecentRepository", {}, payload, onProgress),
@@ -136,16 +153,16 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     readTracking: <T extends Target<"readTracking">>(target: Exact<"readTracking", T>, onProgress?: OnProgress) => call("readTracking", target, {}, onProgress),
     reviewSync: <T extends Target<"reviewSync">>(target: Exact<"reviewSync", T>, payload: Payload<"reviewSync">, onProgress?: OnProgress) => call("reviewSync", target, payload, onProgress),
     sync: <T extends Target<"sync">>(target: Exact<"sync", T>, payload: Payload<"sync">, onProgress?: OnProgress) => call("sync", target, payload, onProgress),
-    clone: (payload: Payload<"clone">, onProgress?: OnProgress) => call("clone", {}, payload, onProgress),
+    clone: (payload: Payload<"clone">, onProgress?: OnProgress) => (payload.keyFile === "picked" ? pick("clone", payload, onProgress) : call("clone", {}, payload, onProgress)),
     connectInTerminal: <T extends Target<"connectInTerminal">>(target: Exact<"connectInTerminal", T>, payload: Payload<"connectInTerminal">, onProgress?: OnProgress) =>
       call("connectInTerminal", target, payload, onProgress),
     readSyncSettings: (onProgress?: OnProgress) => call("readSyncSettings", {}, {}, onProgress),
     setSshClient: (payload: Payload<"setSshClient">, onProgress?: OnProgress) => call("setSshClient", {}, payload, onProgress),
     setDefaultPullAction: (payload: Payload<"setDefaultPullAction">, onProgress?: OnProgress) => call("setDefaultPullAction", {}, payload, onProgress),
-    chooseSyncPath: (payload: Payload<"chooseSyncPath">, onProgress?: OnProgress) => call("chooseSyncPath", {}, payload, onProgress),
+    chooseSyncPath: (payload: Payload<"chooseSyncPath">, onProgress?: OnProgress) => pick("chooseSyncPath", payload, onProgress),
     clearSyncPath: (payload: Payload<"clearSyncPath">, onProgress?: OnProgress) => call("clearSyncPath", {}, payload, onProgress),
     launchPuttygen: (onProgress?: OnProgress) => call("launchPuttygen", {}, {}, onProgress),
-    chooseCloneParent: (onProgress?: OnProgress) => call("chooseCloneParent", {}, {}, onProgress),
+    chooseCloneParent: (onProgress?: OnProgress) => pick("chooseCloneParent", {}, onProgress),
     // Feature 004 contract Δ1.
     readBranches: <T extends Target<"readBranches">>(target: Exact<"readBranches", T>, onProgress?: OnProgress) => call("readBranches", target, {}, onProgress),
     readWorktrees: <T extends Target<"readWorktrees">>(target: Exact<"readWorktrees", T>, onProgress?: OnProgress) => call("readWorktrees", target, {}, onProgress),
@@ -157,7 +174,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     openWorktree: (payload: Payload<"openWorktree">, onProgress?: OnProgress) => call("openWorktree", {}, payload, onProgress),
     revealPath: (payload: Payload<"revealPath">, onProgress?: OnProgress) => call("revealPath", {}, payload, onProgress),
     setSwitchChoice: (payload: Payload<"setSwitchChoice">, onProgress?: OnProgress) => call("setSwitchChoice", {}, payload, onProgress),
-    chooseWorktreeFolder: (payload: Payload<"chooseWorktreeFolder">, onProgress?: OnProgress) => call("chooseWorktreeFolder", {}, payload, onProgress),
+    chooseWorktreeFolder: (payload: Payload<"chooseWorktreeFolder">, onProgress?: OnProgress) => pick("chooseWorktreeFolder", payload, onProgress),
     // Feature 005 contract Δ1.
     readCommitChanges: <T extends Target<"readCommitChanges">>(target: Exact<"readCommitChanges", T>, payload: Payload<"readCommitChanges">, onProgress?: OnProgress) =>
       call("readCommitChanges", target, payload, onProgress),
@@ -181,7 +198,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     listDictionaries: (onProgress?: OnProgress) => call("listDictionaries", {}, {}, onProgress),
     readDictionary: (payload: Payload<"readDictionary">, onProgress?: OnProgress) => call("readDictionary", {}, payload, onProgress),
     downloadDictionary: (payload: Payload<"downloadDictionary">, onProgress?: OnProgress) => call("downloadDictionary", {}, payload, onProgress),
-    importDictionary: (payload: Payload<"importDictionary">, onProgress?: OnProgress) => call("importDictionary", {}, payload, onProgress),
+    importDictionary: (payload: Payload<"importDictionary">, onProgress?: OnProgress) => pick("importDictionary", payload, onProgress),
     removeDictionary: (payload: Payload<"removeDictionary">, onProgress?: OnProgress) => call("removeDictionary", {}, payload, onProgress),
     setSpelling: (payload: Payload<"setSpelling">, onProgress?: OnProgress) => call("setSpelling", {}, payload, onProgress),
     openLicenceLink: (payload: Payload<"openLicenceLink">, onProgress?: OnProgress) => call("openLicenceLink", {}, payload, onProgress),
@@ -190,7 +207,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     // Feature 013 contract Δ1.
     openDifftool: (payload: Payload<"openDifftool">, onProgress?: OnProgress) => call("openDifftool", {}, payload, onProgress),
     openFile: (payload: Payload<"openFile">, onProgress?: OnProgress) => call("openFile", {}, payload, onProgress),
-    saveFiles: (payload: Payload<"saveFiles">, onProgress?: OnProgress) => call("saveFiles", {}, payload, onProgress),
+    saveFiles: (payload: Payload<"saveFiles">, onProgress?: OnProgress) => pick("saveFiles", payload, onProgress),
     // Feature 015 contract Δ1.
     readStashes: <T extends Target<"readStashes">>(target: Exact<"readStashes", T>, onProgress?: OnProgress) => call("readStashes", target, {}, onProgress),
     // Feature 018 contract Δ3.
@@ -200,9 +217,11 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     // Feature 018 contract Δ1 and Δ3.
     readCommandLog: (payload: Payload<"readCommandLog">, onProgress?: OnProgress) => call("readCommandLog", {}, payload, onProgress),
     clearCommandLog: (onProgress?: OnProgress) => call("clearCommandLog", {}, {}, onProgress),
-    saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => call("saveTextFile", {}, payload, onProgress),
+    saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => pick("saveTextFile", payload, onProgress),
     openTerminal: <T extends Target<"openTerminal">>(target: Exact<"openTerminal", T>, onProgress?: OnProgress) => call("openTerminal", target, {}, onProgress),
     openRepositoryFolder: <T extends Target<"openRepositoryFolder">>(target: Exact<"openRepositoryFolder", T>, onProgress?: OnProgress) => call("openRepositoryFolder", target, {}, onProgress),
+    reviewPullRequest: <T extends Target<"reviewPullRequest">>(target: Exact<"reviewPullRequest", T>, payload: Payload<"reviewPullRequest">, onProgress?: OnProgress) => call("reviewPullRequest", target, payload, onProgress),
+    openPullRequest: <T extends Target<"openPullRequest">>(target: Exact<"openPullRequest", T>, payload: Payload<"openPullRequest">, onProgress?: OnProgress) => call("openPullRequest", target, payload, onProgress),
     readToolSettings: (onProgress?: OnProgress) => call("readToolSettings", {}, {}, onProgress),
     setTerminal: (payload: Payload<"setTerminal">, onProgress?: OnProgress) => call("setTerminal", {}, payload, onProgress),
     // Feature 024 contract Δ2.

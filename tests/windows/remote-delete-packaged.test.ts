@@ -15,9 +15,9 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { acceleratorKey, close, ControlType, expand, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, toggle, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -109,7 +109,6 @@ const localRowEl = (branch: string) => treeRow(`n === ${js(`${branch}, ${LOCAL_N
 const groupRow = (prefix: string) => treeRow(`n.startsWith(${js(prefix)})`);
 // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the row has its branch actions.
 const ROW_ACTIONS = `[${remoteRow(`${REMOTE}/topic`)}, ${localRowEl("feature")}].map((r) => (r === undefined ? 'no row' : r.getAttribute('aria-haspopup')))`;
-const inside = `const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;`;
 
 const FACTS = `(() => {
   const text = (e) => (e?.textContent ?? '').trim().slice(0, 300);
@@ -220,11 +219,11 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();
@@ -607,7 +606,7 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
     const remote = `${REMOTE}/topic`;
     const box = async (what: string, expression: string) => {
       await settle(s.c);
-      const r = await s.c.evaluate<{ inside: boolean; overflow: boolean }>(`(() => { ${inside} const e = ${expression}; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
+      const r = await s.c.evaluate<{ inside: boolean; overflow: boolean }>(`(() => { ${INSIDE_WINDOW} const e = ${expression}; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
       console.log(`GEOMETRY ${TASK}: ${label} ${what} ${js(r)}`);
       expect({ label, what, ...r }).toEqual({ label, what, inside: true, overflow: false });
     };

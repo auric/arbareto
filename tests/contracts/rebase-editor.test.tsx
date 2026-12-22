@@ -13,7 +13,7 @@ import { button, click, press, settle, text } from "./sync-fake";
 const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
 const { createBridge } = await import("../../src/frontend/bridge");
 const { RANGE_REFUSAL_TEXTS, TEXTS } = await import("../../src/frontend/rebase/texts");
-const { createFields, editorReducer, openEditor, reviewEditor } = await import("../../src/frontend/rebase/editor-state");
+const { createFields, editorReducer, listChanged, openEditor, reviewEditor } = await import("../../src/frontend/rebase/editor-state");
 
 const START = "Start rebase (Ctrl+Enter)";
 const ctrlEnter = (element: Element) => press(element, "Enter", { ctrlKey: true });
@@ -395,19 +395,15 @@ describe("discard (FR-017)", () => {
     expect(m.events).toEqual([]);
   });
 
-  test("onEdited reports each change of the state, and false at the unmount", async () => {
+  test("the state stays after the unmount, and the next mount shows it", async () => {
     const m = await mount();
-    expect(m.edits).toEqual([]);
+    expect(listChanged(m.saved.current!)).toBe(false);
     await press(list(), "d");
-    await press(list(), "e");
-    expect(m.edits).toEqual([true]);
-    await press(list(), "p");
-    expect(m.edits).toEqual([true, false]);
-    await press(list(), "d");
-    await m.update({ state: { kind: "loading" } });
-    expect(m.edits).toEqual([true, false, true]);
+    expect(listChanged(m.saved.current!)).toBe(true);
     await m.unmount();
-    expect(m.edits).toEqual([true, false, true, false]);
+    expect(listChanged(m.saved.current!)).toBe(true);
+    await mount(range(), { saved: m.saved });
+    expect(rows()[0]).toBe("1:drop");
   });
 
   test("Close asks first while a read runs or after a refusal", async () => {

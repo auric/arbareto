@@ -368,6 +368,39 @@ describe("the newest selection action wins (T050, T057)", () => {
     expect(selected(view)).toBe(oid(4000));
   });
 
+  for (const [first, second] of [
+    ["Back", "Refresh"],
+    ["Refresh", "Back"],
+  ] as const)
+    for (const order of ["load first", "open first"] as const)
+      test(`${first}, then ${second} during its load (${order}): the target of Back is selected in the new view (track 41)`, async () => {
+        const { fake, view } = await twoTargets(4000, 2);
+        view.select(oid(4000), 4000);
+        view.select(oid(1), 1);
+        const open = fake.bridge.openHistory;
+        const opens: (() => void)[] = [];
+        fake.bridge.openHistory = async (...args) => (await new Promise<void>((resolve) => opens.push(resolve)), open(...args));
+        let back: ReturnType<HistoryView["back"]>;
+        const run = { Back: () => void (back = view.back()), Refresh: () => void view.refresh() };
+        run[first]();
+        await settle();
+        run[second]();
+        await settle();
+        const steps = [() => fake.release(), () => opens.shift()?.()];
+        for (const step of order === "load first" ? steps : steps.toReversed()) {
+          step();
+          await settle();
+        }
+        for (let i = 0; i < 10 && fake.held() > 0; i++) {
+          fake.release();
+          await settle();
+        }
+        expect(await back!).toBe("found");
+        expect(selected(view)).toBe(oid(4000));
+        expect(view.getState().selectedIn).toBe(view.getState().view!.viewId);
+        expect(entries(view)[position(view)]![0]).toBe(oid(4000));
+      });
+
   test("a selection during the first read of Back wins", async () => {
     const { view } = await opened();
     for (const i of [1, 2]) view.select(oid(i), i);

@@ -142,7 +142,7 @@ export function untrackedOf(entries: readonly string[], stdout: Uint8Array, obje
 // git-ls-files(1) `-t` and `-v`: each record is a tag, a space, and the path. A lowercase tag marks the assume-unchanged bit.
 // The read lists index entries only, so the tags are `H`, `S`, and `M`. `reset --hard` rewrites a changed `h` entry and keeps a skip-worktree entry (feature 010 research.md R2 P19).
 // The result holds each path whose tag `marks` holds: the `h` paths by default.
-const INDEX_TAGS = "HSMhsm";
+export const INDEX_TAGS = "HSMhsm";
 export function assumedOf(stdout: Uint8Array, marks = "h"): string[] | "malformed" {
   const records = fields(stdout);
   if (records === null) return "malformed";
@@ -182,4 +182,10 @@ export function inTheWay(counted: readonly string[], result: { exitCode: number 
   const skip = new Set(ignored);
   const left = counted.filter((path) => !skip.has(path));
   return left.length === 0 ? null : shown(left);
+}
+
+export function leadingFolders(path: string): string[] {
+  const out: string[] = [];
+  for (let at = path.indexOf("/"); at >= 0; at = path.indexOf("/", at + 1)) out.push(path.slice(0, at));
+  return out;
 }

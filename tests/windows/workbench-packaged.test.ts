@@ -9,7 +9,7 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { CFunction, dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { KEYS, sectionOrder } from "../../src/frontend/keyboard/shortcuts";
@@ -21,10 +21,10 @@ import { GIT } from "../git/git-binary";
 import { processCreationTime, terminateRecorded } from "../git/win32";
 import { buildWorkbench, repoOf, wb, type WbFixture, type WbFixtureName } from "../git/workbench-fixtures";
 import { CaptureError, DISPLAY_OFF, displayState, encodePng, keepDisplayOn, openDuplication, releaseDisplay } from "./capture";
-import { connectPage, freePort, keyEvents, type Cdp } from "./cdp";
+import { connectPage, freePort, keyEvents, showReferences, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD, type Image } from "./contrast";
 import { encodeInputs, INPUT_BYTES, keystroke } from "./inject";
-import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, localRow, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, localRow, PROBE_TIMEOUT_MS, processRecords, SETTLED, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { running, TOOL_NAME, TOOL_READY_MS, toolCommand, waitEnded, waitReady, writeGuiCopy, type Member } from "./merge-tool-fixture";
 import {
   acceleratorKey,
@@ -34,7 +34,6 @@ import {
   ControlType,
   descendantNames,
   find,
-  focus,
   foregroundPid,
   foregroundSkip,
   hasKeyboardFocus,
@@ -75,6 +74,7 @@ const OPEN_FOLDER = "Open folder… (Ctrl+O)";
 const COMMIT = "Commit (Ctrl+Enter)";
 const MESSAGE = "Commit message";
 const AMEND = "Amend last commit";
+const STAGED_EMPTY = "The Staged list is empty.";
 const amendStatement = (oid: string) => `Commit replaces commit ${oid.slice(0, 12)}.`;
 // src/frontend/changes/ChangesPane.tsx: the Changes list header button. A file row has the path as its name (`aria-label={entry.path}`).
 const STAGE_ALL = "Stage all changes";
@@ -98,6 +98,7 @@ const NEW_NAME = "New name";
 const SHOW_BRANCH_HISTORY = "Show only this branch's history";
 // src/frontend/integrate/texts.ts.
 const CLOSE_MERGE = "Close merge panel";
+const MERGE = "Merge (Ctrl+Enter)";
 // src/frontend/changes/ChangesPane.tsx.
 const SHOW_IN_EXPLORER = "Show in Explorer";
 // src/frontend/resolve/texts.ts `openTool` and `cancel`.
@@ -359,12 +360,6 @@ async function focusedOrSkip(pid: number, name: string, label: string): Promise<
   }
 }
 
-// Moves the UIA focus to `name` and waits until it holds it.
-async function focusOn(pid: number, name: string, label: string, controlType?: number): Promise<true | null> {
-  await found(pid, name, controlType, focus);
-  return focusedOrSkip(pid, name, label);
-}
-
 // A render can replace the row between the search and the call, and then no menu opens. A menu item of that menu in the tree is the open state.
 async function openRowMenu(pid: number, row: string, item: string): Promise<void> {
   for (const end = performance.now() + MAX_WAIT_MS; ; ) {
@@ -431,7 +426,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
   afterAll(() => {
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
   // UIA rectangles, SetCursorPos, and desktop duplication then share physical pixels.
   win().SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -646,7 +641,9 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     caseTimeout(30),
   );
 
-  test.skipIf(reason !== null)(
+  const shellSkip = reason === null ? shellOwnerSkip() : null;
+  if (shellSkip !== null) console.log(`SKIP N5: ${shellSkip} (unverified)`);
+  test.skipIf(reason !== null || shellSkip !== null)(
     "N5: Show in Explorer on a changed file opens its folder with the file selected",
     async () => {
       const f = fixture("amend-no-upstream", "reveal-repo");
@@ -726,9 +723,17 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
   }
   // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the `readBranches` entries are loaded. A current row has it also without them.
   // Without the entries, a row menu request shows "The branches are still loading." and opens no menu (BranchActions.tsx `onRef`).
-  const MERGED_ROW_ACTIONS = `(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.getAttribute('aria-label') === ${js(localRow("merged"))}); return r === undefined ? 'no row' : r.getAttribute('aria-haspopup'); })()`;
-  function branchActions(c: Cdp): Promise<string | null> {
-    return until<string | null>(c, "the branch actions of the merged row", MERGED_ROW_ACTIONS, (v) => v === "menu");
+  const rowActions = (branch: string) => `(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.getAttribute('aria-label') === ${js(localRow(branch))}); return r === undefined ? 'no row' : r.getAttribute('aria-haspopup'); })()`;
+  const rowReady = (c: Cdp, branch: string) => until<string | null>(c, `the branch actions of the ${branch} row`, rowActions(branch), (v) => v === "menu");
+  // Workbench.tsx `mutationReason` refuses each branch action while an operation runs or the state is blocked. Git shows a new ref before the operation ends.
+  // The footer has Cancel only while an operation runs (OperationStatus.tsx).
+  async function actionsReady(c: Cdp, branch: string): Promise<void> {
+    await until<boolean>(c, "the end of the operation", `![...document.querySelectorAll('[data-slot=status-region] footer button')].some((e) => e.textContent.trim() === 'Cancel') && ${SETTLED}`, (v) => v);
+    await rowReady(c, branch);
+  }
+  async function branchActions(c: Cdp, branch = "merged"): Promise<string | null> {
+    await showReferences(c, MAX_WAIT_MS);
+    return rowReady(c, branch);
   }
   // cdp.ts has no Space key. These are the CDP parameters of one typed Space press.
   async function press(c: Cdp, name: string, modifiers = 0): Promise<void> {
@@ -982,6 +987,45 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     caseTimeout(12),
   );
 
+  test.skipIf(reason !== null)(
+    "Clone panel: Browse… puts the picked folder into the destination, and a relative destination shows its reason and keeps Clone unavailable",
+    async () => {
+      const f = fixture("amend-no-upstream", "clone-panel-repo");
+      const parent = fixtureDir("clone-panel-parent");
+      const { app, c } = await cdpStart(f, "clone-panel");
+      try {
+        await found(app.pid, REPOSITORY, ControlType.MenuItem, expand);
+        await found(app.pid, "Clone…", ControlType.MenuItem, invoke);
+        const panel = "document.querySelector('[data-slot=clone-panel]')";
+        const input = (name: string) => `${panel}?.querySelector('input[name=${name}]')`;
+        // The state of the Clone button, and the reason that describes the destination field.
+        const STATE = `(() => { const b = ${panel} && ${buttonNamed("Clone", panel)}; const d = ${input("destination")}; return { clone: b ? !b.disabled && b.getAttribute('aria-disabled') !== 'true' : null, reason: document.getElementById(d?.getAttribute('aria-describedby') ?? '')?.textContent ?? null, destination: d?.value ?? null }; })()`;
+        type State = { clone: boolean | null; reason: string | null; destination: string | null };
+        await until<boolean>(c, "the clone panel", `!!${input("url")}`, (v) => v);
+        expect(await found(app.pid, "Browse…", ControlType.Button, isEnabled)).toBe(true);
+        // No clone starts, so nothing reads this URL.
+        await found(app.pid, "Remote URL", ControlType.Edit, (field) => setValue(field, "https://example.invalid/team/widget.git"));
+        await found(app.pid, "Destination folder", ControlType.Edit, (field) => setValue(field, "other"));
+        // `FULL_PATH` in src/frontend/clone/CloneDialog.tsx.
+        const refused = await until<State>(c, "the reason of a relative destination", STATE, (v) => v.reason !== null && v.destination === "other");
+        expect(refused).toEqual({ clone: false, reason: "Enter the full path, for example C:\\Projects\\app.", destination: "other" });
+        // The same Windows folder picker as Open folder. The picked parent replaces the typed destination.
+        await found(app.pid, "Browse…", ControlType.Button, invoke);
+        await found(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, parent));
+        await found(app.pid, "Select Folder", ControlType.Button, invoke);
+        const picked = await until<State>(c, "the picked destination", STATE, (v) => v.destination !== "other" && v.clone === true);
+        // Windows paths ignore case.
+        expect({ ...picked, destination: picked.destination?.toLowerCase() }).toEqual({ clone: true, reason: null, destination: join(parent, "widget").toLowerCase() });
+        expect(readdirSync(parent)).toEqual([]);
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+    },
+    caseTimeout(18),
+  );
+
   // ---- Live input ----
 
   test.skipIf(liveReason !== null)(
@@ -1030,19 +1074,22 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     async () => {
       const f = fixture("branches", "live-menu-repo");
       const row = localRow("merged");
-      const app = await start(f, "live-menu");
+      const { app, c } = await cdpStart(f, "live-menu");
       try {
-        if ((await focusOn(app.pid, row, "N2 right-click")) === null) return;
+        await branchActions(c);
+        await pageFocus(app.pid, c, row);
         rightClick(app.pid, await found(app.pid, row, undefined, boundingRect));
         await found(app.pid, "Switch", ControlType.MenuItem);
         keys(app.pid, "Escape");
         await gone(app.pid, "Switch", ControlType.MenuItem);
-        if ((await focusOn(app.pid, row, "N2 Shift+F10")) === null) return;
+        await pageFocus(app.pid, c, row);
         keys(app.pid, "Shift+F10");
         await waitFocus(app.pid, "Switch", MAX_WAIT_MS);
         keys(app.pid, "Escape");
         await gone(app.pid, "Switch", ControlType.MenuItem);
       } finally {
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
@@ -1117,8 +1164,9 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const f = fixture("branches", "live-branch-repo");
       const { app, c } = await cdpStart(f, "live-branch");
       try {
+        await branchActions(c);
         // SC-003: open the list, type, and press Enter. The UIA focus on the branch button is the start state, not an input.
-        if ((await focusOn(app.pid, BRANCH_BUTTON, "SC-003", ControlType.Button)) === null) return;
+        await pageFocus(app.pid, c, BRANCH_BUTTON);
         keys(app.pid, "Enter");
         // The filter sets `aria-activedescendant` (switcher-popover.tsx), so UIA reports the active option as the focus. The page gives the real focus.
         await until<boolean>(c, "the focus on the branch filter", `document.hasFocus() && document.activeElement?.getAttribute('aria-label') === ${js(BRANCH_FILTER)}`, (v) => v);
@@ -1128,19 +1176,22 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         keys(app.pid, "Enter");
         await waitGit("the switch to feature/a/b", () => git(f, ["symbolic-ref", "HEAD"]) === "refs/heads/feature/a/b");
         // US2: Ctrl+B on a row creates a branch there and switches to it (the default of the create popover).
-        if ((await focusOn(app.pid, localRow("merged"), "US2 create")) === null) return;
+        await actionsReady(c, "merged");
+        await pageFocus(app.pid, c, localRow("merged"));
         keys(app.pid, "Ctrl+B");
         await waitFocus(app.pid, BRANCH_NAME, MAX_WAIT_MS);
         keys(app.pid, "text:t082-new", "Enter");
         await waitGit("the new branch", () => branchOid(f, "t082-new") === f.oids.second && git(f, ["symbolic-ref", "HEAD"]) === "refs/heads/t082-new");
         // F2 renames the row branch.
-        if ((await focusOn(app.pid, localRow("merged"), "US2 rename")) === null) return;
+        await actionsReady(c, "merged");
+        await pageFocus(app.pid, c, localRow("merged"));
         keys(app.pid, "F2");
         await waitFocus(app.pid, NEW_NAME, MAX_WAIT_MS);
         keys(app.pid, "Ctrl+A", "text:t082-renamed", "Enter");
         await waitGit("the rename", () => branchOid(f, "merged") === "" && branchOid(f, "t082-renamed") === f.oids.second);
         // Delete opens the confirmation with Cancel focused. Tab moves to Delete.
-        if ((await focusOn(app.pid, localRow("t082-renamed"), "US2 delete")) === null) return;
+        await actionsReady(c, "t082-renamed");
+        await pageFocus(app.pid, c, localRow("t082-renamed"));
         keys(app.pid, "Delete");
         await waitFocus(app.pid, "Cancel", MAX_WAIT_MS);
         keys(app.pid, "Tab");
@@ -1160,15 +1211,20 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     "SC-014 US3: Ctrl+M on a branch row opens the merge panel, and Ctrl+Enter fast-forwards",
     async () => {
       const f = fixture("merge-ff", "live-merge-repo");
-      const app = await start(f, "live-merge");
+      const { app, c } = await cdpStart(f, "live-merge");
       try {
-        if ((await focusOn(app.pid, localRow("topic"), "US3 merge")) === null) return;
+        await branchActions(c, "topic");
+        await pageFocus(app.pid, c, localRow("topic"));
         keys(app.pid, "Ctrl+M");
         await found(app.pid, CLOSE_MERGE, ControlType.Button);
+        // The panel takes Ctrl+Enter only after its review makes Merge available.
+        await actUntil(app.pid, MERGE, ControlType.Button, isEnabled, () => {});
         keys(app.pid, "Ctrl+Enter");
         await waitGit("the merge", () => branchOid(f, "main") === f.oids.topic);
         expect(git(f, ["symbolic-ref", "HEAD"])).toBe("refs/heads/main");
       } finally {
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
@@ -1181,23 +1237,29 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const f = fixture("amend-no-upstream", "live-commit-repo");
       writeFileSync(join(f.repo, "m.txt"), "3\n");
       const base = head(f);
-      const app = await start(f, "live-commit");
+      const { app, c } = await cdpStart(f, "live-commit");
       try {
         await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
-        if ((await focusOn(app.pid, "m.txt", "US4 stage")) === null) return;
+        await pageFocus(app.pid, c, "m.txt");
         keys(app.pid, "Space");
         await waitGit("the stage", () => staged(f, "m.txt"));
-        if ((await focusOn(app.pid, MESSAGE, "US4 commit", ControlType.Edit)) === null) return;
-        keys(app.pid, "text:T082 keyboard", "Ctrl+Enter");
+        await pageFocus(app.pid, c, MESSAGE);
+        keys(app.pid, "text:T082 keyboard");
+        await actUntil(app.pid, COMMIT, ControlType.Button, isEnabled, () => {});
+        keys(app.pid, "Ctrl+Enter");
         await waitGit("the commit", () => head(f) !== base);
         const committed = head(f);
         expect({ parent: git(f, ["rev-parse", "HEAD^"]), subject: git(f, ["log", "-1", "--format=%s"]) }).toEqual({ parent: base, subject: "T082 keyboard" });
         // US11: Space checks Amend last commit. The amend statement names the replaced commit.
-        if ((await focusOn(app.pid, AMEND, "US11 amend")) === null) return;
+        // CommitTray.tsx shows this reason only after the status read of the commit.
+        await found(app.pid, STAGED_EMPTY);
+        await pageFocus(app.pid, c, AMEND);
         keys(app.pid, "Space");
         await found(app.pid, amendStatement(committed));
-        if ((await focusOn(app.pid, MESSAGE, "US11 message", ControlType.Edit)) === null) return;
-        keys(app.pid, "Ctrl+A", "text:T082 amended", "Ctrl+Enter");
+        await pageFocus(app.pid, c, MESSAGE);
+        keys(app.pid, "Ctrl+A", "text:T082 amended");
+        await actUntil(app.pid, COMMIT, ControlType.Button, isEnabled, () => {});
+        keys(app.pid, "Ctrl+Enter");
         await waitGit("the amend", () => head(f) !== committed);
         expect({ parent: git(f, ["rev-parse", "HEAD^"]), subject: git(f, ["log", "-1", "--format=%s"]), tree: git(f, ["rev-parse", "HEAD^{tree}"]) }).toEqual({
           parent: base,
@@ -1205,18 +1267,37 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
           tree: git(f, ["rev-parse", `${committed}^{tree}`]),
         });
       } finally {
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
     caseTimeout(20) + 3 * GIT_WAIT_MS,
   );
 
-  // A Windows Sandbox probe (2026-12-21) found that injected keys reach the page only after a UIA SetFocus. The CDP fact `document.hasFocus()` proves the page focus.
-  async function pageFocus(pid: number, c: Cdp, name: string, controlType?: number): Promise<void> {
-    await found(pid, name, controlType, focus);
+  // Injected keys reach the page only while `document.hasFocus()` is true.
+  // A Windows Sandbox probe (2026-12-22) found that UIA `SetFocus` can move the Win32 focus to the other WebView2 child window, and then the page has no focus. DOM.focus keeps the Win32 focus.
+  async function pageFocus(pid: number, c: Cdp, name: string, role?: string): Promise<void> {
+    // CDP `Accessibility.queryAXTree` finds the element by the accessible name that UIA also gives.
+    type Node = { ignored: boolean; backendDOMNodeId?: number; properties?: { name: string; value: { value?: unknown } }[] };
+    const { root } = (await c.send("DOM.getDocument", { depth: 0 })) as { root: { backendNodeId: number } };
+    for (const end = performance.now() + MAX_WAIT_MS; ; await Bun.sleep(50)) {
+      const { nodes } = (await c.send("Accessibility.queryAXTree", { backendNodeId: root.backendNodeId, accessibleName: name, ...(role === undefined ? {} : { role }) })) as { nodes: Node[] };
+      const targets = nodes.filter((n) => !n.ignored && n.properties?.some((p) => p.name === "focusable" && p.value.value === true));
+      if (targets.length > 1) throw new Error(`${targets.length} focusable elements have the name ${js(name)}`);
+      if (targets.length === 1) {
+        await c.send("DOM.focus", { backendNodeId: targets[0]!.backendDOMNodeId });
+        break;
+      }
+      if (performance.now() >= end) throw new Error(`no focusable element has the name ${js(name)} after ${MAX_WAIT_MS} ms`);
+    }
+    try {
+      await until<boolean>(c, "the page focus", "document.hasFocus()", (v) => v);
+    } finally {
+      // Without the foreground, the page has no focus. This error names the window owner.
+      requireForeground(pid);
+    }
     await waitFocus(pid, name, MAX_WAIT_MS);
-    await until<boolean>(c, "the page focus", "document.hasFocus()", (v) => v);
-    requireForeground(pid);
   }
 
   interface Focused {
@@ -1265,7 +1346,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const { app, c } = await cdpStart({ repo, top }, "t149");
       try {
         await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
-        await pageFocus(app.pid, c, COMMIT_VIEW, ControlType.Button);
+        await pageFocus(app.pid, c, COMMIT_VIEW, "button");
         // Keys only from here. The Unstaged list holds one row, multi.txt. F6 gives it the focus, and Enter selects it.
         const stops = sectionOrder("commit").length;
         await walk(app.pid, c, "F6", stops, (f) => f.section === "workingChanges" && f.label === "multi.txt");

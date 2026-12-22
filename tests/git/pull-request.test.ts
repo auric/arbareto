@@ -12,11 +12,14 @@ import type { ObserveContext } from "../../src/git-service/hunk-publish";
 import { reviewPullRequest } from "../../src/git-service/pull-request";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
+import { withService } from "./hunk-harness";
+import { caseTest } from "./service-harness";
 import { describeGit } from "./git-binary";
 import { gitOut, gitRun, setConfig, type GitHost } from "./remote-fixtures";
 import { hostFor, TIMEOUT_MS } from "./sync-harness";
 
 printOrigin("../../src/git-service/pull-request.ts", import.meta.dir);
+printOrigin("../../src/git-service/session.ts", import.meta.dir);
 useFixtureRoot();
 
 type Config = readonly (readonly [string, string])[];
@@ -259,3 +262,21 @@ describeGit("create pull request on real repositories", () => {
     expect(await review(f, "a..b")).toEqual({ code: "INVALID_REQUEST" });
   }, TIMEOUT_MS);
 });
+
+// Contract Δ1: the registered operation, through a real session.
+caseTest("T040", "a session answers the page, a refusal, and an unregistered repository", ["shell-double"], () =>
+  withService({ name: "pr-session" }, async (service) => {
+    const { repositoryId } = await service.register(fixture("session").repo);
+    const ask = async (branch: string, id = repositoryId) => {
+      const { state, code, result } = await service.request("reviewPullRequest", { branch }, { repositoryId: id });
+      return { state, code, result };
+    };
+    expect(await ask("topic")).toEqual({ state: "succeeded", code: undefined, result: { url: page("topic"), remote: "origin", pushUrlCount: 1 } });
+    expect(await ask("main")).toEqual({ state: "succeeded", code: undefined, result: { code: "NO_PUSH_TARGET" } });
+    expect(await ask("absent")).toEqual({ state: "failed", code: "UNKNOWN_TARGET", result: undefined });
+    expect(await ask("topic", crypto.randomUUID())).toMatchObject({ state: "rejected", code: "UNKNOWN_TARGET" });
+    // The shell answers `openPullRequest` itself, so the service knows no such operation.
+    expect(await service.request("openPullRequest", { branch: "topic" }, { repositoryId })).toMatchObject({ state: "rejected", code: "UNKNOWN_OPERATION" });
+  }),
+  TIMEOUT_MS,
+);

@@ -184,8 +184,9 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [ ] T040 [US5] Implement the URL parse (reuse `urlHost`) and the `reviewPullRequest` service steps of plan.md D6 in `src/git-service/pull-request.ts`. Depends on T012, T038, T039.
   - Open 2026-12-11: `src/git-service/pull-request.ts` does not exist. (closed 2026-12-22)
   - Status 2026-12-22: `reviewPullRequest` and the URL parse are implemented, and the T038 and T039 tests pass. The operation is not registered. Not ticked: T012 (schema export) and T039 are open.
-- [ ] T041 [P] [US5] Failing Rust tests for `openPullRequest`: the URL comes only from the service, the prefix and character check, refusals pass through, the launcher gets the exact URL (FR-028, FR-029). `Local: Rust`.
+- [x] T041 [P] [US5] Failing Rust tests for `openPullRequest`: the URL comes only from the service, the prefix and character check, refusals pass through, the launcher gets the exact URL (FR-028, FR-029). `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+  - Done 2026-12-22: the Rust tests on 7e3fbc15 are green (916 pass, 0 fail). `links.rs` tests the host prefix and the characters, and `service.rs` and `ipc.rs` test the refusals and the exact URL. A control mutation turned two of the tests red.
 - [ ] T042 [US5] Implement `openPullRequest` in `src-tauri/src/ipc.rs` and `links.rs`. Depends on T040, T041. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
 - [ ] T043 [P] [US5] Failing DOM tests: Repository menu and References sidebar items, unavailable reasons from `reviewPullRequest`, the Opened status text, the several-URLs note.

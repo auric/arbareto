@@ -1,0 +1,5 @@
+{
+  "schema": "review-sync-result",
+  "expected": "valid",
+  "text": "{\"reason\":\"untracked-in-way\",\"paths\":[\"u.txt\"],\"more\":0}"
+}

@@ -233,7 +233,7 @@ describe("the list after an Add run and after Refresh (025 FR-006, 004 plan.md D
     expect(groupRow("vendor/ui")).not.toBeNull();
   });
 
-  // Feature 015 plan.md budget B7: the service runs 2 reads per workspace in arrival order, so the Refresh stash read goes out first.
+  // Feature 015 plan.md budget B7: the service runs 2 reads per workspace (contract §5), so the Refresh stash read goes out first.
   for (const reply of ["a list", "a refusal"] as const) {
     test(`Refresh sends listRemotes and reviewSubmodules after the readStashes reply, also after ${reply}`, async () => {
       const kept = snapshot(createWorld());
@@ -250,7 +250,8 @@ describe("the list after an Add run and after Refresh (025 FR-006, 004 plan.md D
       expect({ remotes: double.count("listRemotes"), lists: double.count("reviewSubmodules") }).toEqual({ remotes: remotes + 1, lists: lists + 1 });
       const at = double.calls.indexOf(stash);
       expect(double.calls.findLastIndex((c) => c.operation === "listRemotes")).toBeGreaterThan(at);
-      expect(double.calls.findLastIndex((c) => c.operation === "reviewSubmodules")).toBeGreaterThan(at);
+      // Contract §5: both are background reads and run one after the other. The submodule list has no total deadline, so the remotes read goes first.
+      expect(double.calls.findLastIndex((c) => c.operation === "reviewSubmodules")).toBeGreaterThan(double.calls.findLastIndex((c) => c.operation === "listRemotes"));
     });
   }
 

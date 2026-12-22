@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import type { RANGE_REFUSALS, RebaseRange, RebaseRowAction } from "../../contracts/envelope";
-import { TEXTS as INTEGRATE } from "../integrate/texts";
+import type { RANGE_REFUSALS, RebaseRange, RebaseRowAction, WorkspaceSnapshot } from "../../contracts/envelope";
+import { BLANK } from "../../contracts/rebase-todo";
+import { blockingText } from "../app/NoticeBand";
+import type { BridgeResponse } from "../bridge";
+import { staleText, TEXTS as INTEGRATE } from "../integrate/texts";
+import { isObject } from "../lib/utils";
 import { shortId } from "../status/OperationStatus";
+import { needsTrust } from "../trust/ask";
+import type { StartPayload } from "./RebaseEditor";
 
 // Feature 023 plan.md "Texts" "Editor" and "Results". The user approved the mockup texts on 2026-12-11.
 
@@ -110,3 +116,80 @@ export const RANGE_REFUSAL_TEXTS: Record<(typeof RANGE_REFUSALS)[number] | "OPER
   "unknown-operation": INTEGRATE.unknownOperation,
   OPERATION_IN_PROGRESS: INTEGRATE.operationInProgress,
 };
+
+/** Data-model §6: the text of a refused start review. The editor blocks most of these reasons before the review. */
+export function reviewRefusalText(response: BridgeResponse, payload: StartPayload): string {
+  const stale = staleText(response);
+  if (stale !== null) return stale;
+  if (needsTrust(response)) return INTEGRATE.trust;
+  if (response.code === "OPERATION_IN_PROGRESS") return RANGE_REFUSAL_TEXTS.OPERATION_IN_PROGRESS;
+  const reason = isObject(response.result) && typeof response.result.reason === "string" ? response.result.reason : null;
+  if (response.code !== "WORKBENCH_UNAVAILABLE" || reason === null) return INTEGRATE.unavailable("Rebase") + (response.code ?? response.state);
+  if (Object.hasOwn(RANGE_REFUSAL_TEXTS, reason)) return RANGE_REFUSAL_TEXTS[reason as keyof typeof RANGE_REFUSAL_TEXTS];
+  // The refusal names no commit, so the data-model §6 facts find it in the payload.
+  const first = payload.rows.find((row) => row.action !== "drop");
+  const empty = payload.messages.find((message) => BLANK.test(message.text));
+  const texts: Record<string, string | undefined> = {
+    "fold-first": first && TEXTS.foldFirst(first.oid),
+    "message-empty": empty && TEXTS.messageEmpty(empty.oid),
+    "message-cut": TEXTS.messageCut,
+    "merges-present": TEXTS.mergesFirst,
+    "merges-rules": TEXTS.rebaseMergesNote,
+    "published-unconfirmed": TEXTS.publishedFirst,
+    "dirty-tree": TEXTS.dirty,
+    "nothing-to-change": TEXTS.nothing,
+    "rows-mismatch": "The list does not match the commits of the range. The rebase did not start. Close the editor and open it again.",
+    "message-keys": "The messages do not match the actions. The rebase did not start. Close the editor and open it again.",
+  };
+  return texts[reason] ?? INTEGRATE.unavailable("Rebase") + reason;
+}
+
+export type RebaseFacts = NonNullable<WorkspaceSnapshot["rebase"]>;
+
+/** Plan.md "Band and Commit view": the sentence of a stopped rebase. A rebase that Arbareto did not start keeps the 003 sentence. */
+export function stopText(facts: RebaseFacts, conflicted: number): string {
+  const plain = blockingText("rebasing", conflicted)!;
+  if (!facts.own) return plain;
+  const { stopped, step } = facts;
+  const at = step === null ? "" : ` Step ${step.n.toLocaleString("en-US")} of ${step.m.toLocaleString("en-US")}.`;
+  const commit = stopped === null ? null : `${shortId(stopped.oid)} ${stopped.title}`;
+  if (facts.kind === "edit" && commit !== null) return `Stopped to edit ${commit}.${at}`;
+  if (facts.kind === "stopped") return `Git stopped the rebase${commit === null ? "" : ` at ${commit}`}.${at} Git gives the reason only in its output.`;
+  return plain + at;
+}
+
+/** Data-model §7 and §8 `messagesMaybeMissing`: old commit IDs. Null: nothing to show. */
+export function missingText(oids: unknown): string | null {
+  if (!Array.isArray(oids) || oids.length === 0) return null;
+  const shown = oids.slice(0, 3).map(shortId).join(", ");
+  if (oids.length === 1) return `The new message of ${shown} may be missing.`;
+  return `The new messages of ${commits(oids.length)} may be missing: ${shown}${oids.length > 3 ? ` and ${(oids.length - 3).toLocaleString("en-US")} more` : ""}.`;
+}
+
+/** Plan.md "Results": the status text of an own rebase that ran, or null when the result holds no outcome of it. */
+export function endText(result: unknown, branch: string | undefined): string | null {
+  if (!isObject(result)) return null;
+  if (result.outcome === "stopped" && isObject(result.rebase)) return stopText(result.rebase as RebaseFacts, 0);
+  if (result.outcome === "not-started") return TEXTS.notStarted;
+  const missing = missingText(result.messagesMaybeMissing);
+  // The status line cuts its end, so the warning comes first.
+  const warning = missing === null ? "" : `${missing} Check the history.`;
+  if (branch === undefined) return warning || null;
+  const before = warning && `${warning} `;
+  if (result.outcome === "done" && typeof result.oldTip === "string" && typeof result.newTip === "string") return before + TEXTS.done(branch, result.oldTip, result.newTip);
+  if (result.outcome === "unchanged" && typeof result.tip === "string") return before + TEXTS.unchanged(branch, result.tip);
+  return null;
+}
+
+/** The actions that end in a stop of a rebase or at its end. */
+const STEPS: ReadonlySet<unknown> = new Set(["interactive-rebase", "continue", "skip", "abort"]);
+export const endsStep = (result: unknown) => isObject(result) && result.outcome !== undefined && STEPS.has(result.action);
+
+/** The output tail of the step that Arbareto ran last, for the band of that stop only. */
+export type StopOutput = { repositoryId: string; stop: string; tail: string };
+/** The commit and the step name one stop. The kind can change during the stop, for example after the last conflict. */
+export const stopKey = (facts: RebaseFacts) => JSON.stringify([facts.stopped?.oid ?? null, facts.step?.n ?? null]);
+export function stopOutput(repositoryId: string, result: unknown): StopOutput | null {
+  if (!isObject(result) || result.outcome !== "stopped" || !isObject(result.rebase) || typeof result.outputTail !== "string" || result.outputTail === "") return null;
+  return { repositoryId, stop: stopKey(result.rebase as RebaseFacts), tail: result.outputTail };
+}

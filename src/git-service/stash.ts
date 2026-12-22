@@ -9,17 +9,18 @@ import { nameRefusal, newName, refExists } from "./branch-ops";
 import { EMPTY_TREE, isObjectId, type ObjectFormat } from "./commands";
 import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
-import { sharedListing, type HistoryReaderOptions } from "./history";
-import { failureOf, isStop, lingeringText, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { captureHead, sharedListing, type HistoryReaderOptions } from "./history";
+import { failureOf, isStop, lingeringText, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { inTheWayCheck, NONE_IGNORED, replacedBy, type Ignored } from "./in-the-way";
 import { LOCKED_REMEDY } from "./index-lock";
 import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
-import { inTheWayCheck, NONE_IGNORED, replacedBy, stashOf, stashValue, type Ignored } from "./switch";
-import { assumedOf, GITLINK, IN_THE_WAY_PATHS, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
+import { stashOf, stashValue } from "./switch";
+import { assumedOf, GITLINK, IN_THE_WAY_PATHS, INDEX_TAGS, leadingFolders, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
 import { changedRefs } from "./sync";
 import { observe, type Observed } from "./sync-integrate";
-import { gitPathFound, indexState, readWave, refKey } from "./sync-review";
+import { gitPathFound, indexState, readWave, refKey, stepTree } from "./sync-review";
 import { assumedArgs, changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashIndexTreeArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
@@ -423,12 +424,6 @@ function untrackedRecords(stdout: Uint8Array, of: ObjectFormat): { blob: string 
   return out;
 }
 
-export function leadingFolders(path: string): string[] {
-  const out: string[] = [];
-  for (let at = path.indexOf("/"); at >= 0; at = path.indexOf("/", at + 1)) out.push(path.slice(0, at));
-  return out;
-}
-
 // Plan.md D6 step 3 listings: L1 H to W, L2 the index against H (Apply and Pop), L3 the index commit (with `--index`), L4 the Create branch checkout, L5 the records of U.
 interface Listings {
   hw: RawRecord[];
@@ -516,7 +511,7 @@ async function untrackedCheck(ctx: ObserveContext, l: Listings, create: boolean,
 // Plan.md D6 step 9 (FR-038): Git's merge refuses an untracked file in the way. With no word, it replaces an ignored file and deletes a submodule or a nested repository.
 // `seen` holds the step 7 status paths. A tracked file without a status record is no local file, so it costs no read. Status leaves out a changed submodule, so a gitlink stays a candidate.
 // `sparse` holds the index paths with the skip-worktree bit. Status shows no edit there. With `sparse.expectFilesOutsideOfPatterns`, Git's merge does not check the file. So a file at such a path refuses.
-async function replacedCount(ctx: ObserveContext, l: Listings, seen: ReadonlySet<string>, sparse: ReadonlySet<string>): Promise<Fact<Ignored> | Refused> {
+async function replacedCount(ctx: ObserveContext, l: Listings, written: readonly RawRecord[], seen: ReadonlySet<string>, sparse: ReadonlySet<string>): Promise<Fact<Ignored> | Refused> {
   const outside = l.hw.map((x) => x.path).filter((path) => sparse.has(path));
   const known = await pathFacts(ctx, outside);
   if (!("value" in known)) return known;
@@ -528,7 +523,45 @@ async function replacedCount(ctx: ObserveContext, l: Listings, seen: ReadonlySet
     const mode = index.get(x.path) ?? x.srcMode;
     return mode !== "000000" && mode !== GITLINK && !seen.has(x.path);
   };
-  return replacedBy(ctx, [...l.hw, ...l.co].filter((x) => x.status !== "D" && !clean(x)));
+  return replacedBy(ctx, [...written, ...l.co].filter((x) => x.status !== "D" && !clean(x)));
+}
+
+const isStaged = (x: StatusRecord) => (x.kind === "1" || x.kind === "2") && x.record[2] !== ".";
+
+// Plan.md D6 step 9: the files that the merge of Apply and Pop writes. Git moves an added file into the new folder when the other side renamed its folder.
+// merge-ort.c `dirs_removed`: only a folder that the other side empties can have a new name. So other entries cost no merge, and L1 holds each written path.
+// `git merge-tree` reads HEAD, and Git's merge reads the index. No read gives the tree of the index, so a staged change refuses here.
+async function writtenFiles(ctx: ObserveContext, l: Listings, [w, h]: readonly [string, string], tags: Uint8Array, staged: boolean): Promise<Fact<RawRecord[]> | Refused> {
+  const of = ctx.workspace.objectFormat;
+  const emptied = (adds: readonly RawRecord[], other: readonly RawRecord[], kept: () => readonly string[]) => {
+    if (!other.some((x) => x.status === "A")) return false;
+    const gone = new Set(other.filter((x) => x.status === "D").flatMap((x) => leadingFolders(x.path)));
+    const both = adds.filter((x) => x.status === "A").flatMap((x) => leadingFolders(x.path)).filter((folder) => gone.has(folder));
+    if (both.length === 0) return false;
+    const there = new Set(kept().flatMap(leadingFolders));
+    return both.some((folder) => !there.has(folder));
+  };
+  let moved = emptied(l.hw, l.ix, () => assumedOf(tags, INDEX_TAGS) as string[]);
+  if (!moved && emptied(l.ix, l.hw, () => [])) {
+    const tree = await listing(ctx, stashUntrackedArgs(w, of));
+    if (!("value" in tree)) return tree;
+    const held = untrackedRecords(tree.value, of);
+    if (held === null) return MALFORMED;
+    moved = emptied(l.ix, l.hw, () => held.map((x) => x.path));
+  }
+  if (!moved) return { value: l.hw };
+  if (staged) return unavailable("dirty-tree");
+  const head = await settled(ctx.signal, captureHead(ctx.runner, ctx));
+  if (isStop(head) || "code" in head) return head;
+  if ("failed" in head) return { code: head.failed };
+  if (head.state === "unborn") return { code: "GIT_FAILED" };
+  const step = await stepTree(ctx, h, w, true);
+  if (!("value" in step)) return step;
+  if (step.value === null) return { code: "GIT_FAILED" };
+  const read = await listing(ctx, changedPathsArgs(head.oid, step.value.tree, of, true));
+  if (!("value" in read)) return read;
+  const records = rawRecords(read.value, of);
+  return records === "malformed" ? MALFORMED : { value: records };
 }
 
 // Plan.md D6 step 8 (FR-015; Git 2.56 `builtin/stash.c` `do_apply_stash`). `trees` holds the trees of W, H, and I.
@@ -536,7 +569,7 @@ async function replacedCount(ctx: ObserveContext, l: Listings, seen: ReadonlySet
 // The merge then refuses an index tree other than HEAD. Git does not restore the index.
 // A status record of kind `1` or `2` with `X` other than `.` is a staged change. Step 4 refuses unmerged entries first.
 async function stagedCheck(ctx: ObserveContext, records: readonly StatusRecord[], trees: readonly string[], i: string): Promise<Fact<null> | Refused> {
-  const staged = records.some((x) => (x.kind === "1" || x.kind === "2") && x.record[2] !== ".");
+  const staged = records.some(isStaged);
   if (!staged || trees[1] === trees[2]) return { value: null };
   const step = await stepOf(ctx, stashIndexTreeArgs(i, ctx.workspace.objectFormat), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
   if (!("exit" in step)) return step;
@@ -614,7 +647,9 @@ async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): 
     if (!("value" in staged)) return staged;
   }
   // Without a Create branch checkout check, the review refuses already.
-  const replaced = create && (way === null || !("value" in way)) ? { value: NONE_IGNORED } : await replacedCount(ctx, l, seen, new Set(sparse));
+  const written = create ? { value: l.hw } : await writtenFiles(ctx, l, [e.oid, e.parents[0]!], reads.value[5] ?? new Uint8Array(), status.value.records.some(isStaged));
+  if (isStop(written)) return written;
+  const replaced = create && (way === null || !("value" in way)) ? { value: NONE_IGNORED } : "value" in written ? await replacedCount(ctx, l, written.value, seen, new Set(sparse)) : written;
   return { value: { entry: e, ...status.value, way, replaced } };
 }
 

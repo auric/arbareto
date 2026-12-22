@@ -28,6 +28,10 @@ export function unsupportedGitText(code: string | undefined, result: unknown): s
     : "Arbareto cannot use this file as Git. Select another Git.";
 }
 
+export const GIT_NOT_SAVED_TEXT = "Arbareto uses this Git now, but could not save the choice.";
+/** Contract §3 `chooseGit` and `chooseRepository`: the shell uses the chosen Git but could not save it. */
+export const gitSaveFailed = (response: BridgeResponse) => isObject(response.result) && response.result.gitSaveFailed === true;
+
 function blockedText(env: Environment, code: string): ReactNode {
   if (code === "GIT_UNAVAILABLE") return "Arbareto needs Git. Select the Git to use.";
   return unsupportedGitText(code, env) ?? codeText(code === "GIT_CHANGED" ? "Git changed: " : "Git check failed: ", code);
@@ -42,12 +46,12 @@ export function markBootView() {
 }
 
 type Bridge = ReturnType<typeof createBridge>;
-export function bootActions(bridge: Pick<Bridge, "chooseGit" | "dismissRecoveryMarker">, reload: () => void) {
+export function bootActions(bridge: Pick<Bridge, "chooseGit" | "dismissRecoveryMarker">, reload: (chosen?: BridgeResponse) => void) {
   return {
     /** A success reloads the environment. The view shows every other result except `canceled`. */
     onSelectGit: async () => {
       const response = await bridge.chooseGit();
-      if (response.state === "succeeded") reload();
+      if (response.state === "succeeded") reload(response);
       return response;
     },
     onDismissMarker: async (markerId: string, onProgress?: OnProgress) => {

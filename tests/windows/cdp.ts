@@ -287,6 +287,10 @@ export async function showReferences(c: Pick<Cdp, "poll" | "evaluate" | "send">,
   if (!(await c.poll<boolean>(`${toggle(true)} !== null`, (v) => v, ms))) throw new Error(`the References section did not open within ${ms} ms`);
 }
 
+// Page code: `inside(rect)` holds when a client rectangle lies in the window. `innerWidth` and `innerHeight` are whole numbers, but at 125 % scaling the viewport is not.
+// index.css gives the root `height: 100%` and `overflow: hidden`, so the root rectangle is the exact viewport.
+export const INSIDE_WINDOW = "const inside = (b) => { const w = document.documentElement.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= w.right && b.bottom <= w.bottom; };";
+
 export async function connectPage(port: number, ms: number): Promise<Cdp> {
   let url: string | undefined;
   let socketUrl: string | undefined;
@@ -357,5 +361,19 @@ export async function connectPage(port: number, ms: number): Promise<Cdp> {
     for (const params of keyEvents(name, modifiers, { commands })) await send("Input.dispatchKeyEvent", params);
   }
 
+  // The target list can name the application address while the page still holds `about:blank`. A navigation during the read fails that read.
+  for (const end = performance.now() + ms; ; await Bun.sleep(POLL_MS)) {
+    let state: unknown;
+    try {
+      state = await evaluate<string>("location.origin");
+      if (state === PAGE_ORIGIN) break;
+    } catch (error) {
+      state = error;
+    }
+    if (performance.now() >= end) {
+      ws.close();
+      throw new Error(`the page on port ${port} is not at ${PAGE_ORIGIN} within ${ms} ms: ${String(state)}`);
+    }
+  }
   return { url: url!, send, evaluate, poll, key, on, close: () => ws.close() };
 }

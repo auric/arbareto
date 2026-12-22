@@ -14,7 +14,7 @@ import { release } from "node:os";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
 import { assertTextScale, connectPage, freePort, type Cdp } from "./cdp";
-import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { MAX_WAIT_MS } from "./uia";
 
 for (const helper of ["./cdp.ts", "./installed-app.ts"]) printOrigin(helper, import.meta.dir);
@@ -74,7 +74,7 @@ describe.skipIf(process.platform !== "win32")("T422 packaged text scale", () => 
     }
   };
   // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
-  afterAll(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterAll(stopOwned, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();

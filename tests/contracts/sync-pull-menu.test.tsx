@@ -118,6 +118,19 @@ describe("default action (FR-056)", () => {
     expect(mainPart().getAttribute("aria-label")).toBe("Pull with rebase");
   });
 
+  test("a default action that the shell could not save shows the settings text and keeps the main part (track 41)", async () => {
+    const double = await open();
+    const before = mainPart().getAttribute("aria-label");
+    await openMenu();
+    await click(menuItem("Set default action"));
+    await click(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[2]!);
+    await answer(double.pending("setDefaultPullAction"), { requestId: fixtureId(0x41), state: "rejected", code: "SETTINGS_NOT_SAVED" });
+    const footer = text(document.querySelector("footer")!);
+    expect(footer).toContain("Arbareto could not save the setting. The setting did not change.");
+    expect(footer).not.toContain("SETTINGS_NOT_SAVED");
+    expect(mainPart().getAttribute("aria-label")).toBe(before);
+  });
+
   // 001 T433, plan.md "Motion": a keyboard open shows at once. `ui/dropdown-menu.tsx` owns the rule, also for the menu bar.
   test("ArrowRight opens the Pull submenu and both Theme submenus with data-instant; a pointer click does not", async () => {
     await open();

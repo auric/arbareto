@@ -3,7 +3,7 @@
 
 // Feature 015 FR-014 and FR-038, feature 010 FR-043 and FR-044, feature 004 FR-011: no ignored file and no submodule of the user goes with no word.
 // Each case puts a local file where the target commit, or the stash entry, writes a file. The review counts it or refuses, or Git keeps it.
-// Control: list the folders in `replacedAt` (switch.ts) without `icase`. The rows `upper`, `repository`, and `ignored submodule` must fail.
+// Control: list the folders in `replacedAt` (in-the-way.ts) without `icase`. The rows `upper`, `repository`, and `ignored submodule` must fail.
 
 import { expect } from "bun:test";
 import { renameSync, rmSync } from "node:fs";
@@ -14,7 +14,7 @@ import { fc, gitOut, gitRun, importStream, type GitHost } from "./remote-fixture
 import { caseTest, type RegistrationResult, type Service } from "./service-harness";
 import { hostFor, INTEGRATE_ENV, refreshIndex, register, TIMEOUT_MS, withSync } from "./sync-harness";
 
-for (const module of ["switch", "switch-check", "stash", "commit-actions"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
+for (const module of ["in-the-way", "switch", "switch-check", "stash", "commit-actions"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
 
 const SHELL = ["shell-double"] as const;
@@ -92,7 +92,7 @@ const ACTIONS: Record<string, { prepare: Prepare; payload: (oid: Oid) => object 
   "stash branch": { prepare: stashed, payload: (oid) => ({ action: "stash-branch", stash: oid("refs/stash"), name: "topic" }) },
 };
 
-type Review = { plan?: { ignoredReplaced?: number }; reason?: string; paths?: string[]; workbenchToken: string };
+type Review = { plan?: { ignoredReplaced?: number; laterUnchecked?: true }; reason?: string; paths?: string[]; workbenchToken: string };
 // The review of the action, then `between`, then the run.
 async function reviewAndRun(repo: string, payload: object, between: () => void): Promise<string> {
   let said = "";
@@ -106,7 +106,7 @@ async function reviewAndRun(repo: string, payload: object, between: () => void):
     }
     between();
     const run = await service.response(service.send("runWorkbench", { workbenchToken: result.workbenchToken, start: true }, { repositoryId: r.repositoryId }));
-    said = `${run.state}${run.code === "STALE_REVIEW" ? " STALE_REVIEW" : ""}${result.plan?.ignoredReplaced ? `, counts ${result.plan.ignoredReplaced}` : ""}`;
+    said = `${run.state}${run.code === "STALE_REVIEW" ? " STALE_REVIEW" : ""}${result.plan?.ignoredReplaced ? `, counts ${result.plan.ignoredReplaced}` : ""}${result.plan?.laterUnchecked ? ", unchecked" : ""}`;
   });
   return said;
 }
@@ -200,7 +200,7 @@ function copyWith(h: GitHost, from: string, rule: string, paths: readonly string
   return { repo, git };
 }
 
-// Control: bind only the count in `ignoredOf` (switch.ts). Each action must then replace `b.log`.
+// Control: bind only the count in `ignoredOf` (in-the-way.ts). Each action must then replace `b.log`.
 caseTest("T035", "another ignored file after the review makes the run stale, also with the same count", SHELL, async () => {
   const h = hostFor("ignored-loss-swap");
   const from = template(h);
@@ -256,4 +256,133 @@ caseTest("T035", "the guarded checkout refuses an ignored file in the way", SHEL
     got[`${name}, ${form}, ${guard}`] = `${exitCode}, ${h.read(`${repo}/${local}`) === null ? "LOST" : h.read(`${repo}/${local}`)!.toString() === "mine\n" ? "kept" : "LOST"}`;
   }
   expect(got).toEqual(Object.fromEntries(Object.keys(got).map((key) => [key, key.endsWith("true") ? "1, kept" : "0, LOST"])));
+}, TIMEOUT_MS);
+
+// The daily case: tracked folders with letters that are not ASCII, or with `~`, and nothing of the user in the way. Each action runs with no question and no refusal.
+const DAILY = ["Документи", "Übung", "mein~1 Ordner", "NOTES~1"];
+const daily = (folder: string, at: "main" | "target"): Record<string, string> => ({
+  [`${folder}/changed.txt`]: at,
+  [`${folder}/same.txt`]: "s",
+  [`${folder}/вкладена/ä~1.txt`]: at,
+  [`${folder}/${at === "main" ? "deleted" : "added"}.txt`]: "x",
+  [`only ${at} ${folder}/sub/file.txt`]: "x",
+  [`${folder}.txt`]: at,
+});
+caseTest("T035", "tracked folders with other letters or `~` need no question and no refusal", SHELL, async () => {
+  const h = hostFor("ignored-loss-daily");
+  const from = `${h.root}/daily`;
+  gitRun(h, h.root, ["init", "-q", "-b", "main", "--", from]);
+  for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, from, ["config", key, value]);
+  const files = (at: "main" | "target") => Object.assign({}, ...DAILY.map((folder) => daily(folder, at))) as Record<string, string>;
+  importStream(h, from, [fc({ mark: 1, message: "main\n", files: files("main") }), fc({ mark: 2, ref: "refs/heads/target", message: "target\n", files: files("target") })]);
+  gitRun(h, from, ["reset", "-q", "--hard", "main"]);
+  h.write(`${from}/.git/info/exclude`, "*.log\n");
+  // Files of the user in the same folders, at no path of the target. An ignored file stays from the last visit of the folder that only the target holds.
+  for (const folder of DAILY) for (const path of [`${folder}/mine.log`, `${folder}/mine.txt`, `only main ${folder}/mine.log`, `only target ${folder}/mine.log`]) h.write(`${from}/${path}`, "mine\n");
+  const got: Record<string, string> = {};
+  for (const [action, { prepare, payload }] of Object.entries(ACTIONS)) {
+    const repo = `${h.root}/copy-${++copies}`;
+    h.copy(from, repo);
+    refreshIndex(h, repo);
+    const git = (...args: string[]) => gitOut(h, repo, args, { env: INTEGRATE_ENV }).trim();
+    prepare(git);
+    const said = await reviewAndRun(repo, payload((rev) => git("rev-parse", "--verify", rev)), () => {});
+    const kept = DAILY.every((folder) => [`${folder}/mine.log`, `${folder}/mine.txt`, `only main ${folder}/mine.log`, `only target ${folder}/mine.log`].every((path) => h.read(`${repo}/${path}`)?.toString() === "mine\n"));
+    const target = files("target");
+    const right = Object.entries(target).every(([path, text]) => h.read(`${repo}/${path}`)?.toString() === text) && Object.keys(files("main")).every((path) => path in target || h.read(`${repo}/${path}`) === null);
+    got[action] = `${said}, ${kept ? "kept" : "LOST"}, ${right ? "files of the target" : "other files"}`;
+  }
+  expect(got).toEqual(Object.fromEntries(Object.keys(ACTIONS).map((action) => [action, "succeeded, kept, files of the target"])));
+}, TIMEOUT_MS);
+
+// Feature 015 FR-038. git-config(1) `merge.directoryRenames`: when one side renamed a folder, Git writes the files that the other side added in the new folder.
+// `plain` is a `git stash apply` with no service: the files of the user that it replaces. The review counts these files.
+// Control: let `writtenFiles` (stash.ts) return L1 always. The rows with `renamed` must then lose the file with no count.
+caseTest("T035", "Apply and Pop count an ignored file in a folder that HEAD or the entry renamed", SHELL, async () => {
+  const h = hostFor("ignored-loss-renamed");
+  const from = `${h.root}/renamed`;
+  gitRun(h, h.root, ["init", "-q", "-b", "main", "--", from]);
+  for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, from, ["config", key, value]);
+  const inside = (folder: string) => ({ [`${folder}/one.txt`]: "one\n1\n2\n3\n", [`${folder}/two.txt`]: "two\n1\n2\n3\n", [`${folder}/sub/three.txt`]: "three\n1\n2\n3\n" });
+  const files = { "f.txt": "b\n" };
+  const commit = (mark: number, name: string, all: Record<string, string>) => fc({ mark, ref: `refs/heads/${name}`, message: `${name}\n`, files: { ...files, ...all } });
+  importStream(h, from, [
+    commit(1, "main", inside("old")),
+    commit(2, "added", { ...inside("old"), "old/extra.log": "entry\n" }),
+    commit(3, "renamed", inside("new")),
+    commit(4, "edited", { ...inside("old"), "old/one.txt": "changed\n1\n2\n3\n", "extra.log": "entry\n" }),
+  ]);
+  gitRun(h, from, ["reset", "-q", "--hard", "main"]);
+  const got: Record<string, string> = {};
+  const want: Record<string, string> = {};
+  // The entry holds the tree `entry` on `main`, and HEAD holds the tree `head`.
+  const cases = [["added", "renamed"], ["renamed", "added"], ["edited", "renamed"]] as const;
+  for (const [entry, head] of cases) for (const config of ["", "true", "conflict", "false"]) for (const staged of config === "" ? [false, true] : [false]) for (const action of ["stash apply", "stash pop"]) {
+    const git = (repo: string) => (...args: string[]) => gitOut(h, repo, args, { env: INTEGRATE_ENV }).trim();
+    const make = () => {
+      const repo = `${h.root}/copy-${++copies}`;
+      h.copy(from, repo);
+      refreshIndex(h, repo);
+      const g = git(repo);
+      if (config !== "") g("config", "merge.directoryRenames", config);
+      const oid = (...parents: string[]) => g("commit-tree", `${entry}^{tree}`, ...parents.flatMap((p) => ["-p", p]), "-m", "stash");
+      g("stash", "store", "-m", "stash", oid("main", g("commit-tree", "main^{tree}", "-p", "main", "-m", "index")));
+      g("update-ref", "refs/heads/main", g("commit-tree", `${head}^{tree}`, "-p", "main", "-m", "head"));
+      g("reset", "-q", "--hard");
+      h.write(`${repo}/.git/info/exclude`, "*.log\n");
+      h.write(`${repo}/new/extra.log`, "mine\n");
+      h.write(`${repo}/other.log`, "mine\n");
+      if (staged) {
+        h.write(`${repo}/f.txt`, "staged\n");
+        g("add", "f.txt");
+      }
+      return repo;
+    };
+    const kept = (repo: string) => (h.read(`${repo}/new/extra.log`)?.toString() === "mine\n" && h.read(`${repo}/other.log`)?.toString() === "mine\n" ? "kept" : "LOST");
+    const key = `${entry} on ${head}, ${config === "" ? "unset" : config}${staged ? ", staged" : ""}, ${action}`;
+    const alone = make();
+    h.run(alone, ["stash", action === "stash apply" ? "apply" : "pop"], { env: INTEGRATE_ENV });
+    const plain = kept(alone);
+    const repo = make();
+    const said = await reviewAndRun(repo, { ...ACTIONS[action]!.payload((rev) => git(repo)("rev-parse", "--verify", rev)), restoreIndex: false }, () => {});
+    got[key] = `${said}, ${kept(repo)}`;
+    // With the default and `conflict`, the move is a conflict, so the action stops.
+    const stopped = config === "true" ? "succeeded" : "failed-with-effects";
+    want[key] = staged && entry !== "edited" ? "refused dirty-tree, kept" : plain === "LOST" ? `${stopped}, counts 1, LOST` : "succeeded, kept";
+    if (entry !== "edited" && config !== "false") expect({ key, plain }).toEqual({ key, plain: "LOST" });
+  }
+  expect(got).toEqual(want);
+}, TIMEOUT_MS);
+
+// Feature 010 FR-043 and FR-044 for a pick. Control: drop `undecided` in `pickWay` (commit-actions.ts). The row `later` must then lose the file with no word.
+caseTest("T035", "a pick of two commits refuses or warns at a folder that Git cannot list, and other names of that kind give no question", SHELL, async () => {
+  const h = hostFor("ignored-loss-pick");
+  const from = template(h);
+  const got: Record<string, string> = {};
+  for (const [name, writes] of Object.entries({ first: ["Ä", "z.txt"], later: ["z.txt", "Ä"], daily: ["Документи/new.txt", "a~1/ö/new.txt"] })) {
+    const repo = `${h.root}/copy-${++copies}`;
+    h.copy(from, repo);
+    refreshIndex(h, repo);
+    const git = (...args: string[]) => gitOut(h, repo, args, { env: INTEGRATE_ENV }).trim();
+    for (const folder of ["Документи", "a~1/ö"]) for (const file of ["changed", "deleted"]) h.write(`${repo}/${folder}/${file}.txt`, "main\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "folders");
+    git("checkout", "-q", "-b", "topic");
+    for (const path of writes) {
+      h.write(`${repo}/${path}`, "pick\n");
+      if (name === "daily") {
+        h.write(`${repo}/${path.replace("new", "changed")}`, "pick\n");
+        rmSync(`${repo}/${path.replace("new", "deleted")}`);
+      }
+      git("add", "-A");
+      git("commit", "-q", "-m", path);
+    }
+    git("checkout", "-q", "main");
+    h.write(`${repo}/.git/info/exclude`, "*.log\n");
+    const mine = name === "daily" ? "Документи/mine.log" : "ä/mine.log";
+    h.write(`${repo}/${mine}`, "mine\n");
+    const said = await reviewAndRun(repo, { action: "cherry-pick", commits: [git("rev-parse", "topic~1"), git("rev-parse", "topic")], mainline: null, recordOrigin: false }, () => {});
+    got[name] = `${said}, ${h.read(`${repo}/${mine}`)?.toString() === "mine\n" ? "kept" : "LOST"}`;
+  }
+  expect(got).toEqual({ first: "refused Ä, kept", later: "succeeded, unchecked, LOST", daily: "succeeded, kept" });
 }, TIMEOUT_MS);

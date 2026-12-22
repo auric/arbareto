@@ -369,6 +369,11 @@ describe("T021 keyboard, Copy, Copy all, Save as…, Clear, and Close (FR-005, F
     await act(async () => double.pending("saveTextFile")!.resolve(succeeded({ result: "canceled" })));
     await settle();
     expect(text()).not.toContain("Saved the Git command log");
+    // The bridge gives this answer while another native picker is open.
+    await click(button("Save as…", panel()!));
+    await act(async () => double.pending("saveTextFile")!.resolve({ requestId: null, state: "canceled" }));
+    await settle();
+    expect(text()).not.toContain("Arbareto could not save the file.");
   });
 
   test("Clear empties the rows without a confirmation", async () => {

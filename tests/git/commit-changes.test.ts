@@ -7,7 +7,7 @@
 import { describe, expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { ReadCommitChangesResult, ReadCommitFileResult } from "../../src/contracts/envelope";
-import { COMMIT_CHANGES_RESULT_BYTES, GIT_PROCESS_DEADLINE_MS, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
+import { COMMIT_CHANGES_RESULT_BYTES, CONCURRENT_READS_PER_WORKSPACE, GIT_PROCESS_DEADLINE_MS, PENDING_READS_GLOBAL, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
 import { recheckArgs } from "../../src/git-service/commands";
 import { OBJECT_MISSING_REMEDY } from "../../src/git-service/status";
 import { registerWorkbenchAction } from "../../src/git-service/workbench-review";
@@ -471,11 +471,11 @@ describe("sibling steps and refused reads", () => {
       const built = buildHistory(gitPath(), "t021-busy");
       const v = await viewOf(service, built.repo);
       const kept = (await readChanges(service, v, built.oids.normal!)).result!;
-      // Contract §5: two running reads of the workspace and eight waiting reads fill every slot.
+      // Contract §5: two running reads of the workspace and the waiting reads fill every slot.
       const release = service.runner.pauseStdout((c) => c.arguments.includes("config") && c.arguments.includes("list"));
       const held: string[] = [];
       try {
-        for (let i = 0; i < 10; i++) held.push(service.send("readTrust", {}, { repositoryId: v.repositoryId }));
+        for (let i = 0; i < CONCURRENT_READS_PER_WORKSPACE + PENDING_READS_GLOBAL; i++) held.push(service.send("readTrust", {}, { repositoryId: v.repositoryId }));
         await waitFor("two held listings", () => service.runner.calls.filter((c) => c.arguments.includes("config") && c.arguments.includes("list") && c.exit === undefined).length >= 2);
         expect((await readChanges(service, v, built.oids.rename!)).code).toBe("BUSY");
       } finally {

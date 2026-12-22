@@ -34,7 +34,7 @@ import type { BlameRequest, HistoryView, Inspection } from "../state/history-vie
 import { HISTORY_FILTER_PATH_BYTES, HISTORY_FILTER_PATHS, REPO_PATH_BYTES } from "../../contracts/limits";
 import { repoPathRefusal } from "../../contracts/repo-path";
 import { bytesOf, strictText, type CommitTree } from "../state/commit-tree";
-import { blameLine, firstVisible } from "./reading-line";
+import { readingLine as blameLineOf } from "./reading-line";
 import { TreeBrowser } from "./TreeBrowser";
 import { TreeFileView } from "./TreeFileView";
 import { textOf } from "../state/history-view";
@@ -1329,30 +1329,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   const range = lineSel.patch === patch ? lineSel.range : null;
   const onLines = (next: LineRange | null) => setLineSel({ patch, range: next });
   const region = useRef<HTMLElement>(null);
-  /** The topmost selected line, else the first line of the selected hunk, else the first visible row of a hunk, as a line of the version that Blame shows. */
   function blameAt(): number {
-    // Contract Δ3 `readBlame`: a deleted file blames the parent. Every other file, also a renamed one, blames the commit.
-    const parent = entry?.status === "deleted";
     const body = region.current?.querySelector('[data-slot="diff-body"]') ?? null;
-    if (body === null) return 1;
-    if (result?.words !== undefined) {
-      const shown = [...body.querySelectorAll('[data-slot="word-hunk"]')];
-      const first = firstVisible(shown, body);
-      const hunk = result.words[first === null ? 0 : shown.indexOf(first)];
-      return hunk === undefined ? 1 : parent ? hunk.oldStart : hunk.newCount === 0 ? hunk.newStart + 1 : hunk.newStart;
-    }
-    if (patch === null) return 1;
-    const all = patchRows(patch).rows;
-    let index: number;
-    if (range !== null) index = Math.min(rowOf(all, range.start, range.side), rowOf(all, range.end, range.endSide ?? range.side));
-    else if (at !== null) index = all.findIndex((r) => r.hunk === at);
-    else {
-      // Pierre 1.5.1 renders the rows in a shadow root. `data-line` is the old number only on a `change-deletion` row.
-      const root = [...body.querySelectorAll("*")].find((e) => e.shadowRoot !== null)?.shadowRoot;
-      const row = firstVisible(root?.querySelectorAll<HTMLElement>("[data-line]") ?? [], body);
-      index = row === null ? 0 : rowOf(all, Number(row.dataset.line), row.dataset.lineType === "change-deletion" ? "deletions" : "additions");
-    }
-    return blameLine(all, Math.max(0, index), parent, hunks?.patch === patch ? hunks.list : []);
+    // Contract Δ3 `readBlame`: a deleted file blames the parent. Every other file, also a renamed one, blames the commit.
+    return blameLineOf(body, { words: result?.words, rows: patch === null ? null : patchRows(patch).rows, range, hunk: at, old: entry?.status === "deleted", starts: hunks?.patch === patch ? hunks.list : [] });
   }
   useImperativeHandle(readingLine, () => blameAt);
   const loaded = file?.state === "loaded" ? file.result : null;

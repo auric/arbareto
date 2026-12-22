@@ -65,7 +65,7 @@ async function until(done: () => boolean) {
 }
 
 describe("sidebar listRemotes read (plan.md D14)", () => {
-  test("no listRemotes call before the first readRefs answer, and exactly one after it", async () => {
+  test("no listRemotes call before the first readRefs answer, and exactly one after it, which is no background read", async () => {
     const world = remotesWorld();
     world.answers.readRefs = undefined;
     const double = await mountWorkbench(workbench, world);
@@ -103,11 +103,35 @@ describe("sidebar listRemotes read (plan.md D14)", () => {
     await settle();
     expect(double.count("readRefs")).toBeGreaterThan(refs);
     expect(double.count("listRemotes")).toBe(2);
+    // Contract §5: only the read of the Refresh is a background read. The read after changed names is not.
+    const flags = () => double.calls.filter((c) => c.operation === "listRemotes").map((c) => (c.args[0] as { background?: true }).background);
+    expect(flags()).toEqual([undefined, true]);
     world.remotes = [...world.remotes, { name: "upstream/topic", objectId: oid(7) }];
     world.refsDigest = "e".repeat(64);
     await click(button("Refresh"));
     await settle();
     expect(double.count("listRemotes")).toBe(4);
+    // The read after changed names has no answer when the Refresh sends its read, so neither is a background read.
+    expect(flags().slice(2)).toEqual([undefined, undefined]);
+  });
+
+  test("a Refresh sends no background read while the read after changed names has no answer, because a background read would cancel it and wait for a running submodule list", async () => {
+    const world = remotesWorld({ answers: { listRemotes: () => succeeded(view([ORIGIN, UPSTREAM])), readStashes: () => succeeded({ entries: [], complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } }) } });
+    const double = await mountWorkbench(workbench, world);
+    const sent = () => double.calls.filter((c) => c.operation === "listRemotes").map((c) => (c.args[0] as { background?: true }).background);
+    expect(sent()).toEqual([undefined]);
+    world.answers.listRemotes = undefined;
+    world.remotes = [...world.remotes, { name: "upstream/topic", objectId: oid(7) }];
+    world.refsDigest = "e".repeat(64);
+    await click(button("Refresh"));
+    await settle();
+    expect(sent()).toEqual([undefined, undefined, undefined]);
+    // The newer read cancels the older one (contract §5). After both answers, the next Refresh sends a background read again.
+    await answer(double.pending("listRemotes"), { requestId: fixtureId(0x1601), state: "canceled", code: "CANCELED" });
+    await answer(double.pending("listRemotes"), succeeded(view([ORIGIN, UPSTREAM])));
+    await click(button("Refresh"));
+    await settle();
+    expect(sent()).toEqual([undefined, undefined, undefined, true]);
   });
 });
 
@@ -124,6 +148,7 @@ describe("sidebar items open the page Remotes (plan.md D16)", () => {
     await answer(double.pending("runWorkbench"), succeeded({ action: "remote-change", view: view([ORIGIN, remote("company")]) }));
     await settle();
     expect(double.count("listRemotes")).toBe(reads + 1);
+    expect(double.calls.findLast((c) => c.operation === "listRemotes")!.args[0]).not.toHaveProperty("background");
   });
 
   test("Prune… on a node opens Settings Remotes and sends one prune check after the page read", async () => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Alert02Icon, CloudIcon, Copy01Icon, Delete02Icon, FolderGitIcon, GitBranchIcon, GitCompareArrowsIcon, GitCompareIcon, GitMergeIcon, PencilEdit02Icon, PlusSignIcon, Upload04Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, CloudIcon, Copy01Icon, Delete02Icon, FolderGitIcon, GitBranchIcon, GitCompareArrowsIcon, GitCompareIcon, GitMergeIcon, GitPullRequestIcon, PencilEdit02Icon, PlusSignIcon, Upload04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import type { WorkspaceSnapshot } from "../../contracts/envelope";
@@ -16,6 +16,7 @@ import { KEYS, type ScopedAction } from "../keyboard/shortcuts";
 import { SHOW_BRANCH_HISTORY, shortRef, showBranchHistoryItem, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
 import { isObject } from "../lib/utils";
 import type { BranchEntry, Workbench } from "../state/workbench";
+import { CREATE_PULL_REQUEST, type PullRequests } from "../tools/pull-request";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { AddSelection } from "../worktrees/AddWorktreePanel";
@@ -94,6 +95,8 @@ export type BranchActionsOptions = {
   onPanel?(): void;
   /** Feature 016 spec FR-031: the comparison of HEAD and the branch. Without it, the menu has no compare item. */
   onCompare?(request: CompareRequest): void;
+  /** Feature 018 plan.md D6: Create pull request of a local branch. Without it, the menu has no such item. */
+  pullRequests?: PullRequests;
 };
 
 const isRefused = (response: BridgeResponse) => response.state !== "succeeded";
@@ -114,7 +117,7 @@ const RUN_TEXTS: Record<string, [string, string, string]> = {
 
 /** The branch actions of the toolbar list, the references sidebar, and the history labels. It returns the actions and their overlays. */
 export function useBranchActions(options: BranchActionsOptions) {
-  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, shownHistory, onMerge, onRebase, onAddWorktree, askTrust, sync, onPanel, onCompare } = options;
+  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, shownHistory, onMerge, onRebase, onAddWorktree, askTrust, sync, onPanel, onCompare, pullRequests } = options;
   const snapshot = () => workbench.getState().branches;
   const branches = useSyncExternalStore(workbench.subscribe, snapshot, snapshot);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
@@ -137,6 +140,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     handoff.current = false;
     setMenu({ ref: entry.ref, entry, anchor, byKey });
     workbench.readBranches();
+    if (entry.kind === "local" && !entry.invalidUtf8) pullRequests?.check(entry.name);
   };
   const [shownFor, setShownFor] = useState(repositoryId);
   if (shownFor !== repositoryId) {
@@ -515,7 +519,9 @@ export function useBranchActions(options: BranchActionsOptions) {
     }
     // 011 plan D1: X1 follows Add worktree; 017 plan D1: G20 follows X1.
     if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true), merged], [copyItem], ...(shown.length === 0 ? [] : [shown])];
-    const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), panelItem(UPSTREAM.item, "upstream", CloudIcon), item(T.delete, "delete", Delete02Icon, true), merged], [item(T.push, "push", Upload04Icon), copyItem]];
+    // A name that is not valid UTF-8 cannot go into a request, so it gets no item.
+    const pull: ActionItem[] = pullRequests === undefined || entry.invalidUtf8 ? [] : [{ label: CREATE_PULL_REQUEST, icon: GitPullRequestIcon, reason: pullRequests.reasonOf(entry.name), onSelect: () => (setMenu(null), pullRequests.open(entry.name)) }];
+    const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), panelItem(UPSTREAM.item, "upstream", CloudIcon), item(T.delete, "delete", Delete02Icon, true), merged], [item(T.push, "push", Upload04Icon), ...pull, copyItem]];
     // 002 FR-049 change: the item stays on the current branch.
     if (entry.current) groups.push([showBranchHistoryItem(() => (setMenu(null), onShowBranchHistory())), ...shown]);
     else if (shown.length > 0) groups.push(shown);

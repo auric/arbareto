@@ -98,6 +98,7 @@ export const APPLY = {
   "missing-object": "An object of this entry is missing. Arbareto downloads nothing. Nothing changed.",
   "not-stash-like": "This entry is not a stash commit. It has no index commit.",
   "staged-changes": (selector: string) => `Git cannot restore the staged state of ${selector} while other changes are staged. Nothing changed.`,
+  "dirty-tree": "A folder has a new name, and you have staged changes. So Arbareto cannot check which files Git replaces. Commit or unstage your staged changes first. Nothing changed.",
   stagedChangesRemedy: 'Commit or unstage your staged changes first. Or clear "Restore staged changes".',
 };
 

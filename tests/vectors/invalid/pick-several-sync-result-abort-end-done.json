@@ -1,0 +1,11 @@
+{
+  "schema": "sync-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"abort\",\"integration\":{\"state\":\"done\"},\"abortEnd\":\"head-moved\"}",
+  "repair": {
+    "integration": {
+      "state": "refused",
+      "outputTail": ""
+    }
+  }
+}

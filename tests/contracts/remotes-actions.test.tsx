@@ -269,6 +269,38 @@ describe("Rename (FR-014, FR-017)", () => {
     expect(form).not.toContain("remote-name-overlap");
   });
 
+  // T046. Control mutation: only the exact names in `overlapOf`.
+  test("Rename of origin to UPSTREAM/x: the refusal remote-name-overlap names upstream, not the code form", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "UPSTREAM/x");
+    await click(button("Rename", page()));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }));
+    expect(text(page().querySelector('[data-slot="remote-form"]')!)).toContain("This name overlaps the remote upstream. Git cannot keep their remote-tracking branches apart.");
+  });
+
+  // Control mutation: keep the renamed remote in the second search of `overlapOf`.
+  test("Rename of fork/a to FORK beside fork/b: the refusal remote-name-overlap names fork/b", async () => {
+    const double = createRemotesDouble(view([remote("fork/a"), remote("fork/b")]));
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "FORK");
+    await click(button("Rename", page()));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }));
+    expect(text(page().querySelector('[data-slot="remote-form"]')!)).toContain("This name overlaps the remote fork/b. Git cannot keep their remote-tracking branches apart.");
+  });
+
+  test("a remote name that a shell reads gives the refusal without a command", async () => {
+    const double = createRemotesDouble(view([{ ...MIRROR, name: "x&calc&" }]));
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    expect(text(page())).toContain("Rename is not available. The remote has fetch settings that Git does not rename.");
+    expect(text(page())).not.toContain("Use the command");
+    expect(text(page())).not.toContain("git remote rename");
+    expect(buttons("Copy", page()).length).toBe(0);
+  });
+
   test("a remote with custom fetch settings shows the refusal and the copyable command, and sends no request", async () => {
     const double = createRemotesDouble(view([MIRROR]));
     await mountPage(RemotesPage, double);
@@ -388,6 +420,18 @@ describe("Prune (FR-018 to FR-022)", () => {
       expect(dialog()).toBeNull();
     });
   }
+
+  test("a too many check of a remote name that a shell reads gives no command", async () => {
+    const name = "x&calc&";
+    const double = createRemotesDouble(view([{ ...ORIGIN, name }]));
+    await mountPage(RemotesPage, double);
+    await click(tool("Prune…"));
+    await answer(double.pending("reviewSync"), succeeded({ action: "prune-check", plan: { remotes: [name] }, syncReviewToken: fixtureId(0x55) }));
+    await answer(double.pending("sync")!, succeeded({ action: "prune-check", prune: { state: "refused", reason: "prune-too-many", count: 5001 } }));
+    expect(text(page())).toContain("More than 5,000 branches to prune.");
+    expect(text(page())).not.toContain("Use the command");
+    expect(text(page())).not.toContain("git remote prune");
+  });
 
   async function ready(double: RemotesDouble) {
     await answer(await check(double), succeeded({ action: "prune-check", prune: { state: "ready", planId: fixtureId(0x66), count: 3, candidates: [{ shortName: "origin/old-search" }, { shortName: "origin/fix-typo" }, { shortName: "origin/release/0.9" }] } }));

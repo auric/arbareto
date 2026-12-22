@@ -63,7 +63,7 @@ The user approved these items on 2026-12-11, about 23:30, as recommended. Each d
 - Q: Does the batch delete confirmation mention remote branches? → A: Yes. It adds "The remote branches stay." (FR-034, plan D12 G33e).
 - Q: Which texts does the multi-commit pick use? → A: Title "Cherry-pick <n> commits to <branch>?", announcement "<n> commits selected.", and the Skip tooltip "Skip leaves the current commit out. Git goes on with the next commit." (plan D12 G40b, G40c, G47a).
 - Q: In which order does the sequence band show its buttons? → A: The current order: Resolve conflicts or Continue, Abort, Skip, as for a rebase (FR-060, plan D8).
-- Q: Does Skip commit ask for a confirmation? → A: No. Skip runs at once (FR-061, plan D8).
+- Q: Does Skip commit ask for a confirmation? → A: No. Skip runs at once (FR-061, plan D8). Amended (2026-12-22): Skip asks first when files are lost or not checked (FR-061).
 - Q: How do texts with a count of 1 read? → A: In the singular form, for example "1 branch stays." (FR-074, plan D12).
 - Q: Does a cherry-pick sequence that stopped between two commits offer Continue (research.md Q-US6-1)? → A: No. A `sequencer-active` state without `CHERRY_PICK_HEAD` keeps the `no-operation` refusal. Only the undocumented `.git/sequencer/opts` names the sequence kind (FR-062, research.md Q-US6-1).
 
@@ -297,7 +297,7 @@ Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/tags-branches-wsl.test.
 
 - **FR-050**: The History list MUST support selection of several commit rows with Ctrl+click, Shift+click, and Shift+Up and Shift+Down. The list MUST stay one Tab stop. The details dock MUST show the focused row. A plain click or a plain arrow key MUST select one row. Escape MUST keep only the focused row. Ctrl+A MUST NOT select rows. The Working directory, Commit index, "More commits exist.", and Loading rows MUST NOT join a selection.
 - **FR-051**: With several rows selected, the commit menu MUST show "Cherry-pick <n> commits…" and "Copy commit IDs". Every other item MUST be unavailable with the reason "Select one commit.".
-- **FR-052**: The review MUST refuse a merge commit in a selection of two or more with `merge-in-selection`. It MUST refuse each commit that HEAD holds with `already-on-branch` and name it. The other 010 FR-051 refusals apply.
+- **FR-052**: The review MUST refuse a merge commit in a selection of two or more with `merge-in-selection`. It MUST refuse each commit that HEAD holds with `already-on-branch` and name it. The other 010 FR-051 refusals apply. Amended (2026-12-22): the review MUST also refuse a commit after its descendant, an untracked file in the way, and a selection above a review bound (contract Δ3).
 - **FR-053**: Git MUST apply the commits in the reverse History row order, oldest first.
 - **FR-054**: A selection MUST hold at most 100 commits.
 - **FR-055**: Every cherry-pick popover MUST offer the check box "Add a 'cherry picked from' line". It MUST start unchecked. When checked, the step MUST pass `-x`.
@@ -307,8 +307,8 @@ Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/tags-branches-wsl.test.
 #### Cherry-pick sequence
 
 - **FR-060**: During `cherry-picking` with a `.git/sequencer` folder, the notices band MUST show Resolve conflicts, Skip, Abort, and Continue. The 004 FR-102 order rule applies. Note 2026-12-11 (user decision, late batch): the band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase.
-- **FR-061**: Skip, Abort, and Continue MUST run Git's own sequence commands. The Abort confirmation MUST state that Git returns the branch to the state before the sequence started. Note 2026-12-11 (user decision, late batch): Skip runs at once, with no confirmation. Its tooltip is plan D12 G47a.
-- **FR-062**: A revert sequence and a `sequencer-active` state without `CHERRY_PICK_HEAD` MUST keep the 010 `sequence` refusal. Note 2026-12-11 (user decision, late batch, research.md Q-US6-1): a `sequencer-active` state without `CHERRY_PICK_HEAD` keeps the 010 `no-operation` refusal, not `sequence`. It offers no Continue. A revert sequence keeps `sequence`.
+- **FR-061**: Skip, Abort, and Continue MUST run Git's own sequence commands. The Abort confirmation MUST state that Git returns the branch to the state before the sequence started. Note 2026-12-11 (user decision, late batch): Skip runs at once, with no confirmation. Its tooltip is plan D12 G47a. Amended (2026-12-22, 017 T035 to T038): Skip MUST ask first when the review lists local changes that Git discards, a resolved or hand-edited conflict included, or counts ignored files that Git replaces. Otherwise it MUST run at once. The Abort confirmation MUST name the listed files. Both MUST state the count of the files that the list does not show, and the count of the replaced ignored files. Skip and Continue MUST also ask first when the review holds `laterUnchecked`. Continue MUST ask first when the review counts replaced ignored files. After a stale Skip or Abort of a sequence, Arbareto MUST review again and ask.
+- **FR-062**: A revert sequence and a `sequencer-active` state without `CHERRY_PICK_HEAD` MUST keep the 010 `sequence` refusal. Note 2026-12-11 (user decision, late batch, research.md Q-US6-1): a `sequencer-active` state without `CHERRY_PICK_HEAD` keeps the 010 `no-operation` refusal, not `sequence`. It offers no Continue. A revert sequence keeps `sequence`. Amended (2026-12-22, 017 T035 to T038): The `sequencer-active` state MUST offer an end of the operation (`git cherry-pick --quit`). It keeps HEAD, the index, and the files. The text MUST state that the commits already made stay.
 
 #### Common rules
 

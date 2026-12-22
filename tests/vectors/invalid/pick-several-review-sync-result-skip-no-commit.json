@@ -1,0 +1,11 @@
+{
+  "schema": "review-sync-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"skip\",\"plan\":{\"remotes\":[],\"operationState\":\"cherry-picking\",\"sequence\":true},\"syncReviewToken\":\"0f0f0f0f-0000-4000-8000-000000000301\"}",
+  "repair": {
+    "plan.skippedCommit": {
+      "objectId": "89abcdef0123456789abcdef0123456789abcdef",
+      "subject": "Fix the parser"
+    }
+  }
+}

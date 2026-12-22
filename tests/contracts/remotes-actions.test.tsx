@@ -280,6 +280,17 @@ describe("Rename (FR-014, FR-017)", () => {
     expect(text(page().querySelector('[data-slot="remote-form"]')!)).toContain("This name overlaps the remote upstream. Git cannot keep their remote-tracking branches apart.");
   });
 
+  // Control mutation: keep the renamed remote in the second search of `overlapOf`.
+  test("Rename of fork/a to FORK beside fork/b: the refusal remote-name-overlap names fork/b", async () => {
+    const double = createRemotesDouble(view([remote("fork/a"), remote("fork/b")]));
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "FORK");
+    await click(button("Rename", page()));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }));
+    expect(text(page().querySelector('[data-slot="remote-form"]')!)).toContain("This name overlaps the remote fork/b. Git cannot keep their remote-tracking branches apart.");
+  });
+
   test("a remote with custom fetch settings shows the refusal and the copyable command, and sends no request", async () => {
     const double = createRemotesDouble(view([MIRROR]));
     await mountPage(RemotesPage, double);

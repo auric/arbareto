@@ -4786,11 +4786,19 @@ mod tests {
             started_on(&short, &started(&repository, "op-2")),
             YIELD_BUSY
         );
+        drop(failing);
+        let failing = fetch_yield::create(&event_of(&repository))
+            .expect("event")
+            .expect("a new event");
         let asker = Markers::open(&fixture.path("asker"));
         let reply = std::thread::scope(|scope| {
             let waiting = scope.spawn(|| started_on(&asker, &started(&repository, "op-3")));
-            std::thread::sleep(Duration::from_millis(100));
-            assert!(!waiting.is_finished(), "the take waits");
+            // `take` sets the event only after it found the mutex held, and a set event always starts the wait.
+            let until = Instant::now() + WAIT;
+            while fetch_yield::tests::state(&event_of(&repository)) != Some(true) {
+                assert!(Instant::now() < until, "the take sets the event");
+                std::thread::sleep(Duration::from_millis(1));
+            }
             holder.ended("op-1");
             waiting.join().expect("asker")
         });

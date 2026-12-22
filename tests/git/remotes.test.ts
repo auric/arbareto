@@ -662,6 +662,32 @@ describeGit("remote-change: Rename and Remove (T012)", () => {
     });
   }, TIMEOUT_MS);
 
+  // Control mutation: check the refs for Add too in `pathConflict`.
+  caseTest("T046", "spec FR-012: Add of c beside leftover refs of c equals Git's own command on a copy", SHELL, async () => {
+    const f = fixture("t046-add-left");
+    git(f, ["update-ref", "refs/remotes/c/main", head(f)]);
+    const c = copyOf(f);
+    git(c, ["remote", "add", "--", "c", "https://example.invalid/c.git"]);
+    await withSync("t046-add-left", async (service) => {
+      const r = await register(service, f.repo);
+      expect((await changed(service, r, null, { kind: "add", name: "c", url: "https://example.invalid/c.git" })).response.state).toBe("succeeded");
+      expect(state(f)).toEqual(state(c));
+    });
+  }, TIMEOUT_MS);
+
+  // Control mutation: keep the renamed remote in the name search of `pathConflict`.
+  caseTest("T046", "spec FR-012: Rename of Fork without refs to fork/x is no overlap with Fork itself and equals Git's own command on a copy", [...SHELL, "windows-path-rules"], async () => {
+    const f = fixture("t046-self-case");
+    git(f, ["remote", "add", "--", "Fork", "https://example.invalid/f.git"]);
+    const c = copyOf(f);
+    git(c, ["remote", "rename", "--", "Fork", "fork/x"]);
+    await withSync("t046-self-case", async (service) => {
+      const r = await register(service, f.repo);
+      expect((await changed(service, r, "Fork", { kind: "rename", name: "fork/x" })).response.state).toBe("succeeded");
+      expect(state(f)).toEqual(state(c));
+    });
+  }, TIMEOUT_MS);
+
   caseTest("T012", "spec FR-009: a ref change after the Remove review stops the run with stale-remote", SHELL, async () => {
     const f = tracked("t012-ref-stale");
     await withSync("t012-ref-stale", async (service) => {

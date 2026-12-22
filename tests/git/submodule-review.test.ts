@@ -25,7 +25,7 @@ import { countPath, countWorld, deepWorld, flatName, flatWorld, folderWorld } fr
 import { buildF27, buildF28, buildF29, F27_TOKEN_URL, put, type Built, type F27Variant, type F28Variant } from "./fixtures";
 import { fileSha256, rawIndexDigest, refState, workingFileDigests } from "./git-oracle";
 import { gitPath, outcome, readOk, SUCCEEDED, TIMEOUT_MS, until, valuesOf, withService, workPages } from "./hunk-harness";
-import { caseTest, NO_TOTAL_DEADLINE_WAIT_MS, once, withFsCalls, type Capability, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, NO_TOTAL_DEADLINE_WAIT_MS, once, RESPONSE_WAIT_MS, withFsCalls, type Capability, type Service, type ServiceResponse } from "./service-harness";
 import {
   actionsOf,
   callsSince,
@@ -1723,7 +1723,7 @@ describe("branch marks (004 FR-109, FR-110, contract Δ12 \"Branch marks\", data
           await until(() => runner.calls.some((c) => at(w, "l")(c) && firstRead(c)), "the read of row l", 60_000);
           releaseTarget();
           await until(() => runner.calls.some((c) => at(w, "f")(c) && isConfigList(c) && c.exit !== undefined), "the deadline of row f", 30_000);
-          for (const end = performance.now() + 3_000; !service.responseAt.has(requestId) && performance.now() < end; ) await Bun.sleep(20);
+          for (const end = performance.now() + RESPONSE_WAIT_MS; !service.responseAt.has(requestId) && performance.now() < end; ) await Bun.sleep(20);
           releaseLate();
           response = await service.response(requestId, NO_TOTAL_DEADLINE_WAIT_MS);
         } finally {

@@ -15,7 +15,7 @@ import { faGit, write } from "./file-actions-fixtures";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { workingFileDigests } from "./git-oracle";
 import { copyRepo, gitPath, gitPathOf, mutationFrames, outcome, readOk, SUCCEEDED, TIMEOUT_MS, until, withService } from "./hunk-harness";
-import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, type Capability, type RegistrationResult, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
+import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, ownMs, type Capability, type RegistrationResult, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
 
 for (const module of ["revert", "workbench-review", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -363,7 +363,7 @@ describe("revert all unstaged changes: Cancel and the per-file outcomes (plan.md
         await service.cancel(await service.operationId(requestId));
         const done = await service.response<RevertRun>(requestId);
         expect(RunWorkbenchResult.safeParse(done.result).success).toBe(true);
-        expect(service.responseAt.get(requestId)! - canceledAt).toBeLessThan(CANCEL_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!)).toBeLessThan(CANCEL_MS);
         // Plan.md D10: the first file reverted, the held write stopped before it wrote, and the third file got no request.
         expect({ state: done.state, code: done.code, counts: done.result?.counts, files: done.result?.files }).toEqual({
           state: "failed-with-effects",

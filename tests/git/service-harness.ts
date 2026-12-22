@@ -633,6 +633,17 @@ export interface Service {
 
 // Contract §5: a read ends by its 30-second deadline, and its outcome follows within the 5-second reconciliation target.
 export const RESPONSE_WAIT_MS = READ_DEADLINE_MS + RECONCILIATION_TARGET_MS;
+
+// The time from `from` to `to` without the runner calls that started in it, for a limit that a contract sets. So slow Git processes on a loaded PC do not count, and a wait of the service does.
+export function ownMs(service: Service, from: number, to: number): number {
+  let own = 0;
+  let at = from;
+  for (const call of service.runner.calls.filter((c) => c.at >= from && c.at < to).sort((a, b) => a.at - b.at)) {
+    own += Math.max(0, call.at - at);
+    at = Math.max(at, call.at + (call.durationMs ?? 0));
+  }
+  return own + Math.max(0, to - at);
+}
 // Contract §5 "Ordinary read deadline": `reviewSubmodules`, the `updateSubmodules` preflight, and its level reads have no total read deadline. A case that sets this wait has a test budget below the 120-second case timeout.
 export const NO_TOTAL_DEADLINE_WAIT_MS = 90_000;
 

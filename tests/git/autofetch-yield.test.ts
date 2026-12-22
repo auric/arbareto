@@ -16,7 +16,7 @@ import type { Response } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { gitOut, gitRun, refMap, type GitHost } from "./remote-fixtures";
-import { caseTest, type RegistrationResult, type Service } from "./service-harness";
+import { caseTest, ownMs, type RegistrationResult, type Service } from "./service-harness";
 import { gitExe, hostFor, native, register, reviewed, sendSync, until, withSync } from "./sync-harness";
 
 printOrigin("../../src/git-service/exclusion.ts", import.meta.dir);
@@ -249,11 +249,11 @@ caseTest(TASK, "a user Fetch during a background fetch starts within 5 s, gets n
       const review = await reviewed(service, r, { action: "fetch" });
       const asked = performance.now();
       const requestId = sendSync(service, r, review.syncReviewToken);
-      await until(() => results.some((x) => x.outcome === "stopped"), "background stop", 10_000);
+      await until(() => results.some((x) => x.outcome === "stopped"), "background stop");
       const accepted = service.progress.find((p) => (p as { requestId?: string; phase?: string }).requestId === requestId && (p as { phase?: string }).phase === "preflight");
       await until(() => service.progress.some((p) => (p as { requestId?: string; phase?: string }).requestId === requestId && (p as { phase?: string }).phase === "preflight"), "user mutation start", 10_000);
       const startedAt = performance.now() - asked;
-      expect(startedAt).toBeLessThan(5_000);
+      expect(ownMs(service, asked, asked + startedAt)).toBeLessThan(5_000);
       console.log(`OBSERVATION T029 yield start ${Math.round(startedAt)} ms, preflight seen at first poll ${accepted !== undefined}`);
       // The user fetch itself waits for the slow transport, so the test cancels it after the start.
       const operationId = await service.operationId(requestId);

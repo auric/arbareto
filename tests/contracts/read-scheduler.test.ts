@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { Response } from "../../src/contracts/envelope";
-import { CONCURRENT_READS_GLOBAL, PENDING_READS_GLOBAL } from "../../src/contracts/limits";
+import { CONCURRENT_READS_GLOBAL, PENDING_READS_GLOBAL, READ_DEADLINE_MS } from "../../src/contracts/limits";
 import { createSessionLog } from "../../src/git-service/log";
 import { createOperationRegistry } from "../../src/git-service/operations";
 import { createReadScheduler, type ReadEnd } from "../../src/git-service/read-scheduler";
@@ -55,7 +55,7 @@ function harness(options: { pipeFails?: boolean; endThrows?: boolean } = {}) {
 
 // Bounded wait for the asynchronous read end.
 async function settle(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !done(); i++) await Bun.sleep(5);
+  for (const end = performance.now() + READ_DEADLINE_MS; !done() && performance.now() < end; ) await Bun.sleep(5);
 }
 
 describe("read end (data-model §7, contract §2 and §9)", () => {

@@ -3,6 +3,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, Profiler, useEffect, type ComponentProps, type ReactNode } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import type { ChangeEntry, Environment, WorkspaceSnapshot } from "../../src/contracts/envelope";
 import type { OnProgress } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
@@ -852,7 +853,7 @@ describe("comparison mount", () => {
     const shown = shownComparison(entry.entryId, DIFF);
     await resolve(latest(double, "readComparison"), { ...shown, result: { ...(shown.result as object), snapshotId: first.snapshotId } });
     // The diff view and the pool load lazily.
-    for (let i = 0; i < 40 && (pool.mounts === 0 || document.querySelector('[data-slot="patch-double"]') === null); i++) await settle();
+    for (const end = performance.now() + READ_DEADLINE_MS; (pool.mounts === 0 || document.querySelector('[data-slot="patch-double"]') === null) && performance.now() < end; ) await settle();
     expect(document.querySelector('[data-slot="patch-double"]')).not.toBeNull();
     // T125: the comparison view keeps one parent tree across the first diff.
     expect(copy.isConnected).toBe(true);

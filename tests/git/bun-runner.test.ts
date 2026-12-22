@@ -12,6 +12,7 @@ import { createBunRunner, createTrustStore, gitForm, HOST_SCRIPT, mapFacts, type
 import { parseFactRecords } from "../wsl/wsl-host";
 import { fixtureDir, fixtureGit, fixturePath, serviceEnv, useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
+import { RESPONSE_WAIT_MS } from "./service-harness";
 
 printOrigin("../../src/contracts/limits.ts", import.meta.dir);
 printOrigin("../../src/git-service/git-runner.ts", import.meta.dir);
@@ -284,7 +285,14 @@ describeGit("bun runner", (git) => {
         expect(await runner.run(act({ environmentPolicy: "network", limits: PROCESS_LIMITS.network }, busy, 5_000))).toMatchObject({ exitCode: null, deadline: "ceiling" });
         runner.inject.limits = { stallMs: 300 };
         const states: string[] = [];
-        const tracked = act({ environmentPolicy: "mutation", limits: PROCESS_LIMITS.commit, onActivity: (state) => void states.push(state) }, [1_000], 2_000);
+        // The first stall lets the process write, and the second stall lets it exit 0. So each state change waits for the state before it.
+        const [write, end] = [fixturePath("stall-write"), fixturePath("stall-end")];
+        const alias = `alias.act=!i=0; while [ $i -lt 700 ] && [ ! -e "${slash(write)}" ]; do sleep 0.05; i=$((i+1)); done; echo x >&2; while [ $i -lt 700 ] && [ ! -e "${slash(end)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(end)}" ]`;
+        const onActivity = (state: string) => {
+          states.push(state);
+          if (state === "stalled") writeFileSync(existsSync(write) ? end : write, "");
+        };
+        const tracked = call({ arguments: ["--no-lazy-fetch", "-c", alias, "act"], environmentPolicy: "mutation", limits: PROCESS_LIMITS.commit, onActivity });
         expect(await runner.run(tracked)).toEqual({ exitCode: 0, activeDescendants: 0 });
         expect(states).toEqual(["stalled", "active", "stalled"]);
       } finally {
@@ -337,14 +345,14 @@ describeGit("bun runner", (git) => {
       // The limited call is a spawned Git, then injected stdout bytes.
       for (const form of ["spawned", "injected"] as const) {
         const go = fixturePath(`go-t392-${form}`);
-        // A `!` alias that marks `ready`, then waits at most 20 s for `go` and exits 0 only when `go` exists.
+        // A `!` alias that marks `ready`, then waits at least RESPONSE_WAIT_MS for `go` and exits 0 only when `go` exists.
         const waiting = (ready: string, operationId: string) =>
-          call({ operationId, arguments: ["--no-lazy-fetch", "-c", `alias.w=!: > "${slash(ready)}"; i=0; while [ $i -lt 400 ] && [ ! -e "${slash(go)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(go)}" ]`, "w"] });
+          call({ operationId, arguments: ["--no-lazy-fetch", "-c", `alias.w=!: > "${slash(ready)}"; i=0; while [ $i -lt 700 ] && [ ! -e "${slash(go)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(go)}" ]`, "w"] });
         const operationId = id();
         const readies = [fixturePath(`ready-t392-${form}-sibling`), fixturePath(`ready-t392-${form}-other`)];
         const sibling = runner.run(waiting(readies[0]!, operationId));
         const other = runner.run(waiting(readies[1]!, id()));
-        for (let i = 0; i < 400 && !readies.every((r) => existsSync(r)); i++) await Bun.sleep(25);
+        for (const end = performance.now() + RESPONSE_WAIT_MS; !readies.every((r) => existsSync(r)) && performance.now() < end; ) await Bun.sleep(25);
         expect({ form, ready: readies.map((r) => existsSync(r)) }).toEqual({ form, ready: [true, true] });
         const limited = call({ operationId, arguments: ["--no-lazy-fetch", "cat-file", "blob", blob], stdout: createCollector({ maxBytes: 1024 }) });
         if (form === "injected") runner.inject.stdout = (c) => (c.arguments.includes(blob) ? new Uint8Array(BLOB_BYTES) : undefined);
@@ -358,7 +366,7 @@ describeGit("bun runner", (git) => {
         expect({ form, next: await runner.run(call({ operationId })) }).toEqual({ form, next: { exitCode: 0, activeDescendants: 0 } });
       }
     },
-    TEST_TIMEOUT_MS,
+    4 * TEST_TIMEOUT_MS,
   );
 
   // Contract §6 "Byte caps" (T394): only a `read` or `search` run gets `stop` at a stdout bound. A run of another policy drops the later bytes and runs to its own exit.

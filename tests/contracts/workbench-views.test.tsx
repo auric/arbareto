@@ -23,6 +23,7 @@ printOrigin("../../src/frontend/components/segmented.tsx", import.meta.dir);
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 const { createRoot } = await import("react-dom/client");
 const workbench = await import("../../src/frontend/app/Workbench");
 const { createWorkbench } = await import("../../src/frontend/state/workbench");
@@ -144,7 +145,7 @@ describe("views (FR-033, FR-068, data-model §14)", () => {
     await click(item!);
     await closeMenus();
     // The Settings view loads lazily.
-    for (let i = 0; i < 40 && document.querySelector('[data-section="pageContent"]') === null; i++) await settle();
+    for (const end = performance.now() + READ_DEADLINE_MS; document.querySelector('[data-section="pageContent"]') === null && performance.now() < end; ) await settle();
     const page = document.querySelector('[data-section="pageContent"]');
     expect(shown(page)).toBe(true);
     // WP22: the view heading sits in the scope bar, the first Settings section (plan D15 F6 order).

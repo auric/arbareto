@@ -10,7 +10,7 @@ import { printOrigin } from "../origin";
 import { FIXED_IDENTITY } from "./fixture-root";
 import { GIT } from "./git-binary";
 import { gitOut, gitRun, markers, nativeEnv, nativeHost, refMap, stageEntries, type GitHost } from "./remote-fixtures";
-import { openService, type OpenOptions, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
+import { openService, RESPONSE_WAIT_MS, type OpenOptions, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 
 export const TIMEOUT_MS = 300_000;
 
@@ -182,7 +182,7 @@ export const parentCount = (h: GitHost, repo: string, rev = "HEAD"): number => g
 // The Git subcommands of one operation, in order.
 export const subcommandsOf = (service: Service, operationId: string): (string | undefined)[] => callsOf(service, operationId).map((c) => subcommandOf(c.arguments));
 
-export async function until(check: () => boolean, what: string, timeoutMs = 10_000): Promise<void> {
+export async function until(check: () => boolean, what: string, timeoutMs = RESPONSE_WAIT_MS): Promise<void> {
   const end = performance.now() + timeoutMs;
   while (!check()) {
     if (performance.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);

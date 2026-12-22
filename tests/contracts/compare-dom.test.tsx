@@ -3,6 +3,7 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, type ReactNode } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import { CompareChanges } from "../../src/contracts/envelope";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -230,7 +231,7 @@ describe("the comparison of two commits (FR-033, FR-034)", () => {
     expect(file.args[1]).toEqual({ changesId: result.changesId, fileId: 1 });
     await answer(file, succeeded(fileResult(result.changesId, 1)));
     // The diff view loads lazily.
-    for (let i = 0; i < 40 && pane()!.querySelector('[data-slot="patch-double"]') === null; i++) await settle();
+    for (const end = performance.now() + READ_DEADLINE_MS; pane()!.querySelector('[data-slot="patch-double"]') === null && performance.now() < end; ) await settle();
     expect(treeRows()).toEqual(["src, 2", "a.txt, modified", "b.txt, modified"]);
     const list = pane()!.querySelector<HTMLElement>('[data-slot="changed-files"]')!;
     expect(text(document.getElementById(list.getAttribute("aria-labelledby")!)!)).toBe(CHANGED_FILES(2));

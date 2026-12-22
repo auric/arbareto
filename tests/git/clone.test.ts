@@ -23,7 +23,7 @@ import { useFixtureRoot } from "./fixture-root";
 import { describeGit, fixtureGitPath } from "./git-binary";
 import { refState, workingFileDigests } from "./git-oracle";
 import { buildCredentialRemote, buildEmptyRemote, buildFetchFlags, buildSubmodule, gitRun, HTTP_PASSWORD, HTTP_USER, nativeEnv, stageEntries, urlWithCredential, type GitHost } from "./remote-fixtures";
-import { caseTest, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, ownMs, type Service, type ServiceResponse } from "./service-harness";
 import { callsOf, gitExe, helperGlobal, hostFor, localConfig, native, strings, TIMEOUT_MS, withSync } from "./sync-harness";
 
 useFixtureRoot();
@@ -315,7 +315,7 @@ describeGit("clone (T052)", () => {
         await service.cancel(operationId);
         const response = await service.response<Cloned>(requestId);
         expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
-        expect(service.responseAt.get(requestId)! - canceledAt).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         const { outputTail: _tail, ...state } = response.result!;
         expect(state).toEqual({ ...onDisk(destination), remedy: { text: REMEDY_TEXT, command: `& ${psQuote(gitExe())} clone -- ${psQuote(url)} ${psQuote(destination)}` } });
         const step = callsOf(service, operationId).find((c) => c.contextKind === "clone")!;
@@ -341,7 +341,7 @@ describeGit("clone (T052)", () => {
         const step = callsOf(service, operationId).find((c) => c.contextKind === "clone")!;
         expect(outcome(response)).toEqual({ state: "failed", code: "DEADLINE" });
         expect(step.exit?.deadline).toBe("inactivity");
-        expect(service.responseAt.get(requestId)! - (step.at + step.durationMs!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, step.at + step.durationMs!, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         const { outputTail: _tail, ...state } = response.result!;
         expect(state).toEqual({ ...onDisk(destination), remedy: { text: REMEDY_TEXT, command } });
         service.runner.inject.limits = {};

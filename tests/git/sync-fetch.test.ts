@@ -17,7 +17,7 @@ import { describeGit, fixtureGitPath } from "./git-binary";
 import { operationMarkers, rawIndexDigest, workingFileDigests } from "./git-oracle";
 import { buildCredentialRemote, buildFetchAll, buildFetchFlags, buildSubmodule, configDigests, fc, FETCH_ALL_REMOTES, gitRun, HTTP_PASSWORD, HTTP_USER, importStream, nativeEnv, refMap, revParse, type GitHost } from "./remote-fixtures";
 import { mutationFrames } from "./hunk-harness";
-import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, siblingDeadline, type Service } from "./service-harness";
+import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, ownMs, siblingDeadline, type Service } from "./service-harness";
 import { callsFrom, callsOf, gitExe, hostFor, native, register, remoteCalls, reviewed, reviewSync, run, sendSync, subcommandOf, sync, TIMEOUT_MS, withSync, type SyncResult, refusalOf, helperGlobal } from "./sync-harness";
 
 useFixtureRoot();
@@ -357,7 +357,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
         release();
         let response = await service.response<SyncResult>(requestId);
         expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
-        expect(service.responseAt.get(requestId)! - canceledAt).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
 
         // During the process: the paused server holds the answer, so Git waits.
         review = await reviewed(service, r, { action: "fetch" });
@@ -370,7 +370,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
         await service.cancel(await service.operationId(requestId));
         response = await service.response<SyncResult>(requestId);
         expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
-        expect(service.responseAt.get(requestId)! - canceledAt).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         expect(response.result!.fetch!.remotes.map((x) => x.state)).toEqual(["canceled"]);
         const fetch = remoteCalls(service, from)[0]!;
         await until(() => fetch.exit !== undefined, "process end", RECONCILIATION_TARGET_MS);
@@ -401,7 +401,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
         const fetch = callsOf(service, operationId).find(isFetch)!;
         expect(outcome(response)).toEqual({ state: "failed", code: "DEADLINE" });
         expect(fetch.exit?.deadline).toBe("inactivity");
-        expect(service.responseAt.get(requestId)! - (fetch.at + fetch.durationMs!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, fetch.at + fetch.durationMs!, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         // 027 default 2026-12-14: a deadline has no Git exit code.
         expect(response.result!.fetch!.remotes.map((x) => [x.state, x.exitCode])).toEqual([["deadline", null]]);
         service.runner.inject.limits = {};

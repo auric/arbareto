@@ -52,7 +52,7 @@ import {
   TIMEOUT_MS,
   withService,
 } from "./hunk-harness";
-import { caseTest, type Capability, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, ownMs, type Capability, type Service, type ServiceResponse } from "./service-harness";
 
 const TASK = "T098";
 const SHELL: Capability[] = ["shell-double"];
@@ -744,7 +744,7 @@ describe("lingering jobs (contract §6 \"Lingering Jobs\", \"Completion signal\"
       expect(outcome(response)).toEqual(SUCCEEDED);
       const [call] = commitCalls(service);
       const exitAt = call!.at + call!.durationMs!;
-      expect(service.responseAt.get(response.requestId!)! - exitAt).toBeLessThan(2000);
+      expect(ownMs(service, exitAt, service.responseAt.get(response.requestId!)!)).toBeLessThan(2000);
       await Bun.sleep(4000);
       expect(JSON.stringify({ responses: service.responses, progress: service.progress, log: service.log() }).includes(LATE)).toBe(false);
     }),

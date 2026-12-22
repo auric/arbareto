@@ -19,7 +19,7 @@ import { sha256 } from "./git-oracle";
 import { buildHistory, buildPartialClone, buildPatchBounds, EMPTY_TREE, gitExit, gitVersion, runGit } from "./history-diff-fixtures";
 import { fits, gitPath, load, waitFor } from "./history-view-harness";
 import { shortDeadline } from "./hunk-harness";
-import { caseTest, once, openService, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, once, openService, RESPONSE_WAIT_MS, type Service, type ServiceResponse } from "./service-harness";
 import { canary } from "./workbench-fixtures";
 
 printOrigin("../../src/git-service/commit-tree.ts", import.meta.dir);
@@ -706,7 +706,7 @@ describe("Cancel, deadline, and logs", () => {
         // The tree read before the content read runs no `cat-file blob`, so the armed deadline waits for the content step.
         shortDeadline(service, match as (c: Call) => boolean).arm();
         const r = await (send as () => Promise<ServiceResponse<unknown>>)();
-        await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+        await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
         expect({ what, state: r.state, code: r.code }).toEqual({ what, state: "failed", code: "DEADLINE" });
       }
       // Cancel: the paused stdout keeps the content read alive.

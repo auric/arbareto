@@ -869,6 +869,58 @@ describe("a new configuration generation keeps the rows (018 T037 follow-up)", (
     if (!before) expect(text(content())).toContain("Save is unavailable: UNKNOWN_TARGET");
   });
 
+  // Control mutation: drop a missing key also while its save runs.
+  test("a tool key that goes away with its own save leaves only the saved text", async () => {
+    const PATH = "difftool.foo.path";
+    const r = await render({ git: gitSettings({ "diff.tool": configValue("diff.tool", [local("foo")]), [PATH]: configValue(PATH) }) });
+    await page("Editor and tools");
+    await scope("local");
+    await type(row(PATH).querySelector("input")!, "C:/foo.exe");
+    await choose(row("diff.tool").querySelector("select")!, "kdiff3");
+    await click(button("Save (Ctrl+S)"));
+    await answer(
+      r.double.pending("reviewWorkbench"),
+      reviewed("local", [
+        { key: PATH, value: "C:/foo.exe", earlier: null },
+        { key: "diff.tool", value: "kdiff3", earlier: { origin: `file:${LOCAL}`, value: "foo" } },
+      ]),
+    );
+    r.double.git = gitSettings({ "diff.tool": configValue("diff.tool", [local("kdiff3")]) });
+    await r.retarget(NEXT);
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: [PATH, "diff.tool"] }));
+    expect(text(content())).toContain("Git saved the settings.");
+    expect(text(content())).not.toContain("A setting changed after Arbareto read it.");
+    expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+  });
+
+  // Control mutation: make Save available at the end of the save.
+  test.each([
+    ["arrives", true],
+    ["fails", false],
+  ])("Save is unavailable from the end of a save until the new read %s, and the draft stays", async (_, ok) => {
+    const { r } = await running();
+    let read = (_: unknown) => {};
+    r.double.git = new Promise((done) => (read = done));
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: ["user.name"] }));
+    await type(row("user.name").querySelector("input")!, "Cid");
+    const save = button("Save (Ctrl+S)");
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(save.getAttribute("aria-describedby")!)?.textContent).toBe("Arbareto saves the Git settings.");
+    await click(save);
+    await press(row("user.name").querySelector("input")!, "s", { ctrlKey: true });
+    expect(r.double.of("reviewWorkbench")).toHaveLength(1);
+    const after = gitSettings({ "user.name": configValue("user.name", [local("Bob")]) });
+    await act(async () => read(ok ? after : { requestId: fixtureId(30), state: "failed", code: "GIT_FAILED" }));
+    await settle();
+    if (!ok) {
+      r.double.git = after;
+      await r.retarget(NEXT);
+    }
+    expect(value("user.name")).toBe("Cid");
+    await click(button("Save (Ctrl+S)"));
+    expect(r.double.pending("reviewWorkbench")!.args[1]).toEqual({ action: "config-save", scope: "local", changes: [{ key: "user.name", value: "Cid" }] });
+  });
+
   test("a failed local save that ends while Global shows stays after Cancel and after a new save in Global", async () => {
     const { r, end } = await running();
     await scope("global");

@@ -89,7 +89,11 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
       if (mine !== seq.current) return;
       const result = response.result as Partial<GitSettings> | undefined;
       const ok = response.state === "succeeded" && Array.isArray(result?.values) && isObject(result?.files);
-      if (ok && sent.current?.phase === "ended") sent.current.phase = "read";
+      if (sent.current?.phase === "ended") {
+        // A failed read also ends the wait. The page then shows the read failure as the reason.
+        setSaving(false);
+        if (ok) sent.current.phase = "read";
+      }
       setRead(ok ? { state: "loaded", value: result as GitSettings } : { state: "failed", text: response.state === "succeeded" ? unknownReadText("The Git settings") : codeText(TEXTS.loadFailed, response.code ?? response.state) });
     });
   }, [bridge, repositoryId]);
@@ -103,12 +107,12 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
       const find = (key: string) => read.value.values.find((v) => v.key === key);
       const stays = (key: string, value: string | null) => {
         const now = find(key);
-        return now !== undefined && ((held?.scope === scope && key in held.values) || !isStored(now, scope, value));
+        return (held?.scope === scope && key in held.values) || (now !== undefined && !isStored(now, scope, value));
       };
       const drafts = Object.entries(pending[scope]);
       if (drafts.every(([key, value]) => stays(key, value))) continue;
       setPending((p) => ({ ...p, [scope]: Object.fromEntries(Object.entries(p[scope]).filter(([key, value]) => stays(key, value))) }));
-      if (drafts.some(([key]) => find(key) === undefined)) say(scope, TEXTS.changedOutside);
+      if (drafts.some(([key, value]) => find(key) === undefined && !stays(key, value))) say(scope, TEXTS.changedOutside);
     }
     // Only a new read runs this. `pending` is the value of the same render.
   }, [read]);
@@ -155,7 +159,6 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     setMessages((m) => ({ ...m, [scope]: [] }));
     // The user can type while the save runs. Only a written key that still holds the sent value leaves the changes here. The next read drops the rest.
     const settle = (written: (key: string) => boolean = () => false) => {
-      setSaving(false);
       mine.phase = "ended";
       setPending((p) => ({ ...p, [scope]: Object.fromEntries(Object.entries(p[scope]).filter(([key, value]) => !(key in scoped && written(key) && value === scoped[key]))) }));
     };
@@ -175,6 +178,7 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
       else {
         // Nothing was written, so the shown read is still right.
         mine.phase = "read";
+        setSaving(false);
         setRead((r) => ({ ...r }));
       }
       return;

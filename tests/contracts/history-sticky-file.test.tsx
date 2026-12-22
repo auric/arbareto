@@ -64,10 +64,13 @@ async function mount(files: Spec[], filterPaths: string[] = []) {
   const tree = createCommitTree(bridge, TARGET);
   const statuses: string[] = [];
   const paths: [string[], string][] = [];
+  let show: (next: Partial<Pick<Props, "profile" | "oid">>) => void = () => {};
   function Host() {
+    const [at, setAt] = useState<Pick<Props, "profile" | "oid">>({ profile: "wide", oid: fakeOid(2) });
+    show = (next) => setAt((a) => ({ ...a, ...next }));
     const [panes, setPanes] = useState(HISTORY_PANES);
     const pathTools: Props["paths"] = { filterPaths, tree, onStatus: (t) => void statuses.push(t), onPaths: (p, tool) => void paths.push([p, tool]) };
-    return <CommitChanges inspection={inspection} view={view} oid={fakeOid(2)} profile="wide" panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} onTrust={async () => true} onBlame={() => {}} paths={pathTools} revert={REVERT} />;
+    return <CommitChanges inspection={inspection} view={view} {...at} panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} onTrust={async () => true} onBlame={() => {}} paths={pathTools} revert={REVERT} />;
   }
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -77,7 +80,7 @@ async function mount(files: Spec[], filterPaths: string[] = []) {
     host.remove();
   });
   await settle();
-  const listing = {
+  const listingOf = (files: Spec[]) => ({
     changesId: fixtureId(0x5000 + ++seq),
     viewId: view.getState().view!.viewId,
     oid: fakeOid(2),
@@ -85,11 +88,19 @@ async function mount(files: Spec[], filterPaths: string[] = []) {
     base: { kind: "parent", index: 0, oid: P1 },
     files: files.map((f, i) => ({ fileId: i, status: f.status ?? "modified", ...(f.old === undefined ? {} : { score: 90, oldPathBytes: b64(f.old) }), pathBytes: b64(f.path), kind: "file" })),
     completeness: { state: "complete" },
+  });
+  const list = async (next: Spec[]) => {
+    await act(async () => calls.filter((c) => c.operation === "readCommitChanges").at(-1)!.resolve({ requestId: "r", state: "succeeded", result: listingOf(next) } as BridgeResponse));
+    await settle();
   };
-  await act(async () => calls.find((c) => c.operation === "readCommitChanges")!.resolve({ requestId: "r", state: "succeeded", result: listing } as BridgeResponse));
-  await settle();
+  await list(files);
+  /** A Refresh of the same commit: the new listing has a new ID. */
+  const refresh = async (next: Spec[]) => {
+    await act(async () => void inspection.readChanges(view.getState().view!.viewId, fakeOid(2), 0, true));
+    await list(next);
+  };
   const selected = () => calls.filter((c) => c.operation === "readCommitFile").at(-1)?.payload.fileId;
-  return { host, calls, statuses, paths, selected };
+  return { host, calls, statuses, paths, selected, inspection, refresh, show: (next: Parameters<typeof show>[0]) => act(async () => show(next)), select: (n: number) => act(async () => (view.select(fakeOid(n), n, "full"), show({ oid: fakeOid(n) }))) };
 }
 const row = (host: Element, label: string) => [...host.querySelectorAll<HTMLElement>('[data-slot="changed-files"] [role="treeitem"]')].find((e) => (e.getAttribute("aria-label") ?? "").startsWith(label))!;
 
@@ -208,6 +219,52 @@ describe("one preview read per held keyboard range (012 plan.md, T101)", () => {
     }
     await settle();
     expect(reads(m)).toEqual([0, 1, 2]);
+  });
+
+  test("a profile change during the hold ends the range before the list unmounts", async () => {
+    const m = await ready();
+    await hold(5);
+    await m.show({ profile: "constrained" });
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 5]);
+    expect(m.inspection.getState().file?.fileId).toBe(5);
+  });
+
+  test("a commit change during the hold drops the read of the old commit and never shows it", async () => {
+    const m = await ready();
+    await hold(5);
+    await m.select(3);
+    await settle();
+    expect(m.calls.filter((c) => c.operation === "readCommitChanges").at(-1)!.payload.oid).toBe(fakeOid(3));
+    // The old read got its cancel. Its late answer changes nothing.
+    expect(reads(m)).toEqual([0, 1, 5]);
+    expect(cancels(m)).toBe(2);
+    expect(m.inspection.getState().file).toBeNull();
+    await answer(m);
+    expect(m.inspection.getState().file).toBeNull();
+    expect(m.host.querySelector('[data-slot="patch-double"]') === null).toBe(true);
+  });
+
+  test("a refresh before the keyup: the focused path loads from the new listing", async () => {
+    const m = await ready();
+    await hold(5);
+    await m.refresh([{ path: "a.txt" }, ...NAMES.slice(0, -1).map((path) => ({ path }))]);
+    expect(focused().startsWith(NAMES[5]!)).toBe(true);
+    await press("keyup", "ArrowDown", { shiftKey: true });
+    await settle();
+    expect(reads(m).at(-1)).toBe(6);
+    expect(m.inspection.getState().file?.fileId).toBe(6);
+  });
+
+  test("a refresh before the keyup that drops the path loads nothing, also when a rename holds it as the old path", async () => {
+    const m = await ready();
+    await hold(5);
+    await m.refresh([...NAMES.filter((n) => n !== NAMES[5]).map((path) => ({ path })), { path: "z.txt", status: "renamed", old: NAMES[5]! }]);
+    const before = reads(m);
+    // The focus can fall to the page body, so the blur of the window ends the range.
+    await act(async () => void window.dispatchEvent(new Event("blur")));
+    await settle();
+    expect(reads(m)).toEqual(before);
   });
 
   test("a Shift+click during the hold replaces the pending row", async () => {

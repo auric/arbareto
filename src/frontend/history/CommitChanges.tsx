@@ -668,7 +668,9 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
             if (!held && next.ids.has(entry.fileId) && file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
           },
           onRangeEnd: (entry) => {
-            if (marks?.ids.has(entry.fileId)) void inspection.selectFile(entry.fileId);
+            // A refresh gives new file IDs and clears the marks. `byPath` also holds the old path of a rename.
+            const now = listing.byPath.get(entry.pathBytes);
+            if (now?.pathBytes === entry.pathBytes) void inspection.selectFile(now.fileId);
           },
           onAction: (action, row, element) => void startFile(action, row, element),
           onMenu: (row, anchor, byKey) => {
@@ -1112,10 +1114,13 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
     held.current = null;
     if (entry !== null) latest.current.actions?.onRangeEnd?.(entry);
   });
-  // A window without the focus gets no keyup.
+  // A window without the focus and an unmounted list get no keyup.
   useEffect(() => {
     window.addEventListener("blur", endRange);
-    return () => window.removeEventListener("blur", endRange);
+    return () => {
+      window.removeEventListener("blur", endRange);
+      endRange();
+    };
   }, [endRange]);
   const [events] = useState<RowEvents>(() => ({
     ref: (key, element) => void (element ? elements.current.set(key, element) : elements.current.delete(key)),

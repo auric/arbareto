@@ -19,6 +19,7 @@
     "test:contracts": "bun test --isolate --timeout 65000 tests/contracts",
     "test:git": "bun test tests/git",
     "test:windows": "bun test tests/windows",
+    "test:helpers": "bun test --isolate --timeout 65000 ./tests/gate/wasm-asset.test.ts ./tests/windows/cdp.test.ts ./tests/windows/contrast.test.ts ./tests/windows/delete-facts.test.ts ./tests/windows/external-change.test.ts ./tests/windows/inject.test.ts ./tests/windows/installed-app.test.ts ./tests/windows/process-poller.test.ts ./tests/windows/putty-facts.test.ts ./tests/windows/ratio.test.ts ./tests/windows/revert-facts.test.ts ./tests/windows/service-hardening.test.ts ./tests/windows/stash-perf-start.test.ts ./tests/windows/submodule-perf-fixture.test.ts",
     "test:all": "bun tests/run.ts full",
     "test:fast": "bun tests/run.ts fast",
     "dev": "bun run build:frontend && bun run build:service && cargo tauri dev --no-dev-server",

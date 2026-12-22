@@ -100,14 +100,15 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   const seq = useRef(0);
   const busy = useRef(false);
 
-  // Latest wins. A response for an older generation or another repository is dropped.
-  function read() {
+  // Latest wins, and a response for another repository is dropped. The rule for an older generation is that of `readBranches` (`workbench.ts`).
+  function read(retried = false) {
     const t = target();
     if (t === null) return;
     const mine = ++seq.current;
     void bridge.readWorktrees(t).then((response) => {
       const now = target();
-      if (mine !== seq.current || now === null || now.repositoryId !== t.repositoryId || now.repositoryGeneration !== t.repositoryGeneration) return;
+      if (mine !== seq.current || now === null || now.repositoryId !== t.repositoryId) return;
+      if (!retried && (response.repositoryGeneration ?? t.repositoryGeneration) < now.repositoryGeneration) return read(true);
       setList(listOf(t.repositoryId, response));
     });
   }
@@ -280,7 +281,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
     /** The visible text of a failed read. */
     failure: shown?.failure ?? null,
     current: entries?.find((e) => e.current) ?? null,
-    refresh: read,
+    refresh: () => read(),
     removeReason,
     openReason,
     pruneReason,

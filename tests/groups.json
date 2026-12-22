@@ -187,6 +187,7 @@
     "tests/contracts/platform-label.test.tsx",
     "tests/contracts/preferences.test.ts",
     "tests/contracts/private-paths.test.ts",
+    "tests/contracts/read-queue.test.tsx",
     "tests/contracts/read-scheduler.test.ts",
     "tests/contracts/rebase-contracts.test.ts",
     "tests/contracts/rebase-editor-program.test.ts",

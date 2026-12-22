@@ -2292,7 +2292,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const fit = { client, textScale, density: preferences.density, bandRows, statusArea: 0 };
   const [listHeading, setListHeading] = useState(0);
   const remembered = { ...fit, fileBand: panes.fileBand ?? band.default, tray: panes.tray ?? tray.default };
-  const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined, conflicts: conflicted > 0, listHeading });
+  const clamped = clampPanes({ ...remembered, conflicts: conflicted > 0, listHeading });
   const history = historyFit({ ...fit, referencesShown });
   const content = workArea - reservedBandRows(bandRows) * m.bandRow;
   const detailsBounds = dockBounds("details", { width: client.width, available: content, density: preferences.density, textScale });

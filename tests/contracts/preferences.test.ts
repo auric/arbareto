@@ -18,7 +18,7 @@ const DEFAULTS: Preferences = { theme: "system", darkPalette: "graphite", densit
 const STORED: Panes = { fileLane: 333, sidebar: 300, fileBand: 150, tray: 200, commitDock: 500, detailsDock: 240 };
 const BELOW: Panes = { fileLane: 239, sidebar: 179, fileBand: 101, tray: 143, commitDock: 423, detailsDock: 57 };
 const LOWEST: Panes = { fileLane: 240, sidebar: 180, fileBand: 102, tray: 144, commitDock: 424, detailsDock: 58 };
-const ABOVE: Partial<Panes> = { fileLane: 401, sidebar: 421, fileBand: 219 };
+const ABOVE: Partial<Panes> = { fileLane: 401, sidebar: 421, fileBand: 308 };
 
 class MemoryStorage {
   readonly items = new Map<string, string>();
@@ -105,6 +105,8 @@ describe("preferences", () => {
   test("each remembered pane size survives a reload", () => {
     expect(readPreferences(stored({ panes: STORED })).panes).toEqual(STORED);
     expect(readPreferences(stored({ panes: LOWEST })).panes).toEqual(LOWEST);
+    // T442: the grown file band minimum of comfortable density at 225% text.
+    expect(readPreferences(stored({ panes: { ...STORED, fileBand: 307 } })).panes.fileBand).toBe(307);
     for (const key of Object.keys(STORED) as (keyof Panes)[]) {
       const panes = { ...PANES, [key]: STORED[key] };
       expect(readPreferences(stored({ panes })).panes).toEqual(panes);

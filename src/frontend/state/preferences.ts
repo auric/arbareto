@@ -36,6 +36,7 @@ const THEMES: readonly unknown[] = ["system", "light", "dark"];
 const DARK_PALETTES: readonly unknown[] = ["graphite", "ink", "warm"];
 
 // The stored bounds hold every density and every contract text scale from 1 to 2.25. Layout clamps a size to the current window.
+// The file band keeps its earlier, lower minimum, so an older stored size stays valid.
 // plan.md gives the height panes no DIP maximum, so only a finite value passes there.
 const LOW = metrics("compact", 1);
 const HIGH = metrics("comfortable", 2.25);
@@ -43,7 +44,7 @@ const WIDE_COMPACT = { width: Number.POSITIVE_INFINITY, available: 0, density: "
 const PANE_BOUNDS: Record<keyof Panes, readonly [number, number]> = {
   fileLane: [FILE_LANE.min, FILE_LANE.max],
   sidebar: [SIDEBAR.min, SIDEBAR.max],
-  fileBand: [LOW.workingChangesMin, Math.max(160, HIGH.workingChangesMin)],
+  fileBand: [LOW.workingChangesMin, Math.max(160, HIGH.commitBandMin)],
   tray: [LOW.trayMin, Number.POSITIVE_INFINITY],
   commitDock: [dockBounds("commit", WIDE_COMPACT).min, Number.POSITIVE_INFINITY],
   detailsDock: [dockBounds("details", WIDE_COMPACT).min, Number.POSITIVE_INFINITY],

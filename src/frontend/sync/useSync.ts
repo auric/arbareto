@@ -116,7 +116,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   const oid = useRef(headOid);
   oid.current = headOid;
 
-  async function start(action: SyncAction, plan: Plan, token: string, fromNotice: boolean) {
+  async function start(action: SyncAction, plan: Plan, token: string) {
     const t = target();
     if (t === null) return;
     let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan) }, progress: null, response: null };
@@ -159,7 +159,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   const sendReview = (payload: ReviewPayload) => reviewHere(target, (t) => bridge.reviewSync(t, payload), syncTrust(payload.action, operationState), askTrust);
 
   /** Resolves with the review response when the review refused, else with null. */
-  async function run(payload: ReviewPayload, fromNotice = false): Promise<BridgeResponse | null> {
+  async function run(payload: ReviewPayload): Promise<BridgeResponse | null> {
     const t = target();
     if (t === null || busy.current.has(t.repositoryId)) return null;
     busy.current.add(t.repositoryId);
@@ -206,7 +206,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         setConflictConfirm({ action: confirmed, plan: plan as Plan & { operationState: Stopped }, token });
         return null;
       }
-      await start(payload.action, plan, token, fromNotice);
+      await start(payload.action, plan, token);
       return null;
     } finally {
       busy.current.delete(t.repositoryId);
@@ -214,11 +214,11 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   }
 
   /** Starts a reviewed plan. A second start in one repository while one runs does nothing. */
-  async function startOnce(action: SyncAction, plan: Plan, token: string, fromNotice: boolean) {
+  async function startOnce(action: SyncAction, plan: Plan, token: string) {
     const id = target()?.repositoryId;
     if (id === undefined || busy.current.has(id)) return;
     busy.current.add(id);
-    await start(action, plan, token, fromNotice).finally(() => busy.current.delete(id));
+    await start(action, plan, token).finally(() => busy.current.delete(id));
   }
 
   return {
@@ -226,7 +226,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     /** Feature 011 plan.md D15: a review that starts nothing. The caller shows the plan or the refusal. */
     review: sendReview,
     /** Feature 011 plan.md D15: starts a plan that `review` gave. */
-    startReviewed: (action: SyncAction, plan: Plan, token: string) => void startOnce(action, plan, token, false),
+    startReviewed: (action: SyncAction, plan: Plan, token: string) => void startOnce(action, plan, token),
     /** The sync that the status bar shows after this worktree opened. An ended one shows once. */
     takeKept: () => {
       const op = kept.current.get(worktreeKey) ?? null;
@@ -242,7 +242,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     confirmConflict: () => {
       if (conflictConfirm === null) return;
       setConflictConfirm(null);
-      void startOnce(conflictConfirm.action, conflictConfirm.plan, conflictConfirm.token, false);
+      void startOnce(conflictConfirm.action, conflictConfirm.plan, conflictConfirm.token);
     },
     cancelConflict: () => setConflictConfirm(null),
     panel,
@@ -255,15 +255,15 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     confirmForce: () => {
       if (confirm === null) return;
       setConfirm(null);
-      void startOnce("force-push", confirm.plan, confirm.token, true);
+      void startOnce("force-push", confirm.plan, confirm.token);
     },
     cancelForce: () => setConfirm(null),
     notice: unnamed ? null : notice,
     noticeActions: {
-      onPull: (mode: "rebase" | "merge") => void run({ action: "pull", mode }, true),
-      onFetch: () => void (notice === null ? undefined : run({ action: "fetch", remote: notice.remote }, true)),
-      onForcePush: () => void run({ action: "force-push" }, true),
-      onPush: () => void run({ action: "push" }, true),
+      onPull: (mode: "rebase" | "merge") => void run({ action: "pull", mode }),
+      onFetch: () => void (notice === null ? undefined : run({ action: "fetch", remote: notice.remote })),
+      onForcePush: () => void run({ action: "force-push" }),
+      onPush: () => void run({ action: "push" }),
       onDismiss: () => setNotice(null),
     },
   };

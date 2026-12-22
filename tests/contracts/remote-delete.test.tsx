@@ -165,6 +165,43 @@ describe("a review that ends after another repository opened (001 plan.md Closin
     expect(text(document.body)).toBe(before);
   });
 
+  test("the trust question of a merged-branches review does not open there", async () => {
+    const world = deleteWorld();
+    delete world.answers.reviewWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    await contextMenu(await sidebarRow("origin/feature"));
+    await click(openMenuItems().find((i) => itemLabel(i).startsWith("Delete branches merged into"))!);
+    const review = double.pending("reviewWorkbench");
+    await press(window, "o", { ctrlKey: true });
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    await answer(review, { requestId: fixtureId(0x5ff), state: "rejected", code: "TRUST_REQUIRED" });
+    expect(double.count("approveTrust")).toBe(0);
+  });
+
+  test("an upstream change that ends closes no upstream panel there", async () => {
+    const world = deleteWorld();
+    const plan = { branch: "refs/heads/feature", upstream: "", remote: null, merge: null, remoteMissing: false, chosen: null };
+    world.answers.reviewWorkbench = () => succeeded({ action: "set-upstream", plan, workbenchToken: TOKEN });
+    const double = await mountWorkbench(workbench, world);
+    const panel = () => document.querySelector('[data-slot="upstream-panel"]') !== null;
+    const openPanel = async () => {
+      await contextMenu(await sidebarRow("feature"));
+      await click(openMenuItems().find((i) => itemLabel(i) === "Set upstream…")!);
+      await settle();
+    };
+    await openPanel();
+    await click(button("Set upstream (Ctrl+Enter)"));
+    const run = double.pending("runWorkbench")!;
+    await press(window, "o", { ctrlKey: true });
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    await openPanel();
+    expect(panel()).toBe(true);
+    await answer(run, succeeded({ action: "set-upstream", branch: "refs/heads/feature", upstream: "refs/remotes/origin/feature" }));
+    expect(panel()).toBe(true);
+  });
+
   test("a merge that ends closes no Merge panel there", async () => {
     const world = deleteWorld();
     const source = { ref: "refs/remotes/origin/feature", oid: oid(2) };

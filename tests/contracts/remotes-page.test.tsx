@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { contractChecked } from "./bridge-contract";
+import { contractChecked, fixtureId } from "./bridge-contract";
 import { answer, buttons, button, click, hoverTooltip, itemLabel, keyboardFocus, menuItem, press, settings, settle, succeeded, text } from "./sync-fake";
 
 printOrigin("../../src/frontend/settings/RemotesPage.tsx", import.meta.dir);
@@ -260,39 +260,43 @@ describe("Settings view entry (FR-001)", () => {
   async function renderSettings(target: typeof TARGET | null) {
     const names = ["readSyncSettings", "setSshClient", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "setDefaultPullAction", "setSwitchChoice", "readGitSettings", "reviewWorkbench", "runWorkbench", "listDictionaries", "readDictionary", "downloadDictionary", "importDictionary", "removeDictionary", "setSpelling", "openLicenceLink", "cancel", "listRemotes", "reviewSync", "sync"];
     const calls: string[] = [];
+    const waiting = new Map<string, (response: unknown) => void>();
     const answer = (operation: string) => (operation === "readSyncSettings" ? succeeded(settings("pull")) : operation === "listRemotes" ? succeeded(THREE()) : undefined);
     const make =
       (operation: string) =>
       () => {
         calls.push(operation);
         const value = answer(operation);
-        return value === undefined ? new Promise(() => {}) : Promise.resolve(value);
+        return value === undefined ? new Promise((resolve) => void waiting.set(operation, resolve)) : Promise.resolve(value);
       };
     const bridge = contractChecked(Object.fromEntries(names.map((n) => [n, make(n)]))) as never;
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
-    await act(async () =>
-      root.render(
-        <SettingsView
-          bridge={bridge}
-          target={target}
-          wslDistro={null}
-          spelling={createSpellingStore()}
-          repository={target === null ? null : { worktreeKey: WORKTREE_KEY, proposals: [] }}
-          operationRunning={false}
-          onOperation={() => {}}
-          onEnded={() => {}}
-          page="Remotes"
-          onClose={() => void (closed.count += 1)}
-        />,
-      ),
-    );
+    const draw = async (target: typeof TARGET | null, worktreeKey = WORKTREE_KEY) => {
+      await act(async () =>
+        root.render(
+          <SettingsView
+            bridge={bridge}
+            target={target}
+            wslDistro={null}
+            spelling={createSpellingStore()}
+            repository={target === null ? null : { worktreeKey, proposals: [] }}
+            operationRunning={false}
+            onOperation={() => {}}
+            onEnded={() => {}}
+            page="Remotes"
+            onClose={() => void (closed.count += 1)}
+          />,
+        ),
+      );
+      await settle();
+    };
     roots.push(async () => {
       await act(async () => root.unmount());
       host.remove();
     });
-    await settle();
-    return calls;
+    await draw(target);
+    return Object.assign(calls, { draw, waiting });
   }
   const closed = { count: 0 };
 
@@ -312,6 +316,20 @@ describe("Settings view entry (FR-001)", () => {
     expect(tabs().slice(7, 10)).toEqual(["Advanced", "Remotes", "SSH"]);
     expect(calls).toContain("listRemotes");
     expect(text(option("origin"))).toContain("14 remote-tracking branches");
+  });
+
+  test("the refusal of a change does not show after another repository opened", async () => {
+    const { draw, waiting } = await renderSettings(TARGET);
+    await click(tool("Change URL…"));
+    await type(field("URL"), "https://git.example.invalid/n.git");
+    await click(button("Change URL", page()));
+    await draw({ repositoryId: fixtureId(77), repositoryGeneration: 1 }, "b".repeat(64));
+    const before = text(page());
+    await act(async () => waiting.get("reviewWorkbench")!(refused("WORKBENCH_UNAVAILABLE", { reason: "credentials-in-url" })));
+    await settle();
+    expect(before).not.toContain("https://git.example.invalid/n.git");
+    expect(page().querySelector('[data-slot="remote-form"]') === null).toBe(true);
+    expect(text(page())).toBe(before);
   });
 
   test("without a repository, the page Remotes states that it needs one", async () => {

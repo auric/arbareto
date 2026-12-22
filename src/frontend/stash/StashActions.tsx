@@ -20,7 +20,7 @@ import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { stashOutcome, withLock, type StashAction, type StashOutcome, type StashRunFacts } from "./outcome";
 import type { StashEntry, StashList } from "./StashesGroup";
 import { APPLY, BRANCH, DROP, MENU, OUTCOME, REFUSAL, RUN_TEXTS } from "./texts";
@@ -156,13 +156,12 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
 
   // Latest wins: a newer review, an opened or closed overlay, or another repository drops the pending response.
   async function reviewLatest(payload: Payload, apply: (response: BridgeResponse) => void): Promise<boolean> {
-    const t = target();
-    if (t === null) return false;
+    if (target() === null) return false;
     const mine = ++seq.current;
-    const response = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
-    const latest = mine === seq.current && target()?.repositoryId === t.repositoryId;
-    if (latest) apply(response);
-    return latest;
+    const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    if (response === null || mine !== seq.current || target() === null) return false;
+    apply(response);
+    return true;
   }
   const show = (next: Overlay | null) => {
     seq.current++;
@@ -269,7 +268,8 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     const send = async (onProgress: OnProgress) => {
       const first = await runWith(token, onProgress);
       if (!fallbackOf(first) || !open()) return first;
-      const again = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, { action: "stash-branch", stash: entry.oid, name: null }), WORKBENCH_TRUST["stash-branch"], askTrust);
+      const again = await reviewHere(target, (now) => bridge.reviewWorkbench(now, { action: "stash-branch", stash: entry.oid, name: null }), WORKBENCH_TRUST["stash-branch"], askTrust);
+      if (again === null) return first;
       const reviewed = reviewedOf(again);
       if (!open() || reviewed === null) {
         stopped = again;

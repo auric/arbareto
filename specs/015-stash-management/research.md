@@ -463,6 +463,15 @@ Verified on Windows with one probe on the service harness, two rounds for each a
 - `for-each-ref` matches the exact ref name. `cat-file` and `rev-parse` also resolve `refs/tags/refs/stash` for an absent `refs/stash` (gitrevisions(7)).
 - Open: the time effect. The packaged P4 rerun of T122 and T124 measures it.
 
+### R27 Stdout frame buffers of the native runner (T113, 2026-12-22)
+
+From a code read, no run. The service process has one runner, `createNativeRunner` in `src/git-service/main.ts:13`, and History uses it.
+
+- `readFrames` (`src/git-service/transport.ts:61`) allocates a new body array for each frame and copies the pipe bytes into it.
+- `decodeChunk` (`src/git-service/native-runner.ts:114`) decodes the base64 `data` of each `output` frame with `Uint8Array.fromBase64`. That call returns a new array.
+- `native-runner.ts:267` to `:270` gives this array to `stdout.push` and keeps no reference to it. `src/git-service/git-runner.ts` only declares the types and the collectors of this path.
+- Result: no later frame writes into a delivered array. The copy in `src/git-service/history-view.ts:567` is not necessary for safety. It also cuts the last held frame at its line end.
+
 ## Open after the probe run
 
 - Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. The D5 part reads also pass it (plan O-8).

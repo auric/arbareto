@@ -192,7 +192,7 @@ export function CommandLogPanel({ bridge, clock, opener, onClose }: CommandLogPa
       .then((response) => {
         const r = response.result as { result?: string; path?: string; code?: number | null } | undefined;
         if (response.state === "succeeded" && r?.result === "saved" && typeof r.path === "string") setMessage(TEXTS.saved(r.path));
-        else if (response.state === "succeeded" && r?.result === "canceled") setMessage(null);
+        else if (response.state === "canceled" || (response.state === "succeeded" && r?.result === "canceled")) setMessage(null);
         else setMessage(response.state === "succeeded" && typeof r?.code === "number" ? TEXTS.saveFailed(r.code) : TEXTS.saveFailedBare);
       })
       .finally(() => setSaving(false));

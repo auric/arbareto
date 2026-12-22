@@ -993,7 +993,15 @@ fn push_background(signal: Value, sent: &mut Option<Value>, write: &dyn Fn(Value
 
 /// Stores `change` in the settings file, then in memory. A failed save changes neither.
 fn save_changed(stores: &Stores, change: impl FnOnce(&mut Settings)) -> Result<(), &'static str> {
-    let mut settings = lock(&stores.settings);
+    save_locked(stores, &mut lock(&stores.settings), change)
+}
+
+/// `save_changed` for a caller that holds the settings lock.
+fn save_locked(
+    stores: &Stores,
+    settings: &mut Settings,
+    change: impl FnOnce(&mut Settings),
+) -> Result<(), &'static str> {
     let mut next = settings.clone();
     change(&mut next);
     settings::save(&stores.settings_path, &next).map_err(|_| "SETTINGS_NOT_SAVED")?;
@@ -1021,8 +1029,7 @@ fn answer(
             _ => return Err(INVALID.into()),
         };
         let mut settings = lock(&stores.settings);
-        settings.switch_choice = choice;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| next.switch_choice = choice)?;
         return Ok(Some(settings_result(&settings)));
     }
     // Feature 018 contract Δ3 and data-model §2. The font entries join with their settings (T031 to T034).
@@ -1051,8 +1058,7 @@ fn answer(
         let enabled = payload["enabled"].as_bool().ok_or(INVALID)?;
         let fetch = BackgroundFetch::new(enabled, minutes, remotes)?;
         let mut settings = lock(&stores.settings);
-        settings.background_fetch = fetch;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| next.background_fetch = fetch)?;
         return Ok(Some(settings_result(&settings)));
     }
     // Feature 006 contract Δ3 `setSpelling`: data-model §8 with IDs of `en` and the embedded catalog only.
@@ -1066,8 +1072,7 @@ fn answer(
             })
             .ok_or(INVALID)?;
         let mut settings = lock(&stores.settings);
-        settings.spelling = spelling;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| next.spelling = spelling)?;
         return Ok(Some(settings_result(&settings)));
     }
     // Feature 003 contract Δ3 `chooseCloneParent`. The picker shows without the settings lock.
@@ -1098,18 +1103,21 @@ fn answer(
             return Err("UNKNOWN_TARGET".into());
         }
         if after != before {
-            merge(&mut settings.sync, &before, after);
-            let _ = settings::save(&stores.settings_path, &settings);
+            save_locked(stores, &mut settings, |next| {
+                merge(&mut next.sync, &before, after)
+            })?;
         }
         return Ok(Some(settings_result(&settings)));
     }
     let mut settings = lock(&stores.settings);
     if operation == "removeRecentRepository" {
         let entry_id = payload["entryId"].as_str().ok_or(INVALID)?;
-        if !settings::forget_recent(&mut settings, entry_id) {
+        if settings::recent_root(&settings, entry_id).is_none() {
             return Err("UNKNOWN_TARGET".into());
         }
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| {
+            settings::forget_recent(next, entry_id);
+        })?;
     }
     Ok(Some(settings::recent_list(
         &settings,
@@ -3711,6 +3719,60 @@ mod tests {
                 json!({ "terminal": "windowsTerminal", "updateCheck": false })
             ))
         );
+    }
+
+    /// A failed save answers the failure, sends no signal, and keeps the old values in memory.
+    #[test]
+    fn a_failed_save_refuses_each_app_setting_and_keeps_the_old_ones() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let shell = Shell::new();
+        settings::remember_recent(
+            &mut lock(&shell.stores.settings),
+            PathBuf::from("C:\\repo"),
+            "a".repeat(64),
+            settings::utc_now().expect("clock"),
+        );
+        let before = lock(&shell.stores.settings).clone();
+        // A folder at the file path makes the save fail.
+        let _ = std::fs::remove_file(&shell.stores.settings_path);
+        std::fs::create_dir_all(&shell.stores.settings_path).expect("folder");
+        let sent = Mutex::new(Some(background_signal(&before, NETWORK_FACTS)));
+        let (frames, write) = recorder();
+        let send = |operation: &str, payload: Value| {
+            native_answer(
+                &shell.stores,
+                &Fake::default(),
+                &[],
+                &sent,
+                &write,
+                operation,
+                &payload,
+            )
+        };
+        let recent = send("listRecentRepositories", json!({}))
+            .expect("answer")
+            .expect("list");
+        for (operation, payload) in [
+            ("setSwitchChoice", json!({ "choice": "stash" })),
+            (
+                "setBackgroundFetch",
+                json!({ "enabled": true, "minutes": 30, "remotes": "all" }),
+            ),
+            ("setSpelling", json!({ "enabled": false, "languages": [] })),
+            ("setDefaultPullAction", json!({ "action": "pull-rebase" })),
+            (
+                "removeRecentRepository",
+                json!({ "entryId": recent["entries"][0]["entryId"] }),
+            ),
+        ] {
+            assert_eq!(
+                send(operation, payload),
+                Err(Ended::Rejected("SETTINGS_NOT_SAVED")),
+                "{operation}"
+            );
+            assert_eq!(*lock(&shell.stores.settings), before, "{operation}");
+        }
+        assert!(frames.lock().expect("signals").is_empty());
     }
 
     // ---- Feature 027 native steps (contract Δ2, data-model §1) ----

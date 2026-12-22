@@ -249,6 +249,35 @@ describe("Settings > Background fetch (T017)", () => {
     expect(minutes().value).toBe("45");
   });
 
+  test("after a save and two failed saves in one queue, the field shows the stored minutes (track 41)", async () => {
+    const double = await render(ok({ ...OFF, enabled: true }));
+    await type(minutes(), "30");
+    await enter(minutes());
+    await click(labelled("All remotes"));
+    await type(minutes(), "45");
+    await enter(minutes());
+    await answer(double.pending("setBackgroundFetch"), ok({ ...OFF, enabled: true, minutes: 30 }));
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(double.of("setBackgroundFetch").map((c) => c.args[0])).toEqual([
+      { enabled: true, minutes: 30, remotes: "default" },
+      { enabled: true, minutes: 30, remotes: "all" },
+      { enabled: true, minutes: 45, remotes: "default" },
+    ]);
+    expect(minutes().value).toBe("30");
+  });
+
+  test("a change after a save and a failed save does not write older minutes back (track 41)", async () => {
+    const double = await render(ok({ ...OFF, enabled: true }));
+    await type(minutes(), "30");
+    await enter(minutes());
+    await click(labelled("All remotes"));
+    await click(checkbox());
+    await answer(double.pending("setBackgroundFetch"), ok({ ...OFF, enabled: true, minutes: 30 }));
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(double.of("setBackgroundFetch").at(-1)!.args[0]).toEqual({ enabled: false, minutes: 30, remotes: "default" });
+  });
+
   test("a failed save of the switch choice shows the stored choice with the failure text (track 41)", async () => {
     const double = await render(ok(OFF, { switchChoice: "keep" }), "Branch switch");
     const [keep, stash] = [...content().querySelectorAll<HTMLInputElement>('[data-slot="switch-choice"] input')];

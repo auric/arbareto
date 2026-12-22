@@ -47,7 +47,7 @@ export function BackgroundFetchPage({ settings, change, bridge }: { settings: Sy
     setSeen(stored.minutes);
     setDraft(String(stored.minutes));
   }
-  // `change` drops a call while another runs, so the page queues its changes. A queued change builds on the stored result before it.
+  // `change` drops a call while another runs, so the page queues its changes. A queued change builds on the stored values that the change before it leaves.
   const queue = useRef({ tail: Promise.resolve<BackgroundFetchSetting | null>(null), size: 0 });
   const send = (next: Partial<Omit<BackgroundFetchSetting, "available">>) => {
     const q = queue.current;
@@ -60,7 +60,7 @@ export function BackgroundFetchPage({ settings, change, bridge }: { settings: Sy
         const saved = (await change(() => bridge.setBackgroundFetch({ enabled, minutes, remotes }), REFUSALS))?.backgroundFetch ?? null;
         // After a failed save, the field shows the stored minutes. Text that the user typed after the send stays.
         if (saved === null && next.minutes !== undefined) setDraft((text) => (minutesOf(text) === minutes ? String(base.minutes) : text));
-        return saved;
+        return saved ?? base;
       })
       .catch(() => null)
       .finally(() => void (q.size -= 1));

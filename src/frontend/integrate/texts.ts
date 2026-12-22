@@ -90,7 +90,7 @@ export function stoppedConflicts(operationState: unknown, unmerged: unknown): st
   return unmerged === 1 ? `The ${kind} stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band.` : `The ${kind} stopped with ${unmerged.toLocaleString("en-US")} conflicted files. Resolve them, then select Continue in the Notices band.`;
 }
 
-/** The shared text of a stale review and of a second REPOSITORY_CHANGED (010 T025, 017 T054). Only `rejected` and `failed` state that nothing changed, so another state gives null. */
+/** The shared text of a stale review, a stale staging selection, and a second REPOSITORY_CHANGED (010 T025, 017 T054). Only `rejected` and `failed` state that nothing changed, so another state gives null. */
 export function staleText(response: { state: string; code?: string }): string | null {
-  return (response.state === "rejected" || response.state === "failed") && (response.code === "STALE_REVIEW" || response.code === "REPOSITORY_CHANGED") ? TEXTS.stale : null;
+  return (response.state === "rejected" || response.state === "failed") && (response.code === "STALE_REVIEW" || response.code === "STALE_SELECTION" || response.code === "REPOSITORY_CHANGED") ? TEXTS.stale : null;
 }

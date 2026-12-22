@@ -310,7 +310,7 @@ describe("frontend bridge", () => {
     expect(other.state).toBeUndefined();
   });
 
-  const PICKERS = ["chooseGit", "chooseRepository", "chooseSyncPath", "chooseCloneParent", "chooseWorktreeFolder", "importDictionary", "saveFiles"];
+  const PICKERS = ["chooseGit", "chooseRepository", "chooseSyncPath", "chooseCloneParent", "chooseWorktreeFolder", "importDictionary", "saveFiles", "saveTextFile"];
   test("while a native picker is open, no operation opens a second one (track 41)", async () => {
     const h = harness({ answer: () => undefined });
     for (const operation of PICKERS) {
@@ -322,6 +322,21 @@ describe("frontend bridge", () => {
       h.emit("service-stopped");
       expect(await first).toMatchObject({ state: "unknown" });
     }
+  });
+
+  test("a clone with a key file picker follows the picker rule, and a clone without one does not (track 41)", async () => {
+    const h = harness({ answer: () => undefined });
+    const clone = (keyFile: "none" | "picked") => h.bridge.clone({ url: "https://example.test/team/tool.git", destination: "//host/src/tool", keyFile });
+    const first = clone("picked");
+    await settle();
+    expect(await h.bridge.chooseCloneParent()).toEqual({ requestId: null, state: "canceled" });
+    expect(await clone("picked")).toEqual({ requestId: null, state: "canceled" });
+    const before = h.calls.length;
+    const free = clone("none");
+    await settle();
+    expect(h.calls.length).toBe(before + 1);
+    h.emit("service-stopped");
+    await Promise.all([first, free]);
   });
 
   test("the first progress event ends the picker, and the end of an older operation does not free a newer picker (track 41)", async () => {

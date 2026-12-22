@@ -94,7 +94,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
   // The operations that open a native picker. The shell sends them to the service only after the picker closes, so the first progress event ends the picker.
   // A second picker request sends nothing and gives `canceled`, as a canceled picker does.
   let picker: object | null = null;
-  async function pick<K extends "chooseGit" | "chooseRepository" | "chooseSyncPath" | "chooseCloneParent" | "chooseWorktreeFolder" | "importDictionary" | "saveFiles">(operation: K, payload: Payload<K>, onProgress?: OnProgress): Promise<BridgeResponse> {
+  async function pick<K extends "chooseGit" | "chooseRepository" | "chooseSyncPath" | "chooseCloneParent" | "chooseWorktreeFolder" | "importDictionary" | "saveFiles" | "saveTextFile" | "clone">(operation: K, payload: Payload<K>, onProgress?: OnProgress): Promise<BridgeResponse> {
     if (picker !== null) return { requestId: null, state: "canceled" };
     const mine = (picker = {});
     const closed = () => {
@@ -153,7 +153,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     readTracking: <T extends Target<"readTracking">>(target: Exact<"readTracking", T>, onProgress?: OnProgress) => call("readTracking", target, {}, onProgress),
     reviewSync: <T extends Target<"reviewSync">>(target: Exact<"reviewSync", T>, payload: Payload<"reviewSync">, onProgress?: OnProgress) => call("reviewSync", target, payload, onProgress),
     sync: <T extends Target<"sync">>(target: Exact<"sync", T>, payload: Payload<"sync">, onProgress?: OnProgress) => call("sync", target, payload, onProgress),
-    clone: (payload: Payload<"clone">, onProgress?: OnProgress) => call("clone", {}, payload, onProgress),
+    clone: (payload: Payload<"clone">, onProgress?: OnProgress) => (payload.keyFile === "picked" ? pick("clone", payload, onProgress) : call("clone", {}, payload, onProgress)),
     connectInTerminal: <T extends Target<"connectInTerminal">>(target: Exact<"connectInTerminal", T>, payload: Payload<"connectInTerminal">, onProgress?: OnProgress) =>
       call("connectInTerminal", target, payload, onProgress),
     readSyncSettings: (onProgress?: OnProgress) => call("readSyncSettings", {}, {}, onProgress),
@@ -217,7 +217,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     // Feature 018 contract Δ1 and Δ3.
     readCommandLog: (payload: Payload<"readCommandLog">, onProgress?: OnProgress) => call("readCommandLog", {}, payload, onProgress),
     clearCommandLog: (onProgress?: OnProgress) => call("clearCommandLog", {}, {}, onProgress),
-    saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => call("saveTextFile", {}, payload, onProgress),
+    saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => pick("saveTextFile", payload, onProgress),
     openTerminal: <T extends Target<"openTerminal">>(target: Exact<"openTerminal", T>, onProgress?: OnProgress) => call("openTerminal", target, {}, onProgress),
     openRepositoryFolder: <T extends Target<"openRepositoryFolder">>(target: Exact<"openRepositoryFolder", T>, onProgress?: OnProgress) => call("openRepositoryFolder", target, {}, onProgress),
     readToolSettings: (onProgress?: OnProgress) => call("readToolSettings", {}, {}, onProgress),

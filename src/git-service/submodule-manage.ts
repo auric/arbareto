@@ -7,7 +7,7 @@
 
 import { lstat, readdir } from "node:fs/promises";
 import { STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SUBMODULE_GITMODULES_BYTES, TRUST_INPUT_BYTES } from "../contracts/limits";
-import { redactUrlUserInfo, REMOVE_IGNORED_PATHS, type SubmoduleManageReason, type SubmoduleRowFacts, type SubmoduleSyncRow } from "../contracts/submodules";
+import { hasUrlPassword, redactUrlUserInfo, REMOVE_IGNORED_PATHS, urlUserInfos, type SubmoduleManageReason, type SubmoduleRowFacts, type SubmoduleSyncRow } from "../contracts/submodules";
 import { compareKeys, treeKey } from "../contracts/tree-order";
 import { isWindowsComponent } from "../contracts/windows-name";
 import {
@@ -245,12 +245,11 @@ async function confirmPrograms(ctx: WorkbenchContext, forms: PathForms, read: Ob
 function urlReason(url: string): SubmoduleManageReason | null {
   if (/\p{Cc}/u.test(url)) return "url-control";
   if (url.startsWith("-")) return "url-option";
-  // RFC 3986 section 3.2.1: the user information ends at the last `@` of the authority.
-  const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)/.exec(url);
-  const at = m === null ? -1 : m[2]!.lastIndexOf("@");
-  if (m === null || at < 0) return null;
-  if (m[2]!.slice(0, at).includes(":")) return "url-password";
-  return /^https?$/i.test(m[1]!) ? "url-user-info" : null;
+  if (hasUrlPassword(url)) return "url-password";
+  // Only the first authority is the one that Git connects to. A `<helper>::` prefix can stand before the scheme.
+  const at = url.indexOf("://");
+  const first = urlUserInfos(url)[0];
+  return first !== undefined && /^[/\\]*$/.test(url.slice(at + 3, first.start)) && /(?:^|:)https?$/i.test(url.slice(0, at)) ? "url-user-info" : null;
 }
 const isRelativeUrl = (url: string) => url.startsWith("./") || url.startsWith("../");
 

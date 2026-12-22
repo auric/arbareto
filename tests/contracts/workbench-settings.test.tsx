@@ -416,6 +416,7 @@ describe("read-only keys (FR-063)", () => {
       "user.email": configValue("user.email", [local("a@x.invalid"), local("b@x.invalid")], { local: "multi-value" }),
       "user.name": configValue("user.name", [{ scope: "local", origin: "file:C:/Repos/sample/.git/extra.inc", value: "Inc" }], { local: "included" }),
       "fetch.prune": configValue("fetch.prune", [local("maybe", null)], { local: "unreadable-value" }),
+      "commit.template": configValue("commit.template", [local("https://<redacted>@host.invalid/t")], { local: "credentials-in-value" }),
     });
     await render({ git });
     await scope("local");
@@ -428,6 +429,9 @@ describe("read-only keys (FR-063)", () => {
     expect(text(row("fetch.prune"))).toContain("maybe");
     expect(text(row("fetch.prune"))).toContain("Git cannot read this value as on or off.");
     expect([...row("fetch.prune").querySelectorAll("input")].every((i) => i.disabled)).toBe(true);
+    await page("Editor and tools");
+    expect(text(row("commit.template"))).toContain("This value holds credentials. Change it in a terminal.");
+    expect([...row("commit.template").querySelectorAll("input")].map((i) => [i.value, i.readOnly])).toEqual([["https://<redacted>@host.invalid/t", true]]);
   });
 });
 
@@ -696,6 +700,11 @@ describe("the proxy key (feature 018 US4)", () => {
       expect(text(view())).not.toContain(REFUSAL);
       for (const unmount of roots.splice(0)) await unmount();
     }
+  });
+
+  test("a refused value with `%40` gets the refusal text", async () => {
+    await refusedDraft("u:SAMPLE%40proxy.invalid:3128");
+    expect(statuses()).toContain(REFUSAL);
   });
 
   test("a clean value gets the read-only reason when the stored value holds credentials", async () => {

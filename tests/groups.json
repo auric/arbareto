@@ -504,6 +504,7 @@
     "tests/git/open-tools.test.ts",
     "tests/git/trust-v2.test.ts",
     "tests/git/upstream.test.ts",
+    "tests/git/url-user-info.test.ts",
     "tests/git/view-block.test.ts",
     "tests/git/word-diff.test.ts",
     "tests/git/workbench-busy.test.ts",

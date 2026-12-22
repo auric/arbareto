@@ -183,6 +183,8 @@ describe("push porcelain", () => {
 
   test("an unterminated output gives MALFORMED_GIT_OUTPUT", () => {
     expect(parsePushPorcelain(bytes(`To x\n=\t${SPEC}\t[up to date]`), SPEC, 0)).toBeNull();
+    // 001 contract §7: a server writes the reason of a remote rejection.
+    expect(parsePushPorcelain(bytes(`To x\n!\t${SPEC}\t[remote rejected] (see https://u:SAMPLE%40h.example/x)\nDone\n`), SPEC, 1)?.reasonText).toBe("see https://<redacted>%40h.example/x");
   });
 });
 

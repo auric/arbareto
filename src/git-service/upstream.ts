@@ -5,6 +5,7 @@
 // Git writes the configuration with its own lock and no compare-and-set, so the fresh `%(upstream)` read decides the outcome.
 
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, TRUST_INPUT_BYTES } from "../contracts/limits";
+import { redactUrlUserInfo } from "../contracts/submodules";
 import { configListArgs, isRefName } from "./commands";
 import { isStop, type Fact, type ObserveContext } from "./hunk-publish";
 import { localSectionKeys, refTarget, unavailable, type Refused } from "./ref-facts";
@@ -71,7 +72,8 @@ for (const action of ["set-upstream", "unset-upstream"] as const) {
       const plan = {
         branch: p.branch,
         upstream: upstream.value,
-        remote: last,
+        // git-config(1) `branch.<name>.remote`: the value can be a URL. The bound value stays raw.
+        remote: last === null ? null : redactUrlUserInfo(last),
         merge: lastValue(entries, `branch.${name}.merge`) ?? null,
         // git-config(1) `branch.<name>.remote`: `.` names the local repository.
         remoteMissing: last !== null && last !== "." && !remotes.value.includes(last),

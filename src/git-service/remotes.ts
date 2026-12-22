@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MAX_REMOTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, TRUST_INPUT_BYTES } from "../contracts/limits";
 import { isWindows } from "../contracts/native-path";
-import { redactUrlUserInfo } from "../contracts/submodules";
+import { hasUrlPassword, hasUrlUserInfo, redactUrlUserInfo } from "../contracts/submodules";
 import type { ErrorCode, RemoteSource } from "../contracts/errors";
 import { isRefName } from "./commands";
 import { createCollector, RunnerRefusal } from "./git-runner";
@@ -75,28 +75,15 @@ export function remoteChangeArgs(remote: string | null, change: RemoteChange): s
 
 // ---- URL facts (research.md R5) ----
 
-// The user information of each `scheme://` authority, by the authority rule of `redactUrlUserInfo` (Git `transport_anonymize_url`).
-export function userInfos(url: string): string[] {
-  const found: string[] = [];
-  for (let at = url.indexOf("://"); at >= 0; at = url.indexOf("://", at + 1)) {
-    const start = at + 3;
-    const slash = url.indexOf("/", start);
-    const authority = slash < 0 ? url.slice(start) : url.slice(start, slash);
-    const userEnd = authority.lastIndexOf("@");
-    if (userEnd >= 0) found.push(authority.slice(0, userEnd));
-  }
-  return found;
-}
-
-// Spec FR-011. RFC 3986 section 3.2.1: a `:` in the user information starts the password.
+// Spec FR-011.
 export function urlRefusal(url: string): "invalid-url" | "credentials-in-url" | null {
   if (url.length === 0 || /[\0\r\n]/.test(url)) return "invalid-url";
-  return userInfos(url).some((info) => info.includes(":")) ? "credentials-in-url" : null;
+  return hasUrlPassword(url) ? "credentials-in-url" : null;
 }
 
 export function shownUrl(url: string): { text: string; hasUserInfo: boolean; helper: string | null } {
   const helper = urlHelper(url);
-  return { text: helper === null ? redactUrlUserInfo(url) : "", hasUserInfo: userInfos(url).length > 0, helper };
+  return { text: helper === null ? redactUrlUserInfo(url) : "", hasUserInfo: hasUrlUserInfo(url), helper };
 }
 
 // ---- Refspecs (research.md R1) ----
@@ -571,7 +558,7 @@ registerWorkbenchAction<"remote-change", ChangeBound>("remote-change", {
   async run(r, p, b) {
     const payload = p as ChangePayload;
     const c = payload.change;
-    const end = await r.step(remoteChangeArgs(payload.remote ?? null, c), "config", { hideStallCommand: "url" in c && userInfos(c.url).length > 0 });
+    const end = await r.step(remoteChangeArgs(payload.remote ?? null, c), "config");
     await settleChange(r, payload, b, end);
   },
 });

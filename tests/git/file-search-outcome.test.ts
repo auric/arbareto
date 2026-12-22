@@ -56,6 +56,16 @@ describe("outcome rows (research R4)", () => {
       // FR-016: stderr keeps at most 4 KiB.
       const long = await run({ stdout: one, stderr: Buffer.from("w".repeat(5000)) });
       expect({ kind: long.kind, length: long.stderr?.length }).toEqual({ kind: "complete", length: 4096 });
+      // 001 contract §7: the text shows no URL user information. The 4 KiB cut can drop the `@`, and the redaction can lengthen the text.
+      expect((await run({ stderr: Buffer.from("fatal: bad key 'url.ssh://SAMPLE%40h.example/.insteadof'\n"), exit: 128 })).stderr).toBe("fatal: bad key 'url.ssh://<redacted>%40h.example/.insteadof'\n");
+      const cut = await run({ stdout: one, stderr: Buffer.from(`${"w".repeat(4070)}https://u:SAMPLEVALUEVALUE@h.example/r\n`) });
+      expect(cut.stderr).toBe(`${"w".repeat(4070)}https://<redacted>`);
+      for (const slashes of ["/", "\\/", "/\\"]) {
+        const long = await run({ stdout: one, stderr: Buffer.from(`${"w".repeat(4070)}https://${slashes}u:SAMPLEVALUEVALUE@h.example/r\n`) });
+        expect({ slashes, stderr: long.stderr }).toEqual({ slashes, stderr: `${"w".repeat(4070)}https://<redacted>` });
+      }
+      const grown = await run({ stdout: one, stderr: Buffer.from("x://a@h/\n".repeat(455)) });
+      expect({ kind: grown.kind, length: grown.stderr?.length }).toEqual({ kind: "complete", length: 4096 });
     }),
     TIMEOUT_MS,
   );

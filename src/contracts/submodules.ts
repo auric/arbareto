@@ -9,6 +9,7 @@ import { ERROR_CODES, type ErrorCode } from "./errors";
 import { COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, PROCESS_EXIT_CODE_MAX, SUBMODULE_REVIEW_SUBMODULES } from "./limits";
 import { Count, Fingerprint, Identifier, OutputTail, Phase, ProgressFields, Text, TrackState } from "./operations";
 import { buildRemedyCommand, type RemedyValue } from "./remedy-command";
+import { USER_INFO_END } from "./user-info";
 
 export const SUBMODULE_ACTIONS = ["clone", "reuse", "checkout", "fetch-checkout", "none", "skip"] as const;
 export type SubmoduleAction = (typeof SUBMODULE_ACTIONS)[number];
@@ -171,23 +172,53 @@ export function parseSubmoduleProgress(stderr: string): number | null {
   return percent <= 100 ? percent : null;
 }
 
-// Contract §7 "URL user information". Each `://` starts its own authority, so a match never hides a later URL.
-// Git `transport_anonymize_url` ends the authority at `/` only (research R5).
+// connect.c `host_end` takes the first `@[` of the whole decoded URL, also after a `/`.
+const BRACKET_HOST = /(?:@|%40)(?:\[|%5b)/i;
+
+// The place of each user information in `text`. Every redaction and every refusal reads this one rule.
+// Each `://` starts its own authority. Git `transport_anonymize_url` ends the authority at `/` only (research R5).
+// `decoded`: Git decodes the URL before it splits it.
+export function urlUserInfos(text: string): { start: number; end: number; decoded: boolean }[] {
+  const found: { start: number; end: number; decoded: boolean }[] = [];
+  let from = 0;
+  for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 1)) {
+    let start = at + 3;
+    if (start < from) continue;
+    const scheme = text.slice(Math.max(0, at - 5), at);
+    // curl also sends the user information after a third slash or a backslash (probe on Git 2.56). Git prints a URL that curl refuses for more slashes.
+    if (/(?:https?|ftps?)$/i.test(scheme)) while (text[start] === "/" || text[start] === "\\") start++;
+    const slash = text.indexOf("/", start);
+    const last = [...text.slice(start, slash < 0 ? text.length : slash).matchAll(USER_INFO_END)].at(-1);
+    let end = last === undefined ? -1 : start + last.index;
+    const decoded = /(?:ssh|git)$/.test(scheme);
+    if (decoded) {
+      // The end of the line and the next `://` bound the search, so other output stays and a hostile value takes linear time.
+      const next = text.indexOf("://", start);
+      const bracket = /^[^\r\n]*/.exec(text.slice(start, next < 0 ? text.length : next))![0].search(BRACKET_HOST);
+      if (bracket >= 0) end = Math.max(end, start + bracket);
+    }
+    if (end < 0) continue;
+    found.push({ start, end, decoded });
+    from = end;
+  }
+  return found;
+}
+
 export function redactUrlUserInfo(text: string): string {
   let out = "";
   let from = 0;
-  for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 1)) {
-    const start = at + 3;
-    if (start < from) continue;
-    const end = text.indexOf("/", start) - start;
-    const authority = end < 0 ? text.slice(start) : text.slice(start, start + end);
-    const userEnd = authority.lastIndexOf("@");
-    if (userEnd < 0) continue;
+  for (const { start, end } of urlUserInfos(text)) {
     out += `${text.slice(from, start)}<redacted>`;
-    from = start + userEnd;
+    from = end;
   }
   return out + text.slice(from);
 }
+
+// The redaction cannot show this, because `<redacted>@` stays the same.
+export const hasUrlUserInfo = (text: string): boolean => urlUserInfos(text).length > 0;
+
+// RFC 3986 section 3.2.1: a `:` in the user information starts the password. A `%3A` is a part of the user name, except where Git decodes first.
+export const hasUrlPassword = (text: string): boolean => urlUserInfos(text).some(({ start, end, decoded }) => (decoded ? /:|%3a/i : /:/).test(text.slice(start, end)));
 
 // Feature 004 plan.md D13: the host of a URL. `local` is this computer. `unknown` means that no exact host follows from the URL.
 export const SubmoduleHost = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("host"), name: Text }), z.strictObject({ kind: z.literal("local") }), z.strictObject({ kind: z.literal("unknown") })]);

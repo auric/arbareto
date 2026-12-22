@@ -80,6 +80,12 @@ describe("T015 Add success", () => {
 describe("T015 Add input refusals start no Git process", () => {
   const cases: [string, (w: ReturnType<typeof world>) => object, object, Capability[]][] = [
     ["a URL with a password", () => add("https://u:secret@example.invalid/r.git"), refused("url-password"), SHELL],
+    ["a URL with a password before an escaped @", () => add("https://u:SAMPLE%40example.invalid/r.git"), refused("url-password"), SHELL],
+    ["an ssh URL with an escaped password", () => add("ssh://u%3ASAMPLE%40example.invalid/r.git"), refused("url-password"), SHELL],
+    ["a helper URL with a password", () => add("https::https://u:SAMPLE@example.invalid/r.git"), refused("url-password"), SHELL],
+    ["an http URL with an escaped colon in the user name", () => add("https://u%3Aname@example.invalid/r.git"), refused("url-user-info"), SHELL],
+    ["an http URL with three slashes", () => add("https:///SAMPLE@example.invalid/r.git"), refused("url-user-info"), SHELL],
+    ["an http URL with an escaped @", () => add("https://SAMPLE%40example.invalid/r.git"), refused("url-user-info"), SHELL],
     ["an http URL with user information", () => add("https://u@example.invalid/r.git"), refused("url-user-info"), SHELL],
     ["a URL with a control character", () => add("https://example.invalid/r\u0007.git"), refused("url-control"), SHELL],
     ["a URL that starts with -", () => add("-uhttps://example.invalid/r.git"), refused("url-option"), SHELL],

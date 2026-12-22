@@ -10,7 +10,7 @@ import { TERMINAL_STATES, type ErrorCode } from "../contracts/errors";
 import { APPROVAL_LIFETIME_MS, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, SUBMODULE_UPDATE_CEILING_MS } from "../contracts/limits";
 import type { OperationEvent } from "../contracts/outcome";
 import { buildRemedyCommand, type RemedyValue } from "../contracts/remedy-command";
-import type { StallRemedy } from "../contracts/submodules";
+import { hasUrlUserInfo, type StallRemedy } from "../contracts/submodules";
 import type { SubmoduleReviewer } from "./submodule-review";
 import type { CommitChanges } from "./commit-changes";
 import type { ComparisonReader } from "./comparison";
@@ -93,8 +93,6 @@ export interface StepOptions {
   rebasePlan?: string;
   // Feature 022 contract Δ3 `remote-prune`: the `update-ref --stdin -z` commands.
   input?: Uint8Array;
-  // Feature 022 spec FR-003: an argument with URL user information keeps the stall command out of the operation view.
-  hideStallCommand?: boolean;
 }
 
 // The step helpers of one `runWorkbench` operation. `q` reads with a signal that never aborts (contract §8).
@@ -447,7 +445,8 @@ export function createWorkbench(o: WorkbenchOptions) {
           // Feature 003 contract Δ2 percent rule: only Git's own counter gives a percent.
           const stderr = stepStderr(path === undefined ? () => {} : (percent) => ((counters = { percent }), report()));
           // Feature 025 plan.md D3: a clone step argument holds the URL, so its notice names no command.
-          const stall = trackStall(registry, operationId, report, () => (path !== undefined || options.hideStallCommand ? { text: STEP_REMEDY_TEXT } : stallRemedy(args)));
+          // Feature 022 spec FR-003 and 001 contract §7: an argument with URL user information keeps the command out of the operation view.
+          const stall = trackStall(registry, operationId, report, () => (path !== undefined || args.some(hasUrlUserInfo) ? { text: STEP_REMEDY_TEXT } : stallRemedy(args)));
           let exit: GitExit | null = null;
           let refused: ErrorCode | null = null;
           const policy = tool ? "mergetool" : path === undefined ? "integrate" : "network";

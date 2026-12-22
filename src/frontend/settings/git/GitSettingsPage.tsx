@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 // Type-only imports keep zod out of the renderer bundle.
 import type { z } from "zod";
 import type { ReadGitSettingsResult } from "../../../contracts/envelope";
+import { proxyHasUserInfo } from "../../../contracts/user-info";
 import { codeText, OutputTail, unknownFormText, unknownReadText } from "../../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../../bridge";
 import { RUNNING_REASON, RunningTooltip } from "../../components/running-tooltip";
@@ -171,8 +172,8 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     if (token === null) {
       settle();
       const reason = typeof reviewed.reason === "string" ? reviewed.reason : null;
-      // Contract Δ6: the service refuses each sent proxy value with an `@`. Without one, the stored value is the cause.
-      const credentials = scoped["http.proxy"]?.includes("@") ? TEXTS.proxyRefused : TEXTS.readOnly["credentials-in-value"]();
+      // Contract Δ6: the service refuses each sent proxy value with user information. Without it, the stored value is the cause.
+      const credentials = proxyHasUserInfo(scoped["http.proxy"] ?? null) ? TEXTS.proxyRefused : TEXTS.readOnly["credentials-in-value"]();
       say(scope, review.state === "succeeded" ? unknownFormText(TEXTS.save) : reason === "credentials-in-value" ? credentials : codeText(TEXTS.unavailable, reason ?? review.code ?? review.state));
       if (reason !== null) reload();
       else {

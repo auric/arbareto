@@ -17,7 +17,7 @@ import { gitExe, native, TIMEOUT_MS, withSync } from "./sync-harness";
 import { buildWorkbench, repoOf, wb, type WbFixture } from "./workbench-fixtures";
 import type { GitCall } from "../../src/git-service/git-runner";
 import { readGitSettings, SETTINGS_KEYS } from "../../src/git-service/git-settings";
-import { proxyHasUserInfo, redactProxy } from "../../src/git-service/workbench-parsers";
+import { proxyHasUserInfo, redactProxy } from "../../src/contracts/user-info";
 
 for (const module of ["git-settings", "workbench-parsers"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -62,7 +62,7 @@ async function proxyView(service: Service, gitInstallationId: string, f: WbFixtu
 const review = (service: Service, r: RegistrationResult, payload: object) => service.request<{ workbenchToken: string; plan: unknown }>("reviewWorkbench", payload, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
 const writes = (service: Service, from: number) => service.runner.calls.slice(from).filter((c) => c.environmentPolicy === "integrate").length;
 
-describe("T035 the proxy user-information rule (contract Δ6: each `@`)", () => {
+describe("T035 the proxy user-information rule (contract Δ6: each `@`, `%40`, and `%2540`)", () => {
   test.each([
     ["http://proxy.invalid:3128", false, "http://proxy.invalid:3128"],
     ["proxy.invalid:3128", false, "proxy.invalid:3128"],
@@ -80,6 +80,16 @@ describe("T035 the proxy user-information rule (contract Δ6: each `@`)", () => 
     // `u:p` is no scheme (RFC 3986 section 3.1), so it is a part of the user information.
     ["u:p://w@proxy.invalid", true, "<redacted>@proxy.invalid"],
     ["http://u:a\nb@proxy.invalid", true, "http://<redacted>@proxy.invalid"],
+    // Probe at a local proxy (Git 2.56): Git decodes a value with a `:` before the `%40`, and sends `u:SAMPLE` to the host.
+    // Control mutation: count only `@`.
+    ["http://u:SAMPLE%40proxy.invalid:3128", true, "http://<redacted>%40proxy.invalid:3128"],
+    ["u:SAMPLE%40proxy.invalid:3128", true, "<redacted>%40proxy.invalid:3128"],
+    ["u:SAM/PLE%40proxy.invalid", true, "<redacted>%40proxy.invalid"],
+    ["SAMPLE%2540proxy.invalid", true, "<redacted>%2540proxy.invalid"],
+    ["http://u:SAMPLE@proxy.invalid/%40x", true, "http://<redacted>%40x"],
+    ["http://[fe80::1%2540]:3128", false, "http://[fe80::1%2540]:3128"],
+    ["[fe80::1%2540]:3128", false, "[fe80::1%2540]:3128"],
+    ["http://proxy%2Dx.invalid:3128", false, "http://proxy%2Dx.invalid:3128"],
     ["", false, ""],
   ])("%j: user information %p, shown as %j", (value, has, shown) => {
     expect(proxyHasUserInfo(value)).toBe(has);
@@ -115,6 +125,7 @@ const STORED = [
   ["u:secretpw@proxy.invalid:3128", "<redacted>@proxy.invalid:3128"],
   ["u:secretpw/x@proxy.invalid:3128", "<redacted>@proxy.invalid:3128"],
   ["http:///u:secretpw@proxy.invalid:3128", "http://<redacted>@proxy.invalid:3128"],
+  ["u:secretpw%40proxy.invalid:3128", "<redacted>%40proxy.invalid:3128"],
 ] as const;
 for (const [i, [stored, shown]] of STORED.entries()) caseTest(TASK, `FR-023: a stored value with user information shows redacted everywhere and is read-only in its scope only (${shown}, ${i})`, SHELL, async () => {
   const f = build();
@@ -144,7 +155,7 @@ caseTest(TASK, "FR-023 and SC-006: save refuses a new value with user informatio
   const f = build();
   await withSync("t035-refuse", async (service) => {
     const { r } = await open(service, f.repo);
-    for (const value of ["http://u:secretpw@proxy.invalid:3128", "u:secretpw@proxy.invalid:3128", "socks5h://u@proxy.invalid", "u:secretpw/x@proxy.invalid", "http:/u:secretpw@proxy.invalid", "http:///u:secretpw@proxy.invalid"]) {
+    for (const value of ["http://u:secretpw@proxy.invalid:3128", "u:secretpw@proxy.invalid:3128", "socks5h://u@proxy.invalid", "u:secretpw/x@proxy.invalid", "http:/u:secretpw@proxy.invalid", "http:///u:secretpw@proxy.invalid", "u:secretpw%40proxy.invalid", "http://u:secretpw%40proxy.invalid"]) {
       for (const scope of ["local", "global"] as const) {
         const before = digests(f);
         const from = service.runner.calls.length;

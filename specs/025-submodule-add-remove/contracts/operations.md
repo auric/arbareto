@@ -54,7 +54,7 @@ The 005 op deletes reviewed status entries only. 025 needs a whole-tree delete o
 - Windows, root `worktree`: no folder from the root to `path` can have the file ID of the Git folder or the common folder. A match gives `stale` and `kept`. A Git folder that does not open also stops the delete.
 - WSL: the script gets the depth and the inode of the folder. It compares the inode in the walk to each item and before it removes the folder. Another inode gives `stale` for an entry and `kept` for a folder.
 - Limit: after the last read of the service, the shell checks the size and the write time of each file, and the digest of a file up to the digest limit. An edit of a larger file in this short time, with the same size and a restored write time, is not visible. The request has no field for the change time.
-- Limit: an edit of a file that Git wrote, made before the failed Add ends, is part of the record. The service compares names, not contents, with the commit.
+- Limit: the service compares names, not contents, with the commit. So a file with a name of the commit is part of the record when the user edits or creates it before the failed Add ends.
 - The reply is the 005 reply.
 
 ## Δ7. List row `active` fact

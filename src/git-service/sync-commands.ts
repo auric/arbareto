@@ -217,7 +217,7 @@ export function continueArgs(state: IntegrationKind): string[] {
 
 // Contract Δ3 read 8: status 2 of `--exists` means no REBASE_HEAD (git-show-ref(1)).
 // Feature 017 research.md D-4: a cherry-pick Skip reads CHERRY_PICK_HEAD the same way (gitrevisions(7)).
-export type StopHead = "REBASE_HEAD" | "CHERRY_PICK_HEAD";
+export type StopHead = "REBASE_HEAD" | "CHERRY_PICK_HEAD" | "REVERT_HEAD";
 export function rebaseHeadExistsArgs(head: StopHead | "AUTO_MERGE" = "REBASE_HEAD"): string[] {
   return read("show-ref", "--exists", head);
 }
@@ -240,20 +240,26 @@ export function stopStatusArgs(): string[] {
   return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash", "--no-renames");
 }
 
-// git-ls-files(1) `--resolve-undo`: the stages of each path whose conflict the user resolved at this stop. The records have the `--stage` form.
-export function resolvedPathsArgs(): string[] {
-  return read("ls-files", "--resolve-undo", "-z");
+// git-merge-tree(1): the merge of `theirs` into HEAD without the index and the files, with the merge base of a cherry-pick or a revert.
+// It prints the tree and the stages of each conflicted path. It writes unreferenced objects, as the review of feature 012, and `git gc` removes them. A custom merge driver runs as in the real step, and the sync trust covers it.
+export function stepAgainArgs(base: string | null, theirs: string): string[] {
+  return read("merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), "HEAD", item(theirs));
 }
 
-// The paths whose index entry differs from the tree that the merge wrote at the stop (gitrevisions(7) AUTO_MERGE).
-export function autoMergeChangesArgs(): string[] {
-  return read("diff-index", "--cached", "-z", "--name-only", "--no-renames", "--ignore-submodules=dirty", "AUTO_MERGE", "--");
+// The paths whose index entry differs from `tree`.
+export function indexChangesArgs(tree: string, objectFormat: ObjectFormat): string[] {
+  if (!isObjectId(tree, objectFormat)) throw new TypeError("object ID refused");
+  return read("diff-index", "--cached", "-z", "--name-only", "--no-renames", "--ignore-submodules=dirty", tree, "--");
 }
 
-// The paths that the stopped step changes against a parent. A merge gives the paths whose sides differ.
-export function stoppedPathsArgs(state: IntegrationKind): string[] {
-  const of = state === "merging" ? ["HEAD", "MERGE_HEAD"] : ["-m", "--root", "--no-commit-id", state === "rebasing" ? "REBASE_HEAD" : state === "reverting" ? "REVERT_HEAD" : "CHERRY_PICK_HEAD"];
-  return read("diff-tree", "-r", "-z", "--name-only", "--no-renames", ...of, "--");
+// The files that differ from the tree with the conflict markers. The plumbing form compares no bytes of an unmerged file, so this is `git diff`.
+export function conflictEditsArgs(): string[] {
+  return read("diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=dirty", "AUTO_MERGE", "--");
+}
+
+// git-rev-list(1) `--stdin`: the full ID of each commit on stdin.
+export function commitIdsArgs(): string[] {
+  return read("rev-list", "--no-walk=unsorted", "--stdin");
 }
 
 // The paths that `target` holds and the index does not, so a reset to `target` writes a new file there. Null: HEAD.

@@ -1,0 +1,5 @@
+{
+  "schema": "sync-result",
+  "expected": "valid",
+  "text": "{\"action\":\"continue\",\"integration\":{\"state\":\"stopped\",\"operation\":\"rebasing\",\"unmerged\":0},\"stopCommits\":{\"before\":\"89abcdef0123456789abcdef0123456789abcdef\",\"after\":null}}"
+}

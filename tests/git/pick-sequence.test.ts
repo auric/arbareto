@@ -126,6 +126,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
       const from = service.runner.calls.length;
       const response = await service.response<SyncResult>(sendSync(service, stop.r, review.syncReviewToken));
       expect({ ...outcome(response), integration: response.result!.integration }).toEqual({ ...WITH_EFFECTS, integration: { state: "stopped", operation: "cherry-picking", unmerged: 1 } });
+      expect(response.result).toMatchObject({ stopCommits: { before: f.side[1]!, after: f.side[2]! } });
       expect(integrateCalls(service, from)).toEqual([[L, "-c", "submodule.recurse=false", "cherry-pick", "--skip"]]);
     });
     gitRun(h, oracle, ["cherry-pick", "--skip"], { allowExit: [1], env: INTEGRATE_ENV });
@@ -179,6 +180,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
       const refused = await reviewed(service, r, { action: "abort" });
       const response = await service.response<SyncResult>(sendSync(service, r, refused.syncReviewToken));
       expect({ ...outcome(response), integration: response.result!.integration }).toEqual({ state: "failed", code: "GIT_FAILED", integration: { state: "stopped", operation: "cherry-picking", unmerged: 1, outputTail: expect.any(String) } });
+      expect(response.result).toMatchObject({ abortEnd: "operation-left" });
       // FR-073: Git's text names the file that stops the Abort.
       expect(response.result!.integration!.outputTail).toContain("h1.txt");
       expect(stateOf(h, f.repo)).toEqual(before);
@@ -191,6 +193,51 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     expect(gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim()).toBe(f.old);
     expect(gitOut(h, f.repo, ["status", "--porcelain"])).toBe(" M keep.txt\n");
     expect(h.read(`${f.repo}/keep.txt`)?.toString()).toBe("edit of keep\n");
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "contract Δ4: Skip and Continue give the stopped commit before and after the step, also when Git stays at the same commit; an Abort that finds no operation says so", SHELL, async () => {
+    const h = hostFor("t035-stop-commits");
+    const hold = async (service: Service, r: RegistrationResult, action: "skip" | "continue" | "abort", during: () => void) => {
+      const review = await reviewed(service, r, { action });
+      const isStep = (call: { arguments: readonly string[] }) => call.arguments.includes(`--${action}`);
+      const from = service.runner.calls.length;
+      const release = service.runner.holdStart(isStep);
+      const requestId = sendSync(service, r, review.syncReviewToken);
+      await until(() => service.runner.calls.slice(from).some(isStep), "held step");
+      during();
+      release();
+      return service.response<SyncResult>(requestId);
+    };
+    for (const [kind, stop] of [["cherry-pick", (f) => ["cherry-pick", ...f.side]], ["rebase", () => ["rebase", "main", "side"]]] as [string, (f: Fixture) => string[]][]) {
+      const f = build(h, kind, true);
+      gitRun(h, f.repo, stop(f), { allowExit: [1], env: INTEGRATE_ENV });
+      await withSync(`t035-stop-commits-${kind}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const [s2, s3] = [f.side[1]!, f.side[2]!];
+        const lock = `${f.repo}/.git/index.lock`;
+        // Git cannot take the index lock, so the step fails at the same commit.
+        const same = await hold(service, r, "skip", () => h.write(lock, ""));
+        rmSync(native(lock));
+        expect({ kind, state: same.state, result: same.result as unknown }).toMatchObject({ kind, state: "failed", result: { integration: { state: "stopped" }, stopCommits: { before: s2, after: s2 } } });
+        h.write(`${f.repo}/f.txt`, "resolved\n");
+        gitRun(h, f.repo, ["add", "--", "f.txt"]);
+        const next = await hold(service, r, "continue", () => {});
+        expect({ kind, ...outcome(next), result: next.result as unknown }).toMatchObject({ kind, ...WITH_EFFECTS, result: { stopCommits: { before: s2, after: s3 } } });
+        const gone = await hold(service, r, "abort", () => gitRun(h, f.repo, [kind, "--quit"]));
+        expect({ kind, ...outcome(gone), result: gone.result as unknown }).toMatchObject({ kind, ...WITH_EFFECTS, result: { integration: { state: "refused" }, abortEnd: "no-operation-left" } });
+      });
+    }
+    const f = build(h, "revert", true);
+    gitRun(h, f.repo, ["revert", "--no-edit", f.side[1]!], { allowExit: [1], env: INTEGRATE_ENV });
+    expect(markers(h, f.repo)).toEqual(["REVERT_HEAD"]);
+    h.write(`${f.repo}/f.txt`, "resolved\n");
+    gitRun(h, f.repo, ["add", "--", "f.txt"]);
+    await withSync("t035-stop-commits-revert", async (service) => {
+      const r = await approved(service, f.repo);
+      const same = await hold(service, r, "continue", () => h.write(`${f.repo}/.git/index.lock`, ""));
+      rmSync(native(`${f.repo}/.git/index.lock`));
+      expect({ state: same.state, result: same.result as unknown }).toMatchObject({ state: "failed", result: { integration: { state: "stopped", operation: "reverting" }, stopCommits: { before: f.side[1]!, after: f.side[1]! } } });
+    });
   }, TIMEOUT_MS);
 
   caseTest(TASK, "FR-061: an outside move of HEAD, or an outside Skip, after the review gives STALE_REVIEW; an Abort after the move never reports success", SHELL, async () => {
@@ -221,6 +268,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
       const again = await reviewed(service, r, { action: "abort" });
       const response = await service.response<SyncResult>(sendSync(service, r, again.syncReviewToken));
       expect({ ...outcome(response), integration: response.result!.integration }).toEqual({ ...WITH_EFFECTS, integration: { state: "stopped", operation: "cherry-picking", unmerged: 1, outputTail: expect.any(String) } });
+      expect(response.result).toMatchObject({ abortEnd: "head-moved" });
       expect(gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim()).toBe(oid);
       expect(h.read(`${f.repo}/h1.txt`)?.toString()).toBe("1\n");
     });
@@ -243,6 +291,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
       release();
       const response = await service.response<SyncResult>(requestId);
       expect({ ...outcome(response), integration: response.result!.integration }).toEqual({ ...WITH_EFFECTS, integration: { state: "refused", outputTail: expect.any(String) } });
+      expect(response.result).toMatchObject({ abortEnd: "head-moved" });
       expect(response.result!.integration!.outputTail).not.toBe("");
       expect(gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim()).toBe(oid);
       expect(h.read(`${f.repo}/f.txt`)?.toString()).toBe("by hand\n");
@@ -294,14 +343,15 @@ describeGit("cherry-pick sequence finish (T035)", () => {
           }
           // Git refuses a pick reset while keep.txt differs from the index.
           gitRun(h, f.repo, ["add", "--", "keep.txt"]);
-          // The resolution of a conflict of the stop adds no path.
-          h.write(`${f.repo}/f.txt`, "resolved\n");
-          gitRun(h, f.repo, ["add", "--", "f.txt"]);
-          expect({ at, discards: await listed() }).toEqual({ at, discards: { count: paths.length, paths } });
-          // A later unstaged edit of the resolved file: a rebase discards it. Each other Abort refuses, so nothing is lost.
-          h.write(`${f.repo}/f.txt`, "edited again\n");
+          // A hand edit in the unmerged file, its resolution, and a later edit are the user's work.
+          const all = [...paths, "f.txt"].sort();
+          for (const [text, staged] of [["by hand\n", false], ["resolved\n", true], ["edited again\n", false]] as const) {
+            h.write(`${f.repo}/f.txt`, text);
+            if (staged) gitRun(h, f.repo, ["add", "--", "f.txt"]);
+            expect({ at, text, discards: await listed() }).toEqual({ at, text, discards: { count: all.length, paths: all } });
+          }
           const again = await reviewed(service, r, { action });
-          expect({ at, discards: (again.plan as { discards?: unknown }).discards }).toEqual({ at, discards: name === "rebase" ? { count: paths.length + 1, paths: [...paths, "f.txt"].sort() } : { count: paths.length, paths } });
+          // Git refuses each Abort but the rebase one while the resolved file has an unstaged edit.
           if (name !== "rebase") {
             const before = stateOf(h, f.repo);
             expect({ at, ...outcome(await service.response(sendSync(service, r, again.syncReviewToken))) }).toEqual({ at, state: "failed", code: "GIT_FAILED" });
@@ -371,12 +421,12 @@ describeGit("cherry-pick sequence finish (T035)", () => {
         gitRun(h, f.repo, ["commit", "-q", "-m", "by hand"], { env: INTEGRATE_ENV });
         edit(f.repo, "f.txt", "later\n");
       }, ["f.txt"]],
-      // A stash apply writes AUTO_MERGE and removes the resolve-undo records, so no fact names Git's own c.txt.
+      // A stash apply replaces AUTO_MERGE and removes the resolve-undo records. Git's own c.txt still equals the computed step.
       ["stash", ["abort"], (f) => {
         stash(f.repo);
         pick(f);
         gitRun(h, f.repo, ["stash", "pop", "-q"], { env: INTEGRATE_ENV });
-      }, ["c.txt", "f.txt", "new.txt"]],
+      }, ["f.txt", "new.txt"]],
       ["stash-conflict", ["abort"], (f) => {
         stash(f.repo);
         edit(f.repo, "keep.txt", "other\n");
@@ -384,7 +434,46 @@ describeGit("cherry-pick sequence finish (T035)", () => {
         pick(f);
         gitRun(h, f.repo, ["stash", "pop", "-q"], { allowExit: [1], env: INTEGRATE_ENV });
         expect(unmergedPaths(h, f.repo)).toEqual(["keep.txt"]);
-      }, ["new.txt"]],
+      }, ["f.txt", "keep.txt", "new.txt"]],
+      // The user resolves the stash conflict too, so its resolve-undo record names no conflict of the stopped step.
+      ...([["pick", ["skip", "abort"], (f) => ["cherry-pick", ...f.side.slice(1)]], ["merge", ["abort"], (f) => ["merge", "--no-edit", f.side[1]!]], ["rebase", ["skip", "abort"], () => ["rebase", "main", "side"]]] as [string, ("skip" | "abort")[], (f: Fixture) => string[]][]).map(([kind, actions, stop]): [string, ("skip" | "abort")[], (f: Fixture) => void, string[]] => [`stash-resolved-${kind}`, actions, (f) => {
+        h.write(`${f.repo}/keep.txt`, "stashed\n");
+        gitRun(h, f.repo, ["stash", "-q"], { env: INTEGRATE_ENV });
+        edit(f.repo, "keep.txt", "other\n");
+        gitRun(h, f.repo, ["commit", "-q", "-m", "keep"], { env: INTEGRATE_ENV });
+        gitRun(h, f.repo, stop(f), { allowExit: [1], env: INTEGRATE_ENV });
+        edit(f.repo, "f.txt", "resolved\n");
+        gitRun(h, f.repo, ["stash", "pop", "-q"], { allowExit: [1], env: INTEGRATE_ENV });
+        edit(f.repo, "keep.txt", "both\n");
+        gitRun(h, f.repo, ["stash", "drop", "-q"]);
+      }, ["f.txt", "keep.txt"]]),
+      // The stash conflicts in the file that the user resolved, so the new conflict holds the resolution.
+      ["stash-same-file", ["abort"], (f) => {
+        h.write(`${f.repo}/f.txt`, "stashed\n");
+        gitRun(h, f.repo, ["stash", "-q"], { env: INTEGRATE_ENV });
+        pick(f);
+        gitRun(h, f.repo, ["stash", "pop", "-q"], { allowExit: [1], env: INTEGRATE_ENV });
+        expect(unmergedPaths(h, f.repo)).toEqual(["f.txt"]);
+      }, ["f.txt"]],
+      // Git's tree already holds the kept side, so only the conflict of the computed step shows the resolution.
+      ["kept-side", ["abort"], (f) => {
+        gitRun(h, f.repo, ["rm", "-q", "f.txt"]);
+        gitRun(h, f.repo, ["commit", "-q", "-m", "delete"], { env: INTEGRATE_ENV });
+        gitRun(h, f.repo, ["cherry-pick", f.side[1]!], { allowExit: [1], env: INTEGRATE_ENV });
+        expect(unmergedPaths(h, f.repo)).toEqual(["f.txt"]);
+        gitRun(h, f.repo, ["add", "--", "f.txt"]);
+      }, ["f.txt"]],
+      // `merge.renames=false` gives the computed step another result than the real one. The list then names Git's own moved.txt too.
+      ["other-options", ["abort"], (f) => {
+        gitRun(h, f.repo, ["checkout", "-q", "-B", "longer", f.side[1]!]);
+        edit(f.repo, "keep.txt", "keep\nmore\n");
+        gitRun(h, f.repo, ["commit", "-q", "-m", "longer"], { env: INTEGRATE_ENV });
+        gitRun(h, f.repo, ["checkout", "-q", "main"]);
+        gitRun(h, f.repo, ["mv", "keep.txt", "moved.txt"]);
+        gitRun(h, f.repo, ["commit", "-q", "-m", "move"], { env: INTEGRATE_ENV });
+        gitRun(h, f.repo, ["merge", "--no-edit", "longer"], { allowExit: [1], env: INTEGRATE_ENV });
+        gitRun(h, f.repo, ["config", "merge.renames", "false"]);
+      }, ["moved.txt"]],
     ];
     for (const [name, actions, prepare, paths] of cases) {
       const f = build(h, name);
@@ -393,6 +482,53 @@ describeGit("cherry-pick sequence finish (T035)", () => {
         const r = await approved(service, f.repo);
         for (const action of actions) expect({ name, action, discards: (await reviewPlan(service, r, action)).discards }).toEqual({ name, action, discards: { count: paths.length, paths } });
       });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "constitution I: the Abort of a merge without a conflict names only the user's staged file; a root commit gives no step to compare, so it names each staged file", SHELL, async () => {
+    const h = hostFor("t035-clean-merge");
+    const f = build(h, "clean-merge");
+    gitRun(h, f.repo, ["merge", "--no-commit", "--no-ff", f.side[0]!], { env: INTEGRATE_ENV });
+    const rooted = build(h, "root-pick");
+    const marks = importStream(h, rooted.repo, [fc({ mark: 1, ref: "refs/heads/root", message: "root\n", files: { "f.txt": "root\n", "z.txt": "z\n" } })]);
+    gitRun(h, rooted.repo, ["cherry-pick", marks.get(1)!], { allowExit: [1], env: INTEGRATE_ENV });
+    expect({ clean: markers(h, f.repo), root: unmergedPaths(h, rooted.repo) }).toEqual({ clean: ["MERGE_HEAD"], root: ["f.txt"] });
+    for (const [repo, git] of [[f.repo, []], [rooted.repo, ["f.txt", "z.txt"]]] as [string, string[]][]) {
+      await withSync("t035-clean-merge", async (service) => {
+        const r = await approved(service, repo);
+        const before = (await reviewPlan(service, r, "abort")).discards;
+        expect(before).toEqual(git.length === 0 ? undefined : { count: git.length, paths: git });
+        h.write(`${repo}/keep.txt`, "staged\n");
+        gitRun(h, repo, ["add", "--", "keep.txt"]);
+        const paths = [...git, "keep.txt"].sort();
+        expect((await reviewPlan(service, r, "abort")).discards).toEqual({ count: paths.length, paths });
+      });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "010 FR-044: Skip counts the ignored files that a later commit replaces and refuses an untracked one", SHELL, async () => {
+    const h = hostFor("t035-later");
+    for (const [name, stop] of [["pick", (f) => ["cherry-pick", ...f.side]], ["rebase", () => ["rebase", "main", "side"]]] as [string, (f: Fixture) => string[]][]) {
+      // s3 changes f.txt too in the second fixture, so the unmerged f.txt is a path of a later commit.
+      for (const again of [false, true]) {
+        const f = build(h, `${name}-${again}`, again);
+        gitRun(h, f.repo, stop(f), { allowExit: [1], env: INTEGRATE_ENV });
+        await withSync(`t035-later-${name}-${again}`, async (service) => {
+          const r = await approved(service, f.repo);
+          expect({ name, again, ignored: (await reviewPlan(service, r, "skip")).ignoredReplaced }).toEqual({ name, again, ignored: undefined });
+          if (again) return;
+          h.write(`${f.repo}/h3.txt`, "mine\n");
+          const refusal = await reviewSync(service, r, { action: "skip" });
+          expect({ name, ...outcome(refusal), result: refusal.result as unknown }).toEqual({ name, state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: ["h3.txt"], more: 0 } });
+          h.write(`${f.repo}/.git/info/exclude`, "h3.txt\n");
+          // Abort applies no later commit. The branch that a rebase Abort restores holds h3.txt.
+          expect({ name, abort: (await reviewPlan(service, r, "abort")).ignoredReplaced }).toEqual({ name, abort: name === "rebase" ? 1 : undefined });
+          const review = await reviewed(service, r, { action: "skip" });
+          expect({ name, ignored: (review.plan as { ignoredReplaced?: number }).ignoredReplaced }).toEqual({ name, ignored: 1 });
+          expect({ name, ...outcome(await service.response(sendSync(service, r, review.syncReviewToken))) }).toEqual({ name, ...SUCCEEDED });
+          expect({ name, h3: h.read(`${f.repo}/h3.txt`)?.toString() }).toEqual({ name, h3: "3\n" });
+        });
+      }
     }
   }, TIMEOUT_MS);
 

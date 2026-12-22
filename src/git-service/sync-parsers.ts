@@ -253,7 +253,7 @@ export function parseAheadBehind(stdout: Uint8Array): { ahead: number; behind: n
 }
 
 // Contract Δ3 read 8: `show-ref --verify REBASE_HEAD` prints "<oid> REBASE_HEAD" and LF.
-export function parseRebaseHead(stdout: Uint8Array, objectFormat: ObjectFormat, head: "REBASE_HEAD" | "CHERRY_PICK_HEAD" = "REBASE_HEAD"): string | null {
+export function parseRebaseHead(stdout: Uint8Array, objectFormat: ObjectFormat, head: "REBASE_HEAD" | "CHERRY_PICK_HEAD" | "REVERT_HEAD" = "REBASE_HEAD"): string | null {
   const text = utf8.decode(stdout);
   const suffix = ` ${head}\n`;
   if (!text.endsWith(suffix)) return null;
@@ -272,6 +272,13 @@ export function holdsExec(todo: Uint8Array): boolean {
       const word = /^[ \t]*([^ \t\r\0]*)/.exec(line)![1];
       return word === "exec" || word === "x";
     });
+}
+
+// The commits of the todo lines that apply one commit, in order (sequencer.c `todo_command_info`, and `-C` or `-c` of `fixup`). Git writes object IDs there, full or short.
+// shortcut: a `merge` or `reset` line of `rebase --rebase-merges` gives no commit; read it when a user needs the exact files.
+export function todoPicks(todo: Uint8Array): string[] {
+  const line = /^[ \t]*(?:pick|p|reword|r|edit|e|squash|s|fixup|f)[ \t]+(?:-[cC][ \t]+)?([0-9a-f]{4,64})(?=[ \t\r]|$)/gm;
+  return [...Buffer.from(todo).toString("latin1").matchAll(line)].map((m) => m[1]!);
 }
 
 // git-rev-list(1) `--count`: one decimal line. Plan.md D5 counts the commits that a force push removes.

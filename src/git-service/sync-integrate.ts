@@ -16,7 +16,7 @@ import type { Head, OperationState } from "./snapshot";
 import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, quitArgs, rebaseArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
 import { rebaseFacts, removePlan, type PlanMeta, type RebaseFacts } from "./rebase-state";
-import { copyRefs, gitPathExists, indexState, listRefs, refKey, sequencerMarker, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
+import { copyRefs, gitPathExists, indexState, listRefs, refKey, sequencerMarker, stopCommit, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
 import { ancestorArgs, mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
 import type { ConfigEntry } from "./trust";
@@ -343,9 +343,9 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const { ctx, q, binding: b } = s;
   const action = b.payload.action as "abort" | "continue" | "skip";
   const kind = b.operationState as IntegrationKind;
-  const [listed, index] = await Promise.all([listRefs(ctx), indexState(ctx)]);
+  const [listed, index, before] = await Promise.all([listRefs(ctx), indexState(ctx), action === "abort" ? { value: null } : stopCommit(ctx, kind)]);
   // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
-  if (!("value" in listed) || !("value" in index)) return s.refuse(firstEnd([listed, index].map((f) => ("value" in f ? null : f)), isDeadlineStop)!);
+  if (!("value" in listed) || !("value" in index) || !("value" in before)) return s.refuse(firstEnd([listed, index, before].map((f) => ("value" in f ? null : f)), isDeadlineStop)!);
   if (ctx.signal.aborted) return s.refuse({ stop: "canceled" });
   const quit = b.quit === true;
   const args = quit ? quitArgs() : action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
@@ -378,7 +378,14 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
     : ended?.state === "stopped" && end.outputTail !== "" && (action === "abort" || ended.unmerged === 0)
       ? { ...ended, outputTail: end.outputTail }
       : ended;
-  const result = { action, ...(integration === null ? {} : { integration }), ...own?.value };
+  // Unmerged paths without a marker (`conflicted`) belong to no operation. An `unknown` state gives neither field.
+  const left = o.state === "unknown" ? null : o.state !== "normal" && o.state !== "conflicted";
+  // A merge has no next commit, and an ended operation has no stop.
+  const after = action === "abort" || kind === "merging" || left !== true ? null : await stopCommit(q, o.state);
+  if (after !== null && !("value" in after)) return s.unknown(after, { action });
+  // sequencer.c `sequencer_rollback` drops the sequence only when HEAD is not the commit that the sequence left. Without an exit code and an operation, no field names the end.
+  const abortEnd = action !== "abort" || integration === null || integration.state === "done" ? null : !back.value || (end.exit?.exitCode === 0 && sequencer.value !== true) ? "head-moved" : left === null ? null : left ? "operation-left" : "no-operation-left";
+  const result = { action, ...(integration === null ? {} : { integration }), ...own?.value, ...(after === null ? {} : { stopCommits: { before: before.value, after: after.value } }), ...(abortEnd === null ? {} : { abortEnd }) };
   const changed = s.changes(listed.value, o.refs).length > 0 || !Bun.deepEquals(o.head, b.head, true) || o.state !== b.operationState || o.index.fingerprint !== index.value.fingerprint || o.lock || sequencer.value !== true || !back.value;
   // Data-model §8: Git exited 0 and no merge or rebase remains. Only the branch of the final HEAD may move.
   // Plan.md D8: no outcome of an own rebase reads the `rebase` exit code.

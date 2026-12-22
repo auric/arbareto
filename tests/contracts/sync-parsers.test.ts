@@ -8,6 +8,7 @@ import {
   FETCH_FLAGS,
   type FetchFlag,
   holdsExec,
+  todoPicks,
   parseAheadBehind,
   parsePushPorcelain,
   parsePushRecord,
@@ -415,6 +416,13 @@ describe("lease count (plan.md D5)", () => {
 
 // Plan.md D7 and sequencer.c `parse_insn_line`, `is_command`, `todo_command_info`: the todo lines that Git runs with the shell.
 describe("exec lines of a rebase todo", () => {
+  // sequencer.c `todo_command_info`: the commands that apply one commit, long and short.
+  test("todoPicks gives the commit of each line that applies one commit", () => {
+    const [a, b] = ["a".repeat(40), "b".repeat(40)];
+    const todo = `pick ${a} # s1\r\n  p abc1234 s2\nfixup -C ${b} x\nf -c ${a}\nr ${b}\nsquash\t${a} y\nedit ${b} z\ne ${a}\n# pick ${b}\ndrop ${b}\nexec pick ${b}\nlabel ${b}\nmerge -C ${b} side\nbreak\npick`;
+    expect(todoPicks(new TextEncoder().encode(todo))).toEqual([a, "abc1234", b, a, b, a, b, a]);
+  });
+
   const exec = (text: string) => holdsExec(new TextEncoder().encode(text));
   const yes = ["exec make test\n", "x make\n", "  x touch planted\n", "\tx\ttrue\n", "exec\n", "x", "exec\r\n", "pick 1234 a\nexec true\npick 5678 b\n", "x\0tail\n"];
   const no = ["# exec true\n", "pick 1234 exec\n", "execute true\n", "xx true\n", "  # x true\n", "edit 1234 x\n", "", "\n\n", "break\n", "e 1234 a\n"];

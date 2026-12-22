@@ -143,6 +143,8 @@ describe("views (FR-033, FR-068, data-model §14)", () => {
     expect(item).toBeDefined();
     await click(item!);
     await closeMenus();
+    // The Settings view loads lazily.
+    for (let i = 0; i < 40 && document.querySelector('[data-section="pageContent"]') === null; i++) await settle();
     const page = document.querySelector('[data-section="pageContent"]');
     expect(shown(page)).toBe(true);
     // WP22: the view heading sits in the scope bar, the first Settings section (plan D15 F6 order).

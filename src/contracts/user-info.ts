@@ -10,7 +10,7 @@ export const USER_INFO_END = /@|%40|(?<!(?:^|@|%40)\[[\da-f:.]+)%(?:25)+40/gi;
 // Feature 018 contract Δ6. Git `Documentation/config/http.adoc` gives the `http.proxy` form `[protocol://][user[:password]@]proxyhost[:port][/path]`.
 // Each mark counts, also after a `/`, because Git also takes a malformed value. Git decodes `u:pw%40host` and signs in with it (probe on Git 2.56).
 // Only an RFC 3986 section 3.1 scheme before `://` stays. Every other value starts with its authority.
-function proxyUserInfo(value: string): { start: number; end: number } | null {
+export function proxyUserInfo(value: string): { start: number; end: number } | null {
   const start = /^(?:[a-z][a-z0-9+.-]*:\/\/)?/i.exec(value)![0].length;
   const last = [...value.slice(start).matchAll(USER_INFO_END)].at(-1);
   return last === undefined ? null : { start, end: start + last.index };

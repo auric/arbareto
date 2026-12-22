@@ -10,6 +10,8 @@ import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM } from "../contracts/limits";
 import { isWindows } from "../contracts/native-path";
 import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
+import { configListArgs } from "./commands";
+import { createTailCollector } from "./discovery";
 import { createCollector, PROCESS_LIMITS, RunnerRefusal, type GitExit, type GitRunner, type PageantReply, type SyncRunner, type WslRunner } from "./git-runner";
 import { listing } from "./git-settings";
 import type { OperationRegistry } from "./operations";
@@ -131,11 +133,13 @@ export function createCloner(o: ClonerOptions) {
     } finally {
       stall.end();
     }
-    // No trust listing runs before a clone, so the service does not know the proxy values of 001 contract §7. A tail without them does not go out.
+    // No trust listing runs before a clone, so the service does not know the proxy values of 001 contract §7. The tail of the clone goes out only with them.
+    // A listing that fails, as on a broken configuration file, gives its own output. `config list` prints no value there.
     const outputTail = async () => {
-      if (stderr.outputTail() === "") return "";
-      const listed = await listing({ runner, operationId, signal }, { contextKind: "globalConfig", gitInstallationId: git.gitInstallationId });
-      return "value" in listed ? stderr.outputTail() : "";
+      if (signal.aborted || stderr.outputTail() === "") return "";
+      const own = createTailCollector("plain");
+      const listed = await listing({ runner, operationId, signal }, { contextKind: "globalConfig", gitInstallationId: git.gitInstallationId }, configListArgs(), own);
+      return ("value" in listed ? stderr : own).outputTail();
     };
     // Step 5: only exit status 0 means a clone (git-clone(1)).
     if (exit?.exitCode === 0 && exit.deadline === undefined) {

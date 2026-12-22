@@ -20,6 +20,7 @@ import { branchName } from "../history/HistoryView";
 import { staleText, stoppedConflicts } from "../integrate/texts";
 import { isEditable, type Panel } from "../keyboard/shortcuts";
 import { cn, isObject } from "../lib/utils";
+import { endText } from "../rebase/texts";
 import { TAG_PUSH, TAG_REMOTE_DELETE } from "../tags/texts";
 
 type SyncAction = (typeof SYNC_ACTIONS)[number];
@@ -44,8 +45,8 @@ export type StatusOperation = {
   /** The file of an `applyFile`. */
   pathBytes?: string;
   /** Feature 003: the action of a `sync` and the remotes of its review plan, in `git remote` order (contract Δ3). Feature 011: the names of a remote branch delete. */
-  /** Feature 017: `tag` is the short tag name of a tag push or a remote tag delete. `destination` names the remote branch of a push, from its plan. */
-  sync?: { action: SyncAction; remotes: readonly string[]; names?: SyncNames; tag?: string; destination?: string };
+  /** Feature 017: `tag` is the short tag name of a tag push or a remote tag delete. `destination` names the remote branch of a push, from its plan. Feature 023: `rebaseBranch` is the short name of the branch that the rebase moves. */
+  sync?: { action: SyncAction; remotes: readonly string[]; names?: SyncNames; tag?: string; destination?: string; rebaseBranch?: string };
   /** What the Git settings lack, read after a failed commit (`identityText`). */
   identity?: string;
   /** The latest progress event, or null before the first one. */
@@ -523,6 +524,9 @@ function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, h
   const key = puttyKeyText(response);
   if (key !== null) return { lead: key.lead, code: key.path, tail: key.tail };
   if (names !== undefined) return deleteOutcome(name, response, outcome, names);
+  // Feature 023 plan.md D8: Continue and Skip of an own rebase give an outcome of the rebase.
+  const rebased = endText(response.result, sync?.rebaseBranch);
+  if (rebased !== null) return { lead: rebased, tail: "" };
   // Data-model §8: `mode-required` is a `succeeded` pull that integrated nothing.
   if (response.state === "succeeded" && outcome.integration === "mode-required") return { lead: MODE_REQUIRED_TEXT, tail: "" };
   const source = response.state === "succeeded" && typeof outcome.modeSource === "string" ? MODE_SOURCE[outcome.modeSource]?.(head) : null;

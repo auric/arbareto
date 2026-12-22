@@ -6,7 +6,19 @@ import { KEYS, WINDOW_KEYS, type KeyScope, type ScopedAction, type WindowKey } f
 // UX19: the rows of Help > Keyboard shortcuts. shortcut-list.test.ts fails when a key of `KEYS` or `WINDOW_KEYS` has no row.
 
 /** Keys that a list handles itself, so neither table holds them. */
-const LIST_KEYS = { deleteEntry: { aria: "Delete", text: "Del" } } as const;
+export const LIST_KEYS = {
+  deleteEntry: { aria: "Delete", text: "Del" },
+  // Feature 023 plan.md D12 "Keys": `ACTION_TEXTS` and rebase/TodoList.tsx.
+  rebasePick: { aria: "P", text: "P" },
+  rebaseReword: { aria: "R", text: "R" },
+  rebaseEdit: { aria: "E", text: "E" },
+  rebaseSquash: { aria: "S", text: "S" },
+  rebaseFixup: { aria: "F", text: "F" },
+  rebaseFixupMessage: { aria: "C", text: "C" },
+  rebaseDrop: { aria: "D", text: "D" },
+  rebaseUp: { aria: "Alt+ArrowUp", text: "Alt+Up" },
+  rebaseDown: { aria: "Alt+ArrowDown", text: "Alt+Down" },
+} as const;
 const ALL_KEYS: Record<KeyName, { text: string }> = { ...WINDOW_KEYS, ...KEYS, ...LIST_KEYS };
 export type KeyName = ScopedAction | WindowKey | keyof typeof LIST_KEYS;
 export const keyText = (name: KeyName) => ALL_KEYS[name].text;
@@ -22,6 +34,8 @@ export const PLACES: readonly { place: string; scopes: readonly KeyScope[]; s: s
   { place: "Commit: diff", scopes: ["diff"], s: "Stage lines or hunk", r: "Revert lines or hunk" },
   { place: "History: changed files", scopes: ["commitFileList"], s: "Cherry-pick the change", r: "Revert the change" },
   { place: "History: diff", scopes: ["diff"], s: "Cherry-pick lines or hunk", r: "Revert lines or hunk" },
+  // The list handles its keys itself, so it has no scope.
+  { place: "Rebase: commit list", scopes: [], s: "Squash", r: "Reword" },
 ];
 
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
@@ -107,6 +121,21 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     ],
   },
   { title: "History: results of Find in files", scopes: ["fileSearchResults"], rows: [row("showMatchDiff", "Show diff"), row("blameMatch", "Blame")] },
+  {
+    title: "Rebase: commit list",
+    scopes: [],
+    rows: [
+      row("rebasePick", "Pick"),
+      row("rebaseReword", "Reword"),
+      row("rebaseEdit", "Edit"),
+      row("rebaseSquash", "Squash"),
+      row("rebaseFixup", "Fixup"),
+      row("rebaseFixupMessage", "Fixup, use message"),
+      row("rebaseDrop", "Drop"),
+      row("rebaseUp", "Move the commit up"),
+      row("rebaseDown", "Move the commit down"),
+    ],
+  },
   {
     title: "Commit: file lists",
     scopes: ["fileList", "changesList", "stagedList"],

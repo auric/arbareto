@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { isObject } from "../lib/utils";
 import { REFUSAL_TEXT, shortId, SYNC_NAMES } from "../status/OperationStatus";
+import { stopText, TEXTS as REBASE, type RebaseFacts } from "../rebase/texts";
 import { quietReason } from "./SyncToolbar";
 
 // Feature 003 spec FR-030, FR-042 to FR-045, plan.md D7 and D12, contract Δ3 `reviewSync` abort, continue, and skip.
@@ -62,6 +63,12 @@ export type ConflictRowProps = {
   reconciling?: boolean;
   /** True while entry pages of the status read are missing, so the unmerged count is not known yet. */
   loading?: boolean;
+  /** Feature 023 plan.md D8: the stop facts of a rebase, from the latest `readWorkspace`. */
+  rebase?: RebaseFacts;
+  /** Feature 023 spec FR-044: a tracked file holds an unstaged change, so Git refuses Continue of a rebase. */
+  unstaged?: boolean;
+  /** Feature 023 spec FR-042: the output of the step that Arbareto ran and that ended in this stop. */
+  output?: string;
   /** Runs the review of the action. Resolves with the refused review response, or null. */
   onAction(action: ConflictAction): Promise<BridgeResponse | null>;
   /** Feature 004 FR-106: opens the Commit view on the first Conflicted row. */
@@ -80,7 +87,7 @@ function refusalOf(response: BridgeResponse | null): Refusal | null {
  * An `unstaged-changes` refusal does not hide Continue: staging or a revert outside the app can clear it during the stop (feature 023 T061).
  * The caller keys the row by the operation state and HEAD, so a new stop shows every action again.
  */
-export function ConflictRow({ operationState, conflicted, reason: given, running = false, reconciling = false, loading = false, onAction, onResolve, bindControl }: ConflictRowProps) {
+export function ConflictRow({ operationState, conflicted, reason: given, running = false, reconciling = false, loading = false, rebase, unstaged = false, output, onAction, onResolve, bindControl }: ConflictRowProps) {
   const quiet = quietReason(running, reconciling);
   const reason = quiet ?? given;
   const reasonId = useId();
@@ -89,8 +96,10 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
   const all = Object.values(refusals);
   const unknown = all.some((r) => r.reason === "unknown-operation");
   const exec = refusals.continue?.reason === "rebase-exec" ? refusals.continue : refusals.skip?.reason === "rebase-exec" ? refusals.skip : undefined;
+  // Plan.md D5: only Abort works without the prepared messages.
+  const planLost = rebase?.own === true && !rebase.planPresent;
   const hidden = (action: ConflictAction) =>
-    unknown || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing");
+    unknown || (planLost && action !== "abort") || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing");
 
   async function activate(action: ConflictAction) {
     const refusal = refusalOf(await onAction(action));
@@ -107,7 +116,8 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
     if (wasResolving.current && !resolving && lost) rowRef.current?.querySelector<HTMLElement>('[data-action="continue"]')?.focus();
     wasResolving.current = resolving;
   }, [resolving]);
-  const continueReason = reason ?? (loading ? BLOCKED_TEXT.loading : null);
+  const unstagedReason = operationState === "rebasing" && unstaged ? REFUSAL_TEXT.get("unstaged-changes")! : null;
+  const continueReason = reason ?? (loading ? BLOCKED_TEXT.loading : unstagedReason);
   const action = (name: ConflictAction, label: string, icon: IconSvgElement, own: string | null, describedBy: string, danger = false) => (
     <Button
       key={name}
@@ -138,11 +148,11 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
   );
   const skip = tip("skip", action("skip", "Skip…", NextIcon, reason, reasonId), SKIP_TOOLTIP);
   // Refusals other than `rebase-exec` and `unknown-operation` name their action and reason.
-  const lines = (Object.entries(refusals) as [ConflictAction, Refusal][]).filter(([, r]) => r.reason !== "rebase-exec" && r.reason !== "unknown-operation");
+  const lines = (Object.entries(refusals) as [ConflictAction, Refusal][]).filter(([, r]) => r.reason !== "rebase-exec" && r.reason !== "unknown-operation" && !(r.reason === "unstaged-changes" && unstagedReason !== null) && !(r.reason === "rebase-plan-missing" && planLost));
   return (
     <div ref={rowRef} data-slot="conflict-row" className="flex flex-wrap items-center gap-2 py-1" style={{ minHeight: "var(--h-band-row)" }}>
       <WarningIcon />
-      <span>{unknown ? `${blockingText("unknown", conflicted)} ${FINISH_OUTSIDE}` : blockingText(operationState, conflicted)}</span>
+      <span>{unknown ? `${blockingText("unknown", conflicted)} ${FINISH_OUTSIDE}` : rebase !== undefined && operationState === "rebasing" ? stopText(rebase, conflicted) : blockingText(operationState, conflicted)}</span>
       {unknown ? null : (
         <div role="group" aria-label="Conflict actions" className="flex flex-wrap items-center gap-1">
           {resolving ? (
@@ -173,6 +183,7 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
           {continueReason}
         </span>
       )}
+      {planLost ? <span>{REFUSAL_TEXT.get("rebase-plan-missing")}</span> : null}
       {lines.map(([name, r]) =>
         name === "skip" && r.reason === "no-skip-commit" ? (
           <span key={name}>{NO_SKIP_TEXT}</span>
@@ -196,6 +207,14 @@ export function ConflictRow({ operationState, conflicted, reason: given, running
             <CommandRemedy remedy={exec.remedy} />
           )}
         </div>
+      )}
+      {output === undefined ? null : (
+        <details open className="basis-full">
+          <summary>{REBASE.output}</summary>
+          <pre tabIndex={0} aria-label={REBASE.output} className="font-mono whitespace-pre-wrap select-text">
+            {output}
+          </pre>
+        </details>
       )}
     </div>
   );

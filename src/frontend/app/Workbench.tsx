@@ -108,6 +108,8 @@ import { suppressPageMenu } from "../components/action-menu";
 import { DockRegion } from "../components/docked-panel";
 import { RECONCILING_REASON } from "../components/running-tooltip";
 import { IntegratePanel, type IntegrateRequest } from "../integrate/IntegratePanel";
+import { stopKey, stopOutput, type StopOutput } from "../rebase/texts";
+import { useRebase } from "../rebase/useRebase";
 import { ResolveView } from "../resolve/ResolveView";
 import { Segmented } from "../components/segmented";
 import { createIgnoreEditor, createWorkbench, type IgnoreEditor as IgnoreStore, type IgnoreTarget, type Parent, type View, type Workbench as WorkbenchStore } from "../state/workbench";
@@ -140,6 +142,7 @@ export type WorkbenchBridge = RequestBridge &
   Pick<
     Bridge,
     | "chooseRepository"
+    | "readRebaseRange"
     | "searchFiles"
     | "readWorkingFile"
     | "readTrust"
@@ -222,6 +225,8 @@ export type Staging = {
   /** The repository and the generation of the current capability, or null. */
   target: StagingTarget | null;
   blocked: Blocked;
+  /** Feature 023 plan.md D10: the block of the reverts at an Edit stop. */
+  revertBlocked: Blocked;
   trust: TrustReport | null;
   eligibility: Eligibility | undefined;
   /** The description ID of the file button. Its text is a part of the T145 reason line. */
@@ -740,6 +745,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
             anchoredHunk={anchor !== null && anchor.patch !== comparison.patch ? (comparison.hunks[Math.min(anchor.ordinal, comparison.hunks.length - 1)]?.hunkId ?? null) : null}
             onSelectHunk={requests.selectHunk}
             blocked={staging.blocked}
+            revertBlocked={staging.revertBlocked}
             trust={staging.trust}
             eligibility={staging.eligibility}
             displayFailed={displayFailed}
@@ -770,6 +776,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
             anchoredHunk={null}
             onSelectHunk={requests.selectHunk}
             blocked={staging.blocked}
+            revertBlocked={staging.revertBlocked}
             trust={staging.trust}
             eligibility={staging.eligibility}
             displayFailed={displayFailed}
@@ -1269,6 +1276,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     setStash(null);
     setCommandLog(null);
     setIntegrate({ key: viewKey, request, opener });
+    rebase.yieldDock(() => setIntegrate(null));
   };
   // Feature 015 plan.md D10 and M4: the Stash panel of one worktree. `opened` remounts the panel, so each open starts cleared (FR-011).
   const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number; from: { view: View; before: View; page?: string }; request: number } | null>(null);
@@ -1284,6 +1292,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     const from = kept ?? { ...store.place(viewKey), ...(view === "settings" && settingsPage.current !== null ? { page: settingsPage.current } : {}) };
     store.setView(viewKey, "history");
     setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1, from, request: store.settingsRequest(viewKey) }));
+    rebase.yieldDock(() => setStash(null));
   };
   const closeStash = () => {
     setStash(null);
@@ -1300,6 +1309,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     setStash(null);
     store.setView(viewKey, "history");
     setCommandLog({ opener: beforeMenu.current });
+    rebase.yieldDock(() => setCommandLog(null));
   };
   // Feature 015 plan.md D3, D5, decisions gap 6: the last list stays after a failed read. A failure shows only while no list has loaded.
   const stashFailure = state.stashes === null ? state.stashesFailure : null;
@@ -1389,12 +1399,16 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const [operation, showOperation] = useState<StatusOperation | null>(null);
   // The repository that was open at the start of each running operation. A caller can report through a later render.
   const operationHomes = useRef(new Map<string, string | null>());
+  const [rebaseOutput, setRebaseOutput] = useState<StopOutput | null>(null);
   const setOperation = (op: StatusOperation) => {
     const homes = operationHomes.current;
     const home = homes.get(op.requestId) ?? repositoryId;
     if (op.response === null) homes.set(op.requestId, home);
     else homes.delete(op.requestId);
-    if (!leftRepository(home)) showOperation(op);
+    if (leftRepository(home)) return;
+    showOperation(op);
+    // Feature 023 spec FR-042: each ended step replaces the output of the last stop.
+    if (op.response !== null && home !== null && isObject(op.response.result) && op.response.result.outcome !== undefined) setRebaseOutput(stopOutput(home, op.response.result));
   };
   reportOperation.current = setOperation;
   // A progress callback reads the shown operation here, not from the render that started the request.
@@ -1851,14 +1865,15 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // Contract `openWorktree`: UNKNOWN_TARGET comes before the 001 registration flow, so it takes the plan D15 worktree text.
   const openedWorktree = (response: BridgeResponse) => (responseCode(response) === "UNKNOWN_TARGET" ? setNotice(W.unknownTarget) : registered(response));
 
-  // Feature 005 spec FR-044: unsaved ignore editor text asks first.
+  // Feature 005 spec FR-044: unsaved ignore editor text asks first. Then a changed list of the rebase editor asks.
+  const leaveGuard = (go: () => void) => ignore.guard(() => rebase.guard(go));
   function openRepository() {
-    ignore.guard(() => void bridge.chooseRepository(onStart).then((response) => registered(endStart(response))));
+    leaveGuard(() => void bridge.chooseRepository(onStart).then((response) => registered(endStart(response))));
   }
 
   // Feature 005 plan.md D11: the parent is the recent entry that is current before the open, else `entryId: null`.
   function openSubmodule(path: string) {
-    ignore.guard(async () => {
+    leaveGuard(async () => {
       const { repository, workspace: w } = requests.state();
       if (repository === null || w === null) return;
       const recent = await bridge.listRecentRepositories();
@@ -1874,7 +1889,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   }
   // Feature 005 spec FR-051: one click opens the parent entry. A missing entry clears the chain.
   function openParent() {
-    ignore.guard(async () => {
+    leaveGuard(async () => {
       const chain = store.getState().parents;
       const top = chain.at(-1);
       if (top === undefined) return;
@@ -2207,7 +2222,12 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const connectShown = connect !== null && connect.repositoryId === state.repository?.repositoryId;
   const recoveryShown = recovery !== null && recovery.repositoryId === state.repository?.repositoryId && hasRecoveryRow(recovery.statement);
   // plan.md "Overflow": the band reserves at most two rows and scrolls inside them. The conflict row replaces the blocking row.
-  const noticeRows = [blockingRow, submodules > 0, refsNotice, pushNoticeShown, sync.modeChoice, connectShown, recoveryShown].filter(Boolean).length;
+  const shownOutput = rebaseOutput !== null && workspace?.rebase !== undefined && rebaseOutput.repositoryId === state.repository?.repositoryId && rebaseOutput.stop === stopKey(workspace.rebase) ? rebaseOutput.tail : undefined;
+  // Once the band showed the output, a read without this stop ends it. A later equal stop of another Git tool shows no old output.
+  const [outputSeen, setOutputSeen] = useState<StopOutput | null>(null);
+  if (shownOutput !== undefined && outputSeen !== rebaseOutput) setOutputSeen(rebaseOutput);
+  if (rebaseOutput !== null && shownOutput === undefined && outputSeen === rebaseOutput && workspace !== null) setRebaseOutput(null);
+  const noticeRows = [blockingRow, shownOutput !== undefined, submodules > 0, refsNotice, pushNoticeShown, sync.modeChoice, connectShown, recoveryShown].filter(Boolean).length;
   const bandRows = workspace === null ? 0 : Math.min(noticeRows, 2);
   // plan.md "Icons": the Commit tooltip holds both counts, and Commit has no key.
   const commitLabel = `Commit: ${plural(working, "working change", "working changes")}, ${staged} staged`;
@@ -2253,7 +2273,10 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const stateBlocked: Blocked = state.blocked ? (!state.sessionBlocked && (recoveryState === "refreshing" || recoveryState === "reconciling") ? recoveryState : "unknown") : workspace !== null ? operationBlock(workspace.operationState) : null;
   const blocked: Blocked = running ? (operation.kind === "applyFile" ? "busy" : "running") : waiting ? "running" : stateBlocked;
   const blockedReason = blocked === null ? null : BLOCKED_TEXT[blocked];
-  const stagingBlocked: Blocked = blocked ?? (loading ? "loading" : workspace.completeness.state !== "complete" ? "incomplete" : null);
+  const readBlocked: Blocked = loading ? "loading" : workspace.completeness.state !== "complete" ? "incomplete" : null;
+  const stagingBlocked: Blocked = blocked ?? readBlocked;
+  // Feature 023 spec FR-043: the service allows Stage and Unstage only at this stop of a rebase.
+  const editStop = workspace?.operationState === "rebasing" && workspace.rebase?.kind === "edit";
   const onEnded = (kind: "applyHunk" | "applyFile" | "commit" | "updateSubmodules" | "sync", response: BridgeResponse) => requests.mutationEnded(kind, response);
   const shownTracking = tracking !== null && tracking.repositoryId === repositoryId ? tracking : null;
   const entries = shownTracking?.entries ?? null;
@@ -2293,6 +2316,37 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // Feature 019 spec FR-051: the sidebar and branch menu items of the selected-branches scope.
   const shownRefs = historyScope === "selected" ? historyRefs : null;
   const shownHistory = useMemo(() => ({ selected: shownRefs, setRefs: (refs: readonly string[]) => void historyView.setRefs(refs) }), [shownRefs, historyView]);
+  // Feature 023 plan.md D12: the interactive rebase editor takes the dock. The other openers ask through `yieldDock`.
+  const rebase = useRebase({
+    bridge: actionBridge,
+    askTrust,
+    target: requests.target,
+    repositoryId,
+    snapshotId: workspace?.snapshotId ?? null,
+    generation: workspace?.generation ?? 0,
+    branch: currentHead?.state === "branch" ? currentHead.target : null,
+    blockedReason: mutationReason,
+    operationRunning: quietMutation,
+    rowHeight: m.row,
+    textScale,
+    onOperation: setOperation,
+    onEnded: (response) => store.ended("runWorkbench", response),
+  });
+  const openRebase = (oid: string, opener: Element | null) => {
+    // The menu opens on the selected row, so its page holds the subject.
+    const { selection } = historyView.getState();
+    const found = selection === null || selection.index === null ? undefined : historyView.row(selection.index);
+    const title = found?.oid === oid ? (found.subject ?? "") : "";
+    rebase.guard(() => {
+      worktrees.closeAdd();
+      submoduleManage.closeAdd();
+      branches.closePanel();
+      setIntegrate(null);
+      setStash(null);
+      setCommandLog(null);
+      rebase.open({ oid, title, opener });
+    });
+  };
   const branches = useBranchActions({
     bridge: actionBridge,
     askTrust,
@@ -2309,7 +2363,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     onMerge: (entry, opener) => openIntegrate({ action: "merge", ref: entry.ref, name: entry.name }, opener),
     onRebase: (entry, opener) => openIntegrate({ action: "rebase", ref: entry.ref, name: entry.name }, opener),
     onAddWorktree: (selection, opener) => worktrees.startAdd(opener, selection),
-    onOpenWorktree: (path) => void (repositoryId === null ? undefined : ignore.guard(() => void bridge.openWorktree({ repositoryId, path }).then(openedWorktree))),
+    onOpenWorktree: (path) => void (repositoryId === null ? undefined : leaveGuard(() => void bridge.openWorktree({ repositoryId, path }).then(openedWorktree))),
     push: { reason: quietSync ?? reasons.pushReason, quiet: quietSync !== null, run: () => runSync.current("push") },
     onShowBranchHistory: () => void historyView.setScope("current"),
     shownHistory,
@@ -2321,6 +2375,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       setIntegrate(null);
       setCommandLog(null);
       submoduleManage.closeAdd();
+      rebase.yieldDock(() => branches.closePanel());
     },
     onCompare: openComparison,
   });
@@ -2363,6 +2418,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       if (viewId !== undefined) openFind({ kind: "commit", viewId, oid });
     },
     compare: { marked: compareMarked, onMark: (oid) => setCompareMark(oid === null ? null : { repository: state.repository, oid }), onCompare: openComparison },
+    rebaseOnto: openRebase,
   });
   // Feature 024 plan.md D6: the bar shows while the fact is not `none`, from the first `readBisect` state on.
   const bisectState = workspace === null || workspace.bisect === "none" ? null : state.bisect;
@@ -2396,7 +2452,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     running: waiting,
     onOperation: setOperation,
     onNotice: setNotice,
-    onOpen: (worktree) => void (repositoryId === null ? undefined : ignore.guard(() => void bridge.openWorktree({ repositoryId, path: worktree }).then(openedWorktree))),
+    onOpen: (worktree) => void (repositoryId === null ? undefined : leaveGuard(() => void bridge.openWorktree({ repositoryId, path: worktree }).then(openedWorktree))),
     onDock: () => {
       setIntegrate(null);
       setStash(null);
@@ -2404,6 +2460,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       submoduleManage.closeAdd();
       branches.closePanel();
       store.setView(viewKey, "history");
+      rebase.yieldDock(() => worktrees.closeAdd());
     },
   });
   // Feature 025 plan.md D1 to D6: Add submodule, Synchronize submodule URLs, Initialize submodule, and Remove submodule.
@@ -2424,6 +2481,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       worktrees.closeAdd();
       branches.closePanel();
       store.setView(viewKey, "history");
+      rebase.yieldDock(() => submoduleManage.closeAdd());
     },
     onCancel: () => statusRegion.current?.requestCancel(),
   });
@@ -2439,7 +2497,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const staging: Staging = {
     bridge,
     target: state.repository !== null && state.capability !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: state.capability.repositoryGeneration } : null,
-    blocked: stagingBlocked,
+    blocked: editStop && blocked === "operation" ? readBlocked : stagingBlocked,
+    revertBlocked: stagingBlocked,
     trust: trust?.report ?? null,
     eligibility: workspace?.hunkEligibility,
     fileReasonId,
@@ -2790,6 +2849,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             onPush={() => sync.run({ action: "push" })}
             pushReason={commitPushReason}
             operationState={workspace?.operationState}
+            editStop={editStop}
             amend={{ value: commitState.amend, onChange: (amend) => store.setCommitView(viewKey, { amend }) }}
             session={{ value: commitState, onChange: (key, patch) => store.setCommitView(key, patch) }}
             spelling={spelling}
@@ -2846,7 +2906,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const stashDocked = stash !== null && stash.key === viewKey;
   // Plan.md D4: no read while the log is not shown. The Settings view, the clone panel, and the Commit view hide the dock without an unmount.
   const commandLogShown = commandLog !== null && view === "history" && mainPanel === null;
-  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown || branches.panel !== null;
+  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown || branches.panel !== null || rebase.panel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
   // Feature 026 plan.md D5: a working-tree match shows the "Working file" pane in the dock. The 014 content renderer shows its lines (task T033).
@@ -2856,7 +2916,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const dock = (
     <DockRegion
       panel={
-        branches.panel !== null ? (
+        rebase.panel !== null ? (
+          rebase.panel
+        ) : branches.panel !== null ? (
           branches.panel
         ) : stashDocked && !integrateDocked ? (
           <StashPanel
@@ -3172,7 +3234,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
               }}
               onOpenFolder={() => void openRepository()}
               onOpened={registered}
-              guard={ignore.guard}
+              guard={leaveGuard}
             />
           </div>
           {distro === null ? null : (
@@ -3374,13 +3436,17 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                   IN_APP_STATES.includes(workspace.operationState) ? (
                     // A new operation state or HEAD is a new stop, so the row forgets the refusals of the last stop.
                     <ConflictRow
-                      key={`${workspace.operationState}:${workspace.head.state === "unborn" ? "" : workspace.head.oid}`}
+                      key={`${workspace.operationState}:${workspace.head.state === "unborn" ? "" : workspace.head.oid}:${workspace.rebase === undefined ? "" : stopKey(workspace.rebase)}`}
                       operationState={workspace.operationState as ConflictRowProps["operationState"]}
                       conflicted={conflicted}
                       reason={syncBlock}
                       running={waiting}
                       reconciling={reconciling}
                       loading={loading}
+                      rebase={workspace.rebase}
+                      // The rule of `sync-review.ts` ignores submodules, as `git rebase --continue` does.
+                      unstaged={state.entries.some((e) => e.category === "unstaged" && !isSubmoduleRow(e))}
+                      output={shownOutput}
                       onAction={sync.conflictAction}
                       onResolve={resolveConflicts}
                       bindControl={bindBandControl}
@@ -3413,7 +3479,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             <CloneDialog
               bridge={bridge}
               separator={"\\"}
-              guard={ignore.guard}
+              guard={leaveGuard}
               onOpened={(response) => {
                 setMainPanel(null);
                 registered(response);
@@ -3571,6 +3637,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         {stashActions.overlays}
         {worktrees.overlays}
         {submoduleManage.overlays}
+        {rebase.overlays}
         {ignoreState.discard === null ? null : <DiscardConfirm file={ignoreState.discard.file} onKeep={ignore.keepEditing} onDiscard={ignore.discard} />}
         {keepPool ? (
           <Suspense fallback={null}>

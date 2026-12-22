@@ -47,6 +47,8 @@ const ITEM_TAG = "Create tag here…";
 const ITEM_PICK = "Cherry-pick commit…";
 const ITEM_REVERT = "Revert commit…";
 const ITEM_RESET = "Reset current branch (main) to here…";
+// Feature 023 spec FR-001.
+const ITEM_REBASE = "Rebase current branch (main) interactively onto here…";
 const ITEM_COPY = "Copy commit ID";
 // Feature 024 plan.md D11: with no bisect running, the Bisect group shows the two start items.
 const ITEM_START_BAD = "Start bisect: mark as bad…";
@@ -57,7 +59,7 @@ const ITEM_FIND = "Find in files…";
 const ITEM_MARK = "Mark for comparison";
 const ITEM_CMP_MARKED = "Compare with marked commit";
 const ITEM_CMP_WORKTREE = "Compare with working tree";
-const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT], [ITEM_RESET], [ITEM_START_BAD, ITEM_START_GOOD], [ITEM_MARK, ITEM_CMP_MARKED, ITEM_CMP_WORKTREE], [ITEM_FIND], [ITEM_COPY]];
+const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT], [ITEM_RESET, ITEM_REBASE], [ITEM_START_BAD, ITEM_START_GOOD], [ITEM_MARK, ITEM_CMP_MARKED, ITEM_CMP_WORKTREE], [ITEM_FIND], [ITEM_COPY]];
 const CHECKOUT_TITLE = (oid: string) => `Check out commit ${short(oid)}?`;
 const CHECKOUT_BUTTON = "Check out";
 const CHECKOUT_DONE = (oid: string) => `Checked out ${short(oid)}. HEAD is detached.`;

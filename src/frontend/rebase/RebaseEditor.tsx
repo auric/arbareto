@@ -40,7 +40,7 @@ export type RebaseEditorProps = {
   /** True after a `STALE_REVIEW` `range-changed` result, until the next range. */
   stale: boolean;
   /** The text of a start that failed for another reason, or null. */
-  failure: string | null;
+  failure: ReactNode;
   /** The workbench reason that blocks every mutation, or null. */
   blockedReason: string | null;
   /** True while a mutation runs. The reason then shows only in the tooltip and the accessible description. */

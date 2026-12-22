@@ -36,7 +36,8 @@ afterEach(async () => {
 const ITEMS = [
   ["Check out this commit (detached HEAD)…", "Create branch here…", "Create tag here…"],
   ["Cherry-pick commit…", "Revert commit…"],
-  ["Reset current branch (main) to here…"],
+  // Feature 023 spec FR-001: the interactive rebase item. Its reasons are tested in rebase-wiring.test.tsx.
+  ["Reset current branch (main) to here…", "Rebase current branch (main) interactively onto here…"],
   // Feature 024 spec FR-010: the Bisect group of the fact `none`. Its reasons are tested in bisect-menu.test.tsx.
   ["Start bisect: mark as bad…", "Start bisect: mark as good…"],
   // Feature 016 spec FR-030: the Compare group before Copy commit ID. Its items read only, so the 010 blocks do not apply.
@@ -248,7 +249,7 @@ describe("availability (FR-014, plan D1)", () => {
   test("a detached HEAD blocks Cherry-pick, Revert, and Reset, and the Reset label drops the branch name", async () => {
     await mountWorkbench(workbench, menuWorld({ head: { state: "detached", oid: A }, branches: [] }));
     await keyMenu(B);
-    expect(groups()[2]).toEqual(["Reset current branch to here…"]);
+    expect(groups()[2]).toEqual(["Reset current branch to here…", "Rebase current branch interactively onto here…"]);
     expect(reasons()).toEqual({
       "Check out this commit (detached HEAD)…": null,
       "Create branch here…": null,
@@ -256,6 +257,7 @@ describe("availability (FR-014, plan D1)", () => {
       "Cherry-pick commit…": DETACHED,
       "Revert commit…": DETACHED,
       "Reset current branch to here…": DETACHED,
+      "Rebase current branch interactively onto here…": DETACHED,
       "Start bisect: mark as bad…": null,
       "Start bisect: mark as good…": null,
       "Mark for comparison": null,

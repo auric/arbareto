@@ -10,7 +10,7 @@ import { fixtureId } from "./bridge-contract";
 import { describedBy } from "./commit-fake";
 import { A, B, C, groups, keyMenu, menu, menuWorld, option, rightClick, selectRow, short, stashRowWorld } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, buttons, click, createWorld, expectChromiumFocus, hoverTooltip, itemLabel, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll, type Call, type World } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, expectChromiumFocus, history, hoverTooltip, itemLabel, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll, type Call, type World } from "./sync-fake";
 
 // tasks.md T027 (feature 016, WP5). Stories US4 and US5. Spec FR-030 to FR-038, FR-036a. Plan D6, D9. Contract Δ3, Δ5.
 // Each `readCompareChanges` answer passes the `CompareChanges` schema before the test sends it.
@@ -700,6 +700,24 @@ describe("the branch menu item (FR-031)", () => {
     await mountWorkbench(workbench, branchWorld({ head: { state: "unborn", target: "refs/heads/main" }, oids: [] }, false));
     await branchMenu("feature");
     expect(reasonOf(CMP_BRANCH("main"))).toBe(CMP_BRANCH_UNBORN);
+  });
+
+  test("the comparison wins over an older branch click that still reads", async () => {
+    const world = branchWorld({ oids: [1, 2, 3, 4].map(oid) });
+    await mountWorkbench(workbench, world);
+    let release = () => {};
+    world.answers.readHistoryRows = (args) => {
+      const rows = history(world, "readHistoryRows", args);
+      return "oid" in (args[1] as { at: object }).at ? new Promise((resolve) => (release = () => resolve(rows))) : rows;
+    };
+    await click(await sidebarRow("feature"));
+    delete world.answers.readHistoryRows;
+    await branchMenu("feature");
+    await click(menuItem(CMP_BRANCH("main")));
+    expect(pane()).not.toBeNull();
+    await act(async () => release());
+    for (let i = 0; i < 3; i++) await settle();
+    expect(pane()).not.toBeNull();
   });
 
   test("the item opens the comparison of HEAD and the branch ref with no History row selected; no Swap sides; Refresh sends the ref again", async () => {

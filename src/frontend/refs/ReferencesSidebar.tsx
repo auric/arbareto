@@ -106,6 +106,8 @@ export type ReferencesSidebarProps = {
   failure: BridgeResponse | null;
   /** Selects the history row of a commit and docks its details. It gives the contract Δ3 read target, or null without a result. Focus stays in the sidebar. */
   onSelectCommit(oid: string): Promise<"found" | "none" | "unknown" | null>;
+  /** A click on a reference that peels to a tree or a blob. `name` is its short name. */
+  onNoCommit?(name: string): void;
   onRefresh(): void;
   /** The constrained profile: the section starts collapsed to its heading row with the Show references toggle. */
   collapsible?: boolean;
@@ -231,7 +233,7 @@ function matchingPaths(tree: Tree, matches: (entry: RefEntry) => boolean, open: 
   return any;
 }
 
-export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, shownHistory, tracking, onBranchAction, onTagAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches, remotes, operationRunning, onRemoteAction }: ReferencesSidebarProps) {
+export function ReferencesSidebar({ refs, failure, onSelectCommit, onNoCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, shownHistory, tracking, onBranchAction, onTagAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches, remotes, operationRunning, onRemoteAction }: ReferencesSidebarProps) {
   const ids = { heading: useId(), node: useId(), none: useId(), unknown: useId(), empty: useId(), card: useId(), counts: useId() };
   // Feature 005 plan.md D13: one branch card at a time, by row key.
   const [card, setCard] = useState<{ key: string; instant: boolean } | null>(null);
@@ -345,7 +347,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
     const entry = row.node.entry;
     if (entry === undefined) return toggle(row.node.key, !open.has(row.node.key));
     const commitId = entry.commitId;
-    if (commitId === null) return;
+    if (commitId === null) return onNoCommit?.(entry.name);
     void onSelectCommit(commitId).then((target) =>
       setMissing((old) => {
         const next = new Map(old);

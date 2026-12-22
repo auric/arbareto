@@ -7,8 +7,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { useSyncExternalStore } from "react";
-import { createFake, oid as fakeOid, stubLayout, TARGET, viewIdOf } from "./history-fake";
+import { useState, useSyncExternalStore } from "react";
+import { createFake, oid as fakeOid, stubLayout, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
 import { hoverTooltip } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/CommitDetails.tsx", import.meta.dir);
@@ -49,13 +49,23 @@ const settle = () =>
   });
 
 // The fake history: row i has the parent i + 1, and row 9 is the root. Its details fields come from `fields`.
-async function details(selected: number, fields: (i: number) => Partial<ViewRow> = () => ({})) {
-  const fake = createFake({ total: 10, loaded: 10, details: (i) => ({ body: i === 2 ? BODY : "", ...fields(i) }) });
+async function details(selected: number, fields: (i: number) => Partial<ViewRow> = () => ({}), options: Partial<FakeOptions> = {}) {
+  const fake = createFake({ total: 10, loaded: 10, details: (i) => ({ body: i === 2 ? BODY : "", ...fields(i) }), ...options });
   const view = createHistoryView(fake.bridge, TARGET);
   await act(async () => void (await view.open("all", false)));
-  const host = await show(<ViewCommitDetails view={view} oid={fakeOid(selected)} dateFormat={dateFormat} />);
+  let setOid: (oid: string) => void = () => {};
+  function Shown() {
+    const [shown, set] = useState(fakeOid(selected));
+    setOid = set;
+    return <ViewCommitDetails view={view} oid={shown} dateFormat={dateFormat} />;
+  }
+  const host = await show(<Shown />);
   await settle();
-  return Object.assign(host, { view });
+  const showOid = async (i: number) => {
+    await act(async () => setOid(fakeOid(i)));
+    await settle();
+  };
+  return Object.assign(host, { view, showOid });
 }
 const field = (host: HTMLElement, label: string) => {
   const term = [...host.querySelectorAll("dt")].find((d) => text(d) === label);
@@ -138,6 +148,31 @@ describe("Selected commit", () => {
     await settle();
     expect(host.view.getState().selection?.id).toBe(fakeOid(0));
     expect(field(await details(0), "Children").querySelectorAll("button")).toHaveLength(0);
+  });
+
+  test("UX8: a parent that is not loaded loads, and a commit that filter mode hides gives the notice", async () => {
+    const host = await details(2, (i) => (i === 2 ? { parents: [fakeOid(5)], children: [fakeOid(1)] } : {}), { total: 40, loaded: 4 });
+    await act(async () => field(host, "Parents").querySelector<HTMLElement>(`button[aria-label="${fakeOid(5)}"]`)!.click());
+    await settle();
+    expect(host.view.getState().selection?.id).toBe(fakeOid(5));
+
+    const filtered = await details(2, (i) => (i === 2 ? { children: [fakeOid(1)] } : {}), { total: 40, loaded: 40, matches: (i) => i % 2 === 0 });
+    await act(async () => void (await filtered.view.search("Commit", "filter")));
+    await settle();
+    const before = filtered.view.getState().selection;
+    await act(async () => field(filtered, "Children").querySelector<HTMLElement>(`button[aria-label="${fakeOid(1)}"]`)!.click());
+    await settle();
+    expect(filtered.view.getState().selection).toBe(before);
+    expect(filtered.view.getState().notice).toEqual({ kind: "missing", oid: fakeOid(1), causes: ["filter"], limit: false });
+  });
+
+  test("UX8: a parent link that leaves with focus moves the focus to the details region, not to the page", async () => {
+    const host = await details(2, (i) => (i === 2 ? { parents: [fakeOid(5)] } : {}));
+    const link = field(host, "Parents").querySelector<HTMLElement>(`button[aria-label="${fakeOid(5)}"]`)!;
+    link.focus();
+    await host.showOid(5);
+    expect(link.isConnected).toBe(false);
+    expect(document.activeElement).toBe(host.querySelector("section"));
   });
 
   test("the 268 px region cuts no meaning: parent and child links show the short ID with the full ID as name and tooltip, and the values wrap (T070)", async () => {
@@ -295,7 +330,7 @@ describe("details reads beside page reads", () => {
     const id = state.selection?.id;
     return (
       <>
-        <HistoryList view={view} entries={[]} density="compact" profile="wide" onSelect={() => {}} onScope={() => {}} />
+        <HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={() => {}} />
         <div data-pane="">{id !== undefined && id.length === 40 ? <ViewCommitDetails view={view} oid={id} dateFormat={dateFormat} /> : null}</div>
       </>
     );
@@ -339,4 +374,79 @@ describe("details reads beside page reads", () => {
     }
     // The case presses keys across 2,000 rows in happy-dom and takes 3 to 4 s, near the 5 s Bun default.
   }, 30_000);
+});
+
+// 001 T445 (track 27 UX12, mockup choice A): the message is the first content of the details.
+describe("the message under the title", () => {
+  const ADA = { name: "Ada", email: "ada@example.invalid" };
+  const terms = (host: HTMLElement) => [...host.querySelectorAll("dt")].map(text);
+  const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  test("the message comes after the title and before the facts, also without a body", async () => {
+    const host = await details(2);
+    const message = host.querySelector("[data-slot=message]")!;
+    expect(follows(host.querySelector('button[aria-label="Copy message"]')!, message)).toBe(true);
+    expect(follows(message, host.querySelector("dl")!)).toBe(true);
+    await host.showOid(3);
+    expect(text(host.querySelector("dl")!.previousElementSibling!)).toBe("This commit has no message body.");
+  });
+
+  test("the cut line comes directly after the message, and the message has no second scroll area and no Tab stop", async () => {
+    const host = await details(4, (i) => (i === 4 ? { body: "x".repeat(16 * 1024), bodyCut: true } : {}));
+    const message = host.querySelector<HTMLElement>("[data-slot=message]")!;
+    expect(message.textContent).toHaveLength(16 * 1024);
+    expect(text(message.nextElementSibling!)).toBe("Arbareto shows the first 16 KiB of this message.");
+    expect(message.tabIndex).toBe(-1);
+    expect(message.className).not.toMatch(/overflow|max-h|truncate|line-clamp/);
+    expect(message.closest('[data-slot="commit-details-body"]')).not.toBeNull();
+  });
+
+  test("control characters and bidirectional marks show as signs; line breaks and tabs stay; Copy message copies the real text", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void copied.push(t) } });
+    const body = "a\u0007b\u202Ec\u2066d\r\n\te\rf\u0085g \u{1F600} \u05D0";
+    const host = await details(4, (i) => (i === 4 ? { subject: "T\u001B\u200Ft", body } : {}));
+    expect(host.querySelector("[data-slot=message]")!.textContent).toBe("a\\u{07}b\\u{202E}c\\u{2066}d\r\n\te\\u{0D}f\\u{85}g \u{1F600} \u05D0");
+    const copy = host.querySelector<HTMLElement>('button[aria-label="Copy message"]')!;
+    expect(text(copy.parentElement!)).toBe("T\\u{1B}\\u{200F}t");
+    await act(async () => copy.click());
+    expect(copied).toEqual([`T\u001B\u200Ft\n\n${body}`]);
+  });
+
+  test("markup and addresses stay plain text", async () => {
+    const body = "<img src=x onerror=alert(1)> https://example.invalid/ #12";
+    const host = await details(4, (i) => (i === 4 ? { body } : {}));
+    const message = host.querySelector("[data-slot=message]")!;
+    expect(message.textContent).toBe(body);
+    expect(message.children).toHaveLength(0);
+    expect(host.querySelectorAll("a, img")).toHaveLength(0);
+  });
+
+  test("the same person at the same time gives no committer row, and at another time one Committed line", async () => {
+    const same = await details(4, (i) => (i === 4 ? { author: ADA, date: 1577836800, committer: { ...ADA }, committerDate: 1577836800 } : {}));
+    expect(terms(same)).not.toContain("Committer");
+    expect(terms(same)).not.toContain("Committed");
+    const later = await details(4, (i) => (i === 4 ? { author: ADA, date: 1577836800, committer: { ...ADA }, committerDate: 1577840404 } : {}));
+    expect(terms(later)).not.toContain("Committer");
+    expect(text(field(later, "Committed"))).toBe(`${dateFormat.format(1577840404_000).replace(/\s+/g, " ")}2020-01-01T01:00:04Z`);
+  });
+
+  test("another name or email gives the Committer row, also at the same time; replacement characters do not prove the same bytes", async () => {
+    for (const fields of [{ committer: { ...ADA, name: "ada" } }, { committer: { ...ADA, email: "b@example.invalid" } }, { author: { ...ADA, name: "\uFFFD" }, committer: { ...ADA, name: "\uFFFD" }, invalidUtf8: true }] satisfies Partial<ViewRow>[]) {
+      const host = await details(4, (i) => (i === 4 ? { author: ADA, date: 1577836800, committerDate: 1577836800, ...fields } : {}));
+      expect(terms(host)).toContain("Committer");
+      expect(terms(host)).not.toContain("Committed");
+    }
+  });
+
+  test("replacement characters in the message do not make another person", async () => {
+    const host = await details(4, (i) => (i === 4 ? { author: ADA, date: 1577836800, committer: { ...ADA }, committerDate: 1577836800, body: "\uFFFD", invalidUtf8: true } : {}));
+    expect(terms(host)).not.toContain("Committer");
+  });
+
+  test("names and emails show the signs of the message; zero-width characters stay", async () => {
+    const host = await details(4, (i) => (i === 4 ? { author: { name: "A\u202Ed\u200Da", email: "a\u2066@example.invalid" }, committer: { name: "G\u200Fr", email: "g@example.invalid" } } : {}));
+    expect(text(field(host, "Author"))).toStartWith("A\\u{202E}d\u200Da <a\\u{2066}@example.invalid>");
+    expect(text(field(host, "Committer"))).toStartWith("G\\u{200F}r <g@example.invalid>");
+  });
 });

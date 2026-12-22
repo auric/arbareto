@@ -123,7 +123,8 @@ export function FilterOptions({ search, unavailable, refusal, onApply }: FilterO
                   {type === "text" ? (
                     <Tooltip>
                       <TooltipTrigger render={input} />
-                      <TooltipContent>{NAV.fieldTip}</TooltipContent>
+                      {/* Each label sits above its field, and the popover sits at the right end of the heading. */}
+                      <TooltipContent side="left">{NAV.fieldTip}</TooltipContent>
                     </Tooltip>
                   ) : (
                     input

@@ -657,9 +657,11 @@ describe("Resolve view mount (FR-089, plan D15 P2 regions)", () => {
     await answer(d.pending("reviewWorkbench"), chosen("theirs"));
     await answer(d.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", "no-merge-tool"));
     await click(button("Open Editor and tools", document.querySelector('[data-section="comparison"]')!));
-    await settle();
+    // The view is a lazy chunk. The wait stops after 300 settles, and the assertions decide.
+    for (let i = 0; document.querySelector('[data-view="settings"] h2') === null && i < 300; i += 1) await settle();
     const settings = document.querySelector<HTMLElement>('[data-view="settings"]')!;
+    expect(settings).not.toBeNull();
     expect(text(settings.querySelector('[role="tab"][aria-selected="true"]')!)).toBe("Editor and tools");
     expect(document.activeElement).toBe(settings.querySelector("h2"));
-  });
+  }, 30_000);
 });

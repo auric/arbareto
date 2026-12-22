@@ -11,8 +11,10 @@ import { OutputTail, unknownFormText } from "../app/RepositoryStates";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { LOCAL_DATE } from "../history/CommitDetails";
-import { contentText, groupAt, textOf, type BlameState, type Inspection } from "../state/history-view";
+import { HiddenListNotes } from "../history/HistoryList";
+import { contentText, groupAt, textOf, type BlameState, type HistoryView, type Inspection } from "../state/history-view";
 import { ageSteps, relativeDate } from "./blame-time";
 
 // Feature 005 plan.md D12, D15 "Blame view", "Blame keys", "Blame texts", and D16 age shades. Spec FR-053 to FR-063, FR-068.
@@ -43,16 +45,20 @@ const TOGGLES = [
   ["detectMoves", "Detect moved lines"],
   ["detectCopies", "Detect lines from other files"],
 ] as const;
+// The bound of the 018 command log for a long untrusted text, and its text for the rest.
+const TITLE_UNITS = 1_024;
+const boundTitle = (title: string) => (title.length <= TITLE_UNITS ? title : `${title.slice(0, TITLE_UNITS)}… ${count.format(title.length - TITLE_UNITS)} more characters`);
 const linesText = (n: number) => `${count.format(n)} ${n === 1 ? "line" : "lines"}`;
 
 /** The gutter facts of one commit of the result, computed once per result. */
-type CommitFacts = { short: string; author: string; date: string; tip: string[]; age: number; shallow: boolean };
+type CommitFacts = { short: string; title: string; author: string; date: string; tip: string[]; age: number; shallow: boolean };
 function commitFacts(result: Blame, now: number): CommitFacts[] {
   const ages = ageSteps(result.commits.map((c) => c.authorTime));
   return result.commits.map((c, i) => {
     const filename = c.filenameBytes === result.pathBytes ? null : textOf(c.filenameBytes);
     return {
       short: shortId(c.oid),
+      title: contentText(c.summary),
       author: contentText(c.author),
       date: relativeDate(c.authorTime, now),
       tip: [contentText(c.author), LOCAL_DATE.format(c.authorTime * 1000), ...(filename === null ? [] : [`Path in this commit: ${filename}`])],
@@ -70,10 +76,17 @@ export type BlameViewProps = {
   onSelectCommit(oid: string): void;
   /** The clock in milliseconds. */
   now?: () => number;
+  /** The view hides the History list, so it shows the FR-014 notice of that list itself. */
+  history?: HistoryView;
+};
+
+// An action button of the notice leaves with focus. The focus moves to the selected line.
+const toLine = (element: HTMLElement | null) => () => {
+  if (element !== null && document.activeElement === element) element.closest('[data-slot="blame-view"]')?.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus();
 };
 
 /** The blame view. It takes the place of the History list (plan.md D15 "Blame view"). */
-export function BlameView({ inspection, onBack, onSelectCommit, now = Date.now }: BlameViewProps) {
+export function BlameView({ inspection, onBack, onSelectCommit, now = Date.now, history }: BlameViewProps) {
   const blame = useSyncExternalStore(inspection.subscribe, () => inspection.getState().blame, () => inspection.getState().blame);
   const headingId = useId();
   const reasonId = useId();
@@ -156,6 +169,7 @@ export function BlameView({ inspection, onBack, onSelectCommit, now = Date.now }
         ) : null}
         {result === null ? null : <span className="num ml-auto text-muted-text">{linesText(result.lines)}</span>}
       </div>
+      {history === undefined ? null : <HiddenListNotes view={history} bindButton={toLine} />}
       <Body blame={blame} inspection={inspection} headingId={headingId} now={now} onSelectCommit={onSelectCommit} cancel={cancel} focusLost={focusLost} />
       <TextTooltip text={LEGEND}>
         <div role="group" aria-label="Commit age, older to newer" aria-description={LEGEND} className="flex shrink-0 items-center gap-2 border-t border-divider px-2" style={{ minHeight: 28 }}>
@@ -230,7 +244,8 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
 
   // A new result (Blame before this commit, an option) shows its selected line. Focus stays in the list when it was there, and comes back when a state change removed it (plan.md D15 "Blame focus").
   useLayoutEffect(() => {
-    if (virtual) virtualizer.scrollToIndex(line - 1);
+    if (virtual) virtualizer.scrollToIndex(line - 1, { align: "center" });
+    else elements.current.get(line)?.scrollIntoView?.({ block: "center" });
     if (scroller.current?.contains(document.activeElement) || focusWanted.current || focusLost()) {
       const element = elements.current.get(line);
       focusWanted.current = element === undefined;
@@ -322,8 +337,8 @@ const Line = memo(function Line({ n, group, facts, content, selected, top, event
   const tip = first ? (facts.shallow && group.count === 1 ? [...facts.tip, SHALLOW] : facts.tip) : null;
   const mark = group.ignored ? "?" : group.unblamable ? "*" : null;
   const markTip = mark === "?" ? IGNORED : mark === "*" ? UNBLAMABLE : null;
-  // The tooltip facts after the author follow the line text, so a keyboard user hears them.
-  const description = [content, ...(first ? facts.tip.slice(1) : []), ...(first && facts.shallow ? [SHALLOW] : []), ...(markTip === null ? [] : [markTip])].join("\n");
+  // The tooltip facts follow the line text, so a keyboard user hears them. The option name holds the author.
+  const description = [content, ...(first && facts.title !== "" ? [boundTitle(facts.title)] : []), ...(first ? facts.tip.slice(1) : []), ...(first && facts.shallow ? [SHALLOW] : []), ...(markTip === null ? [] : [markTip])].join("\n");
   const gutter = (
     <span aria-hidden="true" data-slot="blame-gutter" className="flex min-w-0 gap-2 truncate px-2 font-sans">
       {first ? (
@@ -357,7 +372,20 @@ const Line = memo(function Line({ n, group, facts, content, selected, top, event
       onClick={(event: MouseEvent<HTMLDivElement>) => (event.preventDefault(), events.click(n, event.currentTarget))}
     >
       <span aria-hidden="true" data-slot="age-bar" data-age={facts.age} className="age-bar h-full" style={{ background: `var(--age-${facts.age})` }} />
-      {tip === null ? gutter : <TextTooltip text={tip}>{gutter}</TextTooltip>}
+      {tip === null ? (
+        gutter
+      ) : (
+        <Tooltip>
+          <TooltipTrigger render={gutter} />
+          <TooltipContent className="flex-col items-start">
+            {/* 001 plan.md "Long text": one line with an end ellipsis. The option description holds the full title. */}
+            {facts.title === "" ? null : <span className="max-w-full truncate">{facts.title}</span>}
+            {tip.map((text, i) => (
+              <span key={i}>{text}</span>
+            ))}
+          </TooltipContent>
+        </Tooltip>
+      )}
       {markTip === null ? markCell : <TextTooltip text={markTip}>{markCell}</TextTooltip>}
       <span aria-hidden="true" className={`num pr-2 ${selected ? "text-text" : "text-muted-text"}`}>
         {n}

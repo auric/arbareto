@@ -430,6 +430,21 @@ describe("content and Blame (spec FR-026, FR-027, FR-034)", () => {
     expect(reads("readBlame").map((c) => c.payload.source)).toEqual([{ treeId: TREE, folderId: ROOT, record: 1 }]);
   });
 
+  test("UX9 (track 27): Blame opens at the first visible line", async () => {
+    const { content, blame, tree, reads } = await pick(withFile("file", { content: b64("a\nb\nc\nd\n"), lines: 4 }), "README.md");
+    const region = content.querySelector<HTMLElement>('[role="region"][aria-label="File content"]')!;
+    const box = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect;
+    region.getBoundingClientRect = () => box(100, 40);
+    // The scroll moved two rows of 18 px above the region.
+    for (const [i, row] of [...region.querySelectorAll<HTMLElement>("[data-line]")].entries()) row.getBoundingClientRect = () => box(100 + (i - 2) * 18, 18);
+    const lines: (number | undefined)[] = [];
+    const original = tree.blame;
+    tree.blame = (inspection, line) => (lines.push(line), original(inspection, line));
+    await click(blame);
+    await settle();
+    expect([lines, reads("readBlame").length]).toEqual([[3], 1]);
+  });
+
   test("link: the target as text; Blame stays available", async () => {
     const { content, blame } = await pick(withFile("link", { content: b64("docs/changes.md"), lines: 1 }), "CHANGELOG.md, link");
     expect([...content.querySelectorAll(".select-text")].map(text)).toEqual(["docs/changes.md"]);

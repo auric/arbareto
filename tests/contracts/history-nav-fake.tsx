@@ -32,7 +32,7 @@ export async function mountNav(options: FakeOptions) {
   await act(async () =>
     root.render(
       <HistoryFrame active onNavigate={(direction) => void (direction === "back" ? view.back() : view.forward())}>
-        <HistoryList view={view} entries={[]} density="compact" profile="wide" onSelect={() => {}} onScope={(scope) => void view.setScope(scope)} />
+        <HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={(scope) => void view.setScope(scope)} />
         <div data-section="commitDetails" tabIndex={-1}>
           <button type="button">Details link</button>
           <div data-slot="changed-files" tabIndex={0}>

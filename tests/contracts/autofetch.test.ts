@@ -246,6 +246,18 @@ describe("data-model §2 schedule", () => {
     expect(s.entry?.due).toBe(30 * MIN);
   });
 
+  test("the interval counts from the end of a fetch, not from its start", async () => {
+    const { clock, s } = make((self) => {
+      void clock.advance(2 * MIN);
+      self.fetchEnded("r1");
+      return "done";
+    });
+    s.configure(on);
+    s.setTarget("r1");
+    await clock.advance(15 * MIN);
+    expect(s.entry?.due).toBe(32 * MIN);
+  });
+
   test("a new interval counts from the same base", async () => {
     const { clock, runs, s } = make();
     s.configure(on);

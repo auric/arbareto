@@ -65,7 +65,7 @@ describe("contract Δ2 payloads", () => {
 
 describe("contract Δ3 refusal reasons", () => {
   test("each reason of contracts/operations.md parses, with its own field", () => {
-    for (const reason of ["url-control", "url-option", "url-password", "url-user-info", "path", "branch", "gitmodules-changed", "tracked", "ignored", "name-taken", "staged", "moved", "local-changes", "no-entry", "nested", "git-directory", "gitdir-config", "update-mode", "limit", "inactive", "active", "folder-exists", "active-value", "remote-config"]) {
+    for (const reason of ["url-control", "url-option", "url-password", "url-user-info", "path", "branch", "gitmodules-changed", "tracked", "ignored", "name-taken", "staged", "moved", "local-changes", "no-entry", "nested", "git-directory", "gitdir-config", "update-mode", "limit", "inactive", "active", "folder-exists", "active-value", "remote-config", "inside-submodule", "folder-not-empty", "programs", "path-link"]) {
       expect({ reason, ok: ok(envelope.ReviewWorkbenchResult, { reason }) }).toEqual({ reason, ok: true });
     }
     expect(ok(envelope.ReviewWorkbenchResult, { reason: "unpushed", count: 2 })).toBe(true);

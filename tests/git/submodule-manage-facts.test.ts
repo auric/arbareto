@@ -2,14 +2,14 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 025 T004: the Git facts of research.md R1 and R2 (submodule add). Each fact prints its OBSERVATION line with the Git version.
-// Every repository is a local scratch fixture with an owned global file. No case uses the network.
+// Every repository is a local scratch fixture with an owned global file. The http case uses a loopback server.
 
 import { describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
-import { FIXTURE_GLOBAL_CONFIG, useFixtureRoot } from "./fixture-root";
-import { GIT } from "./git-binary";
+import { FIXTURE_GLOBAL_CONFIG, fixtureEnv, useFixtureRoot } from "./fixture-root";
+import { fixtureGitPath, GIT } from "./git-binary";
 import { gitVersion } from "./history-diff-fixtures";
 import { caseTest, type Capability } from "./service-harness";
 import { bytesBelow, CORE, g, probeGit, subDir, world } from "./submodule-manage-harness";
@@ -79,18 +79,53 @@ describe("T004 research.md R1: submodule add", () => {
     const other = g(w, linked, ["rev-parse", "--path-format=absolute", "--git-path", `modules/${CORE}`]).trim();
     const gitDir = g(w, subDir(w), ["rev-parse", "--path-format=absolute", "--git-dir"]).trim();
     observe("git-path in the main worktree equals the submodule Git folder", main === gitDir);
-    observe("git-path in a linked worktree is below its own Git folder", other.includes("/worktrees/linked/modules/"));
-    expect([main === gitDir, other.includes("/worktrees/linked/modules/")]).toEqual([true, true]);
+    g(w, linked, ["submodule", "update", "--init", "-q"]);
+    const linkedGitDir = g(w, join(linked, ...CORE.split("/")), ["rev-parse", "--path-format=absolute", "--git-dir"]).trim();
+    observe("git-path in a linked worktree is below its own Git folder and equals the submodule Git folder", [other.includes("/worktrees/linked/modules/"), other === linkedGitDir]);
+    expect([main === gitDir, other.includes("/worktrees/linked/modules/"), other === linkedGitDir]).toEqual([true, true, true]);
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "a parent-local url.<base>.insteadOf and other clone settings", NONE, () => {
+  caseTest(TASK, "a parent-local url.<base>.insteadOf does not apply to the clone", NONE, () => {
     const w = world("f025-r1-insteadof", { checkout: false });
     g(w, w.sup.dir, ["config", "--local", `url.${w.root.replaceAll("\\", "/")}/missing/.insteadOf`, w.solo.url.slice(0, w.solo.url.lastIndexOf("/") + 1)]);
     const r = probeGit(w, w.sup.dir, ["submodule", "add", "--", w.solo.url, "libs/new"]);
     const url = g(w, w.sup.dir, ["config", "--local", "submodule.libs/new.url"], [0, 1]).trim();
     observe("add with a parent-local insteadOf that names a missing folder: exit, settings URL kept as typed", [r.code, url === w.solo.url]);
-    observe("core.sshCommand, http.*, credential.* of the parent in the clone", "not probed: needs an ssh or http endpoint");
+    expect([r.code, url === w.solo.url]).toEqual([0, true]);
   }, TIMEOUT_MS);
+
+  // The global row is the control: the same three settings reach the clone from the global file.
+  for (const [scope, applies] of [["parent-local", false], ["global", true]] as const) {
+    caseTest(TASK, `${scope} http.extraHeader, credential.helper, and core.sshCommand ${applies ? "reach" : "do not reach"} the clone`, NONE, async () => {
+      const w = world(`f025-r1-clone-${scope}`, { checkout: false });
+      const marker = (name: string) => join(w.root, name).replaceAll("\\", "/");
+      const headers: (string | null)[] = [];
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+          headers.push(request.headers.get("x-probe"));
+          return new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Basic realm="probe"' } });
+        },
+      });
+      try {
+        const file = applies ? ["--file", w.env.GIT_CONFIG_GLOBAL] : ["--local"];
+        g(w, w.sup.dir, ["config", ...file, "http.extraHeader", "X-Probe: yes"]);
+        g(w, w.sup.dir, ["config", ...file, "credential.helper", `!printf x >> '${marker("helper.marker")}'; false`]);
+        g(w, w.sup.dir, ["config", ...file, "core.sshCommand", `printf x >> '${marker("ssh.marker")}'; false`]);
+        // The server runs in this process, so the Git process must not block it.
+        // `core.sshCommand` wins over `GIT_SSH`. The missing `GIT_SSH` program keeps the other case off the network.
+        const add = (url: string, path: string) =>
+          Bun.spawn([fixtureGitPath(GIT!), "submodule", "add", "--", url, path], { cwd: w.sup.dir, env: fixtureEnv({ ...w.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH: join(w.root, "no-ssh") }), stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 60_000 }).exited;
+        const exits = [await add(`http://127.0.0.1:${server.port}/solo.git`, "libs/http"), await add("ssh://probe.invalid/solo.git", "libs/ssh")];
+        const seen = { header: headers.includes("yes"), helper: size(marker("helper.marker")) > 0, ssh: size(marker("ssh.marker")) > 0 };
+        observe(`${scope} http.extraHeader, credential.helper, core.sshCommand in the clone: add exits, requests, seen`, [exits, headers.length > 0, seen]);
+        expect({ exits, requested: headers.length > 0, seen }).toEqual({ exits: [128, 128], requested: true, seen: { header: applies, helper: applies, ssh: applies } });
+      } finally {
+        await server.stop(true);
+      }
+    }, TIMEOUT_MS);
+  }
 
   caseTest(TASK, "a parent-local clean filter of .gitmodules runs in add", NONE, () => {
     const w = world("f025-r1-filter", { checkout: false });

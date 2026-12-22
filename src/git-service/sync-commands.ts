@@ -164,15 +164,18 @@ export function upstreamArgs(branch: string, remote: string, dst: string, rebase
   return rebase ? [...writes, [L, "config", "--local", "--", `branch.${branch}.rebase`, "true"]] : writes;
 }
 
-export function fastForwardArgs(upstreamRef: string): string[] {
-  return [L, "merge", "--ff-only", "--no-autostash", ref(upstreamRef)];
+// git-merge(1) `--no-overwrite-ignore`: a fast-forward stops at an ignored file that it would replace. Git ignores the option in a real merge.
+const keepIgnored = (guard: boolean) => (guard ? ["--no-overwrite-ignore"] : []);
+
+export function fastForwardArgs(upstreamRef: string, guard = false): string[] {
+  return [L, "merge", "--ff-only", "--no-autostash", ...keepIgnored(guard), ref(upstreamRef)];
 }
 
 // Plan.md D6: the `pull.ff` option that Git's pull passes, or none.
 // O-3 and feature 004 plan.md D5: `--no-log -m` passes the `fmt-merge-msg` preview, because `merge.log` appends a shortlog to an explicit message. Null: Git's own default message.
-export function mergeArgs(upstreamRef: string, ff: "--ff" | "--no-ff" | null, message: string | null): string[] {
+export function mergeArgs(upstreamRef: string, ff: "--ff" | "--no-ff" | null, message: string | null, guard = false): string[] {
   if (ff !== null && ff !== "--ff" && ff !== "--no-ff") throw new TypeError("ff option refused");
-  return [L, "merge", "--no-edit", "--no-autostash", ...(ff === null ? [] : [ff]), ...(message === null ? [] : ["--no-log", "-m", item(message)]), ref(upstreamRef)];
+  return [L, "merge", "--no-edit", "--no-autostash", ...keepIgnored(guard), ...(ff === null ? [] : [ff]), ...(message === null ? [] : ["--no-log", "-m", item(message)]), ref(upstreamRef)];
 }
 
 // Feature 004 plan.md D5: stdin holds the `merge_name` line of builtin/merge.c for the merged ref.

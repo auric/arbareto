@@ -232,6 +232,7 @@ describe("contract Δ3 payloads", () => {
       { action: "pull" },
       { action: "pull", mode: "rebase" },
       { action: "pull", mode: "merge" },
+      { action: "integrate" },
       { action: "integrate", mode: "rebase" },
       { action: "integrate", mode: "merge" },
       { action: "push" },
@@ -255,7 +256,7 @@ describe("contract Δ3 payloads", () => {
       { action: "fetch-all", remote: "origin" },
       { action: "pull", mode: "squash" },
       { action: "pull", mode: null },
-      { action: "integrate" },
+      { action: "integrate", mode: null },
       { action: "push", destination: { remote: "origin", branch: "main" } },
       { action: "push", destination: { remote: "origin", branch: "", setUpstream: false } },
       { action: "push", destination: { remote: "origin", branch: "main", setUpstream: false, force: true } },
@@ -438,6 +439,15 @@ describe("contract Δ3 results", () => {
     expect(ok(R, { action: "fetch", plan: plan() })).toBe(false);
   });
 
+  test("only an integrate plan names the files that Git replaces", () => {
+    const R = C.ReviewSyncResult;
+    for (const fields of [{ ignoredReplaced: 1 }, { laterUnchecked: true }, { ignoredReplaced: 2, laterUnchecked: true }]) {
+      expect(ok(R, { action: "integrate", plan: plan(fields), syncReviewToken: id() })).toBe(true);
+      expect(ok(R, { action: "pull", plan: plan(fields), syncReviewToken: id() })).toBe(false);
+    }
+    for (const fields of [{ ignoredReplaced: 0 }, { laterUnchecked: false }]) expect(ok(R, { action: "integrate", plan: plan(fields), syncReviewToken: id() })).toBe(false);
+  });
+
   // Data-model §2 names the field `operationState`. Data-model §6: the `sync` result names the mode source, not the plan.
   test("the plan names operationState and holds no modeSource", () => {
     const R = C.ReviewSyncResult;
@@ -550,6 +560,7 @@ describe("contract Δ3 results", () => {
       { state: "none" },
       { state: "up-to-date" },
       { state: "mode-required" },
+      { state: "review-required" },
       { state: "done" },
       { state: "stopped", operation: "rebasing", unmerged: 2 },
       { state: "refused", outputTail: "error: Your local changes would be overwritten\n" },

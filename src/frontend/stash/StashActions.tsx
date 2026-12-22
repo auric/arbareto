@@ -21,6 +21,7 @@ import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { UNCHECKED } from "../sync/conflict-texts";
 import { stashOutcome, withLock, type StashAction, type StashOutcome, type StashRunFacts } from "./outcome";
 import type { StashEntry, StashList } from "./StashesGroup";
 import { APPLY, BRANCH, DROP, MENU, OUTCOME, REFUSAL, RUN_TEXTS } from "./texts";
@@ -32,7 +33,7 @@ type Target = { repositoryId: string; repositoryGeneration: number };
 type Payload = Parameters<Bridge["reviewWorkbench"]>[1];
 export type InTheWay = { paths: string[]; more: number };
 /** The reviewed plan (data-model §6). The title, the entry line, and the outcome texts read `selector` and `message`. */
-type Plan = { selector: string; message: string; localChanges: boolean; start: string | undefined; ignoredReplaced: number };
+type Plan = { selector: string; message: string; localChanges: boolean; start: string | undefined; ignoredReplaced: number; laterUnchecked: boolean };
 
 type Overlay =
   | { kind: "apply"; pop: boolean; entry: StashEntry; anchor: Element | null; restoreIndex: boolean; token: string | null; plan: Plan | null; refusal: string | null; staged: boolean; inTheWay: InTheWay | null }
@@ -60,7 +61,7 @@ function reviewedOf(response: BridgeResponse): { plan: Plan; token: string } | n
   const r = isObject(response.result) ? response.result : {};
   const p = isObject(r.plan) ? r.plan : {};
   if (response.state !== "succeeded" || typeof r.workbenchToken !== "string" || typeof p.selector !== "string" || typeof p.message !== "string") return null;
-  return { token: r.workbenchToken, plan: { selector: p.selector, message: p.message, localChanges: p.localChanges === true, start: typeof p.start === "string" ? p.start : undefined, ignoredReplaced: typeof p.ignoredReplaced === "number" ? p.ignoredReplaced : 0 } };
+  return { token: r.workbenchToken, plan: { selector: p.selector, message: p.message, localChanges: p.localChanges === true, start: typeof p.start === "string" ? p.start : undefined, ignoredReplaced: typeof p.ignoredReplaced === "number" ? p.ignoredReplaced : 0, laterUnchecked: p.laterUnchecked === true } };
 }
 export const inTheWayOf = (response: BridgeResponse): InTheWay | null => {
   const r = isObject(response.result) ? response.result : {};
@@ -262,7 +263,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     const mine = ++seq.current;
     const open = () => seq.current === mine;
     const { entry, name, token } = o;
-    const { ignoredReplaced } = o.plan;
+    const { ignoredReplaced, laterUnchecked } = o.plan;
     setOverlay({ ...o, pending: true, nameRefusal: null, failure: null });
     const facts: StashRunFacts = { oid: entry.oid, selector: o.plan.selector, branch: name, ...(o.plan.start === undefined ? {} : { start: o.plan.start }) };
     const runWith = (workbenchToken: string, onProgress: OnProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken, start: true, name }, onProgress);
@@ -274,8 +275,8 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
       const again = await reviewHere(target, (now) => bridge.reviewWorkbench(now, { action: "stash-branch", stash: entry.oid, name: null }), WORKBENCH_TRUST["stash-branch"], askTrust);
       if (again === null) return first;
       const reviewed = reviewedOf(again);
-      // A count that the popover did not show needs another confirm.
-      if (!open() || reviewed === null || reviewed.plan.ignoredReplaced !== ignoredReplaced) {
+      // A sentence that the popover did not show needs another confirm.
+      if (!open() || reviewed === null || reviewed.plan.ignoredReplaced !== ignoredReplaced || reviewed.plan.laterUnchecked !== laterUnchecked) {
         stopped = again;
         return first;
       }
@@ -446,7 +447,12 @@ function Refusal({ text }: { text: string }) {
   );
 }
 
-const Replaced = ({ plan }: { plan: Plan | null }) => (plan === null || plan.ignoredReplaced === 0 ? null : <p>{APPLY.ignoredReplaced(plan.ignoredReplaced)}</p>);
+const Replaced = ({ plan }: { plan: Plan | null }) => (
+  <>
+    {plan === null || plan.ignoredReplaced === 0 ? null : <p>{APPLY.ignoredReplaced(plan.ignoredReplaced)}</p>}
+    {plan?.laterUnchecked ? <p>{UNCHECKED}</p> : null}
+  </>
+);
 
 type PopoverParts = { finalFocus(): HTMLElement | boolean; onConfirm(): void; onCancel(): void };
 

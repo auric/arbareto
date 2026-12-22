@@ -9,21 +9,26 @@ import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runn
 import { stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
-import { assumedOf, discardCandidates, GITLINK, ignoreRead, IN_THE_WAY_PATHS, inTheWay, leadingFolders, nestedVerdict, pathFacts, sortFacts, untrackedOf, type DiscardCandidates, type RawRecord } from "./switch-check";
+import { assumedOf, discardCandidates, GITLINK, ignoreRead, IN_THE_WAY_PATHS, inTheWay, leadingFolders, nestedVerdict, pathFacts, rawRecords, sortFacts, untrackedOf, type DiscardCandidates, type RawRecord } from "./switch-check";
 import { withoutCaseTwins } from "./sync-parsers";
-import { readOut } from "./sync-review";
-import { anyCaseArgs, assumedArgs, pickedPathsArgs, stagesArgs } from "./workbench-commands";
+import { readOut, stepTree } from "./sync-review";
+import { anyCaseArgs, assumedArgs, changedPathsArgs, pickedPathsArgs, stagesArgs } from "./workbench-commands";
 
 const MALFORMED = { code: "MALFORMED_GIT_OUTPUT" } as const;
 const LISTING_LIMIT = { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" } as const;
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
 // The ignored files that Git replaces. The plan shows the count, and the bound also holds a digest of the paths. No file gives an empty digest.
+// `unchecked`: the step can also replace files that the count does not hold.
 export interface Ignored {
   ignored: number;
   digest: string;
+  unchecked?: true;
 }
 export const NONE_IGNORED: Ignored = { ignored: 0, digest: "" };
+// The plan fields. A plan with neither field asks nothing, and its step runs with `--no-overwrite-ignore` where Git has that option.
+export const ignoredPlan = ({ ignored, unchecked }: Ignored): { ignoredReplaced?: number; laterUnchecked?: true } => ({ ...(ignored === 0 ? {} : { ignoredReplaced: ignored }), ...(unchecked === undefined ? {} : { laterUnchecked: unchecked }) });
+export const asks = (x: Ignored): boolean => x.ignored > 0 || x.unchecked === true;
 const ignoredOf = (ignored: number, paths: readonly string[]): Ignored => (ignored === 0 ? NONE_IGNORED : { ignored, digest: sha256(Buffer.from(paths.join("\0"), "latin1")) });
 
 // Contract §6 command-line bound: each `ls-files` batch fits WINDOWS_COMMAND_LINE_UNITS under the measure of its route.
@@ -80,25 +85,78 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
   if (verdict === "failed") return { code: "GIT_FAILED" };
   if (verdict !== null) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...verdict } };
   // Git replaces each ignored file below an ignored folder, so a folder counts its listed files and not itself.
-  const below = await replacedOnly(ctx, { paths: sorted.folders, writes: c.writes });
+  const below = await replacedOnly(ctx, { paths: sorted.folders, writes: c.writes }, "refuse");
   if (!("value" in below)) return below;
   return { value: ignoredOf(countFolders ? ordered.length - sorted.folders.length + below.value.ignored : ordered.length, [...ordered, below.value.digest]) };
 }
 
 // The ignored files at the candidates, for a step where Git itself refuses an untracked file.
 // Feature 010 research.md R2 P18: Git deletes a nested repository in an ignored folder in the way, so it is no replaceable file. The same holds for a submodule.
-async function replacedOnly(ctx: ObserveContext, c: DiscardCandidates): Promise<Fact<Ignored> | Refused> {
+// An undecided folder refuses, or the review asks. With `guard`, the step runs with `--no-overwrite-ignore`, so Git keeps the files there. A counted file turns that option off.
+type Undecided = "refuse" | "ask" | "guard";
+async function replacedOnly(ctx: ObserveContext, c: DiscardCandidates, undecided: Undecided): Promise<Fact<Ignored> | Refused> {
   const found = await replacedAt(ctx, c, new Set());
   if (!("value" in found)) return found;
   const { repositories, undecidedAt, ignored, digest } = found.value;
-  const blocked = repositories ?? undecidedAt;
-  return blocked === null ? { value: { ignored, digest } } : { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...blocked } };
+  const blocked = repositories ?? (undecided === "refuse" ? undecidedAt : null);
+  if (blocked !== null) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...blocked } };
+  const unchecked = undecidedAt !== null && (undecided === "ask" || ignored > 0);
+  return { value: { ignored, digest, ...(unchecked ? { unchecked } : {}) } };
 }
 
 // `written`: the `--raw` records of the files that the step writes.
-export function replacedBy(ctx: ObserveContext, written: readonly RawRecord[]): Promise<Fact<Ignored> | Refused> {
+export function replacedBy(ctx: ObserveContext, written: readonly RawRecord[], undecided: "ask" | "guard"): Promise<Fact<Ignored> | Refused> {
   const paths = new Set(written.flatMap((x) => [x.path, ...leadingFolders(x.path)]));
-  return replacedOnly(ctx, { paths: [...paths], writes: new Set(written.filter((x) => x.dstMode !== GITLINK).map((x) => x.path)) });
+  return replacedOnly(ctx, { paths: [...paths], writes: new Set(written.filter((x) => x.dstMode !== GITLINK).map((x) => x.path)) }, undecided);
+}
+
+// Feature 004 spec FR-011 and plan.md D3, Keep. git-read-tree(1) "Two Tree Merge": Git refuses each changed file that HEAD holds. So only a path that HEAD does not hold as a file is a candidate.
+// `from` is HEAD, or the empty tree without a commit (builtin/checkout.c `merge_working_tree`). `target` is the commit or the tree that the step checks out.
+export async function keepCheck(ctx: ObserveContext, from: string, target: string, undecided: "ask" | "guard"): Promise<Fact<Ignored> | Refused> {
+  const of = ctx.workspace.objectFormat;
+  const read = await readOut(ctx, [...changedPathsArgs(from, target, of), "--diff-filter=AT"], STATUS_LISTING_BYTES);
+  if ("limited" in read) return LISTING_LIMIT;
+  if (!("value" in read)) return read;
+  const records = rawRecords(read.value, of);
+  return records === "malformed" ? MALFORMED : replacedBy(ctx, records.filter((x) => x.srcMode === "000000" || x.srcMode === GITLINK), undecided);
+}
+
+// `paths`: index paths with the skip-worktree bit that a merge writes. With `sparse.expectFilesOutsideOfPatterns`, Git's merge does not check the file there. So a file at such a path refuses.
+export async function outsideCheck(ctx: ObserveContext, paths: readonly string[]): Promise<Fact<null> | Refused> {
+  const known = await pathFacts(ctx, paths);
+  if (!("value" in known)) return known;
+  const present = paths.filter((_, n) => known.value.facts[n]!.kind !== "absent");
+  if (present.length === 0) return { value: null };
+  return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: present.slice(0, IN_THE_WAY_PATHS).map((path) => known.value.texts.get(path)!), more: Math.max(0, present.length - IN_THE_WAY_PATHS) } };
+}
+
+// Feature 003 FR-027 and feature 004 FR-022: what a merge of `theirs` into HEAD replaces with no word. merge-ort.c `checkout`: a merge checks out its result tree from HEAD, as a switch does.
+// `ancestor`: `theirs` holds each commit of HEAD, so its tree is the result. `fastForward`: Git honors `--no-overwrite-ignore` only then. `ort`: no configuration names another strategy, whose files no read gives.
+export async function mergeCheck(ctx: ObserveContext, head: string, theirs: { ref: string; oid: string }, ancestor: boolean, fastForward: boolean, ort: boolean): Promise<Fact<Ignored> | Refused> {
+  const guarded = fastForward && ort;
+  const found = await (async (): Promise<Fact<Ignored> | Refused> => {
+    if (ancestor) return keepCheck(ctx, head, theirs.oid, guarded ? "guard" : "ask");
+    // merge-ort.c `unique_path`: the name of a file beside a folder holds the ref of the argv, so this read takes the same ref.
+    const merged = await stepTree(ctx, null, theirs.ref);
+    if (!("value" in merged)) return merged;
+    if (merged.value === null) return { value: { ...NONE_IGNORED, unchecked: true } };
+    const { tree, entries } = merged.value;
+    if (entries.length > 0) {
+      const conflicts = new Set(entries.map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+      const tags = await readOut(ctx, assumedArgs(), STATUS_LISTING_BYTES);
+      if ("limited" in tags) return LISTING_LIMIT;
+      if (!("value" in tags)) return tags;
+      const sparse = assumedOf(tags.value, "sS");
+      if (sparse === "malformed") return MALFORMED;
+      const outside = await outsideCheck(ctx, sparse.filter((path) => conflicts.has(path)));
+      if (!("value" in outside)) return outside;
+    }
+    return keepCheck(ctx, head, tree, "ask");
+  })();
+  // A bound of the check must not refuse a merge that Git can do.
+  const bounded = ("code" in found && found.code === "OUTPUT_LIMIT") || ("refused" in found && found.refused !== "UNTRACKED_IN_WAY");
+  if (bounded) return { value: guarded ? NONE_IGNORED : { ...NONE_IGNORED, unchecked: true } };
+  return ort || !("value" in found) ? found : { value: { ...found.value, unchecked: true } };
 }
 
 interface Replaced extends Ignored {

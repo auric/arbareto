@@ -19,7 +19,7 @@ import { createCollector, firstEnd, isChannelPath, isDeadlineStop, settleSteps }
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
-import { inTheWayCheck, replacedCheck } from "./in-the-way";
+import { ignoredPlan, inTheWayCheck, mergeCheck, NONE_IGNORED, replacedCheck, type Ignored } from "./in-the-way";
 import { isMissing, latin1 } from "./read-steps";
 import { markerPlan, planFor, readBounded, type PlanMeta } from "./rebase-state";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
@@ -28,7 +28,8 @@ import type { Head, OperationState } from "./snapshot";
 import { parseIndexListing, type WorkspaceReader } from "./status";
 import { GITLINK, IN_THE_WAY_PATHS, pathFacts } from "./switch-check";
 import { commitParentsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stdinConfigArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
-import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasNoUpstream, holdsExec, invalidRemoteValue, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PushDestination } from "./sync-parsers";
+import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasNoUpstream, holdsExec, invalidRemoteValue, mergeFfEntry, mergesWithOrt, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PullDecision, type PushDestination } from "./sync-parsers";
+import { count } from "./sync-integrate";
 import { applyHooks, parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
 import { indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
 import { parseTrackedStatus, statusRecords, unstagedRecords } from "./workbench-parsers";
@@ -87,9 +88,11 @@ export interface SyncBinding {
   quit?: true;
   // Feature 017 contract Δ4, `skip` and `abort`: the byte paths of `discardedPaths`.
   discards?: string[];
-  // Feature 010 FR-044 and feature 017 contract Δ4, `skip`, `abort`, and `continue`: the ignored files that the action replaces.
+  // Feature 010 FR-044 and feature 017 contract Δ4, `skip`, `abort`, and `continue`, and FR-027, `integrate`: the ignored files that the action replaces.
   ignoredReplaced?: number;
-  // Feature 017 contract Δ4, `skip` and `continue`: no fact names all files that the later steps write.
+  // `integrate`: the digest of their paths.
+  ignoredDigest?: string;
+  // Feature 017 contract Δ4, `skip` and `continue`, and FR-027, `integrate`: no fact names all files that the steps write.
   laterUnchecked?: true;
   // Feature 017 research.md D-6, `skip` and `abort`: each path of `diff-files --name-only -z` with its file facts and digest.
   files?: { path: string; fact: FileFact }[];
@@ -129,7 +132,7 @@ export type Observation =
   | Stop
   | Failure;
 
-export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "discards" | "ignoredReplaced" | "laterUnchecked" | "quit" | "files" | "todo" | "plan" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
+export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "discards" | "ignoredReplaced" | "ignoredDigest" | "laterUnchecked" | "quit" | "files" | "todo" | "plan" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
 
 const HEADS = "refs/heads/";
 const LF = 0x0a;
@@ -756,6 +759,15 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
 // Data-model §2 `modeConfig`: `decidePull` reads `pull.ff`, `branch.<name>.rebase`, and `pull.rebase`. Git's merge reads `merge.ff`.
 const MODE_KEYS = (branch: string) => ["pull.ff", "pull.rebase", `branch.${branch}.rebase`, "merge.ff"];
 
+// FR-027: what the integrate step of `d` replaces with no word. A rebase gets no check.
+export async function pullCheck(ctx: ObserveContext, d: PullDecision, ahead: number, head: string, theirs: { ref: string; oid: string }, branch: string, entries: readonly ConfigEntry[]): Promise<Awaited<ReturnType<typeof mergeCheck>>> {
+  if (d.kind !== "fast-forward" && d.kind !== "merge") return { value: NONE_IGNORED };
+  // builtin/merge.c: without an option of the pull, `merge.ff` and `branch.<name>.mergeoptions` can ask for a real merge.
+  const mergeOptions = `branch.${branch}.mergeoptions`;
+  const own = parseMaybeBool(mergeFfEntry(entries)?.value ?? "true") === 0 || entries.some((e) => e.key === mergeOptions);
+  return mergeCheck(ctx, head, theirs, ahead === 0, d.kind === "fast-forward" || (ahead === 0 && (d.ff === "--ff" || (d.ff === null && !own))), mergesWithOrt(entries, mergeOptions));
+}
+
 // Plan.md D6 step 1 and data-model §6. 001 FR-016 delta: a merge or a rebase in progress refuses pull and integrate first.
 async function observePull(ctx: ObserveContext, payload: Extract<ReviewPayload, { action: "pull" | "integrate" }>, f: { head: Head; state: OperationState; remotes: string[]; entries: readonly ConfigEntry[]; branch: string | null }, bound: (b: Bound) => Observation): Promise<Observation> {
   const { head, state, entries } = f;
@@ -791,7 +803,16 @@ async function observePull(ctx: ObserveContext, payload: Extract<ReviewPayload, 
     const value = lastValue(entries, key);
     return value === undefined ? [] : [[key, value]];
   }));
-  return bound({ remotes: [remote], destination: null, lease: null, upstream: { ref: record.upstream, objectId }, modeConfig });
+  let replaced: Ignored = NONE_IGNORED;
+  if (payload.action === "integrate") {
+    const counts = await count(ctx, head.oid, objectId!);
+    if (!("value" in counts)) return counts;
+    const way = await pullCheck(ctx, decidePull({ ...counts.value, branch, mode: payload.mode ?? null, config: entries }), counts.value.ahead, head.oid, { ref: record.upstream, oid: objectId! }, branch, entries);
+    if ("refused" in way) return { refused: way.refused, way: way.result as unknown as { paths: string[]; more: number } };
+    if (!("value" in way)) return way;
+    replaced = way.value;
+  }
+  return bound({ remotes: [remote], destination: null, lease: null, upstream: { ref: record.upstream, objectId }, modeConfig, ...ignoredPlan(replaced), ...(replaced.digest === "" ? {} : { ignoredDigest: replaced.digest }) });
 }
 
 // Contract Δ3 `reviewSync` reads 1 to 8. `list` gives the trust listing: shared or own for a review, own for `sync`.

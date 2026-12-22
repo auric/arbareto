@@ -580,6 +580,14 @@ export function decidePull(input: PullInput): PullDecision {
   return { kind: "merge", ff, source };
 }
 
+// builtin/merge.c `git_merge_config`: `merge.ff` takes a boolean or `only`. Git ignores any other value.
+export const mergeFfEntry = <T extends ConfigValue>(config: readonly T[]): T | undefined => config.findLast((e) => e.key === "merge.ff" && (parseMaybeBool(e.value) >= 0 || e.value === "only"));
+
+// builtin/merge.c `cmd_merge`: `ours` and `subtree` make a real merge also with `--ff-only`, and `git merge-tree` always runs `ort`. `recursive` is `ort` since Git 2.50.
+// `mergeOptions`: the key `branch.<name>.mergeoptions`. The fast-forward options choose no strategy.
+export const mergesWithOrt = (config: readonly ConfigValue[], mergeOptions: string): boolean =>
+  config.every((e) => (e.key === "pull.twohead" ? e.value === "ort" || e.value === "recursive" : e.key !== mergeOptions || (e.value ?? "").split(" ").every((option) => ["--ff", "--no-ff", "--ff-only"].includes(option))));
+
 // Git finds a file with `core.ignoreCase`, so on a file system without case a tracked file answers for a path that differs only in ASCII case (name-hash.c `index_file_exists`). Such a path is no untracked file.
 // `stdout`: `ls-files -z -t --cached --others` of `entries` in any case. `?` marks an untracked file, which counts, as on a file system with case.
 export function withoutCaseTwins(entries: readonly string[], stdout: Uint8Array): string[] | "malformed" {

@@ -82,6 +82,8 @@ const WRITES: [string, string[], string[]][] = [
     [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", `--force-with-lease=refs/heads/trunk:${T}`, "--", "origin", "refs/heads/main:refs/heads/trunk"],
   ],
   ["fast-forward", sync.fastForwardArgs("refs/remotes/origin/main"), [L, "merge", "--ff-only", "--no-autostash", "refs/remotes/origin/main"]],
+  ["guarded fast-forward", sync.fastForwardArgs("refs/remotes/origin/main", true), [L, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "refs/remotes/origin/main"]],
+  ["guarded merge", sync.mergeArgs("refs/remotes/origin/main", null, null, true), [L, "merge", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "refs/remotes/origin/main"]],
   ["merge --ff", sync.mergeArgs("refs/remotes/origin/main", "--ff", null), [L, "merge", "--no-edit", "--no-autostash", "--ff", "refs/remotes/origin/main"]],
   ["merge --no-ff", sync.mergeArgs("refs/remotes/origin/main", "--no-ff", null), [L, "merge", "--no-edit", "--no-autostash", "--no-ff", "refs/remotes/origin/main"]],
   ["merge without ff option", sync.mergeArgs("refs/remotes/origin/main", null, null), [L, "merge", "--no-edit", "--no-autostash", "refs/remotes/origin/main"]],

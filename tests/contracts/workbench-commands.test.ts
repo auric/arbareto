@@ -81,6 +81,7 @@ const STEPS: [string, string[], string[]][] = [
   ["stash drop", wb.stashDropArgs(2), [L, "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{2}"]],
   ["create and switch", wb.createSwitchArgs("fresh", A, "sha1"), [L, "checkout", "--no-recurse-submodules", "-b", "fresh", `${A}^{commit}`, "--"]],
   // Feature 015 T083 (research.md R18 G3): Create branch from stash checks out the raw tree of H.
+  ["guarded create and switch", wb.createSwitchArgs("fresh", A, "sha1", false, true), [L, "checkout", "--no-recurse-submodules", "--no-overwrite-ignore", "-b", "fresh", `${A}^{commit}`, "--"]],
   ["create and switch without replace refs", wb.createSwitchArgs("fresh", A, "sha1", true), [L, "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", "fresh", `${A}^{commit}`, "--"]],
   ["create", wb.createArgs("fresh", A, "sha1"), [L, "branch", "--end-of-options", "fresh", `${A}^{commit}`]],
   ["rename", wb.renameArgs("old/name", "new/name"), [L, "branch", "-m", "--end-of-options", "old/name", "new/name"]],
@@ -134,7 +135,7 @@ describe("workbench argv vectors", () => {
 
   test("every checkout step has --no-recurse-submodules", () => {
     const checkouts = STEPS.filter(([, args]) => args.includes("checkout"));
-    expect(checkouts.length).toBe(10);
+    expect(checkouts.length).toBe(11);
     for (const [, args] of checkouts) expect(args).toContain("--no-recurse-submodules");
   });
 

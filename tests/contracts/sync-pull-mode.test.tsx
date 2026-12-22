@@ -44,6 +44,47 @@ async function modeRequired(world = createWorld()) {
   return double;
 }
 
+// A pull whose integration would replace files of the user: its fetch ended, and Git did not merge.
+async function reviewRequired(mode: "merge" | null, plan: Record<string, unknown>) {
+  const double = await mountWorkbench(workbench, createWorld());
+  await click(document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!);
+  await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode }, syncReviewToken: TOKEN }));
+  await answer(double.pending("sync"), succeeded(pullResult({ state: "review-required" }, null)));
+  const review = double.pending("reviewSync")!;
+  expect(review.args[1]).toEqual({ action: "integrate", ...(mode === null ? {} : { mode }) });
+  await answer(review, succeeded({ action: "integrate", plan: { remotes: ["origin"], mode, upstream: { ref: "refs/remotes/origin/main", objectId: oid(3) }, ...plan }, syncReviewToken: TOKEN_2 }));
+  await settle();
+  return double;
+}
+
+describe("a pull that would replace ignored files (FR-027)", () => {
+  test("it asks after the fetch, Cancel has the first focus and starts nothing, and Pull runs the reviewed integration", async () => {
+    for (const mode of ["merge", null] as const) for (const end of ["Cancel", "Pull"]) {
+      const double = await reviewRequired(mode, { ignoredReplaced: 2 });
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(text(dialog)).toContain("Git replaces 2 ignored files with the files of origin/main.");
+      expect(text(document.activeElement!)).toBe("Cancel");
+      expect(double.count("sync")).toBe(1);
+      expect(status()).toContain("Pull fetched. The current branch did not change.");
+      await click(button(end, dialog));
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(double.count("sync")).toBe(end === "Pull" ? 2 : 1);
+      if (end === "Pull") {
+        expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN_2, start: true });
+        await answer(double.pending("sync"), done("integrate", null));
+        expect(status()).toContain("Pull completed");
+      }
+      await unmountAll();
+    }
+  });
+
+  test("files that the user removed in the meantime need no question", async () => {
+    const double = await reviewRequired(null, {});
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN_2, start: true });
+  });
+});
+
 describe("pull mode choice (FR-027)", () => {
   test("integration mode-required shows the question with Rebase and Merge, and states that no configuration changes", async () => {
     await modeRequired();

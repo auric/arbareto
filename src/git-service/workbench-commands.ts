@@ -451,8 +451,8 @@ export function stashApplyStatusArgs(): string[] {
 }
 
 // Feature 015 research.md R18 G3: `noReplace` checks out the tree that `stash apply --no-replace-objects` reads.
-export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat, noReplace = false): string[] {
-  return [L, ...(noReplace ? ["--no-replace-objects"] : []), "checkout", "--no-recurse-submodules", "-b", named(name), exactCommit(start, objectFormat), "--"];
+export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat, noReplace = false, guard = false): string[] {
+  return [L, ...(noReplace ? ["--no-replace-objects"] : []), "checkout", "--no-recurse-submodules", ...keepIgnored(guard), "-b", named(name), exactCommit(start, objectFormat), "--"];
 }
 
 export function createArgs(name: string, start: string, objectFormat: ObjectFormat): string[] {
@@ -499,8 +499,9 @@ export function removeBranchSectionArgs(branch: string): string[] {
 export type MergeChoice = { result: "merge"; noFastForward: boolean; noCommit: boolean; message: string } | { result: "squash" };
 
 // Plan.md D5 and research.md R21 F12, F30: a merge commit always passes `--no-log -m`. Git ignores `-m` with `--squash`.
-export function mergeArgs(sourceRef: string, choice: MergeChoice): string[] {
-  const end = ["--end-of-options", localOrRemote(sourceRef)];
+// `guard`: Git honors `--no-overwrite-ignore` only when the merge can fast-forward.
+export function mergeArgs(sourceRef: string, choice: MergeChoice, guard = false): string[] {
+  const end = [...keepIgnored(guard), "--end-of-options", localOrRemote(sourceRef)];
   if (choice?.result === "squash") return [L, "merge", "--no-autostash", "--no-edit", "--squash", ...end];
   if (choice?.result !== "merge") throw new TypeError("merge result refused");
   const flags = [...(choice.noFastForward ? ["--no-ff"] : []), ...(choice.noCommit ? ["--no-commit"] : [])];

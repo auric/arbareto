@@ -272,11 +272,13 @@ describeGit("merge and rebase (T023)", () => {
         const response = await runWb(service, r, review.workbenchToken);
         expect({ label, ...outcome(response) }).toEqual({ label, ...SUCCEEDED });
         const squash = options?.result === "squash";
+        // git-merge(1): only a fast-forward honors this option.
+        const guard = name === "merge-ff" && options?.noFastForward !== true ? ["--no-overwrite-ignore"] : [];
         // Git's own merge writes the preview without its final LF into MERGE_MSG, so the `-m` item holds no final LF.
         const message = squash ? [] : ["--no-log", "-m", review.plan.preview!.replace(/\n$/, "")];
         expect({ label, calls: integrateCalls(service, from).map((c) => c.arguments) }).toEqual({
           label,
-          calls: [[L, "merge", "--no-autostash", "--no-edit", ...flags, ...message, "--end-of-options", "refs/heads/topic"]],
+          calls: [[L, "merge", "--no-autostash", "--no-edit", ...flags, ...message, ...guard, "--end-of-options", "refs/heads/topic"]],
         });
       });
       own(h, git.repo, ["merge", "--no-edit", ...flags, "topic"]);
@@ -855,7 +857,8 @@ describeGit("merge and rebase (T023)", () => {
     });
     own(h, git.repo, ["merge", "--no-edit", "topic"]);
     const runs = (h.read(log)?.toString("utf8") ?? "").split("\n").filter((l) => l !== "").length;
-    expect({ runs, state: stateOf(h, app.repo) }).toEqual({ runs: 1, state: stateOf(h, git.repo) });
+    // `git merge-tree` of the review, and of the review again before the run, also runs the driver (plan.md D5).
+    expect({ runs, state: stateOf(h, app.repo) }).toEqual({ runs: 3, state: stateOf(h, git.repo) });
   }, TIMEOUT_MS);
 
   // ---- Cancel (FR-003, T098) ----

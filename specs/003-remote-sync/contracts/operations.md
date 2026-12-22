@@ -39,7 +39,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
   - `{action: "fetch", remote?}`, where `remote` must be in `git remote`;
   - `{action: "fetch-all"}`;
   - `{action: "pull", mode?: "rebase" | "merge"}`;
-  - `{action: "integrate", mode: "rebase" | "merge"}`;
+  - `{action: "integrate", mode?: "rebase" | "merge"}`. Amended (2026-12-22): without `mode`, the configuration decides, as for `pull`. The plan can hold `ignoredReplaced` (a count above 0) and `laterUnchecked: true`;
   - `{action: "push", destination?: {remote, branch, setUpstream}}`, where `branch` gives `refs/heads/<branch>` that passes `isRefName`;
   - `{action: "force-push"}`, `{action: "abort"}`, `{action: "continue"}`, `{action: "skip"}`.
 - One read slot. Reads, each with `--no-lazy-fetch`, the read ones also with `--no-optional-locks`, and the 30 s deadline:
@@ -93,7 +93,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
     - `upstreamNotSet` does not change the push outcome. A succeeded push stays `succeeded`, and the result holds the Set upstream remedy.
   - pull: the fetch step, then a `for-each-ref --format=%(refname)%00%(objectname)%00%(symref)` listing after the fetch process ends; U is the upstream OID from that listing. HEAD is read again: a HEAD that differs from the bound HEAD gives `STALE_REVIEW`, and no integrate step starts. Then `--no-optional-locks rev-list --left-right --count <HEAD>...<U>` with the 30 s deadline, the data-model §6 decision, then integrate.
   - integrate: the count and the decision without a fetch.
-    - fast-forward: `merge --ff-only --no-autostash <upstream ref>` [`integrate`];
+    - fast-forward: `merge --ff-only --no-autostash <upstream ref>` [`integrate`]. Amended (2026-12-22): this step and the merge step pass `--no-overwrite-ignore` when the plan holds neither `ignoredReplaced` nor `laterUnchecked`;
     - merge: `merge --no-edit --no-autostash [--ff | --no-ff] [--no-log -m <message>] <upstream ref>` [`integrate`]. For a `refs/remotes/` upstream, a read first runs `--no-optional-locks fmt-merge-msg` with stdin `<U>\t\tremote-tracking branch '<short name>' of .` and LF (feature 004 plan.md D5, 004 research F12). `<short name>` is the upstream without `refs/remotes/`. Its exact UTF-8 output is `<message>`. Another upstream form gets no `-m`;
     - rebase: `rebase --no-autostash --fork-point [--rebase-merges] <upstream ref>` [`integrate`].
   - abort: `merge --abort` or `rebase --abort` [`integrate`].

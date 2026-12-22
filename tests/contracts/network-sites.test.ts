@@ -16,16 +16,16 @@ printOrigin("../../src/git-service/update-check.ts", import.meta.dir);
 // A call of `fetch`: a `fetch` identifier that is called, or `fetch` read from a global object. The transpiler drops comments, as in portable-imports.test.ts.
 // A local binding named `fetch` counts too, so a new one fails the test.
 const CALL = /(?<![\w$.])fetch\s*\(|\b(?:globalThis|window|self)\s*\.\s*fetch\b/g;
-const count = (file: string, source: string) => (new Bun.Transpiler({ loader: file.endsWith(".tsx") ? "tsx" : "ts" }).transformSync(source).match(CALL) ?? []).length;
+const count = (file: string, source: string, pattern = CALL) => (new Bun.Transpiler({ loader: file.endsWith(".tsx") ? "tsx" : "ts" }).transformSync(source).match(pattern) ?? []).length;
 
-function sites(dir: string): Record<string, number> {
+function sites(dir: string, pattern = CALL): Record<string, number> {
   const cwd = join(ROOT, "src", dir);
   const found: Record<string, number> = {};
   let scanned = 0;
   for (const file of new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd })) {
     if (file.endsWith(".d.ts")) continue;
     scanned += 1;
-    const n = count(file, readFileSync(join(cwd, file), "utf8"));
+    const n = count(file, readFileSync(join(cwd, file), "utf8"), pattern);
     if (n > 0) found[file.replaceAll("\\", "/")] = n;
   }
   if (scanned === 0) throw new Error(`no source files under src/${dir}`);
@@ -34,6 +34,8 @@ function sites(dir: string): Record<string, number> {
 // 001 T421: the scans run at load, outside the per-test timeout.
 const frontend = sites("frontend");
 const service = sites("git-service");
+// Each use of the name counts: a call, an import, an alias, and a reference.
+const updateCheck = sites("git-service", /\bcheckUpdate\b/g);
 
 test.each([
   ["export const a = (u: string) => fetch(u);", 1],
@@ -51,4 +53,10 @@ test("T020: src/frontend holds no fetch call", () => {
 
 test("T020: src/git-service holds exactly two fetch calls, one in dictionaries.ts and one in update-check.ts", () => {
   expect(service).toEqual({ "dictionaries.ts": 1, "update-check.ts": 1 });
+});
+
+// 018 T051: only the `checkForUpdate` handler of session.ts may call `checkUpdate`. The shell sends that request only when the setting is on (src-tauri/src/update_check.rs).
+test("018 SC-008: session.ts imports checkUpdate and calls it once; no other service file uses it", () => {
+  expect(updateCheck).toEqual({ "session.ts": 2, "update-check.ts": 1 });
+  expect(readFileSync(join(ROOT, "src/git-service/session.ts"), "utf8").match(/^    checkForUpdate: \(request\) => \{\r?\n(?:      .*\r?\n)*?      checkUpdate\(request\.payload, /gm)?.length).toBe(1);
 });

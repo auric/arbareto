@@ -63,7 +63,7 @@ const CHECKOUT_BUTTON = "Check out";
 const CHECKOUT_DONE = (oid: string) => `Checked out ${short(oid)}. HEAD is detached.`;
 const TAG_TITLE = (oid: string) => `Create tag at ${short(oid)}`;
 const TAG_BUTTON = "Create tag";
-const TAG_DONE = (name: string, oid: string) => `Created tag ${name} at ${short(oid)}. Arbareto does not push tags.`;
+const TAG_DONE = (name: string, oid: string) => `Created tag ${name} at ${short(oid)}.`;
 const RESET_TITLE = (oid: string) => `Reset main to ${short(oid)}?`;
 const RESET_BUTTON = "Reset";
 const HARD_BUTTON = "Reset hard…";

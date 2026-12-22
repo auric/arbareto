@@ -51,6 +51,9 @@ function oid(value: string, objectFormat: ObjectFormat): string {
   return value;
 }
 
+// `git checkout`, `git branch`, and `git worktree add -b` match a bare object ID against the ref names first. No ref name holds `^` (git-check-ref-format(1)).
+const exactCommit = (value: string, objectFormat: ObjectFormat): string => `${oid(value, objectFormat)}^{commit}`;
+
 // A full object ID or a full ref name. Neither is a revision expression.
 const rev = (value: string, objectFormat: ObjectFormat): string => (isObjectId(value, objectFormat) ? value : ref(value));
 
@@ -330,7 +333,7 @@ export function trackArgs(name: string, remoteRef: string): string[] {
 }
 
 export function detachArgs(commit: string, objectFormat: ObjectFormat): string[] {
-  return [L, "checkout", "--no-recurse-submodules", "--detach", oid(commit, objectFormat), "--"];
+  return [L, "checkout", "--no-recurse-submodules", "--detach", exactCommit(commit, objectFormat), "--"];
 }
 
 // `target` names the switch target for the stash message.
@@ -418,11 +421,11 @@ export function stashApplyStatusArgs(): string[] {
 
 // Feature 015 research.md R18 G3: `noReplace` checks out the tree that `stash apply --no-replace-objects` reads.
 export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat, noReplace = false): string[] {
-  return [L, ...(noReplace ? ["--no-replace-objects"] : []), "checkout", "--no-recurse-submodules", "-b", named(name), oid(start, objectFormat), "--"];
+  return [L, ...(noReplace ? ["--no-replace-objects"] : []), "checkout", "--no-recurse-submodules", "-b", named(name), exactCommit(start, objectFormat), "--"];
 }
 
 export function createArgs(name: string, start: string, objectFormat: ObjectFormat): string[] {
-  return [L, "branch", "--end-of-options", named(name), oid(start, objectFormat)];
+  return [L, "branch", "--end-of-options", named(name), exactCommit(start, objectFormat)];
 }
 
 // Research.md R21 F29: `branch -m` reads the old name `@` as a branch name.
@@ -489,7 +492,7 @@ export function mergetoolArgs(tool: string, path: string): string[] {
 }
 
 export function worktreeAddNewArgs(name: string, path: string, start: string, objectFormat: ObjectFormat): string[] {
-  return [L, "worktree", "add", "-b", named(name), "--", item(path), oid(start, objectFormat)];
+  return [L, "worktree", "add", "-b", named(name), "--", item(path), exactCommit(start, objectFormat)];
 }
 
 // git-worktree(1) `--track`: the new branch gets the remote-tracking start as its upstream, as git-branch(1) `--track` sets it (research.md R13).

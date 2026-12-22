@@ -365,7 +365,7 @@ describe("Continue and Skip outcomes of an own rebase (plan.md D8, T059)", () =>
         state: "failed-with-effects",
         code: "FAILED_WITH_EFFECTS",
         outcome: "stopped",
-        rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true },
+        rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true, branch: "refs/heads/main" },
         integration: undefined,
       });
       expect(readdirSync(service.runner.rebasePlans).length).toBe(1);

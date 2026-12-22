@@ -423,3 +423,12 @@ describe("exec lines of a rebase todo", () => {
   for (const text of yes) test(`${JSON.stringify(text)} holds an exec line`, () => expect(exec(text)).toBe(true));
   for (const text of no) test(`${JSON.stringify(text)} holds no exec line`, () => expect(exec(text)).toBe(false));
 });
+
+// `String.prototype.replace` reads these texts in a replacement string. A ref name can hold each of them (git-check-ref-format(1)).
+// Control mutation: `trackingOf` passes the name as a string.
+describe("trackingOf keeps the bytes of the name", () => {
+  test.each(["a$&b", "a$$b", "a$`b", "a$'b"])("%s", (name) => {
+    const config = [{ key: "remote.origin.fetch", value: "+refs/heads/*:refs/remotes/origin/*/x" }];
+    expect(sync.trackingOf(config, "origin", `refs/heads/${name}`)).toBe(`refs/remotes/origin/${name}/x`);
+  });
+});

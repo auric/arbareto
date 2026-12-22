@@ -108,11 +108,11 @@ export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
           </span>
         </div>
         <div className="flex items-center gap-2" style={{ paddingLeft: 122 }}>
-          <Button type="submit" disabled={reason !== null} focusableWhenDisabled aria-describedby={reason === null ? undefined : ids.reason}>
-            Push
-          </Button>
           <Button type="button" variant="outline" onClick={onCancel}>
             Cancel
+          </Button>
+          <Button type="submit" disabled={reason !== null} focusableWhenDisabled aria-describedby={reason === null ? undefined : ids.reason}>
+            Push
           </Button>
           {reason === null ? null : (
             <span id={ids.reason} className="text-muted-text">

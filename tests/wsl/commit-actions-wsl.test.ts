@@ -244,7 +244,7 @@ W("T016 FR-020: Check out this commit gives a detached HEAD and equals the distr
     const from = s.runner.calls.length;
     const response = await runToken(s, r, rv.workbenchToken);
     expect({ ...outcome(response), head: response.result!.head }).toEqual({ ...SUCCEEDED, head: { state: "detached", oid: f.c.m2 } });
-    expect(steps(s, from).filter((a) => a[1] === "checkout")).toEqual([[L, "checkout", "--no-recurse-submodules", "--detach", f.c.m2, "--"]]);
+    expect(steps(s, from).filter((a) => a[1] === "checkout")).toEqual([[L, "checkout", "--no-recurse-submodules", "--detach", `${f.c.m2}^{commit}`, "--"]]);
   });
   own(w, o, ["checkout", "-q", "--no-recurse-submodules", "--detach", f.c.m2, "--"]);
   expect(full(w, f.repo)).toEqual(full(w, o));

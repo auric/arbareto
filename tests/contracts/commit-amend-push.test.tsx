@@ -6,13 +6,14 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { commitReviewed, fixtureId } from "./bridge-contract";
 import { oid } from "./sync-fake";
-import { button, click, COMMIT_LABEL, commitWith, failed, HEAD, mountTray, ok, PUSH_LABEL, REPORT, text, unmountTrays } from "./commit-options-fake";
+import { button, click, COMMIT_LABEL, commitWith, failed, HEAD, loadTray, mountTray, ok, PUSH_LABEL, REPORT, text, unmountTrays } from "./commit-options-fake";
 
 // Feature 020 tasks.md T036 (US6). Spec FR-031; plan.md D3, "Texts" (T-amend-push-held, T-amend-push-unknown); contract Δ2.
 // Control mutation: drop `push` from the first `reviewCommit` payload of `activate`.
 
 printOrigin("../../src/frontend/commit/CommitTray.tsx", import.meta.dir);
 registerDom();
+await loadTray();
 
 afterEach(unmountTrays);
 

@@ -928,15 +928,6 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
               ))}
             </ul>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" disabled={reason !== null} focusableWhenDisabled aria-describedby={reason === null ? undefined : reasonId} onClick={() => {
-                  if (reason !== null) return;
-                  update.confirmHosts();
-                  // The focused line leaves the DOM. Plan D15: focus goes to Update submodules.
-                  updateButton.current?.focus();
-                }}
-              >
-                Update anyway
-              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -947,6 +938,15 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
                 }}
               >
                 Cancel
+              </Button>
+              <Button type="button" size="sm" disabled={reason !== null} focusableWhenDisabled aria-describedby={reason === null ? undefined : reasonId} onClick={() => {
+                  if (reason !== null) return;
+                  update.confirmHosts();
+                  // The focused line leaves the DOM. Plan D15: focus goes to Update submodules.
+                  updateButton.current?.focus();
+                }}
+              >
+                Update anyway
               </Button>
             </div>
           </div>

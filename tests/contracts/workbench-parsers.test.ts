@@ -427,6 +427,12 @@ describe("URL host (plan.md D13, git-fetch(1) GIT URLS)", () => {
     expect(urlHost("host.xz:repo", W)).toEqual({ host: "host.xz" });
   });
 
+  // Control mutation: refuse a `%` only in a URL with a scheme.
+  test("a % in the authority gives no host", () => {
+    for (const url of ["ssh://SAMPLE%40github.com/o/r", "https://alice:SAMPLE%40github.com/o/r", "https://SAMPLE%2540github.com/o/r", "SAMPLE%40github.com:o/r"]) expect(urlHost(url, W)).toBeNull();
+    expect(urlHost("git@github.com:o%40x/r", W)).toEqual({ host: "github.com" });
+  });
+
   test("this computer for a local path and file://", () => {
     for (const url of ["file:///D:/repos/tool.git", "D:\\repos\\tool", "D:/repos/tool", "../sibling", "./a:b", "/srv/repo.git", "\\\\server\\share\\repo"]) expect(urlHost(url, W)).toEqual({ local: true });
     expect(urlHost("/srv/repo.git", P)).toEqual({ local: true });

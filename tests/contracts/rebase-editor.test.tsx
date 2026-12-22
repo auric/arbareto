@@ -383,7 +383,7 @@ describe("discard (FR-017)", () => {
     const m = await mount();
     await press(list(), "ArrowDown", { altKey: true });
     await click(button("Reset list"));
-    expect(text(dialog()!)).toBe("Discard your changes to the list?The list returns to the commits and actions that Git gave when the editor opened.DiscardCancel");
+    expect(text(dialog()!)).toBe("Discard your changes to the list?The list returns to the commits and actions that Git gave when the editor opened.CancelDiscard");
     expect(document.activeElement).toBe(button("Cancel"));
     await click(button("Cancel"));
     expect(dialog()).toBeNull();

@@ -261,6 +261,18 @@ pub fn start_free(
     current_dir: &Path,
     console: PROCESS_CREATION_FLAGS,
 ) -> Result<OwnedHandle, SpawnError> {
+    create_free(program, arguments, environment, current_dir, console)?
+        .map_err(|_| SpawnError::OwnershipFailed)
+}
+
+/// `start_free` with the error of `CreateProcessW` as the inner result (feature 018 `startFailed`).
+pub fn create_free(
+    program: &Path,
+    arguments: &[String],
+    environment: &[(OsString, OsString)],
+    current_dir: &Path,
+    console: PROCESS_CREATION_FLAGS,
+) -> Result<windows::core::Result<OwnedHandle>, SpawnError> {
     let mut line = command_line(program, arguments)?;
     let application = null_terminated(program.as_os_str())?;
     let directory = null_terminated(current_dir.as_os_str())?;
@@ -271,7 +283,7 @@ pub fn start_free(
     };
     let mut info = PROCESS_INFORMATION::default();
     // SAFETY: each string ends with NUL and outlives the call. `line` is writable. The block ends with two NULs.
-    unsafe {
+    let created = unsafe {
         CreateProcessW(
             PCWSTR(application.as_ptr()),
             Some(PWSTR(line.as_mut_ptr())),
@@ -284,8 +296,10 @@ pub fn start_free(
             &startup,
             &mut info,
         )
+    };
+    if let Err(error) = created {
+        return Ok(Err(error));
     }
-    .map_err(|_| SpawnError::OwnershipFailed)?;
     // SAFETY: CreateProcessW returned both handles, and this function owns them. The thread handle closes here.
     let (process, _thread) = unsafe {
         (
@@ -293,7 +307,7 @@ pub fn start_free(
             OwnedHandle::from_raw_handle(info.hThread.0),
         )
     };
-    Ok(process)
+    Ok(Ok(process))
 }
 
 /// PuTTY 0.85 sshpubk.c `MAX_KEY_FILE_SIZE`. `lf_load` refuses a larger key file.

@@ -694,7 +694,7 @@ async function shownDiff(category: "unstaged" | "staged" = "unstaged", patch = P
   const double = await openCommitView(world);
   await click(item(category === "staged" ? "Staged" : "Changes", "f.ts"));
   await settle();
-  return { double, file };
+  return { double, file, world };
 }
 const diffBody = () => commitView()!.querySelector<HTMLElement>('[data-slot="diff-body"]')!;
 
@@ -786,6 +786,126 @@ describe("line selection (FR-041 to FR-044, contract Δ4)", () => {
     expect(double.count("applyHunk")).toBe(0);
     await press(diffBody(), "s");
     expect(double.pending("applyHunk")!.args[1]).toEqual({ comparisonId: fixtureId(0x7ff), hunkId: fixtureId(0x700), snapshotId: expect.any(String), direction: "stage", lines: [2, 3, 4] });
+  });
+
+  // UX15: without a line selection, S and U act on the selected hunk, as "Stage selected hunk" does.
+  const answerStage = (double: Awaited<ReturnType<typeof shownDiff>>["double"]) => answer(double.pending("applyHunk"), { requestId: fixtureId(0x5ff), state: "rejected", code: "STALE_SELECTION" });
+  test("UX15: S stages the selected hunk through the path of its button, U does nothing in an unstaged diff, and a stale selection shows its text", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    const stage = button("Stage selected hunk", commitView()!);
+    expect(stage.getAttribute("aria-keyshortcuts")).toBe("S");
+    await press(diffBody(), "u");
+    expect(double.count("applyHunk")).toBe(0);
+    await press(diffBody(), "s");
+    expect(double.pending("applyHunk")!.args[1]).toEqual({ comparisonId: fixtureId(0x7ff), hunkId: fixtureId(0x700), snapshotId: expect.any(String), direction: "stage" });
+    await answerStage(double);
+    expect(text(commitView()!)).toContain(STALE_TEXT.slice(0, -1));
+  });
+
+  test("UX15: U unstages the selected hunk of a staged diff, and S does nothing there", async () => {
+    const { double } = await shownDiff("staged");
+    await click(button("Next hunk", commitView()!));
+    expect(button("Unstage selected hunk", commitView()!).getAttribute("aria-keyshortcuts")).toBe("U");
+    await press(diffBody(), "s");
+    expect(double.count("applyHunk")).toBe(0);
+    await press(diffBody(), "u");
+    expect(double.pending("applyHunk")!.args[1]).toMatchObject({ hunkId: fixtureId(0x700), direction: "unstage" });
+  });
+
+  test("UX15: a held S sends one request, also after the first one ended", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    await press(diffBody(), "s");
+    await answerStage(double);
+    await press(diffBody(), "s", { repeat: true });
+    expect(double.count("applyHunk")).toBe(1);
+  });
+
+  test("UX15: with no hunk and no line selected, S sends nothing and the reason shows", async () => {
+    const { double } = await shownDiff();
+    await press(diffBody(), "s");
+    expect(double.count("applyHunk")).toBe(0);
+    expect(text(commitView()!.querySelector('[data-slot="reason-line"]')!)).toContain("No hunk is selected.");
+  });
+
+  test("UX15: a refused line selection wins over the selected hunk, so S sends nothing", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    await act(async () => pierre.onLines!({ start: 4, side: "additions", end: 12 }));
+    await settle();
+    expect(button("Stage selected hunk", commitView()!).hasAttribute("aria-keyshortcuts")).toBe(false);
+    await press(diffBody(), "s");
+    expect(double.count("applyHunk")).toBe(0);
+  });
+
+  // Hunk 1 keeps its digest, so the store keeps its selection. S would then stage more than the lines that the user selected.
+  for (const [category, key, next] of [["unstaged", "s", "Stage selected hunk"], ["staged", "u", "Unstage selected hunk"]] as const)
+    test(`UX15: a new patch that drops the line selection also drops the hunk selection, so ${key.toUpperCase()} sends nothing (${category})`, async () => {
+      const { double, world } = await shownDiff(category);
+      await click(button("Next hunk", commitView()!));
+      await act(async () => pierre.onLines!({ start: 2, side: "additions", end: 2 }));
+      await settle();
+      expect(button(next, commitView()!).getAttribute("aria-disabled")).not.toBe("true");
+      const changed = world.answers.readComparison!;
+      world.answers.readComparison = (args) => {
+        const response = changed(args) as { result: Record<string, unknown> };
+        return { ...response, result: { ...response.result, comparisonId: fixtureId(0x7fd), patch: b64(PATCH.replace("+y", "+changed")), hunks: [hunk(0, 1, 4, 1, 5), { ...hunk(1, 10, 2, 11, 3), digest: "9".repeat(64) }] } };
+      };
+      await act(async () => void (window.dispatchEvent(new Event("blur")), window.dispatchEvent(new Event("focus"))));
+      await settle();
+      expect(text(commitView()!)).toContain("The file changed outside Arbareto.");
+      await press(diffBody(), key);
+      expect(double.count("applyHunk")).toBe(0);
+      expect(text(commitView()!.querySelector('[data-slot="reason-line"]')!)).toContain("No hunk is selected.");
+    });
+
+  test("UX15: a new patch without a line selection keeps the selected hunk of the same digest", async () => {
+    const { double, world } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    const same = world.answers.readComparison!;
+    world.answers.readComparison = (args) => {
+      const response = same(args) as { result: Record<string, unknown> };
+      return { ...response, result: { ...response.result, comparisonId: fixtureId(0x7fd), patch: b64(PATCH.replace("+y", "+changed")) } };
+    };
+    await act(async () => void (window.dispatchEvent(new Event("blur")), window.dispatchEvent(new Event("focus"))));
+    await settle();
+    await press(diffBody(), "s");
+    expect(double.pending("applyHunk")!.args[1]).toMatchObject({ comparisonId: fixtureId(0x7fd), hunkId: fixtureId(0x700) });
+  });
+
+  for (const [category, key, name, direction] of [["unstaged", "s", "Stage hunk", "stage"], ["staged", "u", "Unstage hunk", "unstage"]] as const)
+    test(`UX15: ${key.toUpperCase()} acts on the hunk that holds the focus, not on the selected hunk (${category})`, async () => {
+      const { double } = await shownDiff(category);
+      await click(button("Next hunk", commitView()!));
+      const second = buttons(name, commitView()!)[1]!;
+      await act(async () => second.focus());
+      await press(second, key);
+      expect(double.pending("applyHunk")!.args[1]).toEqual({ comparisonId: fixtureId(0x7ff), hunkId: fixtureId(0x701), snapshotId: expect.any(String), direction });
+    });
+
+  for (const [name, range, expected] of [
+    ["reviews the hunk that holds the focus, not the selected hunk", null, { hunkId: fixtureId(0x701) }],
+    ["reviews the selected lines, not the hunk that holds the focus", { start: 2, side: "additions", end: 2 }, { hunkId: fixtureId(0x700), lines: [3] }],
+  ] as const)
+    test(`UX15: R ${name}`, async () => {
+      const { double } = await shownDiff();
+      await click(button("Next hunk", commitView()!));
+      if (range !== null) await act(async () => pierre.onLines!(range));
+      await settle();
+      const second = buttons("Stage hunk", commitView()!)[1]!;
+      await act(async () => second.focus());
+      await press(second, "r");
+      const payload = double.pending("reviewWorkbench")!.args[1];
+      expect(payload).toEqual({ action: "revert-lines", snapshotId: expect.any(String), comparisonId: fixtureId(0x7ff), ...expected });
+    });
+
+  test("UX15: S in the open More actions menu of a hunk stages nothing", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    await click(buttons("More actions", diffBody())[1]!);
+    await press(menuItems()[0]!, "s");
+    expect(double.count("applyHunk")).toBe(0);
   });
 
   test("S outside the diff does nothing (FR-087)", async () => {

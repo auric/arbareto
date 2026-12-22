@@ -9,6 +9,7 @@ import { ERROR_CODES, type ErrorCode } from "./errors";
 import { COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, PROCESS_EXIT_CODE_MAX, SUBMODULE_REVIEW_SUBMODULES } from "./limits";
 import { Count, Fingerprint, Identifier, OutputTail, Phase, ProgressFields, Text, TrackState } from "./operations";
 import { buildRemedyCommand, type RemedyValue } from "./remedy-command";
+import { USER_INFO_END } from "./user-info";
 
 export const SUBMODULE_ACTIONS = ["clone", "reuse", "checkout", "fetch-checkout", "none", "skip"] as const;
 export type SubmoduleAction = (typeof SUBMODULE_ACTIONS)[number];
@@ -171,9 +172,6 @@ export function parseSubmoduleProgress(stderr: string): number | null {
   return percent <= 100 ? percent : null;
 }
 
-// Contract §7 "URL user information": the marks that end the user information. `%40` counts as `@`, because connect.c `parse_connect_url` decodes an `ssh://` or `git://` URL before it reads the host.
-// Git decodes once, so `%2540` gives no host. The text in front can still be a secret, so it counts too. Only after `[<IPv6 address>` it is the valid zone 40 (RFC 6874).
-const USER_INFO_END = /@|%40|(?<!(?:^|@|%40)\[[\da-f:.]+)%(?:25)+40/gi;
 // connect.c `host_end` takes the first `@[` of the whole decoded URL, also after a `/`.
 const BRACKET_HOST = /(?:@|%40)(?:\[|%5b)/i;
 

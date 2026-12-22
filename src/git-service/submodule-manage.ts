@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 025 plan.md D3 to D6: the `submodule-add`, `submodule-remove`, `submodule-sync`, and `submodule-init` actions (research.md R1 to R6, data-model §1 to §5).
+// Feature 025 plan.md D3 to D7: the `submodule-add`, `submodule-remove`, `submodule-sync`, `submodule-init`, and `submodule-leftovers` actions (research.md R1 to R8, data-model §1 to §6).
 // git-submodule(1) defines no exit codes, so fresh reads decide each outcome (spec FR-004). No step passes a force option. Add passes no `-c` value.
 // The 004 submodule reviewer gives the active fact and the 001 FR-050 program list. Its reads inside a submodule load no index.
 
 import { lstat, readdir } from "node:fs/promises";
-import { STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SUBMODULE_GITMODULES_BYTES, TRUST_INPUT_BYTES } from "../contracts/limits";
+import { FILE_FACT_COMPONENT_UNITS, IDENTITY_PATHS, MULTI_FILE_ACTION_FILES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SUBMODULE_GITMODULES_BYTES, TRUST_INPUT_BYTES } from "../contracts/limits";
 import { hasUrlPassword, redactUrlUserInfo, REMOVE_IGNORED_PATHS, urlUserInfos, type SubmoduleManageReason, type SubmoduleRowFacts, type SubmoduleSyncRow } from "../contracts/submodules";
 import { compareKeys, treeKey } from "../contracts/tree-order";
 import { isWindowsComponent } from "../contracts/windows-name";
@@ -15,9 +15,11 @@ import {
   gitmodulesListArgs,
   hintIgnoreArgs,
   indexEntryArgs,
+  isObjectId,
   manageStatusArgs,
   storedRepositoryArgs,
   submoduleAddArgs,
+  submoduleAddTargetArgs,
   submoduleDeinitArgs,
   submoduleGitDirArgs,
   submoduleGitmodulesFileArgs,
@@ -29,19 +31,26 @@ import {
   submoduleRmArgs,
   submoduleSettingsRemoveArgs,
   submoduleSyncArgs,
+  submoduleTreeArgs,
   submoduleUnpushedArgs,
   type SubmoduleLocation,
 } from "./commands";
-import { createCollector, RunnerRefusal } from "./git-runner";
+import { treeRecords } from "./blame";
+import { expectedOf, factsOf, fileOutcome, MAX_PATH, sendDelete, type DeleteOrder } from "./file-delete";
+import { identitiesOf } from "./file-move";
+import { createCollector } from "./git-runner";
 import { stepOf, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
-import { PATH_RULES } from "../contracts/native-path";
+import { isWindows, NATIVE, PATH_RULES } from "../contracts/native-path";
+import type { ErrorCode } from "../contracts/errors";
 import type { OperationEvent } from "../contracts/outcome";
-import type { Refused } from "./ref-facts";
+import { sameIdentity, type PhysicalIdentity } from "./identity";
+import { unavailable, type Refused } from "./ref-facts";
 import type { Head, IndexEntry } from "./snapshot";
 import { parseIndexListing } from "./status";
 import { displayPath } from "./status-parser";
 import { statusProgram } from "./submodule-change";
 import { defaultRemote, SubmoduleUrlError } from "./submodule-remote";
+import { confirmPrograms } from "./submodule-update";
 import { componentsOf, parseGitmodules, pathForms, setsGitdir, UPDATE_MODES, type Gitmodules, type Observed, type PathForms, type ProgramEntry } from "./submodule-review";
 import { keyParts, parseConfigListing, parseMaybeBool, requestFacts, type ConfigEntry } from "./trust";
 import { branchNameCheckArgs, localConfigArgs } from "./workbench-commands";
@@ -221,25 +230,6 @@ async function reviewed(ctx: WorkbenchContext, head: Head, index: Index, scope: 
 }
 const programDigest = (entries: readonly ProgramEntry[]) => sha256(entries.map((e) => [e.owner, e.identity, e.program.digest]));
 
-// 004 contract §12 "Trust": the 001 FR-050 run confirmation names the worktree of each program row and each kept Git directory, in native form.
-async function confirmPrograms(ctx: WorkbenchContext, forms: PathForms, read: Observed, action: "submodule-remove" | "submodule-sync"): Promise<"approved" | "declined" | Ended> {
-  const worktreeOf = new Map(read.rows.map((p) => [p.row.rowId, p.worktree]));
-  const paths = new Set<string>();
-  for (const e of read.programs) {
-    const path = forms.native("rowId" in e.program ? worktreeOf.get(e.program.rowId)! : e.program.gitDirectory);
-    if (path === null) return { refused: "UNSUPPORTED_SUBMODULE", result: { reason: "path" } };
-    paths.add(path);
-  }
-  let reply;
-  try {
-    reply = await ctx.runner.trust({ type: "confirmRun", action, worktreeRoot: ctx.workspace.worktreeRoot, submodulePaths: [...paths], programCount: read.programs.length, uncheckedCount: read.programs.filter((e) => e.program.digest === "unchecked").length });
-  } catch (error) {
-    if (error instanceof RunnerRefusal) return { code: error.code };
-    throw error;
-  }
-  return "result" in reply ? reply.result : { code: "INVALID_REQUEST" };
-}
-
 // ---- Input checks (spec FR-011 to FR-013, plan.md "Texts") ----
 
 function urlReason(url: string): SubmoduleManageReason | null {
@@ -397,9 +387,8 @@ interface RemoveBound {
 type RemoveObserved = { bound: RemoveBound; plan: Record<string, unknown>; row: Row };
 
 // Research.md R3: the checks inside a checked-out submodule. Each read below loads the submodule index, so the caller runs them only without a status program.
-async function insideOf(ctx: ObserveContext, row: Row): Promise<Inside> {
+async function insideOf(ctx: ObserveContext, row: Row, head: string): Promise<Inside> {
   const location = { worktree: row.worktree };
-  const head = await line(ctx, submoduleHeadOidArgs(location));
   // The index comes first: a nested submodule refuses before the status walks into it.
   const index = parseIndexListing(await gitOk(ctx, submoduleIndexArgs(location), { listing: true }), ctx.workspace.objectFormat);
   if (index === null) throw new End({ code: "MALFORMED_GIT_OUTPUT" });
@@ -443,7 +432,7 @@ async function observeRemove(ctx: WorkbenchContext, path: string, common: Common
     programs = scoped.programs;
     // 005 contract Δ3 `readSubmoduleWork`: a status read can start these programs, and no confirmation came before the review.
     if (programs.some((e) => statusProgram(e.program.key))) refuse("programs");
-    inside = await insideOf(ctx, row);
+    inside = await insideOf(ctx, row, head);
   } else {
     const entries = await folderEntries(forms.native(row.worktree));
     if (entries !== "absent" && entries !== 0) refuse("folder-not-empty");
@@ -451,7 +440,7 @@ async function observeRemove(ctx: WorkbenchContext, path: string, common: Common
   const steps = row.facts.checkedOut ? [1, 2, 3] : [2, 3];
   const section = common.listing.entries.some((e) => e.scope === "local" && isKey(row.facts.name)(e));
   const bound: RemoveBound = { row: row.facts, gitmodules: records.gitmodules, record: records.path, digest, inside, programs: programDigest(programs), steps, section };
-  const plan = { row: row.facts, ignored: { count: inside?.ignored.count ?? 0, paths: inside?.ignored.paths ?? [] }, programs: programs.map((e) => e.program), steps };
+  const plan = { row: row.facts, ignored: { count: inside?.ignored.count ?? 0, paths: inside?.ignored.paths ?? [] }, programs: programs.map((e) => e.program), steps, section };
   return { bound, plan, row };
 }
 
@@ -520,7 +509,7 @@ registerWorkbenchAction<"submodule-remove", RemoveBound>("submodule-remove", {
     // Spec FR-026: the 001 FR-050 run confirmation after the modal, before step 1. The check before step 1 compares the program list again.
     if (bound.programs !== programDigest([])) {
       const read = await caught(async () => scopedRow(ctx, r.common, await indexOf(ctx), bytesOf(p.path)));
-      const answer = ended(read) ? read : await confirmPrograms(ctx, forms, read, "submodule-remove");
+      const answer = ended(read) ? read : await confirmPrograms(ctx.runner, ctx.workspace, ctx.installation, read, "submodule-remove");
       if (typeof answer !== "string") abort = answer;
       else declined = answer === "declined";
     }
@@ -627,7 +616,6 @@ registerWorkbenchAction<"submodule-sync", SyncBound>("submodule-sync", {
   },
   async run(r, p, bound) {
     const { ctx, q } = r;
-    const forms = pathForms(ctx.workspace, ctx.installation);
     const base = { action: "submodule-sync" as const };
     const ends: StepEnd[] = [];
     let declined = false;
@@ -635,7 +623,7 @@ registerWorkbenchAction<"submodule-sync", SyncBound>("submodule-sync", {
     let before: Awaited<ReturnType<typeof syncRows>> | null = null;
     if (bound.programs !== programDigest([])) {
       const read = await caught(() => syncRows(ctx, r.common.head, p.path));
-      const answer = ended(read) ? read : await confirmPrograms(ctx, forms, read.read, "submodule-sync");
+      const answer = ended(read) ? read : await confirmPrograms(ctx.runner, ctx.workspace, ctx.installation, read.read, "submodule-sync");
       if (typeof answer !== "string") abort = answer;
       else declined = answer === "declined";
       if (!ended(read)) before = read;
@@ -678,6 +666,17 @@ interface AddBound {
   gitmodules: string | null;
   digest: string | null;
   stored: string;
+}
+
+// The parts of `path` that Remove leftovers never deletes (spec FR-019).
+async function keptOf(ctx: ObserveContext, path: string) {
+  const pathBytes = bytesOf(path);
+  const index = await indexOf(ctx);
+  const { modules, digest } = await gitmodulesOf(ctx);
+  const config = (await localConfig(ctx)).filter((e) => e.scope === "local");
+  // `git submodule add --name` gives the section of this path another name.
+  const settings = sectionOf(config, moduleOf(modules, pathBytes)?.name ?? path);
+  return { digest, settings, parts: { modulesSection: modules.nameOf.has(latin1(pathBytes)), indexEntry: gitlinkOf(index, pathBytes) !== null, settingsSection: settings.length > 0 } };
 }
 
 registerWorkbenchAction<"submodule-add", AddBound>("submodule-add", {
@@ -740,15 +739,11 @@ registerWorkbenchAction<"submodule-add", AddBound>("submodule-add", {
       const pathBytes = bytesOf(p.path);
       const worktree = forms.join(forms.root, ...componentsOf(pathBytes)!);
       const entries = await folderEntries(forms.native(worktree));
-      const index = await indexOf(q);
-      const { modules } = await gitmodulesOf(q);
-      const config = await localConfig(q);
+      const { parts: kept } = await keptOf(q, p.path);
       const parts = {
         storedRepository: (await folderEntries(forms.native(bound.stored))) !== "absent",
         folder: entries !== "absent" && entries > 0,
-        modulesSection: modules.byName.has(latin1(pathBytes)),
-        indexEntry: gitlinkOf(index, pathBytes) !== null,
-        settingsSection: config.some((e) => e.scope === "local" && isKey(p.path)(e)),
+        ...kept,
       };
       // Spec FR-017: the 001 FR-053 notice names nested submodules of the new submodule.
       const inner = parts.indexEntry && parts.folder ? parseIndexListing(await gitOk(q, submoduleIndexArgs({ worktree }), { listing: true }), q.workspace.objectFormat) : [];
@@ -757,8 +752,230 @@ registerWorkbenchAction<"submodule-add", AddBound>("submodule-add", {
       return { parts, nested };
     });
     if (ended(fresh)) return r.unknown("stop" in fresh ? fresh : { code: "code" in fresh ? fresh.code : "GIT_FAILED" }, base);
-    const added = end.exit?.exitCode === 0 && fresh.parts.indexEntry && fresh.parts.modulesSection && fresh.parts.settingsSection;
-    const result = { ...base, added, parts: fresh.parts, nested: fresh.nested, ...(end.exit === null ? {} : { exitCode: end.exit.exitCode }), ...(settled.canceled ? { canceled: true } : {}) };
+    const added = end.exit?.exitCode === 0 && fresh.parts.modulesSection && fresh.parts.indexEntry && fresh.parts.settingsSection;
+    // The run repeats the review reads, so both folders were absent right before the Git step. Without a started step, a folder at the path is not from this add.
+    const state = added || end.exit === null ? null : await caught(async () => {
+      const now = await leftoversOf(r.q, p.path, forms, bound.stored);
+      await onlyFromAdd(r.q, now, p.branch);
+      return now;
+    });
+    // A state that the reads cannot hold in full, or that holds a foreign name, gives no record, so the action does not exist.
+    const leftovers = state !== null && !ended(state) && state.trees.length > 0;
+    if (leftovers) r.keep(state satisfies Leftovers);
+    const result = { ...base, added, ...(leftovers ? { leftovers: true as const } : {}), parts: fresh.parts, nested: fresh.nested, ...(end.exit === null ? {} : { exitCode: end.exit.exitCode }), ...(settled.canceled ? { canceled: true } : {}) };
     conclude(r, { done: added, intended: true, changed: Object.values(fresh.parts).some(Boolean), canceled: settled.canceled, failed: added ? null : end }, result);
+  },
+});
+
+// ---- submodule-leftovers (plan.md D7, contract Δ6, research.md R8) ----
+
+type LeftoverKind = "folder" | "stored-repository";
+type LeftoverRoot = "worktreeRoot" | "gitDirectory";
+
+// One folder of a failed add. `names` are the components below `root`.
+interface LeftoverPart {
+  kind: LeftoverKind;
+  // The path that the confirmation shows. For a stored repository, it is the path that Git names.
+  shown: string;
+  root: LeftoverRoot;
+  names: string[];
+}
+interface LeftoverTree extends LeftoverPart {
+  identity: PhysicalIdentity;
+  // An entry above the digest limit carries its identity and its change time in place of the digest.
+  entries: (DeleteOrder["entries"][number] & { identity?: PhysicalIdentity; ctimeNs?: string })[];
+  // Deepest first. The last one is the folder itself.
+  folders: string[][];
+}
+// The full state that a failed add left. The add keeps it with its review token. Only this exact state qualifies (spec FR-019).
+interface Leftovers {
+  path: string;
+  stored: string;
+  records: Awaited<ReturnType<typeof recordsOf>>;
+  kept: Awaited<ReturnType<typeof keptOf>>;
+  trees: LeftoverTree[];
+}
+
+const nativeOf = (ctx: WorkbenchContext, root: LeftoverRoot) => (names: readonly string[]) => NATIVE.path.join(ctx.workspace[root], ...names);
+
+// Every fact that the record of `path` compares. A stored repository outside `modules` of the Git folder gives no tree.
+async function leftoversOf(ctx: WorkbenchContext, path: string, forms: PathForms, stored: string): Promise<Leftovers> {
+  const components = componentsOf(bytesOf(path))!;
+  const candidates: LeftoverPart[] = [{ kind: "folder", shown: path, root: "worktreeRoot", names: components }];
+  const names = ["modules", ...components];
+  const native = forms.native(stored);
+  if (native !== null && NATIVE.path.normalize(native) === nativeOf(ctx, "gitDirectory")(names)) candidates.push({ kind: "stored-repository", shown: stored, root: "gitDirectory", names });
+  const trees: LeftoverTree[] = [];
+  for (const c of candidates) {
+    const tree = await treeOf(ctx, c);
+    if (tree !== null) trees.push(tree);
+  }
+  if (trees.reduce((n, t) => n + t.entries.length, 0) > MULTI_FILE_ACTION_FILES) throw noLeftovers();
+  return { path, stored, records: await recordsOf(ctx, path), kept: await keptOf(ctx, path), trees };
+}
+
+// Every name in the folder must come from the commit that the add checks out. Another name can be work of the user, also an ignored file or an empty folder.
+// The commit also names the files of a checkout that stopped before Git wrote the index. No commit: no name qualifies.
+async function onlyFromAdd(ctx: WorkbenchContext, now: Leftovers, branch: string | null): Promise<void> {
+  const tree = now.trees.find((t) => t.kind === "folder");
+  if (tree === undefined) return;
+  const below = (names: string[]) => names.slice(tree.names.length).join("/");
+  // Git writes `.git` as a file. A `.git` folder is not from the add.
+  const files = tree.entries.filter((e) => !(e.expected.kind === "file" && below(e.names) === ".git")).map((e) => below(e.names));
+  const folders = tree.folders.slice(0, -1).map(below);
+  if (files.length + folders.length === 0) return;
+  const { objectFormat } = ctx.workspace;
+  const at = { gitDir: now.stored };
+  const commit = await git(ctx, branch === null ? submoduleHeadOidArgs(at) : submoduleAddTargetArgs(at, branch));
+  const oid = latin1(commit.out).replace(/\n$/, "");
+  if (commit.code !== 0 || !isObjectId(oid, objectFormat)) throw noLeftovers();
+  const known = treeRecords(await gitOk(ctx, submoduleTreeArgs(at, oid, objectFormat), { listing: true }), objectFormat);
+  if (known === null) throw new End({ code: "MALFORMED_GIT_OUTPUT" });
+  const parents = new Set<string>();
+  for (const path of known.keys()) for (let i = path.lastIndexOf("/"); i > 0; i = path.lastIndexOf("/", i - 1)) parents.add(path.slice(0, i));
+  const key = (path: string) => latin1(bytesOf(path));
+  if (!files.every((f) => known.get(key(f)) === "blob") || !folders.every((f) => parents.has(key(f)) || known.get(key(f)) === "commit")) throw noLeftovers();
+}
+
+// A state that no record can hold. After the add, it also shows a change.
+const noLeftovers = () => new End({ refused: "STALE_SELECTION" });
+
+// Every file, link, and folder below one leftover folder. The shell classifies each name, so no step follows a link. Null: the folder is absent.
+async function treeOf(ctx: WorkbenchContext, part: LeftoverPart): Promise<LeftoverTree | null> {
+  const native = nativeOf(ctx, part.root);
+  const facts = async (paths: string[][], digest: boolean) => {
+    const read = await factsOf(ctx, paths, digest, part.root);
+    if (!("value" in read)) throw new End(read);
+    if (read.value.some((f) => f.kind === "error")) throw new End(unavailable("unreadable"));
+    return read.value;
+  };
+  const top = (await facts([part.names], false))[0]!;
+  if (top.kind === "absent") return null;
+  if (top.kind !== "directory") throw noLeftovers();
+  const identities = async (paths: string[][]) => {
+    const read = await identitiesOf(ctx, paths.map(native));
+    if (!("value" in read)) throw new End(read);
+    return read.value.map((id) => {
+      if (id === "absent") throw noLeftovers();
+      return id;
+    });
+  };
+  const identity = (await identities([part.names]))[0]!;
+  const entries: LeftoverTree["entries"] = [];
+  const folders: string[][] = [part.names];
+  for (let level = [part.names], total = 0; level.length > 0; ) {
+    const children: string[][] = [];
+    for (const folder of level) {
+      let names: string[];
+      try {
+        names = await readdir(native(folder));
+      } catch {
+        throw new End(unavailable("unreadable"));
+      }
+      if ((total += names.length) > MULTI_FILE_ACTION_FILES) throw noLeftovers();
+      if (!names.every((n) => n.length <= FILE_FACT_COMPONENT_UNITS && n.isWellFormed() && NATIVE.isComponent(n))) throw noLeftovers();
+      children.push(...names.sort().map((n) => [...folder, n]));
+    }
+    level = [];
+    for (const [i, fact] of (children.length === 0 ? [] : await facts(children, true)).entries()) {
+      const names = children[i]!;
+      if (fact.kind === "directory") {
+        folders.push(names);
+        level.push(names);
+        continue;
+      }
+      const expected = expectedOf(fact, names.length);
+      if (typeof expected === "string") throw noLeftovers();
+      if (ctx.workspace.wsl === undefined && isWindows && native(names).length >= MAX_PATH) throw noLeftovers();
+      entries.push({ names, expected });
+    }
+  }
+  const large = entries.filter((e) => e.expected.kind === "file" && e.expected.digest === undefined);
+  for (let i = 0; i < large.length; i += IDENTITY_PATHS) {
+    const batch = large.slice(i, i + IDENTITY_PATHS);
+    for (const [at, id] of (await identities(batch.map((e) => e.names))).entries()) batch[at]!.identity = id;
+    // A program can restore the write time after an edit. The change time still shows the edit, also through the WSL share.
+    for (const e of batch) {
+      try {
+        e.ctimeNs = String((await lstat(native(e.names), { bigint: true })).ctimeNs);
+      } catch {
+        throw new End(unavailable("unreadable"));
+      }
+    }
+  }
+  return { ...part, identity, entries, folders: folders.reverse() };
+}
+
+registerWorkbenchAction<"submodule-leftovers", Leftovers>("submodule-leftovers", {
+  started: () => "submodule-leftovers",
+  observeBefore: false,
+  async observe(ctx, p): Promise<Observation<Leftovers>> {
+    return caught(async () => {
+      // Only a failed add keeps a record, and only for the folders that were absent right before its Git step.
+      const record = ctx.kept(p.addReviewToken) as Leftovers | undefined;
+      if (record === undefined) throw new End({ refused: "UNKNOWN_TARGET" });
+      const now = await leftoversOf(ctx, record.path, pathForms(ctx.workspace, ctx.installation), record.stored);
+      if (!Bun.deepEquals(now, record, true)) throw new End({ refused: "STALE_SELECTION" });
+      return { bound: now, plan: { folders: now.trees.map((t) => ({ kind: t.kind, path: t.shown, fileCount: t.entries.length })), wsl: ctx.workspace.wsl !== undefined } };
+    });
+  },
+  async run(r, _p, bound) {
+    const { ctx, q } = r;
+    const base = { action: "submodule-leftovers" as const };
+    const fileCount = bound.trees.reduce((n, t) => n + t.entries.length, 0);
+    const ends: StepEnd[] = [];
+    let sent = 0;
+    let failed: ErrorCode | null = null;
+    const replies = new Map<LeftoverTree, Awaited<ReturnType<typeof sendDelete>>["replies"]>();
+    for (const tree of bound.trees) {
+      if (ctx.signal.aborted) break;
+      const native = nativeOf(ctx, tree.root);
+      const now = await identitiesOf(ctx, [native(tree.names)]);
+      if (!("value" in now) || now.value[0] === "absent" || !sameIdentity(now.value[0]!, tree.identity)) {
+        failed = "STALE_SELECTION";
+        break;
+      }
+      const done = await sendDelete(r, {
+        mode: ctx.workspace.wsl === undefined ? "recycle" : "permanent",
+        entries: tree.entries,
+        folders: tree.folders,
+        native,
+        tree: { root: tree.root === "worktreeRoot" ? "worktree" : "gitDirectory", path: native(tree.names), identity: tree.identity },
+        sent,
+        fileCount,
+      });
+      sent += tree.entries.length;
+      replies.set(tree, done.replies);
+      ends.push(...done.ends);
+      failed ??= done.refused ?? (done.deadline ? "DEADLINE" : done.replies.some((e) => e?.result === "stale" || e?.result === "not-regular") ? "STALE_SELECTION" : null);
+      if (failed !== null) break;
+    }
+    const settled = await r.reconcile(ends);
+    if (settled === null) return r.unknown({ code: "GIT_FAILED" }, base);
+    const fresh = await caught(async () => {
+      const folders = [];
+      const counts = new Map<ReturnType<typeof fileOutcome>["outcome"], number>();
+      let changed = false;
+      for (const tree of bound.trees) {
+        const paths = [tree.names, ...tree.entries.map((e) => e.names), ...tree.folders];
+        const facts = await factsOf(q, paths, false, tree.root);
+        if (!("value" in facts)) throw new End(facts);
+        // An `error` fact cannot tell present from absent.
+        if (facts.value.some((f) => f.kind === "error")) throw new End({ code: "GIT_FAILED" });
+        changed ||= facts.value.some((f) => f.kind === "absent");
+        folders.push({ kind: tree.kind, path: tree.shown, removed: facts.value[0]!.kind === "absent" });
+        tree.entries.forEach((_, i) => {
+          const { outcome } = fileOutcome("", replies.get(tree)?.[i] ?? null, facts.value[i + 1]!.kind !== "absent");
+          counts.set(outcome, (counts.get(outcome) ?? 0) + 1);
+        });
+      }
+      return { folders, changed, files: [...counts].map(([outcome, count]) => ({ outcome, count })), parts: (await keptOf(q, bound.path)).parts };
+    });
+    if (ended(fresh)) return r.unknown("stop" in fresh ? fresh : { code: "code" in fresh ? fresh.code : "GIT_FAILED" }, base);
+    const result = { ...base, folders: fresh.folders, files: fresh.files, parts: fresh.parts };
+    if (fresh.folders.every((f) => f.removed)) return r.finish({ type: "intended-effects-confirmed" }, result);
+    if (fresh.changed) return r.finish({ type: "failed-with-effects" }, result);
+    if (settled.canceled) return r.finish({ type: "no-effects", observed: "canceled" }, result);
+    r.finish({ type: "no-effects", observed: "failed", code: failed ?? "GIT_FAILED" }, result);
   },
 });

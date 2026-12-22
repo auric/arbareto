@@ -866,6 +866,11 @@ export function submoduleShallowArgs(location: SubmoduleLocation): string[] {
   return submoduleRead(location, "rev-parse", "--is-shallow-repository");
 }
 
+// Git's `submodule add --branch=<name>` checks out `origin/<name>` (builtin/submodule--helper.c `add_submodule`). The service checks the name first.
+export function submoduleAddTargetArgs(location: SubmoduleLocation, branch: string): string[] {
+  return submoduleRead(location, "rev-parse", "--verify", "-q", pathItem(`origin/${branch}`));
+}
+
 export function submoduleTreeArgs(location: SubmoduleLocation, commit: string, objectFormat: ObjectFormat): string[] {
   return submoduleRead(location, "ls-tree", "-r", "-z", "--full-tree", treeItem(commit, objectFormat));
 }

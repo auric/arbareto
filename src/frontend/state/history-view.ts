@@ -355,7 +355,6 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** The rows `first` to `first + count - 1` of the shown list, or null. The cache gives them, else one read of the rows that the service holds. No load starts. */
   function cachedRows(first: number, count: number): ViewRow[] | null {
-    if (cacheKey !== keyNow()) return null;
     const rows = Array.from({ length: count }, (_, i) => row(first + i));
     return rows.every((r) => r !== undefined) ? rows : null;
   }
@@ -578,8 +577,9 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return true;
   }
 
-  /** The cached row of list index `i`, or undefined while it is not loaded. */
+  /** The cached row of list index `i`, or undefined while it is not loaded. The cache can still hold the list before a filter, until the page read in flight ends. */
   function row(i: number): ViewRow | undefined {
+    if (cacheKey !== keyNow()) return undefined;
     return pages.get(Math.floor(i / PAGE_ROWS))?.rows[i % PAGE_ROWS];
   }
 
@@ -626,8 +626,14 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   /** The load Cancel of the user. It also stops a search that waits for this load (T069). Internal paths call `cancelLoad`. */
   function stopLoad() {
     userStops++;
+    const dropped = requested;
     stopSearch();
     cancelLoad();
+    if (dropped === null || state.filterPaths.length === 0 || liveSearch() !== null) return;
+    // Feature 014 spec FR-012: a stopped path filter leaves no chip.
+    if (dropped.text !== "") draft ??= dropped.text;
+    set({ filterPaths: [], moved: null, version: state.version + 1 });
+    void toFull();
   }
 
   /** plan.md D6: End and a search first cancel a running load and wait for its terminal response. */
@@ -809,16 +815,27 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const search = state.search;
     if (response.state === "succeeded" && result !== undefined && "matches" in result) {
       for (const [page, entry] of pages) if (!entry.settled) (pages.delete(page), (cacheBytes -= entry.bytes));
-      // Contract Δ3: a finished search loaded the view to its end. The next row read gives the row count.
+      // Contract Δ3: a finished search loaded the view to its end. Its result holds no row count, so `countRows` reads it.
       set({ search: { ...search, state: "finished", matches: result.matches, shallow: result.shallow }, complete: true, version: state.version + 1 });
       pump();
+      const counted = countRows(view);
       await keepSelection(keepOid ?? (state.selection?.index !== null ? (state.selection?.id ?? null) : null), kept);
-      return;
+      return counted;
     }
     if (response.state === "canceled") return endSearch({ ...search, state: "stopped" });
     if (stale(response)) return endSearch({ ...search, state: "stopped" });
     const refused = response.code === "UNSUPPORTED_FILTER_TEXT" || response.code === "SEARCH_UNSUPPORTED" || response.code === "OUTPUT_LIMIT" || response.code === "DATE_FILTER_UNSUPPORTED" || response.code === "WSL_UNSUPPORTED";
     await endSearch({ ...search, state: refused ? "refused" : "failed", code: response.state === "succeeded" ? undefined : (response.code ?? response.state), reason: result?.reason, remedy: result?.remedy, ...(result?.field === undefined ? {} : { field: result.field }) });
+  }
+
+  /** The row count of the full list. The read names no search, so the end of the search does not end it. */
+  async function countRows(view: Opened) {
+    const response = await bridge.readHistoryRows(repository(), { viewId: view.viewId, mode: "full", at: { row: 0 }, count: 1, text: "none" });
+    if (view !== state.view) return;
+    if (response.state !== "succeeded") return readFailed(response, false);
+    const result = response.result as Rows;
+    if ("target" in result) set({ ...rowsState(result), version: state.version + 1 });
+    pump();
   }
 
   /** Contract Δ3: an ended search ends its `searchId`. The full list returns with the selected commit. */
@@ -840,7 +857,6 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** Spec FR-042: keep the selected commit. In filter mode, a commit that does not match moves to the next match, else to the last match. A select() after the caller read `kept` wins, and its commit is the kept one when another list shows. */
   async function keepSelection(oid: string | null, kept: Selection | null): Promise<void> {
-    // After a search, the first row read also gives the row count. A newer selection does not skip it.
     const newer = () => {
       const now = state.selection;
       return now === null || now.index === null || selectedIndex() !== null ? undefined : keepSelection(now.id, now);
@@ -1147,8 +1163,11 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const notice = noticeFor(oid, target);
     if (notice !== null) set({ notice });
     // The search blocks the load of the target, so its end finishes the click.
-    if (notice?.kind === "running") void until(() => mine !== turn || !searching()).then(() => (mine === turn ? goToOid(oid, source) : null));
-    return target;
+    if (notice?.kind !== "running") return target;
+    await until(() => mine !== turn || !searching());
+    // The notice promises this click, so it ends with the wait.
+    if (state.notice === notice) set({ notice: null });
+    return mine === turn ? goToOid(oid, source) : null;
   }
 
   /** Selects nothing and states that the reference `name` names no commit. It ends an older selection action that still reads. */

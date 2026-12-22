@@ -397,7 +397,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
           command: `& ${psQuote(gitExe())} --no-lazy-fetch -C ${psQuote(r.worktreeRoot)} fetch -- 'origin'`,
           text: "This command runs the step in a terminal, where Git and SSH can ask for input. Then use the action again.",
         });
-        const response = await service.response<SyncResult>(requestId, 60_000);
+        const response = await service.response<SyncResult>(requestId);
         const fetch = callsOf(service, operationId).find(isFetch)!;
         expect(outcome(response)).toEqual({ state: "failed", code: "DEADLINE" });
         expect(fetch.exit?.deadline).toBe("inactivity");
@@ -506,7 +506,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
           const review = await reviewed(service, r, { action });
           service.runner.inject.limits = { stallMs: 300, inactivityMs: 3_000 };
           server.pause();
-          const response = await service.response<SyncResult>(sendSync(service, r, review.syncReviewToken), 60_000);
+          const response = await service.response<SyncResult>(sendSync(service, r, review.syncReviewToken));
           service.runner.inject.limits = {};
           server.resume();
           ends.push(await fetchEnd(service, r.repositoryId, response));

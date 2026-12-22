@@ -2807,6 +2807,10 @@
           "type": "boolean",
           "const": true
         },
+        "leftovers": {
+          "type": "boolean",
+          "const": true
+        },
         "outputTail": {
           "type": "string",
           "pattern": "^[^\\u0000]*$"
@@ -3036,6 +3040,109 @@
       ],
       "additionalProperties": false,
       "title": "SubmoduleInitRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "submodule-leftovers"
+        },
+        "folders": {
+          "minItems": 1,
+          "maxItems": 2,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "folder",
+                  "stored-repository"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              },
+              "removed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "path",
+              "removed"
+            ],
+            "additionalProperties": false,
+            "title": "SubmoduleLeftoverResult"
+          }
+        },
+        "files": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "recycled",
+                  "deleted",
+                  "kept",
+                  "changed",
+                  "absent",
+                  "not-regular",
+                  "error",
+                  "stopped"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "outcome",
+              "count"
+            ],
+            "additionalProperties": false,
+            "title": "SubmoduleLeftoverFiles"
+          }
+        },
+        "parts": {
+          "type": "object",
+          "properties": {
+            "modulesSection": {
+              "type": "boolean"
+            },
+            "indexEntry": {
+              "type": "boolean"
+            },
+            "settingsSection": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "modulesSection",
+            "indexEntry",
+            "settingsSection"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleLeftoverParts"
+        }
+      },
+      "required": [
+        "action",
+        "folders",
+        "files",
+        "parts"
+      ],
+      "additionalProperties": false,
+      "title": "SubmoduleLeftoversRun"
     },
     {
       "type": "object",
@@ -4051,6 +4158,7 @@
             "submodule-sync",
             "submodule-init",
             "submodule-remove",
+            "submodule-leftovers",
             "interactive-rebase",
             "remote-change",
             "remote-prune",

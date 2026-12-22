@@ -2182,23 +2182,59 @@ impl ProcessRequests {
         let operation_id = parsed.operation_id;
         let mut state = self.state();
         check_active(&state, operation_id)?;
-        // The operation holds a `started` marker of action `delete-files`, or `revert-files` for `permanent` (feature 012 Δ6).
-        match (state.started.get(operation_id), parsed.mode) {
-            (Some(Mutation::DeleteFiles), _)
-            | (Some(Mutation::RevertFiles), file_delete::Mode::Permanent) => {}
-            _ => return Err(INVALID),
-        }
         let repository = state
             .repositories
             .get(parsed.repository_id)
             .ok_or(UNKNOWN)?;
-        let root = repository.worktree_root.clone();
         let git_roots = [
             repository.worktree_root.clone(),
             repository.git_directory.clone(),
             repository.common_directory.clone(),
         ];
-        // Each entry and folder lies below the worktree root (root index 0).
+        let installation = match state
+            .gits
+            .get(&repository.git_installation_id)
+            .ok_or(UNKNOWN)?
+        {
+            Git::Windows { .. } if file_facts::is_wsl_path(&git_roots[0]) => return Err(INVALID),
+            Git::Windows { .. } => None,
+            Git::Wsl(installation) => Some(installation.clone()),
+        };
+        // The operation holds a `started` marker of action `delete-files`, or `revert-files` for `permanent` (feature 012 Δ6).
+        // Feature 025 contract Δ6: a `submodule-leftovers` marker takes the tree mode only.
+        let (root_index, tree_names) = file_delete::admit(
+            &parsed,
+            state.started.get(operation_id),
+            [&git_roots[0], &git_roots[1]],
+            installation.as_ref().map(|i| i.guid.as_str()),
+        )?;
+        let root = git_roots[root_index].clone();
+        let (tree, wsl_tree) = match (tree_names, parsed.tree.as_ref().map(|tree| &tree.identity)) {
+            (
+                Some(names),
+                Some(frame::FileDeleteTreeIdentity::FileIdentity {
+                    file_id,
+                    volume_serial,
+                }),
+            ) => (
+                Some(file_delete::Tree {
+                    names,
+                    identity: (volume_serial.to_string(), file_id.to_string()),
+                    // A tree below the worktree is no part of the Git folder, also through an 8.3 name.
+                    git_folders: if root_index == 0 {
+                        git_roots[1..].to_vec()
+                    } else {
+                        Vec::new()
+                    },
+                }),
+                None,
+            ),
+            (Some(names), Some(frame::FileDeleteTreeIdentity::WslIdentity { inode, .. })) => {
+                (None, Some((names.len(), inode.to_string())))
+            }
+            _ => (None, None),
+        };
+        // Each entry and folder lies below the root.
         let entries: Vec<(Vec<String>, PathBuf, file_delete::Expected)> = parsed
             .entries
             .iter()
@@ -2215,15 +2251,6 @@ impl ProcessRequests {
                 Ok((names, path.clone()))
             })
             .collect::<Result<_, Code>>()?;
-        let installation = match state
-            .gits
-            .get(&repository.git_installation_id)
-            .ok_or(UNKNOWN)?
-        {
-            Git::Windows { .. } if file_facts::is_wsl_path(&root) => return Err(INVALID),
-            Git::Windows { .. } => None,
-            Git::Wsl(installation) => Some(installation.clone()),
-        };
         // Recycle has no Recycle Bin in a WSL workspace, and refuses a path of 260 or more UTF-16 units (plan.md D6, N10).
         if parsed.mode == file_delete::Mode::Recycle {
             if installation.is_some() {
@@ -2249,7 +2276,14 @@ impl ProcessRequests {
                 operation_id,
                 read_at,
                 move |stop| {
-                    let plan = file_delete::check(&root, mode, &entries, &folders, &stop.flag);
+                    let plan = file_delete::check(
+                        &root,
+                        mode,
+                        &entries,
+                        &folders,
+                        tree.as_ref(),
+                        &stop.flag,
+                    );
                     Box::new(move || {
                         let (e, f) = plan.run(owner);
                         Some(reply::file_delete(&call, &e, &f))
@@ -2269,7 +2303,7 @@ impl ProcessRequests {
         let wsl_entries: Vec<wsl::WslDeleteEntry> = entries
             .iter()
             .map(|(names, _, expected)| wsl::WslDeleteEntry {
-                root: 0,
+                root: root_index,
                 path: names.clone(),
                 expected: match expected {
                     file_delete::Expected::File {
@@ -2289,7 +2323,7 @@ impl ProcessRequests {
             .collect();
         let wsl_folders: Vec<(usize, Vec<String>)> = folders
             .iter()
-            .map(|(names, _)| (0usize, names.clone()))
+            .map(|(names, _)| (root_index, names.clone()))
             .collect();
         let unit = wsl::unit_name(operation_id, Self::next_unit(&mut state, operation_id))?;
         let command = wsl::delete_command(
@@ -2298,6 +2332,9 @@ impl ProcessRequests {
             &linux,
             &wsl_entries,
             &wsl_folders,
+            wsl_tree
+                .as_ref()
+                .map(|(depth, inode)| (*depth, inode.as_str())),
             &self.config.base_environment,
         );
         command_line(&command.program, &command.arguments).map_err(|_| INVALID)?;
@@ -16042,6 +16079,46 @@ pub(crate) mod tests {
         assert!(!file.exists(), "the checked file went");
     }
 
+    /// Feature 025 contract Δ6: the tree mode checks the folder identity below the named root. An empty folder never enters the Recycle Bin.
+    #[test]
+    fn a_leftovers_delete_removes_only_the_folder_with_the_reviewed_identity() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::SubmoduleLeftovers, &workspace);
+        let modules = workspace.worktree.join(".git").join("modules");
+        for (root, folder) in [
+            ("worktree", workspace.worktree.join("lib")),
+            ("gitDirectory", modules.join("lib")),
+        ] {
+            std::fs::create_dir_all(&folder).expect("folder");
+            let path = folder.to_str().expect("path");
+            let (volume, file) = read_identity(&folder).expect("identity").hex();
+            let send = |file: &str| {
+                let call = uuid();
+                let mut body = file_delete_body(
+                    &call,
+                    &operation,
+                    &workspace.repository,
+                    "recycle",
+                    json!([]),
+                    json!([path]),
+                );
+                body["tree"] = json!({ "root": root, "path": path, "identity": { "volumeSerial": volume, "fileId": file } });
+                harness.send(body);
+                (harness.reply(&call), call)
+            };
+            let answer = |call: &str, result: &str| json!({ "type": "fileDelete", "callId": call, "entries": [], "folders": [{ "result": result }] });
+            let (reply, call) = send(&"0".repeat(32));
+            assert_eq!(reply, answer(&call, "kept"), "{root}: another identity");
+            assert!(folder.exists());
+            let (reply, call) = send(&file);
+            assert_eq!(reply, answer(&call, "removed"), "{root}");
+            assert!(!folder.exists());
+        }
+        assert!(modules.exists());
+    }
+
     /// Feature 012 contract Δ6: `permanent` also passes under `revert-files`; `recycle` keeps `delete-files` only.
     #[test]
     fn a_file_delete_permanent_passes_under_the_revert_files_marker() {
@@ -17461,6 +17538,53 @@ pub(crate) mod tests {
                 .extend(expected.as_object().expect("fields").clone());
             assert_eq!(wsl.harness.reply(&call), want, "exit {exit}, {stdout:?}");
         }
+    }
+
+    /// Feature 025 contract Δ6: the WSL route sends the depth and the inode of the tree folder.
+    #[test]
+    fn a_wsl_leftovers_delete_sends_the_inode_of_the_reviewed_folder() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let send = |guid: &str| {
+            let operation = uuid();
+            wsl.harness.requests.tag(
+                &operation,
+                Mutation::SubmoduleLeftovers,
+                wsl_common_identity(),
+            );
+            let call = uuid();
+            let folder = format!(r"{WSL_PATH}\libs\new");
+            let entries = json!([{ "path": format!(r"{folder}\a.txt"), "expected": { "kind": "file", "size": 4, "lastWrite": "1" } }]);
+            let mut body = file_delete_body(
+                &call,
+                &operation,
+                &repository,
+                "permanent",
+                entries,
+                json!([]),
+            );
+            body["tree"] = json!({ "root": "worktree", "path": folder, "identity": { "distroGuid": guid, "fileSystemId": "fedc9aa3bd65bc57", "inode": "4242" } });
+            wsl.harness.send(body);
+            (wsl.harness.reply(&call), call)
+        };
+        let before = wsl.host.commands().len();
+        let (reply, call) = send("{8f51b15e-5f05-4b6d-8d78-5765530f558a}");
+        assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "another distro");
+        assert_eq!(wsl.host.commands().len(), before);
+        wsl.host.push(0, b"Sstale\0");
+        let (reply, call) = send(WSL_GUID);
+        assert_eq!(
+            reply,
+            json!({ "type": "fileDelete", "callId": call, "entries": [{ "result": "stale" }], "folders": [] })
+        );
+        let command = wsl.host.commands().last().expect("Perl text").clone();
+        let wsl::Stdin::Bytes(stdin) = &command.stdin else {
+            panic!("stdin bytes")
+        };
+        assert_eq!(
+            stdin.as_slice(),
+            b"1\x002\x004242\x000\x003\x00libs\x00new\x00a.txt\x00file\x004\x001\x00-\x000\x00"
+        );
     }
 
     fn files_below(path: &Path) -> usize {

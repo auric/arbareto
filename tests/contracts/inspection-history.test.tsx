@@ -276,6 +276,8 @@ describe("reads (spec FR-007, plan.md D3 Selection)", () => {
     await answer(reads[1]!, succeeded(fileResult(m.result.changesId, 1, { patch: b64("diff --git a/b b/b\n@@ -1 +1 @@\n-late\n+late\n") })));
     expect(text(diff(m.host))).toContain("Arbareto reads the diff.");
     await answer(reads[2]!, succeeded(fileResult(m.result.changesId, 2)));
+    // The diff view loads lazily.
+    for (let i = 0; i < 200 && diff(m.host).querySelector('[data-slot="patch-double"]') === null; i++) await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 10))));
     expect(diff(m.host).querySelector('[data-slot="patch-double"]')!.textContent).toBe(PATCH);
   });
 

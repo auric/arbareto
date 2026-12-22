@@ -31,7 +31,8 @@ async function open(props: Parameters<typeof mountWorkbench>[3] = {}) {
   const double = await mountWorkbench(workbench, createWorld(), undefined, props);
   await click(help());
   await click(menuItem("Keyboard shortcuts"));
-  await settle();
+  // The dialog loads lazily and takes the focus one frame after its mount.
+  for (let i = 0; i < 40 && dialog()?.contains(document.activeElement) !== true; i++) await settle();
   return { double, d: dialog()! };
 }
 

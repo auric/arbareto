@@ -86,11 +86,12 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 
 - Decision (T010, settled): reuse the 005 `fileDelete` request and its per-item identity checks. Do not add a request that deletes a folder without them. The service walks the leftover folder with `fileFacts` and sends each file as an entry with its expected facts, then the folders deepest first, as the 005 folder Delete does (005 contract Δ3 `delete`).
 - Why: the 005 shell checks each item (`PreDeleteItem` file ID, the held folder handle). A whole-folder delete without these checks can delete a file that another process wrote after the review.
-- Gap in the 005 op: it accepts only the `delete-files` and `revert-files` markers and only paths below the worktree root (`file_facts::below`). The stored repository lies below the repository Git folder, and in a linked worktree below `<common dir>/worktrees/<id>`. So the tree mode adds two rules: the `submodule-leftovers` marker, and a `root` field (`worktree` or `gitDirectory`) that moves the `below` rule to the Git folder of the workspace. Link and junction rules stay.
-- Bound: at most `MULTI_FILE_ACTION_FILES` files. A larger folder refuses `limit`, and the result names the folder and its remedy text.
-- Only a folder that the Add review recorded absent qualifies, and only when the Add run ended without `added`. The leftovers review binds the folder identity and the file facts. A difference at the check phase refuses `STALE_SELECTION`.
+- Gap in the 005 op: it accepts only the `delete-files` and `revert-files` markers and only paths below the worktree root (`file_facts::below`). The stored repository lies below the repository Git folder, and in a linked worktree below `<common dir>/worktrees/<id>`. So the tree mode adds two rules: the `submodule-leftovers` marker, and a `tree` field whose `root` (`worktree` or `gitDirectory`) moves the `below` rule to the Git folder of the workspace. Link and junction rules stay. Amended (2026-12-22, T011).
+- Bound: at most `MULTI_FILE_ACTION_FILES` files and folders in each folder, and at most that many files in both. Above the bound, the failed Add makes no record, so no offer exists. Amended (2026-12-22, T020).
+- Only a folder that the Add review recorded absent qualifies, and only when the Add run ended without `added`. The service records the full state at the end of the failed Add, and the review and the run compare it. A difference refuses `STALE_SELECTION`. Reason: a safety review showed with real Git that a user can finish the submodule and commit in it after the failed Add. Amended (2026-12-22, T017, T020).
+- Change time (2026-12-22): on Ubuntu-26.04, `lstat` through the WSL share gives the Linux `ctime` of `/usr/bin/perl` and `/usr/bin/git` with a step of 100 ns, and not their write time. So one read serves Windows and WSL.
 - Windows: `recycle`. WSL: `permanent` through `src/git-service/wsl-files.ts`, as 005 FR-029 does.
-- Status: the shell part (T010 Rust tests, T011) and the service handler (T017, T020) are not built. `submodule-leftovers` has its contract entry and no handler, so a review gets `SERVICE_UNAVAILABLE`.
+- Status (2026-12-22): the shell part (T010, T011) and the service handler (T017, T020) are built. The real Recycle Bin (T040) and a real WSL distro (T038) have no run.
 
 ## R9. Contract gaps
 

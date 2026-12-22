@@ -432,10 +432,21 @@ describe("the message under the title", () => {
   });
 
   test("another name or email gives the Committer row, also at the same time; replacement characters do not prove the same bytes", async () => {
-    for (const fields of [{ committer: { ...ADA, name: "ada" } }, { committer: { ...ADA, email: "b@example.invalid" } }, { committer: { ...ADA }, invalidUtf8: true }] satisfies Partial<ViewRow>[]) {
+    for (const fields of [{ committer: { ...ADA, name: "ada" } }, { committer: { ...ADA, email: "b@example.invalid" } }, { author: { ...ADA, name: "\uFFFD" }, committer: { ...ADA, name: "\uFFFD" }, invalidUtf8: true }] satisfies Partial<ViewRow>[]) {
       const host = await details(4, (i) => (i === 4 ? { author: ADA, date: 1577836800, committerDate: 1577836800, ...fields } : {}));
       expect(terms(host)).toContain("Committer");
       expect(terms(host)).not.toContain("Committed");
     }
+  });
+
+  test("replacement characters in the message do not make another person", async () => {
+    const host = await details(4, (i) => (i === 4 ? { author: ADA, date: 1577836800, committer: { ...ADA }, committerDate: 1577836800, body: "\uFFFD", invalidUtf8: true } : {}));
+    expect(terms(host)).not.toContain("Committer");
+  });
+
+  test("names and emails show the signs of the message; zero-width characters stay", async () => {
+    const host = await details(4, (i) => (i === 4 ? { author: { name: "A\u202Ed\u200Da", email: "a\u2066@example.invalid" }, committer: { name: "G\u200Fr", email: "g@example.invalid" } } : {}));
+    expect(text(field(host, "Author"))).toStartWith("A\\u{202E}d\u200Da <a\\u{2066}@example.invalid>");
+    expect(text(field(host, "Committer"))).toStartWith("G\\u{200F}r <g@example.invalid>");
   });
 });

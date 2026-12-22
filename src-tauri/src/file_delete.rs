@@ -42,13 +42,17 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{PCWSTR, Ref, implement};
 
+use crate::close::Mutation;
 use crate::file_facts::{
     FILE_BYTES, StandardInformation, create_relative, error_code, is_reparse_point, open_root,
     query, raw, read, reparse_target, set_disposition, win32_code,
 };
 use crate::process_requests::{Code, native_path};
 use crate::schema::process_reply::FileFactErrorCode;
-use crate::schema::process_request::{DeleteExpectedLinkTag, FileDelete, FileDeleteEntryExpected};
+use crate::schema::process_request::{
+    DeleteExpectedLinkTag, FileDelete, FileDeleteEntryExpected, FileDeleteTreeIdentity,
+    FileDeleteTreeRoot,
+};
 
 const INVALID: Code = Code::InvalidRequest;
 /// Contract §5 "File facts": at most 64 entries and 64 folders per request.
@@ -94,6 +98,76 @@ pub(crate) struct Request<'a> {
     pub(crate) entries: Vec<Entry>,
     /// Absolute folder paths, deepest first.
     pub(crate) folders: Vec<PathBuf>,
+    pub(crate) tree: Option<RequestTree>,
+}
+
+/// Feature 025 contract Δ6: the reviewed folder that holds every item of the request.
+#[derive(Clone, Debug)]
+pub(crate) struct RequestTree {
+    pub(crate) root: FileDeleteTreeRoot,
+    pub(crate) path: PathBuf,
+    pub(crate) identity: FileDeleteTreeIdentity,
+}
+
+/// The tree folder below its root, with the reviewed `volumeSerial` and `fileId`.
+#[derive(Clone, Debug)]
+pub(crate) struct Tree {
+    pub(crate) names: Vec<String>,
+    pub(crate) identity: (String, String),
+    /// The Git folders of the workspace. No folder from the root to the tree folder is one of them.
+    pub(crate) git_folders: Vec<PathBuf>,
+}
+
+/// Feature 025 contract Δ6: the root index of the request (0 worktree, 1 Git folder) and the names of its tree folder.
+/// Only a `submodule-leftovers` marker takes a tree, and it takes no request without one.
+/// `roots` holds the worktree root and the Git folder. `distro` is the distro GUID of a WSL workspace.
+pub(crate) fn admit(
+    request: &Request,
+    marker: Option<&Mutation>,
+    roots: [&Path; 2],
+    distro: Option<&str>,
+) -> Result<(usize, Option<Vec<String>>), Code> {
+    let Some(tree) = &request.tree else {
+        return match (marker, request.mode) {
+            (Some(Mutation::DeleteFiles), _) | (Some(Mutation::RevertFiles), Mode::Permanent) => {
+                Ok((0, None))
+            }
+            _ => Err(INVALID),
+        };
+    };
+    let identity = match (&tree.identity, distro) {
+        (FileDeleteTreeIdentity::FileIdentity { .. }, None) => request.mode == Mode::Recycle,
+        (FileDeleteTreeIdentity::WslIdentity { distro_guid, .. }, Some(guid)) => {
+            request.mode == Mode::Permanent && distro_guid.to_string() == guid
+        }
+        _ => false,
+    };
+    if !matches!(marker, Some(Mutation::SubmoduleLeftovers)) || !identity {
+        return Err(INVALID);
+    }
+    let index = match tree.root {
+        FileDeleteTreeRoot::Worktree => 0,
+        FileDeleteTreeRoot::GitDirectory => 1,
+    };
+    let names = crate::file_facts::below(roots[index], &tree.path).ok_or(INVALID)?;
+    // gitrepository-layout(5): the stored repositories lie in `modules` of the Git folder.
+    let allowed = match tree.root {
+        FileDeleteTreeRoot::Worktree => !names.iter().any(|n| n.eq_ignore_ascii_case(".git")),
+        FileDeleteTreeRoot::GitDirectory => names[0] == "modules" && names.len() > 1,
+    };
+    let inside = request
+        .entries
+        .iter()
+        .all(|entry| entry.path != tree.path && entry.path.starts_with(&tree.path))
+        && request
+            .folders
+            .iter()
+            .all(|folder| folder.starts_with(&tree.path));
+    if allowed && inside {
+        Ok((index, Some(names)))
+    } else {
+        Err(INVALID)
+    }
 }
 
 /// typify drops the array bounds, the `kind` tag, the digest bound, and the native path rule.
@@ -156,6 +230,14 @@ pub(crate) fn parse(request: &FileDelete) -> Result<Request<'_>, Code> {
         },
         entries,
         folders,
+        tree: match &request.tree {
+            None => None,
+            Some(tree) => Some(RequestTree {
+                root: tree.root,
+                path: native_path(&tree.path)?,
+                identity: tree.identity.clone(),
+            }),
+        },
     })
 }
 
@@ -377,14 +459,59 @@ pub(crate) struct Plan {
     results: Vec<Option<EntryResult>>,
     proceeding: Vec<(usize, PathBuf, Checked)>,
     folders: Vec<(Vec<String>, Option<FolderResult>)>,
+    /// The checked tree folder when it is a candidate. The folder phase deletes it through this handle.
+    tree: Option<(Vec<String>, OwnedHandle)>,
+}
+
+fn hex_id(handle: &OwnedHandle) -> Option<(String, String)> {
+    file_id(raw(handle)).map(|id| {
+        crate::bootstrap::Identity {
+            volume_serial: id.VolumeSerialNumber,
+            file_id: id.FileId.Identifier,
+        }
+        .hex()
+    })
+}
+
+/// Opens the tree folder below the held chain and compares its file ID with the review. The handle has no `FILE_SHARE_DELETE`.
+/// `Ok(None)`: another folder has the path, or a folder of the chain is a Git folder.
+fn open_tree(
+    held: &mut Held,
+    tree: &Tree,
+    delete: bool,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<Option<OwnedHandle>, NTSTATUS> {
+    let parent = held.open_parents(&tree.names, stop)?;
+    let handle = open_folder(
+        parent,
+        tree.names.last().expect("one component"),
+        delete,
+        stop,
+    )?;
+    let same = hex_id(&handle).is_some_and(|id| id == tree.identity);
+    for folder in &tree.git_folders {
+        let git = hex_id(&open_root(folder, stop)?);
+        if git.is_none()
+            || held
+                .folders
+                .values()
+                .chain([&handle])
+                .any(|h| hex_id(h) == git)
+        {
+            return Ok(None);
+        }
+    }
+    Ok(same.then_some(handle))
 }
 
 /// Opens each parent chain and checks each entry (plan.md D7). It respects `stop`. The delete runs later in `Plan::run`.
+/// Feature 025 contract Δ6: with a `tree`, the folder identity decides first. A difference deletes nothing.
 pub(crate) fn check(
     root: &Path,
     mode: Mode,
     entries: &[(Vec<String>, PathBuf, Expected)],
     folders: &[(Vec<String>, PathBuf)],
+    tree: Option<&Tree>,
     stop: &std::sync::atomic::AtomicBool,
 ) -> Plan {
     let mut results: Vec<Option<EntryResult>> = vec![None; entries.len()];
@@ -404,6 +531,7 @@ pub(crate) fn check(
                     .iter()
                     .map(|(names, _)| (names.clone(), None))
                     .collect(),
+                tree: None,
             };
         }
     };
@@ -411,6 +539,36 @@ pub(crate) fn check(
         root: root_handle,
         folders: HashMap::new(),
     };
+    let mut candidate = None;
+    if let Some(tree) = tree {
+        let delete = folders.iter().any(|(names, _)| *names == tree.names);
+        let refused = match open_tree(&mut held, tree, delete, stop) {
+            Ok(Some(handle)) if delete => {
+                candidate = Some((tree.names.clone(), handle));
+                None
+            }
+            Ok(Some(handle)) => {
+                held.folders.insert(tree.names.clone(), handle);
+                None
+            }
+            Ok(None) => Some((EntryResult::Stale, FolderResult::Kept)),
+            Err(status) => Some((failed(status), folder_failed(status))),
+        };
+        if let Some((entry, folder)) = refused {
+            return Plan {
+                held: Some(held),
+                root_status: NTSTATUS(0),
+                mode,
+                results: vec![Some(entry); entries.len()],
+                proceeding: Vec::new(),
+                folders: folders
+                    .iter()
+                    .map(|(names, _)| (names.clone(), Some(folder.clone())))
+                    .collect(),
+                tree: None,
+            };
+        }
+    }
     let mut proceeding = Vec::new();
     for (index, (names, absolute, expected)) in entries.iter().enumerate() {
         match held.open_parents(names, stop) {
@@ -448,6 +606,7 @@ pub(crate) fn check(
         results,
         proceeding,
         folders: plan_folders,
+        tree: candidate,
     }
 }
 
@@ -501,10 +660,13 @@ impl Plan {
             .filter(|&i| folders[i].is_none())
             .collect();
         order.sort_by_key(|&i| self.folders[i].0.len());
-        let mut opened: HashMap<Vec<String>, OwnedHandle> = HashMap::new();
+        let mut opened: HashMap<Vec<String>, OwnedHandle> = self.tree.take().into_iter().collect();
         let mut between: HashMap<Vec<String>, OwnedHandle> = HashMap::new();
         for &index in &order {
             let names = &self.folders[index].0;
+            if opened.contains_key(names) {
+                continue;
+            }
             let parent = way(held, &opened, &mut between, &names[..names.len() - 1]);
             folders[index] = match parent.and_then(|parent| {
                 open_folder(parent, names.last().expect("one component"), true, &NEVER)
@@ -849,6 +1011,16 @@ mod tests {
     use crate::schema::typed;
     use crate::settings::{hex, sha256};
 
+    fn check(
+        root: &Path,
+        mode: Mode,
+        entries: &[(Vec<String>, PathBuf, Expected)],
+        folders: &[(Vec<String>, PathBuf)],
+        stop: &AtomicBool,
+    ) -> Plan {
+        super::check(root, mode, entries, folders, None, stop)
+    }
+
     static RUN: AtomicBool = AtomicBool::new(false);
 
     fn below(root: &Path, path: &Path) -> Vec<String> {
@@ -1154,6 +1326,273 @@ mod tests {
         ] {
             assert_eq!(frame(fields), Err(INVALID), "{name}");
         }
+    }
+
+    // ---- Feature 025 contract Δ6: the tree mode. The tests use `Permanent`, so nothing enters the Recycle Bin. ----
+
+    fn identity(path: &Path) -> (String, String) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let handle: OwnedHandle = std::fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES.0)
+            .custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).0)
+            .open(path)
+            .expect("open")
+            .into();
+        let id = file_id(raw(&handle)).expect("file ID");
+        crate::bootstrap::Identity {
+            volume_serial: id.VolumeSerialNumber,
+            file_id: id.FileId.Identifier,
+        }
+        .hex()
+    }
+
+    fn tree_of(root: &Path, path: &Path) -> Tree {
+        Tree {
+            names: below(root, path),
+            identity: identity(path),
+            git_folders: Vec::new(),
+        }
+    }
+
+    fn run_tree(
+        root: &Path,
+        tree: &Tree,
+        files: &[PathBuf],
+        folders: &[PathBuf],
+    ) -> (Vec<EntryResult>, Vec<FolderResult>) {
+        let entries: Vec<_> = files
+            .iter()
+            .map(|path| {
+                let bytes = std::fs::read(path).expect("file");
+                (below(root, path), path.clone(), file_expected(&bytes, path))
+            })
+            .collect();
+        let folders: Vec<_> = folders
+            .iter()
+            .map(|path| (below(root, path), path.clone()))
+            .collect();
+        super::check(root, Mode::Permanent, &entries, &folders, Some(tree), &RUN).run(None)
+    }
+
+    /// The files go first. Then the folder request deletes the tree folder itself through its checked handle.
+    #[test]
+    fn a_tree_delete_removes_the_files_then_the_reviewed_folder() {
+        let (_fixture, root) = repository();
+        let (top, inner) = (root.join("lib"), root.join("lib").join("sub"));
+        std::fs::create_dir_all(&inner).expect("folders");
+        let files = [top.join("a.txt"), inner.join("b.txt")];
+        for file in &files {
+            std::fs::write(file, b"x\n").expect("file");
+        }
+        let tree = tree_of(&root, &top);
+        let (entries, _) = run_tree(&root, &tree, &files, &[]);
+        assert_eq!(entries, vec![EntryResult::Deleted, EntryResult::Deleted]);
+        let (_, folders) = run_tree(&root, &tree, &[], &[inner, top.clone()]);
+        assert_eq!(folders, vec![FolderResult::Removed, FolderResult::Removed]);
+        assert!(!top.exists() && root.exists());
+    }
+
+    /// Another folder at the reviewed path keeps every file and folder, also a file with the reviewed facts.
+    #[test]
+    fn a_tree_with_a_changed_identity_deletes_nothing() {
+        let (_fixture, root) = repository();
+        let top = root.join("lib");
+        std::fs::create_dir(&top).expect("folder");
+        let tree = tree_of(&root, &top);
+        std::fs::rename(&top, root.join("old")).expect("rename");
+        std::fs::create_dir_all(top.join("empty")).expect("another folder");
+        std::fs::write(top.join("mine.txt"), b"mine\n").expect("file");
+        let (entries, folders) = run_tree(
+            &root,
+            &tree,
+            &[top.join("mine.txt")],
+            &[top.join("empty"), top.clone()],
+        );
+        assert_eq!(entries, vec![EntryResult::Stale]);
+        assert_eq!(folders, vec![FolderResult::Kept, FolderResult::Kept]);
+        assert!(top.join("mine.txt").exists() && top.join("empty").exists());
+    }
+
+    /// The file ID decides, so an 8.3 name such as `GIT~1` cannot reach the Git folder.
+    #[test]
+    fn a_tree_in_a_git_folder_deletes_nothing() {
+        let (_fixture, root) = repository();
+        let git = root.join("store");
+        let top = git.join("modules").join("lib");
+        std::fs::create_dir_all(&top).expect("folders");
+        std::fs::write(top.join("a.txt"), b"x\n").expect("file");
+        let empty = git.join("modules").join("empty");
+        std::fs::create_dir(&empty).expect("folder");
+        let guarded = |path: &Path, folder: &Path| Tree {
+            git_folders: vec![folder.to_path_buf()],
+            ..tree_of(&root, path)
+        };
+        let file = top.join("a.txt");
+        for folder in [&git, &top] {
+            let (entries, _) = run_tree(
+                &root,
+                &guarded(&top, folder),
+                std::slice::from_ref(&file),
+                &[],
+            );
+            assert_eq!(entries, vec![EntryResult::Stale]);
+        }
+        for folder in [&git, &empty] {
+            let (_, folders) = run_tree(
+                &root,
+                &guarded(&empty, folder),
+                &[],
+                std::slice::from_ref(&empty),
+            );
+            assert_eq!(folders, vec![FolderResult::Kept]);
+        }
+        // A Git folder that does not open gives no proof, so nothing goes.
+        run_tree(
+            &root,
+            &guarded(&top, &root.join("absent")),
+            std::slice::from_ref(&file),
+            &[],
+        );
+        assert!(file.exists() && empty.exists());
+    }
+
+    /// A junction at the tree folder never opens, also when the request holds the identity of its target.
+    #[test]
+    fn a_tree_that_is_a_junction_deletes_nothing() {
+        let (fixture, root) = repository();
+        let outside = fixture.path("target");
+        std::fs::create_dir(&outside).expect("target");
+        std::fs::write(outside.join("keep.txt"), b"keep\n").expect("inside");
+        let top = root.join("lib");
+        if !junction(&top, &outside) {
+            println!("SKIP tree junction: missing capability ntfs-junction (unverified)");
+            return;
+        }
+        let tree = Tree {
+            names: below(&root, &top),
+            identity: identity(&outside),
+            git_folders: Vec::new(),
+        };
+        let (entries, _) = run_tree(&root, &tree, &[top.join("keep.txt")], &[]);
+        assert_eq!(entries, vec![EntryResult::NotRegular]);
+        let (_, folders) = run_tree(&root, &tree, &[], std::slice::from_ref(&top));
+        assert_eq!(folders, vec![FolderResult::NotRegular]);
+        assert!(outside.join("keep.txt").exists() && std::fs::symlink_metadata(&top).is_ok());
+    }
+
+    /// The request rules of the tree mode. Each refusal comes before any file read.
+    #[test]
+    fn the_tree_mode_takes_only_the_named_folder_below_its_root() {
+        let file_identity = json!({ "volumeSerial": "0000000000000001", "fileId": "00000000000000000000000000000002" });
+        let run = |marker: Mutation, distro: Option<&str>, fields: Value| {
+            let mut frame = json!({
+                "type": "fileDelete", "callId": "0f0f0f0f-0000-4000-8000-000000000001",
+                "operationId": "0f0f0f0f-0000-4000-8000-000000000004", "repositoryId": "0f0f0f0f-0000-4000-8000-000000000005",
+                "mode": "recycle", "entries": [], "folders": ["C:\\repo\\lib"],
+                "tree": { "root": "worktree", "path": "C:\\repo\\lib", "identity": file_identity },
+            });
+            let object = frame.as_object_mut().expect("frame");
+            for (key, value) in fields.as_object().expect("fields") {
+                match value {
+                    Value::Null => drop(object.remove(key)),
+                    value => drop(object.insert(key.clone(), value.clone())),
+                }
+            }
+            let request = typed(&frame).ok_or(INVALID)?;
+            let roots = [Path::new("C:\\repo"), Path::new("C:\\repo\\.git")];
+            admit(&parse(&request)?, Some(&marker), roots, distro)
+        };
+        let leftovers = |fields: Value| run(Mutation::SubmoduleLeftovers, None, fields);
+        let tree = |root: &str, path: &str| json!({ "root": root, "path": path, "identity": file_identity });
+        let names = |list: &[&str]| Some(list.iter().map(ToString::to_string).collect::<Vec<_>>());
+        let entry = |path: &str| json!([{ "path": path, "expected": { "kind": "file", "size": 1, "lastWrite": "1" } }]);
+        assert_eq!(leftovers(json!({})), Ok((0, names(&["lib"]))));
+        assert_eq!(
+            leftovers(json!({ "entries": entry("C:\\repo\\lib\\.git"), "folders": [] })),
+            Ok((0, names(&["lib"])))
+        );
+        let stored = "C:\\repo\\.git\\modules\\lib";
+        assert_eq!(
+            leftovers(json!({ "tree": tree("gitDirectory", stored), "folders": [stored] })),
+            Ok((1, names(&["modules", "lib"])))
+        );
+        for (name, fields) in [
+            (
+                "a permanent delete on Windows",
+                json!({ "mode": "permanent" }),
+            ),
+            ("no tree", json!({ "tree": null })),
+            (
+                "a folder outside the tree",
+                json!({ "folders": ["C:\\repo\\src"] }),
+            ),
+            (
+                "a folder with the tree name as a prefix",
+                json!({ "folders": ["C:\\repo\\lib2"] }),
+            ),
+            (
+                "a file outside the tree",
+                json!({ "entries": entry("C:\\repo\\a.txt"), "folders": [] }),
+            ),
+            (
+                "the tree path as a file",
+                json!({ "entries": entry("C:\\repo\\lib"), "folders": [] }),
+            ),
+            (
+                "a tree outside the worktree",
+                json!({ "tree": tree("worktree", "C:\\other"), "folders": ["C:\\other"] }),
+            ),
+            (
+                "the worktree root",
+                json!({ "tree": tree("worktree", "C:\\repo"), "folders": ["C:\\repo"] }),
+            ),
+            (
+                "the Git folder as a worktree folder",
+                json!({ "tree": tree("worktree", stored), "folders": [stored] }),
+            ),
+            (
+                "another folder of the Git folder",
+                json!({ "tree": tree("gitDirectory", "C:\\repo\\.git\\refs\\heads"), "folders": ["C:\\repo\\.git\\refs\\heads"] }),
+            ),
+            (
+                "the whole modules folder",
+                json!({ "tree": tree("gitDirectory", "C:\\repo\\.git\\modules"), "folders": ["C:\\repo\\.git\\modules"] }),
+            ),
+            (
+                "a worktree folder as a Git folder",
+                json!({ "tree": tree("gitDirectory", "C:\\repo\\lib") }),
+            ),
+        ] {
+            assert_eq!(leftovers(fields), Err(INVALID), "{name}");
+        }
+        for marker in [
+            Mutation::DeleteFiles,
+            Mutation::RevertFiles,
+            Mutation::SubmoduleAdd,
+        ] {
+            assert_eq!(
+                run(marker, None, json!({})),
+                Err(INVALID),
+                "a tree under another marker"
+            );
+        }
+        let guid = "{0f0f0f0f-0000-4000-8000-00000000000a}";
+        let wsl = json!({ "mode": "permanent", "tree": { "root": "worktree", "path": "C:\\repo\\lib",
+            "identity": { "distroGuid": guid, "fileSystemId": "a".repeat(16), "inode": "7" } } });
+        assert_eq!(
+            run(Mutation::SubmoduleLeftovers, Some(guid), wsl.clone()),
+            Ok((0, names(&["lib"])))
+        );
+        assert_eq!(
+            run(Mutation::SubmoduleLeftovers, None, wsl.clone()),
+            Err(INVALID)
+        );
+        let mut recycle = wsl;
+        recycle["mode"] = json!("recycle");
+        assert_eq!(
+            run(Mutation::SubmoduleLeftovers, Some(guid), recycle),
+            Err(INVALID)
+        );
     }
 
     // ---- Recycle Bin facts (research.md R16). Each test moves only its own fixture items and purges them. ----

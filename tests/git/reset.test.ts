@@ -15,7 +15,7 @@ import { dstMode } from "./git-oracle";
 import { fc, fiModes, gitOut, gitPaths, gitRun, importStream, markers, refMap, type GitHost } from "./remote-fixtures";
 import type { RecordedCall } from "./bun-runner";
 import { caseTest, keepConfigs, siblingDeadline, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
-import { gitExe, hostFor, native, refreshIndex, register, repoShape, TIMEOUT_MS, until, withSync as syncService } from "./sync-harness";
+import { gitExe, hostFor, native, refreshIndex, register, repoShape, subcommandOf, TIMEOUT_MS, until, withSync as syncService } from "./sync-harness";
 import { hookEvents, logHooks } from "./workbench-fixtures";
 
 // FR-005: each case keeps the bytes of every configuration file of the repositories that it registers.
@@ -836,4 +836,168 @@ describeGit("reset current branch to here (T007)", () => {
       expect({ mode, log: h.read(log)?.toString() }).toEqual({ mode, log: h.read(oracleLog)?.toString() });
     }
   }, TIMEOUT_MS);
+
+  // ---- T026: the serial read waves of one Hard run ----
+
+  // The Git processes of each wave of a Hard run with a tracking ref and an ignored file in the way. No wave starts before every process of the wave above it ended.
+  const HARD_WAVES = [
+    ["config", "rev-parse"],
+    ["rev-parse", "symbolic-ref"],
+    ["cat-file", "ls-files", "remote", "status"],
+    ["for-each-ref", "rev-list", "rev-list"],
+    ["for-each-ref"],
+    ["rev-list"],
+    // The in-the-way check runs alone and last. After it comes only the observation of the frame.
+    ["diff-index", "ls-files"],
+    ["ls-files"],
+    ["check-ignore"],
+    ["for-each-ref", "ls-files", "rev-parse", "symbolic-ref"],
+    ["reset"],
+    ["diff-index", "for-each-ref", "ls-files", "rev-parse", "status", "symbolic-ref"],
+  ];
+
+  // Holds each process at its start until every process of its wave waits. A read that became serial never comes to its wave, so `until` throws.
+  async function inWaves(service: Service, send: () => string, waves: readonly string[][]): Promise<{ requestId: string; seen: string[][] }> {
+    const known = new Set<object>();
+    const next = () => {
+      const waiting: { arguments: readonly string[] }[] = [];
+      const release = service.runner.holdStart((call) => {
+        if (known.has(call)) return false;
+        known.add(call);
+        waiting.push(call);
+        return true;
+      });
+      return { waiting, release };
+    };
+    const seen: string[][] = [];
+    let wave = next();
+    try {
+      const requestId = send();
+      for (const [i, expected] of waves.entries()) {
+        const { waiting, release } = wave;
+        await until(() => waiting.length >= expected.length, `wave ${i + 1} ${expected.join(" ")}`, 15_000);
+        seen.push(waiting.map((c) => subcommandOf(c.arguments)!).sort());
+        wave = next();
+        release();
+      }
+      return { requestId, seen };
+    } finally {
+      wave.release();
+    }
+  }
+
+  // Control: await `trackingRefOf` before the counts, or await `indexMatches` or `trackedChanges` after the result reads; the case must fail.
+  caseTest("T026", "SC-010d: one Hard run takes 28 Git processes in 12 serial waves, and the in-the-way check is the last review read", SHELL, async () => {
+    const h = hostFor("t026-waves");
+    const f = tracked(h, "waves");
+    h.write(`${f.repo}/build.log`, "log local\n");
+    await withSync("t026-waves", async (service) => {
+      const r = await approved(service, f.repo);
+      const rv = await reviewed(service, r, RESET(f.c.m2, "hard"));
+      expect({ forceNote: rv.plan.forceNote, ignored: rv.plan.ignoredReplaced }).toEqual({ forceNote: { trackingRef: "refs/remotes/origin/main" }, ignored: 1 });
+      const { requestId, seen } = await inWaves(service, () => sendRun(service, r, rv.workbenchToken), HARD_WAVES);
+      const response = await service.response<ResetRun>(requestId);
+      expect(outcome(response)).toEqual(SUCCEEDED);
+      expect(seen).toEqual(HARD_WAVES);
+      expect(service.runner.calls.filter((c) => c.operationId === response.operationId).length).toBe(HARD_WAVES.flat().length);
+    });
+  }, TIMEOUT_MS);
+
+  // Control: await `trackedStatus` before the counts; the case must fail.
+  caseTest("T026", "SC-010b and SC-010d: every count of the Hard review starts while the status read waits, at most 4 reads run at once, and no in-the-way read starts before the status read ends", SHELL, async () => {
+    const h = hostFor("t026-status");
+    const f = tracked(h, "status");
+    const isCount = (c: RecordedCall) => c.arguments.includes("rev-list");
+    const isCheck = (c: RecordedCall) => c.arguments.includes("diff-index");
+    await withSync("t026-status", async (service) => {
+      const r = await approved(service, f.repo);
+      const release = service.runner.holdStart((c) => c.arguments.includes("status"));
+      let requestId = "";
+      const own = (operationId: string) => service.runner.calls.filter((c) => c.operationId === operationId);
+      try {
+        requestId = service.send("reviewWorkbench", RESET(f.c.m2, "hard"), { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
+        const operationId = await service.operationId(requestId);
+        await until(() => own(operationId).filter((c) => isCount(c) && c.exit !== undefined).length === 3, "three counts while the status read waits", 15_000);
+        expect(own(operationId).some(isCheck)).toBe(false);
+      } finally {
+        release();
+      }
+      const response = await service.response<Reviewed>(requestId);
+      expect(outcome(response)).toEqual(SUCCEEDED);
+      expect(own(response.operationId!).some(isCheck)).toBe(true);
+      expect(peak(own(response.operationId!))).toBeLessThanOrEqual(4);
+    });
+  }, TIMEOUT_MS);
+
+  // Each change comes after the Hard review, and only the named read of the run shows it.
+  const LATE: [string, (h: GitHost, repo: string) => void, (h: GitHost, repo: string) => void, { state: string; code: string }][] = [
+    ["status, a tracked edit", () => {}, (h, repo) => h.write(`${repo}/a.txt`, "a local\n"), { state: "failed", code: "STALE_REVIEW" }],
+    [
+      "ls-files --stage, an unmerged entry",
+      () => {},
+      (h, repo) => {
+        const blob = gitOut(h, repo, ["rev-parse", "HEAD:a.txt"]).trim();
+        gitRun(h, repo, ["update-index", "--index-info"], { input: Buffer.from(`0 ${"0".repeat(40)}\ta.txt\n100644 ${blob} 1\ta.txt\n100644 ${blob} 2\ta.txt\n100644 ${blob} 3\ta.txt\n`) });
+      },
+      { state: "failed", code: "CONFLICTED" },
+    ],
+    ["diff-index, an untracked file", () => {}, (h, repo) => h.write(`${repo}/new.txt`, "new local\n"), { state: "failed", code: "STALE_REVIEW" }],
+    [
+      "ls-files -v, a folder at an assume-unchanged entry",
+      (h, repo) => gitRun(h, repo, ["update-index", "--assume-unchanged", "--", "p.txt"]),
+      (h, repo) => {
+        rmSync(native(`${repo}/p.txt`));
+        h.write(`${repo}/p.txt/keep.txt`, "keep\n");
+      },
+      { state: "failed", code: "STALE_REVIEW" },
+    ],
+    ["check-ignore, an ignored file", () => {}, (h, repo) => h.write(`${repo}/build.log`, "log local\n"), { state: "failed", code: "STALE_REVIEW" }],
+    ["ls-files --others --ignored, a nested repository in an ignored folder", (h, repo) => h.write(`${repo}/build.log/x.txt`, "x\n"), (h, repo) => nest(h, `${repo}/build.log/n`), { state: "failed", code: "STALE_REVIEW" }],
+  ];
+  // Control: give the named read a fixed clean answer; its case must fail.
+  for (const [name, prepare, change, expected] of LATE) {
+    caseTest("T026", `FR-003 and FR-043: a Hard run reads again before the reset (${name} after the review): it refuses, no reset starts, and every byte stays`, SHELL, async () => {
+      const h = hostFor("t026-late");
+      const f = build(h, "late");
+      prepare(h, f.repo);
+      await withSync("t026-late", async (service) => {
+        const r = await approved(service, f.repo);
+        const rv = await reviewed(service, r, RESET(f.c.m2, "hard"));
+        change(h, f.repo);
+        const before = stateOf(h, f.repo);
+        const from = service.runner.calls.length;
+        expect(outcome(await service.response(sendRun(service, r, rv.workbenchToken)))).toEqual(expected);
+        expect(steps(service, from)).toEqual([]);
+        expect(stateOf(h, f.repo)).toEqual(before);
+      });
+    }, TIMEOUT_MS);
+  }
+
+  // Control: skip `trackedChanges` for every Hard run; the case must fail.
+  caseTest("T026", "data-model §4: a hook that changes a tracked file after a Hard reset gives failed-with-effects, because the tracked files differ from the target", SHELL, async () => {
+    const h = hostFor("t026-dirty");
+    const f = build(h, "dirty-after");
+    h.write(`${f.repo}/.git/hooks/post-index-change`, "#!/bin/sh\nprintf 'hook\\n' >> b.txt\n");
+    await withSync("t026-dirty", async (service) => {
+      const r = await approved(service, f.repo);
+      const response = await run(service, r, RESET(f.c.m2, "hard"));
+      expect({ ...outcome(response), trackedChanges: response.result?.trackedChanges }).toEqual({ ...WITH_EFFECTS, trackedChanges: 1 });
+    });
+  }, TIMEOUT_MS);
+
+  // Control: leave the `indexMatches` end out of `firstEnd`; the cause must become GIT_FAILED.
+  caseTest("T026", "001 contract §5: the index comparison after a Hard reset at its deadline, with the status read ended by the Job close, leaves the outcome unknown with DEADLINE", SHELL, async () => {
+    const h = hostFor("t026-deadline");
+    const f = build(h, "result-deadline");
+    await withSync("t026-deadline", async (service) => {
+      const r = await approved(service, f.repo);
+      const rv = await reviewed(service, r, RESET(f.c.m2, "hard"));
+      const after = (match: (c: { arguments: readonly string[] }) => boolean) => (c: { arguments: readonly string[] }) => service.runner.calls.some((x) => isReset(x) && x.exit !== undefined) && match(c);
+      const stop = siblingDeadline(service, after((c) => c.arguments.includes("diff-index")), after((c) => c.arguments.includes("status")));
+      const response = await service.response<ResetRun>(sendRun(service, r, rv.workbenchToken)).finally(stop);
+      const entry = service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined;
+      expect({ ...outcome(response), cause: entry?.cause }).toEqual({ state: "unknown", code: "STATE_UNKNOWN", cause: "DEADLINE" });
+      expect(steps(service).length).toBe(1);
+    });
+  }, SIBLING_TIMEOUT_MS);
 });

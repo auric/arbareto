@@ -3,21 +3,61 @@
 
 // 001 contract §7 "URL user information" with an escaped `@`: the Remotes page, the push review, the push output, and the Git command log of one real repository.
 // No case leaves this computer: curl refuses the `https` URL ("Port number was not a decimal number"), and no process opens the `ssh` URL.
-// Control mutation: remove `%40` from `USER_INFO_END` in `src/contracts/submodules.ts`.
+// Control mutation: remove `%40` from `USER_INFO_END` in `src/contracts/user-info.ts`.
+// The proxy cases: curl refuses the port `x` before it opens a connection. Git prints the decoded value without `://`.
+// Control mutations: drop the key test of `noteProxySetting`, the `noteProxyEnvironment` call of the session, or the listing of a failed clone.
 
-import { expect } from "bun:test";
+import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { printOrigin } from "../origin";
+import { COMMIT_OUTPUT_TAIL_BYTES } from "../../src/contracts/limits";
+import { createTailCollector } from "../../src/git-service/discovery";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
-import { gitOut, gitRun } from "./remote-fixtures";
+import { gitOut, gitRun, nativeEnv } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
-import { hostFor, register, reviewed, run, strings, TIMEOUT_MS, withSync } from "./sync-harness";
+import { hideProxies, noteProxySetting } from "../../src/git-service/proxy-output";
+import { hostFor, native, register, reviewed, run, strings, TIMEOUT_MS, withSync } from "./sync-harness";
 
 printOrigin("../../src/contracts/submodules.ts", import.meta.dir);
 useFixtureRoot();
 
 const SSH_URL = "ssh://SAMPLE%40127.0.0.1:9/o/r.git";
 const HTTPS_URL = "https://alice:SAMPLE%40127.0.0.1/o/r.git";
+
+// Each printed text is what Git 2.56 and curl 8.22 give for the value (probe). Control mutations: drop one entry of `texts`, or the pass of `CUT_UNITS`.
+const LONG = "A".repeat(300);
+test.each([
+  ["u:SAMPLEd%40p.invalid:x", "in 'u:SAMPLEd@p.invalid:x': Port", "in '<redacted>@p.invalid:x': Port"],
+  ["u:SAMPLEd/x@p.invalid:1", "URL 'u:SAMPLEd/x@p.invalid:1': only", "URL '<redacted>@p.invalid:1': only"],
+  ["http://a@b:SAMPLEe%40p.invalid:x", "in 'b:SAMPLEe@p.invalid:x': Port", "in '<redacted>@p.invalid:x': Port"],
+  ["SAMf%21:SAMPLEf%21%40p.invalid:x", "in 'SAMf%21:SAMPLEf!@p.invalid:x': Port", "in '<redacted>@p.invalid:x': Port"],
+  ["u:SAMPLEg%01h%40p.invalid:x", "in 'u:SAMPLEg?h@p.invalid:x': Malformed", "in '<redacted>@p.invalid:x': Malformed"],
+  [`u:${LONG}%21%40p.invalid:x`, `in 'u:${LONG.slice(0, 225)}\n`, "in '<redacted>\n"],
+  [`u:${LONG}%21%40p.invalid:x`, `in 'u:${LONG}!@p.invalid:x'`, "in '<redacted>@p.invalid:x'"],
+])("the proxy value %p: the output %p shows as %p", (value, output, shown) => {
+  noteProxySetting("http.proxy", value);
+  expect(hideProxies(output)).toBe(shown);
+});
+
+test("no cut of the output leaves a part of a value", () => {
+  noteProxySetting("remote.a.b.proxy", "u:SAMPLEk\nSAMPLEl/x@p.invalid");
+  const tail = (text: string) => {
+    const t = createTailCollector("plain");
+    t.push(new TextEncoder().encode(text));
+    return t.outputTail();
+  };
+  const printed = "u:SAMPLEk\nSAMPLEl/x@p.invalid\n";
+  for (const kept of [printed.length, printed.length - 1, 20, 5]) expect(tail(`x${printed}${"y".repeat(COMMIT_OUTPUT_TAIL_BYTES - kept - 1)}\n`)).not.toContain("SAMPLE");
+  expect(tail(printed)).toBe("<redacted>@p.invalid\n");
+});
+
+test("a value without user information and a key of another setting stay", () => {
+  noteProxySetting("http.proxy", "plain.invalid:3128");
+  noteProxySetting("http.proxyauthmethod", "u:SAMPLEz@other.invalid");
+  expect(hideProxies("plain.invalid:3128 u:SAMPLEz@other.invalid")).toBe("plain.invalid:3128 u:SAMPLEz@other.invalid");
+});
+
 type Row = { name: string; fetchUrls: { text: string; hasUserInfo: boolean }[] };
 
 describeGit("URL user information before an escaped @", () => {
@@ -60,5 +100,41 @@ describeGit("URL user information before an escaped @", () => {
       expect(strings([service.responses, service.progress, service.log()]).filter((t) => t.includes("SAMPLE") || t.includes("alice"))).toEqual([]);
     });
     expect(gitOut(h, repo, ["config", "get", "remote.web.url"]).trim()).toBe(HTTPS_URL);
+  }, TIMEOUT_MS);
+
+  const HTTP_URL = "http://h.invalid/r.git";
+  const PRINTED = "'<redacted>@127.0.0.1:x'";
+  // Each source has its own value, because the service keeps each value that it read.
+  for (const [i, [source, key, variable]] of ([["http.proxy", "http.proxy", null], ["http.<url>.proxy", "http.http://h.invalid.proxy", null], ["remote.<name>.proxy", "remote.web.proxy", null], ["the environment", null, "ALL_PROXY"]] as const).entries()) {
+    const value = `u:SAMPLE${i}%40127.0.0.1:x`;
+    caseTest("001-S7", `the output of a failed push shows no proxy user information from ${source}`, ["shell-double"], async () => {
+      const h = hostFor(`proxy-output-${i}`);
+      const repo = `${h.root}/repo`;
+      gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
+      gitRun(h, repo, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "base"]);
+      gitRun(h, repo, ["remote", "add", "--", "web", HTTP_URL]);
+      if (key !== null) gitRun(h, repo, ["config", "set", "--local", key, value]);
+      await withSync(`proxy-output-${i}`, async (service) => {
+        const r = await register(service, repo);
+        const failed = await run(service, r, { action: "push", destination: { remote: "web", branch: "main", setUpstream: false } });
+        expect(failed.code).toBe("GIT_FAILED");
+        expect(failed.result!.push!.outputTail).toContain(PRINTED);
+        expect(strings([service.responses, service.progress, service.log()]).filter((t) => t.includes("SAMPLE"))).toEqual([]);
+      }, { environment: nativeEnv(variable === null ? {} : { [variable]: value }) });
+    }, TIMEOUT_MS);
+  }
+
+  caseTest("001-S7", "the output of a failed clone shows no proxy user information and costs one listing", ["shell-double"], async () => {
+    const h = hostFor("proxy-output-clone");
+    const global = `${h.root}/proxy.gitconfig`;
+    writeFileSync(native(global), "[http]\n\tproxy = u:SAMPLEc%40127.0.0.1:x\n");
+    await withSync("proxy-output-clone", async (service) => {
+      const ids = service.runner.addClone(native(`${h.root}/target`), HTTP_URL);
+      const failed = await service.response<{ outputTail?: string }>(service.send("clone", { url: HTTP_URL, ...ids }));
+      expect(failed.code).toBe("GIT_FAILED");
+      expect(failed.result!.outputTail).toContain(PRINTED);
+      expect(service.runner.calls.filter((c) => c.arguments.includes("list") && c.arguments.includes("config"))).toHaveLength(1);
+      expect(strings([service.responses, service.progress, service.log()]).filter((t) => t.includes("SAMPLE"))).toEqual([]);
+    }, { environment: nativeEnv({ GIT_CONFIG_GLOBAL: native(global) }) });
   }, TIMEOUT_MS);
 });

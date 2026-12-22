@@ -47,6 +47,7 @@ import { createHistoryViews } from "./history-view";
 import { createHunkPublisher, hunkApprovals, type HunkPublisherOptions } from "./hunk-publish";
 import { createSessionLog, type DiagnosticCause } from "./log";
 import { createOperationRegistry } from "./operations";
+import { noteProxyEnvironment } from "./proxy-output";
 import { createReadScheduler, type ReadEnd, type RereadTarget } from "./read-scheduler";
 import { createRefsReader, type RefsOutcome } from "./refs";
 import { createRecovery } from "./recovery";
@@ -200,6 +201,8 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
 }
 
 export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, submoduleManageCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, historyHeaderRuns, historyDateRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog(), rebasePlansFolder, rebaseCheckpoint, background }: SessionOptions) {
+  // A Windows Git gets the environment of this service. A WSL Git reads the distro environment, which the service does not know (027 contract gap G3).
+  noteProxyEnvironment(environment);
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();

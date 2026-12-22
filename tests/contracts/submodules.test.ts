@@ -454,6 +454,9 @@ describe("URL redaction (contract §7 'URL user information')", () => {
       "file:///C:/a@b/c",
       // `git fetch-pack --diag-url` gives an empty host and the path `/a@b/c`.
       "ssh:///a@b/c",
+      // Control: end the authority only at `/`.
+      "https://h.example\nAuthor: me@example.com",
+      "https://h.example\r\nAuthor: me@example.com",
       "git:///a@b/c",
       "https:///host.example/a@b",
       // Git does not decode the scp form.

@@ -120,7 +120,7 @@ async function read(c: Runs, context: ProcessContext, args: string[], maxBytes: 
 }
 
 // The 001 configuration listing with the 001 trust input bound.
-async function listing(c: Runs, context: ProcessContext, args = configListArgs()): Promise<Fact<ConfigEntry[]>> {
+export async function listing(c: Runs, context: ProcessContext, args = configListArgs()): Promise<Fact<ConfigEntry[]>> {
   const out = await read(c, context, args, TRUST_INPUT_BYTES);
   if (!("value" in out)) return out;
   if (out.value.exit.exitCode !== 0) return { code: "GIT_FAILED" };

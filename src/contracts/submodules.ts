@@ -174,9 +174,10 @@ export function parseSubmoduleProgress(stderr: string): number | null {
 
 // connect.c `host_end` takes the first `@[` of the whole decoded URL, also after a `/`.
 const BRACKET_HOST = /(?:@|%40)(?:\[|%5b)/i;
+const AUTHORITY_END = /[/\r\n]/g;
 
 // The place of each user information in `text`. Every redaction and every refusal reads this one rule.
-// Each `://` starts its own authority. Git `transport_anonymize_url` ends the authority at `/` only (research R5).
+// Each `://` starts its own authority. Git `transport_anonymize_url` ends the authority at `/` only (research R5). A line end also ends it, because the text can be output of several lines.
 // `decoded`: Git decodes the URL before it splits it.
 export function urlUserInfos(text: string): { start: number; end: number; decoded: boolean }[] {
   const found: { start: number; end: number; decoded: boolean }[] = [];
@@ -187,8 +188,8 @@ export function urlUserInfos(text: string): { start: number; end: number; decode
     const scheme = text.slice(Math.max(0, at - 5), at);
     // curl also sends the user information after a third slash or a backslash (probe on Git 2.56). Git prints a URL that curl refuses for more slashes.
     if (/(?:https?|ftps?)$/i.test(scheme)) while (text[start] === "/" || text[start] === "\\") start++;
-    const slash = text.indexOf("/", start);
-    const last = [...text.slice(start, slash < 0 ? text.length : slash).matchAll(USER_INFO_END)].at(-1);
+    AUTHORITY_END.lastIndex = start;
+    const last = [...text.slice(start, AUTHORITY_END.exec(text)?.index).matchAll(USER_INFO_END)].at(-1);
     let end = last === undefined ? -1 : start + last.index;
     const decoded = /(?:ssh|git)$/.test(scheme);
     if (decoded) {
@@ -289,7 +290,8 @@ export function submoduleUrlHost(url: string, platform: "windows" | "posix"): Su
   const at = url.indexOf("@[");
   if (at > colon) return UNKNOWN_HOST;
   const start = at >= 0 ? at + 1 : 0;
-  if (url[start] !== "[") return authorityHost(url.slice(0, colon));
+  // Git does not decode this form. A `%` is in no host name, and a token can stand in front of `%40`.
+  if (url[start] !== "[") return url.slice(0, colon).includes("%") ? UNKNOWN_HOST : authorityHost(url.slice(0, colon));
   const close = url.indexOf("]", start);
   return close < 0 || url[close + 1] !== ":" ? UNKNOWN_HOST : authorityHost(url.slice(0, close + 1));
 }
@@ -328,8 +330,8 @@ function boundBytes(text: string, max = COMMIT_OUTPUT_TAIL_BYTES): string {
 }
 
 // Contract §9 "Commit failure output". `progress` adds the §12 "Output tail" change. `retained` holds the raw stderr bytes of the ring buffer.
-// `droppedBefore` is true when bytes were dropped before the buffer.
-export function buildSubmoduleOutputTail(retained: Uint8Array, droppedBefore: boolean, mode: "progress" | "plain" = "progress"): string {
+// `droppedBefore` is true when bytes were dropped before the buffer. `hide` replaces the values that only the service knows, before each cut of the text.
+export function buildSubmoduleOutputTail(retained: Uint8Array, droppedBefore: boolean, mode: "progress" | "plain" = "progress", hide: (text: string, cut: boolean) => string = (text) => text): string {
   let bytes = retained;
   let dropped = droppedBefore;
   if (bytes.length > COMMIT_OUTPUT_TAIL_BYTES) {
@@ -341,8 +343,7 @@ export function buildSubmoduleOutputTail(retained: Uint8Array, droppedBefore: bo
     const lf = bytes.indexOf(LF);
     bytes = lf < 0 ? new Uint8Array(0) : bytes.subarray(lf + 1);
   }
-  const sanitized = new TextDecoder("utf-8", { ignoreBOM: true })
-    .decode(bytes)
+  const sanitized = hide(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes), dropped)
     .replace(CONTROL_STRING, "")
     .replace(CONTROL_SEQUENCE, "")
     .replace(ESCAPE_SEQUENCE, "")

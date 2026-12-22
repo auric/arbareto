@@ -75,6 +75,8 @@ pub struct Stores {
     pub trust: Arc<Trust>,
     /// The `worktreeKey` of the last succeeded registration. `None` without an open workspace.
     pub current: Mutex<Option<String>>,
+    /// The `repositoryId` of that registration. The service keeps the ID while the worktree stays registered.
+    pub current_repository: Mutex<Option<String>>,
     /// Lock order: `settings` first, then `key_moves`.
     pub key_moves: Mutex<KeyMoves>,
 }
@@ -853,9 +855,6 @@ impl NativeFirst for Service {
             self.update.finish(&response);
             return response;
         }
-        if operation == "openPullRequest" {
-            return open_pull_request(&links::Shell, response);
-        }
         let Some(stores) = self.stores.get() else {
             return response;
         };
@@ -864,6 +863,7 @@ impl NativeFirst for Service {
             &*self.dialogs,
             &self.requests,
             &self.contexts,
+            &links::Shell,
             operation,
             prepared,
             response,
@@ -924,6 +924,7 @@ pub fn window_title(worktree_root: Option<&Path>) -> String {
 fn release_workspaces(stores: Option<&Stores>) -> String {
     if let Some(stores) = stores {
         *lock(&stores.current) = None;
+        *lock(&stores.current_repository) = None;
     }
     window_title(None)
 }
@@ -1477,11 +1478,13 @@ fn prepare(
 }
 
 /// The native step after the service response. It returns the response for the renderer.
+#[allow(clippy::too_many_arguments)]
 fn finish(
     stores: &Stores,
     native: &dyn Native,
     requests: &ProcessRequests,
     contexts: &Contexts,
+    launcher: &dyn Launcher,
     operation: &str,
     prepared: &Prepared,
     response: Value,
@@ -1567,6 +1570,19 @@ fn finish(
             }
             answer
         }
+        // Feature 018 contract Δ3: an answer for a repository that is no longer open starts no browser.
+        "openPullRequest" => {
+            let open = lock(&stores.current_repository).clone();
+            if open.is_some() && open.as_deref() == prepared.payload["repositoryId"].as_str() {
+                return open_pull_request(launcher, response);
+            }
+            if let Some(fields) = response.as_object_mut() {
+                fields.remove("result");
+                fields.insert("state".to_string(), json!("canceled"));
+                fields.insert("code".to_string(), json!("CANCELED"));
+            }
+            response
+        }
         _ => response,
     }
 }
@@ -1584,6 +1600,9 @@ fn remember(stores: &Stores, operation: &str, response: &Value) {
         return;
     };
     *lock(&stores.current) = Some(key.to_string());
+    *lock(&stores.current_repository) = response["result"]["repositoryId"]
+        .as_str()
+        .map(str::to_string);
     let Ok(opened_at) = settings::utc_now() else {
         return;
     };
@@ -1903,6 +1922,7 @@ mod tests {
             markers: Arc::new(Markers::open(&fixture.path("recovery"))),
             trust: Arc::new(Trust::open(&fixture.path("trust"))),
             current: Mutex::new(None),
+            current_repository: Mutex::new(None),
             key_moves: Mutex::default(),
         };
         let key = "k".repeat(64);
@@ -2012,6 +2032,7 @@ mod tests {
         jobs: Arc<Supervisor>,
         running: Arc<Running>,
         sent: Sent,
+        launcher: Recorder,
         fixture: Fixture,
     }
 
@@ -2055,6 +2076,7 @@ mod tests {
                     markers: Arc::new(Markers::open(&fixture.path("recovery"))),
                     trust: Arc::new(Trust::open(&fixture.path("trust"))),
                     current: Mutex::new(None),
+                    current_repository: Mutex::new(None),
                     key_moves: Mutex::default(),
                 },
                 contexts,
@@ -2062,6 +2084,7 @@ mod tests {
                 jobs,
                 running: Arc::default(),
                 sent,
+                launcher: Recorder::returning(42),
                 fixture,
             }
         }
@@ -2128,6 +2151,7 @@ mod tests {
                 native,
                 &self.requests,
                 &self.contexts,
+                &self.launcher,
                 operation,
                 prepared,
                 response,
@@ -4329,19 +4353,6 @@ mod tests {
                 "CoUninitialize".to_string()
             ]
         );
-        let shell = Shell::new();
-        let prepared = shell.prepare(
-            &Fake::default(),
-            "openPullRequest",
-            json!({ "branch": "feature/a#b" }),
-        );
-        assert_eq!(
-            prepared,
-            Ok(Some(Prepared {
-                payload: json!({ "branch": "feature/a#b" }),
-                path: None
-            }))
-        );
         // A bad URL opens nothing, and no part of it reaches the renderer.
         for bad in [
             json!("https://user:token@github.com/o/r"),
@@ -4366,6 +4377,59 @@ mod tests {
                 json!({ "requestId": "r", "operationId": "o", "state": "failed", "code": "START_FAILED", "result": { "code": returned } })
             );
         }
+    }
+
+    /// Feature 018 T041: the answer of the open repository starts the browser one time. An answer that comes after another
+    /// repository opened, or after a service exit, starts nothing, and its URL does not reach the renderer.
+    #[test]
+    fn open_pull_request_starts_once_and_only_for_the_open_repository() {
+        const OTHER: &str = "0f0f0f0f-0000-4000-8000-0000000000ee";
+        let url = "https://github.com/o/r/compare/main...topic?quick_pull=1";
+        let answer = || json!({ "requestId": CALL, "operationId": "o", "state": "succeeded", "result": { "url": url, "remote": "origin", "pushUrlCount": 1 } });
+        let canceled = json!({ "requestId": CALL, "operationId": "o", "state": "canceled", "code": "CANCELED" });
+        let shell = Shell::new();
+        let native = Fake::default();
+        let open = |repository_id: &str| {
+            let mut opened = registered("C:\\repo", KEY);
+            opened["result"]["repositoryId"] = json!(repository_id);
+            let prepared = Prepared {
+                payload: json!({}),
+                path: None,
+            };
+            shell.finish(&native, "restoreWorkspace", &prepared, opened);
+        };
+        let payload = json!({ "repositoryId": REPOSITORY, "branch": "topic" });
+        let prepared = shell
+            .prepare(&native, "openPullRequest", payload.clone())
+            .expect("prepare")
+            .expect("prepared");
+        assert_eq!(
+            prepared,
+            Prepared {
+                payload,
+                path: None
+            }
+        );
+        let finish = || shell.finish(&native, "openPullRequest", &prepared, answer());
+        let starts = || {
+            let steps = shell.launcher.steps();
+            steps
+                .iter()
+                .filter(|step| step.starts_with("ShellExecuteW"))
+                .count()
+        };
+        assert_eq!(finish(), canceled, "no open repository");
+        open(REPOSITORY);
+        assert_eq!(starts(), 0);
+        assert_eq!(finish()["result"]["result"], "opened");
+        assert_eq!(starts(), 1);
+        // The key is the same, so only the `repositoryId` decides.
+        open(OTHER);
+        assert_eq!(finish(), canceled, "another repository");
+        open(REPOSITORY);
+        release_workspaces(Some(&shell.stores));
+        assert_eq!(finish(), canceled, "a service exit");
+        assert_eq!(starts(), 1);
     }
 
     /// Feature 018 T041: a refusal and each other state pass unchanged, and nothing opens.

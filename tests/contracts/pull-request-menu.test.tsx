@@ -10,7 +10,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { menuItem, statusBar } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, click, createWorld, mountWorkbench, oid, settle, succeeded, text, unmountAll } from "./sync-fake";
+import { answer, click, createWorld, mountWorkbench, oid, press, settle, succeeded, text, unmountAll } from "./sync-fake";
 
 // Feature 018 T043. Spec FR-024, FR-026, FR-027, and FR-029. Plan D6, "Create pull request" texts, boards B2 and B5.
 
@@ -64,6 +64,15 @@ describe("the texts of plan.md", () => {
     const bare = pullRequestText({ code, ref: facts.ref });
     expect(bare).toBe(unnamed ?? named);
     expect(pullRequestText({ code })).not.toContain("undefined");
+  });
+
+  // The repository names the remote. A shell reads `&` and `$(` in a pasted command, and Git reads a first `-` as an option.
+  test.each(["x&calc&", "$(calc)", "-x", "x y", "x;y", "x\ny", "ім'я", "a`b"])("the remote name %j gives no command to copy", (remote) => {
+    expect(pullRequestText({ code: "NO_REMOTE_HEAD", remote })).toBe(`Arbareto does not know the default branch of ${remote}.`);
+  });
+
+  test("a remote name of plain characters keeps its command", () => {
+    expect(pullRequestText({ code: "NO_REMOTE_HEAD", remote: "team/my_fork-1.x" })).toEndWith(" Run this command: git remote set-head team/my_fork-1.x --auto");
   });
 
   test("every contract code has a text", () => {
@@ -128,6 +137,23 @@ describe("Repository menu (board B2)", () => {
     await run({ requestId: fixtureId(0x183), state: "rejected", code: "BUSY" });
     expect(statusBar()).toContain("Create pull request did not complete: BUSY.");
   });
+
+  test.each([
+    ["an opened page", opened()],
+    ["a refusal", refusal({ code: "NO_PUSH_TARGET" })],
+    ["a failed start", { requestId: fixtureId(0x184), state: "failed", code: "START_FAILED", result: { code: 31 } }],
+  ])("after a repository switch, %s of the old repository shows nothing", async (_, response) => {
+    const double = await mountWorkbench(workbench, createWorld());
+    await openRepositoryMenu();
+    await click(menuItem(ITEM));
+    const old = double.pending("openPullRequest");
+    await press(window, "o", { ctrlKey: true });
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    const before = statusBar();
+    await answer(old, response);
+    expect(statusBar()).toBe(before);
+  });
 });
 
 describe("References sidebar (board B2)", () => {
@@ -149,6 +175,21 @@ describe("References sidebar (board B2)", () => {
     await answer(second, refusal({ code: "SAME_BRANCH", remote: "origin" }));
     await answer(first, refusal({ code: "NO_PUSH_TARGET" }));
     expect(reasonOf(menuItem(ITEM))).toBe("This branch is the default branch of origin.");
+  });
+
+  test("a branch name that is not valid UTF-8 has no item and sends no request", async () => {
+    const double = await mountWorkbench(
+      workbench,
+      createWorld({
+        branches: ["main", "topic"].map((name) => ({ name, objectId: oid(1), upstream: null, upstreamObjectId: null, track: { state: "none" }, current: name === "main" })),
+        answers: { readBranches: () => succeeded({ entries: [branch("main", true), { ...branch("topic", false), invalidUtf8: true }] }) },
+      }),
+    );
+    await openBranchMenu("topic");
+    const labels = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(text);
+    expect(labels).toContain("Copy branch name");
+    expect(labels).not.toContain(ITEM);
+    expect(double.count("reviewPullRequest")).toBe(0);
   });
 
   test("the item opens the page of the row branch", async () => {

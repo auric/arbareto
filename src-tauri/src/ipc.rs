@@ -539,8 +539,9 @@ impl Ipc {
                 return rejected("SERVICE_UNAVAILABLE");
             };
             // Feature 004 contract Δ6: the `worktreeAdd` binding takes the `repositoryId` of the envelope.
+            // Feature 018 contract Δ3: `finish` compares it with the open repository.
             let mut payload = envelope["payload"].clone();
-            if operation == "reviewWorkbench" {
+            if matches!(operation, "reviewWorkbench" | "openPullRequest") {
                 payload["repositoryId"] = envelope["repositoryId"].clone();
             }
             match native.prepare(operation, &payload) {
@@ -569,6 +570,7 @@ impl Ipc {
                     // Feature 018 plan.md D6: the service builds the URL. `NativeFirst::finish` checks and opens it.
                     if operation == "openPullRequest" {
                         envelope["operation"] = json!("reviewPullRequest");
+                        envelope["payload"] = json!({ "branch": native.payload["branch"] });
                     }
                     prepared = Some(native);
                     public_request_body(&envelope.to_string())
@@ -3071,9 +3073,11 @@ mod tests {
     /// A renderer payload that names a URL, a remote, or a host fails the schema before the native step.
     #[test]
     fn an_open_of_a_pull_request_forwards_the_review_and_takes_no_renderer_url() {
-        let (ipc, frames, native) = connected(Box::new(|| {
+        let prepared = json!({ "repositoryId": OPERATION_ID, "branch": "topic" });
+        let answered = prepared.clone();
+        let (ipc, frames, native) = connected(Box::new(move || {
             Ok(Some(Prepared {
-                payload: json!({ "branch": "topic" }),
+                payload: answered.clone(),
                 path: None,
             }))
         }));
@@ -3099,6 +3103,10 @@ mod tests {
         assert!(frames.lock().expect("frames").is_empty());
         let open = envelope("openPullRequest", json!({ "branch": "topic" }));
         assert_eq!(send(&ipc, &open), Outcome::Forwarded);
+        assert_eq!(
+            *native.prepared.lock().expect("prepared"),
+            [("openPullRequest".to_string(), prepared)]
+        );
         let frames = frames.lock().expect("frames");
         let frame: Value = serde_json::from_str(&frames[0]).expect("frame");
         assert_eq!(

@@ -6,7 +6,7 @@ import type { WorkspaceSnapshot } from "../../contracts/envelope";
 import type { OpenPullRequestResult, PullRequestRefusal } from "../../contracts/pull-request";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { TEXTS } from "../integrate/texts";
-import { isObject } from "../lib/utils";
+import { isObject, isPlainName } from "../lib/utils";
 
 // Feature 018 plan.md D6 and "Create pull request" texts (board B2 accepted 2026-12-10). The renderer never sends a URL.
 
@@ -24,7 +24,7 @@ export function pullRequestText({ code, remote, host, ref }: PullRequestRefusal)
     case "NOT_A_BRANCH":
       return ref === undefined ? "The push target is not a branch." : `The push target ${ref} is not a branch.`;
     case "NO_REMOTE_HEAD":
-      return `Arbareto does not know the default branch of ${named}.${remote === undefined ? "" : ` Run this command: git remote set-head ${remote} --auto`}`;
+      return `Arbareto does not know the default branch of ${named}.${remote === undefined || !isPlainName(remote) ? "" : ` Run this command: git remote set-head ${remote} --auto`}`;
     case "SAME_BRANCH":
       return `This branch is the default branch of ${named}.`;
     case "UNKNOWN_HOST":

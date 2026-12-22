@@ -28,7 +28,7 @@ import { commitIdsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPath
 import { autoSetupRemote, decidePull, defaultRemote, decidePushDestination, hasNoUpstream, holdsExec, invalidRemoteValue, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, todoPicks, upstreamRebase, type PushDestination } from "./sync-parsers";
 import { parseIndexListing, type WorkspaceReader } from "./status";
 import { GITLINK, IN_THE_WAY_PATHS, pathFacts } from "./switch-check";
-import { parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
+import { applyHooks, parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
 import { indexMatchArgs, pickedPathsArgs, rebaseStatusArgs } from "./workbench-commands";
 import { parseTrackedStatus, statusRecords, unstagedRecords } from "./workbench-parsers";
 
@@ -350,7 +350,7 @@ export async function gitPathExists(ctx: ObserveContext, name: string): Promise<
 
 // Plan.md D7: the todo of a merge-backend rebase or of a cherry-pick sequence. Null: no todo file, as for the apply backend. `exec`: an `exec` line remains.
 // `picks`: the commits of the lines that apply one commit. `unreadable`: the file cannot be read within the bound.
-async function todoFacts(ctx: ObserveContext, name: "rebase-merge/git-rebase-todo" | "sequencer/todo"): Promise<Fact<{ digest: string | null; exec: boolean; picks: string[] } | { unreadable: true }>> {
+export async function todoFacts(ctx: ObserveContext, name: "rebase-merge/git-rebase-todo" | "sequencer/todo"): Promise<Fact<{ digest: string | null; exec: boolean; picks: string[] } | { unreadable: true }>> {
   const path = await gitPathOf(ctx, name);
   if (!("value" in path)) return path;
   let handle;
@@ -765,9 +765,24 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
   if (typeof state === "object") return "refused" in state ? { code: state.refused } : state;
   if (state === "canceled" || state === "deadline") return { stop: state };
 
+  let sync = listing.approvalRequired.sync;
+  if (!sync && applyHooks(listing)) {
+    // builtin/rebase.c: without an option that selects a backend, `rebase.backend` equal to `apply` starts `git am`.
+    if (payload.action === "pull" || payload.action === "integrate") sync = payload.mode !== "merge" && lastValue(entries, "rebase.backend") === "apply";
+    else if (state === "rebasing" && (payload.action === "continue" || payload.action === "skip")) {
+      const facts = await settled(signal, ctx.reader.markers(ctx));
+      if (facts === "canceled" || facts === "deadline") return { stop: facts };
+      if ("stop" in facts || "code" in facts) return facts;
+      if ("refused" in facts) return { code: facts.refused };
+      sync = facts["rebase-apply"] !== false;
+    }
+    const applyGate = trust.gate(w, { approvalRequired: { sync }, inputLimited: listing.inputLimited }, installation, "sync");
+    if (applyGate !== null) return { refused: applyGate };
+  }
+
   if (!("value" in remotes)) return remotes;
   const bound = (b: Bound): Observation => ({
-    binding: { payload, head, operationState: state, trust: { fingerprint: listing.fingerprint, sync: listing.approvalRequired.sync }, ...b },
+    binding: { payload, head, operationState: state, trust: { fingerprint: listing.fingerprint, sync }, ...b },
     entries,
   });
   const branch = head.state !== "detached" && head.target.startsWith(HEADS) ? head.target.slice(HEADS.length) : null;

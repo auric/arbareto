@@ -21,7 +21,7 @@ import { encodedBytes } from "./read-steps";
 import { revCount } from "./ref-facts";
 import { observe } from "./sync-integrate";
 import { gitPathOf, readOut, refKey, refText, trackedChanges } from "./sync-review";
-import { readBounded, rebaseFacts, removePlan } from "./rebase-state";
+import { noteReword, readBounded, rebaseFacts, removePlan } from "./rebase-state";
 import { killed, registerWorkbenchAction, type PayloadOf, type StepEnd, type WorkbenchContext } from "./workbench-review";
 import { autosquashNamesArgs, rangeAncestorArgs, rangeCountArgs, rangeLogArgs, unpublishedArgs } from "./workbench-commands";
 
@@ -308,6 +308,8 @@ async function startOutcome(q: WorkbenchContext, plans: string, planId: string, 
   if (o.value.state === "rebasing") {
     const facts = await rebaseFacts(q, o.value.index.unmerged, plans);
     if (!("value" in facts)) return { unknown: facts, result: { outcome: "stopped" } };
+    const noted = "oid" in o.value.head ? await noteReword(q, plans, planId, o.value.head.oid) : { value: null };
+    if (!("value" in noted)) return { unknown: noted, result: { outcome: "stopped" } };
     const { planId: _id, ...rebase } = facts.value;
     return { event: { type: "failed-with-effects" }, result: { action: ACTION, outcome: "stopped", rebase, ...tail } };
   }

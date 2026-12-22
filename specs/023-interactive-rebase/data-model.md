@@ -44,7 +44,7 @@ Windows store: `<launch directory>/rebase-plans/<plan ID>/`. WSL: the same names
 
 | File | Content | Writer |
 |---|---|---|
-| `meta.json` | plan ID, worktree Git directory, branch, base, old tip, rows, rebaseMerges, WSL folder or null, created time | service |
+| `meta.json` | plan ID, worktree Git directory, branch, base, old tip, rows, rebaseMerges, WSL folder or null, service process ID, created time. The service writes this file first. | service |
 | `editor.sh` | the program text (`src/contracts/rebase-editor.json`) | shell, from its embedded copy (plan.md D13) |
 | `id` | plan ID, LF | service |
 | `expect` | `refs/heads/<branch>` LF, base ID LF, HEAD ID LF | service |
@@ -52,6 +52,7 @@ Windows store: `<launch directory>/rebase-plans/<plan ID>/`. WSL: the same names
 | `todo` | linear mode: one `<command> <ID>` line per row (`fixup -C <ID>` for `fixup-c`), LF | service |
 | `commands/<ID>` | Rebase merges mode: the command word for a changed row, LF | service |
 | `messages/<ID>` | the reviewed `messages[].text` as UTF-8, byte for byte. The service adds no final LF and changes no line end. Git's message cleanup runs after the program, as with its own editor. | service |
+| `reword` | only after a failed amend at a Reword: `<HEAD ID> <ID of the Reword row>`, LF. This HEAD commit waits for its typed message (plan.md D9). | service |
 | `result` | `written`, `stale`, `mismatch`, `unreadable`, or `unwritten`, LF | program |
 
 Every file and the total are bounded (`REBASE_PLAN_BYTES`). The plan ID is a lowercase UUID.

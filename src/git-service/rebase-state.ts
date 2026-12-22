@@ -4,7 +4,7 @@
 // Feature 023 plan.md D8 stop facts and plan.md D5 own-rebase marker. Repository files are untrusted: every read is bounded.
 
 import { constants } from "node:fs";
-import { open, readdir, rm } from "node:fs/promises";
+import { open, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { z } from "zod";
 import type { RebaseFacts as RebaseFactsSchema } from "../contracts/envelope";
@@ -12,7 +12,7 @@ import { REBASE_PLAN_BYTES, REBASE_STATE_LINE_BYTES, SYNC_REBASE_TODO_BYTES } fr
 import { isObjectId, isRefName, type ObjectFormat } from "./commands";
 import { PLAN_ID } from "./git-runner";
 import type { Fact, ObserveContext } from "./hunk-publish";
-import { gitPathOf, rebaseHead } from "./sync-review";
+import { gitPathExists, gitPathOf, rebaseHead } from "./sync-review";
 
 export type RebaseFacts = z.infer<typeof RebaseFactsSchema>;
 
@@ -38,12 +38,14 @@ export async function readBounded(path: string, max: number): Promise<Uint8Array
 }
 
 // Research.md R4: the command word of the last `done` line. Leading spaces and tabs go, a final CR goes, and the word ends at a space, a tab, or the line end.
-export function lastCommand(done: Uint8Array): string | null {
+export const lastCommand = (done: Uint8Array): string | null => lastWords(done)?.[0] ?? null;
+
+function lastWords(done: Uint8Array): string[] | null {
   const lines = Buffer.from(done).toString("latin1").split("\n");
   if (lines.at(-1) === "") lines.pop();
   const line = lines.at(-1);
   if (line === undefined) return null;
-  return line.replace(/\r$/, "").replace(/^[ \t]+/, "").split(/[ \t]/, 1)[0]!;
+  return line.replace(/\r$/, "").replace(/^[ \t]+/, "").split(/[ \t]/);
 }
 
 // Plan.md D8 "Step": `msgnum` and `end` each hold decimal digits, then LF.
@@ -173,6 +175,41 @@ export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind
   return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(kept === undefined ? {} : { kept }), ...(branch === undefined ? {} : { branch }) }, partial };
 }
 
+// The commit of the Reword line at which Git stopped, or null. sequencer.c `error_with_patch` writes `stopped-sha`; a rescheduled line has none.
+async function rewordStop(ctx: ObserveContext): Promise<Fact<string | null>> {
+  const dir = await gitPathOf(ctx, "rebase-merge");
+  if (!("value" in dir)) return dir;
+  const [done, stopped] = await Promise.all([readBounded(join(dir.value, "done"), SYNC_REBASE_TODO_BYTES), readBounded(join(dir.value, "stopped-sha"), REBASE_STATE_LINE_BYTES)]);
+  if (done === "unreadable" || stopped === "unreadable") return { code: "GIT_FAILED" };
+  const [command, oid] = (done === null ? null : lastWords(done)) ?? [];
+  return { value: oid !== undefined && (command === "reword" || command === "r") && stopped !== null && Buffer.from(stopped).toString("latin1") === `${oid}\n` ? oid : null };
+}
+
+// sequencer.c `do_pick_commit`: a Reword first makes its commit, then amends it with the hooks and the editor. After a failed amend, Git stops, and its `--continue` keeps the old message.
+// MERGE_MSG exists from the merge until the first commit succeeds, and a fast-forward writes none. So right after the run that reached the stop, its absence means that `head` waits for its message.
+// The file `reword` of the plan keeps this fact, because later user commands can move HEAD and remove MERGE_MSG.
+export async function noteReword(ctx: ObserveContext, plans: string, planId: string, head: string): Promise<Fact<null>> {
+  const [oid, merging] = await Promise.all([rewordStop(ctx), gitPathExists(ctx, "MERGE_MSG")]);
+  if (!("value" in oid)) return oid;
+  if (!("value" in merging)) return merging;
+  if (oid.value === null || merging.value) return { value: null };
+  try {
+    await writeFile(join(plans, planId, "reword"), `${head} ${oid.value}\n`);
+    return { value: null };
+  } catch {
+    return { code: "GIT_FAILED" };
+  }
+}
+
+// True: Git still stops at the noted Reword line, and `head` is still its commit. After a Skip, HEAD is the same commit at a later line.
+export async function rewordWaits(ctx: ObserveContext, plans: string, planId: string, head: string): Promise<Fact<boolean>> {
+  const noted = await readBounded(join(plans, planId, "reword"), REBASE_STATE_LINE_BYTES);
+  if (noted === "unreadable") return { code: "GIT_FAILED" };
+  if (noted === null) return { value: false };
+  const oid = await rewordStop(ctx);
+  return "value" in oid ? { value: oid.value !== null && Buffer.from(noted).toString("latin1") === `${head} ${oid.value}\n` } : oid;
+}
+
 // Signal 0 only tests the process. Each error except ESRCH leaves its existence open, so the process counts as live.
 // shortcut: another process with a reused ID keeps a dead plan until a later start, store the process start time when plans pile up.
 function live(pid: unknown): boolean {
@@ -185,7 +222,9 @@ function live(pid: unknown): boolean {
   }
 }
 
-// Plan.md D5 "Removal" at service start: a plan stays only while its worktree holds a marker with its ID. Only UUID-named children of `plans` go.
+// Plan.md D5 "Removal" at service start: a plan goes only when its worktree Git directory exists and holds no marker with its ID. Only UUID-named children of `plans` go.
+// An absent drive, or a plan without a readable `meta.json`, proves nothing, so the plan stays.
+// shortcut: no limit on the plans of deleted repositories, add a user action when they take much space.
 // Each application process shares `plans`. A plan has no marker before the sequence editor runs, so the plan of a live service process stays.
 export async function sweepPlans(plans: string): Promise<void> {
   let names: string[];
@@ -203,9 +242,9 @@ export async function sweepPlans(plans: string): Promise<void> {
       if (meta instanceof Uint8Array) ({ gitDirectory, servicePid } = JSON.parse(Buffer.from(meta).toString("utf8")) as { gitDirectory?: unknown; servicePid?: unknown });
     } catch {}
     if (live(servicePid)) continue;
-    const marker = typeof gitDirectory === "string" ? markerPlan(await readBounded(join(gitDirectory, "rebase-merge", "arbareto-plan"), REBASE_STATE_LINE_BYTES)) : { value: null };
-    // An unreadable `meta.json` or marker gives no fact, so the plan stays.
-    if (meta !== "unreadable" && "value" in marker && marker.value !== name) await removePlan(plans, name);
+    if (typeof gitDirectory !== "string" || !(await stat(gitDirectory).then((s) => s.isDirectory(), () => false))) continue;
+    const marker = markerPlan(await readBounded(join(gitDirectory, "rebase-merge", "arbareto-plan"), REBASE_STATE_LINE_BYTES));
+    if ("value" in marker && marker.value !== name) await removePlan(plans, name);
   }
 }
 

@@ -103,6 +103,25 @@ describe("readEarlierMessages (FR-017 to FR-021)", () => {
       expect(r.entries.length).toBe(30);
     }), TIMEOUT_MS);
 
+  caseTest(TASK, "contract Δ5: a broken field count, a missing NUL end, and a first field that is no object ID give MALFORMED_GIT_OUTPUT and no entries (test seam: the log output)", SHELL, () =>
+    withService({ name: "t020-malformed" }, async (service) => {
+      const repo = buildRepo("t020-malformed", false);
+      const record = `${oid(repo, "HEAD")}\0${FIXED_IDENTITY.email}\0text\n\0`;
+      let output = record;
+      service.runner.inject.stdout = (call) => (call.arguments.includes("--format=%H%x00%ae%x00%B") ? Buffer.from(output) : undefined);
+      // The intact record proves that the seam reaches the parser.
+      expect((await earlier(service, repo)).result?.entries).toEqual([{ oid: oid(repo, "HEAD"), text: "text\n" }]);
+      for (const [form, bytes] of [
+        ["field count", `${record}${oid(repo, "HEAD~1")}\0${FIXED_IDENTITY.email}\0`],
+        ["NUL end", record.slice(0, -1)],
+        ["object ID", `${record}no-oid\0${FIXED_IDENTITY.email}\0text\0`],
+      ] as const) {
+        output = bytes;
+        const r = await earlier(service, repo);
+        expect({ form, ...outcome(r), entries: r.result?.entries }).toEqual({ form, state: "failed", code: "MALFORMED_GIT_OUTPUT", entries: undefined });
+      }
+    }), TIMEOUT_MS);
+
   caseTest(TASK, "an unborn branch gives unborn and runs no log", SHELL, () =>
     withService({ name: "t020-unborn" }, async (service) => {
       const repo = join(fixtureDir("t020-unborn"), "repo");

@@ -85,6 +85,8 @@ export function revealOf(path: Uint8Array): string | null {
 }
 
 const isTree = (value: unknown): value is FileTree => typeof value === "object" && value !== null && typeof (value as FileTree).treeId === "string" && Array.isArray((value as FileTree).folders);
+type Listed = BridgeResponse & { result: FileTree };
+const isListed = (response: BridgeResponse): response is Listed => (response.state === "succeeded" || response.state === "limited") && isTree(response.result) && response.result.folders.length > 0;
 const isTreeFile = (value: unknown): value is TreeFile => typeof value === "object" && value !== null && typeof (value as TreeFile).kind === "string" && typeof (value as TreeFile).pathBytes === "string";
 const failureOf = (response: BridgeResponse): TreeFailure => {
   const remedy = (response.result as { remedy?: { text?: unknown } } | undefined)?.remedy;
@@ -122,17 +124,86 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   let fileOperation: string | null = null;
   // Spec FR-030: true from a reload until a load that is not a reload. A second UNKNOWN_TARGET then fails.
   let reloadedTree = false;
+  // The folder IDs of the current tree, by the retained folder ID. Null: the retained IDs are those of the current tree. A listing record is the same in each tree of one commit.
+  let wire: Map<string, string> | null = null;
+  // The pending `readTree` of `keep`.
+  let kept: Promise<void> = Promise.resolve();
   const cancel = (operationId: string | null) => void (operationId === null ? undefined : bridge.cancel({ operationId }));
 
   /** The path of the current selection, as bytes. While a load is pending or after it failed, the path that load reveals. Else the path of the last T request, or null. Null after a closed File tree tab. */
   const currentPath = () => (tabClosed ? null : (state.selection?.pathBytes ?? loadingPath ?? tPath));
 
+  /** Sends one `readTree {viewId, oid}`. Null: a newer load or `reset` replaced it. */
+  async function request(mine: number, viewId: string, oid: string, reveal: string | null): Promise<BridgeResponse | null> {
+    const send = () =>
+      bridge.readTree(target(), { viewId, oid, ...(reveal === null ? {} : { reveal }) }, (event) => {
+        if (mine === loadSeq) loadOperation = event.operationId;
+      });
+    let response = await send();
+    if (mine !== loadSeq) return null;
+    // Feature 001 contract §9 rule: REPOSITORY_CHANGED sends one new request with the current generation. A second one fails (spec FR-030).
+    if (response.code === "REPOSITORY_CHANGED") {
+      await readsSettled();
+      if (mine !== loadSeq) return null;
+      response = await send();
+      if (mine !== loadSeq) return null;
+    }
+    loadOperation = null;
+    return response;
+  }
+
+  /** As `shownChanges` for the Changed files tab: after a Refresh with the same commit, the shown tree stays until its new tree has loaded, and its keys stay after that. */
+  async function keep(viewId: string, oid: string) {
+    const mine = ++loadSeq;
+    reloadedTree = false;
+    cancel(loadOperation);
+    loadOperation = null;
+    const ids = (wire = new Map<string, string>());
+    set({ commit: { viewId, oid } });
+    kept = request(mine, viewId, oid, null).then((response) => {
+      if (response === null) return;
+      if (isListed(response)) {
+        ids.set(state.tree!.root, response.result.folders[0]!.folderId);
+        return set({ tree: { treeId: response.result.treeId, root: state.tree!.root } });
+      }
+      loadingPath = currentPath();
+      set({ ...INITIAL, tab: state.tab, commit: { viewId, oid }, status: "failed", failure: failureOf(response) });
+    });
+    // The older tree is void, so a content read that has no result starts again.
+    const { file, selection } = state;
+    if (file !== null && file.state !== "loaded" && selection !== null) void readFile(file.key, selection.folderId, selection.record);
+    await kept;
+  }
+
+  /** The ID of a retained folder in the current tree. It lists the folder there first when needed. A response: that listing failed. Null: a newer load replaced the tree. */
+  async function wireOf(folderId: string, seq: number): Promise<string | BridgeResponse | null> {
+    await kept;
+    if (seq !== loadSeq || state.tree === null) return null;
+    const known = knownId(folderId);
+    if (known !== undefined) return known;
+    const { folder, entry } = entryAt([...state.children].find(([, id]) => id === folderId)![0])!;
+    const parent = await wireOf(folder.folderId, seq);
+    if (typeof parent !== "string") return parent;
+    const response = await bridge.readTree(target(), { treeId: state.tree.treeId, folderId: parent, record: entry.record });
+    if (seq !== loadSeq) return null;
+    if (!isListed(response)) return response;
+    const id = response.result.folders[0]!.folderId;
+    wire?.set(folderId, id);
+    return id;
+  }
+  const knownId = (folderId: string) => (wire === null ? folderId : wire.get(folderId));
+
   /**
-   * Plan.md D5: a new `readTree {viewId, oid}`. `path` undefined reveals the current path. Null reveals nothing.
+   * Plan.md D5: a new `readTree {viewId, oid}`. `path` undefined keeps the shown tree of the same commit, else it reveals the current path. Null reveals nothing.
    * `focus`: only T moves the focus to the revealed entry (plan.md D5). A commit change and a reload keep the focus where it is.
    */
-  async function open(viewId: string, oid: string, path: Uint8Array | null = currentPath(), { reloaded = false, focus = false, line }: { reloaded?: boolean; focus?: boolean; line?: number } = {}) {
+  async function open(viewId: string, oid: string, path?: Uint8Array | null, { reloaded = false, focus = false, line }: { reloaded?: boolean; focus?: boolean; line?: number } = {}) {
+    if (path === undefined) {
+      if (state.commit?.oid === oid && state.tree !== null && state.status === "loaded") return keep(viewId, oid);
+      path = currentPath();
+    }
     const mine = ++loadSeq;
+    wire = null;
     tabClosed = false;
     loadingPath = path;
     if (focus) tPath = path;
@@ -145,20 +216,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     // Data-model §8: a path that cannot be a `reveal` loads the root and shows "Path missing".
     const unsent: TreeNotice | null = path !== null && reveal === null ? { kind: "missing", path: displayOf(path) } : null;
     set({ ...INITIAL, tab: state.tab, commit: { viewId, oid }, status: "loading" });
-    const send = (withReveal: string | null) =>
-      bridge.readTree(target(), { viewId, oid, ...(withReveal === null ? {} : { reveal: withReveal }) }, (event) => {
-        if (mine === loadSeq) loadOperation = event.operationId;
-      });
-    let response = await send(reveal);
-    if (mine !== loadSeq) return;
-    // Feature 001 contract §9 rule: REPOSITORY_CHANGED sends one new request with the current generation. A second one fails (spec FR-030).
-    if (response.code === "REPOSITORY_CHANGED") {
-      await readsSettled();
-      if (mine !== loadSeq) return;
-      response = await send(reveal);
-      if (mine !== loadSeq) return;
-    }
-    loadOperation = null;
+    const response = await request(mine, viewId, oid, reveal);
+    if (response === null) return;
     const result = response.result;
     if (response.code === "OUTPUT_LIMIT" && (result as { reason?: unknown } | undefined)?.reason === "FILE_TREE_REVEAL_DEPTH") {
       // Plan.md D5: the root without a `reveal`, then the "Reveal limit" text. The chain ends there.
@@ -234,19 +293,21 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   }
 
   async function readFile(key: string, folderId: string, record: number) {
-    const tree = state.tree;
-    if (tree === null) return;
+    if (state.tree === null) return;
+    const seq = loadSeq;
     cancel(fileOperation);
     fileOperation = null;
     const loading: TreeFileRead = { key, state: "loading" };
     set({ file: loading });
-    let operation: string | null = null;
-    const response = await bridge.readTreeFile(target(), { treeId: tree.treeId, folderId, record }, (event) => {
-      operation = event.operationId;
-      if (state.file === loading) fileOperation = operation;
-      else cancel(operation);
-    });
-    if (state.file !== loading || state.tree !== tree) return;
+    const id = knownId(folderId) ?? (await wireOf(folderId, seq));
+    if (id === null || state.file !== loading) return;
+    const response =
+      typeof id !== "string" ? id
+      : await bridge.readTreeFile(target(), { treeId: state.tree.treeId, folderId: id, record }, (event) => {
+          if (state.file === loading) fileOperation = event.operationId;
+          else cancel(event.operationId);
+        });
+    if (state.file !== loading || seq !== loadSeq) return;
     fileOperation = null;
     if (response.code === "UNKNOWN_TARGET") return lost();
     if ((response.state === "succeeded" || response.state === "limited") && isTreeFile(response.result)) return set({ file: { key, state: "loaded", result: response.result } });
@@ -270,19 +331,21 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
       return set({ expanded });
     }
     if (state.children.has(key)) return set({ expanded: new Set(state.expanded).add(key) });
-    const tree = state.tree;
+    const seq = loadSeq;
     const found = entryAt(key);
-    // Data-model: a folder ID is unique only inside its tree, so the tree ID is part of the key.
-    const read = `${tree?.treeId} ${key}`;
-    if (tree === null || found === null || found.entry.kind !== "folder" || pending.has(read)) return;
+    // Data-model: a folder ID is unique only inside its tree, so the load number is part of the key.
+    const read = `${seq} ${key}`;
+    if (state.tree === null || found === null || found.entry.kind !== "folder" || pending.has(read)) return;
     pending.add(read);
-    const response = await bridge.readTree(target(), { treeId: tree.treeId, folderId: found.folder.folderId, record: found.entry.record });
+    const id = knownId(found.folder.folderId) ?? (await wireOf(found.folder.folderId, seq));
+    const response = typeof id !== "string" ? id : await bridge.readTree(target(), { treeId: state.tree.treeId, folderId: id, record: found.entry.record });
     pending.delete(read);
-    if (state.tree !== tree) return;
+    if (response === null || seq !== loadSeq) return;
     if (response.code === "UNKNOWN_TARGET") return lost();
     const result = response.result;
     const folderFailures = new Map(state.folderFailures);
-    if ((response.state === "succeeded" || response.state === "limited") && isTree(result) && result.treeId === tree.treeId && result.folders.length > 0) {
+    if ((response.state === "succeeded" || response.state === "limited") && isTree(result) && result.treeId === state.tree.treeId && result.folders.length > 0) {
+      for (const f of result.folders) wire?.set(f.folderId, f.folderId);
       const folders = new Map(state.folders);
       const children = new Map(state.children);
       addFolders(folders, children, result.folders.map(folderOf), key);
@@ -295,12 +358,14 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   const pending = new Set<string>();
 
   /** Spec FR-027: Blame of the selected entry with the `BlameTreeFile` source. A refusal of this run stays until the user selects the entry again. */
-  function blame(inspection: Pick<Inspection, "openBlame" | "subscribe" | "getState">, line?: number) {
+  async function blame(inspection: Pick<Inspection, "openBlame" | "subscribe" | "getState">, line?: number) {
     const selection = state.selection;
-    const tree = state.tree;
     const commit = state.commit;
-    if (selection === null || tree === null || commit === null || selection.kind === "folder") return;
-    const request: BlameRequest = { source: { treeId: tree.treeId, folderId: selection.folderId, record: selection.record }, path: selection.display, oid: commit.oid };
+    if (selection === null || state.tree === null || commit === null || selection.kind === "folder") return;
+    const folderId = knownId(selection.folderId) ?? (await wireOf(selection.folderId, loadSeq));
+    if (folderId === null || state.selection !== selection) return;
+    if (typeof folderId !== "string") return folderId.code === "UNKNOWN_TARGET" ? lost() : set({ file: { key: selection.key, state: "failed", ...failureOf(folderId) } });
+    const request: BlameRequest = { source: { treeId: state.tree.treeId, folderId, record: selection.record }, path: selection.display, oid: commit.oid };
     inspection.openBlame(request, line);
     const stop = inspection.subscribe(() => {
       const run = inspection.getState().blame;
@@ -348,6 +413,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
       loadOperation = fileOperation = null;
       loadingPath = tPath = null;
       reloadedTree = false;
+      wire = null;
       set(INITIAL);
     },
   };

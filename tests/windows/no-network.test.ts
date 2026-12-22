@@ -8,6 +8,10 @@
 // The case takes the foreground and runs 30 minutes, so it runs only with `ARBARETO_LIVE_INPUT=1` in the 001 T165 measurement account. Otherwise it skips with a reason.
 // The closing control runs Git with the app environment against the same remote names, so a proxy or URL rewrite that hides a request turns the case red.
 // Control mutation: let the Workbench.tsx `onFocus` handler also start Fetch all remotes; the counter assertion must fail.
+// Feature 018 T051 (SC-008): the update check (src/git-service/update-check.ts) is the second service `fetch` call site, after the dictionary download. tests/contracts/network-sites.test.ts counts the call sites.
+// Its host is fixed, so no local server can count its requests. The shell decides `skipped` before any service call and keeps that value for the application start (src-tauri/src/update_check.rs), so `skipped` is zero update requests.
+// One run covers one build: a `preview` build gives the reason `off`, and a `local` build gives `local`.
+// Control mutation: let `Status::begin` ignore `enabled`; the update assertion of a `preview` build must fail.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -19,14 +23,16 @@ import { printOrigin } from "../origin";
 import { startGitDaemon } from "../support/git-daemon";
 import { startHttpRemote, within } from "../support/http-remote";
 import { makeKeyPair, sshCommand, sshTools, startSshServer, type SshTools } from "../support/ssh-server";
+import type { UpdateStatus } from "../../src/contracts/update-check";
+import { appRequest } from "./autofetch-app";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
 import { withProbe } from "./probe-window";
 import { close, ControlType, find, findWindow, focus, foregroundPid, foregroundSkip, inputDesktopSkip, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./probe-window.ts", "../support/git-daemon.ts", "../support/http-remote.ts", "../support/ssh-server.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./autofetch-app.ts", "./cdp.ts", "./uia.ts", "./installed-app.ts", "./probe-window.ts", "../support/git-daemon.ts", "../support/http-remote.ts", "../support/ssh-server.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `ORIGIN` line of `findInstalledApp` names the installed binary and its SHA-256.
-for (const source of ["../../src/frontend/app/Workbench.tsx", "../../src/frontend/state/requests.ts"]) printOrigin(source, import.meta.dir);
+for (const source of ["../../src/frontend/app/Workbench.tsx", "../../src/frontend/state/requests.ts", "../../src/git-service/update-check.ts"]) printOrigin(source, import.meta.dir);
 
 const TASK = "T079";
 // Spec SC-013: 30 minutes and several focus returns; tasks.md T079: at least five.
@@ -269,8 +275,23 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
     }
   }
 
+  async function appResult<R>(s: Session, operation: string): Promise<R> {
+    const reply = await appRequest<R>(s.c, operation, {});
+    if (reply.state !== "succeeded" || reply.result === undefined) throw new Error(`${operation}: ${js(reply)}`);
+    return reply.result;
+  }
+
+  // `notChecked` fails too: it proves no decision of the shell.
+  async function expectNoUpdateRequest(s: Session): Promise<void> {
+    const { updateCheck } = await appResult<{ updateCheck: boolean }>(s, "readToolSettings");
+    const { channel } = (await appResult<{ buildIdentity: { channel: "local" | "preview" } }>(s, "getEnvironment")).buildIdentity;
+    const status = await appResult<UpdateStatus>(s, "readUpdateStatus");
+    console.log(`OBSERVATION ${TASK}: update setting ${updateCheck}, channel ${channel}, update status ${js(status)}`);
+    expect({ updateCheck, status }).toEqual({ updateCheck: false, status: { result: "skipped", reason: channel === "local" ? "local" : "off" } });
+  }
+
   test.skipIf(reason !== null)(
-    "SC-013, FR-041: two repositories with remotes on git daemon, HTTP, and SSH open, 30 minutes pass with five focus returns, and the access-hook, request, and connection counters stay at 0; Git with the app environment then raises each counter",
+    "SC-013, FR-041: two repositories with remotes on git daemon, HTTP, and SSH open, 30 minutes pass with five focus returns, and the access-hook, request, and connection counters stay at 0, and the update check sends no request (018 SC-008); Git with the app environment then raises each counter",
     async () => {
       const git = GIT!;
       const tools = TOOLS!;
@@ -322,6 +343,7 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
         console.log(`OBSERVATION ${TASK}: focus returns ${returns}, trusted window focus events ${trusted}, counts ${js(after)}`);
         expect(trusted).toBeGreaterThanOrEqual(RETURNS);
         expect(after).toEqual({ daemon: 0, http: 0, ssh: 0 });
+        await expectNoUpdateRequest(s);
 
         // Control: the same remote names and the app environment reach each counter.
         const knownHosts = `${h.root}/known_hosts`;

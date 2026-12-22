@@ -395,6 +395,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       comparisons.release(workspace.repositoryId);
       reviews.release(workspace.repositoryId);
       submoduleReviews.release(workspace.repositoryId);
+      submoduleReads.release(workspace.repositoryId);
       syncs.release(workspace.repositoryId);
       approvals.release(workspace.repositoryId);
       workbench.release(workspace.repositoryId);

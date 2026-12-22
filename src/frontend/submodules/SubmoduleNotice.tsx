@@ -4,10 +4,32 @@
 import { FolderSyncIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useId, type Ref } from "react";
+import type { ChangeEntry, WorkspaceSnapshot } from "../../contracts/envelope";
 import { WarningIcon } from "../app/NoticeBand";
+import type { WorkRead } from "../changes/SubmodulePreview";
 import { Button } from "../components/ui/button";
 
-// plan.md "Notice band" and "Required visible states", Submodule notice. The count is the `readWorkspace` `submoduleNotice.count` (contract §12 "Discovery notice").
+// plan.md "Notice band" and "Required visible states", Submodule notice (contract §12 "Discovery notice").
+
+/**
+ * The `submoduleNotice.count` without the moved submodules that `readSubmoduleWork` proves ahead of their recorded commit.
+ * The proof holds only for the recorded commit that the answer names. A moved submodule without an answer waits outside the count until its page cycle ends or fails.
+ * An earlier answer stays until the new one arrives.
+ */
+export function submoduleNoticeCount({ snapshotId, submoduleNotice }: Pick<WorkspaceSnapshot, "snapshotId" | "submoduleNotice">, entries: readonly ChangeEntry[], read: WorkRead | null): number {
+  const named = new Set(submoduleNotice.paths);
+  const hidden = entries.filter((e) => {
+    // git-status(1) porcelain v2: `<sub>` `SC..` marks a changed commit, the second object ID is the index one, and `mW` is not 160000 for a deleted submodule folder.
+    if (e.category !== "unstaged" || !e.submodule?.startsWith("SC") || e.modes?.[2] !== "160000" || !named.has(e.path)) return false;
+    if (read === null) return true;
+    if (read.work === null) return false;
+    const row = read.rows.get(e.pathBytes);
+    if (row?.entry !== undefined && "relation" in row.entry) return row.entry.relation === "ahead" && row.entry.recorded === e.oids?.[1];
+    if (row?.entry.state === "not-located") return false;
+    return row?.snapshotId !== snapshotId && (read.more || read.snapshotId !== snapshotId);
+  });
+  return submoduleNotice.count - hidden.length;
+}
 
 export type SubmoduleNoticeProps = {
   count: number;

@@ -78,7 +78,7 @@ import { createSpellEngine, type Spelling } from "../spelling/engine";
 import { createSpellingStore } from "../spelling/store";
 import { createDraftStore } from "../state/draft-store";
 import { identityText, OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
-import { SubmoduleNotice } from "../submodules/SubmoduleNotice";
+import { SubmoduleNotice, submoduleNoticeCount } from "../submodules/SubmoduleNotice";
 import { useSubmoduleManage } from "../submodules/manage";
 import { notInitializedText, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
 import { DiscardConfirm, IgnoreEditor } from "../ignore/IgnoreEditor";
@@ -2200,7 +2200,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     else working++;
   }
   const blockingRow = workspace !== null && blockingText(workspace.operationState, conflicted) !== null;
-  const submodules = workspace?.submoduleNotice.count ?? 0;
+  const submodules = workspace === null ? 0 : submoduleNoticeCount(workspace, state.entries, submoduleWork);
   // Feature 002 contract Δ8: a newer `readRefs.refsDigest` or `readWorkspace.head` than the view.
   // A read sent before the view opened can be older than the view, so it never shows the notice.
   const refsNotice = refsChanged(historyOpened, state.refsSeq > openedSeq ? (state.refs?.refsDigest ?? null) : null, state.headRead !== null && state.headRead.seq > openedSeq ? state.headRead.head : null);

@@ -3707,13 +3707,15 @@ export type SubmoduleChange = z.infer<typeof SubmoduleChange>;
 // Each of the first SUBMODULE_WORK_TARGETS gitlinks in index order has one entry. Each unlisted moved gitlink follows with one entry.
 // Contract Δ3 "Pages": one page holds at most SUBMODULE_WORK_PAGE of these entries. `limited` counts the rest of the snapshot, which have none on any page.
 const SubmodulePathFields = { pathBytes: PathBytes, path: z.string() };
+// The checked-out commit against `recorded`, the index object ID of the snapshot. Only a moved gitlink of the snapshot has both. `unknown`: Git proved neither answer.
+const SubmoduleRelation = { relation: z.enum(["ahead", "not-ahead", "unknown"]).optional(), recorded: ObjectId.optional() };
 const SubmoduleWorkEntry = z
   .union([
-    z.strictObject({ ...SubmodulePathFields, state: z.literal("checked"), modified: z.boolean(), untracked: z.boolean() }).meta({ title: "SubmoduleWorkChecked" }),
+    z.strictObject({ ...SubmodulePathFields, state: z.literal("checked"), modified: z.boolean(), untracked: z.boolean(), ...SubmoduleRelation }).meta({ title: "SubmoduleWorkChecked" }),
     z.strictObject({ ...SubmodulePathFields, state: z.literal("not-initialized") }).meta({ title: "SubmoduleWorkNotInitialized" }),
     z.strictObject({ ...SubmodulePathFields, state: z.literal("not-located") }).meta({ title: "SubmoduleWorkNotLocated" }),
-    z.strictObject({ ...SubmodulePathFields, state: z.literal("unchecked"), reason: z.literal("programs") }).meta({ title: "SubmoduleWorkSkipped" }),
-    z.strictObject({ ...SubmodulePathFields, state: z.literal("unchecked"), reason: z.literal("failed"), code: ErrorCodeSchema }).meta({ title: "SubmoduleWorkFailed" }),
+    z.strictObject({ ...SubmodulePathFields, state: z.literal("unchecked"), reason: z.literal("programs"), ...SubmoduleRelation }).meta({ title: "SubmoduleWorkSkipped" }),
+    z.strictObject({ ...SubmodulePathFields, state: z.literal("unchecked"), reason: z.literal("failed"), code: ErrorCodeSchema, ...SubmoduleRelation }).meta({ title: "SubmoduleWorkFailed" }),
   ])
   .meta({ title: "SubmoduleWorkEntry" });
 export const ReadSubmoduleWorkResult = z

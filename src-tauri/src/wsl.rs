@@ -1786,7 +1786,13 @@ fn files_result(records: &mut Records, request: &FilesRequest, at: usize) -> Opt
         ("tool", "toolFile") => Some(FileResult::ToolFile {
             regular: records.flag()?,
         }),
-        ("rebasePlan", "written") => Some(FileResult::Written),
+        ("rebasePlan", "written") => {
+            let length: usize = records.number()?;
+            if !(1..=LINK_TARGET_BYTES).contains(&length) {
+                return None;
+            }
+            reply::wsl_written(std::str::from_utf8(records.raw(length)?).ok()?)
+        }
         ("rebasePlanRemove", "removed") => Some(FileResult::Removed),
         ("rebasePlanRemove", "absent") => Some(FileResult::Absent),
         (_, "error") => error_result(records, 0),

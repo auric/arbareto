@@ -57,14 +57,16 @@ pub(crate) fn folder(launch: &Path, plan_id: &str) -> Option<String> {
 /// A checked plan. The drop releases it, and the service can then remove the folder.
 pub(crate) struct Held {
     _folders: [OwnedHandle; 2],
-    _program: File,
+    _program: Option<File>,
 }
 
 /// Checks the plan of the repository with `git_directory`, writes `editor.sh`, and holds both. `None`: a refused plan, and no handle stays open.
+/// Without `program`, the folder is the Windows record of a WSL plan. Its program lies in the distro (plan.md D11).
 pub(crate) fn hold(
     launch: &Path,
     plan_id: &str,
     git_directory: &Path,
+    program: bool,
     stop: &AtomicBool,
 ) -> Option<Held> {
     if !is_identifier(plan_id) {
@@ -91,6 +93,13 @@ pub(crate) fn hold(
         return None;
     }
 
+    if !program {
+        return Some(Held {
+            _folders: [plans, folder],
+            _program: None,
+        });
+    }
+
     // A delete and a new file, so no write goes through a link or a hard link of that name.
     let access = DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
     let link = options | FILE_OPEN_REPARSE_POINT;
@@ -109,10 +118,10 @@ pub(crate) fn hold(
         options,
     );
     let mut file = File::from(created.ok()?);
-    file.write_all(program().as_bytes()).ok()?;
+    file.write_all(self::program().as_bytes()).ok()?;
     Some(Held {
         _folders: [plans, folder],
-        _program: file,
+        _program: Some(file),
     })
 }
 
@@ -144,6 +153,7 @@ pub(crate) mod tests {
             launch,
             id,
             Path::new(GIT_DIRECTORY),
+            true,
             &AtomicBool::new(false),
         )
     }

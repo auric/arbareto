@@ -1346,10 +1346,16 @@
                       "kind": {
                         "type": "string",
                         "const": "written"
+                      },
+                      "folder": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000]*$"
                       }
                     },
                     "required": [
-                      "kind"
+                      "kind",
+                      "folder"
                     ],
                     "additionalProperties": false,
                     "title": "WslFileWritten"

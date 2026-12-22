@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, GIT_PROCESS_DEADLINE_MS } from "../contracts/limits";
 import { processEndArgs } from "./commands";
 import { IndexFormatError, rawIndexEntries } from "./eligibility";
+import { linuxPathOf, wslIdentityPath } from "../contracts/wsl-route";
 import { createCollector, RunnerRefusal, wslResultsFit, type GitExit, type GitRunner, type WslFileResult, type WslFilesCall, type WslRunner } from "./git-runner";
 import type { CandidateFailure } from "./hunk-candidate";
 import type { Fact, Failure, Stop } from "./hunk-publish";
@@ -53,6 +54,22 @@ async function send(ctx: WslContext, fields: Fields, signal: AbortSignal): Promi
   }
   if (!Array.isArray(results)) return { stop: results.stop };
   return wslResultsFit(request, results) ? results[0]! : UNFIT;
+}
+
+// ---- Interactive rebase plan (feature 023 contract Δ6) ----
+
+// The UNC form of the new plan folder. A state folder without an exact UNC form gives no plan (contract §11 "Paths and file access").
+export async function wslWritePlan(ctx: WslContext, planId: string, files: ReadonlyMap<string, Uint8Array>): Promise<Fact<string>> {
+  const r = await send(ctx, { mode: "rebasePlan", planId, files: [...files].map(([name, bytes]) => ({ name, bytes: Buffer.from(bytes).toString("base64") })) }, ctx.signal);
+  if (!isResult(r)) return r;
+  const folder = r.kind === "written" ? wslIdentityPath(ctx.workspace.wsl!.distro, r.folder) : null;
+  return folder === null || linuxPathOf(folder) === null ? { code: "GIT_FAILED" } : { value: folder };
+}
+
+// True: the state folder of now holds no such plan. A removal also follows a cancel.
+export async function wslRemovePlan(ctx: WslContext, planId: string): Promise<boolean> {
+  const r = await send(ctx, { mode: "rebasePlanRemove", planId }, LIVE);
+  return isResult(r) && (r.kind === "removed" || r.kind === "absent");
 }
 
 // ---- Index ----

@@ -861,8 +861,8 @@ export const WslFileResult = z.union([
   z.strictObject({ kind: z.literal("removed") }).meta({ title: "WslFileRemoved" }),
   // Mode `tool`: `test -f` of the tool file.
   z.strictObject({ kind: z.literal("toolFile"), regular: z.boolean() }).meta({ title: "WslFileToolFile" }),
-  // Mode `rebasePlan`: every file of the plan exists.
-  z.strictObject({ kind: z.literal("written") }).meta({ title: "WslFileWritten" }),
+  // Mode `rebasePlan`: every file of the plan exists. `folder` is the Linux path of the plan.
+  z.strictObject({ kind: z.literal("written"), folder: Text.min(1) }).meta({ title: "WslFileWritten" }),
 ]);
 export type WslFileResult = z.infer<typeof WslFileResult>;
 export const WslFilesReply = z.union([

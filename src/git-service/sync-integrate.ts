@@ -351,14 +351,15 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const args = quit ? quitArgs() : action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
   const phase: StepPhase = quit ? "sync-cherry-pick" : action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
   const remedy = stepRemedy(s, args);
-  const run = (argv: string[]) => s.step(argv, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan?.id);
+  // Spec FR-044: Abort needs no plan, so a plan that the shell or the wrapper refuses cannot stop it.
+  const run = (argv: string[]) => s.step(argv, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", action === "abort" ? undefined : b.plan?.id);
   const ends: StepEnd[] = [];
   // Feature 023 plan.md D9: Git's own `--continue` drops the typed message of a Reword whose amend failed. While HEAD does not move, the message is not delivered.
   // Skip drops the row of a Reword without a commit.
   const noted = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined && "oid" in b.head ? await notedReword(ctx, ctx.rebasePlans, b.plan.id, b.head.oid, action === "continue" ? "reword" : "uncommitted") : { value: null };
   if (!("value" in noted)) return s.refuse(noted);
   let waits = action === "continue" && noted.value !== null;
-  const opened = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined ? await openOffers(ctx.rebasePlans, b.plan.id, action === "skip" ? noted.value : null) : { value: null };
+  const opened = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined ? await openOffers(ctx.rebasePlans, b.plan.id, action === "skip" ? noted.value : null, b.plan.distroFolder) : { value: null };
   if (!("value" in opened)) return s.refuse(opened);
   if (waits) {
     ends.push(await run(rewordArgs()));
@@ -366,7 +367,7 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
     waits = ctx.signal.aborted || !("value" in head) || Bun.deepEquals(head.value, b.head, true) || typeof ends[0]!.exit?.exitCode !== "number";
     if (!waits) {
       await settleOffers(ctx.rebasePlans!, b.plan!.id, null);
-      await openOffers(ctx.rebasePlans!, b.plan!.id);
+      await openOffers(ctx.rebasePlans!, b.plan!.id, null, b.plan!.distroFolder);
     }
   }
   if (!waits) ends.push(await run(args));
@@ -385,7 +386,7 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   // Feature 023 plan.md D8: Continue and Skip of an own rebase give the 023 outcome in place of `integration`.
   const own = b.plan !== undefined && action !== "abort" ? await ownOutcome(q, b, b.plan, o, plans, end) : null;
   // Feature 023 plan.md D5 "Removal": the rebase of the plan ended, and this operation holds the repository. An `unknown` state keeps the plan.
-  if (b.plan !== undefined && plans !== undefined && o.state === "normal") await removePlan(plans, b.plan.id);
+  if (b.plan !== undefined && plans !== undefined && o.state === "normal") await removePlan(plans, b.plan.id, q);
   if (own !== null && !("value" in own)) return s.unknown(own, { action });
   const ended = own === null ? integrationOf(end, o) : null;
   // A rebase Abort returns to the branch that the rebase started from.

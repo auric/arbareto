@@ -992,8 +992,8 @@ export const refusalOf = (r: ServiceResponse<unknown>) => ({ ...outcome(r), resu
 export const WITH_EFFECTS = { state: "failed-with-effects", code: "FAILED_WITH_EFFECTS" };
 
 // One service session with the owned distro global file (BunRunnerOptions `wslGlobalConfig`). After the close, no scope of this process remains.
-export async function withWsl(w: WslHost, name: string, body: (s: Service) => Promise<void>): Promise<void> {
-  const s = await openService({ git: gitExe(), name, environment: serviceEnv(), wslGlobalConfig: globalConfig(w) });
+export async function withWsl(w: WslHost, name: string, body: (s: Service) => Promise<void>, extra: Pick<Parameters<typeof openService>[0], "rebaseCheckpoint"> = {}): Promise<void> {
+  const s = await openService({ git: gitExe(), name, environment: serviceEnv(), wslGlobalConfig: globalConfig(w), ...extra });
   try {
     await body(s);
   } finally {

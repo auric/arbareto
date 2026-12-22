@@ -34,7 +34,7 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 - `continue` and `skip` of an own rebase give the data-model §8 outcome `done`, `unchanged`, or `stopped` in place of `integration` (plan.md D8). `done` and `unchanged` hold `messagesMaybeMissing` beside the tips. `stopped` holds it only in `rebase`.
 - No operation returns the text of a reviewed message. The text stays in the plan file `messages/<ID>` until the service removes the plan, which a `done` or `unchanged` result and an Abort do.
 - `continue` refuses `unstaged-changes` during every rebase (plan.md D9).
-- `abort` is unchanged.
+- `abort` binds the plan ID of an own rebase, so the plan goes when the rebase ends. The 017 contract Δ4 fields apply (amended 2026-12-22).
 
 ### Staging operations (001 §3, 003 Δ4)
 

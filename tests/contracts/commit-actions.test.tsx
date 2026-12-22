@@ -475,6 +475,18 @@ describe("Reset (FR-040 to FR-044, plan D4)", () => {
     });
   }
 
+  test("a path that the check refuses names Hard reset, and no switch and no Discard", async () => {
+    for (const [reason, line] of [
+      ["unreadable", "Arbareto cannot read a path that the reset writes, so Hard reset is unavailable."],
+      ["path", "A path that the reset writes starts with a colon, so Hard reset is unavailable."],
+    ] as const) {
+      const double = await mountWorkbench(workbench, menuWorld());
+      const p = await hardReview(double, await openReset(double), refused("WORKBENCH_UNAVAILABLE", { reason }));
+      expect(text(p.querySelector('[role="alert"]')!)).toBe(line);
+      await unmountAll();
+    }
+  });
+
   // Mockup board 4: the popover never passes the window. Only the body scrolls, and the path list shrinks first.
   test("the in-the-way popover caps its height at the available space, and the path list scrolls in its own region", async () => {
     const double = await mountWorkbench(workbench, menuWorld());

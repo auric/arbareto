@@ -107,8 +107,6 @@ export const PICK = {
   dirtyTree: (pick: boolean) => (pick ? "Commit or stash your changes first. Git cherry-picks only onto a clean working tree." : "Commit or stash your changes first. Git reverts only on a clean working tree."),
   notMerge: "This commit is no merge commit.",
   tooLarge: "This commit is too large for the check of the review.",
-  unreadable: (pick: boolean) => `Arbareto cannot read a path that the ${pick ? "cherry-pick" : "revert"} writes, so ${pick ? "Cherry-pick" : "Revert"} is unavailable.`,
-  colonPath: (pick: boolean) => `A path that the ${pick ? "cherry-pick" : "revert"} writes starts with a colon, so ${pick ? "Cherry-pick" : "Revert"} is unavailable.`,
   done: (pick: boolean, oid: string, branch: string) => (pick ? `Cherry-picked ${shortId(oid)} to ${branch}.` : `Reverted ${shortId(oid)} on ${branch}.`),
   stoppedConflicts: (pick: boolean, count: number) => {
     const kind = pick ? "cherry-pick" : "revert";

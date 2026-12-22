@@ -343,7 +343,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
             ? { ...o, plan: null, token: null, inTheWay: null, error: TEXTS.stale }
             : reviewed !== null && reviewed.token !== null
             ? { ...o, plan: reviewed.plan as ResetPlan, token: reviewed.token, error: null, inTheWay: null }
-            : { ...o, plan: null, token: null, inTheWay, error: inTheWay === null ? refusalText(response, current ?? "") : null }
+            : { ...o, plan: null, token: null, inTheWay, error: inTheWay === null ? refusalText(response, current ?? "", ["reset", "Hard reset"]) : null }
           : o,
       );
     });
@@ -578,9 +578,7 @@ function pickRefusal(response: BridgeResponse, pick: boolean, several: boolean, 
   if (reason === "dirty-tree") return PICK.dirtyTree(pick);
   // History selects at most PICK_COMMITS commits, so `limit` is a bound of the review reads.
   if (reason === "limit") return several ? SEVERAL.tooLarge : PICK.tooLarge;
-  if (reason === "unreadable") return PICK.unreadable(pick);
-  if (reason === "path") return PICK.colonPath(pick);
-  return refusalText(response, branch);
+  return refusalText(response, branch, pick ? ["cherry-pick", "Cherry-pick"] : ["revert", "Revert"]);
 }
 
 /** The row menu of a list (History, Stashes group). The menu reads the copy helper inside the `CopyFailed` provider of the window. */

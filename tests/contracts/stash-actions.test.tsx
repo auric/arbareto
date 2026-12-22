@@ -292,6 +292,31 @@ const optionBoxes = () => [...document.querySelectorAll<HTMLInputElement>('[data
 const region = () => document.querySelector<HTMLElement>('[data-slot="stash-panel"] [role="status"]')!;
 const pushed = (payload: Record<string, unknown> | undefined) => (payload === undefined ? null : { token: payload.workbenchToken, message: payload.message, name: payload.name });
 
+describe("a path that the in-the-way check refuses names the stash action, and no switch and no Discard", () => {
+  const no = (reason: string): Reply => ({ requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason } });
+  const unreadable = (name: string) => `Arbareto cannot read a path that the stash writes, so ${name} is unavailable.`;
+
+  test("the panel", async () => {
+    for (const [reason, line] of [["unreadable", unreadable("Stash changes")], ["path", "A path that the stash writes starts with a colon, so Stash changes is unavailable."]] as const) {
+      const p = panel();
+      await render(<p.Harness />);
+      await answer(p.reviews[0], no(reason));
+      expect([text().includes(line), text().includes("the switch writes")]).toEqual([true, false]);
+    }
+  });
+
+  test("Apply, Pop, and Create branch", async () => {
+    for (const [item, name] of [["Apply", "Apply stash"], ["Pop", "Pop stash"], ["Create branch from stash…", "Create branch from stash"]] as const) {
+      const a = actions();
+      await render(<a.Harness repositoryId="A" />);
+      await select(a.state.api!, item);
+      await answer(a.reviews.at(-1), no("unreadable"));
+      expect([item, text().includes(unreadable(name)), text().includes("the switch writes")]).toEqual([item, true, false]);
+      await click(buttonNamed("Cancel"));
+    }
+  });
+});
+
 describe("StashPanel (review findings 6 and 7)", () => {
   test("finding 6: the in-the-way list has the height limit of the popover list and names its body", async () => {
     const p = panel();

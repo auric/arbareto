@@ -35,8 +35,6 @@ const HINT_BUDGET_MS = 2_000;
 const DEBOUNCE_MS = 100;
 // The quiet time before a change, so the events of earlier steps have given their hint.
 const SETTLE_MS = 3 * DEBOUNCE_MS;
-// Timers fire on whole milliseconds, so a debounce timer can end up to 1 ms before its nominal time.
-const TIMER_SLACK_MS = 1;
 // T088 decision E5: the longest wait from the first event that no hint delivered yet.
 const MAX_WAIT_MS = 1000;
 
@@ -128,6 +126,31 @@ const fakeWatchDirectory = (name: string) => {
   return directory;
 };
 
+// The time of each hint of one watch, when an event comes at each time of `events`. All times are whole milliseconds of the fake timers, so the load of the PC changes no gap.
+async function hintTimes(name: string, events: readonly number[]): Promise<number[]> {
+  const hints: number[] = [];
+  await withFakeWatch(async (fakes) => {
+    const directory = fakeWatchDirectory(name);
+    jest.useFakeTimers();
+    try {
+      let now = 0;
+      const stop = watchWorkspace([directory], () => hints.push(now));
+      try {
+        for (const end = events.at(-1)! + 2 * MAX_WAIT_MS; now < end; ) {
+          if (events.includes(now)) fakes[0]!.emit("change", "change", "watched.txt");
+          now += 1;
+          jest.advanceTimersByTime(1);
+        }
+      } finally {
+        stop();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  return hints;
+}
+
 // Makes one change after a quiet time and returns the time from the change to the next hint.
 async function hintAfter(hints: number[], what: string, change: () => void): Promise<number> {
   await Bun.sleep(SETTLE_MS);
@@ -182,29 +205,14 @@ describe("watcher hints (L, real files)", () => {
     TIMEOUT_MS,
   );
 
+  // Contract §8 "Watcher hints": the debounce is trailing. 15 events 20 ms apart take 280 ms, so a watcher without a trailing debounce gives an earlier hint.
   caseTest(
     TASK,
-    `watcher hints debounce for ${DEBOUNCE_MS} ms: changes with gaps below ${DEBOUNCE_MS} ms give one hint, at least ${DEBOUNCE_MS} ms after the last change`,
+    `watcher hints debounce for ${DEBOUNCE_MS} ms: changes with gaps below ${DEBOUNCE_MS} ms give one hint, ${DEBOUNCE_MS} ms after the last change`,
     [],
     async () => {
-      const repo = repoOf(buildF18(gitPath(), "t075-debounce-burst", "files"));
-      // 15 writes 20 ms apart take 300 ms, three debounce times. A watcher without a trailing debounce gives more than one hint.
-      const writes = 15;
-      const gapMs = DEBOUNCE_MS / 5;
-      await watching(watchedDirectories(repo), async (hints) => {
-        await Bun.sleep(SETTLE_MS);
-        const count = hints.length;
-        let last = 0;
-        for (let i = 0; i < writes; i++) {
-          writeFileSync(join(repo, "watched.txt"), `burst ${i}\n`);
-          last = performance.now();
-          await Bun.sleep(gapMs);
-        }
-        await Bun.sleep(HINT_BUDGET_MS);
-        expect(hints.length - count).toBe(1);
-        expect(hints[count]! - last).toBeGreaterThanOrEqual(DEBOUNCE_MS - TIMER_SLACK_MS);
-        expect(hints[count]! - last).toBeLessThanOrEqual(HINT_BUDGET_MS);
-      });
+      const last = 14 * 20;
+      expect(await hintTimes("t075-debounce-burst", Array.from({ length: 15 }, (_, i) => i * 20))).toEqual([last + DEBOUNCE_MS]);
     },
     TIMEOUT_MS,
   );
@@ -214,16 +222,7 @@ describe("watcher hints (L, real files)", () => {
     `watcher hints debounce for ${DEBOUNCE_MS} ms: two changes ${6 * DEBOUNCE_MS} ms apart give one hint each`,
     [],
     async () => {
-      const repo = repoOf(buildF18(gitPath(), "t075-debounce-apart", "files"));
-      await watching(watchedDirectories(repo), async (hints) => {
-        await Bun.sleep(SETTLE_MS);
-        const count = hints.length;
-        writeFileSync(join(repo, "watched.txt"), "first\n");
-        await Bun.sleep(6 * DEBOUNCE_MS);
-        writeFileSync(join(repo, "watched.txt"), "second\n");
-        await Bun.sleep(HINT_BUDGET_MS);
-        expect(hints.length - count).toBe(2);
-      });
+      expect(await hintTimes("t075-debounce-apart", [0, 6 * DEBOUNCE_MS])).toEqual([DEBOUNCE_MS, 7 * DEBOUNCE_MS]);
     },
     TIMEOUT_MS,
   );
@@ -332,33 +331,9 @@ describe("watcher hints (L, real files)", () => {
     "T088",
     `events every 50 ms for 3 s give hints at most ${MAX_WAIT_MS} ms apart (T088 decision E5: a maximum wait from the first undelivered event)`,
     [],
-    () =>
-      withFakeWatch(async (fakes) => {
-        const directory = fakeWatchDirectory("t088-max-wait");
-        jest.useFakeTimers();
-        try {
-          // The test clock: whole milliseconds since the first event. Each step advances the fake timers by 1 ms.
-          let now = 0;
-          const hints: number[] = [];
-          const stop = watchWorkspace([directory], () => hints.push(now));
-          try {
-            while (now < 3000) {
-              if (now % 50 === 0) fakes[0]!.emit("change", "change", "watched.txt");
-              now += 1;
-              jest.advanceTimersByTime(1);
-            }
-            for (let i = 0; i < 2 * DEBOUNCE_MS; i++) {
-              now += 1;
-              jest.advanceTimersByTime(1);
-            }
-            expect(hints).toEqual([MAX_WAIT_MS, 2 * MAX_WAIT_MS, 3 * MAX_WAIT_MS]);
-          } finally {
-            stop();
-          }
-        } finally {
-          jest.useRealTimers();
-        }
-      }),
+    async () => {
+      expect(await hintTimes("t088-max-wait", Array.from({ length: 60 }, (_, i) => i * 50))).toEqual([MAX_WAIT_MS, 2 * MAX_WAIT_MS, 3 * MAX_WAIT_MS]);
+    },
     TIMEOUT_MS,
   );
 

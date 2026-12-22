@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import { linkSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Response, RunWorkbenchResult } from "../../src/contracts/envelope";
-import { FILE_FACT_ENTRIES, MULTI_FILE_ACTION_FILES, MULTI_FILE_PROOF_CONCURRENCY, MUTATION_RAW_INDEX_BYTES, PIPE_FRAME_BYTES, REVERT_PROGRESS_EVENTS_PER_SECOND } from "../../src/contracts/limits";
+import { FILE_FACT_ENTRIES, GIT_PROCESS_DEADLINE_MS, MULTI_FILE_ACTION_FILES, MULTI_FILE_PROOF_CONCURRENCY, MUTATION_RAW_INDEX_BYTES, PIPE_FRAME_BYTES, REVERT_PROGRESS_EVENTS_PER_SECOND } from "../../src/contracts/limits";
 import { inTreeOrder } from "../../src/frontend/changes/revert-text";
 import { indexListArgs } from "../../src/git-service/commands";
 import { RunnerRefusal } from "../../src/git-service/git-runner";
@@ -786,11 +786,11 @@ describe("revert files: the reconcile reads the digests in parallel frames and t
       const reviewed = await reviewOk(service, r, read, FRAMED.map((p) => idOf(read, p, "unstaged")));
       const calls = service.runner.fileFactCalls;
       let from = -1;
-      // Frame 0 waits until the other 3 frames replied, at most 2 s, so a serial read still ends.
+      // Frame 0 waits until the other 3 frames replied. For a serial read, the wait ends at the walk deadline (contract §6 "Walks").
       service.runner.inject.holdWalk = async (kind) => {
         if (kind !== "fileFacts" || !reconciling(service) || from >= 0) return;
         from = calls.length;
-        const end = performance.now() + 2_000;
+        const end = performance.now() + GIT_PROCESS_DEADLINE_MS;
         while (calls.length < from + 3 && performance.now() < end) await Bun.sleep(10);
       };
       try {

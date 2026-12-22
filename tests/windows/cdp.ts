@@ -33,6 +33,7 @@ const KEYS: Record<string, { key: string; code: string; vk: number; text?: strin
   F10: { key: "F10", code: "F10", vk: 0x79 },
   a: { key: "a", code: "KeyA", vk: 0x41 },
   b: { key: "b", code: "KeyB", vk: 0x42 },
+  e: { key: "e", code: "KeyE", vk: 0x45 },
   f: { key: "f", code: "KeyF", vk: 0x46 },
   s: { key: "s", code: "KeyS", vk: 0x53 },
   r: { key: "r", code: "KeyR", vk: 0x52 },

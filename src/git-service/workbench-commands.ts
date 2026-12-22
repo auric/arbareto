@@ -322,18 +322,21 @@ export const tagOnlyListArgs = (commit: string, ref: string, objectFormat: Objec
 
 // ---- Steps ----
 
+// git-checkout(1) `--no-overwrite-ignore`: Git refuses an ignored file in the way. It still deletes a submodule in the way.
+const keepIgnored = (guard: boolean) => (guard ? ["--no-overwrite-ignore"] : []);
+
 // Contract Δ3: this argv has no end-of-options marker, so a name that starts with `-` would be an option.
-export function switchArgs(branch: string): string[] {
+export function switchArgs(branch: string, guard = false): string[] {
   if (!isOneLevelRefName(branch)) throw new TypeError("branch name refused");
-  return [L, "checkout", "--no-guess", "--no-recurse-submodules", named(branch), "--"];
+  return [L, "checkout", "--no-guess", "--no-recurse-submodules", ...keepIgnored(guard), named(branch), "--"];
 }
 
-export function trackArgs(name: string, remoteRef: string): string[] {
-  return [L, "checkout", "--no-guess", "--no-recurse-submodules", "-b", named(name), "--track=direct", under("refs/remotes/", remoteRef), "--"];
+export function trackArgs(name: string, remoteRef: string, guard = false): string[] {
+  return [L, "checkout", "--no-guess", "--no-recurse-submodules", ...keepIgnored(guard), "-b", named(name), "--track=direct", under("refs/remotes/", remoteRef), "--"];
 }
 
-export function detachArgs(commit: string, objectFormat: ObjectFormat): string[] {
-  return [L, "checkout", "--no-recurse-submodules", "--detach", exactCommit(commit, objectFormat), "--"];
+export function detachArgs(commit: string, objectFormat: ObjectFormat, guard = false): string[] {
+  return [L, "checkout", "--no-recurse-submodules", ...keepIgnored(guard), "--detach", exactCommit(commit, objectFormat), "--"];
 }
 
 // `target` names the switch target for the stash message.

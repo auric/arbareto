@@ -740,7 +740,7 @@ function SwitchConfirm({ overlay: o, unborn, onChange, onConfirm, onCancel }: { 
       {o.error !== null ? <p role="alert">{o.error}</p> : null}
       {o.error === null && o.heldBy === null && plan === null ? <p className="text-muted-text">Loading…</p> : null}
       {plan?.unreachable ? <p>{T.unreachable(plan.unreachable)}</p> : null}
-      {plan?.ignoredReplaced !== undefined && o.choice !== "keep" ? <p>{T.ignoredReplaced(plan.ignoredReplaced, o.display)}</p> : null}
+      {plan?.ignoredReplaced !== undefined ? <p>{T.ignoredReplaced(plan.ignoredReplaced, o.display)}</p> : null}
       {plan !== null && plan.trackedChanges > 0 ? (
         <>
           <fieldset className="flex flex-col gap-2">

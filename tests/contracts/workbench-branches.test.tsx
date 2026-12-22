@@ -383,7 +383,17 @@ describe("switch confirmation (FR-009 to FR-011)", () => {
     expect(double.count("runWorkbench")).toBe(1);
   });
 
-  test("a Discard switch whose new review finds a first replaced ignored file shows it and does not run; Keep shows no count", async () => {
+  test("a Keep switch shows the count of ignored files that Git replaces", async () => {
+    const double = await mountWorkbench(workbench, branchWorld((p) => reviewed("switch", switchPlan({ choice: p.choice, ignoredReplaced: 1 }))));
+    await doubleClick(await sidebarRow("login-form"));
+    expect(reviews(double)[0]!.choice).toBe("keep");
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(text(popup()!)).toContain("Git replaces 1 ignored file with the file of login-form.");
+    await click(button("Switch"));
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
+  test("a Discard switch whose new review finds a first replaced ignored file shows it and does not run", async () => {
     const double = await mountWorkbench(workbench, branchWorld((p) => reviewed("switch", switchPlan({ trackedChanges: 1, choice: p.choice, ...(p.choice === "keep" ? {} : { ignoredReplaced: 1 }) }))));
     await doubleClick(await sidebarRow("login-form"));
     expect(text(popup()!)).not.toContain("ignored file");
@@ -414,6 +424,15 @@ describe("switch confirmation (FR-009 to FR-011)", () => {
     await click(button("Discard and switch"));
     expect(reviews(double).at(-1)!.choice).toBe("discard");
     expect(double.count("runWorkbench")).toBe(1);
+  });
+
+  test("a submodule in the way refuses Keep on a clean tree, and the window names it", async () => {
+    const world = branchWorld(() => ({ requestId: fixtureId(0x5ff), state: "rejected", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: ["lib/sub"], more: 0 } }));
+    const double = await mountWorkbench(workbench, world);
+    await doubleClick(await sidebarRow("login-form"));
+    expect(reviews(double)[0]!.choice).toBe("keep");
+    expect(text(document.body)).toContain("Git would overwrite or delete these paths: lib/sub.");
+    expect(double.count("runWorkbench")).toBe(0);
   });
 
   test("an untracked file in the way refuses Discard and names the file", async () => {
@@ -855,7 +874,7 @@ describe("branch dialogs (FR-015 to FR-019)", () => {
 describe("refusal texts (contract Δ9, plan D3, D4, D15)", () => {
   const refused = (code: string, result: Record<string, unknown>) => refusalText({ requestId: fixtureId(0x5ff), state: "rejected", code, result } as never, "login-form");
   test("each reason gives its D15 text", () => {
-    expect(refused("UNTRACKED_IN_WAY", { reason: "untracked-in-way", paths: ["a.txt", "b/c.txt"], more: 3 })).toBe("Discard would overwrite these untracked files: a.txt, b/c.txt, and 3 more.");
+    expect(refused("UNTRACKED_IN_WAY", { reason: "untracked-in-way", paths: ["a.txt", "b/c.txt"], more: 3 })).toBe("Git would overwrite or delete these paths: a.txt, b/c.txt, and 3 more.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "no-tracking-refspec" })).toBe("No refspec of a remote maps this branch, so Git cannot set up tracking. Check out the commit only.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "several-tracking-remotes", remotes: ["origin", "fork"] })).toBe("The refspecs of origin, fork map this branch, so Git cannot set up tracking. Check out the commit only.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "same-branch" })).toBe("login-form is the current branch.");

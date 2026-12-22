@@ -101,7 +101,7 @@ Plan field types (tasks T075 and T076). Each plan is a strict object, as every r
 | `stash-apply`, `stash-pop` | `selector` | string, at least 1 character | `StashEntry.selector` (§1) of the plan D6 step 1 read. The title, the entry line, and the outcome texts read it. |
 | | `message` | string | `StashEntry.message` (§1). The entry line reads it. |
 | | `localChanges` | boolean | Plan D6 step 7 status bytes: true when a record is not a `?` record (`parseWorktreeStatus`, `tracked` above 0). Plan D7 reads the same records for `local-changes`. Only the popover information line reads it (plan D6 step 6). |
-| | `ignoredReplaced` | Count above 0, optional | Plan D6 step 9: the ignored files that Git replaces with files of the entry. Absent: none. The bound always holds the number. |
+| | `ignoredReplaced` | Count above 0, optional | Plan D6 step 9: the ignored files that Git replaces with files of the entry. Absent: none. The bound always holds the number and a digest of the paths, so another file gives `STALE_REVIEW`. The same holds for `stash-push` and `stash-branch`. |
 | `stash-drop` | `selector` | string, at least 1 character | `StashEntry.selector` (§1). |
 | | `message` | string | `StashEntry.message` (§1). |
 | `stash-branch` | `selector` | string, at least 1 character | As Apply. |

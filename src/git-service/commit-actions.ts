@@ -15,7 +15,7 @@ import { latin1 } from "./read-steps";
 import { revCount, subjectsOf, unavailable, type Refused } from "./ref-facts";
 import type { Workspace } from "./registration";
 import type { Head } from "./snapshot";
-import { detachCommit, inTheWayCheck, trackedStatus } from "./switch";
+import { detachCommit, inTheWayCheck, NONE_IGNORED, trackedStatus, type Ignored } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
 import { copyRefs, indexMatches, indexState, readOut, refKey, trackedChanges } from "./sync-review";
@@ -56,9 +56,10 @@ type ResetPlan = {
   trackedChanges: number;
   ignoredReplaced: number;
 };
-// Data-model §2 `reset`: the plan fields and the tracked status digest.
+// Data-model §2 `reset`: the plan fields, the paths of the ignored files, and the tracked status digest.
 interface ResetBound {
   plan: ResetPlan;
+  ignored: Ignored;
   tracked: string;
 }
 
@@ -80,14 +81,14 @@ registerWorkbenchAction<"reset", ResetBound>("reset", {
     if (!("value" in leave) || !("value" in gain) || !("value" in reflogOnly) || !("value" in tracking) || (kept !== null && !("value" in kept)) || !("value" in status)) return fault([leave, gain, reflogOnly, tracking, kept, status])!;
     const forceNote = kept !== null && kept.value < leave.value ? { trackingRef: tracking.value! } : null;
     // Research.md R2 P4, P15, and P17: Git overwrites an untracked file in the way. The listing names a path that `git rm --cached` removed and a changed working file.
-    let ignoredReplaced = 0;
+    let ignored = NONE_IGNORED;
     if (p.mode === "hard") {
       const way = await inTheWayCheck(ctx, [resetCandidatesArgs(t, of)], true);
       if (!("value" in way)) return way;
-      ignoredReplaced = way.value.ignored;
+      ignored = way.value;
     }
-    const plan: ResetPlan = { target: t, mode: p.mode, branch: branch.target, from: branch.oid, leave: leave.value, gain: gain.value, reflogOnly: reflogOnly.value, forceNote, trackedChanges: status.value.count, ignoredReplaced };
-    return { bound: { plan, tracked: status.value.digest }, plan };
+    const plan: ResetPlan = { target: t, mode: p.mode, branch: branch.target, from: branch.oid, leave: leave.value, gain: gain.value, reflogOnly: reflogOnly.value, forceNote, trackedChanges: status.value.count, ignoredReplaced: ignored.ignored };
+    return { bound: { plan, ignored, tracked: status.value.digest }, plan };
   },
   started: () => "reset",
   async run(r, p, { plan, tracked }) {

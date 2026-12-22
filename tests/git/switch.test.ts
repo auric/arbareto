@@ -140,7 +140,7 @@ caseTest(TASK, "FR-009, FR-010, and SC-001: a clean review has no default choice
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
     expect(outcome(response)).toEqual(SUCCEEDED);
     expect(response.result).toMatchObject({ action: "switch", head: { state: "branch", target: TARGET, oid: f.oids.target }, stash: null, conflicted: 0 });
-    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]]);
+    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "target", "--"]]);
     // Contract §2: a consumed token answers a repeat with its operation, and no process starts.
     const calls = service.runner.calls.length;
     const repeat = await service.response<{ operationId: string; state: string }>(sendRun(service, r, rv.workbenchToken));
@@ -624,7 +624,7 @@ caseTest(TASK, "contract §2: a second runWorkbench with the token of a run that
     const response = await service.response<SwitchResult>(first);
     expect(outcome(response)).toEqual(SUCCEEDED);
     expect({ ...outcome(repeat), operationId: repeat.operationId }).toEqual({ ...SUCCEEDED, operationId: response.operationId });
-    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]]);
+    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "target", "--"]]);
   });
 }, TIMEOUT_MS);
 
@@ -966,7 +966,7 @@ caseTest(TASK, "FR-013 and research.md R21 F8: a remote branch with one, zero, a
         return;
       }
       expect(outcome(await run(service, r, switchTo("keep", { track: { ref, name } })))).toEqual(SUCCEEDED);
-      expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "-b", name, "--track=direct", ref, "--"]]);
+      expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "-b", name, "--track=direct", ref, "--"]]);
     });
     const own = wb(repoOf(o), ["checkout", "-q", "-b", name, "--track", ref.slice("refs/remotes/".length), "--"], { allowExit: "any" });
     if (remotes === 0) {
@@ -1171,7 +1171,7 @@ caseTest("T183", "git-status(1) and gitcli(7): with status.showStash=true, a dro
     expect([oid(f, "refs/stash"), status(), status("--no-show-stash")]).toEqual([top, "# stash 1\0", ""]);
     const from = service.runner.calls.length;
     expect(outcome(await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
-    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]]);
+    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "target", "--"]]);
   });
   git(o, ["stash", "drop", "-q", "stash@{1}"]);
   git(o, ["checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]);
@@ -1214,7 +1214,7 @@ caseTest("T034", "a stalled checkout step reports stalled with the step command 
     await until(() => events().some((p) => p.stalled === true), "stalled event");
     const view = (await service.getOperation(await service.operationId(requestId))).result as { stalled?: boolean; stallRemedy?: { command?: string; text: string } };
     expect({ stalled: view.stalled, text: view.stallRemedy?.text }).toEqual({ stalled: true, text: "This command runs the step in a terminal, where Git and SSH can ask for input. Then use the action again." });
-    expect(view.stallRemedy?.command).toMatch(/^& '.+' --no-lazy-fetch -C '.+' 'checkout' '--no-guess' '--no-recurse-submodules' 'target' '--'$/);
+    expect(view.stallRemedy?.command).toMatch(/^& '.+' --no-lazy-fetch -C '.+' 'checkout' '--no-guess' '--no-recurse-submodules' '--no-overwrite-ignore' 'target' '--'$/);
     release();
     expect(outcome(await service.response(requestId))).toEqual(SUCCEEDED);
     expect(events().filter((p) => p.phase === "switch-checkout").map((p) => p.stalled)).toEqual([false, true, false]);
@@ -1278,7 +1278,7 @@ caseTest("T023", "010 FR-020 and SC-005: Check out this commit on a clean tree a
       const from = service.runner.calls.length;
       const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
       expect({ fixture, choice, ...outcome(response), head: response.result!.head }).toEqual({ fixture, choice, ...SUCCEEDED, head: { state: "detached", oid: target } });
-      expect({ fixture, choice, checkout: steps(service, from).filter((a) => a[1] === "checkout") }).toEqual({ fixture, choice, checkout: [["--no-lazy-fetch", "checkout", "--no-recurse-submodules", "--detach", `${target}^{commit}`, "--"]] });
+      expect({ fixture, choice, checkout: steps(service, from).filter((a) => a[1] === "checkout") }).toEqual({ fixture, choice, checkout: [["--no-lazy-fetch", "checkout", "--no-recurse-submodules", "--no-overwrite-ignore", "--detach", `${target}^{commit}`, "--"]] });
     });
     for (const args of oracle[choice]!) git(o, args);
     expect({ fixture, choice, state: stateOf(f) }).toEqual({ fixture, choice, state: stateOf(o) });

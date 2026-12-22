@@ -6,14 +6,14 @@
 
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_COMMIT_OBJECT_BYTES, REFLOG_SCAN_ENTRIES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { nameRefusal, newName, refExists } from "./branch-ops";
-import { batchCommandArgs, isObjectId, isOneLevelRefName, isRefName } from "./commands";
+import { batchCommandArgs, EMPTY_TREE, isObjectId, isOneLevelRefName, isRefName } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { isStop, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { latin1 } from "./read-steps";
 import { heldElsewhere, readWorktrees, unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
-import { stashList } from "./stash";
-import { assumedOf, discardCandidates, GITLINK, ignoreRead, inTheWay, nestedVerdict, pathFacts, sortFacts, untrackedOf, type DiscardCandidates } from "./switch-check";
+import { leadingFolders, stashList } from "./stash";
+import { assumedOf, discardCandidates, GITLINK, ignoreRead, IN_THE_WAY_PATHS, inTheWay, nestedVerdict, pathFacts, rawRecords, sortFacts, untrackedOf, type DiscardCandidates, type RawRecord } from "./switch-check";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
 import { withoutCaseTwins } from "./sync-parsers";
@@ -36,9 +36,16 @@ interface SwitchBound {
   tracked: { digest: string; count: number; stashable: number };
   stash: string | null;
   unreachable: string | null;
-  // The ignored files that Git replaces. Null with Keep, which runs no check.
-  ignoredReplaced: number | null;
+  ignoredReplaced: Ignored;
 }
+
+// The ignored files that Git replaces. The plan shows the count, and the bound also holds a digest of the paths. No file gives an empty digest.
+export interface Ignored {
+  ignored: number;
+  digest: string;
+}
+export const NONE_IGNORED: Ignored = { ignored: 0, digest: "" };
+const ignoredOf = (ignored: number, paths: readonly string[]): Ignored => (ignored === 0 ? NONE_IGNORED : { ignored, digest: sha256(Buffer.from(paths.join("\0"), "latin1")) });
 
 // Data-model §3 `stash.state` is `kept-<reason>` with the contract Δ9 STASH_KEPT reason, or `dropped`.
 type Kept = "conflicts" | "failed-apply" | "failed-checkout" | "not-found";
@@ -190,7 +197,7 @@ function batches(paths: readonly string[], ctx: ObserveContext, args: (list: str
 // Plan.md D3 and research.md R4: the untracked-in-the-way check of Discard and Stash. Paths stay byte strings (`latin1`) until an argv or a `fileFacts` entry needs text.
 // Each of `listings` reads candidates in the `--raw -z` form, and the check takes all of them (plan.md D3 notes of 2026-11-06 and 2026-12-05).
 // `ignored` counts the ignored files in the way, which Git replaces (feature 010 research.md R2 P4c). Without `countFolders`, an ignored folder counts as one.
-export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false): Promise<Fact<{ ignored: number }> | Refused> {
+export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false): Promise<Fact<Ignored> | Refused> {
   const w = ctx.workspace;
   // 001 contract §5 "Deadline outcomes": the reads run at once, so a deadline decides first. The last read gives the assume-unchanged entries (P19).
   const reads = await Promise.all([...listings, assumedArgs()].map((args) => readOut(ctx, args, STATUS_LISTING_BYTES)));
@@ -202,7 +209,7 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
   const c = discardCandidates(Buffer.concat(outputs), w.objectFormat, assumed);
   if (c === "malformed") return MALFORMED;
   if (c === "limit") return unavailable("limit");
-  if (c.paths.length === 0) return { value: { ignored: 0 } };
+  if (c.paths.length === 0) return { value: NONE_IGNORED };
   const known = await pathFacts(ctx, c.paths);
   if (!("value" in known)) return known;
   const { texts, facts } = known.value;
@@ -218,7 +225,7 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
     for (const path of left) counted.add(path);
   }
   const ordered = c.paths.filter((path) => counted.has(path));
-  if (ordered.length === 0) return { value: { ignored: 0 } };
+  if (ordered.length === 0) return { value: NONE_IGNORED };
   const read = ignoreRead(ordered);
   if (read === "path") return unavailable("path");
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
@@ -230,26 +237,53 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
   if (verdict === "failed") return { code: "GIT_FAILED" };
   if (verdict !== null) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...verdict } };
   // Git replaces each ignored file below an ignored folder, so a folder counts its listed files and not itself.
-  const below = await replacedAt(ctx, { paths: sorted.folders, writes: c.writes }, new Set());
+  const below = await replacedOnly(ctx, { paths: sorted.folders, writes: c.writes });
   if (!("value" in below)) return below;
-  // Feature 010 research.md R2 P18: Git deletes a nested repository in an ignored folder in the way, so it is no replaceable file. The same holds for a submodule.
-  if (below.value.repositories !== null) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...below.value.repositories } };
-  return { value: { ignored: countFolders ? ordered.length - sorted.folders.length + below.value.ignored : ordered.length } };
+  return { value: ignoredOf(countFolders ? ordered.length - sorted.folders.length + below.value.ignored : ordered.length, [...ordered, below.value.digest]) };
 }
 
-export interface Replaced {
-  ignored: number;
+// The ignored files at the candidates, for a step where Git itself refuses an untracked file.
+// Feature 010 research.md R2 P18: Git deletes a nested repository in an ignored folder in the way, so it is no replaceable file. The same holds for a submodule.
+async function replacedOnly(ctx: ObserveContext, c: DiscardCandidates): Promise<Fact<Ignored> | Refused> {
+  const found = await replacedAt(ctx, c, new Set());
+  if (!("value" in found)) return found;
+  const { repositories, undecidedAt, ignored, digest } = found.value;
+  const blocked = repositories ?? undecidedAt;
+  return blocked === null ? { value: { ignored, digest } } : { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...blocked } };
+}
+
+// `written`: the `--raw` records of the files that the step writes.
+export function replacedBy(ctx: ObserveContext, written: readonly RawRecord[]): Promise<Fact<Ignored> | Refused> {
+  const paths = new Set(written.flatMap((x) => [x.path, ...leadingFolders(x.path)]));
+  return replacedOnly(ctx, { paths: [...paths], writes: new Set(written.filter((x) => x.dstMode !== GITLINK).map((x) => x.path)) });
+}
+
+// Spec FR-011 and plan.md D3, Keep. git-read-tree(1) "Two Tree Merge": Git refuses each changed file that HEAD holds. So only a path that HEAD does not hold as a file is a candidate.
+// `from` is HEAD, or the empty tree without a commit (builtin/checkout.c `merge_working_tree`).
+async function keepCheck(ctx: ObserveContext, from: string, target: string): Promise<Fact<Ignored> | Refused> {
+  const of = ctx.workspace.objectFormat;
+  const read = await readOut(ctx, [...changedPathsArgs(from, target, of), "--diff-filter=AT"], STATUS_LISTING_BYTES);
+  if ("limited" in read) return LISTING_LIMIT;
+  if (!("value" in read)) return read;
+  const records = rawRecords(read.value, of);
+  return records === "malformed" ? MALFORMED : replacedBy(ctx, records.filter((x) => x.srcMode === "000000" || x.srcMode === GITLINK));
+}
+
+interface Replaced extends Ignored {
   // The paths of `inTheWayCheck` that hold a file that Git does not track. A tracked file under a name in another case, and a folder of tracked files, are not here.
   untracked: { paths: string[]; more: number } | null;
   // Git deletes the folder of a submodule, or of a nested repository in an ignored folder, with its local changes.
   repositories: { paths: string[]; more: number } | null;
+  // The file system has a folder at the path, and Git lists no file there that it does not track. The name has a letter that is not ASCII, which Git matches only in its own case, or the `~` of a short name of Windows, so the folder can hold such files under another spelling.
+  undecided: boolean;
+  undecidedAt: { paths: string[]; more: number } | null;
 }
 
 // The files that Git does not track, and the repositories, at the candidates.
 // Without case in the file system, Git finds a folder also under a name in another case, so these reads take any case.
 // shortcut: on a file system with case, a second folder that differs only in case also counts, read `core.ignoreCase` when a user meets this.
-export async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: ReadonlySet<string>): Promise<Fact<Replaced> | Refused> {
-  if (c.paths.length === 0) return { value: { ignored: 0, untracked: null, repositories: null } };
+async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: ReadonlySet<string>): Promise<Fact<Replaced> | Refused> {
+  if (c.paths.length === 0) return { value: { ...NONE_IGNORED, untracked: null, repositories: null, undecided: false, undecidedAt: null } };
   const known = await pathFacts(ctx, c.paths);
   if (!("value" in known)) return known;
   const { texts, facts } = known.value;
@@ -265,13 +299,6 @@ export async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unme
     }
     return null;
   };
-  // Git's `icase` folds only ASCII letters, and it knows no short name (`NAME~1`). A folder that the system finds and Git does not list has no known content.
-  for (const path of folders.filter((path) => /[~\x80-\xff]/.test(path))) {
-    const listed = await readOut(ctx, anyCaseArgs([texts.get(path)!], "--cached", "--others"), STATUS_LISTING_BYTES);
-    if ("limited" in listed) return LISTING_LIMIT;
-    if (!("value" in listed)) return listed;
-    if (listed.value.length === 0) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: [texts.get(path)!], more: 0 } };
-  }
   const collect = (into: string[], found: string[] | "malformed") => found !== "malformed" && (into.push(...found), true);
   const loose: string[] = [];
   const files: string[] = [];
@@ -279,6 +306,7 @@ export async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unme
   const held = new Set<string>();
   const fold = (path: string) => path.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   let ignored = 0;
+  const names: string[] = [];
   const end =
     (await each(entries, stagesArgs, (batch, stdout) => collect(loose, untrackedOf(batch, stdout, ctx.workspace.objectFormat)))) ??
     (await each(loose.filter((path) => !unmerged.has(path)), (batch) => anyCaseArgs(batch, "-t", "--cached", "--others"), (batch, stdout) => collect(files, withoutCaseTwins(batch, stdout)))) ??
@@ -287,6 +315,7 @@ export async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unme
       if (records.pop() !== "") return false;
       const repositories = records.filter((path) => path.endsWith("/")).map((path) => path.slice(0, -1));
       ignored += records.length - repositories.length;
+      for (const path of records) if (!path.endsWith("/")) names.push(path);
       return collect(nested, repositories);
     })) ??
     (await each(folders, (batch) => anyCaseArgs(batch, "--others"), (batch, stdout) => {
@@ -301,6 +330,10 @@ export async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unme
       return records.pop() === "" && collect(nested, records.filter((record) => record.startsWith(`${GITLINK} `)).map((record) => record.slice(record.indexOf("\t") + 1)));
     }));
   if (end !== null) return end;
+  // Paths are byte strings.
+  const unlisted = folders.filter((path) => !held.has(path) && /[~\x80-\xff]/.test(path));
+  const undecided = unlisted.length > 0;
+  const undecidedAt = undecided ? { paths: unlisted.slice(0, IN_THE_WAY_PATHS).map((path) => texts.get(path)!), more: Math.max(0, unlisted.length - IN_THE_WAY_PATHS) } : null;
   const replaced = new Set(files);
   const blocked = c.paths.filter((path) => replaced.has(path) || held.has(path));
   let untracked: Replaced["untracked"] = null;
@@ -316,16 +349,19 @@ export async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unme
     if (verdict === "malformed") return MALFORMED;
     if (verdict === "failed") return { code: "GIT_FAILED" };
     untracked = verdict;
-    ignored += latin1(stdout).split("\0").filter((path) => replaced.has(path)).length;
+    const found = latin1(stdout).split("\0").filter((path) => replaced.has(path));
+    ignored += found.length;
+    names.push(...found);
   }
-  if (nested.length === 0) return { value: { ignored, untracked, repositories: null } };
+  const value = { ...ignoredOf(ignored, names), untracked, undecided, undecidedAt };
+  if (nested.length === 0) return { value: { ...value, repositories: null } };
   const repos = await pathFacts(ctx, nested, [".git"]);
   if (!("value" in repos)) return repos;
   // A submodule without a checkout has no `.git`.
   const there = nested.flatMap((path, i) => (repos.value.facts[i]!.kind === "absent" ? [] : [{ path, fact: repos.value.facts[i]! }]));
   const verdict = nestedVerdict(there.map((r) => r.path), there.map((r) => r.fact));
   if (verdict === "unknown") return unavailable("unreadable");
-  return verdict === "malformed" ? MALFORMED : { value: { ignored, untracked, repositories: there.length === 0 ? null : verdict } };
+  return verdict === "malformed" ? MALFORMED : { value: { ...value, repositories: there.length === 0 ? null : verdict } };
 }
 
 registerWorkbenchAction("switch", {
@@ -347,7 +383,18 @@ registerWorkbenchAction("switch", {
     if ("ref" in t && head.state !== "detached" && head.target === t.ref) return unavailable("same-branch");
     // `git stash` needs a commit at HEAD, and the in-the-way check reads the tree of HEAD.
     if (head.state === "unborn" && p.choice !== "keep") return unavailable("unborn");
-    const status = await trackedStatus(ctx);
+    const of = ctx.workspace.objectFormat;
+    const from = head.state === "unborn" ? EMPTY_TREE[of] : head.oid;
+    // The Keep check runs beside the status read, which takes the most time. Its result decides last.
+    const aim = async () => {
+      const target = "detach" in t ? await detachCommit(ctx, t.detach) : await refCommit(ctx, "ref" in t ? t.ref : t.track.ref);
+      if (!("value" in target)) return target;
+      const kept = p.choice === "keep" ? await keepCheck(ctx, from, target.value) : null;
+      return kept !== null && isStop(kept) ? kept : { value: { oid: target.value, kept } };
+    };
+    const first = await readWave([trackedStatus(ctx), aim()]);
+    if (isStop(first)) return first;
+    const [status, target] = first;
     if (!("value" in status)) return status;
     if (status.value.unmerged > 0) return { refused: "CONFLICTED", result: { unmerged: status.value.unmerged } };
     if ("ref" in t) {
@@ -364,7 +411,6 @@ registerWorkbenchAction("switch", {
       const fresh = await newName(ctx, t.track.name);
       if (!("value" in fresh)) return fresh;
     }
-    const target = "detach" in t ? await detachCommit(ctx, t.detach) : await refCommit(ctx, "ref" in t ? t.ref : t.track.ref);
     if (!("value" in target)) return target;
     // Plan.md D3: no output means that no ref holds the detached commit.
     let unreachable: string | null = null;
@@ -377,16 +423,12 @@ registerWorkbenchAction("switch", {
     const stash = await stashValue(ctx);
     if (!("value" in stash)) return stash;
     // Plan.md D3 note of 2026-11-06: `stash push` first rolls the working tree back to HEAD, then the checkout writes the target.
-    let ignoredReplaced: number | null = null;
-    if (p.choice !== "keep" && head.state !== "unborn") {
-      const of = ctx.workspace.objectFormat;
-      const way = await inTheWayCheck(ctx, [changedPathsArgs(head.oid, target.value, of), resetCandidatesArgs(head.oid, of)], true);
-      if (!("value" in way)) return way;
-      ignoredReplaced = way.value.ignored;
-    }
-    const bound: SwitchBound = { target: target.value, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, unreachable, ignoredReplaced };
+    const way = target.value.kept ?? (await inTheWayCheck(ctx, [changedPathsArgs(from, target.value.oid, of), resetCandidatesArgs(from, of)], true));
+    if (!("value" in way)) return way;
+    const ignoredReplaced = way.value;
+    const bound: SwitchBound = { target: target.value.oid, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, unreachable, ignoredReplaced };
     const shown = "ref" in t ? { local: t.ref } : "track" in t ? { track: t.track } : { detach: t.detach };
-    return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...(ignoredReplaced ? { ignoredReplaced } : {}) } };
+    return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...(ignoredReplaced.ignored === 0 ? {} : { ignoredReplaced: ignoredReplaced.ignored }) } };
   },
 
   started: () => "switch",
@@ -425,7 +467,9 @@ registerWorkbenchAction("switch", {
       }
     }
     if (proceed) {
-      const checkout = await step("ref" in t ? switchArgs(name!) : "track" in t ? trackArgs(t.track.name, t.track.ref) : detachArgs(b.target, of), "switch-checkout");
+      // Without a counted file, Git refuses an ignored file that came after the review.
+      const guard = b.ignoredReplaced.ignored === 0;
+      const checkout = await step("ref" in t ? switchArgs(name!, guard) : "track" in t ? trackArgs(t.track.name, t.track.ref, guard) : detachArgs(b.target, of, guard), "switch-checkout");
       const ok = checkout.exit?.exitCode === 0;
       if (!ok) failed = checkout;
       if (stashed === null) done = ok;

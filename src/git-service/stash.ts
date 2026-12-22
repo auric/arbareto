@@ -15,7 +15,7 @@ import { LOCKED_REMEDY } from "./index-lock";
 import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
-import { inTheWayCheck, replacedAt, stashOf, stashValue } from "./switch";
+import { inTheWayCheck, NONE_IGNORED, replacedBy, stashOf, stashValue, type Ignored } from "./switch";
 import { assumedOf, GITLINK, IN_THE_WAY_PATHS, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
 import { changedRefs } from "./sync";
 import { observe, type Observed } from "./sync-integrate";
@@ -146,11 +146,11 @@ async function pushStatus(ctx: ObserveContext, untracked: boolean): Promise<Fact
   return counts === null ? MALFORMED : { value: { digest: sha256(bytes.value), counts } };
 }
 
-// Data-model §6 `stash-push`: P, the status digest, and the count of ignored files that Git replaces.
+// Data-model §6 `stash-push`: P, the status digest, and the ignored files that Git replaces.
 interface PushBound {
   stash: string | null;
   digest: string;
-  ignoredReplaced: number;
+  ignoredReplaced: Ignored;
 }
 
 registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
@@ -172,9 +172,9 @@ registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
     if (stepUnits(ctx, "integrate", stashCreateArgs(p)) > WINDOWS_COMMAND_LINE_UNITS) return unavailable("message-size");
     if (!("value" in listed)) return listed;
     // Plan.md O-21 (T040): `--staged` runs `apply -R` and no `reset --hard`, so Git keeps an ignored file in the way.
-    const ignoredReplaced = p.staged ? 0 : listed.value.ignored;
+    const ignoredReplaced = p.staged ? NONE_IGNORED : listed.value;
     if (!("value" in stash)) return stash;
-    return { bound: { stash: stash.value, digest: status.value.digest, ignoredReplaced }, plan: { submodules, ignoredReplaced } };
+    return { bound: { stash: stash.value, digest: status.value.digest, ignoredReplaced }, plan: { submodules, ignoredReplaced: ignoredReplaced.ignored } };
   },
 
   started: () => "stash-push",
@@ -331,7 +331,7 @@ interface ApplyBound {
   oid: string;
   restoreIndex: boolean;
   digest: string;
-  ignoredReplaced: number;
+  ignoredReplaced: Ignored;
 }
 // Data-model §6 `stash-branch`. `start` is parent 1 of `oid` (plan.md D7), so it adds no fact to the bound.
 // 0.1.8 (T116): no `name`. The run checks the name of its own payload again, so a nameless review binds the same facts.
@@ -339,7 +339,7 @@ interface BranchBound {
   oid: string;
   start: string;
   digest: string;
-  ignoredReplaced: number;
+  ignoredReplaced: Ignored;
 }
 
 const MISSING: Refused = { refused: "UNKNOWN_TARGET", result: { reason: "missing-object" } };
@@ -423,7 +423,7 @@ function untrackedRecords(stdout: Uint8Array, of: ObjectFormat): { blob: string 
   return out;
 }
 
-function leadingFolders(path: string): string[] {
+export function leadingFolders(path: string): string[] {
   const out: string[] = [];
   for (let at = path.indexOf("/"); at >= 0; at = path.indexOf("/", at + 1)) out.push(path.slice(0, at));
   return out;
@@ -515,19 +515,20 @@ async function untrackedCheck(ctx: ObserveContext, l: Listings, create: boolean,
 
 // Plan.md D6 step 9 (FR-038): Git's merge refuses an untracked file in the way. With no word, it replaces an ignored file and deletes a submodule or a nested repository.
 // `seen` holds the step 7 status paths. A tracked file without a status record is no local file, so it costs no read. Status leaves out a changed submodule, so a gitlink stays a candidate.
-async function replacedCount(ctx: ObserveContext, l: Listings, seen: ReadonlySet<string>): Promise<Fact<number> | Refused> {
+// `sparse` holds the index paths with the skip-worktree bit. Status shows no edit there. With `sparse.expectFilesOutsideOfPatterns`, Git's merge does not check the file. So a file at such a path refuses.
+async function replacedCount(ctx: ObserveContext, l: Listings, seen: ReadonlySet<string>, sparse: ReadonlySet<string>): Promise<Fact<Ignored> | Refused> {
+  const outside = l.hw.map((x) => x.path).filter((path) => sparse.has(path));
+  const known = await pathFacts(ctx, outside);
+  if (!("value" in known)) return known;
+  const present = outside.filter((_, n) => known.value.facts[n]!.kind !== "absent");
+  if (present.length > 0) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: present.slice(0, IN_THE_WAY_PATHS).map((path) => known.value.texts.get(path)!), more: Math.max(0, present.length - IN_THE_WAY_PATHS) } };
   // The index mode of each path. The Create branch checkout starts from a clean index.
   const index = new Map([...l.ix.map((x) => [x.path, x.dstMode] as const), ...l.co.map((x) => [x.path, x.srcMode] as const)]);
   const clean = (x: RawRecord) => {
     const mode = index.get(x.path) ?? x.srcMode;
     return mode !== "000000" && mode !== GITLINK && !seen.has(x.path);
   };
-  const written = [...l.hw, ...l.co].filter((x) => x.status !== "D" && !clean(x));
-  const paths = new Set(written.flatMap((x) => [x.path, ...leadingFolders(x.path)]));
-  const found = await replacedAt(ctx, { paths: [...paths], writes: new Set(written.filter((x) => x.dstMode !== GITLINK).map((x) => x.path)) }, new Set());
-  if (!("value" in found)) return found;
-  const { ignored, repositories } = found.value;
-  return repositories === null ? { value: ignored } : { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...repositories } };
+  return replacedBy(ctx, [...l.hw, ...l.co].filter((x) => x.status !== "D" && !clean(x)));
 }
 
 // Plan.md D6 step 8 (FR-015; Git 2.56 `builtin/stash.c` `do_apply_stash`). `trees` holds the trees of W, H, and I.
@@ -558,7 +559,7 @@ async function listings(ctx: ObserveContext, wave: readonly (string[] | null)[])
 // Wave B starts when steps 1 and 2 pass (T121). Its listings also wait for step 4, and its checkout check for step 7. Every read of both waves ends before the checks.
 // A read result decides only at its own step, and a deadline decides first (plan.md D4). The checks keep this order: LOCKED, name, step 1, step 2, trees, walk, step 4, listings, parse, blob check, status failure, step 5, step 8, step 9.
 // `way` is the Create branch checkout in-the-way result. Its caller checks it after `local-changes`, so it runs only without a tracked record. `replaced` is the step 9 result, which decides last.
-async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): Promise<Fact<{ entry: StashRecord; digest: string; records: StatusRecord[]; way: Fact<{ ignored: number }> | Refused | null; replaced: Fact<number> | Refused }> | Refused> {
+async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): Promise<Fact<{ entry: StashRecord; digest: string; records: StatusRecord[]; way: Fact<Ignored> | Refused | null; replaced: Fact<Ignored> | Refused }> | Refused> {
   const [listed, indexed, statused] = [stashList(ctx), conflicted(ctx), applyStatus(ctx)];
   const of = ctx.workspace.objectFormat;
   const create = step.base !== null;
@@ -574,8 +575,8 @@ async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): 
     const [w, h, i, u] = parts as [string, string, string, string | undefined];
     const checkout = step.base === null ? null : changedPathsArgs(step.base, h, of, true);
     // `--raw` gives a `U` record for an unmerged path, so the listings start only without an unmerged entry.
-    // The last read gives the index tags of step 5 (`ls-files -v`, as `inTheWayCheck`). It lists every index entry, so only the byte bound applies.
-    const wave = [changedPathsArgs(h, w, of, true), create ? null : stashIndexArgs(h, of), step.index ? stashIndexCommitArgs(i, of) : null, checkout, u === undefined ? null : stashUntrackedArgs(u, of), u === undefined ? null : assumedArgs()];
+    // The last read gives the index tags of steps 5 and 9 (`ls-files -v`, as `inTheWayCheck`). It lists every index entry, so only the byte bound applies.
+    const wave = [changedPathsArgs(h, w, of, true), create ? null : stashIndexArgs(h, of), step.index ? stashIndexCommitArgs(i, of) : null, checkout, u === undefined ? null : stashUntrackedArgs(u, of), assumedArgs()];
     const second = await readWave([
       objectsCheck(ctx, parts),
       indexed.then((index) => listings(ctx, "value" in index ? wave : [])),
@@ -597,7 +598,8 @@ async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): 
   const ut = untrackedRecords(reads.value[4] ?? new Uint8Array(), of);
   // git-ls-files(1) `-v`: a lowercase tag marks the assume-unchanged bit, and `S` the skip-worktree bit.
   const flagged = assumedOf(reads.value[5] ?? new Uint8Array(), "hsmS");
-  if (raw.includes("malformed") || ut === null || flagged === "malformed") return MALFORMED;
+  const sparse = assumedOf(reads.value[5] ?? new Uint8Array(), "sS");
+  if (raw.includes("malformed") || ut === null || flagged === "malformed" || sparse === "malformed") return MALFORMED;
   const [hw, ix, ic, co] = raw as RawRecord[][];
   const l: Listings = { hw: hw!, ix: ix!, ic: ic!, co: co!, ut };
   const blobs = await blobsCheck(ctx, blobsOf(l));
@@ -612,7 +614,7 @@ async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): 
     if (!("value" in staged)) return staged;
   }
   // Without a Create branch checkout check, the review refuses already.
-  const replaced = create && (way === null || !("value" in way)) ? { value: 0 } : await replacedCount(ctx, l, seen);
+  const replaced = create && (way === null || !("value" in way)) ? { value: NONE_IGNORED } : await replacedCount(ctx, l, seen, new Set(sparse));
   return { value: { entry: e, ...status.value, way, replaced } };
 }
 
@@ -627,7 +629,7 @@ async function applyObserve(ctx: WorkbenchContext, p: PayloadOf<ApplyAction>): P
   if (!("value" in facts)) return facts;
   const { entry: e, digest, records, replaced } = facts.value;
   if (!("value" in replaced)) return replaced;
-  return { bound: { oid: e.oid, restoreIndex: p.restoreIndex, digest, ignoredReplaced: replaced.value }, plan: { selector: e.selector, message: e.message, localChanges: tracked(records), ...ignoredPlan(replaced.value) } };
+  return { bound: { oid: e.oid, restoreIndex: p.restoreIndex, digest, ignoredReplaced: replaced.value }, plan: { selector: e.selector, message: e.message, localChanges: tracked(records), ...ignoredPlan(replaced.value.ignored) } };
 }
 
 // Data-model §8 `changed` and `conflicted`: the paths whose status record differs between the reads around the steps, and the paths of unmerged records.
@@ -747,7 +749,7 @@ registerWorkbenchAction<"stash-branch", BranchBound>("stash-branch", {
     // Plan.md D7: the in-the-way check of the 004 Discard switch for the checkout from `base` to H. Without a tracked record, `applyFacts` ran it.
     if (!("value" in way!)) return way!;
     if (!("value" in replaced)) return replaced;
-    return { bound: { oid: e.oid, start, digest, ignoredReplaced: replaced.value }, plan: { selector: e.selector, message: e.message, start, ...ignoredPlan(replaced.value) } };
+    return { bound: { oid: e.oid, start, digest, ignoredReplaced: replaced.value }, plan: { selector: e.selector, message: e.message, start, ...ignoredPlan(replaced.value.ignored) } };
   },
   started: () => "stash-branch",
   run: applyRun,

@@ -73,6 +73,9 @@ const STEPS: [string, string[], string[]][] = [
   ["switch keep", wb.switchArgs("topic"), [L, "checkout", "--no-guess", "--no-recurse-submodules", "topic", "--"]],
   ["switch track", wb.trackArgs("topic", "refs/remotes/origin/topic"), [L, "checkout", "--no-guess", "--no-recurse-submodules", "-b", "topic", "--track=direct", "refs/remotes/origin/topic", "--"]],
   ["switch detach", wb.detachArgs(A, "sha1"), [L, "checkout", "--no-recurse-submodules", "--detach", `${A}^{commit}`, "--"]],
+  ["switch keep, guarded", wb.switchArgs("topic", true), [L, "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "topic", "--"]],
+  ["switch track, guarded", wb.trackArgs("topic", "refs/remotes/origin/topic", true), [L, "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "-b", "topic", "--track=direct", "refs/remotes/origin/topic", "--"]],
+  ["switch detach, guarded", wb.detachArgs(A, "sha1", true), [L, "checkout", "--no-recurse-submodules", "--no-overwrite-ignore", "--detach", `${A}^{commit}`, "--"]],
   ["stash push", wb.stashPushArgs("topic"), [L, "stash", "push", "--quiet", "-m", "Arbareto: switch to topic"]],
   ["stash apply", wb.stashApplyArgs(S, "sha256"), [L, "stash", "apply", "--index", S]],
   ["stash drop", wb.stashDropArgs(2), [L, "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{2}"]],
@@ -131,7 +134,7 @@ describe("workbench argv vectors", () => {
 
   test("every checkout step has --no-recurse-submodules", () => {
     const checkouts = STEPS.filter(([, args]) => args.includes("checkout"));
-    expect(checkouts.length).toBe(7);
+    expect(checkouts.length).toBe(10);
     for (const [, args] of checkouts) expect(args).toContain("--no-recurse-submodules");
   });
 

@@ -156,7 +156,7 @@ export function refusalText(response: BridgeResponse, branch: string): string {
   if (stale !== null) return stale;
   if (code === "UNTRACKED_IN_WAY" && Array.isArray(r.paths)) {
     const more = typeof r.more === "number" && r.more > 0 ? `, and ${r.more.toLocaleString("en-US")} more` : "";
-    return `Discard would overwrite these untracked files: ${r.paths.join(", ")}${more}.`;
+    return `Git would overwrite or delete these paths: ${r.paths.join(", ")}${more}.`;
   }
   if (code === "CONFLICTED" && typeof r.unmerged === "number") return TEXTS.conflicted(r.unmerged);
   const reason = typeof r.reason === "string" ? r.reason : null;

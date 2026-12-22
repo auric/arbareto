@@ -2312,7 +2312,7 @@ const SwitchPlan = z
     heldBy: z.null(),
     choice: z.enum(["keep", "stash", "discard"]),
     inTheWay: z.null(),
-    // The ignored files that Git replaces. Absent: none, or `choice` is `keep`, which runs no check.
+    // The ignored files that Git replaces. Absent: none.
     ignoredReplaced: Count.min(1).optional(),
   })
   .meta({ title: "SwitchPlan" });

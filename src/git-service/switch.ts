@@ -255,15 +255,17 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
 
 interface Replaced {
   ignored: number;
+  // The paths of `inTheWayCheck` that hold a file that Git does not track. A tracked file under a name in another case, and a folder of tracked files, are not here.
+  untracked: { paths: string[]; more: number } | null;
   // Git deletes the folder of a submodule, or of a nested repository in an ignored folder, with its local changes.
   repositories: { paths: string[]; more: number } | null;
 }
 
-// The ignored files and the repositories at the candidates. An untracked file gives nothing here.
+// The files that Git does not track, and the repositories, at the candidates.
 // Without case in the file system, Git finds a folder also under a name in another case, so these reads take any case.
 // shortcut: on a file system with case, a second folder that differs only in case also counts, read `core.ignoreCase` when a user meets this.
 async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: ReadonlySet<string>): Promise<Fact<Replaced> | Refused> {
-  if (c.paths.length === 0) return { value: { ignored: 0, repositories: null } };
+  if (c.paths.length === 0) return { value: { ignored: 0, untracked: null, repositories: null } };
   const known = await pathFacts(ctx, c.paths);
   if (!("value" in known)) return known;
   const { texts, facts } = known.value;
@@ -283,6 +285,8 @@ async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: R
   const loose: string[] = [];
   const files: string[] = [];
   const nested: string[] = [];
+  const held = new Set<string>();
+  const fold = (path: string) => path.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   let ignored = 0;
   const end =
     (await each(entries, stagesArgs, (batch, stdout) => collect(loose, untrackedOf(batch, stdout, ctx.workspace.objectFormat)))) ??
@@ -294,45 +298,58 @@ async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: R
       ignored += records.length - repositories.length;
       return collect(nested, repositories);
     })) ??
+    (await each(folders, (batch) => anyCaseArgs(batch, "--others"), (batch, stdout) => {
+      const records = latin1(stdout).split("\0");
+      if (records.pop() !== "") return false;
+      const above = new Set(records.flatMap((record) => [...record.matchAll(/\//g)].map((slash) => fold(record.slice(0, slash.index)))));
+      for (const path of batch) if (above.has(fold(path))) held.add(path);
+      return true;
+    })) ??
     (await each(folders, (batch) => anyCaseArgs(batch, "--stage"), (_, stdout) => {
       const records = latin1(stdout).split("\0");
       return records.pop() === "" && collect(nested, records.filter((record) => record.startsWith(`${GITLINK} `)).map((record) => record.slice(record.indexOf("\t") + 1)));
     }));
   if (end !== null) return end;
-  if (files.length > 0) {
-    const read = ignoreRead(files);
+  const replaced = new Set(files);
+  const blocked = c.paths.filter((path) => replaced.has(path) || held.has(path));
+  let untracked: Replaced["untracked"] = null;
+  if (blocked.length > 0) {
+    const read = ignoreRead(blocked);
     if (read === "path") return unavailable("path");
     const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
     const step = await stepOf(ctx, read.args, out, read.input);
     if (!("exit" in step)) return step;
     if (out.limited) return { code: "OUTPUT_LIMIT" };
     const stdout = out.take();
-    const verdict = inTheWay(files, { exitCode: step.exit.exitCode, stdout });
+    const verdict = inTheWay(blocked, { exitCode: step.exit.exitCode, stdout });
     if (verdict === "malformed") return MALFORMED;
     if (verdict === "failed") return { code: "GIT_FAILED" };
-    ignored += latin1(stdout).split("\0").length - 1;
+    untracked = verdict;
+    ignored += latin1(stdout).split("\0").filter((path) => replaced.has(path)).length;
   }
-  if (nested.length === 0) return { value: { ignored, repositories: null } };
+  if (nested.length === 0) return { value: { ignored, untracked, repositories: null } };
   const repos = await pathFacts(ctx, nested, [".git"]);
   if (!("value" in repos)) return repos;
   // A submodule without a checkout has no `.git`.
   const there = nested.flatMap((path, i) => (repos.value.facts[i]!.kind === "absent" ? [] : [{ path, fact: repos.value.facts[i]! }]));
   const verdict = nestedVerdict(there.map((r) => r.path), there.map((r) => r.fact));
   if (verdict === "unknown") return unavailable("unreadable");
-  return verdict === "malformed" ? MALFORMED : { value: { ignored, repositories: there.length === 0 ? null : verdict } };
+  return verdict === "malformed" ? MALFORMED : { value: { ignored, untracked, repositories: there.length === 0 ? null : verdict } };
 }
 
 // Feature 017 contract Δ4: what Git replaces with no stop. `step`: the `--raw -z` listing of the step that runs now. `commits`: the `diff-tree --stdin` lines of the commits that Git applies later.
 // `unsure`: the paths that only a changed file of a later commit names. When HEAD renamed that file, Git writes the new path.
 // At an untracked file of a later commit, Git stops and keeps the file, so this check gives no refusal for it.
 export async function replacedCheck(ctx: ObserveContext, step: string[] | null, commits: Uint8Array, unmerged: readonly string[]): Promise<Fact<{ sure: Replaced; unsure: Replaced }> | Refused> {
-  const listings: [string[], Uint8Array?][] = [...(step === null ? [] : [[step] as [string[]]]), ...(commits.length === 0 ? [] : [true, false].map((sure): [string[], Uint8Array] => [pickedPathsArgs(sure), commits]))];
+  const listings: [string[], Uint8Array?][] = [...(step === null ? [] : [[assumedArgs()], [step]] as [string[]][]), ...(commits.length === 0 ? [] : [true, false].map((sure): [string[], Uint8Array] => [pickedPathsArgs(sure), commits]))];
   const reads = await Promise.all(listings.map(([args, input]) => readOut(ctx, args, STATUS_LISTING_BYTES, input)));
   const end = firstEnd(reads.map((r) => ("limited" in r ? LISTING_LIMIT : "value" in r ? null : r)), isDeadlineStop);
   if (end !== null) return end;
   const outputs = reads.map((r) => ("value" in r ? r.value : new Uint8Array()));
+  const assumed = step === null ? [] : assumedOf(outputs.shift()!);
+  if (assumed === "malformed") return MALFORMED;
   const changed = commits.length === 0 ? new Uint8Array() : outputs.pop()!;
-  const [a, m] = [Buffer.concat(outputs), changed].map((stdout) => discardCandidates(stdout, ctx.workspace.objectFormat)) as [ReturnType<typeof discardCandidates>, ReturnType<typeof discardCandidates>];
+  const [a, m] = [discardCandidates(Buffer.concat(outputs), ctx.workspace.objectFormat, assumed), discardCandidates(changed, ctx.workspace.objectFormat)] as [ReturnType<typeof discardCandidates>, ReturnType<typeof discardCandidates>];
   if (a === "malformed" || m === "malformed") return MALFORMED;
   if (a === "limit" || m === "limit") return unavailable("limit");
   const own = new Set(a.paths);

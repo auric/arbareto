@@ -544,11 +544,19 @@ async function replacedFiles(ctx: ObserveContext, reset: { target: string | null
   };
   const step = listing(false);
   const way = step === null ? { value: { ignored: 0 } } : await inTheWayCheck(ctx, [step], true);
-  if (!("value" in way)) return ended(way);
+  let ignored = 0;
+  if ("value" in way) ignored = way.value.ignored;
+  else {
+    // 010 FR-044: Git's own reset restores a tracked file whose stopped commit changed its case or its kind, so only a file that Git does not track, or a repository, refuses. `discards` names an edit, or Git refuses it.
+    const own = "refused" in way && way.refused === "UNTRACKED_IN_WAY" ? await replacedCheck(ctx, listing(true), new Uint8Array(), reset!.unmerged) : way;
+    if (!("value" in own)) return ended(way);
+    if (own.value.sure.untracked !== null) return { refused: "UNTRACKED_IN_WAY", way: own.value.sure.untracked };
+    if (own.value.sure.repositories !== null) return { refused: "UNTRACKED_IN_WAY", way: own.value.sure.repositories };
+    ignored = own.value.sure.ignored;
+  }
   const commits = later === null || later.picks.length === 0 ? { value: new Uint8Array() } : await laterCommits(ctx, later);
   if (!("value" in commits)) return commits;
   const check = commits.value === null ? null : await replacedCheck(ctx, listing(true), commits.value, reset?.unmerged ?? []);
-  let ignored = way.value.ignored;
   let unchecked = later?.unchecked === true;
   if (check !== null && "value" in check) {
     const { sure, unsure } = check.value;

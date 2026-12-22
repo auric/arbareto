@@ -7,11 +7,12 @@
 
 import { expect } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
+import { DISCARD_CHECK_PATHS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { fc, gitOut, gitRun, importStream, type GitHost } from "./remote-fixtures";
 import { caseTest, type RegistrationResult, type Service } from "./service-harness";
-import { hostFor, INTEGRATE_ENV, native, refreshIndex, register, reviewSync, sendSync, TIMEOUT_MS, withSync } from "./sync-harness";
+import { hostFor, INTEGRATE_ENV, native, refreshIndex, register, repoShape, reviewSync, sendSync, TIMEOUT_MS, unmergedPaths, withSync } from "./sync-harness";
 
 for (const module of ["switch", "switch-check", "stash", "commit-actions", "sync-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -137,6 +138,8 @@ const REFUSED = { untracked: "refused D, kept", ignored: "refused D, kept", subm
 const STEP = { ...REFUSED, excluded: "succeeded, counts 1, LOST", repository: "refused d/inner, kept" };
 // Git stops at the commit and keeps the untracked file.
 const LATER = { ...STEP, untracked: "failed-with-effects, kept", ignored: "succeeded, counts 1, LOST", submodule: "refused d/sub, kept" };
+// Skip and Abort name the submodule, and not its folder.
+const RESET = { ...STEP, submodule: LATER.submodule };
 // `reset --merge` keeps a changed file that the index holds as HEAD does.
 const KEPT = { case: "succeeded, kept" };
 const DIRTY = { case: "refused dirty-tree, kept" };
@@ -157,14 +160,14 @@ const GROUPS: Record<string, Record<string, Partial<Record<Kind, string>>>> = {
     revert: { ...STEP, ...DIRTY },
   },
   "Skip, Continue, and Abort of a pick": {
-    "pick, Skip": { ...STEP, ...KEPT },
-    "pick, Abort": { ...STEP, ...KEPT },
+    "pick, Skip": { ...RESET, ...KEPT },
+    "pick, Abort": { ...RESET, ...KEPT },
     "pick, Skip before the commit": { ...LATER, ...KEPT },
     "pick, Continue before the commit": { ...LATER, ...KEPT },
   },
   "Skip, Continue, and Abort of a rebase": {
-    "rebase, Skip": STEP,
-    "rebase, Abort": STEP,
+    "rebase, Skip": RESET,
+    "rebase, Abort": RESET,
     "rebase, Skip before the commit": LATER,
     "rebase, Continue before the commit": { ...LATER, case: "refused unstaged-changes, kept" },
   },
@@ -182,3 +185,164 @@ for (const [group, actions] of Object.entries(GROUPS)) {
     expect(got).toEqual(actions);
   }, TIMEOUT_MS);
 }
+
+// ---- The way out of a stop ----
+
+// The stopped commit changes only the case of a file, only the case of a folder, or a file into a folder. `edited`: the tracked file that it wrote. `untracked`: a file of the user in the way of the reset.
+const CHANGES = {
+  "case of a file": { move: [["keep.txt", "KEEP.txt"]], edited: "KEEP.txt", untracked: "KEEP.txt/mine.txt" },
+  "case of a folder": { move: [["dir", "tmp"], ["tmp", "Dir"]], edited: "Dir/a.txt", untracked: "Dir/a.txt/mine.txt" },
+  "file to folder": { move: [["file", "tmp"], ["tmp", "file/x.txt"]], edited: "file/x.txt", untracked: "file/mine.txt" },
+} as const;
+type Change = keyof typeof CHANGES;
+const OLD: Record<Change, string> = { "case of a file": "keep.txt", "case of a folder": "dir/a.txt", "file to folder": "file" };
+const STOPS: Record<string, { stop: string[][]; actions: ("skip" | "abort")[] }> = {
+  "pick of several": { stop: [["cherry-pick", "main..topic"]], actions: ["skip", "abort"] },
+  "pick of one": { stop: [["cherry-pick", "topic~1"]], actions: ["abort"] },
+  merge: { stop: [["merge", "topic"]], actions: ["abort"] },
+  rebase: { stop: [["checkout", "-q", "topic"], ["rebase", "main"]], actions: ["skip", "abort"] },
+  // The revert gives the old name back, so its Abort restores the new name.
+  revert: { stop: [["checkout", "-q", "undo"], ["revert", "--no-edit", "topic~1"]], actions: ["abort"] },
+};
+const OWN: Record<string, string> = { "pick of several": "cherry-pick", "pick of one": "cherry-pick", merge: "merge", rebase: "rebase", revert: "revert" };
+
+function wayRepo(h: GitHost, change: Change): string {
+  const repo = `${h.root}/way-${change.replaceAll(" ", "-")}`;
+  gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
+  for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, repo, ["config", key, value]);
+  const git = (...args: string[]) => void gitRun(h, repo, args);
+  const commit = (message: string, text: string) => (h.write(`${repo}/f.txt`, text), git("add", "-A"), git("commit", "-q", "-m", message));
+  h.write(`${repo}/keep.txt`, "k\n");
+  h.write(`${repo}/dir/a.txt`, "a\n");
+  h.write(`${repo}/file`, "file\n");
+  commit("base", "b\n");
+  git("checkout", "-q", "-b", "topic");
+  for (const [from, to] of CHANGES[change].move) {
+    if (to.includes("/")) mkdirSync(native(`${repo}/${to.slice(0, to.lastIndexOf("/"))}`));
+    git("mv", from, to);
+  }
+  commit("change", "s\n");
+  h.write(`${repo}/z.txt`, "z\n");
+  commit("z", "s\n");
+  git("checkout", "-q", "-b", "undo");
+  commit("later", "u\n");
+  git("checkout", "-q", "main");
+  commit("main", "m\n");
+  return repo;
+}
+
+async function wayOf(h: GitHost, from: string, change: Change, stop: string, action: "skip" | "abort", local: "none" | "edited" | "untracked"): Promise<string> {
+  const repo = `${h.root}/way-copy-${++copies}`;
+  h.copy(from, repo);
+  refreshIndex(h, repo);
+  for (const args of STOPS[stop]!.stop) gitRun(h, repo, args, { allowExit: [0, 1], env: INTEGRATE_ENV });
+  expect(unmergedPaths(h, repo)).toEqual(["f.txt"]);
+  // After the revert, the tree holds the old name again.
+  const target = local === "edited" && stop === "revert" ? OLD[change] : CHANGES[change][local === "none" ? "edited" : local];
+  if (local === "untracked") {
+    if (change !== "file to folder") rmSync(native(`${repo}/${target.slice(0, target.lastIndexOf("/"))}`));
+    mkdirSync(native(`${repo}/${target.slice(0, target.lastIndexOf("/"))}`), { recursive: true });
+  }
+  if (local !== "none") h.write(`${repo}/${target}`, "mine\n");
+  const oracle = `${repo}-oracle`;
+  h.copy(repo, oracle);
+  refreshIndex(h, oracle);
+  let said = "";
+  await withSync(`way-${copies}`, async (service) => {
+    const r = await register(service, repo);
+    const review = await reviewSync(service, r, { action });
+    const result = review.result as { reason?: string; paths?: string[]; plan?: { discards?: { paths: string[] } }; syncReviewToken?: string } | undefined;
+    if (review.state !== "succeeded") said = `refused ${result?.paths?.join(" ") ?? result?.reason ?? review.code}`;
+    else said = `${(await service.response(sendSync(service, r, result!.syncReviewToken!))).state}${result?.plan?.discards ? `, names ${result.plan.discards.paths.join(" ")}` : ""}`;
+  });
+  if (local !== "none") return `${said}, ${h.read(`${repo}/${target}`)?.toString() === "mine\n" ? "kept" : "LOST"}`;
+  gitRun(h, oracle, [OWN[stop]!, `--${action}`], { env: INTEGRATE_ENV });
+  expect(repoShape(h, repo)).toEqual(repoShape(h, oracle));
+  return `${said}, as Git`;
+}
+
+for (const change of Object.keys(CHANGES) as Change[]) {
+  caseTest("T035", `010 FR-044: Skip and Abort leave a stop whose commit changed the ${change} as Git does, and keep or name the user's file`, SHELL, async () => {
+    const h = hostFor("way");
+    const from = wayRepo(h, change);
+    // The review of a rebase names the edit. Git refuses a `reset --merge`, and the hard reset of Skip that changes only a case.
+    const { edited } = CHANGES[change];
+    for (const [stop, { actions }] of Object.entries(STOPS)) {
+      for (const action of actions) {
+        const at = { stop, action };
+        expect({ ...at, clean: await wayOf(h, from, change, stop, action, "none") }).toEqual({ ...at, clean: "succeeded, as Git" });
+        expect({ ...at, edited: await wayOf(h, from, change, stop, action, "edited") }).toEqual({ ...at, edited: stop !== "rebase" ? "failed, kept" : change === "file to folder" || action === "abort" ? `succeeded, names ${edited}, LOST` : `failed, names ${edited}, kept` });
+        // These resets go back to the new name. A folder then takes the untracked file, and after the revert `file` is a tracked file.
+        const back = action === "abort" && (stop === "rebase" || stop === "revert");
+        if (back && stop === "revert" && change === "file to folder") continue;
+        const untracked = back ? (change === "file to folder" ? "succeeded, kept" : `refused ${edited}, kept`) : `refused ${OLD[change]}, kept`;
+        expect({ ...at, untracked: await wayOf(h, from, change, stop, action, "untracked") }).toEqual({ ...at, untracked });
+      }
+    }
+  }, TIMEOUT_MS);
+}
+
+// Each reason that refuses Skip or Abort, with the actions that the review still allows. The conflict is resolved first, so Continue has its own answer.
+// A damaged state folder of Git has no row.
+type Answers = Record<"skip" | "abort" | "continue", string>;
+const EXITS: Record<string, { stop: string; then?(h: GitHost, repo: string): void; leaveConflict?: true; answers: Answers }> = {
+  "no reason": { stop: "pick of several", leaveConflict: true, answers: { skip: "works", abort: "works", continue: "CONFLICTED" } },
+  "a file in the way": { stop: "pick of several", then: (h, repo) => h.write(`${repo}/file/mine.txt`, "mine\n"), answers: { skip: "UNTRACKED_IN_WAY", abort: "UNTRACKED_IN_WAY", continue: "works" } },
+  merge: { stop: "merge", answers: { skip: "not-rebasing", abort: "works", continue: "works" } },
+  "one pick": { stop: "pick of one", answers: { skip: "not-rebasing", abort: "works", continue: "works" } },
+  revert: { stop: "revert", answers: { skip: "not-rebasing", abort: "works", continue: "works" } },
+  "an exec line": { stop: "exec", answers: { skip: "rebase-exec", abort: "works", continue: "rebase-exec" } },
+  "no plan": { stop: "rebase", then: (h, repo) => h.write(`${repo}/.git/rebase-merge/arbareto-plan`, "00000000-0000-4000-8000-000000000000\n"), answers: { skip: "rebase-plan-missing", abort: "works", continue: "rebase-plan-missing" } },
+  "no REBASE_HEAD": { stop: "rebase", then: (_, repo) => rmSync(native(`${repo}/.git/REBASE_HEAD`)), answers: { skip: "no-skip-commit", abort: "works", continue: "works" } },
+  "more paths than the check reads": { stop: "many", answers: { skip: "not-rebasing", abort: "OUTPUT_LIMIT", continue: "works" } },
+  // The app starts neither of these, and it offers no action for them. The notice of the first names a terminal.
+  "a revert sequence": { stop: "reverts", answers: { skip: "not-rebasing", abort: "sequence", continue: "sequence" } },
+  "an am": { stop: "am", answers: { skip: "unknown-operation", abort: "unknown-operation", continue: "unknown-operation" } },
+};
+
+caseTest("T035", "010 FR-044: each reason that refuses Skip or Abort of a stop that the app can start leaves another action", SHELL, async () => {
+  const h = hostFor("exits");
+  const from = wayRepo(h, "file to folder");
+  const got: Record<string, Answers> = {};
+  const ran: Record<string, string> = {};
+  for (const [name, { stop, then, leaveConflict }] of Object.entries(EXITS)) {
+    const repo = `${h.root}/exit-${++copies}`;
+    h.copy(from, repo);
+    refreshIndex(h, repo);
+    const git = (...args: string[]) => void gitRun(h, repo, args, { allowExit: [0, 1, 128], env: INTEGRATE_ENV });
+    if (stop === "many") {
+      const paths = Array.from({ length: DISCARD_CHECK_PATHS + 1 }, (_, i) => `M 100644 :1 many/${i}\n`).join("");
+      const commit = (ref: string, from: string, changes: string) => `commit refs/heads/${ref}\ncommitter a <a@example.invalid> 1 +0000\ndata 0\n${from}${changes}\n`;
+      const text = (value: string) => `M 100644 inline f.txt\ndata ${value.length}\n${value}\n`;
+      importStream(h, repo, [Buffer.from(`blob\nmark :1\ndata 0\n\n${commit("many", "from refs/heads/main\n", paths)}${commit("few", "from refs/heads/many\n", `D many\n${text("few\n")}`)}${commit("many", "", text("many\n"))}`)]);
+      git("checkout", "-q", "many");
+      git("merge", "few");
+    }
+    if (stop === "exec") (git("checkout", "-q", "topic"), git("rebase", "-x", "true", "main"));
+    else if (stop === "reverts") (git("checkout", "-q", "undo"), git("revert", "--no-edit", "topic~1", "undo~1"));
+    else if (stop === "am") {
+      h.write(`${repo}/.git/one.patch`, gitOut(h, repo, ["format-patch", "--stdout", "-1", "topic~1"]));
+      git("am", "--3way", ".git/one.patch");
+    } else for (const args of STOPS[stop]?.stop ?? []) git(...args);
+    if (!leaveConflict) {
+      h.write(`${repo}/f.txt`, "resolved\n");
+      git("add", "--", "f.txt");
+    }
+    then?.(h, repo);
+    await withSync(`exit-${copies}`, async (service) => {
+      const r = await register(service, repo);
+      const answers = {} as Answers;
+      let token: string | undefined;
+      for (const action of ["continue", "skip", "abort"] as const) {
+        const review = await reviewSync(service, r, { action });
+        answers[action] = review.state === "succeeded" ? "works" : review.code === "SYNC_UNAVAILABLE" ? review.result!.reason! : review.code!;
+        token = review.result?.syncReviewToken ?? token;
+      }
+      got[name] = answers;
+      ran[name] = token === undefined ? "none" : (await service.response(sendSync(service, r, token))).state;
+    });
+  }
+  expect(got).toEqual(Object.fromEntries(Object.entries(EXITS).map(([name, { answers }]) => [name, answers])));
+  // The last allowed action runs.
+  expect(ran).toEqual(Object.fromEntries(Object.entries(EXITS).map(([name, { answers }]) => [name, Object.values(answers).includes("works") ? "succeeded" : "none"])));
+}, TIMEOUT_MS);

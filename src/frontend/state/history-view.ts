@@ -1165,6 +1165,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     // The search blocks the load of the target, so its end finishes the click.
     if (notice?.kind !== "running") return target;
     await until(() => mine !== turn || !searching());
+    // The notice promises this click, so it ends with the wait.
+    if (state.notice === notice) set({ notice: null });
     return mine === turn ? goToOid(oid, source) : null;
   }
 

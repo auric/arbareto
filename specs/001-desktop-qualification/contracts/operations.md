@@ -49,7 +49,7 @@ The public bridge is not a generic message bus. Its operation discriminator is a
 | `repositoryId` | Registered workspace identifier. Required for `readWorkspace`, `readEntries`, `readHistory`, `readComparison`, `readTrust`, `approveTrust`, `revokeTrust`, `applyHunk`, `applyFile`, `reviewCommit`, `commit`, `reviewSubmodules`, and `updateSubmodules`. Other operations omit it. |
 | `repositoryGeneration` | Nonnegative safe integer for snapshot-bound operations. It must match the supplied snapshot, review, or trust fingerprint. For `readHistory`, it must equal the current workspace generation. |
 | `selectionId` | Renderer selection generation, a top-level envelope field beside `repositoryGeneration`. `readComparison` requires it, and other operations omit it. The renderer issues it, so the service checks only its format. Never a mutation approval. |
-| `background` | Optional `true`. Only `listRemotes` and `reviewSubmodules` take it. The renderer sets it on the `listRemotes` of a Refresh and on each `reviewSubmodules` that only lists the rows (§5 "Concurrent reads"). |
+| `background` | Optional `true`. Only `listRemotes` and `reviewSubmodules` take it. The renderer sets it on the `listRemotes` of a Refresh, unless an earlier `listRemotes` without it has no answer, and on each `reviewSubmodules` that only lists the rows (§5 "Concurrent reads"). |
 | `payload` | Exact operation-specific object. Reject unknown fields. |
 
 The bridge sends each envelope as a raw UTF-8 JSON `Uint8Array` body (§1 "Renderer request body"). The shell forwards these bytes unchanged. The renderer imports only the types of the zod schemas, so zod adds no renderer code.

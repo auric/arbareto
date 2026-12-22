@@ -643,7 +643,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
 
     /**
      * The user Refresh action: F5, the header Refresh button, or the State unknown Refresh. `read` resolves with the snapshot ID of its workspace read, or null.
-     * `followed` resolves after the replies of the `readRefs` and `readStashes` that the read starts. The service runs 2 reads per workspace in arrival order. A read sent after `followed` cannot delay the stash list (feature 015 plan.md budget B7).
+     * `followed` resolves after the replies of the `readRefs` and `readStashes` that the read starts. The service runs 2 reads per workspace, and at most 1 of them is a background read (contract §5). A read sent after `followed` cannot delay the stash list (feature 015 plan.md budget B7).
      */
     refresh(): { read: Promise<string | null>; followed: Promise<void> } {
       if (!repository) return { read: Promise.resolve(null), followed: Promise.resolve() };

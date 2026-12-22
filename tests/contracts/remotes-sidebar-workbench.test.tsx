@@ -111,7 +111,27 @@ describe("sidebar listRemotes read (plan.md D14)", () => {
     await click(button("Refresh"));
     await settle();
     expect(double.count("listRemotes")).toBe(4);
-    expect(flags().slice(2).toSorted()).toEqual([true, undefined]);
+    // The read after changed names has no answer when the Refresh sends its read, so neither is a background read.
+    expect(flags().slice(2)).toEqual([undefined, undefined]);
+  });
+
+  test("a Refresh sends no background read while the read after changed names has no answer, because a background read would cancel it and wait for a running submodule list", async () => {
+    const world = remotesWorld({ answers: { listRemotes: () => succeeded(view([ORIGIN, UPSTREAM])), readStashes: () => succeeded({ entries: [], complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } }) } });
+    const double = await mountWorkbench(workbench, world);
+    const sent = () => double.calls.filter((c) => c.operation === "listRemotes").map((c) => (c.args[0] as { background?: true }).background);
+    expect(sent()).toEqual([undefined]);
+    world.answers.listRemotes = undefined;
+    world.remotes = [...world.remotes, { name: "upstream/topic", objectId: oid(7) }];
+    world.refsDigest = "e".repeat(64);
+    await click(button("Refresh"));
+    await settle();
+    expect(sent()).toEqual([undefined, undefined, undefined]);
+    // The newer read cancels the older one (contract §5). After both answers, the next Refresh sends a background read again.
+    await answer(double.pending("listRemotes"), { requestId: fixtureId(0x1601), state: "canceled", code: "CANCELED" });
+    await answer(double.pending("listRemotes"), succeeded(view([ORIGIN, UPSTREAM])));
+    await click(button("Refresh"));
+    await settle();
+    expect(sent()).toEqual([undefined, undefined, undefined, true]);
   });
 });
 

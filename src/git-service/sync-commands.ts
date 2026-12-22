@@ -199,6 +199,11 @@ export function abortArgs(state: IntegrationKind): string[] {
   return [L, kind(state), "--abort"];
 }
 
+// Git-cherry-pick(1) `--quit`: "Can be used to clear the sequencer state after a failed cherry-pick or revert." So one command serves both kinds.
+export function quitArgs(): string[] {
+  return [L, "cherry-pick", "--quit"];
+}
+
 // Plan.md D7: a merge continues with `commit`, which takes `MERGE_MSG` under `GIT_EDITOR=:`.
 // Feature 010 research.md R2 P1: with a stdin that is no terminal, a pick or a revert continues with the message that Git prepared.
 export function continueArgs(state: IntegrationKind): string[] {
@@ -209,7 +214,7 @@ export function continueArgs(state: IntegrationKind): string[] {
 // Contract Δ3 read 8: status 2 of `--exists` means no REBASE_HEAD (git-show-ref(1)).
 // Feature 017 research.md D-4: a cherry-pick Skip reads CHERRY_PICK_HEAD the same way (gitrevisions(7)).
 export type StopHead = "REBASE_HEAD" | "CHERRY_PICK_HEAD";
-export function rebaseHeadExistsArgs(head: StopHead = "REBASE_HEAD"): string[] {
+export function rebaseHeadExistsArgs(head: StopHead | "AUTO_MERGE" = "REBASE_HEAD"): string[] {
   return read("show-ref", "--exists", head);
 }
 
@@ -224,6 +229,21 @@ export function skipArgs(state: "rebasing" | "cherry-picking"): string[] {
 // Feature 017 research.md D-6: the paths whose working file differs from the index, unmerged paths too.
 export function worktreeChangesArgs(): string[] {
   return read("diff-files", "--name-only", "-z", "--no-relative");
+}
+
+// Feature 017 contract Δ4: the tracked paths with staged or unstaged changes. A rename gives two paths.
+export function stopStatusArgs(): string[] {
+  return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash", "--no-renames");
+}
+
+// git-ls-files(1) `--resolve-undo`: the stages of each path whose conflict the user resolved at this stop. The records have the `--stage` form.
+export function resolvedPathsArgs(): string[] {
+  return read("ls-files", "--resolve-undo", "-z");
+}
+
+// The paths whose index entry differs from the tree that the merge wrote at the stop (gitrevisions(7) AUTO_MERGE).
+export function autoMergeChangesArgs(): string[] {
+  return read("diff-index", "--cached", "-z", "--name-only", "--no-renames", "--ignore-submodules=dirty", "AUTO_MERGE", "--");
 }
 
 // Contract Δ6: the shell admits this fixed array with the bound destination as the last item.

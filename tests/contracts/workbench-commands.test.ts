@@ -298,7 +298,11 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     ["tag name check of a slash name", wb.tagNameCheckArgs("a/b"), [...R, "check-ref-format", "refs/tags/a/b"]],
     ["tag exists", commands.headRefExistsArgs("refs/tags/v1.0"), [...R, "show-ref", "--exists", "refs/tags/v1.0"]],
     ["cherry-pick already on the branch", wb.commitIsAncestorArgs(A, "sha1"), [...R, "merge-base", "--is-ancestor", A, "HEAD"]],
+    ["paths that the picks write", wb.pickedPathsArgs(false), [...R, "diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=d", "--ignore-submodules=dirty"]],
+    ["paths that a revert writes", wb.pickedPathsArgs(true), [...R, "diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=d", "--ignore-submodules=dirty", "-R"]],
+    ["HEAD after an Abort", wb.ancestorArgs(A, B, "sha1"), [...R, "merge-base", "--is-ancestor", A, B]],
     ["cherry-pick order of several commits", wb.independentArgs([A, B], "sha1"), [...R, "merge-base", "--independent", A, B]],
+    ["cherry-pick parents of several commits", wb.severalParentsArgs([B, A], "sha1"), [...R, "rev-list", "--no-walk=unsorted", "--parents", B, A, "--"]],
     ["cherry-pick and revert parents", wb.parentsArgs(A, "sha1"), [...R, "rev-list", "--parents", "-n", "1", A, "--"]],
   ];
   const COMMIT_STEPS: [string, string[], string[]][] = [
@@ -320,6 +324,15 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     ["continue a rebase stays", sc.continueArgs("rebasing"), [L, "rebase", "--continue"]],
     ["continue a merge stays", sc.continueArgs("merging"), [L, "commit", "--quiet"]],
   ];
+
+  test("the reads of several commits take PICK_COMMITS commits, and the order read also takes HEAD", () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => i.toString(16).padStart(40, "0"));
+    expect(wb.severalParentsArgs(ids(100), "sha1")).toHaveLength(R.length + 104);
+    expect(wb.independentArgs(ids(101), "sha1")).toHaveLength(R.length + 103);
+    throws(() => wb.severalParentsArgs(ids(101), "sha1"));
+    throws(() => wb.severalParentsArgs([], "sha1"));
+    throws(() => wb.independentArgs(ids(102), "sha1"));
+  });
 
   for (const [name, actual, expected] of [...COMMIT_READS, ...COMMIT_STEPS]) test(name, () => expect(actual).toEqual(expected));
 

@@ -212,6 +212,35 @@
               "type": "boolean",
               "const": true
             },
+            "discards": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "paths": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  }
+                }
+              },
+              "required": [
+                "count",
+                "paths"
+              ],
+              "additionalProperties": false,
+              "title": "StashPaths"
+            },
+            "quit": {
+              "type": "boolean",
+              "const": true
+            },
             "needsDestination": {
               "type": "object",
               "properties": {

@@ -378,7 +378,8 @@ const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("integrate"), mode: SyncMode }).meta({ title: "ReviewIntegrate" }),
   z.strictObject({ action: z.literal("push"), destination: PushDestinationChoice.optional() }).meta({ title: "ReviewPush" }),
   z.strictObject({ action: z.literal("force-push") }).meta({ title: "ReviewForcePush" }),
-  z.strictObject({ action: z.literal("abort") }).meta({ title: "ReviewAbort" }),
+  // Feature 017 contract Δ4: `quit` acts only in state `sequencer-active`. Git forgets the sequence and keeps HEAD, the index, and the files.
+  z.strictObject({ action: z.literal("abort"), quit: z.literal(true).optional() }).meta({ title: "ReviewAbort" }),
   z.strictObject({ action: z.literal("continue") }).meta({ title: "ReviewContinue" }),
   z.strictObject({ action: z.literal("skip") }).meta({ title: "ReviewSkip" }),
   // Feature 011 data-model §1: only the combined delete names `local`. The service checks both names with `isRefName`.
@@ -1926,6 +1927,13 @@ const RemoteChoice = z
   .meta({ title: "RemoteChoice" });
 const TAG_SYNC_ACTIONS: readonly string[] = ["push-tag", "delete-remote-tag"];
 const CONFLICT_ACTIONS: readonly string[] = ["abort", "continue", "skip"];
+// Contract Δ5: 100 paths in a result, plus a count.
+const IN_THE_WAY_PATHS = 100;
+// Feature 015 data-model §8 and spec FR-018: the count and the first IN_THE_WAY_PATHS paths as display text.
+const StashPaths = z
+  .strictObject({ count: Count, paths: z.array(Text.min(1)).max(IN_THE_WAY_PATHS) })
+  .refine((p) => Array.isArray(p.paths) && p.paths.length === Math.min(p.count, IN_THE_WAY_PATHS))
+  .meta({ title: "StashPaths" });
 // Data-model §2: the bound values for display.
 export const SyncPlan = z
   .strictObject({
@@ -1939,6 +1947,9 @@ export const SyncPlan = z
     skippedCommit: z.strictObject({ objectId: ObjectId, subject: z.string().nullable() }).meta({ title: "SkippedCommit" }).optional(),
     // Feature 017 T041: Abort, Continue, and Skip of `cherry-picking` with the `sequencer` marker. The Abort body is plan.md D12 G48.
     sequence: z.literal(true).optional(),
+    // Feature 017 contract Δ4, Skip and Abort: the tracked paths with changes that the action discards and that do not come from the stopped commit. Absent without such a path.
+    discards: StashPaths.optional(),
+    quit: z.literal(true).optional(),
     needsDestination: NeedsDestination.optional(),
     // Feature 011 data-model §3: the local branch of the combined delete.
     local: z.strictObject({ ref: Text.min(1), oid: ObjectId, reflogKeeps: z.boolean() }).meta({ title: "PlanLocal" }).optional(),
@@ -1962,6 +1973,8 @@ export const ReviewSyncResult = z
           (r.plan?.needsDestination === undefined || r.action === "push") &&
           (r.plan?.skippedCommit !== undefined) === (r.action === "skip") &&
           (r.plan?.sequence === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan?.operationState === "cherry-picking")) &&
+          (r.plan?.discards === undefined || (r.plan.discards.count > 0 && (r.action === "skip" || r.action === "abort") && r.plan.operationState !== undefined)) &&
+          (r.plan?.quit === undefined || (r.action === "abort" && r.plan.operationState === undefined)) &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
           (r.action !== "delete-remote-branch" || (r.plan?.destination !== undefined && r.plan?.lease !== undefined)) &&
           (r.plan?.local === undefined || r.action === "delete-remote-branch"),
@@ -2028,7 +2041,7 @@ export const Integration = z
     z.strictObject({ state: z.literal("up-to-date") }).meta({ title: "IntegrationUpToDate" }),
     z.strictObject({ state: z.literal("mode-required") }).meta({ title: "IntegrationModeRequired" }),
     z.strictObject({ state: z.literal("done") }).meta({ title: "IntegrationDone" }),
-    z.strictObject({ state: z.literal("stopped"), operation: z.enum(STOPPED_STATES), unmerged: Count }).meta({ title: "IntegrationStopped" }),
+    z.strictObject({ state: z.literal("stopped"), operation: z.enum(STOPPED_STATES), unmerged: Count, outputTail: OutputTail.optional() }).meta({ title: "IntegrationStopped" }),
     z.strictObject({ state: z.literal("refused"), outputTail: OutputTail }).meta({ title: "IntegrationRefused" }),
   ])
   .meta({ title: "Integration" });
@@ -2105,6 +2118,8 @@ export const SyncResult = z
       (!(PUSH_REJECTED_REASONS as readonly string[]).includes(r.reason ?? "") || PUSHING.includes(r.action)) &&
       ((r.program !== undefined && r.path !== undefined) === (PUTTY_UNAVAILABLE_REASONS as readonly string[]).includes(r.reason ?? "")) &&
       ((r.program === undefined) === (r.path === undefined)) &&
+      // Feature 017 FR-073: only a conflict action gives Git's text with a stop.
+      (r.integration?.state !== "stopped" || r.integration.outputTail === undefined || CONFLICT_ACTIONS.includes(r.action)) &&
       // Feature 010 plan.md D6: only Abort and Continue act on a cherry-pick or a revert. A pull stops only in a merge or a rebase.
       // Feature 017 research.md R7: a Skip of a cherry-pick sequence can stop again.
       (r.integration?.state !== "stopped" || !PICK_STOPS.includes(r.integration.operation) || r.action === "abort" || r.action === "continue" || (r.action === "skip" && r.integration.operation === "cherry-picking")),
@@ -2267,8 +2282,6 @@ export const OpenReleaseLinkResult = z
   .meta({ title: "OpenReleaseLinkResult" });
 // T034 adds the actions of batch 2: switch, the branch actions, merge, rebase, and ignore. Later tasks add the plans of their actions.
 
-// Contract Δ5: 100 paths in a result, plus a count.
-const IN_THE_WAY_PATHS = 100;
 // Contract Δ5 "Moved branches listed in the rebase panel".
 const MOVED_BRANCHES_LISTED = 100;
 const FullRef = Text.min(1);
@@ -2481,15 +2494,17 @@ const CreateTagPlan = z
   .meta({ title: "CreateTagPlan" });
 // The parents of `rev-list --parents -n 1` in Git's order. `subject` is null for a commit object above HISTORY_COMMIT_OBJECT_BYTES.
 const CommitParent = z.strictObject({ oid: ObjectId, subject: z.string().nullable() }).meta({ title: "CommitParent" });
+// Feature 017: the ignored files that the picks or the revert replace. Absent for none.
+const pickIgnored = { ignoredReplaced: Count.min(1).optional() };
 // Data-model §6: a merge names a mainline up to its parent count. A commit with one or no parent names none.
 const pickPlan = (title: string) =>
   z
-    .strictObject({ commit: ObjectId, parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef })
+    .strictObject({ commit: ObjectId, parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef, ...pickIgnored })
     .refine((p) => Array.isArray(p.parents) && (p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
     .meta({ title });
 // Feature 017 data-model §5 and research.md D-2: only a single commit names its parents.
 const CherryPickPlan = z
-  .strictObject({ commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS), parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef })
+  .strictObject({ commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS), parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef, ...pickIgnored })
   .refine((p) => Array.isArray(p.parents) && Array.isArray(p.commits) && (p.commits.length > 1 ? p.parents.length === 0 && p.mainline === null : p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
   .meta({ title: "CherryPickPlan" });
 // Feature 017 data-model §1: `onlyHere` counts the commits that only this tag holds, and `commits` holds the first of them.
@@ -2980,11 +2995,6 @@ const UPSTREAM_ACTIONS = ["set-upstream", "unset-upstream"] as const;
 // Feature 015 contract Δ9: Apply never removes the entry, so it gives `kept` and never `dropped`.
 const STASH_APPLY_STATES = ["kept", ...STASH_KEPT_REASONS.map((reason) => `kept-${reason}` as const)] as const;
 const StashState = z.strictObject({ oid: ObjectId, state: z.enum(STASH_STATES) }).meta({ title: "StashState" });
-// Feature 015 data-model §8 and spec FR-018: the count and the first IN_THE_WAY_PATHS paths as display text.
-const StashPaths = z
-  .strictObject({ count: Count, paths: z.array(Text.min(1)).max(IN_THE_WAY_PATHS) })
-  .refine((p) => Array.isArray(p.paths) && p.paths.length === Math.min(p.count, IN_THE_WAY_PATHS))
-  .meta({ title: "StashPaths" });
 const stashApplied = { changed: StashPaths, conflicted: StashPaths, outputTail: OutputTail.optional() };
 // Feature 015 data-model §8: the entries that left the list, each with the `git stash store` remedy. `command` is null for a WSL Git (O-17).
 // `state` (T091): `refs/stash` still holds the OID. `ref-kept-listed` has no command, because the delete would remove the other entries.

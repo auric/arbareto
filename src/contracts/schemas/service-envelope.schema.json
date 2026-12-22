@@ -2042,6 +2042,10 @@
                 "action": {
                   "type": "string",
                   "const": "abort"
+                },
+                "quit": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [

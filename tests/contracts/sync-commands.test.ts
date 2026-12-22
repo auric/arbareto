@@ -47,6 +47,10 @@ const READS: [string, string[], string[]][] = [
   ["skip REBASE_HEAD object ID", sync.rebaseHeadArgs(), [...R, "show-ref", "--verify", "REBASE_HEAD"]],
   ["skip CHERRY_PICK_HEAD exists", sync.rebaseHeadExistsArgs("CHERRY_PICK_HEAD"), [...R, "show-ref", "--exists", "CHERRY_PICK_HEAD"]],
   ["skip CHERRY_PICK_HEAD object ID", sync.rebaseHeadArgs("CHERRY_PICK_HEAD"), [...R, "show-ref", "--verify", "CHERRY_PICK_HEAD"]],
+  ["stop AUTO_MERGE exists", sync.rebaseHeadExistsArgs("AUTO_MERGE"), [...R, "show-ref", "--exists", "AUTO_MERGE"]],
+  ["stop tracked status", sync.stopStatusArgs(), [...R, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash", "--no-renames"]],
+  ["stop resolved paths", sync.resolvedPathsArgs(), [...R, "ls-files", "--resolve-undo", "-z"]],
+  ["stop index changes after the merge", sync.autoMergeChangesArgs(), [...R, "diff-index", "--cached", "-z", "--name-only", "--no-renames", "--ignore-submodules=dirty", "AUTO_MERGE", "--"]],
   ["changed working files", sync.worktreeChangesArgs(), [...R, "diff-files", "--name-only", "-z", "--no-relative"]],
   ["continue index listing", sync.indexStageArgs(), [...R, "ls-files", "--stage", "-z"]],
   ["Git-resolved path", sync.gitPathArgs("index.lock"), [...R, "rev-parse", "--path-format=absolute", "--git-path", "index.lock"]],
@@ -90,6 +94,7 @@ const WRITES: [string, string[], string[]][] = [
   ["continue a merge", sync.continueArgs("merging"), [L, "commit", "--quiet"]],
   ["continue a rebase", sync.continueArgs("rebasing"), [L, "rebase", "--continue"]],
   ["skip", sync.skipArgs("rebasing"), [L, "rebase", "--skip"]],
+  ["quit a sequence", sync.quitArgs(), [L, "cherry-pick", "--quit"]],
   ["skip a cherry-pick sequence", sync.skipArgs("cherry-picking"), [L, "cherry-pick", "--skip"]],
   ["clone", sync.cloneArgs("https://example.test/team/tool.git", "D:\\src\\tool"), [L, "clone", "--progress", "--no-recurse-submodules", "--", "https://example.test/team/tool.git", "D:\\src\\tool"]],
 ];

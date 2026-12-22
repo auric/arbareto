@@ -18,7 +18,8 @@ import {
   type WslMagic,
 } from "../../src/contracts/wsl-route";
 
-import { routeRegistration } from "../../src/git-service/wsl";
+import type { GitRunner } from "../../src/git-service/git-runner";
+import { approveWslGit, routeRegistration, type WslGit } from "../../src/git-service/wsl";
 
 printOrigin("../../src/contracts/errors.ts", import.meta.dir);
 printOrigin("../../src/contracts/wsl-route.ts", import.meta.dir);
@@ -345,4 +346,26 @@ describe("linuxPathOf (feature 013 T023, plan.md D10)", () => {
       expect({ path, linux: linuxPathOf(path) }).toEqual({ path, linux: null });
     }
   });
+});
+
+// data-model §1 `executableIdentity`: the file identity decides GIT_CHANGED, and the version text decides only the confirmation.
+describe("T410: a saved WSL Git with another version text or another file identity", () => {
+  const saved = { git: "/usr/bin/git", version: "2.55.0", identity: "ef53:1:2:3" };
+  const cases = [
+    { name: "the same record", probe: {}, confirm: false, changed: false },
+    { name: "another version text", probe: { version: "2.56.0" }, confirm: true, changed: false },
+    { name: "another file identity", probe: { identity: "ef53:9:2:3" }, confirm: true, changed: true },
+  ];
+  for (const { name, probe, confirm, changed } of cases)
+    test(`${name}: confirm ${confirm}, GIT_CHANGED ${changed}`, async () => {
+      const asked: boolean[] = [];
+      const approve = (result: "approved" | "declined") => {
+        const runner = { register: async (call: { confirm: boolean }) => (asked.push(call.confirm), { result }) } as unknown as GitRunner;
+        const probed = { path: saved.git, version: saved.version, identity: saved.identity, ...probe } as Omit<WslGit, "gitInstallationId">;
+        return approveWslGit(runner, { operationId: "o", bootstrapId: "b" }, probed, undefined, saved);
+      };
+      expect(await approve("approved")).toMatchObject({ ok: true, reused: false, changed });
+      expect(await approve("declined")).toEqual(changed ? { ok: false, code: "GIT_CHANGED" } : { ok: false, canceled: true });
+      expect(asked).toEqual([confirm, confirm]);
+    });
 });

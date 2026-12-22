@@ -14,6 +14,7 @@ import { createFake, oid as fakeOid, stubLayout, TARGET } from "./history-fake";
 import { latinKeyCode } from "./key-codes";
 
 printOrigin("../../src/frontend/history/CommitChanges.tsx", import.meta.dir);
+printOrigin("../../src/frontend/history/TreeFileView.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/commit-tree.ts", import.meta.dir);
 registerDom();
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
@@ -48,14 +49,15 @@ const key = async (element: Element, k: string) => {
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 const P1 = "1".repeat(40);
-type Call = { operation: string; payload: Record<string, unknown>; resolve(response: BridgeResponse): void };
+type Call = { operation: string; operationId: string; payload: Record<string, unknown>; resolve(response: BridgeResponse): void };
 function double() {
   const calls: Call[] = [];
+  const cancels: string[] = [];
   let n = 0;
   const call = (operation: string) => (_target: unknown, payload: Record<string, unknown>, onProgress?: OnProgress) =>
     new Promise<BridgeResponse>((resolve) => {
       const operationId = fixtureId(0x3000 + ++n);
-      calls.push({ operation, payload, resolve });
+      calls.push({ operation, operationId, payload, resolve });
       queueMicrotask(() => onProgress?.({ requestId: "r", operationId, state: "accepted", counters: {} } as never));
     });
   const bridge = contractChecked({
@@ -65,10 +67,13 @@ function double() {
     readBlame: call("readBlame"),
     readTree: call("readTree"),
     readTreeFile: call("readTreeFile"),
-    cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse),
+    cancel: ({ operationId }: { operationId: string }) => {
+      cancels.push(operationId);
+      return Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse);
+    },
   });
   const of = (operation: string) => calls.filter((c) => c.operation === operation);
-  return { bridge, calls, of, last: (operation: string) => of(operation).at(-1)! };
+  return { bridge, calls, cancels, of, last: (operation: string) => of(operation).at(-1)! };
 }
 const ok = (result: unknown): BridgeResponse => ({ requestId: crypto.randomUUID(), state: "succeeded", result }) as BridgeResponse;
 const failed = (code: string, state = "failed"): BridgeResponse => ({ requestId: crypto.randomUUID(), state, code }) as BridgeResponse;
@@ -468,6 +473,254 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
     expect(text(content())).not.toContain("Loading…");
     expect(content()!.querySelector('[aria-label="File content"]')).not.toBeNull();
+  });
+});
+
+describe("the live text of the content pane (tasks.md T057)", () => {
+  const content = (host: Element) => host.querySelector('[data-slot="tree-file"]')!;
+  const status = (host: Element) => content(host).querySelector('[role="status"]');
+  const treeRow = (host: Element, name: string) => [...host.querySelectorAll<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')].find((e) => e.getAttribute("aria-label") === name)!;
+  // The live element exists before a selection. The same element must hold each later text.
+  async function pending() {
+    const m = await mount();
+    await listed(m);
+    await key(tabs(m.host)[0]!, "ArrowRight");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), false)));
+    const live = status(m.host);
+    expect(live).not.toBeNull();
+    expect(text(live)).toBe("");
+    await act(async () => treeRow(m.host, "README.md").click());
+    await settle();
+    expect(status(m.host)).toBe(live);
+    expect(text(live)).toBe("");
+    expect(content(m.host).getAttribute("aria-busy")).toBe("true");
+    return { ...m, live };
+  }
+  /** The number of live regions that hold `value`. A nested region speaks a text twice. */
+  const speakers = (host: Element, value: string) => [...host.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].filter((e) => text(e).includes(value)).length;
+
+  for (const [reason, shown] of [
+    ["binary", "Binary file. Arbareto shows no content."],
+    ["size", "This file is larger than 4 MiB. Arbareto shows no content."],
+    ["lines", "This file has more than 100,000 lines. Arbareto shows no content."],
+    ["path", "This path name is not supported."],
+  ] as const)
+    test(`reason ${reason}: the mounted status speaks the text once`, async () => {
+      const m = await pending();
+      const value = { commit: fakeOid(2), pathBytes: b64("README.md"), kind: "file", reason };
+      expect(ReadTreeFileResult.safeParse(value).success).toBe(true);
+      await answer(m.d.last("readTreeFile"), ok(value));
+      expect(status(m.host)).toBe(m.live);
+      expect([text(m.live), speakers(m.host, shown)]).toEqual([shown, 1]);
+      expect(content(m.host).getAttribute("aria-busy")).toBeNull();
+    });
+
+  test("a failed file read: the mounted status speaks the failure once", async () => {
+    const m = await pending();
+    await answer(m.d.last("readTreeFile"), failed("GIT_FAILED"));
+    const shown = "Arbareto cannot read the file: GIT_FAILED.";
+    expect(status(m.host)).toBe(m.live);
+    expect([text(m.live), speakers(m.host, shown)]).toEqual([shown, 1]);
+    expect(content(m.host).getAttribute("aria-busy")).toBeNull();
+  });
+
+  test("the tree fails during a file read: the pane is not busy, and only the tree status speaks", async () => {
+    const m = await pending();
+    await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    expect(content(m.host).getAttribute("aria-busy")).toBe("true");
+    await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
+    expect(content(m.host).getAttribute("aria-busy")).toBeNull();
+    expect([text(status(m.host)), speakers(m.host, "Arbareto cannot read the changed files: UNKNOWN_TARGET.")]).toEqual(["", 1]);
+  });
+});
+
+describe("Refresh with the same commit (005 plan.md D3 `shownChanges`)", () => {
+  const nameRow = (host: Element, name: string) => [...host.querySelectorAll<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')].find((e) => e.getAttribute("aria-label") === name)!;
+  const region = (host: Element) => host.querySelector<HTMLElement>('[data-slot="tree-content"]')!;
+  // `src` opens by a click, so no reveal lists it.
+  async function openFile() {
+    const m = await mount();
+    await listed(m);
+    await key(tabs(m.host)[0]!, "ArrowRight");
+    const tree = treeResult(fakeOid(2), false);
+    await answer(m.d.last("readTree"), ok(tree));
+    await act(async () => nameRow(m.host, "src").click());
+    await settle();
+    await answer(m.d.last("readTree"), ok(srcOf(tree)));
+    await act(async () => nameRow(m.host, "app.ts").click());
+    await settle();
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    return m;
+  }
+  const srcOf = (tree: { treeId: string; oid: string }) => {
+    const full = treeResult(tree.oid, true, tree.treeId);
+    const value = { treeId: tree.treeId, oid: tree.oid, folders: [full.folders[1]!] };
+    expect(ReadTreeResult.safeParse(value).success).toBe(true);
+    return value;
+  };
+  const refresh = async (m: Awaited<ReturnType<typeof mount>>) => {
+    await act(async () => void (await m.view.refresh()));
+    await settle();
+    const viewId = m.view.getState().view!.viewId;
+    expect(viewId).not.toBe(m.viewId);
+    expect(m.d.last("readTree").payload).toEqual({ viewId, oid: fakeOid(2) });
+    return viewId;
+  };
+
+  test("the tree, the open file, both scroll places, and the focus stay before and after the new tree", async () => {
+    const m = await openFile();
+    const scroller = m.host.querySelector<HTMLElement>('[role="tree"]')!;
+    const [row, lines] = [nameRow(m.host, "app.ts"), region(m.host)];
+    // The short fixture has no overflow, so `stubLayout` clamps to 0. An own property still shows a later write.
+    for (const [element, value] of [[scroller, 7], [lines, 9]] as const) Object.defineProperty(element, "scrollTop", { value, writable: true, configurable: true });
+    row.focus();
+    const same = () => {
+      expect(treeItems(m.host)).toEqual(["src", "app.ts", "README.md"]);
+      expect([m.host.querySelector('[role="tree"]') === scroller, nameRow(m.host, "app.ts") === row, region(m.host) === lines, document.activeElement === row]).toEqual([true, true, true, true]);
+      expect([row.getAttribute("aria-selected"), scroller.scrollTop, lines.scrollTop, text(lines).includes("x")]).toEqual(["true", 7, 9, true]);
+    };
+    const files = m.d.of("readTreeFile").length;
+    await refresh(m);
+    same();
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), false)));
+    same();
+    expect(m.d.of("readTreeFile").length).toBe(files);
+    lines.focus();
+    await refresh(m);
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), false)));
+    expect(document.activeElement).toBe(lines);
+  });
+
+  test("a later file read and Blame name the new tree and its folder IDs", async () => {
+    const m = await openFile();
+    await refresh(m);
+    const next = treeResult(fakeOid(2), false);
+    // The selection during the read waits for the new tree.
+    await act(async () => nameRow(m.host, "app.ts").click());
+    await settle();
+    const files = m.d.of("readTreeFile").length;
+    await answer(m.d.last("readTree"), ok(next));
+    expect(m.d.of("readTreeFile").length).toBe(files);
+    expect(m.d.last("readTree").payload).toEqual({ treeId: next.treeId, folderId: next.folders[0]!.folderId, record: 0 });
+    const src = srcOf(next);
+    await answer(m.d.last("readTree"), ok(src));
+    const source = { treeId: next.treeId, folderId: src.folders[0]!.folderId, record: 0 };
+    expect(m.d.last("readTreeFile").payload).toEqual(source);
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    const blame = [...m.host.querySelectorAll<HTMLElement>('[data-slot="tree-file"] button')].find((b) => text(b) === "Blame")!;
+    await act(async () => blame.click());
+    await settle();
+    expect(m.d.last("readBlame").payload.source).toEqual(source);
+  });
+
+  test("a folder that opens during the read loads from the new tree; its file then uses the new IDs", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(tabs(m.host)[0]!, "ArrowRight");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), false)));
+    await refresh(m);
+    await act(async () => nameRow(m.host, "src").click());
+    await settle();
+    const next = treeResult(fakeOid(2), false);
+    await answer(m.d.last("readTree"), ok(next));
+    expect(m.d.last("readTree").payload).toEqual({ treeId: next.treeId, folderId: next.folders[0]!.folderId, record: 0 });
+    const src = srcOf(next);
+    await answer(m.d.last("readTree"), ok(src));
+    await act(async () => nameRow(m.host, "app.ts").click());
+    await settle();
+    expect(m.d.last("readTreeFile").payload).toEqual({ treeId: next.treeId, folderId: src.folders[0]!.folderId, record: 0 });
+  });
+
+  test("a file read of the old tree in flight changes nothing, and the new tree reads the file", async () => {
+    const m = await openFile();
+    await act(async () => nameRow(m.host, "README.md").click());
+    await settle();
+    const old = m.d.last("readTreeFile");
+    await refresh(m);
+    const reads = m.d.calls.length;
+    await answer(old, failed("UNKNOWN_TARGET", "rejected"));
+    expect(m.d.calls.length).toBe(reads);
+    const next = treeResult(fakeOid(2), false);
+    await answer(m.d.last("readTree"), ok(next));
+    expect(m.d.last("readTreeFile")).not.toBe(old);
+    expect(m.d.last("readTreeFile").payload).toEqual({ treeId: next.treeId, folderId: next.folders[0]!.folderId, record: 1 });
+    expect(text(m.host)).not.toContain("Arbareto loaded it again.");
+  });
+
+  test("a refused new tree shows the failure state and no old tree", async () => {
+    const m = await openFile();
+    await refresh(m);
+    await answer(m.d.last("readTree"), failed("UNKNOWN_TARGET", "rejected"));
+    expect(treeItems(m.host)).toEqual([]);
+    expect(text(liveRegion(m.host))).toBe("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
+    await m.select(fakeOid(3));
+    expect(m.d.last("readTree").payload).toMatchObject({ oid: fakeOid(3), reveal: "src/app.ts" });
+  });
+});
+
+describe("the load after a Refresh with the same commit", () => {
+  const nameRow = (host: Element, name: string) => [...host.querySelectorAll<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')].find((e) => e.getAttribute("aria-label") === name)!;
+  // A search match opens the path without T, so only the selection holds it.
+  async function openMatch() {
+    const m = await mount();
+    await listed(m);
+    await act(async () => {
+      void m.tree.open(m.viewId, fakeOid(2), new TextEncoder().encode("src/app.ts"), { line: 1 });
+      m.tree.setTab("tree");
+    });
+    await settle();
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    return m;
+  }
+  const refresh = async (m: Awaited<ReturnType<typeof mount>>) => {
+    const reads = m.d.of("readTree").length;
+    await act(async () => void (await m.view.refresh()));
+    await settle();
+    expect(m.d.of("readTree").length).toBe(reads + 1);
+    return m.d.last("readTree");
+  };
+
+  test("another commit after the Refresh reads its file with its own folder IDs", async () => {
+    const m = await openMatch();
+    await answer(await refresh(m), ok(treeResult(fakeOid(2), false)));
+    await m.select(fakeOid(3));
+    const next = treeResult(fakeOid(3), true);
+    await answer(m.d.last("readTree"), ok(next));
+    expect(m.d.last("readTreeFile").payload).toEqual({ treeId: next.treeId, folderId: next.folders[1]!.folderId, record: 0 });
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(3))));
+    expect(text(m.host.querySelector('[data-slot="tree-file"]'))).not.toContain("Loading…");
+  });
+
+  test("a refused Refresh keeps the path of the selection: the next commit step reveals it", async () => {
+    const m = await openMatch();
+    await answer(await refresh(m), failed("UNKNOWN_TARGET", "rejected"));
+    await m.select(fakeOid(3));
+    expect(m.d.last("readTree").payload).toMatchObject({ oid: fakeOid(3), reveal: "src/app.ts" });
+  });
+
+  test("a Refresh ends the reload guard: a later UNKNOWN_TARGET reloads the tree again", async () => {
+    const m = await openMatch();
+    await act(async () => nameRow(m.host, "README.md").click());
+    await settle();
+    await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    await answer(await refresh(m), ok(treeResult(fakeOid(2), false)));
+    await act(async () => nameRow(m.host, "README.md").click());
+    await settle();
+    await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
+    expect(m.d.last("readTree").payload).toMatchObject({ oid: fakeOid(2), reveal: "README.md" });
+    expect(text(m.host)).not.toContain("UNKNOWN_TARGET");
+  });
+
+  test("a second Refresh cancels the pending tree read of the first one", async () => {
+    const m = await openMatch();
+    const first = await refresh(m);
+    expect(m.d.cancels).not.toContain(first.operationId);
+    await refresh(m);
+    expect(m.d.cancels).toContain(first.operationId);
   });
 });
 

@@ -330,7 +330,7 @@ Status 2026-12-20: T062, T072, and the C3 and C4 part of T064 shipped in v0.1.8 
 
 Status 2026-12-20: T073 shipped in v0.1.8 (c85293ec). T057 and T058 did not run for 0.1.8. Target: 0.1.9 (orchestrator default 2026-12-20).
 
-- [ ] T057 MEDIUM The File tree content pane (`src/frontend/history/TreeFileView.tsx:43-47`) does not announce the binary, too-large, or failure texts, and `aria-busy` stays true when the tree fails during a file read. Put the body reason and the failure text in a `role="status"` element that stays mounted. Set `aria-busy` only while the tree is loaded and the file is loading. Add a DOM test for each case. Source: T042 part 2 finding A. Per SC-008, FR-026 (partial)
+- [x] T057 MEDIUM The File tree content pane (`src/frontend/history/TreeFileView.tsx:43-47`) does not announce the binary, too-large, or failure texts, and `aria-busy` stays true when the tree fails during a file read. Put the body reason and the failure text in a `role="status"` element that stays mounted. Set `aria-busy` only while the tree is loaded and the file is loading. Add a DOM test for each case. Source: T042 part 2 finding A. Per SC-008, FR-026 (partial)
   - Status 2026-12-20: 0.1.8 shipped without this task. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T058 LOW Add a test for the `reloaded` pass-through in the reveal-depth chain (`src/frontend/state/commit-tree.ts:152`): after a reload reveal that gives `FILE_TREE_REVEAL_DEPTH`, a second `UNKNOWN_TARGET` shows the failure state and sends no third `readTree`. Source: T042 part 2 finding D. Per FR-030 (partial)
   - Status 2026-12-20: 0.1.8 shipped without this task. Target: 0.1.9 (orchestrator default 2026-12-20).

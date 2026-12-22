@@ -124,6 +124,17 @@ type FileOutcome = { entryId: string; outcome: string; code?: string };
 const isOutcomes = (result: unknown): result is { action: "delete"; entries: FileOutcome[] } =>
   typeof result === "object" && result !== null && (result as { action?: unknown }).action === "delete" && Array.isArray((result as { entries?: unknown }).entries);
 
+/** The status line of a Delete run from its outcome counts (plan D15 "Delete run texts"). */
+export function deleteRunText(files: readonly { outcome: string; count: number }[], canceled: boolean): string {
+  const count = (outcome: string) => files.find((f) => f.outcome === outcome)?.count ?? 0;
+  const all = files.reduce((n, f) => n + f.count, 0);
+  const parts = OUTCOME_PART.flatMap(([outcome, word]) => (count(outcome) === 0 ? [] : [`${formatCount(count(outcome))} ${word}`])).join(", ");
+  if (canceled) return `Delete stopped: ${parts}.`;
+  if (all > 0 && count("recycled") === all) return `Moved ${many(all, "file", "files")} to the Recycle Bin.`;
+  if (all > 0 && count("deleted") === all) return `Deleted ${many(all, "file", "files")} permanently.`;
+  return `Delete finished: ${parts}.`;
+}
+
 /** The status line and the detail lines of a Delete run (plan D15 "Delete run texts"). */
 export function deleteOutcome(response: BridgeResponse, paths: ReadonlyMap<string, string>): { text: string; lines: string[] } {
   const reason = reasonOf(response);
@@ -131,14 +142,9 @@ export function deleteOutcome(response: BridgeResponse, paths: ReadonlyMap<strin
   if (response.code === "APPROVAL_EXPIRED") return { text: "The review expired. Select Delete again.", lines: [] };
   const result = response.result;
   if (!isOutcomes(result)) return { text: `${DELETE_TEXTS[0]} did not complete: ${coded(response)}`, lines: [] };
-  const count = (outcome: string) => result.entries.filter((e) => e.outcome === outcome).length;
-  const all = result.entries.length;
   const lines = result.entries.map((e) => `${paths.get(e.entryId) ?? e.entryId}: ${e.outcome === "error" ? `Not deleted: ${e.code ?? "error"}` : (OUTCOME_LINE[e.outcome] ?? e.outcome)}`);
-  const parts = OUTCOME_PART.flatMap(([outcome, word]) => (count(outcome) === 0 ? [] : [`${formatCount(count(outcome))} ${word}`])).join(", ");
-  if (response.state === "canceled") return { text: `Delete stopped: ${parts}.`, lines };
-  if (all > 0 && count("recycled") === all) return { text: `Moved ${many(all, "file", "files")} to the Recycle Bin.`, lines };
-  if (all > 0 && count("deleted") === all) return { text: `Deleted ${many(all, "file", "files")} permanently.`, lines };
-  return { text: `Delete finished: ${parts}.`, lines };
+  const files = OUTCOME_PART.map(([outcome]) => ({ outcome, count: result.entries.filter((e) => e.outcome === outcome).length }));
+  return { text: deleteRunText(files, response.state === "canceled"), lines };
 }
 
 export type FilesDeps = {

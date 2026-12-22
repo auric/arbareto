@@ -40,6 +40,8 @@ export const S = {
   leftoversRunning: "Removing the leftovers of the add…",
   leftoversDone: "Arbareto removed the leftovers.",
   leftoversPartly: "Arbareto did not remove all leftovers.",
+  leftoversChanged: (path: string) => `The leftovers of ${path} changed after the failed add. Arbareto deleted nothing. Delete them yourself.`,
+  leftoversUnreadable: (path: string) => `Arbareto cannot read a file in the leftovers of ${path}. Delete them yourself.`,
   leftoversKept: (list: readonly string[]) => `These parts stay: ${list.join(", ")}.`,
   removeTitle: (path: string) => `Remove submodule ${path}?`,
   removeFolder: (path: string) => `Delete the folder ${path}.`,
@@ -168,21 +170,6 @@ export function manageRefusalText(r: ManageRefusal, row: { path: string; name: s
       return S.notActive;
     case "active":
       return S.isActive;
-  }
-}
-
-/** The WORKBENCH_UNAVAILABLE reasons of a Remove leftovers review (005 contract Δ9). `path` is the folder of the add. */
-export function leftoversRefusalText(reason: unknown, path: string): string | null {
-  switch (reason) {
-    case "long-path":
-      return `Arbareto does not move a path of 260 or more characters to the Recycle Bin. Delete the leftovers of ${path} yourself.`;
-    case "limit":
-      return `The leftovers of ${path} have more than 10,000 files. Delete them yourself.`;
-    case "path":
-    case "unreadable":
-      return `Arbareto cannot read a file in the leftovers of ${path}. Delete them yourself.`;
-    default:
-      return null;
   }
 }
 

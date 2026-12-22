@@ -183,7 +183,7 @@ async function observeDelete(ctx: WorkbenchContext, p: Payload): Promise<Observa
 }
 
 // Plan.md D6 "Outcome per file": the reply, then the fresh fact. `stopped`, `interrupted`, and no reply give `stopped` for a present file.
-function fileOutcome(entryId: string, reply: DeleteEntryReply | null, present: boolean): FileOutcome {
+export function fileOutcome(entryId: string, reply: DeleteEntryReply | null, present: boolean): FileOutcome {
   const at = (outcome: FileOutcome["outcome"], extra: Partial<FileOutcome> = {}): FileOutcome => ({ entryId, outcome, ...extra });
   if (!present) return reply?.result === "recycled" ? at("recycled", { recycledPath: reply.recycledPath }) : reply?.result === "deleted" ? at("deleted") : at("absent");
   if (reply === null || reply.result === "stopped") return at("stopped");

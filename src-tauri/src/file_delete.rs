@@ -114,6 +114,8 @@ pub(crate) struct RequestTree {
 pub(crate) struct Tree {
     pub(crate) names: Vec<String>,
     pub(crate) identity: (String, String),
+    /// The Git folders of the workspace. No folder from the root to the tree folder is one of them.
+    pub(crate) git_folders: Vec<PathBuf>,
 }
 
 /// Feature 025 contract Δ6: the root index of the request (0 worktree, 1 Git folder) and the names of its tree folder.
@@ -461,8 +463,18 @@ pub(crate) struct Plan {
     tree: Option<(Vec<String>, OwnedHandle)>,
 }
 
+fn hex_id(handle: &OwnedHandle) -> Option<(String, String)> {
+    file_id(raw(handle)).map(|id| {
+        crate::bootstrap::Identity {
+            volume_serial: id.VolumeSerialNumber,
+            file_id: id.FileId.Identifier,
+        }
+        .hex()
+    })
+}
+
 /// Opens the tree folder below the held chain and compares its file ID with the review. The handle has no `FILE_SHARE_DELETE`.
-/// `Ok(None)`: another folder has the path.
+/// `Ok(None)`: another folder has the path, or a folder of the chain is a Git folder.
 fn open_tree(
     held: &mut Held,
     tree: &Tree,
@@ -476,14 +488,19 @@ fn open_tree(
         delete,
         stop,
     )?;
-    let same = file_id(raw(&handle)).is_some_and(|id| {
-        crate::bootstrap::Identity {
-            volume_serial: id.VolumeSerialNumber,
-            file_id: id.FileId.Identifier,
+    let same = hex_id(&handle).is_some_and(|id| id == tree.identity);
+    for folder in &tree.git_folders {
+        let git = hex_id(&open_root(folder, stop)?);
+        if git.is_none()
+            || held
+                .folders
+                .values()
+                .chain([&handle])
+                .any(|h| hex_id(h) == git)
+        {
+            return Ok(None);
         }
-        .hex()
-            == tree.identity
-    });
+    }
     Ok(same.then_some(handle))
 }
 
@@ -1333,6 +1350,7 @@ mod tests {
         Tree {
             names: below(root, path),
             identity: identity(path),
+            git_folders: Vec::new(),
         }
     }
 
@@ -1395,6 +1413,49 @@ mod tests {
         assert!(top.join("mine.txt").exists() && top.join("empty").exists());
     }
 
+    /// The file ID decides, so an 8.3 name such as `GIT~1` cannot reach the Git folder.
+    #[test]
+    fn a_tree_in_a_git_folder_deletes_nothing() {
+        let (_fixture, root) = repository();
+        let git = root.join("store");
+        let top = git.join("modules").join("lib");
+        std::fs::create_dir_all(&top).expect("folders");
+        std::fs::write(top.join("a.txt"), b"x\n").expect("file");
+        let empty = git.join("modules").join("empty");
+        std::fs::create_dir(&empty).expect("folder");
+        let guarded = |path: &Path, folder: &Path| Tree {
+            git_folders: vec![folder.to_path_buf()],
+            ..tree_of(&root, path)
+        };
+        let file = top.join("a.txt");
+        for folder in [&git, &top] {
+            let (entries, _) = run_tree(
+                &root,
+                &guarded(&top, folder),
+                std::slice::from_ref(&file),
+                &[],
+            );
+            assert_eq!(entries, vec![EntryResult::Stale]);
+        }
+        for folder in [&git, &empty] {
+            let (_, folders) = run_tree(
+                &root,
+                &guarded(&empty, folder),
+                &[],
+                std::slice::from_ref(&empty),
+            );
+            assert_eq!(folders, vec![FolderResult::Kept]);
+        }
+        // A Git folder that does not open gives no proof, so nothing goes.
+        run_tree(
+            &root,
+            &guarded(&top, &root.join("absent")),
+            std::slice::from_ref(&file),
+            &[],
+        );
+        assert!(file.exists() && empty.exists());
+    }
+
     /// A junction at the tree folder never opens, also when the request holds the identity of its target.
     #[test]
     fn a_tree_that_is_a_junction_deletes_nothing() {
@@ -1410,6 +1471,7 @@ mod tests {
         let tree = Tree {
             names: below(&root, &top),
             identity: identity(&outside),
+            git_folders: Vec::new(),
         };
         let (entries, _) = run_tree(&root, &tree, &[top.join("keep.txt")], &[]);
         assert_eq!(entries, vec![EntryResult::NotRegular]);

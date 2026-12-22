@@ -652,11 +652,12 @@ export const SubmoduleAddRun = z
     outputTail: OutputTail.optional(),
   })
   .meta({ title: "SubmoduleAddRun" });
-// Each fact comes from a fresh read. `parts` names what stays (spec FR-019).
+// Each fact comes from a fresh read. `files` counts the outcomes of 005 data-model §5. `parts` names what stays (spec FR-019).
 export const SubmoduleLeftoversRun = z
   .strictObject({
     action: z.literal("submodule-leftovers"),
     folders: z.array(z.strictObject({ ...LeftoverFolder, removed: z.boolean() }).meta({ title: "SubmoduleLeftoverResult" })).min(1).max(2),
+    files: z.array(z.strictObject({ outcome: z.enum(["recycled", "deleted", "kept", "changed", "absent", "not-regular", "error", "stopped"]), count: z.int().positive() }).meta({ title: "SubmoduleLeftoverFiles" })).max(8),
     parts: z.strictObject({ modulesSection: z.boolean(), indexEntry: z.boolean(), settingsSection: z.boolean() }).meta({ title: "SubmoduleLeftoverParts" }),
   })
   .meta({ title: "SubmoduleLeftoversRun" });

@@ -363,7 +363,7 @@ describe("Remove leftovers", () => {
   const lineText = () => text(document.querySelector('[data-slot="manage-line"], [data-slot="manage-refusal"]')!);
   const REMOVE = "Remove leftovers…";
   type Options = Parameters<typeof useSubmoduleManage>[0];
-  const leftoversRun = (removed: boolean[], parts: object = NONE) => ({ action: "submodule-leftovers", folders: FOLDERS.map((f, i) => ({ kind: f.kind, path: f.path, removed: removed[i] })), parts });
+  const leftoversRun = (removed: boolean[], parts: object = NONE, files: object[] = [{ outcome: "recycled", count: 1201 }]) => ({ action: "submodule-leftovers", folders: FOLDERS.map((f, i) => ({ kind: f.kind, path: f.path, removed: removed[i] })), files, parts });
 
   // Submits an add that fails with both folders left. `review` and `run` answer the leftovers requests.
   async function failedAdd(o: { add?: object; review?: object; run?: object; wsl?: boolean } = {}) {
@@ -452,23 +452,41 @@ describe("Remove leftovers", () => {
     expect(document.activeElement).toBe(document.querySelector('[data-slot="manage-line"]'));
   });
 
-  test("a partial remove names the folder that stays and keeps the button", async () => {
-    await failedAdd({ run: done("failed-with-effects", { code: "FAILED_WITH_EFFECTS", result: leftoversRun([true, false]) }) });
+  test("files that Windows deleted permanently show the 005 Delete text. In WSL the confirmation already said it", async () => {
+    const run = done("succeeded", { result: leftoversRun([true, true], NONE, [{ outcome: "deleted", count: 1201 }]) });
+    for (const [wsl, line] of [[false, "Deleted 1,201 files permanently."], [true, "Arbareto removed the leftovers."]] as const) {
+      await failedAdd({ run, wsl });
+      await openDialog();
+      await click(button("Remove leftovers", dialog()!));
+      await settle();
+      expect(lineText()).toBe(line);
+      for (const unmount of roots.splice(0)) await unmount();
+    }
+  });
+
+  test("a partial remove names the folder that stays and each file outcome, and takes the button away", async () => {
+    await failedAdd({ run: done("failed-with-effects", { code: "FAILED_WITH_EFFECTS", result: leftoversRun([true, false], NONE, [{ outcome: "recycled", count: 3 }, { outcome: "deleted", count: 2 }, { outcome: "changed", count: 1 }]) }) });
     await openDialog();
     await click(button("Remove leftovers", dialog()!));
     await settle();
     expect(lineText()).toContain("Arbareto did not remove all leftovers.");
+    expect(lineText()).toContain("Delete finished: 3 moved to the Recycle Bin, 2 deleted, 1 changed.");
     expect(lineText()).toContain(`Arbareto found: the stored repository ${STORED}.`);
-    expect(button(REMOVE)).toBeDefined();
+    expect(lineText()).not.toContain(REMOVE);
   });
 
   test("a refused review shows its reason and no modal. No leftovers takes the button away", async () => {
-    await failedAdd({ review: done("failed", { code: "WORKBENCH_UNAVAILABLE", result: { reason: "long-path" } }) });
-    await openDialog();
-    expect(dialog()).toBeNull();
-    expect(lineText()).toContain("Arbareto does not move a path of 260 or more characters to the Recycle Bin. Delete the leftovers of lib/ui yourself.");
-    expect(button(REMOVE)).toBeDefined();
-    for (const unmount of roots.splice(0)) await unmount();
+    for (const [response, line] of [
+      [{ code: "STALE_SELECTION" }, "The leftovers of lib/ui changed after the failed add. Arbareto deleted nothing. Delete them yourself."],
+      [{ code: "WORKBENCH_UNAVAILABLE", result: { reason: "unreadable" } }, "Arbareto cannot read a file in the leftovers of lib/ui. Delete them yourself."],
+    ] as const) {
+      await failedAdd({ review: done("failed", response) });
+      await openDialog();
+      expect(dialog()).toBeNull();
+      expect(lineText()).toContain(line);
+      expect(button(REMOVE)).toBeDefined();
+      for (const unmount of roots.splice(0)) await unmount();
+    }
     await failedAdd({ review: done("failed", { code: "UNKNOWN_TARGET" }) });
     await openDialog();
     expect(lineText()).not.toContain(REMOVE);

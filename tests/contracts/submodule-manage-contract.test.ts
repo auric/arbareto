@@ -99,8 +99,9 @@ describe("contract Δ4 and Δ5 plans and results", () => {
     expect(run({ action: "submodule-sync", changes: [{ path: "libs/core", where: "remote", remote: "origin", old: "a", new: "b" }] })).toBe(true);
     expect(run({ action: "submodule-init", values: { active: "true", url: "C:/r/core.git", update: null } })).toBe(true);
     const stay = { modulesSection: false, indexEntry: true, settingsSection: false };
-    expect(run({ action: "submodule-leftovers", folders: [{ kind: "folder", path: "libs/new", removed: true }], parts: stay })).toBe(true);
-    expect(run({ action: "submodule-leftovers", folders: [{ kind: "folder", path: "libs/new", removed: true }] })).toBe(false);
+    expect(run({ action: "submodule-leftovers", folders: [{ kind: "folder", path: "libs/new", removed: true }], files: [{ outcome: "deleted", count: 2 }], parts: stay })).toBe(true);
+    expect(run({ action: "submodule-leftovers", folders: [{ kind: "folder", path: "libs/new", removed: true }], parts: stay })).toBe(false);
+    expect(run({ action: "submodule-leftovers", folders: [{ kind: "folder", path: "libs/new", removed: true }], files: [] })).toBe(false);
   });
 
   test("contract Δ6: `fileDelete` takes one tree with a root, a path, and an identity", () => {

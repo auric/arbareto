@@ -5,14 +5,15 @@
 // The shell double moves each recycled item into its own folder, so no test touches the Windows Recycle Bin.
 
 import { describe, expect } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReviewWorkbenchResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { until } from "./hunk-harness";
+import { reviewSubmodules } from "./submodule-harness";
 import { caseTest, type Capability, type RegistrationResult, type Service } from "./service-harness";
-import { bytesBelow, g, localConfig, outcome, refusalOf, refused, review, reviewed, run, stepsOf, subDir, SUCCEEDED, withWorld, world } from "./submodule-manage-harness";
+import { bytesBelow, g, localConfig, outcome, review, reviewed, run, stepsOf, subDir, SUCCEEDED, withWorld, world } from "./submodule-manage-harness";
 
 printOrigin("../../src/git-service/submodule-manage.ts", import.meta.dir);
 printOrigin("../../src/git-service/file-delete.ts", import.meta.dir);
@@ -25,7 +26,7 @@ const NEW = "libs/new";
 const LINKS: Capability[] = ["shell-double", "ntfs-junction"];
 type World = ReturnType<typeof world>;
 type AddRun = { added: boolean; leftovers?: true; parts: Record<string, boolean> };
-type LeftoversRun = { action: string; folders: { kind: string; path: string; removed: boolean }[]; parts: Record<string, boolean> };
+type LeftoversRun = { action: string; files: { outcome: string; count: number }[]; folders: { kind: string; path: string; removed: boolean }[]; parts: Record<string, boolean> };
 type LeftoversPlan = { folders: { kind: string; path: string; fileCount: number }[]; wsl: boolean };
 type Delete = { type: string; mode: string; entries: { path: string }[]; folders: string[]; tree: { root: string; path: string } };
 
@@ -38,10 +39,36 @@ const count = (dir: string) => Object.keys(bytesBelow(dir)).length;
 const UNKNOWN = { state: "failed", code: "UNKNOWN_TARGET" };
 const STALE = { state: "failed", code: "STALE_SELECTION" };
 
+// A source repository with `n` files, and one file with `large` bytes.
+function sourceWith(w: World, n: number, large = 0): string {
+  const dir = join(w.root, "source");
+  mkdirSync(dir);
+  g(w, dir, ["init", "-q"]);
+  for (let i = 0; i < n; i++) writeFileSync(join(dir, `f${i}.txt`), `${i}\n`);
+  if (large > 0) writeFileSync(join(dir, "large.bin"), Buffer.alloc(large, 1));
+  g(w, dir, ["add", "."]);
+  g(w, dir, ["commit", "-qm", "files"]);
+  return dir.replaceAll("\\", "/");
+}
+
+// Moves `folder` away and puts a copy with the same names, bytes, and write times in its place. Only the identities differ.
+// `preserveTimestamps` rounds the write times, but the plain Windows copy keeps them.
+function replaceWithCopy(folder: string): void {
+  renameSync(folder, `${folder}-moved`);
+  cpSync(`${folder}-moved`, folder, { recursive: true });
+}
+
+// One commit of the user in the submodule. It exists nowhere else.
+function userCommit(w: World): void {
+  writeFileSync(join(folderOf(w.sup.dir), "work.txt"), "work\n");
+  g(w, folderOf(w.sup.dir), ["add", "work.txt"]);
+  g(w, folderOf(w.sup.dir), ["commit", "-qm", "my work"]);
+}
+
 // A real failed Add: `.gitmodules.lock` stops Git after its clone and its `git add` of the folder.
 // So the folder, the stored repository, and the index entry stay.
-async function failedAdd(w: World, service: Service, r: RegistrationResult, dir = w.sup.dir): Promise<{ token: string; add: AddRun }> {
-  const rv = await reviewed(service, r, { action: "submodule-add", url: w.solo.url, path: NEW, branch: null });
+async function failedAdd(w: World, service: Service, r: RegistrationResult, dir = w.sup.dir, url = w.solo.url): Promise<{ token: string; add: AddRun }> {
+  const rv = await reviewed(service, r, { action: "submodule-add", url, path: NEW, branch: null });
   const from = service.runner.calls.length;
   const release = service.runner.holdStart((c) => isAdd(c.arguments));
   let requestId: string;
@@ -62,10 +89,10 @@ async function failedAdd(w: World, service: Service, r: RegistrationResult, dir 
 describe("T017 the leftovers of a failed add", () => {
   caseTest(TASK, "both folders go through the Recycle Bin mode, and nothing else changes", SHELL, async () => {
     const w = world("f025-left");
+    // One request holds at most 64 entries, so this submodule needs more than one request.
+    const url = sourceWith(w, 70);
     await withWorld(w, "f025-left", async (service, r) => {
-      const { token } = await failedAdd(w, service, r);
-      // One request holds at most 64 entries, so this folder needs more than one request.
-      for (let i = 0; i < 70; i++) writeFileSync(join(folderOf(w.sup.dir), `f${i}.txt`), `${i}\n`);
+      const { token } = await failedAdd(w, service, r, w.sup.dir, url);
       const files = { folder: count(folderOf(w.sup.dir)), stored: count(storedOf(w)) };
       const before = { core: bytesBelow(subDir(w)), stored: bytesBelow(join(w.sup.dir, ".git", "modules", "libs", "core")), index: readFileSync(join(w.sup.dir, ".git", "index")), config: localConfig(w, w.sup.dir), modules: readFileSync(join(w.sup.dir, ".gitmodules")) };
       const rv = await reviewed(service, r, leftoversOf(token));
@@ -87,7 +114,7 @@ describe("T017 the leftovers of a failed add", () => {
       // Without the staged entry, the path is free again for a new add.
       g(w, w.sup.dir, ["rm", "-q", "--cached", "--", NEW]);
       expect((await review(service, r, { action: "submodule-add", url: w.solo.url, path: NEW, branch: null })).state).toBe("succeeded");
-      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(UNKNOWN);
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
     });
   }, TIMEOUT_MS);
 
@@ -118,14 +145,13 @@ describe("T017 the leftovers of a failed add", () => {
     const w = world("f025-left-parts");
     await withWorld(w, "f025-left-parts", async (service, r) => {
       const { token } = await failedAdd(w, service, r);
-      g(w, w.sup.dir, ["config", "--local", `submodule.${NEW}.url`, "https://example.invalid/new.git"]);
       const index = readFileSync(join(w.sup.dir, ".git", "index"));
       const rv = await reviewed(service, r, leftoversOf(token));
       const response = await run<LeftoversRun>(service, r, rv.workbenchToken);
       expect(outcome(response)).toEqual(SUCCEEDED);
       expect(response.result!.parts).toEqual({ indexEntry: true, modulesSection: false, settingsSection: true });
       expect(readFileSync(join(w.sup.dir, ".git", "index")).equals(index)).toBe(true);
-      expect(localConfig(w, w.sup.dir)[`submodule.${NEW}.url`]).toEqual(["https://example.invalid/new.git"]);
+      expect(localConfig(w, w.sup.dir)[`submodule.${NEW}.url`]).toEqual([w.solo.url]);
       expect(existsSync(folderOf(w.sup.dir)) || existsSync(storedOf(w))).toBe(false);
     });
   }, TIMEOUT_MS);
@@ -149,7 +175,7 @@ describe("T017 the leftovers of a failed add", () => {
     });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "a link inside a leftover folder goes as a link, and its target stays", LINKS, async () => {
+  caseTest(TASK, "a link that appears inside a leftover folder refuses, and its target stays", LINKS, async () => {
     const w = world("f025-left-inner");
     const outside = join(w.root, "outside");
     mkdirSync(outside);
@@ -157,11 +183,37 @@ describe("T017 the leftovers of a failed add", () => {
     await withWorld(w, "f025-left-inner", async (service, r) => {
       const { token } = await failedAdd(w, service, r);
       symlinkSync(outside, join(folderOf(w.sup.dir), "ln"), "junction");
-      const rv = await reviewed(service, r, leftoversOf(token));
-      expect(outcome(await run(service, r, rv.workbenchToken))).toEqual(SUCCEEDED);
-      expect(existsSync(folderOf(w.sup.dir))).toBe(false);
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
       expect(readFileSync(join(outside, "keep.txt"), "utf8")).toBe("keep\n");
-      expect(deletes(service).flatMap((f) => f.entries.map((e) => e.path)).some((p) => p.includes("keep.txt"))).toBe(false);
+      expect(deletes(service)).toEqual([]);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "the reads of Arbareto between the add and the run change no recorded fact", SHELL, async () => {
+    const w = world("f025-left-reads");
+    await withWorld(w, "f025-left-reads", async (service, r) => {
+      const { token } = await failedAdd(w, service, r);
+      for (const payload of [{ refresh: false, check: "full" }, { refresh: false, check: "changes" }, { refresh: true, check: "full" }] as const) {
+        expect((await service.readWorkspace(r.repositoryId, payload)).state).toBe("succeeded");
+        await reviewSubmodules(service, r.repositoryId);
+      }
+      const rv = await reviewed(service, r, leftoversOf(token));
+      expect((await service.readWorkspace(r.repositoryId)).state).toBe("succeeded");
+      expect(outcome(await run(service, r, rv.workbenchToken))).toEqual(SUCCEEDED);
+      expect(existsSync(folderOf(w.sup.dir)) || existsSync(storedOf(w))).toBe(false);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "when Windows deletes the files permanently, the result says so", SHELL, async () => {
+    const w = world("f025-left-nuke");
+    await withWorld(w, "f025-left-nuke", async (service, r) => {
+      const { token } = await failedAdd(w, service, r);
+      const rv = await reviewed(service, r, leftoversOf(token));
+      const total = (rv.plan as unknown as LeftoversPlan).folders.reduce((n, f) => n + f.fileCount, 0);
+      service.runner.inject.noRecycleBin = true;
+      const response = await run<LeftoversRun>(service, r, rv.workbenchToken);
+      expect(outcome(response)).toEqual(SUCCEEDED);
+      expect(response.result!.files).toEqual([{ outcome: "deleted", count: total }]);
     });
   }, TIMEOUT_MS);
 });
@@ -217,15 +269,105 @@ describe("T017 a folder that the add did not leave never qualifies", () => {
     await withWorld(w, "f025-left-other", async (service, r) => {
       const { token } = await failedAdd(w, service, r);
       const rv = await reviewed(service, r, leftoversOf(token));
-      // The same file names and bytes in a new folder: only the folder identity differs.
-      renameSync(folder, `${folder}-moved`);
-      mkdirSync(folder);
-      for (const name of Object.keys(bytesBelow(`${folder}-moved`))) renameSync(join(`${folder}-moved`, name), join(folder, name));
+      replaceWithCopy(folder);
       const before = bytesBelow(folder);
       expect(outcome(await run(service, r, rv.workbenchToken))).toEqual(STALE);
       expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
       expect(deletes(service)).toEqual([]);
       expect(bytesBelow(folder)).toEqual(before);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "a folder that changes after the last check of the service stays", SHELL, async () => {
+    const w = world("f025-left-late");
+    const folder = folderOf(w.sup.dir);
+    await withWorld(w, "f025-left-late", async (service, r) => {
+      const { token } = await failedAdd(w, service, r);
+      const rv = await reviewed(service, r, leftoversOf(token));
+      let swapped = false;
+      service.runner.inject.holdWalk = async (kind) => {
+        if (kind !== "fileDelete" || swapped) return;
+        swapped = true;
+        replaceWithCopy(folder);
+      };
+      const response = await run<LeftoversRun>(service, r, rv.workbenchToken);
+      expect(swapped).toBe(true);
+      expect(outcome(response)).toEqual(STALE);
+      expect(bytesBelow(folder)).toEqual(bytesBelow(`${folder}-moved`));
+      expect(existsSync(storedOf(w))).toBe(true);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "a stored repository that changes during the delete of the folder gets no request", SHELL, async () => {
+    const w = world("f025-left-second");
+    await withWorld(w, "f025-left-second", async (service, r) => {
+      const { token } = await failedAdd(w, service, r);
+      const rv = await reviewed(service, r, leftoversOf(token));
+      let swapped = false;
+      service.runner.inject.holdWalk = async (kind) => {
+        if (kind !== "fileDelete" || swapped) return;
+        swapped = true;
+        replaceWithCopy(storedOf(w));
+      };
+      const response = await run<LeftoversRun>(service, r, rv.workbenchToken);
+      expect(outcome(response).state).toBe("failed-with-effects");
+      expect(response.result!.folders.map((f) => f.removed)).toEqual([true, false]);
+      expect(deletes(service).every((f) => f.tree.root === "worktree")).toBe(true);
+      expect(bytesBelow(storedOf(w))).toEqual(bytesBelow(`${storedOf(w)}-moved`));
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "files that the user adds before the review stay, and so does everything else", SHELL, async () => {
+    const w = world("f025-left-mine");
+    const folder = folderOf(w.sup.dir);
+    await withWorld(w, "f025-left-mine", async (service, r) => {
+      const { token } = await failedAdd(w, service, r);
+      for (let i = 0; i < 70; i++) writeFileSync(join(folder, `mine${i}.txt`), `${i}\n`);
+      const before = bytesBelow(folder);
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
+      expect(deletes(service)).toEqual([]);
+      expect(bytesBelow(folder)).toEqual(before);
+      expect(existsSync(storedOf(w))).toBe(true);
+      // One entry less is a difference too.
+      for (let i = 0; i < 70; i++) rmSync(join(folder, `mine${i}.txt`));
+      rmSync(join(folder, Object.keys(bytesBelow(folder)).find((n) => n !== ".git")!));
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
+    });
+  }, TIMEOUT_MS);
+
+  // A file above 1 MiB has no digest, so its identity decides. `copyFileSync` keeps the size and the write time.
+  caseTest(TASK, "another large file with the same size and write time refuses", SHELL, async () => {
+    const w = world("f025-left-large");
+    const url = sourceWith(w, 1, 2 * 1024 * 1024);
+    await withWorld(w, "f025-left-large", async (service, r) => {
+      const { token } = await failedAdd(w, service, r, w.sup.dir, url);
+      await reviewed(service, r, leftoversOf(token));
+      const file = join(folderOf(w.sup.dir), "large.bin");
+      const before = lstatSync(file, { bigint: true });
+      renameSync(file, join(w.root, "large.bin"));
+      copyFileSync(join(w.root, "large.bin"), file);
+      expect(lstatSync(file, { bigint: true }).mtimeNs).toBe(before.mtimeNs);
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "a state that Arbareto cannot read in full gives no offer", SHELL, async () => {
+    const w = world("f025-left-unread");
+    await withWorld(w, "f025-left-unread", async (service, r) => {
+      const rv = await reviewed(service, r, { action: "submodule-add", url: w.solo.url, path: NEW, branch: null });
+      service.runner.inject.identities.set(storedOf(w), { reason: "access-denied" } as never);
+      const release = service.runner.holdStart((c) => isAdd(c.arguments));
+      const requestId = service.send("runWorkbench", { workbenchToken: rv.workbenchToken, start: true }, { repositoryId: r.repositoryId });
+      try {
+        await until(() => service.runner.calls.some((c) => isAdd(c.arguments)), "clone step", TIMEOUT_MS);
+        writeFileSync(join(w.sup.dir, ".gitmodules.lock"), "");
+      } finally {
+        release();
+      }
+      const response = await service.response<AddRun>(requestId);
+      expect(response.result!.parts).toMatchObject({ folder: true, storedRepository: true });
+      expect("leftovers" in response.result!).toBe(false);
+      expect(outcome(await review(service, r, leftoversOf(rv.workbenchToken)))).toEqual(UNKNOWN);
     });
   }, TIMEOUT_MS);
 
@@ -241,7 +383,7 @@ describe("T017 a folder that the add did not leave never qualifies", () => {
     });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "a junction at the path or on the way refuses path-link, and its target stays", LINKS, async () => {
+  caseTest(TASK, "a junction at the path or on the way refuses, and its target stays", LINKS, async () => {
     const w = world("f025-left-link");
     const folder = folderOf(w.sup.dir);
     await withWorld(w, "f025-left-link", async (service, r) => {
@@ -250,15 +392,55 @@ describe("T017 a folder that the add did not leave never qualifies", () => {
       renameSync(folder, outside);
       symlinkSync(outside, folder, "junction");
       const before = bytesBelow(outside);
-      expect(refusalOf(await review(service, r, leftoversOf(token)))).toEqual(refused("path-link"));
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
       rmSync(folder);
       renameSync(outside, folder);
       renameSync(join(w.sup.dir, "libs"), join(w.root, "libs-moved"));
       symlinkSync(join(w.root, "libs-moved"), join(w.sup.dir, "libs"), "junction");
-      expect(refusalOf(await review(service, r, leftoversOf(token)))).toEqual(refused("path-link"));
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
       expect(deletes(service)).toEqual([]);
       expect(bytesBelow(join(w.root, "libs-moved", "new"))).toEqual(before);
       expect(lstatSync(join(w.root, "libs-moved", "core")).isDirectory()).toBe(true);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "an add that stopped at its last step: the user finishes it and commits, and all of it stays", SHELL, async () => {
+    const w = world("f025-left-last");
+    const dir = w.sup.dir;
+    // `core.safecrlf` stops only the last `git add .gitmodules`, so the failed add leaves all three parts.
+    writeFileSync(join(dir, ".gitattributes"), ".gitmodules text eol=crlf\n");
+    writeFileSync(join(dir, ".gitmodules"), readFileSync(join(dir, ".gitmodules"), "utf8").replace(/\r?\n/g, "\r\n"));
+    g(w, dir, ["add", "-A"]);
+    g(w, dir, ["commit", "-qm", "attributes"]);
+    g(w, dir, ["config", "core.safecrlf", "true"]);
+    await withWorld(w, "f025-left-last", async (service, r) => {
+      const add = await reviewed(service, r, { action: "submodule-add", url: w.solo.url, path: NEW, branch: null });
+      const failed = await run<AddRun>(service, r, add.workbenchToken);
+      expect(failed.result).toMatchObject({ added: false, leftovers: true, parts: { modulesSection: true, indexEntry: true, settingsSection: true } });
+      g(w, dir, ["-c", "core.safecrlf=false", "add", ".gitmodules"]);
+      expect(outcome(await review(service, r, leftoversOf(add.workbenchToken)))).toEqual(STALE);
+      g(w, dir, ["-c", "core.safecrlf=false", "commit", "-qm", "add sub"]);
+      userCommit(w);
+      const before = { folder: bytesBelow(folderOf(dir)), stored: bytesBelow(storedOf(w)) };
+      expect(outcome(await review(service, r, leftoversOf(add.workbenchToken)))).toEqual(STALE);
+      expect(deletes(service)).toEqual([]);
+      expect({ folder: bytesBelow(folderOf(dir)), stored: bytesBelow(storedOf(w)) }).toEqual(before);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "a submodule that the user finished under another name stays", SHELL, async () => {
+    const w = world("f025-left-name");
+    const dir = w.sup.dir;
+    await withWorld(w, "f025-left-name", async (service, r) => {
+      const { token } = await failedAdd(w, service, r);
+      g(w, dir, ["submodule", "add", "--force", "--name", "mine", "--", w.solo.url, NEW]);
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
+      g(w, dir, ["commit", "-qm", "add sub"]);
+      userCommit(w);
+      const before = { folder: bytesBelow(folderOf(dir)), stored: bytesBelow(storedOf(w)) };
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
+      expect(deletes(service)).toEqual([]);
+      expect({ folder: bytesBelow(folderOf(dir)), stored: bytesBelow(storedOf(w)) }).toEqual(before);
     });
   }, TIMEOUT_MS);
 

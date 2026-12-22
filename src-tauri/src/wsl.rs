@@ -1820,15 +1820,22 @@ pub struct WslDeleteEntry {
 }
 
 /// The `wslFiles` text in mode `delete` through the wrapper. Stdin holds the entries then the folders.
+/// Feature 025 contract Δ6: `tree` is the component count and the inode of the reviewed folder. Another inode there deletes nothing.
 pub fn delete_command(
     installation: &Installation,
     unit: &str,
     roots: &[String; 3],
     entries: &[WslDeleteEntry],
     folders: &[(usize, Vec<String>)],
+    tree: Option<(usize, &str)>,
     base: &[(OsString, OsString)],
 ) -> Command {
-    let mut tokens: Vec<String> = vec![entries.len().to_string()];
+    let (depth, inode) = tree.unwrap_or((0, "-"));
+    let mut tokens: Vec<String> = vec![
+        entries.len().to_string(),
+        depth.to_string(),
+        inode.to_string(),
+    ];
     for entry in entries {
         tokens.push(entry.root.to_string());
         tokens.push(entry.path.len().to_string());
@@ -3042,7 +3049,15 @@ mod tests {
             },
         ];
         let folders = [(0usize, strings(&["a", "b"])), (0usize, strings(&["a"]))];
-        let command = delete_command(&installation(), &unit, &roots, &entries, &folders, &base());
+        let command = delete_command(
+            &installation(),
+            &unit,
+            &roots,
+            &entries,
+            &folders,
+            None,
+            &base(),
+        );
         assert_eq!(
             perl_tail(&command),
             strings(&[
@@ -3058,7 +3073,7 @@ mod tests {
         assert_eq!(
             stdin_bytes(&command),
             format!(
-                "3\x000\x001\x00build.log\x00file\x004\x001000000000\x00{}\x00\
+                "3\x000\x00-\x000\x001\x00build.log\x00file\x004\x001000000000\x00{}\x00\
                  0\x001\x00big.bin\x00file\x002000000\x007000000000\x00-\x00\
                  0\x002\x00src\x00ln\x00link\x00../out\x00\
                  2\x000\x002\x00a\x00b\x000\x001\x00a\x00",

@@ -5,11 +5,12 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { CopyButton } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
 import { refusalText as codedText } from "../branches/texts";
+import { deleteRunText } from "../changes/file-actions";
 import { RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { isObject } from "../lib/utils";
-import { leftoversRefusalText, manageRefusalText, S, syncChangeText, type ManageRefusal } from "./texts";
+import { manageRefusalText, S, syncChangeText, type ManageRefusal } from "./texts";
 
 // Feature 025 plan.md "UI states" and boards M2, M5, M6: the result and refusal lines of the Submodules group.
 
@@ -52,19 +53,25 @@ export function addOutcome(path: string, storedRepository: string, response: Bri
 
 /** A Remove leftovers review that gave no plan. The line keeps its button, except when no leftovers exist. */
 export function leftoversRefusal(target: LeftoversTarget, response: BridgeResponse): ManageLine {
-  const reason = response.code === "WORKBENCH_UNAVAILABLE" ? resultOf(response).reason : null;
-  return { key: `add:${target.path}`, path: null, text: leftoversRefusalText(reason, target.path) ?? refusalLine(response, null), refusal: true, ...(response.code === "UNKNOWN_TARGET" ? {} : { leftovers: target }) };
+  const unreadable = response.code === "WORKBENCH_UNAVAILABLE" && resultOf(response).reason === "unreadable";
+  const text = response.code === "STALE_SELECTION" ? S.leftoversChanged(target.path) : unreadable ? S.leftoversUnreadable(target.path) : refusalLine(response, null);
+  return { key: `add:${target.path}`, path: null, text, refusal: true, ...(response.code === "UNKNOWN_TARGET" ? {} : { leftovers: target }) };
 }
 
-/** Contract Δ5 `SubmoduleLeftoversRun`: the folders that a fresh read still finds, and the parts that stay (spec FR-019). */
-export function leftoversOutcome(target: LeftoversTarget, response: BridgeResponse): ManageLine {
+/** Contract Δ5 `SubmoduleLeftoversRun`: the folders that a fresh read still finds, the file outcomes (005 FR-028), and the parts that stay (spec FR-019). */
+export function leftoversOutcome(target: LeftoversTarget, response: BridgeResponse, wsl: boolean): ManageLine {
   const r = resultOf(response);
   const base = { key: `add:${target.path}`, path: null };
-  if (r.action !== "submodule-leftovers" || !Array.isArray(r.folders) || !isObject(r.parts)) return { ...base, text: codedText(response, ""), leftovers: target };
+  if (r.action !== "submodule-leftovers" || !Array.isArray(r.folders) || !Array.isArray(r.files) || !isObject(r.parts)) return { ...base, text: codedText(response, ""), leftovers: target };
   const stay = partNames(r.parts as AddParts);
   const left = (r.folders as { kind: "folder" | "stored-repository"; path: string; removed: boolean }[]).filter((f) => !f.removed).map((f) => (f.kind === "folder" ? S.partFolder(f.path) : S.partStored(f.path)));
-  if (left.length > 0) return { ...base, text: S.leftoversPartly, details: [S.partsFound([...left, ...stay])], leftovers: target };
-  return { ...base, text: S.leftoversDone, ...(stay.length === 0 ? {} : { details: [S.leftoversKept(stay)] }) };
+  const files = r.files as { outcome: string; count: number }[];
+  const outcomes = deleteRunText(files, response.state === "canceled");
+  // A partial delete leaves another state than the add, so no later review can accept it.
+  if (left.length > 0) return { ...base, text: S.leftoversPartly, details: [...(files.length === 0 ? [] : [outcomes]), S.partsFound([...left, ...stay])], ...(response.state === "failed-with-effects" ? {} : { leftovers: target }) };
+  // The WSL confirmation already says that the delete is permanent.
+  const permanent = !wsl && files.some((f) => f.outcome === "deleted");
+  return { ...base, text: permanent ? outcomes : S.leftoversDone, ...(stay.length === 0 ? {} : { details: [S.leftoversKept(stay)] }) };
 }
 
 /** Contract Δ5 `SubmoduleRemoveRun`: Done when each step is done, else the step states and the commands of the open steps. */

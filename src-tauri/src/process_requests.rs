@@ -2096,19 +2096,30 @@ impl ProcessRequests {
             installation.as_ref().map(|i| i.guid.as_str()),
         )?;
         let root = git_roots[root_index].clone();
-        let tree = match (tree_names, parsed.tree.as_ref().map(|tree| &tree.identity)) {
+        let (tree, wsl_tree) = match (tree_names, parsed.tree.as_ref().map(|tree| &tree.identity)) {
             (
                 Some(names),
                 Some(frame::FileDeleteTreeIdentity::FileIdentity {
                     file_id,
                     volume_serial,
                 }),
-            ) => Some(file_delete::Tree {
-                names,
-                identity: (volume_serial.to_string(), file_id.to_string()),
-            }),
-            // The WSL script has no identity check. The service reads the identity right before the request.
-            _ => None,
+            ) => (
+                Some(file_delete::Tree {
+                    names,
+                    identity: (volume_serial.to_string(), file_id.to_string()),
+                    // A tree below the worktree is no part of the Git folder, also through an 8.3 name.
+                    git_folders: if root_index == 0 {
+                        git_roots[1..].to_vec()
+                    } else {
+                        Vec::new()
+                    },
+                }),
+                None,
+            ),
+            (Some(names), Some(frame::FileDeleteTreeIdentity::WslIdentity { inode, .. })) => {
+                (None, Some((names.len(), inode.to_string())))
+            }
+            _ => (None, None),
         };
         // Each entry and folder lies below the root.
         let entries: Vec<(Vec<String>, PathBuf, file_delete::Expected)> = parsed
@@ -2208,6 +2219,9 @@ impl ProcessRequests {
             &linux,
             &wsl_entries,
             &wsl_folders,
+            wsl_tree
+                .as_ref()
+                .map(|(depth, inode)| (*depth, inode.as_str())),
             &self.config.base_environment,
         );
         command_line(&command.program, &command.arguments).map_err(|_| INVALID)?;
@@ -17352,6 +17366,53 @@ pub(crate) mod tests {
                 .extend(expected.as_object().expect("fields").clone());
             assert_eq!(wsl.harness.reply(&call), want, "exit {exit}, {stdout:?}");
         }
+    }
+
+    /// Feature 025 contract Δ6: the WSL route sends the depth and the inode of the tree folder.
+    #[test]
+    fn a_wsl_leftovers_delete_sends_the_inode_of_the_reviewed_folder() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let send = |guid: &str| {
+            let operation = uuid();
+            wsl.harness.requests.tag(
+                &operation,
+                Mutation::SubmoduleLeftovers,
+                wsl_common_identity(),
+            );
+            let call = uuid();
+            let folder = format!(r"{WSL_PATH}\libs\new");
+            let entries = json!([{ "path": format!(r"{folder}\a.txt"), "expected": { "kind": "file", "size": 4, "lastWrite": "1" } }]);
+            let mut body = file_delete_body(
+                &call,
+                &operation,
+                &repository,
+                "permanent",
+                entries,
+                json!([]),
+            );
+            body["tree"] = json!({ "root": "worktree", "path": folder, "identity": { "distroGuid": guid, "fileSystemId": "fedc9aa3bd65bc57", "inode": "4242" } });
+            wsl.harness.send(body);
+            (wsl.harness.reply(&call), call)
+        };
+        let before = wsl.host.commands().len();
+        let (reply, call) = send("{8f51b15e-5f05-4b6d-8d78-5765530f558a}");
+        assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "another distro");
+        assert_eq!(wsl.host.commands().len(), before);
+        wsl.host.push(0, b"Sstale\0");
+        let (reply, call) = send(WSL_GUID);
+        assert_eq!(
+            reply,
+            json!({ "type": "fileDelete", "callId": call, "entries": [{ "result": "stale" }], "folders": [] })
+        );
+        let command = wsl.host.commands().last().expect("Perl text").clone();
+        let wsl::Stdin::Bytes(stdin) = &command.stdin else {
+            panic!("stdin bytes")
+        };
+        assert_eq!(
+            stdin.as_slice(),
+            b"1\x002\x004242\x000\x003\x00libs\x00new\x00a.txt\x00file\x004\x001\x00-\x000\x00"
+        );
     }
 
     fn files_below(path: &Path) -> usize {

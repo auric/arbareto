@@ -195,7 +195,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
 
   function confirm(o: Overlay) {
     setOverlay(null);
-    if (o.kind === "leftovers") void run(o.token, "submodule-leftovers", () => S.leftoversRunning, (r) => leftoversOutcome(o.target, r));
+    if (o.kind === "leftovers") void run(o.token, "submodule-leftovers", () => S.leftoversRunning, (r) => leftoversOutcome(o.target, r, o.plan.wsl));
     else if (o.kind === "init") void run(o.token, "submodule-init", () => S.initializing(o.row.path), (r) => initOutcome(o.row.path, r));
     else if (o.kind === "remove") {
       const path = o.row.path;

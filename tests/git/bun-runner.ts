@@ -706,6 +706,8 @@ export function createBunRunner(options: BunRunnerOptions) {
     identities: new Map<string, IdentityReply>(),
     // Rejections by path. An identity call with one of these paths rejects with the error.
     identityErrors: new Map<string, Error>(),
+    // The volume has no Recycle Bin, and the user answers Yes to the permanent-delete question of Windows (005 FR-028).
+    noRecycleBin: false,
     // File IDs by path, such as all zeros or all ones, that replace the `FileIdInfo` result.
     fileIds: new Map<string, Uint8Array>(),
     // WSL seams (T207, T209): a probe result, a running list, identity probe results by UNC path, and the WSL Git confirmation result.
@@ -842,6 +844,11 @@ export function createBunRunner(options: BunRunnerOptions) {
   function deleteEntry(path: string, mode: "recycle" | "permanent"): DeleteEntryReply {
     try {
       const st = lstatSync(path);
+      if (mode === "recycle" && inject.noRecycleBin) {
+        chmodSync(path, 0o666);
+        unlinkSync(path);
+        return { result: "deleted" };
+      }
       if (mode === "recycle") {
         mkdirSync(recycleBin, { recursive: true });
         const recycledPath = join(recycleBin, `${crypto.randomUUID()}-${basename(path)}`);
@@ -2320,7 +2327,8 @@ export function createBunRunner(options: BunRunnerOptions) {
         const linux = linuxRoots(wsl, roots) ?? invalidRequest("WSL roots");
         // `src-tauri/src/wsl.rs:1602` `delete_command`: the entry count, each entry with root 0, its components, and its review fact, then the folders.
         // process_requests.rs:1378: a file gives its size, `lastWrite`, and digest or `-`; a link gives its target, or an empty one.
-        const tokens = [String(entries.length)];
+        // Feature 025 contract Δ6: the depth and the inode of the tree folder, or `0` and `-`.
+        const tokens = [String(entries.length), ...(top !== null && tree !== undefined && "inode" in tree.identity ? [String(top.length), tree.identity.inode] : ["0", "-"])];
         for (const { names, expected } of entries) {
           tokens.push(root === "gitDirectory" ? "1" : "0", String(names.length), ...names);
           if (expected.kind === "file") tokens.push("file", String(expected.size), BigInt(expected.lastWrite).toString(), expected.digest ?? "-");

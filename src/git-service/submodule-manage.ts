@@ -6,7 +6,7 @@
 // The 004 submodule reviewer gives the active fact and the 001 FR-050 program list. Its reads inside a submodule load no index.
 
 import { lstat, readdir } from "node:fs/promises";
-import { FILE_FACT_COMPONENT_UNITS, MULTI_FILE_ACTION_FILES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SUBMODULE_GITMODULES_BYTES, TRUST_INPUT_BYTES } from "../contracts/limits";
+import { FILE_FACT_COMPONENT_UNITS, IDENTITY_PATHS, MULTI_FILE_ACTION_FILES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SUBMODULE_GITMODULES_BYTES, TRUST_INPUT_BYTES } from "../contracts/limits";
 import { redactUrlUserInfo, REMOVE_IGNORED_PATHS, type SubmoduleManageReason, type SubmoduleRowFacts, type SubmoduleSyncRow } from "../contracts/submodules";
 import { compareKeys, treeKey } from "../contracts/tree-order";
 import { isWindowsComponent } from "../contracts/windows-name";
@@ -32,7 +32,7 @@ import {
   submoduleUnpushedArgs,
   type SubmoduleLocation,
 } from "./commands";
-import { expectedOf, factsOf, MAX_PATH, sendDelete, type DeleteOrder } from "./file-delete";
+import { expectedOf, factsOf, fileOutcome, MAX_PATH, sendDelete, type DeleteOrder } from "./file-delete";
 import { identitiesOf } from "./file-move";
 import { createCollector } from "./git-runner";
 import { stepOf, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
@@ -666,14 +666,15 @@ interface AddBound {
 }
 
 // The parts of `path` that Remove leftovers never deletes (spec FR-019).
-async function keptParts(ctx: ObserveContext, path: string) {
+async function keptOf(ctx: ObserveContext, path: string) {
   const pathBytes = bytesOf(path);
   const index = await indexOf(ctx);
-  const { modules } = await gitmodulesOf(ctx);
-  const config = await localConfig(ctx);
-  return { modulesSection: modules.byName.has(latin1(pathBytes)), indexEntry: gitlinkOf(index, pathBytes) !== null, settingsSection: config.some((e) => e.scope === "local" && isKey(path)(e)) };
+  const { modules, digest } = await gitmodulesOf(ctx);
+  const config = (await localConfig(ctx)).filter((e) => e.scope === "local");
+  // `git submodule add --name` gives the section of this path another name.
+  const settings = sectionOf(config, moduleOf(modules, pathBytes)?.name ?? path);
+  return { digest, settings, parts: { modulesSection: modules.nameOf.has(latin1(pathBytes)), indexEntry: gitlinkOf(index, pathBytes) !== null, settingsSection: settings.length > 0 } };
 }
-const allParts = (p: Awaited<ReturnType<typeof keptParts>>) => p.modulesSection && p.indexEntry && p.settingsSection;
 
 registerWorkbenchAction<"submodule-add", AddBound>("submodule-add", {
   // Spec FR-011 to FR-013: the input rules come before any Git process.
@@ -735,7 +736,7 @@ registerWorkbenchAction<"submodule-add", AddBound>("submodule-add", {
       const pathBytes = bytesOf(p.path);
       const worktree = forms.join(forms.root, ...componentsOf(pathBytes)!);
       const entries = await folderEntries(forms.native(worktree));
-      const kept = await keptParts(q, p.path);
+      const { parts: kept } = await keptOf(q, p.path);
       const parts = {
         storedRepository: (await folderEntries(forms.native(bound.stored))) !== "absent",
         folder: entries !== "absent" && entries > 0,
@@ -748,11 +749,13 @@ registerWorkbenchAction<"submodule-add", AddBound>("submodule-add", {
       return { parts, nested };
     });
     if (ended(fresh)) return r.unknown("stop" in fresh ? fresh : { code: "code" in fresh ? fresh.code : "GIT_FAILED" }, base);
-    const added = end.exit?.exitCode === 0 && allParts(fresh.parts);
+    const added = end.exit?.exitCode === 0 && fresh.parts.modulesSection && fresh.parts.indexEntry && fresh.parts.settingsSection;
     // The run repeats the review reads, so both folders were absent right before the Git step. Without a started step, a folder at the path is not from this add.
-    const leftovers = added || end.exit === null ? [] : await leftoverParts(r.q, p.path, forms, bound.stored);
-    if (leftovers.length > 0) r.keep({ path: p.path, complete: allParts(fresh.parts), parts: leftovers } satisfies Leftovers);
-    const result = { ...base, added, ...(leftovers.length === 0 ? {} : { leftovers: true as const }), parts: fresh.parts, nested: fresh.nested, ...(end.exit === null ? {} : { exitCode: end.exit.exitCode }), ...(settled.canceled ? { canceled: true } : {}) };
+    const state = added || end.exit === null ? null : await caught(() => leftoversOf(r.q, p.path, forms, bound.stored));
+    // A state that the reads cannot hold in full gives no record, so the action does not exist.
+    const leftovers = state !== null && !ended(state) && state.trees.length > 0;
+    if (leftovers) r.keep(state satisfies Leftovers);
+    const result = { ...base, added, ...(leftovers ? { leftovers: true as const } : {}), parts: fresh.parts, nested: fresh.nested, ...(end.exit === null ? {} : { exitCode: end.exit.exitCode }), ...(settled.canceled ? { canceled: true } : {}) };
     conclude(r, { done: added, intended: true, changed: Object.values(fresh.parts).some(Boolean), canceled: settled.canceled, failed: added ? null : end }, result);
   },
 });
@@ -762,48 +765,50 @@ registerWorkbenchAction<"submodule-add", AddBound>("submodule-add", {
 type LeftoverKind = "folder" | "stored-repository";
 type LeftoverRoot = "worktreeRoot" | "gitDirectory";
 
-// One folder that a failed add left. `names` are the components below `root`.
+// One folder of a failed add. `names` are the components below `root`.
 interface LeftoverPart {
   kind: LeftoverKind;
   // The path that the confirmation shows. For a stored repository, it is the path that Git names.
   shown: string;
   root: LeftoverRoot;
   names: string[];
-  identity: PhysicalIdentity;
-}
-// The record that a failed add keeps with its review token. `complete`: the add left all three parts that stay.
-interface Leftovers {
-  path: string;
-  complete: boolean;
-  parts: LeftoverPart[];
 }
 interface LeftoverTree extends LeftoverPart {
-  entries: DeleteOrder["entries"];
+  identity: PhysicalIdentity;
+  // An entry above the digest limit carries its identity in place of the digest.
+  entries: (DeleteOrder["entries"][number] & { identity?: PhysicalIdentity })[];
   // Deepest first. The last one is the folder itself.
   folders: string[][];
 }
-interface LeftoversBound {
+// The full state that a failed add left. The add keeps it with its review token. Only this exact state qualifies (spec FR-019).
+interface Leftovers {
   path: string;
-  parts: Awaited<ReturnType<typeof keptParts>>;
+  stored: string;
+  records: Awaited<ReturnType<typeof recordsOf>>;
+  kept: Awaited<ReturnType<typeof keptOf>>;
   trees: LeftoverTree[];
 }
 
 const nativeOf = (ctx: WorkbenchContext, root: LeftoverRoot) => (names: readonly string[]) => NATIVE.path.join(ctx.workspace[root], ...names);
 
-// The folders that the failed add of `path` left. A folder without an identity, or a stored repository outside `modules` of the Git folder, gives no part.
-async function leftoverParts(ctx: WorkbenchContext, path: string, forms: PathForms, stored: string): Promise<LeftoverPart[]> {
+// Every fact that the record of `path` compares. A stored repository outside `modules` of the Git folder gives no tree.
+async function leftoversOf(ctx: WorkbenchContext, path: string, forms: PathForms, stored: string): Promise<Leftovers> {
   const components = componentsOf(bytesOf(path))!;
-  const candidates: Omit<LeftoverPart, "identity">[] = [{ kind: "folder", shown: path, root: "worktreeRoot", names: components }];
+  const candidates: LeftoverPart[] = [{ kind: "folder", shown: path, root: "worktreeRoot", names: components }];
   const names = ["modules", ...components];
   const native = forms.native(stored);
   if (native !== null && NATIVE.path.normalize(native) === nativeOf(ctx, "gitDirectory")(names)) candidates.push({ kind: "stored-repository", shown: stored, root: "gitDirectory", names });
-  const parts: LeftoverPart[] = [];
+  const trees: LeftoverTree[] = [];
   for (const c of candidates) {
-    const read = await identitiesOf(ctx, [nativeOf(ctx, c.root)(c.names)]);
-    if ("value" in read && read.value[0] !== "absent") parts.push({ ...c, identity: read.value[0]! });
+    const tree = await treeOf(ctx, c);
+    if (tree !== null) trees.push(tree);
   }
-  return parts;
+  if (trees.reduce((n, t) => n + t.entries.length, 0) > MULTI_FILE_ACTION_FILES) throw noLeftovers();
+  return { path, stored, records: await recordsOf(ctx, path), kept: await keptOf(ctx, path), trees };
 }
+
+// A state that no record can hold. After the add, it also shows a change.
+const noLeftovers = () => new End({ refused: "STALE_SELECTION" });
 
 // Every file, link, and folder below one leftover folder. The shell classifies each name, so no step follows a link. Null: the folder is absent.
 async function treeOf(ctx: WorkbenchContext, part: LeftoverPart): Promise<LeftoverTree | null> {
@@ -816,12 +821,17 @@ async function treeOf(ctx: WorkbenchContext, part: LeftoverPart): Promise<Leftov
   };
   const top = (await facts([part.names], false))[0]!;
   if (top.kind === "absent") return null;
-  if (top.kind === "link") refuse("path-link");
-  const identity = await identitiesOf(ctx, [native(part.names)]);
-  if (!("value" in identity)) throw new End(identity);
-  // Another folder at the path is not from the add.
-  if (top.kind !== "directory" || identity.value[0] === "absent" || !sameIdentity(identity.value[0]!, part.identity)) throw new End({ refused: "STALE_SELECTION" });
-  const entries: DeleteOrder["entries"] = [];
+  if (top.kind !== "directory") throw noLeftovers();
+  const identities = async (paths: string[][]) => {
+    const read = await identitiesOf(ctx, paths.map(native));
+    if (!("value" in read)) throw new End(read);
+    return read.value.map((id) => {
+      if (id === "absent") throw noLeftovers();
+      return id;
+    });
+  };
+  const identity = (await identities([part.names]))[0]!;
+  const entries: LeftoverTree["entries"] = [];
   const folders: string[][] = [part.names];
   for (let level = [part.names], total = 0; level.length > 0; ) {
     const children: string[][] = [];
@@ -832,8 +842,8 @@ async function treeOf(ctx: WorkbenchContext, part: LeftoverPart): Promise<Leftov
       } catch {
         throw new End(unavailable("unreadable"));
       }
-      if ((total += names.length) > MULTI_FILE_ACTION_FILES) throw new End(unavailable("limit"));
-      if (!names.every((n) => n.length <= FILE_FACT_COMPONENT_UNITS && n.isWellFormed() && NATIVE.isComponent(n))) throw new End(unavailable("path"));
+      if ((total += names.length) > MULTI_FILE_ACTION_FILES) throw noLeftovers();
+      if (!names.every((n) => n.length <= FILE_FACT_COMPONENT_UNITS && n.isWellFormed() && NATIVE.isComponent(n))) throw noLeftovers();
       children.push(...names.sort().map((n) => [...folder, n]));
     }
     level = [];
@@ -845,33 +855,30 @@ async function treeOf(ctx: WorkbenchContext, part: LeftoverPart): Promise<Leftov
         continue;
       }
       const expected = expectedOf(fact, names.length);
-      if (typeof expected === "string") throw new End({ refused: "STALE_SELECTION" });
-      if (ctx.workspace.wsl === undefined && isWindows && native(names).length >= MAX_PATH) throw new End(unavailable("long-path"));
+      if (typeof expected === "string") throw noLeftovers();
+      if (ctx.workspace.wsl === undefined && isWindows && native(names).length >= MAX_PATH) throw noLeftovers();
       entries.push({ names, expected });
     }
   }
-  return { ...part, entries, folders: folders.reverse() };
+  const large = entries.filter((e) => e.expected.kind === "file" && e.expected.digest === undefined);
+  for (let i = 0; i < large.length; i += IDENTITY_PATHS) {
+    const batch = large.slice(i, i + IDENTITY_PATHS);
+    for (const [at, id] of (await identities(batch.map((e) => e.names))).entries()) batch[at]!.identity = id;
+  }
+  return { ...part, identity, entries, folders: folders.reverse() };
 }
 
-registerWorkbenchAction<"submodule-leftovers", LeftoversBound>("submodule-leftovers", {
+registerWorkbenchAction<"submodule-leftovers", Leftovers>("submodule-leftovers", {
   started: () => "submodule-leftovers",
   observeBefore: false,
-  async observe(ctx, p): Promise<Observation<LeftoversBound>> {
+  async observe(ctx, p): Promise<Observation<Leftovers>> {
     return caught(async () => {
       // Only a failed add keeps a record, and only for the folders that were absent right before its Git step.
       const record = ctx.kept(p.addReviewToken) as Leftovers | undefined;
       if (record === undefined) throw new End({ refused: "UNKNOWN_TARGET" });
-      const parts = await keptParts(ctx, record.path);
-      // A later add of the user completed the submodule, so its folders are in use.
-      if (!record.complete && allParts(parts)) throw new End({ refused: "STALE_SELECTION" });
-      const trees: LeftoverTree[] = [];
-      for (const part of record.parts) {
-        const tree = await treeOf(ctx, part);
-        if (tree !== null) trees.push(tree);
-      }
-      if (trees.length === 0) throw new End({ refused: "UNKNOWN_TARGET" });
-      if (trees.reduce((n, t) => n + t.entries.length, 0) > MULTI_FILE_ACTION_FILES) throw new End(unavailable("limit"));
-      return { bound: { path: record.path, parts, trees }, plan: { folders: trees.map((t) => ({ kind: t.kind, path: t.shown, fileCount: t.entries.length })), wsl: ctx.workspace.wsl !== undefined } };
+      const now = await leftoversOf(ctx, record.path, pathForms(ctx.workspace, ctx.installation), record.stored);
+      if (!Bun.deepEquals(now, record, true)) throw new End({ refused: "STALE_SELECTION" });
+      return { bound: now, plan: { folders: now.trees.map((t) => ({ kind: t.kind, path: t.shown, fileCount: t.entries.length })), wsl: ctx.workspace.wsl !== undefined } };
     });
   },
   async run(r, _p, bound) {
@@ -881,10 +888,10 @@ registerWorkbenchAction<"submodule-leftovers", LeftoversBound>("submodule-leftov
     const ends: StepEnd[] = [];
     let sent = 0;
     let failed: ErrorCode | null = null;
+    const replies = new Map<LeftoverTree, Awaited<ReturnType<typeof sendDelete>>["replies"]>();
     for (const tree of bound.trees) {
       if (ctx.signal.aborted) break;
       const native = nativeOf(ctx, tree.root);
-      // The WSL delete script compares no folder identity, so this read comes right before the requests.
       const now = await identitiesOf(ctx, [native(tree.names)]);
       if (!("value" in now) || now.value[0] === "absent" || !sameIdentity(now.value[0]!, tree.identity)) {
         failed = "STALE_SELECTION";
@@ -900,6 +907,7 @@ registerWorkbenchAction<"submodule-leftovers", LeftoversBound>("submodule-leftov
         fileCount,
       });
       sent += tree.entries.length;
+      replies.set(tree, done.replies);
       ends.push(...done.ends);
       failed ??= done.refused ?? (done.deadline ? "DEADLINE" : done.replies.some((e) => e?.result === "stale" || e?.result === "not-regular") ? "STALE_SELECTION" : null);
       if (failed !== null) break;
@@ -908,6 +916,7 @@ registerWorkbenchAction<"submodule-leftovers", LeftoversBound>("submodule-leftov
     if (settled === null) return r.unknown({ code: "GIT_FAILED" }, base);
     const fresh = await caught(async () => {
       const folders = [];
+      const counts = new Map<ReturnType<typeof fileOutcome>["outcome"], number>();
       let changed = false;
       for (const tree of bound.trees) {
         const paths = [tree.names, ...tree.entries.map((e) => e.names), ...tree.folders];
@@ -917,11 +926,15 @@ registerWorkbenchAction<"submodule-leftovers", LeftoversBound>("submodule-leftov
         if (facts.value.some((f) => f.kind === "error")) throw new End({ code: "GIT_FAILED" });
         changed ||= facts.value.some((f) => f.kind === "absent");
         folders.push({ kind: tree.kind, path: tree.shown, removed: facts.value[0]!.kind === "absent" });
+        tree.entries.forEach((_, i) => {
+          const { outcome } = fileOutcome("", replies.get(tree)?.[i] ?? null, facts.value[i + 1]!.kind !== "absent");
+          counts.set(outcome, (counts.get(outcome) ?? 0) + 1);
+        });
       }
-      return { folders, changed, parts: await keptParts(q, bound.path) };
+      return { folders, changed, files: [...counts].map(([outcome, count]) => ({ outcome, count })), parts: (await keptOf(q, bound.path)).parts };
     });
     if (ended(fresh)) return r.unknown("stop" in fresh ? fresh : { code: "code" in fresh ? fresh.code : "GIT_FAILED" }, base);
-    const result = { ...base, folders: fresh.folders, parts: fresh.parts };
+    const result = { ...base, folders: fresh.folders, files: fresh.files, parts: fresh.parts };
     if (fresh.folders.every((f) => f.removed)) return r.finish({ type: "intended-effects-confirmed" }, result);
     if (fresh.changed) return r.finish({ type: "failed-with-effects" }, result);
     if (settled.canceled) return r.finish({ type: "no-effects", observed: "canceled" }, result);

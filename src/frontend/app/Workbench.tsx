@@ -1831,13 +1831,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     store.setView(viewKey, "history");
   }
   function blameBack() {
-    historyView.showApplied();
     const back = blameReturn.current;
     blameReturn.current = null;
     if (back === null) {
       // Plan.md D15 "Blame keys": Back returns to the selected History row, so the list shows it again.
-      const selected = historyView.getState().selection;
-      if (selected !== null) historyView.select(selected.id, selected.index, selected.mode, true, "store");
+      historyView.revealSelection();
       return;
     }
     const entry = requests.state().entries.find((e) => e.pathBytes === back.pathBytes && e.category === back.category);

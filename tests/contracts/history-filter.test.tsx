@@ -439,9 +439,6 @@ describe("UX10: the box says what the list shows, or holds the text that the use
     await type(input, "Com");
     await run(() => view.back());
     expect([input.value, view.getState().search]).toEqual(["Com", null]);
-    // Back from Blame and from the search pane calls this.
-    await run(() => view.showApplied());
-    expect(input.value).toBe("Com");
     await type(input, "Commit");
     await key(input, "Enter");
     await run(() => view.forward());
@@ -488,7 +485,8 @@ describe("UX10: the box says what the list shows, or holds the text that the use
       await type(input, "Commit");
       await key(input, "Enter");
     });
-    m.view.showApplied();
+    await act(async () => void m.view.back());
+    expect(m.input.value).toBe("Commit");
     await m.open();
     expect([m.input.value, m.view.getState().search?.text]).toEqual(["Commit", "Commit"]);
   });
@@ -501,6 +499,72 @@ describe("UX10: the box says what the list shows, or holds the text that the use
     await settle();
     await m.open();
     expect([m.input.value, m.view.getState().search, m.view.getState().opening]).toEqual(["", null, false]);
+  });
+
+  // One table for the rule: the box shows the draft, else the applied filter, and the applied filter is the last one that the service got.
+  type Step = [action: string, box: string, applied: string | null, shows?: string];
+  const SEQUENCES: [name: string, options: Partial<FakeOptions>, steps: Step[]][] = [
+    ["Enter during a load, Back, Forward", { hold: { load: true, cancel: true } }, [["type Commit", "Commit", null], ["enter", "Commit", null], ["back", "Commit", null], ["forward", "Commit", null], ["end load", "Commit", "Commit"], ["back", "Commit", "Commit"]]],
+    ["Enter during a load, refresh", { hold: { load: true, cancel: true } }, [["type Commit", "Commit", null], ["enter", "Commit", null], ["refresh", "Commit", "Commit"], ["escape", "", null]]],
+    ["Enter during a load, path filter", { hold: { load: true, cancel: true } }, [["type Commit", "Commit", null], ["enter", "Commit", null], ["path", "Commit", null], ["end load", "Commit", "Commit"]]],
+    ["Cancel, refresh, path filter, Enter", { hold: { search: true } }, [["type Commit", "Commit", null], ["enter", "Commit", "Commit"], ["cancel", "Commit", null, "Search stopped"], ["refresh", "Commit", null, "Search stopped"], ["path", "Commit", ""], ["refresh", "Commit", ""], ["show all files", "Commit", null, "Search stopped"], ["enter", "Commit", "Commit"]]],
+    ["a refused text keeps its reason", {}, [["type a\\Eb", "a\\Eb", null], ["enter", "a\\Eb", null, "\\E"], ["refresh", "a\\Eb", null, "\\E"], ["back", "a\\Eb", null, "\\E"], ["type Commit", "Commit", null], ["enter", "Commit", "Commit"]]],
+    ["Blame and return, refresh, new text, refresh", {}, [["type Commit", "Commit", null], ["enter", "Commit", "Commit"], ["blame return", "Commit", "Commit"], ["refresh", "Commit", "Commit"], ["type Com", "Com", null], ["back", "Com", null], ["blame return", "Com", null], ["refresh", "Com", null], ["enter", "Com", "Com"]]],
+    ["a chip", {}, [["author", "", ""], ["type Commit", "Commit", null, "Search stopped"], ["refresh", "Commit", null, "Search stopped"], ["enter", "Commit", "Commit"], ["type Com", "Com", null, "Search stopped"], ["remove chip", "Com", null], ["enter", "Com", "Com"]]],
+  ];
+  for (const [name, options, steps] of SEQUENCES)
+    test(`box and applied filter: ${name}`, async () => {
+      const m = await mount({ ...BASE, ...options, ...(options.hold?.load ? { loaded: 30 } : {}) });
+      await act(async () => (m.view.select(oid(10), 10), m.view.select(oid(20), 20)));
+      if (options.hold?.load) {
+        await act(async () => void m.view.end());
+        expect(m.view.getState().load).not.toBeNull();
+      }
+      const actions: Record<string, () => unknown> = {
+        enter: () => key(m.input, "Enter"),
+        escape: () => key(m.input, "Escape"),
+        back: () => act(async () => void m.view.back()),
+        forward: () => act(async () => void m.view.forward()),
+        refresh: () => act(async () => void m.view.refresh()),
+        cancel: () => act(async () => m.view.cancelSearch()),
+        path: () => act(async () => void m.view.setPaths(["a.txt"])),
+        "show all files": () => act(async () => void m.view.clearPaths()),
+        "end load": () => act(async () => m.fake.release()),
+        "blame return": () => act(async () => m.view.revealSelection()),
+        author: () => act(async () => void m.view.search("", "filter", { author: "Ann" })),
+        "remove chip": () => act(async () => void m.view.dropFields(["author"])),
+      };
+      for (const [action, box, applied, shows] of steps) {
+        await (action.startsWith("type ") ? type(m.input, action.slice(5)) : actions[action]!());
+        await settle();
+        const search = m.view.getState().search;
+        const live = search?.state === "running" || search?.state === "finished" ? search : null;
+        expect({ action, box: m.input.value, applied: live?.text ?? null }).toEqual({ action, box, applied });
+        if (live !== null) {
+          const sent = m.fake.of("searchHistory").at(-1)!;
+          expect({ action, viewId: sent.viewId, text: sent.text ?? "" }).toEqual({ action, viewId: m.view.getState().view!.viewId, text: live.text });
+        }
+        for (const reason of ["Search stopped", "\\E"]) expect({ action, reason, shown: text(m.host).includes(reason) }).toEqual({ action, reason, shown: shows === reason });
+      }
+    });
+
+  test("a second filter does not mark a row by the index of the first one", async () => {
+    let n = 0;
+    const m = await mount({ ...BASE, matches: (i) => (n === 0 ? i % 10 === 0 : i % 5 === 0) });
+    await type(m.input, "Commit");
+    await key(m.input, "Enter");
+    await run(() => m.view.goToOid(oid(30)));
+    expect(m.view.selectedIndex()).toBe(3);
+    n = 1;
+    await type(m.input, "Commit ");
+    const lists: (string | null)[] = [];
+    m.view.subscribe(() => {
+      const at = m.view.selectedIndex();
+      if (at !== null) lists.push(`${m.view.getState().selection!.id}:${at}`);
+    });
+    await key(m.input, "Enter");
+    expect(m.view.selectedIndex()).toBe(6);
+    expect(new Set(lists)).toEqual(new Set([`${oid(30)}:30`, `${oid(30)}:6`]));
   });
 
   test("a refused text stays in the box", async () => {

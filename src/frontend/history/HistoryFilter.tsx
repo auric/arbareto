@@ -48,7 +48,7 @@ export function HistoryFilter({ view, search, unavailable, describedBy, inputRef
 
   function chooseMode(next: HistoryMode) {
     setPreferred(next);
-    if (search !== null) onMode(next);
+    onMode(next);
   }
 
   return (

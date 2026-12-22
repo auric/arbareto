@@ -201,8 +201,9 @@ function ProgressRow({ progress, bindButton }: { progress: Progress; bindButton:
   );
 }
 
-/** The notes of a failed open, an ended view, and a stopped load. */
-function failureNotes(state: HistoryState, view: HistoryView, bindButton: BindButton): ReactNode[] {
+/** The notes of a failed open, an ended view, and a stopped load. `listed` is false when no list shows that can scroll. */
+function failureNotes(state: HistoryState, view: HistoryView, bindButton: BindButton, listed = true): ReactNode[] {
+  const again = listed ? " Scroll to the end of the loaded rows to try again." : "";
   const notes: ReactNode[] = [];
   if (state.openFailure !== null)
     notes.push(
@@ -230,7 +231,7 @@ function failureNotes(state: HistoryState, view: HistoryView, bindButton: BindBu
     notes.push(
       <p key="load-failure" className="flex items-center gap-2">
         <WarningIcon />
-        <span>{`Loading more commits stopped: ${state.loadFailure.code}${state.loadFailure.reason === undefined ? "" : ` ${state.loadFailure.reason}`}. Scroll to the end of the loaded rows to try again.`}</span>
+        <span>{`Loading more commits stopped: ${state.loadFailure.code}${state.loadFailure.reason === undefined ? "" : ` ${state.loadFailure.reason}`}.${again}`}</span>
         <Button ref={bindButton} variant="outline" size="sm" onClick={view.retry}>
           Retry
         </Button>
@@ -240,7 +241,7 @@ function failureNotes(state: HistoryState, view: HistoryView, bindButton: BindBu
     notes.push(
       <div key="deadline" className="flex flex-wrap items-center gap-2">
         <WarningIcon />
-        <span>Loading more commits stopped after 120 seconds. Scroll to the end of the loaded rows to try again. {state.deadline.text}</span>
+        <span>{`Loading more commits stopped after 120 seconds.${again} ${state.deadline.text}`}</span>
         {state.deadline.command === null ? null : (
           <>
             <code className="break-all">{state.deadline.command}</code>
@@ -255,7 +256,7 @@ function failureNotes(state: HistoryState, view: HistoryView, bindButton: BindBu
 /** The FR-014 notice, the load row, and the failure notes for a view that hides the History list. */
 export function HiddenListNotes({ view, bindButton }: { view: HistoryView; bindButton: BindButton }) {
   const state = useSyncExternalStore(view.subscribe, view.getState);
-  const notes = failureNotes(state, view, bindButton);
+  const notes = failureNotes(state, view, bindButton, false);
   const progress = state.load === null ? null : loadProgress(state.load, view);
   const announce = [state.stale === null ? null : staleText(state.stale), state.loadFailure === null ? null : loadFailureText(state.loadFailure), progress?.text ?? null];
   return (
@@ -571,6 +572,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
 
   // The parent docks the panel of each new selection.
   const selectedId = state.selection?.id ?? null;
+  const selectedAt = view.selectedIndex();
   const notified = useRef<string | null>(null);
   useEffect(() => {
     if (selectedId === null || selectedId === notified.current) return;
@@ -603,10 +605,10 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     view.demand(Math.max(0, first - SPECIAL_ROWS), last - SPECIAL_ROWS, moreShown, need);
   }, [view, height, first, last, need, moreShown, rows, state.view, state.load, state.search?.state, state.search?.searchId, state.search?.mode]);
 
-  // A keyboard move to a row that is not loaded yet selects it when its page arrives. `pending` keeps the source of that move (feature 019 plan.md D4) and its turn, so a later End or Back wins.
-  const pending = useRef<{ source: "step" | "user"; turn: number }>({ source: "user", turn: 0 });
+  // A keyboard move to a row that is not loaded yet selects it when its page arrives. `pending` keeps the source of that move (feature 019 plan.md D4), its turn, so a later End or Back wins, and the list of its row number.
+  const pending = useRef<{ source: "step" | "user"; turn: number; list: string }>({ source: "user", turn: 0, list: "" });
   useEffect(() => {
-    if (active < SPECIAL_ROWS || state.selection?.index === active - SPECIAL_ROWS) return;
+    if (active < SPECIAL_ROWS || selectedAt === active - SPECIAL_ROWS || pending.current.list !== view.listNow()) return;
     const row = view.row(active - SPECIAL_ROWS);
     if (row !== undefined && focused && view.hasTurn(pending.current.turn)) view.select(row.oid, row.index, undefined, false, pending.current.source);
   }, [state.version, active]);
@@ -625,7 +627,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       if (row !== undefined) view.select(row.oid, row.index, undefined, false, source);
       else view.clearPicked();
     }
-    pending.current = { source, turn: view.takeTurn() };
+    pending.current = { source, turn: view.takeTurn(), list: view.listNow() };
     onActivate?.();
   }
 
@@ -719,7 +721,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     if (event.nativeEvent.isComposing) return;
     if (findKey(event)) return;
     const selection = state.selection;
-    const selectedOid = selection?.mode === listMode && selection.index !== null ? selection.id : undefined;
+    const selectedOid = selectedAt === null ? undefined : selection!.id;
     if (onCreateBranch !== undefined && selectedOid !== undefined && scopedAction(event.nativeEvent, "historyRow") === "createBranch") {
       event.preventDefault();
       return onCreateBranch(selectedOid, event.currentTarget);
@@ -728,7 +730,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     // Feature 010 plan.md D1: with no active label, they open the commit menu.
     const menuKey = (event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) || (event.key === "ContextMenu" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey);
     if (menuKey && selectedOid !== undefined && !event.nativeEvent.isComposing) {
-      const option = document.getElementById(optionId(selection!.index! + SPECIAL_ROWS));
+      const option = document.getElementById(optionId(selectedAt! + SPECIAL_ROWS));
       const label = activeLabel;
       if (label === null) {
         if (onCommitMenu === undefined || selectedRow === undefined) return;
@@ -800,8 +802,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   const optionId = (item: number) => `${ids.list}-${item}`;
   const setSize = more ? -1 : total;
   const search = state.search;
-  const listMode = filter ? "filter" : "full";
-  const selectedRow = state.selection?.mode === listMode && state.selection.index !== null ? view.row(state.selection.index) : undefined;
+  const selectedRow = selectedAt === null ? undefined : view.row(selectedAt);
   const menuLabels = selectedRow?.labels.filter(hasMenu) ?? [];
   const moved = labelAt !== null && labelAt.oid === selectedRow?.oid;
   const labelIndex = moved ? Math.min(labelAt.index, menuLabels.length - 1) : -1;
@@ -813,7 +814,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     : null;
   const isPicked = (item: number) => state.picked.some((p) => p.index === item - SPECIAL_ROWS);
   const isSelected = (item: number) =>
-    !stashShown && (isPicked(item) || (item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : state.selection?.index === item - SPECIAL_ROWS && state.selection.mode === listMode));
+    !stashShown && (isPicked(item) || (item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : selectedAt === item - SPECIAL_ROWS));
 
   const paths = state.filterPaths;
   // Feature 014 spec FR-012: until Git ends a path walk, the bar shows no count.
@@ -1042,20 +1043,22 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
         <span>{limitText(state.limit.reason)}</span>
       </p>,
     );
+  // The reason stays while its text is in the box.
+  const refused = [search, state.ended].find((s) => s?.state === "refused" || s?.state === "failed") ?? null;
+  if (refused !== null)
+    notes.push(
+      <div key="refused" className="flex flex-wrap items-center gap-2">
+        <WarningIcon />
+        <span>{refusedText(refused)}</span>
+        {refused.remedy?.command == null ? null : (
+          <>
+            <code className="break-all">{refused.remedy.command}</code>
+            <CopyButton text={refused.remedy.command}>Copy command</CopyButton>
+          </>
+        )}
+      </div>,
+    );
   if (search !== null) {
-    if (search.state === "refused" || search.state === "failed")
-      notes.push(
-        <div key="refused" className="flex flex-wrap items-center gap-2">
-          <WarningIcon />
-          <span>{refusedText(search)}</span>
-          {search.remedy?.command == null ? null : (
-            <>
-              <code className="break-all">{search.remedy.command}</code>
-              <CopyButton text={search.remedy.command}>Copy command</CopyButton>
-            </>
-          )}
-        </div>,
-      );
     // Feature 014 plan.md D9: no line names the paths, and the chip tooltip lists them. Esc clears only the text.
     if (search.mode === "filter" && (search.state === "finished" || (search.state === "running" && !pathWalk)))
       notes.push(
@@ -1080,7 +1083,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     state.stale === null ? null : staleText(state.stale),
     state.loadFailure === null ? null : loadFailureText(state.loadFailure),
     progress?.text ?? null,
-    search !== null && (search.state === "refused" || search.state === "failed") ? refusedText(search) : null,
+    refused === null ? null : refusedText(refused),
     noMatch,
     notice,
     waiting,
@@ -1092,7 +1095,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     .filter((t) => t !== null)
     .join(" ");
 
-  const count = pathWalk ? null : countText(search);
+  const count = pathWalk ? null : countText(search ?? state.ended);
 
   // ---- Feature 019 plan.md D12: the chip row ----
   const chip = (key: string, icon: IconSvgElement, text: string, clear: { label: string; keys?: { aria: string; text: string }; run(): void }, tip: string | readonly string[] = text) => (

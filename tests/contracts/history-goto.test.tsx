@@ -312,6 +312,57 @@ describe("a click during a refresh", () => {
     expect(view.getState().notice).toMatchObject({ kind: "missing", oid: "f".repeat(40) });
   });
 
+  test("a click during a refresh with a filter selects no row of another list: a hidden commit gives a notice, a match gives its filter row", async () => {
+    for (const [target, index] of [[5, null], [50, 5]] as const) {
+      const { view, release } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+      await view.search("Commit", "filter");
+      void view.refresh();
+      const click = view.goToOid(oid(target));
+      release();
+      const found = await click;
+      for (let i = 0; i < 3; i++) await settle();
+      expect(view.filterMode()).toBe(true);
+      if (index === null) {
+        expect(found).not.toBe("found");
+        expect(view.getState().notice).not.toBeNull();
+        expect(selected(view)).not.toBe(oid(target));
+      } else {
+        expect(found).toBe("found");
+        expect(view.getState().selection).toEqual({ id: oid(target), index, mode: "filter" });
+      }
+    }
+  });
+
+  test("a click waits for the filter of the refresh to start, so it reads no row of the full list", async () => {
+    const { fake, view, release } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0, hold: { accepted: true, search: true } });
+    const search = view.search("Commit", "filter");
+    await settle();
+    fake.accept();
+    fake.release();
+    await search;
+    void view.refresh();
+    const click = view.goToOid(oid(5));
+    release();
+    await settle();
+    expect(selected(view)).not.toBe(oid(5));
+    fake.accept();
+    fake.release();
+    expect(await click).toBe("none");
+    await settle();
+    expect(view.getState().notice).toMatchObject({ kind: "missing", oid: oid(5), causes: ["filter"] });
+  });
+
+  test("a filter that starts during the read of a click moves the click to the filter list", async () => {
+    const { view, stop } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+    stop();
+    const click = view.goToOid(oid(5));
+    const search = view.search("Commit", "filter");
+    expect(await click).not.toBe("found");
+    await search;
+    expect(selected(view)).not.toBe(oid(5));
+    expect(view.getState().notice).not.toBeNull();
+  });
+
   test("a repository switch and a close drop the target", async () => {
     const { view, release, stop } = await held({ total: 10, loaded: 10 });
     void view.refresh();
@@ -378,6 +429,8 @@ describe("a view that hides the list shows the load of a click", () => {
     await act(async () => void (await view.goToOid(oid(35))));
     await settle();
     expect(text(host)).toContain("Loading more commits stopped: BUSY.");
+    // No list is visible, so nothing can scroll.
+    expect(text(host)).not.toContain("Scroll to the end");
     expect(button(host, "Retry")).not.toBeNull();
     await done();
   });

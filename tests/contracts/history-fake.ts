@@ -31,7 +31,7 @@ export type FakeOptions = {
   /** The match rule of the search. */
   matches?: (i: number) => boolean;
   /** Hold load and search responses until `release` or a cancel. `accepted` holds the `accepted` event of a search until `accept`. */
-  hold?: { load?: boolean; search?: boolean; accepted?: boolean };
+  hold?: { load?: boolean; search?: boolean; accepted?: boolean; /** A cancel ends no held response. */ cancel?: boolean };
   /** The cell of a row. */
   cell?: (i: number) => ViewRow["cell"];
   /** All reduced parents of a filter row. The default is the next match below row i, in the linear history of the fake. */
@@ -315,6 +315,7 @@ export function createFake(options: FakeOptions) {
     },
     cancel: (payload) => {
       calls.push({ operation: "cancel", payload });
+      if (options.hold?.cancel) return later(ok({}));
       const at = held.findIndex((h) => h.operationId === payload.operationId);
       if (at >= 0) held.splice(at, 1)[0]!.resolve({ requestId: "r", state: "canceled", result: { rows: loaded, complete: complete() } });
       if (payload.operationId === liveSearch) liveSearch = null;

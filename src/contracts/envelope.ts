@@ -43,6 +43,7 @@ import {
 } from "./errors";
 import { FILE_ACTION_REASONS, LINE_ACTION_REASONS, type FileActionReason, type LineActionReason } from "./file-action";
 import { CommitOptions } from "./commit-options";
+import { ReviewPullRequestRequest } from "./pull-request";
 import * as limits from "./limits";
 import {
   BLAME_FILE_BYTES,
@@ -138,6 +139,8 @@ const ErrorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
 const Generation = Count;
 const repository = { repositoryId: Identifier };
 const snapshot = { repositoryId: Identifier, repositoryGeneration: Generation };
+// Contract §5 "Concurrent reads": the renderer sets it on a read that no user action waits for.
+const background = { background: z.literal(true).optional() };
 const empty = () => z.strictObject({});
 // Data-model §2 `objectFormat`: SHA-1 and SHA-256 object IDs in lowercase hex.
 const ObjectId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
@@ -323,7 +326,7 @@ const Commit = op(
     ),
 );
 // Feature 004 contract Δ12: `scope` names one row, and the review covers it and its nested rows.
-const ReviewSubmodules = op("reviewSubmodules", snapshot, z.strictObject({ snapshotId: Identifier, scope: z.strictObject({ path: Text.min(1) }).optional() }));
+const ReviewSubmodules = op("reviewSubmodules", { ...snapshot, ...background }, z.strictObject({ snapshotId: Identifier, scope: z.strictObject({ path: Text.min(1) }).optional() }));
 const UpdateSubmodules = op("updateSubmodules", snapshot, z.strictObject({ submoduleReviewToken: Identifier, start: z.literal(true), confirmHosts: z.literal(true).optional() }));
 const Cancel = op("cancel", {}, z.strictObject({ operationId: Identifier }));
 const GetOperation = op("getOperation", {}, z.strictObject({ operationId: Identifier }));
@@ -772,6 +775,9 @@ const SaveTextFile = op("saveTextFile", {}, SaveTextFilePayload);
 // Feature 018 contract Δ1: the renderer names only the repository. It sends no program, folder, or argument.
 const OpenTerminal = op("openTerminal", { repositoryId: Identifier }, empty());
 const OpenRepositoryFolder = op("openRepositoryFolder", { repositoryId: Identifier }, empty());
+// Feature 018 contract Δ1 and Δ3: the renderer never sends a URL. The shell opens only the URL of the service answer.
+const ReviewPullRequest = op("reviewPullRequest", { repositoryId: Identifier }, ReviewPullRequestRequest);
+const OpenPullRequest = op("openPullRequest", { repositoryId: Identifier }, ReviewPullRequestRequest);
 // Feature 018 contract Δ3 and data-model §2.
 const ReadToolSettings = op("readToolSettings", {}, empty());
 const SetTerminal = op("setTerminal", {}, SetTerminalPayload);
@@ -787,7 +793,7 @@ const ReadBisect = op("readBisect", snapshot, empty());
 // Feature 023 contract Δ2 `readRebaseRange`: the base commit of the range.
 const ReadRebaseRange = op("readRebaseRange", snapshot, z.strictObject({ base: ObjectId }));
 // Feature 022 contract Δ3 `listRemotes`: the snapshot target and an empty payload.
-const ListRemotes = op("listRemotes", snapshot, empty());
+const ListRemotes = op("listRemotes", { ...snapshot, ...background }, empty());
 // Feature 026 data-model §1. The service refuses the text with UNSUPPORTED_FILTER_TEXT, as 002 does, so the schema takes any nonempty string.
 const SearchScope = z
   .discriminatedUnion("kind", [z.strictObject({ kind: z.literal("commit"), viewId: Identifier, oid: ObjectId }).meta({ title: "SearchCommitScope" }), z.strictObject({ kind: z.literal("workingTree") }).meta({ title: "SearchWorkingTreeScope" })])
@@ -975,6 +981,8 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   SearchFiles,
   ReadWorkingFile,
   ReadCompareChanges,
+  ReviewPullRequest,
+  OpenPullRequest,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -1020,6 +1028,8 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   SetTerminal,
   // Feature 027 contract Δ2.
   SetBackgroundFetch,
+  // Feature 018 contract Δ3: the shell forwards it as `reviewPullRequest`.
+  OpenPullRequest,
 ]);
 
 // Contract §6 "Dismissal": without `bootstrapId`, the stored worktree path does not exist.
@@ -1115,6 +1125,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadWorkingFile,
   // Feature 016 contract Δ3.
   ReadCompareChanges,
+  // Feature 018 contract Δ1.
+  ReviewPullRequest,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -1189,9 +1201,10 @@ export const EnvironmentResult = z.strictObject({
 export type Environment = z.infer<typeof EnvironmentResult>;
 
 // Contract §3 `chooseGit`. A failed probe reports the versions that it found.
+// The shell adds `gitSaveFailed: true` here and to `Registered` when it uses a Git but could not save the choice.
 export const ChooseGitResult = z.union([
   z
-    .strictObject({ gitInstallationId: Identifier, selectedPath: ChannelPath, executablePath: ChannelPath, version: z.string(), digest: Fingerprint })
+    .strictObject({ gitInstallationId: Identifier, selectedPath: ChannelPath, executablePath: ChannelPath, version: z.string(), digest: Fingerprint, gitSaveFailed: z.boolean().optional() })
     .meta({ title: "ChooseGitSelected" }),
   z
     .strictObject({ detectedVersion: z.string().optional(), reason: GitReason.optional(), path: z.string().optional(), minimumVersion: z.string() })
@@ -1202,7 +1215,7 @@ export const ChooseGitResult = z.union([
 // `path`, `remedy`, and `outputTail` follow contract §6 "Registration bootstrap". `limit` follows contract §9 `WORKSPACE_LIMIT`.
 export const RegistrationResult = z.union([
   // `worktreeRoot` is the Git-resolved worktree root, and for WSL its UNC identity path.
-  z.strictObject({ repositoryId: Identifier, generation: Generation, worktreeKey: Fingerprint, worktreeRoot: ChannelPath }).meta({ title: "Registered" }),
+  z.strictObject({ repositoryId: Identifier, generation: Generation, worktreeKey: Fingerprint, worktreeRoot: ChannelPath, gitSaveFailed: z.boolean().optional() }).meta({ title: "Registered" }),
   z
     .strictObject({
       path: z.string().optional(),

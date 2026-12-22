@@ -24,7 +24,7 @@ import { clampPanes, headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMU
 import { connectPage, freePort, holdIpc, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
 import { copyMr, ensureMr } from "./commit-menu-fixture";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "../git/file-actions-fixtures.ts", "../git/history-diff-fixtures.ts", "./commit-menu-fixture.ts", "../../src/frontend/layout/profiles.ts"]) printOrigin(helper, import.meta.dir);
@@ -229,7 +229,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();
@@ -288,9 +288,26 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
     expect(await waitExit(s.app)).not.toBeNull();
   }
 
+  // The constrained profile shows Commit and Changes as tabs (001 plan.md "Constrained sizes"), and a hidden Changes tab is no F6 stop. The arrow key moves the tab focus, and Enter selects.
+  // The History list has the focus before the call, and F6 goes from it to the commit details.
+  const CHANGES_OPEN = "document.querySelector('[data-section=changedFiles]')?.closest('[hidden]') === null";
+  async function openChanges(c: Cdp): Promise<void> {
+    if ((await until<string | null>(c, "the layout profile", "document.querySelector('[data-profile]')?.dataset.profile ?? null", (v) => v !== null)) !== "constrained") return;
+    const tab = (name: string) => `[...document.querySelectorAll('[data-section=commitDetails] [role=tab]')].find((e) => e.textContent.trim() === ${js(name)})`;
+    if (await c.evaluate<boolean>(CHANGES_OPEN)) return;
+    await press(c, "F6");
+    await until<boolean>(c, "the focus on the Commit tab after F6", `document.activeElement === (${tab("Commit")})`, (v) => v);
+    await press(c, "ArrowRight");
+    await until<boolean>(c, "the focus on the Changes tab", `document.activeElement === (${tab("Changes")})`, (v) => v);
+    await press(c, "Enter");
+    await until<boolean>(c, "the open Changes tab", CHANGES_OPEN, (v) => v);
+  }
+
   const toCommitView = (pid: number) => uia(pid, COMMIT_VIEW, ControlType.Button, invoke);
 
-  test.skipIf(reason !== null)(
+  const shellSkip = reason === null ? shellOwnerSkip() : null;
+  if (shellSkip !== null) console.log(`SKIP ${TASK} Q11: ${shellSkip} (unverified)`);
+  test.skipIf(reason !== null || shellSkip !== null)(
     "Q11, FR-018, FR-019: Show in Explorer on a nested folder, a non-ASCII folder, and a folder link opens the parent with the item selected; a folder deleted after the status read gives the absent text and no window",
     async () => {
       const f = buildFiles(GIT!, "t060-reveal");
@@ -402,6 +419,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         for (let i = 0; i < 20 && (await s.c.evaluate<string | null>(activeRow)) !== b.oids.normal; i++) await press(s.c, "ArrowDown");
         expect(await s.c.evaluate<string | null>(activeRow)).toBe(b.oids.normal!);
         await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (6)", ACTION_WAIT_MS);
+        await openChanges(s.c);
         for (let i = 0; i < 6 && (await s.c.evaluate<Active>(ACTIVE)).section !== "changedFiles"; i++) await press(s.c, "F6");
         expect((await s.c.evaluate<Active>(ACTIVE)).section).toBe("changedFiles");
         const header = `document.querySelector('[data-section=historyDiff] [data-slot=diff-header]')?.textContent ?? ''`;
@@ -454,6 +472,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         for (let i = 0; i < 5 && (await s.c.evaluate<string | null>(activeRow)) !== oid; i++) await press(s.c, "ArrowDown");
         expect(await s.c.evaluate<string | null>(activeRow)).toBe(oid);
         await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (1)", ACTION_WAIT_MS);
+        await openChanges(s.c);
         for (let i = 0; i < 6 && (await s.c.evaluate<Active>(ACTIVE)).section !== "changedFiles"; i++) await press(s.c, "F6");
         // Pierre renders the rows in the shadow root of its host. Each overflow-auto element in the diff section is a candidate scroll container.
         const probe = `(() => {
@@ -1130,6 +1149,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         for (let i = 0; i < 20 && (await s.c.evaluate<string | null>(activeRow)) !== f.moved; i++) await press(s.c, "ArrowDown");
         expect(await s.c.evaluate<string | null>(activeRow)).toBe(f.moved);
         await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (2)", ACTION_WAIT_MS);
+        await openChanges(s.c);
         for (let i = 0; i < 6 && (await s.c.evaluate<Active>(ACTIVE)).section !== "changedFiles"; i++) await press(s.c, "F6");
         expect((await s.c.evaluate<Active>(ACTIVE)).section).toBe("changedFiles");
         const tree = `document.querySelector('[data-section=changedFiles] [role=tree]')`;
@@ -1266,6 +1286,8 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       const s = await session("t120-stage", f.sup);
       try {
         await toCommitView(s.app.pid);
+        // The `edit` row comes with the submodule work read, after the rows of the status read. It moves the other rows.
+        await until<boolean>(s.c, "the edit row", `!!(${changesRow("edit")})`, (v) => v, ACTION_WAIT_MS);
         await focusOn(s.c, `document.querySelector('[data-file-tree=changes] [role=treeitem]')`, "the first Changes row");
         await press(s.c, "Home");
         for (let i = 0; i < 8 && !(await s.c.evaluate<boolean>(`document.activeElement === (${changesRow("sub")})`)); i++) await press(s.c, "ArrowDown");
@@ -1310,5 +1332,36 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       }
     },
     caseTimeout(40),
+  );
+
+  // 004 T188: Update submodules would move a submodule that is ahead back to its recorded commit.
+  test.skipIf(reason !== null)(
+    "004 T188: with one submodule ahead of its recorded commit and two behind it, the submodule notice counts only the two behind",
+    async () => {
+      const root = fixtureDir("t188-notice");
+      const lib = join(root, "lib");
+      const sup = join(root, "super");
+      for (const dir of [lib, sup]) {
+        mkdirSync(dir);
+        git(dir, ["init", "-q", "-b", "main"]);
+      }
+      const old = commitIn(lib, "t188 one");
+      commitIn(lib, "t188 two");
+      for (const path of ["ahead", "behind-a", "behind-b"]) git(sup, [...FILE_ALLOW, "submodule", "add", "-q", "--", lib, path]);
+      git(sup, ["commit", "-q", "--no-verify", "-m", "t188 submodules"]);
+      commitIn(join(sup, "ahead"), "t188 three");
+      for (const path of ["behind-a", "behind-b"]) git(join(sup, path), ["switch", "-q", "--detach", old]);
+      // git-status(1) porcelain v2: `SC..` marks each checked-out commit that is not the recorded one.
+      expect(git(sup, ["status", "--porcelain=v2", "-z"]).split("\0").filter((r) => r !== "").map((r) => [r.split(" ")[2], r.split(" ").at(-1)])).toEqual([["SC..", "ahead"], ["SC..", "behind-a"], ["SC..", "behind-b"]]);
+      const s = await session("t188-notice", sup);
+      try {
+        // SubmoduleNotice.tsx keeps a moved submodule out of the count until the relation read answers. One read answers all, so the first text is the final one.
+        const text = await until<string | null>(s.c, "the submodule notice", "document.querySelector('[data-slot=submodule-notice] > span:not([data-icon])')?.textContent ?? null", (v) => v !== null, ACTION_WAIT_MS);
+        expect(text).toBe("Some submodules are not initialized or not at their recorded commit. Count: 2.");
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(12),
   );
 });

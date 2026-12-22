@@ -89,9 +89,10 @@ import type { TrustAction } from "../../contracts/channel";
 import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
 import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
 import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
-import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
+import { headPullRequest, usePullRequests } from "../tools/pull-request";
+import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, SETTING_NOT_SAVED_TEXT, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
 import { folderName, RepositorySwitcher } from "./RepositorySwitcher";
-import { hasMarkers, RecoveryMarkers, unsupportedGitText } from "../boot/BootView";
+import { GIT_NOT_SAVED_TEXT, gitSaveFailed, hasMarkers, RecoveryMarkers, unsupportedGitText } from "../boot/BootView";
 import { COUNTS_TOOLTIP, isTrackingList, trackingLabels, type TrackingEntry, type TrackLabel } from "../state/tracking";
 import { ConflictConfirm, ConflictRow, type ConflictRowProps } from "../sync/ConflictActions";
 import { ForcePushConfirm } from "../sync/ForcePushConfirm";
@@ -215,6 +216,8 @@ export type WorkbenchBridge = RequestBridge &
     | "saveTextFile"
     | "openTerminal"
     | "openRepositoryFolder"
+    | "reviewPullRequest"
+    | "openPullRequest"
     | "readToolSettings"
     | "setTerminal"
     | "setBackgroundTarget"
@@ -317,6 +320,8 @@ export type SubmodulePane = { reader: SubmoduleReader; work: WorkRead | null; ch
 export type CommitActions = {
   ignore: IgnoreStore;
   onBlame(entry: ChangeEntry): void;
+  /** The `blameLineRef` of the shown comparison. */
+  blameLine: RefObject<(() => number) | null>;
   onOpenSubmodule(path: string): void;
   submoduleReason(pathBytes: string): string | null;
 };
@@ -335,6 +340,8 @@ export type WorkbenchProps = {
   session?: number;
   /** Runs `chooseGit` and reads the environment again. It resolves with the `chooseGit` response. */
   onSelectGit?(): Promise<BridgeResponse>;
+  /** The start view chose a Git that the shell could not save. */
+  gitSaveFailed?: boolean;
   /** Each `getEnvironment` response that the workbench reads again. */
   onEnvironment?(response: BridgeResponse): void;
   /** The Windows text scale factor (plan.md "Windows text size"). */
@@ -682,7 +689,7 @@ export function ChangesPaneMount({ state, requests, profile, density, textScale,
 const PatchPool = lazy(() => import("../changes/PatchPool"));
 
 /** The T134 comparison view of the selected entry, with the T145 hunk controls in its heading. */
-export function ComparisonViewMount({ state, requests, staging, workbench, onStatus, askTrust, submodules, fileTools }: WorkbenchPaneProps) {
+export function ComparisonViewMount({ state, requests, staging, workbench, onStatus, askTrust, submodules, fileTools, commitActions }: WorkbenchPaneProps) {
   const { entry, target, comparison } = shownComparison(state, staging);
   const response = entry !== null && state.comparison?.entryId === entry.entryId ? state.comparison : null;
   const file = entry === null ? null : `${entry.category}:${entry.pathBytes}`;
@@ -806,6 +813,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
       controls={controls}
       hunkAction={hunkAction}
       anchor={anchor}
+      blameLineRef={commitActions?.blameLine}
       notice={failed === null ? undefined : <FileFailure response={failed} />}
     />
   );
@@ -977,7 +985,7 @@ class HelpBoundary extends Component<{ name: string; onClose(): void; children: 
   }
 }
 
-export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryView, environment: given = null, restored, restoreProgress, session = 0, onSelectGit, onEnvironment, textScale = 1, drafts: givenDrafts, spelling: givenSpelling, clock, backgroundFetch = null }: WorkbenchProps) {
+export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryView, environment: given = null, restored, restoreProgress, session = 0, onSelectGit, gitSaveFailed: startGitUnsaved = false, onEnvironment, textScale = 1, drafts: givenDrafts, spelling: givenSpelling, clock, backgroundFetch = null }: WorkbenchProps) {
   // plan.md "Required visible states", Recovery statement: the statement stays until the next `refresh: true` read or another repository.
   const [recovery, setRecovery] = useState<{ repositoryId: string; statement: RecoveryStatement } | null>(null);
   // Contract §11 "Distro start": a registration, restore, or marker dismissal in phase `wsl-starting`, until its response. No event marks the probe end.
@@ -1040,7 +1048,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       requests.readsSettled,
     );
     const store = createWorkbench({
-      bridge: { readBranches: (target, onProgress) => bridge.readBranches(target, onProgress), listRemotes: (target, onProgress) => bridge.listRemotes(target, onProgress) },
+      bridge: { readBranches: (target, onProgress) => requests.review(target, (t) => bridge.readBranches(t, onProgress)), listRemotes: (target, onProgress) => bridge.listRemotes(target, onProgress) },
       target: requests.target,
       mutationEnded: requests.mutationEnded,
       refreshHistory: () => void view!.refresh(),
@@ -1097,10 +1105,13 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       () => view.getState().view?.viewId ?? null,
       (oid, ref) => commitMatch.current(oid, ref),
     );
-    // The repository-level action surfaces get this bridge. Its reviews go through `Requests.review` (003 plan.md D12, contract §9).
+    // The repository-level action surfaces get this bridge. Its reviews, and the reads that no new generation starts again, go through `Requests.review` (003 plan.md D12, contract §9).
     const actionBridge: WorkbenchBridge = Object.assign(Object.create(bridge) as WorkbenchBridge, {
       reviewWorkbench: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewWorkbench(t, payload, onProgress))) as WorkbenchBridge["reviewWorkbench"],
       reviewSync: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewSync(t, payload, onProgress))) as WorkbenchBridge["reviewSync"],
+      readWorktrees: ((target, onProgress) => requests.review(target, (t) => bridge.readWorktrees(t, onProgress))) as WorkbenchBridge["readWorktrees"],
+      readCommitIdentity: ((target, onProgress) => requests.review(target, (t) => bridge.readCommitIdentity(t, onProgress))) as WorkbenchBridge["readCommitIdentity"],
+      readCommitTemplate: ((target, payload, onProgress) => requests.review(target, (t) => bridge.readCommitTemplate(t, payload, onProgress))) as WorkbenchBridge["readCommitTemplate"],
     });
     return { bridge, requests, historyView: view, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge };
   });
@@ -1253,6 +1264,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // A trust failure or a copy failure. It shows in the first live element of the status bar until the next notice or repository.
   const [notice, setNotice] = useState<ReactNode>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [gitUnsaved, setGitUnsaved] = useState(startGitUnsaved);
   const [paneStatus, showPaneStatus] = useState<{ text: string; conflicted?: string } | null>(null);
   // `conflicted` names the file of a text that asks for Mark resolved.
   const setPaneStatus = (text: string | null, conflicted?: string) => {
@@ -1528,7 +1540,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     const { read, followed } = requests.refresh();
     submoduleUpdate.refreshed(read, followed);
     void followed.then(() => {
-      if (requests.state().repository?.repositoryId === id) store.readRemotes();
+      if (requests.state().repository?.repositoryId === id) store.readRemotes({ background: true });
     });
   });
   const selectCommit = useLatest((oid: string) => historyView.goToOid(oid));
@@ -1572,6 +1584,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       store.setParents(parents);
       setRefusal(null);
       setSaveFailed(false);
+      setGitUnsaved(gitSaveFailed(response));
       setRecovery(null);
       requests.open(response.result);
     } else setRefusal(response);
@@ -1586,7 +1599,10 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       setRestoring(false);
       endStart(response);
       // A repository that the user opened during the restore wins.
-      if (requests.state().repository === null) registered(response);
+      if (requests.state().repository !== null) return;
+      registered(response);
+      // This registration follows the choice in the start view, so it does not end its notice.
+      if (startGitUnsaved) setGitUnsaved(true);
     });
     return () => void (current = false);
   }, [restored, requests]);
@@ -1663,7 +1679,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     const target = requests.target();
     if (target === null) return;
     const seq = ++trackingSeq.current;
-    void bridge.readTracking(target).then((response) => {
+    void requests.review(target, (t) => bridge.readTracking(t)).then((response) => {
       if (seq !== trackingSeq.current) return;
       const list = response.state === "succeeded" && isTrackingList(response.result) ? response.result : null;
       const failure = list !== null ? null : response.state === "succeeded" ? unknownReadText("Counts") : `Counts did not load: ${response.code ?? response.state}.`;
@@ -1701,7 +1717,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   async function setDefaultPullAction(action: DefaultPullAction) {
     const response = await bridge.setDefaultPullAction({ action });
     if (response.state === "succeeded") setSyncSettings(settingsOf(response));
-    else setNotice(codeText("Set default action did not complete: ", response.code ?? response.state));
+    else setNotice(response.code === "SETTINGS_NOT_SAVED" ? SETTING_NOT_SAVED_TEXT : codeText("Set default action did not complete: ", response.code ?? response.state));
   }
 
   // plan.md "Stored drafts": after each registration result, the page reads the stored draft of that worktree.
@@ -1913,10 +1929,11 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // Feature 005 spec FR-054: Blame of a Commit view row opens in History. Escape and Back return to that row.
   const blameReturn = useRef<{ pathBytes: string; category: ChangeEntry["category"] } | null>(null);
   const focusReturn = useRef<{ pathBytes: string; category: ChangeEntry["category"] } | null>(null);
+  const blameLine = useRef<(() => number) | null>(null);
   function blameEntry(entry: ChangeEntry) {
-    const w = requests.state().workspace;
+    const { workspace: w, selection } = requests.state();
     if (w === null || w.head.state === "unborn") return;
-    inspection.openBlame({ source: { snapshotId: w.snapshotId, entryId: entry.entryId }, path: entry.path, oid: w.head.oid });
+    inspection.openBlame({ source: { snapshotId: w.snapshotId, entryId: entry.entryId }, path: entry.path, oid: w.head.oid }, selection?.entryId === entry.entryId ? blameLine.current?.() : undefined);
     blameReturn.current = { pathBytes: entry.pathBytes, category: entry.category };
     store.setView(viewKey, "history");
   }
@@ -2125,6 +2142,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // A canceled selection keeps the current Git and shows nothing (contract §3 `chooseGit`).
   async function selectGit() {
     const response = await onSelectGit?.();
+    if (response?.state === "succeeded") setGitUnsaved(gitSaveFailed(response));
     if (response !== undefined && response.state !== "succeeded" && response.state !== "canceled") setNotice(unsupportedGitText(response.code, response.result) ?? codeText("Select Git did not complete: ", responseCode(response)));
   }
 
@@ -2354,6 +2372,24 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       rebase.open({ oid, title, opener });
     });
   };
+
+  // Feature 018 plan.md D6. The full text stays in the tooltip when the status bar cuts it.
+  const pullRequests = usePullRequests({
+    bridge,
+    repositoryId,
+    onNotice: (text) => {
+      if (!leftRepository())
+        setNotice(
+          text === null ? null : (
+            <TextTooltip text={text}>
+              <span className="select-text">{text}</span>
+            </TextTooltip>
+          ),
+        );
+    },
+    onRefusal: setPaneStatus,
+  });
+  const headPull = headPullRequest(currentHead, branchName, pullRequests);
   const branches = useBranchActions({
     bridge: actionBridge,
     askTrust,
@@ -2385,6 +2421,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       rebase.yieldDock(() => branches.closePanel());
     },
     onCompare: openComparison,
+    pullRequests,
   });
   // Feature 017 plan.md D1 to D4: the tag menu of a sidebar tag row and its actions. Spec FR-017: only a running mutation blocks them.
   const tagActions = useTagActions({ bridge: actionBridge, askTrust, target: requests.target, repositoryId, running: waiting, onOperation: setOperation, onNotice: setNotice, workbench: store, sync, shownHistory });
@@ -2781,6 +2818,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     commitActions: {
       ignore,
       onBlame: blameEntry,
+      blameLine,
       onOpenSubmodule: openSubmodule,
       submoduleReason: (pathBytes) => openSubmoduleReason(submoduleUpdate.rows, pathBytes, parents.length),
     },
@@ -2851,7 +2889,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         </div>
         <div data-section="composer" tabIndex={-1} className="min-h-0 overflow-auto border-t border-divider p-2" style={{ gridArea: "tray" }}>
           <CommitTray
-            bridge={bridge}
+            bridge={actionBridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
             snapshotId={workspace?.snapshotId ?? null}
             worktreeKey={worktreeKey}
@@ -3335,7 +3373,11 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                 }
                 onOpenTerminal={repositoryId === null ? undefined : () => void openTool("openTerminal", { repositoryId })}
                 onOpenInExplorer={repositoryId === null ? undefined : () => void openTool("openRepositoryFolder", { repositoryId })}
-                onOpenChange={onMenuOpen("repository")}
+                pullRequest={headPull}
+                onOpenChange={(open, details) => {
+                  onMenuOpen("repository")(open, details);
+                  if (open) headPull?.check();
+                }}
                 finalFocus={finalFocus}
               />
               <MenubarMenu onOpenChange={onMenuOpen("view")}>
@@ -3559,6 +3601,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           <div hidden={mainPanel !== null || view === "settings"} className="contents">
             {refusal === null ? null : <RepositoryRefused code={responseCode(refusal)} result={refusal.result as RegistrationResult | undefined} onOpenRepository={() => void openRepository()} />}
             {saveFailed ? <SaveFailedNotice /> : null}
+            {gitUnsaved ? <p role="status">{GIT_NOT_SAVED_TEXT}</p> : null}
             {state.repository === null ? (
               restoring ? (
                 <Loading hasContent={false} refreshing={false} />

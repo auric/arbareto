@@ -111,6 +111,30 @@ describe("FR-023: Back and Forward keys and pointer buttons", () => {
     expect(selected(view)).toBe(oid(1));
   });
 
+  test("a Refresh during the load of Back keeps the focus on the list and on the Back button (track 41)", async () => {
+    for (const from of ["list", "Back"] as const) {
+      const { fake, view, list, host } = await mountNav({ ...BASE, total: 5000, hold: { load: true } });
+      await act(async () => {
+        view.select(oid(4000), 4000);
+        view.select(oid(1), 1);
+      });
+      const target = from === "list" ? list : button(host, "Back")!;
+      target.focus();
+      if (from === "list") await press(list, "ArrowLeft", { altKey: true });
+      else await click(target);
+      expect(fake.held()).toBe(1);
+      await act(async () => void view.refresh());
+      for (let i = 0; i < 10 && (fake.held() > 0 || selected(view) !== oid(4000)); i++) {
+        await act(async () => fake.release());
+        await settle();
+      }
+      expect(selected(view)).toBe(oid(4000));
+      expect(target.isConnected).toBe(true);
+      expect(document.activeElement).toBe(target);
+      await unmountAll();
+    }
+  });
+
   test("the Back and Forward buttons name their keys and are unavailable at their ends", async () => {
     const { view, host } = await mountNav(BASE);
     const back = button(host, "Back")!;

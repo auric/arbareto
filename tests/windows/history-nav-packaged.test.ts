@@ -13,7 +13,7 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { close, ControlType, expand, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts"]) printOrigin(helper, import.meta.dir);
@@ -96,11 +96,11 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // The installed package does not hold feature 019, so the cases run only on an app-folder copy.

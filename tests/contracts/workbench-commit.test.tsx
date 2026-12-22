@@ -427,6 +427,19 @@ describe("multi-select and multi-file actions (FR-034 to FR-036, FR-038 to FR-04
     expect(text(document.querySelector("footer")!)).toContain("Stage files did not start: One action covers at most 10,000 files and 512 MiB of working files.");
   });
 
+  test("a file that changes on disk before Stage or Unstage shows the stale text in place of the code (track 41)", async () => {
+    const double = await openCommitView(createWorld({ entries: [entry("unstaged", "a.ts", ".M"), entry("staged", "b.ts", "M.")] }));
+    for (const [name, direction] of [["Stage all changes", "stage"], ["Unstage all", "unstage"]] as const) {
+      await click(button(name));
+      expect((double.pending("applyFiles")!.args[1] as { direction: string }).direction).toBe(direction);
+      await act(async () => double.pending("applyFiles")!.resolve({ requestId: fixtureId(0x5ff), state: "rejected", code: "STALE_SELECTION" }));
+      await settle();
+      const footer = text(document.querySelector("footer")!);
+      expect(footer).toContain("The files changed after the status read. Arbareto changed nothing. Check the changes, then try again.");
+      expect(footer).not.toContain("STALE_SELECTION");
+    }
+  });
+
   // Feature 005 plan.md D20 "Refusal texts": the named entry's facts choose the text, never the reason alone.
   test("a refused set names a gitlink with the D20 text, an untracked nested repository with the 001 text, and submodule-unborn with its text (005 FR-080)", async () => {
     const gone = { ...entry("unstaged", "gone", ".D"), submodule: "SC..", modes: ["160000", "160000", "000000"] } as ChangeEntry;
@@ -672,9 +685,9 @@ describe("Untracked menu and ignore items (FR-045, FR-046, plan D9)", () => {
 const PATCH = ["diff --git a/f.ts b/f.ts", "index 1..2 100644", "--- a/f.ts", "+++ b/f.ts", "@@ -1,4 +1,5 @@", " a", "-b", "+B", "+C", " d", " e", "@@ -10,2 +11,3 @@", " x", "+y", " z", ""].join("\n");
 const hunk = (ordinal: number, oldStart: number, oldCount: number, newStart: number, newCount: number) => ({ hunkId: fixtureId(0x700 + ordinal), ordinal, oldStart, oldCount, newStart, newCount, digest: String(ordinal).repeat(64) });
 
-async function shownDiff(category: "unstaged" | "staged" = "unstaged", patch = PATCH, hunks = [hunk(0, 1, 4, 1, 5), hunk(1, 10, 2, 11, 3)], fileChange: Comparison["fileChange"] = "modified") {
-  const file = entry(category, "f.ts", category === "staged" ? "M." : ".M");
-  const world = createWorld({ entries: [file] });
+async function shownDiff(category: "unstaged" | "staged" = "unstaged", patch = PATCH, hunks = [hunk(0, 1, 4, 1, 5), hunk(1, 10, 2, 11, 3)], fileChange: Comparison["fileChange"] = "modified", xy = category === "staged" ? "M." : ".M", others: ChangeEntry[] = []) {
+  const file = entry(category, "f.ts", xy);
+  const world = createWorld({ entries: [file, ...others] });
   world.answers.readComparison = (args) => {
     const payload = args[1] as { snapshotId: string; entryId: string };
     return succeeded({
@@ -935,6 +948,42 @@ describe("line selection (FR-041 to FR-044, contract Δ4)", () => {
     expect(pierre.lines).toEqual({ start: 2, side: "deletions", end: 2 });
     await press(diffBody(), "ArrowDown", { shiftKey: true });
     expect(button("Stage 2 lines (S)")).not.toBeNull();
+  });
+
+  // 005 FR-053: Blame shows HEAD, so only an old side that equals HEAD names a line of it.
+  const ADDED = ["diff --git a/f.ts b/f.ts", "index 1..2 100644", "--- a/f.ts", "+++ b/f.ts", "@@ -5,0 +7,2 @@", "+x", "+y", ""].join("\n");
+  /** Selects Blame in the row menu of `path`, answers 12 lines, and gives the selected line. */
+  async function blamedLine(double: Awaited<ReturnType<typeof shownDiff>>["double"], section: string, path: string) {
+    await contextMenu(item(section, path));
+    await click(menuItems().find((i) => itemLabel(i) === "Blame")!);
+    const oid = "c".repeat(40);
+    const commit = { oid, author: b64("Ann"), authorMail: b64("<a@example.invalid>"), authorTime: 0, authorTz: "+0000", summary: b64("s"), previous: null, filenameBytes: b64(path), shallow: false };
+    const group = { commit: 0, origStart: 1, finalStart: 1, count: 12, ignored: false, unblamable: false };
+    await answer(double.pending("readBlame"), succeeded({ blameId: fixtureId(0x9001), commit: oid, pathBytes: b64(path), content: b64("l\n".repeat(12)), lines: 12, ignoreList: "none", groups: [group], commits: [commit] }));
+    return document.querySelector<HTMLElement>('[data-slot="blame-view"] [aria-selected="true"]')!.dataset.line;
+  }
+  for (const [name, category, xy, range, line, patch, hunks] of [
+    ["the topmost selected line", "staged", "M.", { start: 11, side: "additions", end: 4, endSide: "additions" }, 3],
+    ["the next HEAD line for an added line", "staged", "M.", { start: 2, side: "additions", end: 2 }, 3],
+    ["the HEAD line of an unstaged diff without a staged change", "unstaged", ".M", { start: 3, side: "deletions", end: 3 }, 3],
+    ["the first line of the selected hunk", "unstaged", ".M", null, 10],
+    ["line 1 for an unstaged diff with a staged change, whose old side is the index", "unstaged", "MM", { start: 3, side: "deletions", end: 3 }, 1],
+    // Git names line 5 as the line before the empty old side.
+    ["the HEAD line after the position of a hunk that only adds lines", "staged", "M.", { start: 7, side: "additions", end: 7 }, 6, ADDED, [hunk(0, 5, 0, 7, 2)]],
+  ] as const)
+    test(`Blame opens at ${name} (track 41)`, async () => {
+      const { double } = await shownDiff(category, patch, hunks && [...hunks], undefined, xy);
+      if (range !== null) await act(async () => pierre.onLines!(range));
+      else for (let i = 0; i < 2; i++) await click(button("Next hunk", commitView()!));
+      await settle();
+      expect(await blamedLine(double, category === "staged" ? "Staged" : "Changes", "f.ts")).toBe(String(line));
+    });
+
+  test("Blame of a row that the diff does not show opens at line 1, not at the line of the shown file (track 41)", async () => {
+    const { double } = await shownDiff("staged", PATCH, undefined, undefined, "M.", [entry("staged", "g.ts", "M.")]);
+    await act(async () => pierre.onLines!({ start: 11, side: "additions", end: 11 }));
+    await settle();
+    expect(await blamedLine(double, "Staged", "g.ts")).toBe("1");
   });
 
   test("U unstages selected lines of a staged diff, and a staged new file refuses with new-file", async () => {

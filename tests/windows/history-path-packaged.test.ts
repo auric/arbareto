@@ -13,9 +13,9 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, freePort, keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -84,7 +84,20 @@ const historyList = `document.querySelector('[data-history-list]')`;
 const selectedRow = `(document.querySelector('[data-history-list] [role=option][aria-selected=true]')?.dataset.rowId ?? null)`;
 const headRow = `(document.querySelector('[data-history-list] [role=option] .badge')?.closest('[role=option]')?.dataset.rowId ?? null)`;
 // The commit rows of the History list. The Working directory and Index rows have no object ID.
-const commitRows = `[...document.querySelectorAll('[data-history-list] [role=option]')].map((e) => e.dataset.rowId).filter((id) => /^[0-9a-f]{40}$/.test(id ?? ''))`;
+// The list draws only the rows near the shown part, so one pass scrolls from the top to the end. The position keeps a double row visible.
+const commitRows = `(async () => {
+  const list = ${historyList};
+  const rows = new Map();
+  const start = list.scrollTop;
+  for (let top = 0; ; top += list.clientHeight / 2) {
+    list.scrollTop = top;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    for (const e of list.querySelectorAll('[role=option]')) rows.set(e.getAttribute('aria-posinset'), e.dataset.rowId);
+    if (top + list.clientHeight >= list.scrollHeight) break;
+  }
+  list.scrollTop = start;
+  return [...rows.values()].filter((id) => /^[0-9a-f]{40}$/.test(id ?? ''));
+})()`;
 const CHIP = `document.querySelector('[data-slot=path-chip] [role=note]')`;
 const chipLabel = `(${CHIP})?.getAttribute('aria-label') ?? null`;
 // CommitChanges.tsx `rowName`: "<name>, <status word>".
@@ -155,11 +168,11 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // The installed 0.1.5 package does not hold feature 014, so the cases run only on an app-folder copy.
@@ -534,13 +547,12 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
     test.skipIf(scaleReason !== null)(`SC-008 at text size ${target}%: the chip, its clear button, and the T, F, and H items lie inside the window`, async () => {
       const w = build(`scale-${target}`);
       const s = await session(`scale-${target}`, w);
-      const inside = `const inside = (e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; };`;
       try {
         await assertTextScale(s.c, `${TASK} history path SC-008 ${target}%`, target);
         await toFile(s, w.c5, "a.txt");
         await press(s.c, "f");
         await until<string | null>(s.c, "the chip", chipLabel, (v) => v === "File: a.txt");
-        const chip = await s.c.evaluate<unknown>(`(() => { ${inside} const p = document.querySelector('[data-slot=path-chip]'); return { chip: inside(p), button: inside(p.querySelector('button')) }; })()`);
+        const chip = await s.c.evaluate<unknown>(`(() => { ${INSIDE_WINDOW} const p = document.querySelector('[data-slot=path-chip]'); return { chip: inside(p.getBoundingClientRect()), button: inside(p.querySelector('button').getBoundingClientRect()) }; })()`);
         expect(chip).toEqual({ chip: true, button: true });
         await press(s.c, "F10", MOD.Shift);
         await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
@@ -549,7 +561,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
           for (let i = 0; i < 30 && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== label; i++) await press(s.c, "ArrowDown");
           await until<string | null>(s.c, `the focus on ${label}`, FOCUSED_ITEM, (v) => v === label);
           await settle(s.c);
-          if (!(await s.c.evaluate<boolean>(`(() => { ${inside} return inside(document.activeElement.closest('[role=menuitem]')); })()`))) outside.push(label);
+          if (!(await s.c.evaluate<boolean>(`(() => { ${INSIDE_WINDOW} return inside(document.activeElement.closest('[role=menuitem]').getBoundingClientRect()); })()`))) outside.push(label);
         }
         expect({ target, outside }).toEqual({ target, outside: [] });
         await press(s.c, "Escape");

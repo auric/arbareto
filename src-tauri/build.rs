@@ -107,6 +107,8 @@ const COMMANDS: &[&str] = &[
     "search_files",
     "read_working_file",
     "read_compare_changes",
+    "review_pull_request",
+    "open_pull_request",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

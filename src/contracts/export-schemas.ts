@@ -91,6 +91,7 @@ import {
   SyncSettingsResult,
 } from "./envelope";
 import { OpenRepositoryFolderResult, OpenTerminalResult, ToolSettings } from "./tools";
+import { OpenPullRequestResult, ReviewPullRequestResult } from "./pull-request";
 
 // Contract §1 "Schemas": `bun run export:schemas` writes these files, and `--check` refuses a stale one.
 // `src-tauri/build.rs` generates serde types from the files of the schemas that the shell reads.
@@ -182,6 +183,8 @@ export const EXPORTED = {
   "open-terminal-result": OpenTerminalResult,
   "open-repository-folder-result": OpenRepositoryFolderResult,
   "tool-settings-result": ToolSettings,
+  "review-pull-request-result": ReviewPullRequestResult,
+  "open-pull-request-result": OpenPullRequestResult,
   // Feature 026 contract Δ1 and Δ2.
   "search-files-result": SearchFilesResult,
   "read-working-file-result": ReadWorkingFileResult,

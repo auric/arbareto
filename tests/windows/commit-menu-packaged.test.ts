@@ -15,9 +15,9 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -112,7 +112,6 @@ const statusTexts = `[...(document.querySelector('[data-slot=status-region] foot
 const GROUP_LABELS = `[...((${MENU})?.querySelectorAll('[data-slot=dropdown-menu-group]') ?? [])].map((g) => [...g.querySelectorAll('[role=menuitem]')].map((i) => i.querySelector('[data-slot=menu-label]')?.textContent ?? null))`;
 // Every item has its icon (plan.md D1).
 const ICONS = `[...((${MENU})?.querySelectorAll('[role=menuitem]') ?? [])].map((i) => !!i.querySelector('[data-slot=menu-icon] svg'))`;
-const inside = `const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;`;
 
 const FACTS = `(() => {
   const text = (e) => (e?.textContent ?? '').trim().slice(0, 300);
@@ -227,11 +226,11 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, the uninstall entry names the app.
@@ -392,7 +391,7 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
         const place = async (path: string) => {
           await settle(s.c);
           const geometry = await s.c.evaluate<{ menu: { left: number; right: number; top: number; bottom: number }; window: { width: number; height: number }; inside: boolean; items: { label: string | null; inside: boolean }[] }>(
-            `(() => { ${inside} const m = ${MENU}; const b = m.getBoundingClientRect(); return { menu: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, window: { width: innerWidth, height: innerHeight }, inside: inside(b), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`,
+            `(() => { ${INSIDE_WINDOW} const within = (a, b) => a.top >= b.top && a.bottom <= b.bottom; const m = ${MENU}; const b = m.getBoundingClientRect(); return { menu: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, window: { width: innerWidth, height: innerHeight }, inside: inside(b), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => (i.scrollIntoView({ block: 'center' }), { label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) && within(i.getBoundingClientRect(), m.getBoundingClientRect()) })) }; })()`,
           );
           console.log(`GEOMETRY ${TASK}: ${path} ${js(geometry)}`);
           expect({ path, inside: geometry.inside, outside: geometry.items.filter((i) => !i.inside).map((i) => i.label) }).toEqual({ path, inside: true, outside: [] });
@@ -485,7 +484,13 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
           await emulate(s.c, scheme);
           expect({ scheme, unnamed: await unnamed(s.c, MENU) }).toEqual({ scheme, unnamed: [] });
           expect({ scheme, focus: focusVisible(await s.c.poll(FOCUS_STYLE, focusVisible, KEY_WAIT_MS)) }).toEqual({ scheme, focus: true });
-          await contrast(s.c, scheme, GROUPS.flat().map((item) => [`menu item ${item}`, label(item)] as [string, string]));
+          // The menu scrolls in a small window, and the capture holds only the shown items.
+          // `nearest` can stop a part of a pixel before the edge at 125 % scaling, so both cases use `center`.
+          for (const item of GROUPS.flat()) {
+            expect(await s.c.evaluate<boolean>(`(() => { ${INSIDE_WINDOW} const e = ${label(item)}; if (!e) return false; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); const m = (${MENU}).getBoundingClientRect(); return inside(b) && b.top >= m.top && b.bottom <= m.bottom; })()`)).toBe(true);
+            await settle(s.c);
+            await contrast(s.c, scheme, [[`menu item ${item}`, label(item)]]);
+          }
         }
         await emulate(s.c, "dark");
         await escapeToList(s);
@@ -535,7 +540,7 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
           await assertTextScale(s.c, `${TASK} SC-009 ${size}%`, size);
           const box = async (what: string, expression: string) => {
             await settle(s.c);
-            const r = await s.c.evaluate<{ inside: boolean; overflow: boolean }>(`(() => { ${inside} const e = ${expression}; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
+            const r = await s.c.evaluate<{ inside: boolean; overflow: boolean }>(`(() => { ${INSIDE_WINDOW} const e = ${expression}; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
             console.log(`GEOMETRY ${TASK}: ${size}% ${what} ${js(r)}`);
             expect({ what, ...r }).toEqual({ what, inside: true, overflow: false });
           };

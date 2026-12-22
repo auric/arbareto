@@ -53,6 +53,8 @@ const coded = (response: BridgeResponse) => {
 
 /** Spec FR-038: a refused set names the file and its reason. Another refusal gives the contract §9 code and the reason value. */
 export function filesRefusal(response: BridgeResponse, entries: readonly ChangeEntry[], label: string): string {
+  const stale = staleText(response);
+  if (stale !== null) return stale;
   const result = (response.result ?? {}) as { entryId?: unknown; reason?: unknown };
   const reason = reasonOf(response);
   if (response.code === "WORKBENCH_UNAVAILABLE" && reason === "limit") return `${label} did not start: ${LIMIT_TEXT}`;

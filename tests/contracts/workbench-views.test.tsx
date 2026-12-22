@@ -732,7 +732,7 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     });
   }
 
-  test("readBranches keeps only the newest response of the current repository generation", async () => {
+  test("readBranches keeps only the newest response, and reads once more after an answer of an older generation", async () => {
     const pending: ((response: unknown) => void)[] = [];
     let target = { repositoryId: fixtureId(1), repositoryGeneration: 1 };
     const store = createWorkbench({
@@ -754,10 +754,17 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     pending[2]!(succeeded({ entries: [entry("stale")] }));
     await settle();
     expect(store.getState().branches?.entries?.map((e) => e.name)).toEqual(["new"]);
-    store.readBranches();
-    pending[3]!({ requestId: fixtureId(0x5ff), state: "failed", code: "GIT_FAILED" });
+    expect([pending.length, store.branchesPending()]).toEqual([4, true]);
+    // The second answer shows, also when the generation moved again. Without it, the branches stay "still loading".
+    target = { repositoryId: fixtureId(1), repositoryGeneration: 3 };
+    pending[3]!(succeeded({ entries: [entry("again")] }, { repositoryGeneration: 2 }));
     await settle();
-    expect(store.getState().branches).toEqual({ repositoryId: fixtureId(1), repositoryGeneration: 2, entries: null, code: "GIT_FAILED" });
+    expect(store.getState().branches?.entries?.map((e) => e.name)).toEqual(["again"]);
+    expect([pending.length, store.branchesPending()]).toEqual([4, false]);
+    store.readBranches();
+    pending[4]!({ requestId: fixtureId(0x5ff), state: "failed", code: "GIT_FAILED" });
+    await settle();
+    expect(store.getState().branches).toEqual({ repositoryId: fixtureId(1), repositoryGeneration: 3, entries: null, code: "GIT_FAILED" });
   });
 
   // Feature 022 plan.md D14: the sidebar `listRemotes` read, with the `readBranches` rules.

@@ -14,7 +14,7 @@ import { BACKGROUND_MINUTES_MIN } from "../../src/contracts/limits";
 import { fixtureDir } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { connectPage, freePort, watchIpc, type Cdp, type IpcLog } from "./cdp";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess, type ProcessRecord } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess, type ProcessRecord } from "./installed-app";
 import type { Poller } from "./process-poller";
 import { withProbe } from "./probe-window";
 import { appCopy } from "./stash-app";
@@ -28,7 +28,7 @@ export const ACTION_WAIT_MS = 30_000;
 export const ATTEMPT_MS = BACKGROUND_MINUTES_MIN * 60_000 + 2 * 60_000;
 // The start: 6 UIA steps and the CDP connect. The end: the Job end and the process audit.
 export const START_MS = 8 * STEP_MS + ACTION_WAIT_MS + PROBE_TIMEOUT_MS;
-export const END_MS = 2 * WAIT_MS + PROBE_TIMEOUT_MS;
+export const END_MS = HOOK_LIMIT_MS;
 export const OPEN_FOLDER = "Open folder… (Ctrl+O)";
 
 // ---- plan.md "Texts" (Status line), word for word ----
@@ -345,6 +345,18 @@ export async function windowCheckControl(task: string): Promise<void> {
     console.log(`OBSERVATION ${task}: window check control: probe PID ${probe.pid}, visible windows ${found.length}, new windows seen by the watch ${fresh.length}`);
     if (found.length === 0 || fresh.length === 0) throw new Error("the window enumeration did not see the probe window");
   });
+}
+
+// ---- Network profile ----
+
+// Microsoft Learn `NetworkInformation.GetInternetConnectionProfile`. Windows PowerShell 5.1 loads WinRT types; PowerShell 7 does not.
+const PROFILE_SCRIPT = `[void][Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]; if ($null -eq [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()) { 'null' } else { 'profile' }`;
+export function connectionProfile(): "null" | "profile" {
+  const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const proc = Bun.spawnSync([powershell, "-NoProfile", "-NonInteractive", "-Command", PROFILE_SCRIPT], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
+  const out = proc.stdout.toString().trim();
+  if (proc.exitCode !== 0 || (out !== "null" && out !== "profile")) throw new Error(`the profile read exited ${proc.exitCode}: ${JSON.stringify(out)} ${proc.stderr.toString()}`);
+  return out;
 }
 
 // ---- App sessions ----

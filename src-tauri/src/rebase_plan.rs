@@ -161,6 +161,7 @@ pub(crate) mod tests {
 
     /// Each value that is no lowercase UUID. The last component of each path form is a valid plan ID.
     pub(crate) fn bad_ids(id: &str) -> Vec<String> {
+        assert_ne!(id.to_uppercase(), id, "the ID needs a letter");
         vec![
             String::new(),
             ".".into(),

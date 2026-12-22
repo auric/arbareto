@@ -11,7 +11,8 @@ import { withProbe } from "./probe-window";
 import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { holdFile, type HeldFile } from "../git/win32";
-import { appEnv, COMMIT_VIEW, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { connectPage, freePort, showReferences } from "./cdp";
+import { appEnv, COMMIT_VIEW, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { autoSetFocus, close, collapse, ControlType, descendantNames, expand, find, findLiveRegions, findWindow, focus, foregroundSkip, inputDesktopSkip, invoke, isEnabled, isSelected, MAX_CALL_MS, MAX_WAIT_MS, readText, readValue, select, setValue, UiaError, waitFocus, type Element } from "./uia";
 
 const UIA = printOrigin("./uia.ts", import.meta.dir);
@@ -237,7 +238,7 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
     const owned = new Set<OwnedProcess>();
     afterAll(() => {
       for (const app of owned) app.stop();
-    });
+    }, HOOK_LIMIT_MS);
     useFixtureRoot();
     const found = findInstalledApp();
     const live = "app" in found ? found.app : null;
@@ -281,6 +282,13 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
     const repoReason = live === null ? (found as { skip: string }).skip : GIT === null ? "Git executable absent" : null;
     if (repoReason !== null) console.log(`SKIP T241 names: ${repoReason}`);
 
+    function startWithPort(label: string): { app: OwnedProcess; port: number } {
+      const env = appEnv(fixtureDir(label), false);
+      const port = freePort();
+      env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
+      return { app: startInstalledApp(live!, env), port };
+    }
+
     // The UIA steps of the fixture cases. `tag` starts each found line.
     function steps(pid: number, tag: string) {
       const found = async (name: string, controlType?: number, body: (element: Element) => unknown = () => {}) => {
@@ -312,7 +320,7 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
         });
       };
       // Select Git, the folder picker, then the Commit view of the Working directory row.
-      const openCommitView = async (repo: string, top: string) => {
+      const openCommitView = async (repo: string, top: string, port: number) => {
         await found("Select Git", ControlType.Button, invoke);
         await found("Use this Git", undefined, invoke);
         await found(OPEN_FOLDER, undefined, invoke);
@@ -321,6 +329,13 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
         await found("Select Folder", ControlType.Button, invoke);
         // `RepositorySwitcher.tsx`: the trigger label is the folder name and the Git worktree root.
         await found(`${basename(top)}, ${top}`, ControlType.Button);
+        // A small window starts with References closed, and then no Tree exists.
+        const page = await connectPage(port, MAX_WAIT_MS);
+        try {
+          await showReferences(page, MAX_WAIT_MS);
+        } finally {
+          page.close();
+        }
         await found("References", ControlType.Tree);
         // React sets `aria-selected` after the select event, so the property changes later.
         await actUntil("Working directory, 1 working change", undefined, isSelected, select);
@@ -343,12 +358,12 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
         const silent = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: (socket) => void sockets.push(socket), data() {} } });
         fixtureGit(GIT!, repo, ["remote", "add", "origin", `git://127.0.0.1:${silent.port}/silent`]);
         const top = fixtureGit(GIT!, repo, ["rev-parse", "--show-toplevel"]).trimEnd();
-        const app = startInstalledApp(live!, appEnv(fixtureDir("t241-app"), false));
+        const { app, port } = startWithPort("t241-app");
         owned.add(app);
         const { found, actUntil, invokeEnabled, openCommitView } = steps(app.pid, "T241_NAME");
         let held: HeldFile | null = null;
         try {
-          await openCommitView(repo, top);
+          await openCommitView(repo, top, port);
           await found("Commit (Ctrl+Enter)", ControlType.Button);
           // The renderer applies the value after the call returns.
           await actUntil("Commit message", ControlType.Edit, (field) => readValue(field) === "T241 message", (field) => setValue(field, "T241 message"));
@@ -404,12 +419,12 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
       writeFileSync(join(repo, "u.txt"), "u\n");
       expect(fixtureGit(GIT!, repo, ["ls-files", "--stage", "-z"])).not.toBe(headIndex);
       const top = fixtureGit(GIT!, repo, ["rev-parse", "--show-toplevel"]).trimEnd();
-      const app = startInstalledApp(live!, appEnv(fixtureDir(`${tag}-app`), false));
+      const { app, port } = startWithPort(`${tag}-app`);
       owned.add(app);
       const s = steps(app.pid, `${tag.toUpperCase()}_NAME`);
       let held: HeldFile | null = null;
       try {
-        await s.openCommitView(repo, top);
+        await s.openCommitView(repo, top, port);
         await prepare(s);
         // A reader with GENERIC_READ and all three share modes, as Git for Windows opens the index.
         held = holdFile(join(repo, ".git", "index"), 7);

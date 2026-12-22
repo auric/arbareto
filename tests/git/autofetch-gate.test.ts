@@ -326,6 +326,42 @@ caseTest(TASK, "FR-007: a cross-instance BUSY shows no line and counts the next 
   );
 }, 120_000);
 
+// Control mutation: `done` in place of `silent` after a BUSY in `fetchEach`.
+caseTest(TASK, "FR-007: a user action that takes the slot during the gate read makes the attempt wait for the slot, not for the next interval", ["shell-double"], async () => {
+  const h = hostFor("t027-gate-slot");
+  const { clone } = fixture(h, "repo");
+  const clock = fakeClock();
+  const results: BackgroundResult[] = [];
+  const user = Promise.withResolvers<StartedReply>();
+  await withSync(
+    "t027-gate-slot",
+    async (service) => {
+      const r = await register(service, clone);
+      const review = await reviewed(service, r, { action: "fetch" });
+      let asked: ReturnType<typeof sync> | null = null;
+      // The first read of the gate starts the user Fetch. The attempt checked the slot before that read.
+      service.runner.inject.stdout = () => {
+        asked ??= sync(service, r, review.syncReviewToken);
+        return undefined;
+      };
+      service.background!.configure(ON);
+      service.background!.setTarget(r.repositoryId);
+      clock.advance(5 * MIN);
+      await until(() => service.background!.entry?.waitSlot === true, "wait for the slot", 60_000);
+      expect(results).toEqual([]);
+      // A refused user Fetch frees the slot and counts as no fetch end. The clock stays.
+      user.resolve({ busy: true });
+      expect((await asked!).code).toBe("BUSY");
+      await until(() => results.some((x) => x.outcome !== "running"), "attempt after the slot", 60_000);
+      expect(outcomes(results)).toEqual([["fetched", null]]);
+    },
+    {
+      onStarted: (frame) => (frame.background ? undefined : user.promise),
+      background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => FACTS, emit: (x) => void results.push(x) },
+    },
+  );
+}, 120_000);
+
 caseTest(TASK, "FR-026: a rejected update (`!`) makes Git exit 1, so the run fails and shows no count", ["shell-double"], async () => {
   await gateCase(
     "t027-rejected",

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 //! Feature 006 plan.md D12: `openLicenceLink` opens a catalog URL in the default browser.
+//! Feature 018 plan.md D6: the URL check of `openPullRequest`.
 
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
@@ -47,6 +48,43 @@ impl Launcher for Shell {
         // SAFETY: `initialize` succeeded on this thread.
         unsafe { CoUninitialize() }
     }
+}
+
+/// Feature 018 plan.md D6: the shell opens only `https://github.com/<owner>/<repo>/compare/<base>...<branch>?quick_pull=1`.
+pub fn is_pull_request_url(url: &str) -> bool {
+    let Some(path) = url
+        .strip_prefix("https://github.com/")
+        .and_then(|rest| rest.strip_suffix("?quick_pull=1"))
+    else {
+        return false;
+    };
+    let parts: Vec<&str> = path.splitn(4, '/').collect();
+    let [_, _, "compare", branches] = parts[..] else {
+        return false;
+    };
+    branches
+        .split_once("...")
+        .is_some_and(|(base, branch)| !base.is_empty() && !branch.is_empty())
+        && path.split('/').all(is_segment)
+}
+
+/// RFC 3986 unreserved characters and `%` with two uppercase hex digits. A browser resolves a dot segment, also as `%2E`, to another page.
+fn is_segment(segment: &str) -> bool {
+    let mut escapes = segment.split('%');
+    let plain = |text: &str| {
+        text.bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte))
+    };
+    let hex = |byte: &u8| matches!(byte, b'0'..=b'9' | b'A'..=b'F');
+    !matches!(segment.replace("%2E", ".").as_str(), "" | "." | "..")
+        && escapes.next().is_some_and(plain)
+        && escapes.all(|text| {
+            plain(text)
+                && text
+                    .as_bytes()
+                    .get(..2)
+                    .is_some_and(|digits| digits.iter().all(hex))
+        })
 }
 
 /// Opens `url` on a new thread with COM initialized, as Microsoft Learn `ShellExecuteW` asks.
@@ -119,6 +157,70 @@ pub(crate) mod tests {
 
         fn uninitialize(&self) {
             self.record("CoUninitialize".to_string());
+        }
+    }
+
+    /// Feature 018 T041 and spec FR-029.
+    #[test]
+    fn a_pull_request_url_has_the_exact_host_prefix_and_only_the_allowed_characters() {
+        for url in [
+            "https://github.com/o/r/compare/main...topic?quick_pull=1",
+            "https://github.com/o/r/compare/main...feature/a%23b%20c_~?quick_pull=1",
+            "https://github.com/o.x/.github/compare/release/1.0...%D0%9A?quick_pull=1",
+        ] {
+            assert!(is_pull_request_url(url), "{url}");
+        }
+        for url in [
+            "",
+            "https://github.com/",
+            "https://github.com/o/r/releases/download/v1/a.exe",
+            "https://github.com/o/r/releases/download/v1/a.exe?quick_pull=1",
+            "https://github.com/login",
+            "https://github.com/login?return_to=%2Fo%2Fr%2Fcompare%2Fmain...topic?quick_pull=1",
+            "https://github.com/login/oauth/authorize?quick_pull=1",
+            "https://github.com/o/r/compare/main...topic",
+            "https://github.com/o/r/compare/main...topic?quick_pull=1x",
+            "https://github.com/o/r/compare/main...topic?a=1?quick_pull=1",
+            "https://github.com/o/r/compare/main...topic?quick_pull=1?quick_pull=1",
+            "https://github.com/o/r/compare/main..topic?quick_pull=1",
+            "https://github.com/o/r/compare/...topic?quick_pull=1",
+            "https://github.com/o/r/compare/main...?quick_pull=1",
+            "https://github.com/o/r/compare/?quick_pull=1",
+            "https://github.com/o/r/compare?quick_pull=1",
+            "https://github.com//r/compare/main...topic?quick_pull=1",
+            "https://github.com/o//compare/main...topic?quick_pull=1",
+            "https://github.com/o/r/compare/main...a//b?quick_pull=1",
+            "https://github.com/o/r/compare/main...a%2?quick_pull=1",
+            "https://github.com/o/r/compare/main...a%zz?quick_pull=1",
+            "https://github.com/o/r/compare/main...a%2f?quick_pull=1",
+            // A browser resolves a dot segment, also as `%2E` (WHATWG URL "double-dot URL path segment").
+            "https://github.com/o/r/compare/../releases/download/v1/a...exe?quick_pull=1",
+            "https://github.com/o/r/compare/a...b/%2E%2E/%2E%2E/%2E%2E/%2E%2E/login?quick_pull=1",
+            "https://github.com/o/r/compare/a...b/.%2E/x?quick_pull=1",
+            "https://github.com/o/r/compare/a...b/./x?quick_pull=1",
+            "https://github.com/../r/compare/main...topic?quick_pull=1",
+            "https://github.com/o/%2E/compare/main...topic?quick_pull=1",
+            "https://github.com",
+            "http://github.com/o/r/compare/main...topic?quick_pull=1",
+            "HTTPS://github.com/o/r",
+            "https://github.com.evil.example/o/r",
+            "https://github.com:443/o/r",
+            "https://user:token@github.com/o/r",
+            "https://github.com/o/r@x",
+            "https://gitlab.com/o/r",
+            "file:///C:/Windows/System32/calc.exe",
+            "C:\\Windows\\System32\\calc.exe",
+            "https://github.com/o/r\\..",
+            "https://github.com/o/r compare",
+            "https://github.com/o/r\"x",
+            "https://github.com/o/r#x",
+            "https://github.com/o/r&x",
+            "https://github.com/o/r\n",
+            "https://github.com/o/r\0",
+            "https://github.com/o/Київ",
+            " https://github.com/o/r",
+        ] {
+            assert!(!is_pull_request_url(url), "{url:?}");
         }
     }
 

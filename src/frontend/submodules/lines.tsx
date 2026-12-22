@@ -4,7 +4,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { CopyButton } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
-import { refusalText as codedText } from "../branches/texts";
+import { refusalText } from "../branches/texts";
 import { deleteRunText } from "../changes/file-actions";
 import { RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
@@ -25,12 +25,18 @@ export type LineAction = { label: string; reason: string | null; onRun(): void }
 const TRUST_CODES: ReadonlySet<string> = new Set(["TRUST_REQUIRED", "TRUST_CHANGED"]);
 const resultOf = (response: BridgeResponse) => (isObject(response.result) ? response.result : {});
 
+/** 025 FR-005: `STALE_SELECTION` of a submodule action names a changed submodule fact, not a changed file. */
+function codedText(response: BridgeResponse): string {
+  const text = refusalText(response, "");
+  return text === INTEGRATE.staleFiles ? INTEGRATE.stale : text;
+}
+
 /** The visible text of a review or run that gave no plan. `row` is the row that the action names. */
 export function refusalLine(response: BridgeResponse, row: { path: string; name: string | null } | null): string {
   if (response.code !== undefined && TRUST_CODES.has(response.code)) return INTEGRATE.trust;
   const r = resultOf(response);
   const text = response.code === "UNSUPPORTED_SUBMODULE" && typeof r.reason === "string" ? manageRefusalText(r as ManageRefusal, row) : null;
-  return text ?? codedText(response, "");
+  return text ?? codedText(response);
 }
 
 type AddParts = { storedRepository: boolean; folder: boolean; modulesSection: boolean; indexEntry: boolean; settingsSection: boolean };
@@ -42,12 +48,12 @@ export function addOutcome(path: string, storedRepository: string, response: Bri
   const r = resultOf(response);
   const key = `add:${path}`;
   const output = typeof r.outputTail === "string" ? r.outputTail : undefined;
-  if (r.action !== "submodule-add" || !isObject(r.parts)) return { key, path: null, text: codedText(response, ""), output };
+  if (r.action !== "submodule-add" || !isObject(r.parts)) return { key, path: null, text: codedText(response), output };
   if (r.added === true) return { key, path, text: S.added(path) };
   const parts = r.parts as AddParts;
   const found = [parts.storedRepository ? S.partStored(storedRepository) : null, parts.folder ? S.partFolder(path) : null, ...partNames(parts)].filter((part) => part !== null);
   // Contract Δ5 note 2026-12-11: only the cancel flag of the operation sets `canceled`. A killed Git can also carry an exit code.
-  const head = response.state === "failed-with-effects" && r.canceled === true ? S.addCancelled : typeof r.exitCode === "number" ? S.addFailed(path, r.exitCode) : codedText(response, "");
+  const head = response.state === "failed-with-effects" && r.canceled === true ? S.addCancelled : typeof r.exitCode === "number" ? S.addFailed(path, r.exitCode) : codedText(response);
   // Without an exit code no Git step ran, so a folder at the path is not from this add.
   const manual = r.leftovers !== true && r.exitCode !== undefined && (parts.storedRepository || parts.folder);
   return { key, path: null, text: head, details: found.length === 0 ? undefined : [S.partsFound(found), ...(manual ? [S.leftoversManual] : [])], output, ...(r.leftovers === true && token !== undefined ? { leftovers: { token, path } } : {}) };
@@ -64,7 +70,7 @@ export function leftoversRefusal(target: LeftoversTarget, response: BridgeRespon
 export function leftoversOutcome(target: LeftoversTarget, response: BridgeResponse, wsl: boolean): ManageLine {
   const r = resultOf(response);
   const base = { key: `add:${target.path}`, path: null };
-  if (r.action !== "submodule-leftovers" || !Array.isArray(r.folders) || !Array.isArray(r.files) || !isObject(r.parts)) return { ...base, text: codedText(response, ""), leftovers: target };
+  if (r.action !== "submodule-leftovers" || !Array.isArray(r.folders) || !Array.isArray(r.files) || !isObject(r.parts)) return { ...base, text: codedText(response), leftovers: target };
   const stay = partNames(r.parts as AddParts);
   const left = (r.folders as { kind: "folder" | "stored-repository"; path: string; removed: boolean }[]).filter((f) => !f.removed).map((f) => (f.kind === "folder" ? S.partFolder(f.path) : S.partStored(f.path)));
   const files = r.files as { outcome: string; count: number }[];
@@ -81,7 +87,7 @@ export function removeOutcome(path: string, response: BridgeResponse): ManageLin
   const r = resultOf(response);
   const key = `remove:${path}`;
   const output = typeof r.outputTail === "string" ? r.outputTail : undefined;
-  if (r.action !== "submodule-remove" || !Array.isArray(r.steps)) return { key, path, text: codedText(response, ""), output };
+  if (r.action !== "submodule-remove" || !Array.isArray(r.steps)) return { key, path, text: codedText(response), output };
   const steps = r.steps as { step: number; state: "done" | "not-done" | "unknown"; command?: string | null; outputTail?: string }[];
   if (steps.every((s) => s.state === "done") && r.stale !== true) return { key, path: null, text: S.removed(path) };
   return {
@@ -98,14 +104,14 @@ export function initOutcome(path: string, response: BridgeResponse): ManageLine 
   const r = resultOf(response);
   const output = typeof r.outputTail === "string" ? r.outputTail : undefined;
   const done = response.state === "succeeded" && r.action === "submodule-init";
-  return { key: `init:${path}`, path, text: done ? S.initialized(path) : codedText(response, ""), output };
+  return { key: `init:${path}`, path, text: done ? S.initialized(path) : codedText(response), output };
 }
 
 /** Contract Δ5 `SubmoduleSyncRun`: the count line, then one line per changed value. */
 export function syncOutcome(response: BridgeResponse): ManageLine {
   const r = resultOf(response);
   const output = typeof r.outputTail === "string" ? r.outputTail : undefined;
-  if (r.action !== "submodule-sync" || !Array.isArray(r.changes)) return { key: "sync", path: null, text: codedText(response, ""), output };
+  if (r.action !== "submodule-sync" || !Array.isArray(r.changes)) return { key: "sync", path: null, text: codedText(response), output };
   const changes = r.changes as Parameters<typeof syncChangeText>[0][];
   return { key: "sync", path: null, text: changes.length === 0 ? S.syncedNone : S.synced(changes.length), details: changes.map(syncChangeText) };
 }

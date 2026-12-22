@@ -54,6 +54,17 @@ describe("contract Δ1 operation and action lists", () => {
     expect(check("listRemotes", {})).toBe("ok");
     expect(check("listRemotes", { remote: "origin" })).not.toBe("ok");
   });
+
+  test("only listRemotes and reviewSubmodules take the envelope field background, and only as true", () => {
+    const send = (operation: string, payload: unknown, background: unknown) => {
+      const result = envelope.validateRequest({ ...request(operation, payload), background }, "renderer");
+      return result.ok ? result.request : result.code;
+    };
+    expect(send("listRemotes", {}, true)).toMatchObject({ background: true });
+    expect(send("reviewSubmodules", { snapshotId: id() }, true)).toMatchObject({ background: true });
+    expect(send("listRemotes", {}, false)).toBe("INVALID_REQUEST");
+    expect(send("readRefs", {}, true)).toBe("INVALID_REQUEST");
+  });
 });
 
 describe("plan.md D6 bounds", () => {

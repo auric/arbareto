@@ -144,3 +144,12 @@ describe("the row item and the result line (plan.md D1, board M6)", () => {
     expect(refusalLine({ requestId: crypto.randomUUID(), state: "failed", code: "UNSUPPORTED_SUBMODULE", result: { reason, ...extra } } as never, null)).toBe(expected);
   });
 });
+
+test("a stale submodule action states a repository change, not a file change (track 41)", async () => {
+  const { initOutcome, refusalLine, removeOutcome, syncOutcome } = await import("../../src/frontend/submodules/lines");
+  for (const state of ["rejected", "failed"] as const) {
+    const r = { requestId: null, state, code: "STALE_SELECTION", result: { action: "submodule-remove" } } as const;
+    const STALE = "The repository changed before the action started. Arbareto changed nothing. Try again.";
+    expect([refusalLine(r, null), syncOutcome(r).text, initOutcome("lib/ui", r).text, removeOutcome("lib/ui", r).text]).toEqual([STALE, STALE, STALE, STALE]);
+  }
+});

@@ -21,7 +21,7 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, type Cdp } from "./cdp";
-import { appEnv, descendants, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { KINDS, median, perfMemory, type Kind, type Sample } from "./perf-memory";
 import { copyPerfFixture, ensurePerfFixture, PERF_M } from "./perf-fixtures";
 import { close, ControlType, find, findWindow, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, setWindowVisualState, windowVisualState, WindowVisualState, type Element } from "./uia";
@@ -82,7 +82,7 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // Windows paths ignore case. Callers fold both sides.

@@ -75,6 +75,8 @@ pub struct Stores {
     pub trust: Arc<Trust>,
     /// The `worktreeKey` of the last succeeded registration. `None` without an open workspace.
     pub current: Mutex<Option<String>>,
+    /// The `repositoryId` of that registration. The service keeps the ID while the worktree stays registered.
+    pub current_repository: Mutex<Option<String>>,
     /// Lock order: `settings` first, then `key_moves`.
     pub key_moves: Mutex<KeyMoves>,
 }
@@ -255,11 +257,14 @@ impl Service {
             }));
         let me = Arc::downgrade(&service);
         service.requests.set_wsl_store(Box::new(move |git| {
-            if let Some(stores) = me.upgrade().as_ref().and_then(|me| me.stores.get()) {
-                let mut saved = lock(&stores.settings);
-                settings::remember_wsl_git(&mut saved, git);
-                let _ = settings::save(&stores.settings_path, &saved);
-            }
+            me.upgrade()
+                .as_ref()
+                .and_then(|me| me.stores.get())
+                .is_some_and(|stores| {
+                    let mut saved = lock(&stores.settings);
+                    settings::remember_wsl_git(&mut saved, git);
+                    settings::save(&stores.settings_path, &saved).is_ok()
+                })
         }));
         let me = Arc::downgrade(&service);
         service.requests.set_wsl_saved(Box::new(move || {
@@ -715,8 +720,7 @@ impl Service {
     /// Feature 027 contract Δ3: `windowShown` counts changes from the OS window state at this bind.
     pub fn bind_owner_window(&self, hwnd: isize) {
         self.requests.set_owner_window(Box::new(move || Some(hwnd)));
-        self.shown
-            .store(network::window(Some(hwnd)).shown(), Ordering::SeqCst);
+        bind_window(&self.shown, hwnd);
     }
 
     /// Feature 027 contract Δ3 `windowShown`: `lib.rs` calls it on `Resized` and `Focused(true)` of the main window.
@@ -859,6 +863,7 @@ impl NativeFirst for Service {
             &*self.dialogs,
             &self.requests,
             &self.contexts,
+            &links::Shell,
             operation,
             prepared,
             response,
@@ -919,6 +924,7 @@ pub fn window_title(worktree_root: Option<&Path>) -> String {
 fn release_workspaces(stores: Option<&Stores>) -> String {
     if let Some(stores) = stores {
         *lock(&stores.current) = None;
+        *lock(&stores.current_repository) = None;
     }
     window_title(None)
 }
@@ -974,6 +980,11 @@ fn background_signal(settings: &Settings, available: bool) -> Value {
     )
 }
 
+/// Feature 027 contract Δ3: the start state of `push_window`, from the OS window state.
+fn bind_window(last: &AtomicBool, hwnd: isize) {
+    last.store(network::window(Some(hwnd)).shown(), Ordering::SeqCst);
+}
+
 /// Feature 027 contract Δ3: writes `windowShown` only when the window changed from not shown to shown.
 fn push_window(last: &AtomicBool, window: network::Window, write: &dyn Fn(Value)) {
     let shown = window.shown();
@@ -993,7 +1004,15 @@ fn push_background(signal: Value, sent: &mut Option<Value>, write: &dyn Fn(Value
 
 /// Stores `change` in the settings file, then in memory. A failed save changes neither.
 fn save_changed(stores: &Stores, change: impl FnOnce(&mut Settings)) -> Result<(), &'static str> {
-    let mut settings = lock(&stores.settings);
+    save_locked(stores, &mut lock(&stores.settings), change)
+}
+
+/// `save_changed` for a caller that holds the settings lock.
+fn save_locked(
+    stores: &Stores,
+    settings: &mut Settings,
+    change: impl FnOnce(&mut Settings),
+) -> Result<(), &'static str> {
     let mut next = settings.clone();
     change(&mut next);
     settings::save(&stores.settings_path, &next).map_err(|_| "SETTINGS_NOT_SAVED")?;
@@ -1021,8 +1040,7 @@ fn answer(
             _ => return Err(INVALID.into()),
         };
         let mut settings = lock(&stores.settings);
-        settings.switch_choice = choice;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| next.switch_choice = choice)?;
         return Ok(Some(settings_result(&settings)));
     }
     // Feature 018 contract Δ3 and data-model §2. The font entries join with their settings (T031 to T034).
@@ -1051,8 +1069,7 @@ fn answer(
         let enabled = payload["enabled"].as_bool().ok_or(INVALID)?;
         let fetch = BackgroundFetch::new(enabled, minutes, remotes)?;
         let mut settings = lock(&stores.settings);
-        settings.background_fetch = fetch;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| next.background_fetch = fetch)?;
         return Ok(Some(settings_result(&settings)));
     }
     // Feature 006 contract Δ3 `setSpelling`: data-model §8 with IDs of `en` and the embedded catalog only.
@@ -1066,8 +1083,7 @@ fn answer(
             })
             .ok_or(INVALID)?;
         let mut settings = lock(&stores.settings);
-        settings.spelling = spelling;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| next.spelling = spelling)?;
         return Ok(Some(settings_result(&settings)));
     }
     // Feature 003 contract Δ3 `chooseCloneParent`. The picker shows without the settings lock.
@@ -1098,18 +1114,21 @@ fn answer(
             return Err("UNKNOWN_TARGET".into());
         }
         if after != before {
-            merge(&mut settings.sync, &before, after);
-            let _ = settings::save(&stores.settings_path, &settings);
+            save_locked(stores, &mut settings, |next| {
+                merge(&mut next.sync, &before, after)
+            })?;
         }
         return Ok(Some(settings_result(&settings)));
     }
     let mut settings = lock(&stores.settings);
     if operation == "removeRecentRepository" {
         let entry_id = payload["entryId"].as_str().ok_or(INVALID)?;
-        if !settings::forget_recent(&mut settings, entry_id) {
+        if settings::recent_root(&settings, entry_id).is_none() {
             return Err("UNKNOWN_TARGET".into());
         }
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| {
+            settings::forget_recent(next, entry_id);
+        })?;
     }
     Ok(Some(settings::recent_list(
         &settings,
@@ -1197,6 +1216,26 @@ fn release_link(
         )),
         None => Err(Ended::Failed(release_link::OPEN_FAILED, json!({}))),
     }
+}
+
+/// Feature 018 contract Δ3 `openPullRequest`: opens the URL of a `reviewPullRequest` answer and marks the result `opened`.
+/// A refusal and any other state pass unchanged. A URL that fails the check opens nothing and does not reach the renderer.
+fn open_pull_request(launcher: &dyn Launcher, mut response: Value) -> Value {
+    if response["state"] != "succeeded" || response["result"].get("url").is_none() {
+        return response;
+    }
+    let started = response["result"]["url"]
+        .as_str()
+        .filter(|url| links::is_pull_request_url(url))
+        .and_then(|url| links::run(launcher, url));
+    if started.is_some_and(|value| value > 32) {
+        response["result"]["result"] = json!("opened");
+        return response;
+    }
+    response["state"] = json!("failed");
+    response["code"] = json!("START_FAILED");
+    response["result"] = started.map_or(json!({}), |value| json!({ "code": value }));
+    response
 }
 
 /// The `readSyncSettings` result (feature 003 contract Δ3) with `switchChoice` (feature 004 contract Δ14) and `spelling` (feature 006 contract Δ12).
@@ -1310,6 +1349,13 @@ fn prepare(
             return Ok(Some(Prepared {
                 payload: json!({ "repositoryId": repository_id, "bootstrapId": bootstrap_id, "path": text }),
                 path: Some(path),
+            }));
+        }
+        // Feature 018 contract Δ3: the payload names only the branch, and the service checks its name.
+        "openPullRequest" => {
+            return Ok(Some(Prepared {
+                payload: payload.clone(),
+                path: None,
             }));
         }
         // Feature 004 contract Δ1 and Δ6: the `worktree-add` review binds its path and the envelope `repositoryId`.
@@ -1432,11 +1478,13 @@ fn prepare(
 }
 
 /// The native step after the service response. It returns the response for the renderer.
+#[allow(clippy::too_many_arguments)]
 fn finish(
     stores: &Stores,
     native: &dyn Native,
     requests: &ProcessRequests,
     contexts: &Contexts,
+    launcher: &dyn Launcher,
     operation: &str,
     prepared: &Prepared,
     response: Value,
@@ -1451,13 +1499,26 @@ fn finish(
                 .is_some_and(is_identifier);
         contexts.bind_review(bootstrap_id, token, Instant::now());
     }
+    let wsl_unsaved = prepared.payload["bootstrapId"]
+        .as_str()
+        .is_some_and(|id| requests.take_wsl_unsaved(id));
     if response["state"] != "succeeded" {
         return response;
     }
     remember(stores, operation, &response);
+    let mut response = response;
+    // The memory holds the WSL Git, so a later save can store it.
+    if wsl_unsaved
+        && registered_root(operation, &response).is_some()
+        && settings::save(&stores.settings_path, &lock(&stores.settings)).is_err()
+    {
+        response["result"]["gitSaveFailed"] = json!(true);
+    }
     match operation {
         "chooseGit" => {
-            save_git(stores, requests, &response["result"]);
+            if !save_git(stores, requests, &response["result"]) {
+                response["result"]["gitSaveFailed"] = json!(true);
+            }
             response
         }
         // Feature 003 contract Δ3 `clone` shell finish: the parent of the destination that the user confirmed.
@@ -1509,6 +1570,19 @@ fn finish(
             }
             answer
         }
+        // Feature 018 contract Δ3: an answer for a repository that is no longer open starts no browser.
+        "openPullRequest" => {
+            let open = lock(&stores.current_repository).clone();
+            if open.is_some() && open.as_deref() == prepared.payload["repositoryId"].as_str() {
+                return open_pull_request(launcher, response);
+            }
+            if let Some(fields) = response.as_object_mut() {
+                fields.remove("result");
+                fields.insert("state".to_string(), json!("canceled"));
+                fields.insert("code".to_string(), json!("CANCELED"));
+            }
+            response
+        }
         _ => response,
     }
 }
@@ -1526,6 +1600,9 @@ fn remember(stores: &Stores, operation: &str, response: &Value) {
         return;
     };
     *lock(&stores.current) = Some(key.to_string());
+    *lock(&stores.current_repository) = response["result"]["repositoryId"]
+        .as_str()
+        .map(str::to_string);
     let Ok(opened_at) = settings::utc_now() else {
         return;
     };
@@ -1534,14 +1611,12 @@ fn remember(stores: &Stores, operation: &str, response: &Value) {
     let _ = settings::save(&stores.settings_path, &settings);
 }
 
-/// Persists the Git selection after the service success and Use this Git (data-model §1).
-fn save_git(stores: &Stores, requests: &ProcessRequests, result: &Value) {
-    let Some(git_id) = result["gitInstallationId"].as_str() else {
-        return;
-    };
-    if let Some(confirmed) = requests.take_confirmed_git(git_id) {
-        store_git(stores, confirmed);
-    }
+/// Persists the Git selection after the service success and Use this Git (data-model §1). False for a failed save.
+fn save_git(stores: &Stores, requests: &ProcessRequests, result: &Value) -> bool {
+    result["gitInstallationId"]
+        .as_str()
+        .and_then(|git_id| requests.take_confirmed_git(git_id))
+        .is_none_or(|confirmed| store_git(stores, confirmed))
 }
 
 /// Persists the Git that a startup context registered (contract §6 "Startup contexts").
@@ -1561,7 +1636,8 @@ fn save_startup_git(stores: &Stores, git: ConfirmedGit) {
     }
 }
 
-fn store_git(stores: &Stores, git: ConfirmedGit) {
+/// The memory takes the Git also after a failed save, because the service already uses it. False for a failed save.
+fn store_git(stores: &Stores, git: ConfirmedGit) -> bool {
     let mut settings = lock(&stores.settings);
     settings.git = Some(SavedGit {
         selected_path: git.selected_path,
@@ -1569,7 +1645,7 @@ fn store_git(stores: &Stores, git: ConfirmedGit) {
         version: git.version,
         digest: git.digest,
     });
-    let _ = settings::save(&stores.settings_path, &settings);
+    settings::save(&stores.settings_path, &settings).is_ok()
 }
 
 /// The `mutation` frames of contract §6 "Channel frames". Returns the reply. `ended` and `resolved` get none.
@@ -1846,6 +1922,7 @@ mod tests {
             markers: Arc::new(Markers::open(&fixture.path("recovery"))),
             trust: Arc::new(Trust::open(&fixture.path("trust"))),
             current: Mutex::new(None),
+            current_repository: Mutex::new(None),
             key_moves: Mutex::default(),
         };
         let key = "k".repeat(64);
@@ -1955,6 +2032,7 @@ mod tests {
         jobs: Arc<Supervisor>,
         running: Arc<Running>,
         sent: Sent,
+        launcher: Recorder,
         fixture: Fixture,
     }
 
@@ -1998,6 +2076,7 @@ mod tests {
                     markers: Arc::new(Markers::open(&fixture.path("recovery"))),
                     trust: Arc::new(Trust::open(&fixture.path("trust"))),
                     current: Mutex::new(None),
+                    current_repository: Mutex::new(None),
                     key_moves: Mutex::default(),
                 },
                 contexts,
@@ -2005,6 +2084,7 @@ mod tests {
                 jobs,
                 running: Arc::default(),
                 sent,
+                launcher: Recorder::returning(42),
                 fixture,
             }
         }
@@ -2071,6 +2151,7 @@ mod tests {
                 native,
                 &self.requests,
                 &self.contexts,
+                &self.launcher,
                 operation,
                 prepared,
                 response,
@@ -3713,6 +3794,123 @@ mod tests {
         );
     }
 
+    /// A failed save answers the failure, sends no signal, and keeps the old values in memory.
+    #[test]
+    fn a_failed_save_refuses_each_app_setting_and_keeps_the_old_ones() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let shell = Shell::new();
+        settings::remember_recent(
+            &mut lock(&shell.stores.settings),
+            PathBuf::from("C:\\repo"),
+            "a".repeat(64),
+            settings::utc_now().expect("clock"),
+        );
+        let before = lock(&shell.stores.settings).clone();
+        // A folder at the file path makes the save fail.
+        let _ = std::fs::remove_file(&shell.stores.settings_path);
+        std::fs::create_dir_all(&shell.stores.settings_path).expect("folder");
+        let sent = Mutex::new(Some(background_signal(&before, NETWORK_FACTS)));
+        let (frames, write) = recorder();
+        let send = |operation: &str, payload: Value| {
+            native_answer(
+                &shell.stores,
+                &Fake::default(),
+                &[],
+                &sent,
+                &write,
+                operation,
+                &payload,
+            )
+        };
+        let recent = send("listRecentRepositories", json!({}))
+            .expect("answer")
+            .expect("list");
+        for (operation, payload) in [
+            ("setSwitchChoice", json!({ "choice": "stash" })),
+            (
+                "setBackgroundFetch",
+                json!({ "enabled": true, "minutes": 30, "remotes": "all" }),
+            ),
+            ("setSpelling", json!({ "enabled": false, "languages": [] })),
+            ("setDefaultPullAction", json!({ "action": "pull-rebase" })),
+            (
+                "removeRecentRepository",
+                json!({ "entryId": recent["entries"][0]["entryId"] }),
+            ),
+        ] {
+            assert_eq!(
+                send(operation, payload),
+                Err(Ended::Rejected("SETTINGS_NOT_SAVED")),
+                "{operation}"
+            );
+            assert_eq!(*lock(&shell.stores.settings), before, "{operation}");
+        }
+        assert!(frames.lock().expect("signals").is_empty());
+    }
+
+    /// A folder at the file path makes each save fail.
+    fn block_settings(shell: &Shell) {
+        let _ = std::fs::remove_file(&shell.stores.settings_path);
+        std::fs::create_dir_all(&shell.stores.settings_path).expect("folder");
+    }
+
+    /// 001 contract §3 `chooseGit`: the Git stays in use, and the result names the failed save.
+    #[test]
+    fn a_chosen_git_that_is_not_saved_stays_in_use_and_the_result_says_so() {
+        let shell = Shell::new();
+        let prepared = Prepared {
+            payload: json!({ "bootstrapId": CALL }),
+            path: None,
+        };
+        let response = json!({ "requestId": CALL, "state": "succeeded", "result": { "gitInstallationId": FIRST } });
+        let choose = |path: &str| {
+            shell.requests.insert_confirmed(
+                FIRST,
+                ConfirmedGit {
+                    selected_path: path.into(),
+                    executable_path: path.into(),
+                    version: "2.55.0.windows.3".to_string(),
+                    digest: "a".repeat(64),
+                },
+            );
+            shell.finish(&Fake::default(), "chooseGit", &prepared, response.clone())
+        };
+        assert_eq!(choose(r"C:\a\git.exe"), response);
+        block_settings(&shell);
+        assert_eq!(
+            choose(r"C:\b\git.exe")["result"],
+            json!({ "gitInstallationId": FIRST, "gitSaveFailed": true })
+        );
+        let git = lock(&shell.stores.settings).git.clone().expect("in use");
+        assert_eq!(git.selected_path, PathBuf::from(r"C:\b\git.exe"));
+    }
+
+    /// 001 contract §3 `chooseRepository`: only the registration that asked for the WSL Git names the failed save.
+    #[test]
+    fn a_wsl_git_that_is_not_saved_marks_the_registration_of_its_context_once() {
+        let shell = Shell::new();
+        let prepared = Prepared {
+            payload: json!({ "bootstrapId": CALL }),
+            path: None,
+        };
+        let finish = || {
+            shell.finish(
+                &Fake::default(),
+                "openRecentRepository",
+                &prepared,
+                registered(r"\\wsl.localhost\Ubuntu\src", KEY),
+            )["result"]["gitSaveFailed"]
+                .clone()
+        };
+        shell.requests.mark_wsl_unsaved(CALL);
+        assert_eq!(finish(), Value::Null, "a later save stored the choice");
+        block_settings(&shell);
+        assert_eq!(finish(), Value::Null, "no Git choice");
+        shell.requests.mark_wsl_unsaved(CALL);
+        assert_eq!(finish(), true);
+        assert_eq!(finish(), Value::Null, "once");
+    }
+
     // ---- Feature 027 native steps (contract Δ2, data-model §1) ----
 
     /// Feature 027 contract Δ2: `setBackgroundFetch` stores data-model §1 and answers the `readSyncSettings` result.
@@ -3887,6 +4085,27 @@ mod tests {
             *frames.lock().expect("signals"),
             vec![json!({ "type": "windowShown" })]
         );
+    }
+
+    /// Feature 027 T055: the desktop window is visible and never minimized, and the null handle names no window.
+    #[cfg(windows)]
+    #[test]
+    fn the_bind_reads_the_start_state_so_a_shown_window_sends_no_window_shown() {
+        use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
+
+        // SAFETY: the call takes no argument and only returns a handle.
+        let desktop = unsafe { GetDesktopWindow() }.0 as isize;
+        let restored = network::Window {
+            visible: true,
+            minimized: false,
+        };
+        for (hwnd, start, signals) in [(desktop, false, 0), (0, true, 1)] {
+            let shown = AtomicBool::new(start);
+            let (frames, write) = recorder();
+            bind_window(&shown, hwnd);
+            push_window(&shown, restored, &write);
+            assert_eq!(frames.lock().expect("signals").len(), signals);
+        }
     }
 
     // ---- Feature 006 native steps (contract Δ3, Δ12, data-model §8) ----
@@ -4113,6 +4332,124 @@ mod tests {
                 "{language}"
             );
             assert!(launcher.steps().is_empty(), "{language}");
+        }
+    }
+
+    /// Feature 018 T041, spec FR-028 and FR-029: the launcher gets exactly the URL of the service answer.
+    #[test]
+    fn open_pull_request_opens_only_the_checked_url_of_the_service() {
+        let url = "https://github.com/o/r/compare/main...feature/a%23b?quick_pull=1";
+        let answer = |url: Value| json!({ "requestId": "r", "operationId": "o", "state": "succeeded", "result": { "url": url, "remote": "origin", "pushUrlCount": 2 } });
+        let launcher = Recorder::returning(42);
+        assert_eq!(
+            open_pull_request(&launcher, answer(json!(url))),
+            json!({ "requestId": "r", "operationId": "o", "state": "succeeded", "result": { "result": "opened", "url": url, "remote": "origin", "pushUrlCount": 2 } })
+        );
+        assert_eq!(
+            launcher.steps(),
+            [
+                "CoInitializeEx".to_string(),
+                format!("ShellExecuteW {url}"),
+                "CoUninitialize".to_string()
+            ]
+        );
+        // A bad URL opens nothing, and no part of it reaches the renderer.
+        for bad in [
+            json!("https://user:token@github.com/o/r"),
+            json!("https://gitlab.com/o/r"),
+            json!("file:///C:/x.exe"),
+            json!(7),
+            json!(null),
+        ] {
+            let launcher = Recorder::returning(42);
+            assert_eq!(
+                open_pull_request(&launcher, answer(bad.clone())),
+                json!({ "requestId": "r", "operationId": "o", "state": "failed", "code": "START_FAILED", "result": {} }),
+                "{bad}"
+            );
+            assert!(launcher.steps().is_empty(), "{bad}");
+        }
+        // Microsoft Learn `ShellExecuteW`: a value of 32 or less is an error.
+        for returned in [32, 2, 0] {
+            let launcher = Recorder::returning(returned);
+            assert_eq!(
+                open_pull_request(&launcher, answer(json!(url))),
+                json!({ "requestId": "r", "operationId": "o", "state": "failed", "code": "START_FAILED", "result": { "code": returned } })
+            );
+        }
+    }
+
+    /// Feature 018 T041: the answer of the open repository starts the browser one time. An answer that comes after another
+    /// repository opened, or after a service exit, starts nothing, and its URL does not reach the renderer.
+    #[test]
+    fn open_pull_request_starts_once_and_only_for_the_open_repository() {
+        const OTHER: &str = "0f0f0f0f-0000-4000-8000-0000000000ee";
+        let url = "https://github.com/o/r/compare/main...topic?quick_pull=1";
+        let answer = || json!({ "requestId": CALL, "operationId": "o", "state": "succeeded", "result": { "url": url, "remote": "origin", "pushUrlCount": 1 } });
+        let canceled = json!({ "requestId": CALL, "operationId": "o", "state": "canceled", "code": "CANCELED" });
+        let shell = Shell::new();
+        let native = Fake::default();
+        let open = |repository_id: &str| {
+            let mut opened = registered("C:\\repo", KEY);
+            opened["result"]["repositoryId"] = json!(repository_id);
+            let prepared = Prepared {
+                payload: json!({}),
+                path: None,
+            };
+            shell.finish(&native, "restoreWorkspace", &prepared, opened);
+        };
+        let payload = json!({ "repositoryId": REPOSITORY, "branch": "topic" });
+        let prepared = shell
+            .prepare(&native, "openPullRequest", payload.clone())
+            .expect("prepare")
+            .expect("prepared");
+        assert_eq!(
+            prepared,
+            Prepared {
+                payload,
+                path: None
+            }
+        );
+        let finish = || shell.finish(&native, "openPullRequest", &prepared, answer());
+        let starts = || {
+            let steps = shell.launcher.steps();
+            steps
+                .iter()
+                .filter(|step| step.starts_with("ShellExecuteW"))
+                .count()
+        };
+        assert_eq!(finish(), canceled, "no open repository");
+        open(REPOSITORY);
+        assert_eq!(starts(), 0);
+        assert_eq!(finish()["result"]["result"], "opened");
+        assert_eq!(starts(), 1);
+        // The key is the same, so only the `repositoryId` decides.
+        open(OTHER);
+        assert_eq!(finish(), canceled, "another repository");
+        open(REPOSITORY);
+        release_workspaces(Some(&shell.stores));
+        assert_eq!(finish(), canceled, "a service exit");
+        assert_eq!(starts(), 1);
+    }
+
+    /// Feature 018 T041: a refusal and each other state pass unchanged, and nothing opens.
+    #[test]
+    fn open_pull_request_passes_each_other_answer_unchanged() {
+        let url = "https://github.com/o/r/compare/main...topic?quick_pull=1";
+        for response in [
+            json!({ "requestId": "r", "state": "succeeded", "result": { "code": "UNKNOWN_HOST", "remote": "origin", "host": "gitlab.com" } }),
+            json!({ "requestId": "r", "state": "succeeded" }),
+            json!({ "requestId": "r", "state": "rejected", "code": "BUSY" }),
+            json!({ "requestId": "r", "state": "failed", "code": "GIT_FAILED", "result": { "url": url } }),
+            json!({ "requestId": "r", "state": "unknown", "code": "STATE_UNKNOWN" }),
+        ] {
+            let launcher = Recorder::returning(42);
+            assert_eq!(
+                open_pull_request(&launcher, response.clone()),
+                response,
+                "{response}"
+            );
+            assert!(launcher.steps().is_empty(), "{response}");
         }
     }
 

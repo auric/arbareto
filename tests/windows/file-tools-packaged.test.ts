@@ -16,11 +16,11 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { processCreationTime, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { waitEnded, type Member } from "./merge-tool-fixture";
-import { close, closeWindow, ControlType, find, findWindow, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, type Element } from "./uia";
+import { close, closeWindow, ControlType, find, findWindow, invoke, MAX_CALL_MS, MAX_WAIT_MS, readValue, replaceText, setValue, showContextMenu, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./installed-app.ts", "./uia.ts", "./contrast.ts", "./merge-tool-fixture.ts", "../git/win32.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/frontend/history/file-menu.ts", "../../src/frontend/history/file-tools-text.ts", "../../src/frontend/keyboard/shortcuts.ts", "../../src/frontend/history/RenameDialog.tsx"]) printOrigin(source, import.meta.dir);
@@ -80,7 +80,7 @@ describe.skipIf(process.platform !== "win32")("T066 packaged file-tool keys thro
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // The installed 0.1.5 package does not hold feature 013, so the cases run only on an app-folder copy.
@@ -640,11 +640,18 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     if (r.exitCode !== 0) throw new Error(`mklink /J exited ${r.exitCode}`);
   };
   const unlink = (link: string) => void Bun.spawnSync(["cmd.exe", "/d", "/c", "rmdir", link], { stdout: "ignore", stderr: "ignore" });
+  // The control ID of the File name field in the Windows Save as dialog.
+  const FILE_NAME_CONTROL = 1001;
   async function saveAs(s: Session, path: string): Promise<Reply> {
     const n = s.ipc.finished("save_files").length + 1;
     await toFile(s, s.w.c1, "a.txt");
     await press(s.c, "s", MOD.Ctrl);
-    await uia(s.app.pid, "File name:", ControlType.Edit, (field) => setValue(field, path));
+    // The dialog writes the suggested name first. It shows the name without the extension when Windows hides file extensions.
+    for (const end = performance.now() + MAX_WAIT_MS; !(await uia(s.app.pid, "File name:", ControlType.Edit, (field) => ["a", "a.txt"].includes(readValue(field)))); await Bun.sleep(50)) if (performance.now() >= end) throw new Error("the Save as dialog does not suggest a.txt");
+    await uia(s.app.pid, "File name:", ControlType.Edit, (field) => {
+      replaceText(field, FILE_NAME_CONTROL, path);
+      expect(readValue(field)).toBe(path);
+    });
     await uia(s.app.pid, "Save", ControlType.Button, invoke);
     return replyOf(s, "save_files", n);
   }
@@ -790,7 +797,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
         for (const { label } of HISTORY_MENU.flat()) {
           await toItem(s.c, label);
           await settle(s.c);
-          if (!(await s.c.evaluate<boolean>(`(() => { const b = document.activeElement.closest('[role=menuitem]').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; })()`))) outside.push(label);
+          if (!(await s.c.evaluate<boolean>(`(() => { ${INSIDE_WINDOW} return inside(document.activeElement.closest('[role=menuitem]').getBoundingClientRect()); })()`))) outside.push(label);
         }
         expect({ target, outside }).toEqual({ target, outside: [] });
         await press(s.c, "Escape");

@@ -72,6 +72,7 @@ export const TEXTS = {
   conflicted: (n: number) => (n === 1 ? "Resolve the 1 conflicted file first." : `Resolve the ${n.toLocaleString("en-US")} conflicted files first.`),
   operationInProgress: "A Git operation is in progress. Finish it first.",
   stale: "The repository changed before the action started. Arbareto changed nothing. Try again.",
+  staleFiles: "The files changed after the status read. Arbareto changed nothing. Check the changes, then try again.",
   // Plan D15: the status bar names of a run.
   runMerge: ["Merge", "Merging", "Merge details"] as [string, string, string],
   runRebase: ["Rebase", "Rebasing", "Rebase details"] as [string, string, string],
@@ -109,7 +110,8 @@ export function inTheWayText(response: BridgeResponse, actor: "Git" | "Discard" 
   return `${actor} would overwrite these untracked files: ${r.paths.map((p) => visiblePath(String(p))).join(", ")}${more}.${actor === "Git" ? " Move or delete them first." : ""}`;
 }
 
-/** The shared text of a stale review and of a second REPOSITORY_CHANGED (010 T025, 017 T054). Only `rejected` and `failed` state that nothing changed, so another state gives null. */
-export function staleText(response: BridgeResponse): string | null {
-  return (response.state === "rejected" || response.state === "failed") && (response.code === "STALE_REVIEW" || response.code === "REPOSITORY_CHANGED") ? TEXTS.stale : null;
+/** The shared text of a stale review, a stale staging selection, and a second REPOSITORY_CHANGED (010 T025, 017 T054). Only `rejected` and `failed` state that nothing changed, so another state gives null. */
+export function staleText(response: { state: string; code?: string }): string | null {
+  if (response.state !== "rejected" && response.state !== "failed") return null;
+  return response.code === "STALE_SELECTION" ? TEXTS.staleFiles : response.code === "STALE_REVIEW" || response.code === "REPOSITORY_CHANGED" ? TEXTS.stale : null;
 }

@@ -4,7 +4,7 @@
 import { unknownFormText } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
 import { inTheWayText, staleText, TEXTS } from "../integrate/texts";
-import { isObject } from "../lib/utils";
+import { isObject, isPlainName } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId } from "../status/OperationStatus";
 
@@ -116,7 +116,7 @@ type RemoteNames = { tracking: string; branch: string | null };
 // A result without a needed name breaks the contract, so it falls back to the code and the reason.
 const REMOTE_REASONS: Record<string, (n: RemoteNames, remote: string | null) => string | null> = {
   "default-branch": (n, remote) => (remote === null ? null : `${n.tracking} is the default branch of ${remote}. Arbareto does not delete the default branch of a remote.`),
-  "default-unknown": (_, remote) => (remote === null ? null : `Arbareto cannot tell the default branch of ${remote}. Fetch ${remote}, or run git remote set-head ${remote} --auto, then try again.`),
+  "default-unknown": (_, remote) => (remote === null ? null : `Arbareto cannot tell the default branch of ${remote}. Fetch ${remote}, ${isPlainName(remote) ? `or run git remote set-head ${remote} --auto, ` : ""}then try again.`),
   "no-remote-branch": (n) => `No fetch refspec of exactly one remote maps ${n.tracking} to a remote branch, so Arbareto cannot name it.`,
   "not-upstream": (n) => (n.branch === null ? null : `${n.tracking} is no longer the upstream of ${n.branch}. Close this dialog, then try again.`),
   "remote-helper": (n) => `The remote of ${n.tracking} pushes through a remote helper. Git cannot show that a remote helper keeps the lease, so Arbareto does not delete this branch.`,

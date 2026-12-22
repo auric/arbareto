@@ -16,9 +16,9 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, contrastThemeOn, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -289,11 +289,11 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // The installed 0.1.5 package does not hold feature 012, so the cases run only on an app-folder copy (tasks.md T049).
@@ -749,13 +749,12 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
       async () => {
         const w = build(`scale-${size}`);
         const s = await session(`scale-${size}`, w);
-        const inside = `const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;`;
         try {
           await assertTextScale(s.c, `${TASK} SC-012 ${size}%`, size);
           await toFile(s, w.c1, "f.txt");
           await press(s.c, "r");
           await confirmOpen(s, `Revert the change of ${short(w.c1)} in f.txt?`, "Revert change");
-          const modal = await s.c.evaluate<unknown>(`(() => { ${inside} const d = ${DIALOG}; return { dialog: inside(d.getBoundingClientRect()), overflow: d.scrollWidth > d.clientWidth, buttons: [...d.querySelectorAll('button')].map((b) => ({ text: b.textContent.trim(), inside: inside(b.getBoundingClientRect()) })) }; })()`);
+          const modal = await s.c.evaluate<unknown>(`(() => { ${INSIDE_WINDOW} const d = ${DIALOG}; return { dialog: inside(d.getBoundingClientRect()), overflow: d.scrollWidth > d.clientWidth, buttons: [...d.querySelectorAll('button')].map((b) => ({ text: b.textContent.trim(), inside: inside(b.getBoundingClientRect()) })) }; })()`);
           console.log(`GEOMETRY ${TASK}: ${size}% modal ${js(modal)}`);
           expect(modal).toEqual({ dialog: true, overflow: false, buttons: [{ text: "Cancel", inside: true }, { text: "Revert change", inside: true }] });
           await keyTo(s.c, "Tab", "the danger button", (a) => a.dialog && a.text === "Revert change");
@@ -766,7 +765,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
           await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
           // Spec SC-012 "usable", 004 plan.md D16: a menu taller than the space beside its row scrolls. Each item must lie in the popup and the window when the keyboard highlights it.
           // Chromium ScrollIntoView rounds the scroll offset to whole device pixels (paint_layer_scrollable_area.cc, ToRoundedVector2d), so an item edge can pass the popup edge by at most 0.5 device pixel.
-          const geometry = `(() => { ${inside} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r, row: box(${fileRow("f.txt", "modified")}), innerHeight, side: m.getAttribute('data-side'), scrollHeight: m.scrollHeight, clientHeight: m.clientHeight, scrollTop: m.scrollTop }; })()`;
+          const geometry = `(() => { ${INSIDE_WINDOW} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r, row: box(${fileRow("f.txt", "modified")}), innerHeight, side: m.getAttribute('data-side'), scrollHeight: m.scrollHeight, clientHeight: m.clientHeight, scrollTop: m.scrollTop }; })()`;
           const highlighted = `(${MENU})?.querySelector('[role=menuitem][data-highlighted]')?.querySelector('[data-slot=menu-label]')?.textContent ?? null`;
           const outside: string[] = [];
           await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === FIRST_ITEM);

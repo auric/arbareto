@@ -279,7 +279,7 @@ Compare actual commit scope through read-only Git inspection against that retain
 
 | Current state | Event | Next state and required behavior |
 | --- | --- | --- |
-| none | A read arrives while 8 reads wait for a slot | `rejected` with `BUSY` before admission. No `operationId` is issued (contract §5 "Pending reads"). |
+| none | A read arrives while 64 reads wait for a slot | `rejected` with `BUSY` before admission. No `operationId` is issued (contract §5 "Pending reads"). |
 | `accepted` | Valid read | `running` when the service admits it. The read waits for its slot in `running`. The read deadline starts when it takes its slot (contract §5). |
 | `running` (read waiting for a slot) | Cancellation request | The `cancel` reply view is `cancel-requested`. Then the read leaves the queue and ends `canceled`, with no re-read. |
 | `accepted` | Mutation exclusion unavailable | `rejected`; do not queue an old approval. |

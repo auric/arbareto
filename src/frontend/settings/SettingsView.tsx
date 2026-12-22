@@ -16,7 +16,7 @@ import { PULL_ACTIONS } from "../sync/PullSplitButton";
 import { AppChoice } from "./AppChoice";
 import { puttyUnavailableText } from "./ConnectTerminal";
 import { GIT_PAGES, GitPage, keyMatches, pageKeys, SaveRow, ScopePicker, useGitSettings, type GitBridge } from "./git/GitSettingsPage";
-import { TEXTS, type Scope } from "./git/texts";
+import { appFailedText, TEXTS, type Scope } from "./git/texts";
 import type { SpellingStore } from "../spelling/store";
 import { CloneFolderSettings, KeyFileSettings, SshClientSettings, syncSettingsOf, type Change, type KeyProposal, type SettingsBridge, type SyncSettings } from "./SettingsDialog";
 import { SpellingPage, type SpellingBridge } from "./SpellingPage";
@@ -120,7 +120,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
       const next = syncSettingsOf(response);
       if (next === null) {
         const refusal = response.state === "rejected" && response.code !== undefined ? refusals?.[response.code] : undefined;
-        setFailure(puttyUnavailableText(response) ?? refusal ?? (response.state === "succeeded" ? unknownFormText("The setting change") : `${TEXTS.appFailed}${response.code ?? response.state}.`));
+        setFailure(puttyUnavailableText(response) ?? refusal ?? (response.state === "succeeded" ? unknownFormText("The setting change") : appFailedText(response)));
         return null;
       }
       setFailure(null);

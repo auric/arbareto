@@ -113,6 +113,7 @@ describe("Abort (FR-042)", () => {
       if (kind === "merge") expect(text(d)).toContain(MERGE_LIMIT);
       else expect(text(d)).not.toContain(MERGE_LIMIT);
       expect(document.activeElement).toBe(button("Cancel", d));
+      expect([...d.querySelectorAll("button")].map((b) => text(b))).toEqual(["Cancel", `Abort ${kind}`]);
       await click(button("Cancel", d));
       expect(dialog()).toBeNull();
       expect(double.count("sync")).toBe(0);
@@ -243,6 +244,7 @@ describe("Skip (FR-044)", () => {
     expect(text(d)).toContain("Fix parser");
     expect(text(d)).toContain(DISCARD);
     expect(document.activeElement).toBe(button("Cancel", d));
+    expect([...d.querySelectorAll("button")].map((b) => text(b))).toEqual(["Cancel", "Skip commit"]);
     await click(button("Skip commit", d));
     expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN, start: true });
   });

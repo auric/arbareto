@@ -38,6 +38,7 @@ import {
 import { PUTTY_PROGRAMS, PUTTY_UNAVAILABLE_REASONS } from "./errors";
 import { NATIVE } from "./native-path";
 import { ChannelPath, ConfigScope, Count, Direction, DistroName, FileDirection, Fingerprint, Identifier, MutationKind, Text } from "./operations";
+import { folderRefused, programMissing, startFailed, Win32Code } from "./tools";
 
 // Contract §6 "Startup handshake" and "Channel frames". Each union branch has a title, because typify names its types from titles.
 
@@ -670,6 +671,21 @@ export const ProcessRequest = z.xor([
   named("IndexPublish", z.strictObject({ type: z.literal("indexPublish"), ...call, operationId: Identifier, repositoryId: Identifier, lock: FileIdentity })),
   // Feature 027 contract Δ3: no operation exists at the call, so the request names none.
   named("NetworkFacts", z.strictObject({ type: z.literal("networkFacts"), ...call })),
+  // Feature 018 contract Δ2. The shell reads the `terminal` setting itself. The request never names a program.
+  named(
+    "OpenTerminal",
+    z
+      .strictObject({
+        type: z.literal("openTerminal"),
+        ...call,
+        folder: ChannelPath,
+        kind: z.enum(["windows", "wsl"]),
+        distro: DistroName.optional(),
+        linuxPath: LinuxPath.optional(),
+      })
+      .refine((r) => (r.kind === "wsl") === (r.distro !== undefined) && (r.kind === "wsl") === (r.linuxPath !== undefined)),
+  ),
+  named("OpenFolder", z.strictObject({ type: z.literal("openFolder"), ...call, folder: ChannelPath })),
 ]);
 
 // Contract §6 "Process replies": the `refused` codes. The service refuses its own invalid request with INVALID_REQUEST.
@@ -980,6 +996,19 @@ export const NetworkFactsReply = z.union([
   z.strictObject({ ...networkFacts, failed: z.literal(true) }).meta({ title: "NetworkFactsFailed" }),
 ]);
 
+// ---- Feature 018 contract Δ2 replies ----
+
+export const OpenTerminalReply = z.union([
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.enum(["started", "folderMissing"]) }).meta({ title: "OpenTerminalEnded" }),
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.literal("programMissing"), ...programMissing }).meta({ title: "OpenTerminalProgramMissing" }),
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.literal("folderRefused"), ...folderRefused }).meta({ title: "OpenTerminalFolderRefused" }),
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.literal("startFailed"), ...startFailed }).meta({ title: "OpenTerminalStartFailed" }),
+]);
+export const OpenFolderReply = z.union([
+  z.strictObject({ type: z.literal("openFolder"), ...call, result: z.enum(["started", "folderMissing", "folderRefused"]) }).meta({ title: "OpenFolderEnded" }),
+  z.strictObject({ type: z.literal("openFolder"), ...call, result: z.literal("startFailed"), code: Win32Code }).meta({ title: "OpenFolderStartFailed" }),
+]);
+
 export const ProcessReply = z.xor([
   OutputReply,
   ActivityReply,
@@ -1016,6 +1045,9 @@ export const ProcessReply = z.xor([
   SaveCloseReply,
   // Feature 027 contract Δ3.
   NetworkFactsReply.meta({ title: "NetworkFactsGroup" }),
+  // Feature 018 contract Δ2.
+  OpenTerminalReply.meta({ title: "OpenTerminalGroup" }),
+  OpenFolderReply.meta({ title: "OpenFolderGroup" }),
 ]);
 
 // ---- `mutation` frames (contract §6 "Recovery markers") ----

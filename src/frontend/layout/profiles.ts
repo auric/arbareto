@@ -298,6 +298,7 @@ export function statusAreaHeight(input: { content: number; client: Size; textSca
 export const DIALOG_DEFAULTS = {
   trust: { width: 560, height: 440 },
   about: { width: 560, height: 480 },
+  shortcuts: { width: 640, height: 560 },
 } as const;
 
 /** Each side is the smaller of the default and the client side minus 16 DIPs on each side. */

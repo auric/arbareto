@@ -4,15 +4,20 @@
 import { Cancel01Icon, Download04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { isAbsolutePosixPath, isAbsoluteWindowsPath, isPathText } from "../../contracts/absolute-path";
 import { suggestCloneName } from "../../contracts/clone-name";
+import { isCloneUrl } from "../../contracts/clone-url";
+import { CHANNEL_PATH_UNITS } from "../../contracts/limits";
 import { WarningIcon } from "../app/NoticeBand";
-import { codeText, CommandRemedy, OutputTail, unknownReadText } from "../app/RepositoryStates";
+import { codeText, CommandRemedy, OutputTail, unknownFormText, unknownReadText } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
 import { IconButton } from "../components/icon-button";
 import { Button } from "../components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { isObject } from "../lib/utils";
 import { ConnectButton, puttyUnavailableText } from "../settings/ConnectTerminal";
 import { readStallRemedy, STALL_NOTICE, STALL_SENTENCE } from "../status/OperationStatus";
+import { browseRefusal, W } from "../worktrees/texts";
 
 // Feature 003 spec FR-046 to FR-050 and FR-054, plan.md D10 and D12 "Clone panel", contract Δ3 `clone` and `connectInTerminal`, and data-model §8, §10, §11.
 
@@ -76,7 +81,7 @@ function CloneResult({ response, connect }: { response: BridgeResponse; connect?
 }
 
 export type CloneDialogProps = {
-  bridge: Pick<Bridge, "readSyncSettings" | "clone" | "cancel" | "connectInTerminal" | "getOperation">;
+  bridge: Pick<Bridge, "readSyncSettings" | "clone" | "cancel" | "connectInTerminal" | "getOperation" | "chooseCloneParent">;
   /** The path separator of the destination platform. */
   separator: "\\" | "/";
   /** A succeeded clone. Its result is the `chooseRepository` result (contract Δ3 `clone` step 5). */
@@ -88,6 +93,22 @@ export type CloneDialogProps = {
 
 // plan.md D12 "Clone panel".
 const RUNNING_CLOSE = "The clone is running. Select Cancel to stop it, then close the panel.";
+const REFUSED_URL = "Arbareto cannot use this URL. It is too long, or it has a character such as a tab.";
+const FULL_PATH = "Enter the full path, for example C:\\Projects\\app.";
+const PICKER_OPEN = "The folder picker is open.";
+const CLONE_RUNS = "The clone is running.";
+
+/** The reason that is true for a destination that `isPathText` refuses, or null. */
+function pathReason(path: string, separator: "\\" | "/"): string | null {
+  const isAbsolute = separator === "/" ? isAbsolutePosixPath : isAbsoluteWindowsPath;
+  if (path === "") return "Enter the destination folder.";
+  if (isPathText(path, isAbsolute)) return null;
+  if (path.length > CHANNEL_PATH_UNITS) return "This path is too long.";
+  if (isAbsolute(path)) return "This path has a character that Arbareto cannot use.";
+  // The device prefixes that `isAbsoluteWindowsPath` leaves out.
+  if (separator === "\\" && /^[\\/]{2}[.?][\\/]/.test(path)) return "Arbareto cannot use a path that starts with \\\\?\\ or \\\\.\\. Enter a path that starts with a drive letter or \\\\server\\share.";
+  return FULL_PATH;
+}
 const CANCEL_WAITS = "Cancel is available after the clone starts.";
 
 type Stall = { remedy: ReturnType<typeof readStallRemedy>; ending: boolean; count: number };
@@ -95,11 +116,15 @@ type Run = { destination: string; operationId?: string; percent?: number; cancel
 
 /** The non-modal clone panel (plan.md D12). Clone starts only at the explicit start, with the destination that the panel shows. */
 export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (start) => start() }: CloneDialogProps) {
-  const ids = { heading: useId(), url: useId(), destination: useId(), key: useId(), reason: useId(), close: useId(), cancel: useId() };
+  const ids = { heading: useId(), url: useId(), destination: useId(), key: useId(), reason: useId(), close: useId(), cancel: useId(), browse: useId() };
   const [settings, setSettings] = useState<SettingsRead>({ state: "loading" });
   const [url, setUrl] = useState("");
   // FR-054: null until the first destination edit. Then the destination stays.
   const [edited, setEdited] = useState<string | null>(null);
+  // The parent from Browse. The name follows the URL in it until the next edit.
+  const [parent, setParent] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const [browseError, setBrowseError] = useState<string | null>(null);
   const [picked, setPicked] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [ended, setEnded] = useState<BridgeResponse | null>(null);
@@ -108,6 +133,8 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
   const cancelButton = useRef<HTMLButtonElement>(null);
   const cloneButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
+  const browseButton = useRef<HTMLButtonElement>(null);
+  const typed = useRef(false);
 
   useEffect(() => {
     let current = true;
@@ -130,13 +157,39 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
   }, [run]);
 
   const loaded = settings.state === "loaded" ? settings.value : null;
-  const destination = edited ?? suggestCloneName({ url, lastCloneParent: loaded?.lastCloneParent ?? null, defaultCloneFolder: loaded?.defaultCloneFolder ?? null, separator });
+  const destination = edited ?? suggestCloneName({ url, lastCloneParent: parent ?? loaded?.lastCloneParent ?? null, defaultCloneFolder: loaded?.defaultCloneFolder ?? null, separator });
   const plink = loaded?.sshClient === "plink";
-  const reason = settings.state === "loading" ? "The clone settings are still loading…" : url === "" ? "Enter the remote URL." : destination === "" ? "Enter the destination folder." : null;
+  const destinationReason = pathReason(destination, separator);
+  const urlReason = url === "" ? "Enter the remote URL." : isCloneUrl(url) ? null : REFUSED_URL;
+  const reason = settings.state === "loading" ? "The clone settings are still loading…" : (urlReason ?? destinationReason ?? (browsing ? PICKER_OPEN : null));
+
+  const browseReason = run !== null ? CLONE_RUNS : browsing ? PICKER_OPEN : null;
+
+  /** The picked parent replaces an earlier edit. Cancel changes nothing. */
+  async function browse() {
+    if (browseReason !== null) return;
+    typed.current = false;
+    setBrowsing(true);
+    setBrowseError(null);
+    const response = await bridge.chooseCloneParent();
+    setBrowsing(false);
+    // A field that the user moved to keeps the focus.
+    if (document.activeElement === null || document.activeElement === document.body) browseButton.current?.focus();
+    const path = response.state === "succeeded" && isObject(response.result) && typeof response.result.path === "string" ? response.result.path : null;
+    if (path === null) {
+      if (response.state !== "canceled") setBrowseError(response.state === "succeeded" ? unknownFormText("Browse") : browseRefusal(response.code ?? response.state));
+      return;
+    }
+    // A folder that the user typed after the click stays.
+    if (typed.current) return;
+    setParent(path);
+    setEdited(null);
+  }
 
   async function start() {
     if (reason !== null || run !== null) return;
     setEnded(null);
+    setBrowseError(null);
     setRun({ destination, cancelRequested: false });
     let stalled = false;
     let stalls = 0;
@@ -229,22 +282,54 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
             spellCheck={false}
             value={url}
             disabled={run !== null}
+            aria-describedby={run === null && reason !== null && reason === urlReason ? ids.reason : undefined}
             className="h-(--h-row) min-w-0 rounded-sm border border-control-border bg-surface px-2 font-mono"
             onChange={(event) => setUrl(event.target.value)}
           />
           <label htmlFor={ids.destination}>Destination folder</label>
-          <input
-            id={ids.destination}
-            name="destination"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            value={destination}
-            disabled={run !== null}
-            className="h-(--h-row) min-w-0 rounded-sm border border-control-border bg-surface px-2 font-mono"
-            onChange={(event) => setEdited(event.target.value)}
-          />
+          <div className="flex min-w-0 items-center gap-2">
+            <input
+              id={ids.destination}
+              name="destination"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              value={destination}
+              disabled={run !== null}
+              aria-describedby={run === null && reason !== null && reason === destinationReason ? ids.reason : undefined}
+              className="h-(--h-row) min-w-0 flex-1 rounded-sm border border-control-border bg-surface px-2 font-mono"
+              onChange={(event) => {
+                typed.current = true;
+                setEdited(event.target.value);
+                setBrowseError(null);
+              }}
+            />
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    ref={browseButton}
+                    data-browse=""
+                    type="button"
+                    variant="outline"
+                    className="h-(--h-button)"
+                    disabled={browseReason !== null}
+                    focusableWhenDisabled
+                    aria-describedby={browseReason === null ? undefined : ids.browse}
+                    onClick={() => void browse()}
+                  >
+                    {W.browse}
+                  </Button>
+                }
+              />
+              <TooltipContent>{browseReason ?? W.browseTip}</TooltipContent>
+            </Tooltip>
+            <span id={ids.browse} hidden>
+              {browseReason}
+            </span>
+          </div>
         </div>
+        {browseError === null ? null : <p role="alert">{browseError}</p>}
         {plink ? (
           <div className="flex flex-col gap-1" style={{ paddingLeft: 142 }}>
             <label className="flex items-center gap-2">

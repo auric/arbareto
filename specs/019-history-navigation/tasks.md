@@ -280,3 +280,10 @@ Gate status: freeze #3 (6660f454) gate found no 019 red (`history-nav-packaged.t
 
 - T015 to T019 run in parallel: each writes its own test file.
 - T031 to T033 run in parallel after T006 and T030.
+
+## Phase 11: 0.1.9 UX changes (user decision 2026-12-22)
+
+**Source**: the UX audit of 2026-12-22 (local scratch ux-audit). The user approved the list UX1 to UX20i on 2026-12-22. A text marked "Draft" is not approved.
+
+- [ ] T060 [US1] UX8: a click on a branch, tag, parent, child, stash commit, or blame line uses the Go to commit function. Today `selectOid` loads nothing, so a click can do nothing visible. Call `goToOid` of `src/frontend/state/history-view.ts` from `src/frontend/refs/ReferencesSidebar.tsx`, `src/frontend/history/CommitDetails.tsx`, `src/frontend/blame/BlameView.tsx`, and `src/frontend/app/Workbench.tsx`. It loads the commit, or the FR-014 notice gives the reason. The blame view shows that notice too. T053 changes the same path, and 017 T010 adds the menu of a tag label; neither covers these clicks. Red test first in `tests/contracts/history-goto.test.tsx` and `tests/contracts/inspection-blame.test.tsx`: each click source with a commit that is not loaded, and with a commit that the filter hides. Spec: FR-013, FR-014. Plan: D3. Agent: frontend-implementer. Target: 0.1.9.
+- [ ] T061 [US3] UX20f: the tooltip in Filter options does not cover the label Author. File: `src/frontend/history/FilterOptions.tsx`. The tooltip text does not change. Red test first in `tests/contracts/history-filter-options.test.tsx`: the tooltip opens on a side that has no label. Check the real position in the packaged app, because a DOM test has no layout. Spec: FR-030. Plan: "Texts", tooltip of Author and Committer. Agent: frontend-implementer. Target: 0.1.9.

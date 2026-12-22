@@ -71,7 +71,7 @@ describe("worktrees, settings, trust, and submodules through the distro Git (qui
         const response = await runToken(s, r, rv.workbenchToken);
         expect(outcome(response)).toEqual(SUCCEEDED);
         const run = s.runner.calls.slice(from).filter((c) => c.environmentPolicy === "integrate").map((c) => [c.contextKind, ...c.arguments]);
-        expect(run).toEqual([variant === "new" ? ["worktreeAdd", L, "worktree", "add", "-b", "new-b", "--", dest, start] : ["worktreeAdd", L, "worktree", "add", "--", dest, "free"]]);
+        expect(run).toEqual([variant === "new" ? ["worktreeAdd", L, "worktree", "add", "-b", "new-b", "--", dest, `${start}^{commit}`] : ["worktreeAdd", L, "worktree", "add", "--", dest, "free"]]);
         expect(response.result!.head).toEqual({ state: "branch", target: "refs/heads/main", oid: start });
       });
       own(o, variant === "new" ? ["worktree", "add", "-q", "-b", "new-b", "--", `${o.root}/wt-new`, start] : ["worktree", "add", "-q", "--", `${o.root}/wt-new`, "free"]);

@@ -221,6 +221,8 @@ describe("readWorkspace rebase facts", () => {
     expect(envelope.RebaseFacts.safeParse({ ...facts, stopped: null, step: null, own: false, planPresent: false }).success).toBe(true);
     expect(envelope.RebaseFacts.safeParse({ ...facts, step: { n: 3, m: 2 } }).success).toBe(false);
     expect(envelope.RebaseFacts.safeParse({ ...facts, own: false, planPresent: true }).success).toBe(false);
+    expect(envelope.RebaseFacts.safeParse({ ...facts, branch: "refs/heads/main" }).success).toBe(true);
+    for (const branch of ["main", "detached HEAD", "refs/remotes/origin/main", null]) expect(envelope.RebaseFacts.safeParse({ ...facts, branch }).success).toBe(false);
   });
 
   test("the generated snapshot schema holds the optional `rebase` object", () => {

@@ -117,7 +117,7 @@ describe("golden vectors", () => {
   test("each feature 003 operation, code, policy, and private request has a valid vector", () => {
     const texts = (schema: string) => vectors.filter(({ kind, vector }) => kind === "valid" && vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
     const operations = [...texts("renderer-envelope"), ...texts("service-envelope")].map((t) => t.operation);
-    const added = ["readTracking", "reviewSync", "sync", "clone", "connectInTerminal", "readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen"];
+    const added = ["readTracking", "reviewSync", "sync", "clone", "connectInTerminal", "readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "chooseCloneParent"];
     expect(operations).toEqual(expect.arrayContaining(added));
     expect(texts("response").map((t) => t.code)).toEqual(expect.arrayContaining(["SYNC_UNAVAILABLE", "PUSH_REJECTED", "PUTTY_UNAVAILABLE", "DESTINATION_NOT_EMPTY"]));
     expect(texts("process-request").map((t) => t.environmentPolicy)).toEqual(expect.arrayContaining(["remote", "integrate"]));
@@ -129,8 +129,8 @@ describe("golden vectors", () => {
   test("each feature 003 shell-read schema has its valid and invalid vectors", () => {
     const texts = (kind: string, schema: string) => vectors.filter((v) => v.kind === kind && v.vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
     const operations = texts("valid", "native-first-envelope").map((t) => t.operation);
-    expect(operations).toEqual(expect.arrayContaining(["clone", "readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen"]));
-    expect(texts("invalid", "native-first-envelope").map((t) => t.operation)).toEqual(expect.arrayContaining(["clone", "chooseSyncPath"]));
+    expect(operations).toEqual(expect.arrayContaining(["clone", "readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "chooseCloneParent"]));
+    expect(texts("invalid", "native-first-envelope").map((t) => t.operation)).toEqual(expect.arrayContaining(["clone", "chooseSyncPath", "chooseCloneParent"]));
     const started = (kind: string) => texts(kind, "mutation-request").map((t) => `${String(t.kind)}:${String(t.action ?? t.direction ?? "")}`);
     expect(started("valid")).toEqual(expect.arrayContaining(["sync:pull", "applyFile:resolve"]));
     expect(started("invalid")).toEqual(expect.arrayContaining(["sync:", "applyHunk:resolve"]));

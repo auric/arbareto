@@ -27,7 +27,7 @@ const INDEX_AND_REFS = ["post-index-change", "reference-transaction"];
 // Plan.md D4, D6, and D7 step argv. git(1) `-c` sets a value for this command only.
 const pushArgs = ["--no-lazy-fetch", "-c", "submodule.recurse=false", "stash", "push", "--quiet", "--no-keep-index"];
 const applyArgs = (oid: string, index: boolean) => ["--no-lazy-fetch", "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", ...(index ? ["--index"] : []), oid];
-const checkoutArgs = (start: string) => ["--no-lazy-fetch", "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, start, "--"];
+const checkoutArgs = (start: string) => ["--no-lazy-fetch", "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, `${start}^{commit}`, "--"];
 
 const logOf = (log: string) => (existsSync(log) ? readFileSync(log, "utf8") : null);
 

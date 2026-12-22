@@ -145,6 +145,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     chooseSyncPath: (payload: Payload<"chooseSyncPath">, onProgress?: OnProgress) => call("chooseSyncPath", {}, payload, onProgress),
     clearSyncPath: (payload: Payload<"clearSyncPath">, onProgress?: OnProgress) => call("clearSyncPath", {}, payload, onProgress),
     launchPuttygen: (onProgress?: OnProgress) => call("launchPuttygen", {}, {}, onProgress),
+    chooseCloneParent: (onProgress?: OnProgress) => call("chooseCloneParent", {}, {}, onProgress),
     // Feature 004 contract Δ1.
     readBranches: <T extends Target<"readBranches">>(target: Exact<"readBranches", T>, onProgress?: OnProgress) => call("readBranches", target, {}, onProgress),
     readWorktrees: <T extends Target<"readWorktrees">>(target: Exact<"readWorktrees", T>, onProgress?: OnProgress) => call("readWorktrees", target, {}, onProgress),
@@ -200,6 +201,10 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     readCommandLog: (payload: Payload<"readCommandLog">, onProgress?: OnProgress) => call("readCommandLog", {}, payload, onProgress),
     clearCommandLog: (onProgress?: OnProgress) => call("clearCommandLog", {}, {}, onProgress),
     saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => call("saveTextFile", {}, payload, onProgress),
+    openTerminal: <T extends Target<"openTerminal">>(target: Exact<"openTerminal", T>, onProgress?: OnProgress) => call("openTerminal", target, {}, onProgress),
+    openRepositoryFolder: <T extends Target<"openRepositoryFolder">>(target: Exact<"openRepositoryFolder", T>, onProgress?: OnProgress) => call("openRepositoryFolder", target, {}, onProgress),
+    readToolSettings: (onProgress?: OnProgress) => call("readToolSettings", {}, {}, onProgress),
+    setTerminal: (payload: Payload<"setTerminal">, onProgress?: OnProgress) => call("setTerminal", {}, payload, onProgress),
     // Feature 024 contract Δ2.
     readBisect: <T extends Target<"readBisect">>(target: Exact<"readBisect", T>, onProgress?: OnProgress) => call("readBisect", target, {}, onProgress),
     readRebaseRange: <T extends Target<"readRebaseRange">>(target: Exact<"readRebaseRange", T>, payload: Payload<"readRebaseRange">, onProgress?: OnProgress) =>

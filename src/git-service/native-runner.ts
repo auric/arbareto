@@ -29,6 +29,8 @@ import {
   SaveCloseReply,
   SaveOpenReply,
   SaveWriteReply,
+  OpenFolderReply,
+  OpenTerminalReply,
   ShadowReply as ShadowReplySchema,
   ShellOpenReply,
   StartedReply as StartedReplySchema,
@@ -578,6 +580,27 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
       checkSyncRequest("shellOpen", request);
       return ask("process", { type: "shellOpen", ...request }, (r) => {
         const reply = ShellOpenReply.safeParse(r);
+        if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    // Feature 018 contract Δ2.
+    async openTerminal(request) {
+      checkSyncRequest("openTerminal", request);
+      return ask("process", { type: "openTerminal", ...request }, (r) => {
+        const reply = OpenTerminalReply.safeParse(r);
+        if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    async openFolder(request) {
+      checkSyncRequest("openFolder", request);
+      return ask("process", { type: "openFolder", ...request }, (r) => {
+        const reply = OpenFolderReply.safeParse(r);
         if (!reply.success) return undefined;
         const { type: _type, callId: _callId, ...result } = reply.data;
         return result;

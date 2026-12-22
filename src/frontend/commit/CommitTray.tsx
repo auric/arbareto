@@ -19,6 +19,7 @@ import { IconButton } from "../components/icon-button";
 import { RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
 import { REVIEW_PENDING } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
+import { KEYS } from "../keyboard/shortcuts";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { createDrafts } from "../state/drafts";
 import type { Amend, AuthorState, CommitViewState } from "../state/workbench";
@@ -521,11 +522,12 @@ export function CommitTray(props: CommitTrayProps) {
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (spellMenu.onKeyDown(event)) return;
-    if (event.key !== "Enter" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+    if (event.key !== "Enter" || !event.ctrlKey || event.altKey || event.metaKey) return;
     event.preventDefault();
     // During IME composition every key goes to the IME (plan.md Message row).
     if (event.repeat || event.nativeEvent.isComposing || composing) return;
-    void activate();
+    if (!event.shiftKey) void activate();
+    else pushFromTray();
   }
 
   // Plan.md "UI states": the Earlier messages and Start from template reasons.
@@ -561,6 +563,7 @@ export function CommitTray(props: CommitTrayProps) {
   const pushReason = busy ? null : (reason ?? props.pushReason ?? null);
   // The Commit reason also blocks Commit and push. Its line then serves both buttons.
   const pushSharesReason = shownReason !== null;
+  const pushFromTray = () => void (props.onPush !== undefined && pushReason === null && activate(true));
   // Plan.md D15: a reason because an operation runs shows only in the tooltip and the accessible description.
   const hideReason = quietBlock(props.blocked);
   // Plan.md D15 "Trust texts": the Commit trust reason shows beside Commit, after the shield icon.
@@ -678,9 +681,10 @@ export function CommitTray(props: CommitTrayProps) {
               disabled={disabled || pushReason !== null}
               focusableWhenDisabled
               aria-describedby={pushReason === null ? undefined : pushSharesReason ? reasonId : `${reasonId}-push`}
-              onClick={() => void (pushReason === null && activate(true))}
+              aria-keyshortcuts={KEYS.commitAndPush.aria}
+              onClick={pushFromTray}
             >
-              Commit and push
+              {`Commit and push (${KEYS.commitAndPush.text})`}
             </Button>
           )}
         </div>

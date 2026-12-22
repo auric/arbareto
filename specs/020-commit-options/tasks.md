@@ -232,3 +232,9 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 - Phase 1 → Phase 2 → Phases 3 to 8 (stories can run in parallel by service file order: T024 before T027 before T030 (T030 is 0.1.9), as they edit `commit.ts`) → Phase 9 (after T005) → Phase 10 → Phase 11.
 - Destructive-operation safeguards: the replace confirmation with Cancel focused (T022, T034); stale-selection refusal for options and fixup targets (T026, T029); re-read after an interrupted commit stays the 001 reconcile (T029 uses the seam); no force push from Commit and push (T035).
 - Note 2026-12-20: T045 to T047 (post-release review, 0.1.9) and T048 to T050 (follow-up review, 0.1.9) need no other open task. T036, T048, and T049 are 0.1.9 first items (user decision 2026-12-20).
+
+## Phase 12: 0.1.9 UX changes (user decision 2026-12-22)
+
+**Source**: the UX audit of 2026-12-22 (local scratch ux-audit). The user approved the list UX1 to UX20i on 2026-12-22. A text marked "Draft" is not approved.
+
+- [ ] T051 [US2] UX17: when a commit fails while `user.name` or `user.email` is absent, say what is missing. Offer a button to the "User" page of Settings. After the failure, call `readCommitIdentity` (contract Δ4) and use its `Missing` value. Never read the Git message. A complete identity keeps the failure text of today, and Git's output stays visible in each case. Files: `src/frontend/commit/CommitTray.tsx`, `src/frontend/status/OperationStatus.tsx`, and `src/frontend/app/Workbench.tsx`. Drafts: "Git settings have no user email. Set it in Git settings." and the button "Open Git settings". Red test first in `tests/contracts/workbench-commit.test.tsx`: name, email, and both missing; a complete identity; a failed identity read. Spec: FR-036. Plan: D5. Agent: frontend-implementer. Target: 0.1.9.

@@ -27,12 +27,12 @@ const TOKEN = fixtureId(10);
 const LOCAL = "C:/Repos/sample/.git/config";
 const GLOBAL = "C:/Users/a/.gitconfig";
 const SYSTEM = "C:/Program Files/Git/etc/gitconfig";
-const FR060 = ["user.name", "user.email", "core.editor", "commit.template", "credential.helper", "diff.tool", "merge.tool", "core.autocrlf", "i18n.filesencoding", "pull.rebase", "fetch.prune", "merge.autostash", "rebase.autostash", "rebase.autosquash", "rebase.updaterefs", "rerere.enabled", "rerere.autoupdate", "pull.ff", "push.default", "push.autosetupremote"];
+const FR060 = ["user.name", "user.email", "core.editor", "commit.template", "credential.helper", "diff.tool", "merge.tool", "core.autocrlf", "i18n.filesencoding", "pull.rebase", "fetch.prune", "merge.autostash", "rebase.autostash", "rebase.autosquash", "rebase.updaterefs", "rerere.enabled", "rerere.autoupdate", "pull.ff", "push.default", "push.autosetupremote", "http.proxy"];
 const BOOLS = new Set(["fetch.prune", "merge.autostash", "rebase.autostash", "rebase.autosquash", "rebase.updaterefs", "rerere.enabled", "rerere.autoupdate", "push.autosetupremote"]);
 const ENUMS: Record<string, string[]> = { "core.autocrlf": ["true", "false", "input"], "pull.rebase": ["true", "false", "merges", "interactive"], "pull.ff": ["true", "false", "only"], "push.default": ["nothing", "current", "upstream", "simple", "matching", "tracking"] };
 
 type Entry = { scope: "system" | "global" | "local" | "worktree" | "command"; origin: string; value: string | null; reading?: string | null };
-type ReadOnly = "multi-value" | "included" | "unreadable-value" | null;
+type ReadOnly = "multi-value" | "included" | "unreadable-value" | "credentials-in-value" | null;
 function configValue(key: string, entries: Entry[] = [], readOnly: { local?: ReadOnly; global?: ReadOnly } = {}) {
   const full = entries.map((e) => ({ scope: e.scope, origin: e.origin, value: e.value, reading: e.reading === undefined ? e.value : e.reading }));
   const type = BOOLS.has(key) ? { kind: "bool" } : ENUMS[key] ? { kind: "enum", values: ENUMS[key] } : { kind: "text" };
@@ -71,7 +71,7 @@ function createDouble(git: unknown, app: unknown) {
         if (operation === "readSyncSettings") setTimeout(() => call.resolve(app), 0);
         if (operation === "readGitSettings") setTimeout(() => call.resolve(double.git), 0);
       });
-  const names = ["readSyncSettings", "setSshClient", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "setDefaultPullAction", "setSwitchChoice", "readGitSettings", "reviewWorkbench", "runWorkbench", "listDictionaries", "readDictionary", "downloadDictionary", "importDictionary", "removeDictionary", "setSpelling", "openLicenceLink", "cancel"];
+  const names = ["listRemotes", "readToolSettings", "readSyncSettings", "setSshClient", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "setDefaultPullAction", "setSwitchChoice", "readGitSettings", "reviewWorkbench", "runWorkbench", "listDictionaries", "readDictionary", "downloadDictionary", "importDictionary", "removeDictionary", "setSpelling", "openLicenceLink", "cancel"];
   const bridge = contractChecked(Object.fromEntries(names.map((n) => [n, make(n)]))) as unknown as SettingsViewProps["bridge"];
   const of = (operation: string) => calls.filter((c) => c.operation === operation);
   const double = { bridge, calls, git, of, pending: (operation: string) => of(operation).find((c) => !c.done), writes: () => calls.filter((c) => !c.operation.startsWith("read")).map((c) => c.operation) };
@@ -197,10 +197,35 @@ describe("scopes and sources (FR-058, FR-059)", () => {
     expect((row("user.name").querySelector("input") as HTMLInputElement).readOnly).toBe(true);
   });
 
+  test("the scope choice shows only on the Git pages and keeps its value", async () => {
+    await render();
+    const scopes = () => section("scopeBar").querySelectorAll('input[name="scope"]').length;
+    await scope("global");
+    for (const name of pageNames()) {
+      await page(name);
+      expect([name, scopes()]).toEqual([name, ["Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling", "Tools"].includes(name) ? 0 : 4]);
+    }
+    await page("User");
+    expect(section("scopeBar").querySelector<HTMLInputElement>('input[value="global"]')!.checked).toBe(true);
+  });
+
+  test("a pending draft and its Save row stay over a page without a scope", async () => {
+    const r = await render();
+    await type(row("user.name").querySelector("input")!, "Bob");
+    const save = () => text(document.querySelector('[data-slot="settings-save"]')!);
+    const waiting = save();
+    expect(waiting).toContain("Cancel");
+    await page("SSH");
+    expect(save()).toBe(waiting);
+    await page("User");
+    expect(row("user.name").querySelector("input")!.value).toBe("Bob");
+    expect(r.double.writes()).toEqual([]);
+  });
+
   test("without a repository, Settings shows the app pages, and the Git pages need an open repository", async () => {
     const r = await render({ target: null });
     expect(r.double.of("readGitSettings").length).toBe(0);
-    expect(pageNames()).toEqual(["User", "Editor and tools", "Line endings", "Pull and push", "Fetch", "Merge and rebase", "Credentials", "Advanced", "Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling"]);
+    expect(pageNames()).toEqual(["User", "Editor and tools", "Line endings", "Pull and push", "Fetch", "Merge and rebase", "Credentials", "Advanced", "Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling", "Tools"]);
     expect(text(content())).toContain("SSH client");
     await page("User");
     expect(text(content())).toContain("Git settings need an open repository.");
@@ -374,8 +399,8 @@ describe("Find a setting (plan D15)", () => {
     expect(pageNames()).toEqual([]);
     expect(text(content())).toContain("No setting matches the filter.");
     await type(find(), "");
-    // Feature 027 plan.md adds the app page "Background fetch".
-    expect(pageNames().length).toBe(14);
+    // Feature 027 plan.md adds the app page "Background fetch". Feature 018 plan.md adds "Tools".
+    expect(pageNames().length).toBe(15);
   });
 
   test("the filter takes the text literally", async () => {
@@ -555,9 +580,9 @@ describe("Save and Cancel (FR-064, FR-065)", () => {
     await type(row("user.name").querySelector("input")!, "Bob");
     await click(button("Save (Ctrl+S)"));
     const reads = r.double.of("readGitSettings").length;
-    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "credentials-in-value" } });
+    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "multi-value" } });
     expect(r.double.of("readGitSettings").length).toBe(reads + 1);
-    expect(text(view())).toContain("Save is unavailable: credentials-in-value");
+    expect(text(view())).toContain("Save is unavailable: multi-value");
     expect(text(view())).toContain("1 change.");
     await r.retarget({ repositoryId: fixtureId(2), repositoryGeneration: 1 });
     expect(r.double.of("readGitSettings").at(-1)!.args).toEqual([{ repositoryId: fixtureId(2) }]);
@@ -582,6 +607,214 @@ describe("Save and Cancel (FR-064, FR-065)", () => {
     expect(r.double.of("runWorkbench")).toHaveLength(0);
     await type(row("user.name").querySelector("input")!, "Eve");
     expect(button("Save (Ctrl+S)").getAttribute("aria-disabled")).not.toBe("true");
+  });
+});
+
+// Feature 018 tasks.md T037. Spec FR-021 to FR-023, plan.md "Proxy key", contract Δ6. The service redacts each value before it leaves the process.
+describe("the proxy key (feature 018 US4)", () => {
+  const NOTE = "Git uses this proxy for HTTP and HTTPS remotes. It overrides the http_proxy, https_proxy, and all_proxy environment variables. Arbareto's own downloads and the update check do not use it.";
+  const REFUSAL = "Do not put a user name or a password in the proxy URL. Git asks your credential helper for them.";
+  const field = () => row("http.proxy").querySelector("input")!;
+  const describedBy = () => (field().getAttribute("aria-describedby") ?? "").split(" ").map((id) => text(document.getElementById(id)!));
+
+  test("Advanced shows the label and the note in every scope, and a save sends only http.proxy", async () => {
+    const r = await render();
+    await page("Advanced");
+    for (const s of ["effective", "system", "global", "local"] as const) {
+      await scope(s);
+      expect(text(row("http.proxy"))).toContain("HTTP proxy (http.proxy)");
+      expect(text(row("http.proxy"))).toContain(NOTE);
+    }
+    expect(field().getAttribute("aria-label")).toBe("HTTP proxy (http.proxy)");
+    expect(describedBy()).toEqual([NOTE]);
+    await type(field(), "http://proxy.invalid:3128");
+    await click(button("Save (Ctrl+S)"));
+    expect(r.double.pending("reviewWorkbench")!.args[1]).toEqual({ action: "config-save", scope: "local", changes: [{ key: "http.proxy", value: "http://proxy.invalid:3128" }] });
+  });
+
+  test("a stored value with credentials shows redacted and read-only with its reason, in its scope only", async () => {
+    await render({ git: gitSettings({ "http.proxy": configValue("http.proxy", [local("<redacted>@proxy.invalid:3128")], { local: "credentials-in-value" }) }) });
+    await page("Advanced");
+    await scope("local");
+    expect(field().readOnly).toBe(true);
+    expect(field().value).toBe("<redacted>@proxy.invalid:3128");
+    expect(describedBy()).toEqual(["This value holds credentials. Change it in a terminal.", NOTE]);
+    await scope("global");
+    expect(field().readOnly).toBe(false);
+    expect(field().value).toBe("");
+    expect(text(row("http.proxy"))).not.toContain("This value holds credentials.");
+  });
+
+  // Plan.md board B6: the typed value stays in its own field, so the user can correct it.
+  test("a refused save states the plan text, starts no run, and repeats the typed password nowhere", async () => {
+    const r = await render();
+    await page("Advanced");
+    await scope("local");
+    await type(field(), "http://u:secretpw@proxy.invalid:3128");
+    await click(button("Save (Ctrl+S)"));
+    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "credentials-in-value" } });
+    expect([...content().querySelectorAll('[role="status"]')].map((s) => text(s))).toContain(REFUSAL);
+    expect(text(view())).not.toContain("credentials-in-value");
+    expect(r.double.of("runWorkbench")).toHaveLength(0);
+    expect(r.operations).toEqual([]);
+    expect(text(document.body)).not.toContain("secretpw");
+    const holders = [...document.querySelectorAll("*")].filter((e) => [...e.attributes].some((a) => a.value.includes("secretpw")) || (e instanceof HTMLInputElement && e.value.includes("secretpw")));
+    expect(holders.every((e) => e === field())).toBe(true);
+  });
+
+  async function refusedDraft(draft: string, stored?: string) {
+    const r = await render();
+    await page("Advanced");
+    await scope("local");
+    const input = field();
+    input.focus();
+    await type(input, draft);
+    await press(input, "s", { ctrlKey: true });
+    if (stored !== undefined) r.double.git = gitSettings({ "http.proxy": configValue("http.proxy", [local(stored)], { local: "credentials-in-value" }) });
+    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "credentials-in-value" } });
+    return { r, input };
+  }
+  const statuses = () => [...content().querySelectorAll('[role="status"]')].map((s) => text(s));
+
+  // Control mutation: the reload after a save remounts the rows.
+  test("after a refused save, the focus stays in the field, and Ctrl+S acts again", async () => {
+    const { r, input } = await refusedDraft("http://u:pw@proxy.invalid");
+    expect(document.activeElement).toBe(input);
+    expect(input).toBe(field());
+    await press(document.activeElement!, "s", { ctrlKey: true });
+    expect(r.double.of("reviewWorkbench")).toHaveLength(2);
+  });
+
+  test("the refusal text goes away after a page change and after a scope change", async () => {
+    for (const leave of [() => page("Fetch"), () => scope("global")]) {
+      await refusedDraft("http://u:pw@proxy.invalid");
+      expect(statuses()).toContain(REFUSAL);
+      await leave();
+      expect(text(view())).not.toContain(REFUSAL);
+      await page("Advanced");
+      await scope("local");
+      expect(text(view())).not.toContain(REFUSAL);
+      for (const unmount of roots.splice(0)) await unmount();
+    }
+  });
+
+  test("a clean value gets the read-only reason when the stored value holds credentials", async () => {
+    await refusedDraft("http://proxy.invalid:3128", "<redacted>@proxy.invalid");
+    expect(statuses()).toContain("This value holds credentials. Change it in a terminal.");
+    expect(text(view())).not.toContain(REFUSAL);
+    expect(text(row("http.proxy"))).toContain("Was: <redacted>@proxy.invalid");
+  });
+});
+
+describe("a new configuration generation keeps the rows (018 T037 follow-up)", () => {
+  const NEXT = { ...TARGET, repositoryGeneration: 2 };
+  type R = Awaited<ReturnType<typeof render>>;
+  /** Answers the review and the run of one saved key. The written entry then gives a new generation and a new read, as in the app. */
+  async function saved(r: R, key: string, value: string | null, earlier: string | null, after: Values) {
+    await answer(r.double.pending("reviewWorkbench"), reviewed("local", [{ key, value, earlier: earlier === null ? null : { origin: `file:${LOCAL}`, value: earlier } }]));
+    r.double.git = gitSettings(after);
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: [key] }));
+    await r.retarget(NEXT);
+  }
+  /** Ctrl+S and Escape reach the view only from a focus inside it. */
+  async function keysAct(r: R) {
+    expect(view().contains(document.activeElement)).toBe(true);
+    const reviews = r.double.of("reviewWorkbench").length;
+    await type(row("user.name").querySelector("input")!, "Eve");
+    await press(document.activeElement!, "s", { ctrlKey: true });
+    expect(r.double.of("reviewWorkbench")).toHaveLength(reviews + 1);
+    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "UNKNOWN_TARGET" });
+    button("Cancel").focus();
+    await click(button("Cancel"));
+    await press(document.activeElement!, "Escape");
+    expect(r.closed()).toBe(1);
+  }
+
+  // Control mutation: the reload of a new generation remounts the rows.
+  test("after a successful save with Ctrl+S, the focus stays in the field, and Ctrl+S and Escape act", async () => {
+    const r = await render();
+    await scope("local");
+    const field = row("user.name").querySelector("input")!;
+    field.focus();
+    await type(field, "Bob");
+    await press(field, "s", { ctrlKey: true });
+    await saved(r, "user.name", "Bob", null, { "user.name": configValue("user.name", [local("Bob")]) });
+    expect(text(content())).toContain("Git saved the settings.");
+    expect(document.activeElement).toBe(field);
+    expect(field.isConnected).toBe(true);
+    await keysAct(r);
+  });
+
+  test("after a successful save with the Save button, the focus stays in the view", async () => {
+    const r = await render();
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Bob");
+    button("Save (Ctrl+S)").focus();
+    await click(button("Save (Ctrl+S)"));
+    expect(document.activeElement).toBe(button("Save (Ctrl+S)"));
+    await saved(r, "user.name", "Bob", null, { "user.name": configValue("user.name", [local("Bob")]) });
+    expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+    await keysAct(r);
+  });
+
+  // Control mutation: keep `custom` when the stored value changes.
+  test("a saved empty custom value shows Not set, and the focus moves to the list", async () => {
+    const r = await render({ git: gitSettings({ "core.editor": configValue("core.editor", [local("my-editor --wait")]) }) });
+    await page("Editor and tools");
+    await scope("local");
+    const select = row("core.editor").querySelector("select")!;
+    const field = row("core.editor").querySelector("input")!;
+    expect(select.value).toBe("custom");
+    field.focus();
+    await type(field, "");
+    expect(document.activeElement).toBe(field);
+    await press(field, "s", { ctrlKey: true });
+    await saved(r, "core.editor", null, "my-editor --wait", {});
+    expect(row("core.editor").querySelector("select")!.value).toBe("");
+    expect(row("core.editor").querySelector("input")).toBeNull();
+    expect(document.activeElement).toBe(select);
+  });
+
+  test("a change by another program shows in each clean field, and a draft stays", async () => {
+    const before = { "user.name": configValue("user.name", [local("Ann")]), "user.email": configValue("user.email", [local("a@x")]), "core.editor": configValue("core.editor", [local("mine")]), "merge.tool": configValue("merge.tool", [local("odd")]), "fetch.prune": configValue("fetch.prune", [local("true")]) };
+    const r = await render({ git: gitSettings(before) });
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Draft");
+    await page("Editor and tools");
+    const editor = row("core.editor").querySelector("input")!;
+    editor.focus();
+    await type(editor, "");
+    r.double.git = gitSettings({ "user.name": configValue("user.name", [local("Other")]), "user.email": configValue("user.email", [local("b@x")]), "core.editor": configValue("core.editor", [local("theirs")]), "merge.tool": configValue("merge.tool", [local("kdiff3")]), "fetch.prune": configValue("fetch.prune", [local("false")]) });
+    await r.retarget(NEXT);
+    // The open custom editor of a draft keeps its field and its focus.
+    expect(row("core.editor").querySelector("select")!.value).toBe("custom");
+    expect(document.activeElement).toBe(editor);
+    expect(editor.value).toBe("");
+    expect(text(row("core.editor"))).toContain("Was: theirs");
+    expect(row("merge.tool").querySelector("select")!.value).toBe("kdiff3");
+    expect(row("merge.tool").querySelector("input")).toBeNull();
+    await page("Fetch");
+    expect(labelInput(row("fetch.prune"), "Off").checked).toBe(true);
+    await page("User");
+    expect(row("user.name").querySelector("input")!.value).toBe("Draft");
+    expect(text(row("user.name"))).toContain("Was: Other");
+    expect(row("user.email").querySelector("input")!.value).toBe("b@x");
+  });
+
+  test("a save result that arrives after a scope change shows only in its own scope", async () => {
+    const r = await render();
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Bob");
+    await click(button("Save (Ctrl+S)"));
+    await answer(r.double.pending("reviewWorkbench"), reviewed("local", [{ key: "user.name", value: "Bob", earlier: null }]));
+    await scope("global");
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: ["user.name"] }));
+    expect(text(content())).not.toContain("Git saved the settings.");
+    await scope("local");
+    expect(text(content())).toContain("Git saved the settings.");
+    await scope("global");
+    await scope("local");
+    expect(text(content())).not.toContain("Git saved the settings.");
   });
 });
 

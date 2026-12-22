@@ -817,11 +817,11 @@ function RemoteForm({ form, onChange, onSubmit, onCancel }: { form: Form; onChan
       )}
       {form.kind === "add" ? <p className="text-muted-text">{T.addNote}</p> : form.kind === "rename" ? <p className="text-muted-text">{T.renameNote}</p> : null}
       <div className="flex gap-2">
-        <Button type="submit" size="sm">
-          {button}
-        </Button>
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           {T.cancel}
+        </Button>
+        <Button type="submit" size="sm">
+          {button}
         </Button>
       </div>
     </form>

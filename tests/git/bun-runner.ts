@@ -54,6 +54,8 @@ import {
   type KeyFilesRequest,
   type FileMoveResult,
   type SaveCloseRequest,
+  type OpenFolderReply,
+  type OpenTerminalReply,
   type SaveOpenRequest,
   type SaveWriteRequest,
   type ShellOpenRequest,
@@ -762,6 +764,9 @@ export function createBunRunner(options: BunRunnerOptions) {
     cancelWaitMs: null as number | null,
     // Feature 008 T075: a failure NTSTATUS in place of the on-disk name query of each Windows `fileFacts` request with `detail`.
     exactNameStatus: null as number | null,
+    // Feature 018 contract Δ2: the `openTerminal` and `openFolder` replies. The double starts nothing.
+    openTerminal: { result: "started" } as OpenTerminalReply,
+    openFolder: { result: "started" } as OpenFolderReply,
     // Feature 013 contract Δ4: the `shellOpen` reply. The double opens nothing. Undefined gives `opened`.
     shellOpen: null as ((request: ShellOpenRequest) => ShellOpenResult | undefined | Promise<ShellOpenResult | undefined>) | null,
     // Feature 013 contract Δ4: the reply to a Save as frame. The double writes nothing. Undefined gives `ready`, `written`,
@@ -2483,6 +2488,20 @@ export function createBunRunner(options: BunRunnerOptions) {
       frames.push({ type: "shellOpen", ...request });
       if (inactive.has(request.operationId)) throw unknownTarget();
       return (await inject.shellOpen?.(request)) ?? { result: "opened" };
+    },
+
+    // Feature 018 contract Δ2, as `process_requests.rs` `open_terminal` and `open_folder`: only a registered worktree root.
+    async openTerminal(request) {
+      checkSyncRequest("openTerminal", request);
+      frames.push({ type: "openTerminal", ...request });
+      if (![...repositories.values()].some((r) => NATIVE.path.normalize(r.worktreeRoot) === request.folder)) throw unknownTarget();
+      return inject.openTerminal;
+    },
+    async openFolder(request) {
+      checkSyncRequest("openFolder", request);
+      frames.push({ type: "openFolder", ...request });
+      if (![...repositories.values()].some((r) => NATIVE.path.normalize(r.worktreeRoot) === request.folder)) throw unknownTarget();
+      return inject.openFolder;
     },
 
     // Feature 013 contract Δ4 `fileMove`, under a `started` `rename-file` marker, with both paths below the worktree root.

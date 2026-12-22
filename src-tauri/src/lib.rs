@@ -20,6 +20,8 @@ mod file_delete;
 mod file_facts;
 #[cfg(windows)]
 mod file_replace;
+#[cfg(windows)]
+mod folder_open;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod framing;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -60,6 +62,8 @@ mod settings;
 mod shadow;
 #[cfg(windows)]
 mod spawn;
+#[cfg(windows)]
+mod terminal;
 #[cfg(windows)]
 mod text_scale;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -149,6 +153,7 @@ pub fn run() {
             ipc::choose_sync_path,
             ipc::clear_sync_path,
             ipc::launch_puttygen,
+            ipc::choose_clone_parent,
             ipc::read_branches,
             ipc::read_worktrees,
             ipc::read_git_settings,
@@ -187,6 +192,10 @@ pub fn run() {
             ipc::read_command_log,
             ipc::clear_command_log,
             ipc::save_text_file,
+            ipc::open_terminal,
+            ipc::open_repository_folder,
+            ipc::read_tool_settings,
+            ipc::set_terminal,
             ipc::read_commit_identity,
             ipc::read_earlier_messages,
             ipc::read_commit_template,

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { z } from "zod";
+import { isPathText } from "./absolute-path";
 import { CHANNEL_PATH_UNITS, COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, IDENTIFIER_BYTES } from "./limits";
 import { NATIVE } from "./native-path";
 
@@ -50,6 +51,7 @@ export const OPERATION_NAMES = [
   "chooseSyncPath",
   "clearSyncPath",
   "launchPuttygen",
+  "chooseCloneParent",
   // Feature 004 contract Δ1.
   "readBranches",
   "readWorktrees",
@@ -97,6 +99,10 @@ export const OPERATION_NAMES = [
   "readCommandLog",
   "clearCommandLog",
   "saveTextFile",
+  "openTerminal",
+  "openRepositoryFolder",
+  "readToolSettings",
+  "setTerminal",
   // Feature 020 contract Δ4 to Δ7.
   "readCommitIdentity",
   "readEarlierMessages",
@@ -151,6 +157,7 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "chooseSyncPath",
   "clearSyncPath",
   "launchPuttygen",
+  "chooseCloneParent",
   // Feature 004 contract Δ1.
   "setSwitchChoice",
   "chooseWorktreeFolder",
@@ -163,6 +170,8 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "readUpdateStatus",
   "setUpdateCheck",
   "saveTextFile",
+  "readToolSettings",
+  "setTerminal",
   // Feature 027 contract Δ2.
   "setBackgroundFetch",
 ];
@@ -199,7 +208,7 @@ export const ChannelPath = z
   .max(CHANNEL_PATH_UNITS)
   .regex(/^[^\u0000]*$/)
   // zod `max` and JSON Schema `maxLength` count code points. This check counts the UTF-16 units.
-  .refine((value) => value.length <= CHANNEL_PATH_UNITS && value.isWellFormed() && NATIVE.isAbsolute(value));
+  .refine((value) => isPathText(value, NATIVE.isAbsolute));
 export const isChannelPath = (value: unknown): value is string => ChannelPath.safeParse(value).success;
 
 // Data-model §7 `phase`.

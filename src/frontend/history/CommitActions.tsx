@@ -571,13 +571,15 @@ function pickRefusal(response: BridgeResponse, pick: boolean, several: boolean, 
   if (several) {
     if (reason === "merge-in-selection") return SEVERAL.merge;
     if (reason === "already-on-branch" && isObject(response.result) && typeof response.result.commit === "string") return SEVERAL.onBranch(response.result.commit);
-    // History selects at most PICK_COMMITS commits, so `limit` is a bound of the review reads.
-    if (reason === "limit") return SEVERAL.tooLarge;
     // Contract Δ3: the list holds 2 to PICK_COMMITS different commits and no mainline, so only its order can be invalid.
     if (response.code === "INVALID_REQUEST") return SEVERAL.wrongOrder;
   }
   if (reason === "already-on-branch") return PICK.alreadyOnBranch(branch);
   if (reason === "dirty-tree") return PICK.dirtyTree(pick);
+  // History selects at most PICK_COMMITS commits, so `limit` is a bound of the review reads.
+  if (reason === "limit") return several ? SEVERAL.tooLarge : PICK.tooLarge;
+  if (reason === "unreadable") return PICK.unreadable(pick);
+  if (reason === "path") return PICK.colonPath(pick);
   return refusalText(response, branch);
 }
 

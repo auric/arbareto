@@ -832,6 +832,7 @@ describe("refusal texts (contract Δ9, plan D3, D4, D15)", () => {
   const refused = (code: string, result: Record<string, unknown>) => refusalText({ requestId: fixtureId(0x5ff), state: "rejected", code, result } as never, "login-form");
   test("each reason gives its D15 text", () => {
     expect(refused("UNTRACKED_IN_WAY", { reason: "untracked-in-way", paths: ["a.txt", "b/c.txt"], more: 3 })).toBe("Discard would overwrite these untracked files: a.txt, b/c.txt, and 3 more.");
+    expect(refused("UNTRACKED_IN_WAY", { reason: "untracked-in-way", paths: ["a\u202eb.txt"], more: 0 })).toBe("Discard would overwrite these untracked files: a\\u{202E}b.txt.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "no-tracking-refspec" })).toBe("No refspec of a remote maps this branch, so Git cannot set up tracking. Check out the commit only.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "several-tracking-remotes", remotes: ["origin", "fork"] })).toBe("The refspecs of origin, fork map this branch, so Git cannot set up tracking. Check out the commit only.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "same-branch" })).toBe("login-form is the current branch.");

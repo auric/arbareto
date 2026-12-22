@@ -3,7 +3,7 @@
 
 import { unknownFormText } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
-import { staleText, TEXTS } from "../integrate/texts";
+import { inTheWayText, staleText, TEXTS } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId } from "../status/OperationStatus";
@@ -153,10 +153,8 @@ export function refusalText(response: BridgeResponse, branch: string): string {
   const code = response.code ?? response.state;
   const stale = staleText(response);
   if (stale !== null) return stale;
-  if (code === "UNTRACKED_IN_WAY" && Array.isArray(r.paths)) {
-    const more = typeof r.more === "number" && r.more > 0 ? `, and ${r.more.toLocaleString("en-US")} more` : "";
-    return `Discard would overwrite these untracked files: ${r.paths.join(", ")}${more}.`;
-  }
+  const inTheWay = inTheWayText(response, "Discard");
+  if (inTheWay !== null) return inTheWay;
   if (code === "CONFLICTED" && typeof r.unmerged === "number") return TEXTS.conflicted(r.unmerged);
   const reason = typeof r.reason === "string" ? r.reason : null;
   if (code === "WORKBENCH_UNAVAILABLE" && reason !== null && reason in REASONS) return REASONS[reason]!(r, branch);

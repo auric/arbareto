@@ -42,6 +42,11 @@ const status = () => text(document.querySelector("footer")!);
 const UNKNOWN = "Arbareto cannot identify the Git operation in progress.";
 
 const conflicted = (path: string): ChangeEntry => ({ entryId: crypto.randomUUID(), category: "conflicted", path, pathBytes: Buffer.from(path).toString("base64") }) as ChangeEntry;
+/** Mark resolved stages the file, so the status read gives a staged row. */
+const resolvedFile = (path: string): ChangeEntry => ({ ...conflicted(path), category: "staged" }) as ChangeEntry;
+const described = () => text(document.getElementById(dialog()!.getAttribute("aria-describedby")!)!);
+/** False when the button stops the key, so the browser gives no click. */
+const enter = (target: Element, repeat: boolean) => target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true, repeat }));
 const band = () => document.querySelector('[data-slot="notice-band"]')!;
 const row = () => band().querySelector('[data-slot="conflict-row"]');
 const actions = () => [...(row()?.querySelectorAll<HTMLElement>("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? text(b)).filter((b) => b !== "Copy command");
@@ -470,6 +475,13 @@ describe("a stopped cherry-pick or revert (feature 010 FR-060 to FR-063)", () =>
     expect(status()).toContain("The operation ended. Commits already made stay.");
   });
 
+  test("the end of the sequence asks trust with the cherry-pick action, because `git cherry-pick --quit` runs (contract Δ4)", async () => {
+    const { double } = await open("sequencer-active");
+    await click(button(END, row()!));
+    await answer(double.pending("reviewSync"), { requestId: "r", state: "rejected", code: "TRUST_REQUIRED" });
+    expect(double.pending("approveTrust")!.args[1]).toEqual({ action: "cherry-pick" });
+  });
+
   // Control: accept a plan without `quit`; an Abort would then start without its confirmation.
   test("a review that names no `quit` starts nothing, and a sequence that is over shows the shared stale text", async () => {
     const { double } = await open("sequencer-active");
@@ -826,14 +838,46 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
     await act(async () => root.unmount());
   });
 
+  // Control: remove the `onKeyDown` of the band buttons.
+  test("a held Enter runs Skip commit, Continue, and Abort once", async () => {
+    await openSequence();
+    for (const name of ["Skip commit", "Continue", "Abort cherry-pick…"]) {
+      expect([name, enter(button(name, row()!), false), enter(button(name, row()!), true)]).toEqual([name, true, false]);
+    }
+  });
+
+  // Control: drop `losesFit` in useSync.ts. The bridge double of the window refuses such a plan, so the hook runs alone.
+  test.each([{ discards: 5 }, { discards: { count: 1 } }, { discards: { count: "1", paths: ["a"] } }, { ignoredReplaced: "2" }])("a review with the malformed field %j starts nothing and asks nothing", async (fields) => {
+    const { useSync } = await import("../../src/frontend/sync/useSync");
+    const { createRoot } = await import("react-dom/client");
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    let started = 0;
+    const lines: unknown[] = [];
+    let hook!: ReturnType<typeof useSync>;
+    const bridge = { reviewSync: async () => skipPlan(fields), sync: async () => (started++, STALE) };
+    const Probe = () => {
+      hook = useSync({ bridge: bridge as never, target: () => ({ repositoryId: "one", repositoryGeneration: 1 }), repositoryId: "one", worktreeKey: "one", headTarget: undefined, headOid: undefined, onOperation: () => {}, onRefused: (line: unknown) => void lines.push(line), onEnded: () => {}, operationState: "cherry-picking" });
+      return null;
+    };
+    await act(async () => root.render(<Probe />));
+    await act(async () => void (await hook.conflictAction("skip")));
+    expect([started, hook.conflictConfirm, lines.length]).toEqual([0, null, 1]);
+    await act(async () => root.unmount());
+  });
+
   // Spec FR-061: a discard is never silent. Control: drop `loses` in useSync.ts; each of these tests must fail.
   const DISCARDS = "Git discards your changes in these files:";
   const skipPlan = (fields: object, token = TOKEN) => succeeded({ action: "skip", plan: { remotes: [], operationState: "cherry-picking", sequence: true, skippedCommit: { objectId: oid(77), subject: "Fix parser" }, ...fields }, syncReviewToken: token });
 
   test("Skip after a solved conflict asks and names each file, with Cancel focused; Cancel starts nothing", async () => {
-    const { double } = await openSequence();
+    // Contract Δ4: `discards` names each resolved file.
+    const files = [resolvedFile("src/solved.ts"), resolvedFile("a\nb\u202e.txt")];
+    const { double } = await openSequence(files);
     await click(button("Skip commit", row()!));
-    await answer(double.pending("reviewSync"), skipPlan({ discards: { count: 2, paths: ["src/solved.ts", "a\nb\u202e.txt"] } }));
+    await answer(double.pending("reviewSync"), skipPlan({ skippedCommit: { objectId: oid(77), subject: "Fix\u202e parser" }, discards: { count: files.length, paths: files.map((f) => f.path) } }));
+    expect(text(dialog()!)).toContain("Fix\\u{202E} parser");
+    expect(described()).toContain(DISCARDS);
+    expect(described()).not.toContain("src/solved.ts");
     expect(double.count("sync")).toBe(0);
     const d = dialog()!;
     expect(text(d)).toContain("Skip this commit and discard your changes?");
@@ -875,7 +919,12 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
       expect(text(d)).toContain(DISCARDS);
       expect(text(d)).toContain("f99.txt");
       expect(text(d)).toContain("and 1,003 more");
-      expect(text(d)).toContain("Git replaces 1 ignored file with a tracked file.");
+      expect(described()).toContain("Git replaces 1 ignored file with a tracked file.");
+      expect(described()).toContain(DISCARDS);
+      const kind = { merging: "merge", rebasing: "rebase", "cherry-picking": "cherry-pick", reverting: "revert" }[state];
+      const title = action === "skip" ? "Skip this commit and discard your changes?" : `Abort the ${kind} and discard your changes?`;
+      expect(text(document.getElementById(d.getAttribute("aria-labelledby")!)!)).toBe(title);
+      if (action === "abort") expect(described()).toContain(RESTORE(kind));
       expect(double.count("sync")).toBe(0);
     });
   }

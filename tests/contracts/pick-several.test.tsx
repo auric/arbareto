@@ -91,7 +91,49 @@ describe("the menu of several selected commits (FR-051, FR-057)", () => {
   });
 });
 
+describe("the path refusals of one commit (contract Δ3)", () => {
+  for (const [item, name, kind] of [["Cherry-pick commit…", "Cherry-pick", "cherry-pick"], ["Revert commit…", "Revert", "revert"]] as const) {
+    test(`${name} names no switch, no Discard, and no code`, async () => {
+      const double = await mountWorkbench(workbench, menuWorld());
+      for (const [reason, line] of [
+        ["limit", "This commit is too large for the check of the review."],
+        ["unreadable", `Arbareto cannot read a path that the ${kind} writes, so ${name} is unavailable.`],
+        ["path", `A path that the ${kind} writes starts with a colon, so ${name} is unavailable.`],
+      ] as const) {
+        await keyMenu(B);
+        await click(menuItem(item));
+        await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason }));
+        expect(text(popover()!.querySelector('[role="alert"]')!)).toBe(line);
+        await click(button("Cancel", popover()!));
+      }
+    });
+  }
+
+  test("the parent list shows a control character of a subject", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    await keyMenu(B);
+    await click(menuItem("Cherry-pick commit…"));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "mainline-needed", parents: [{ oid: A, subject: "a\u202eb" }, { oid: C, subject: "c" }] }));
+    expect(text(popover()!)).toContain(`Parent 1: ${short(A)} a\\u{202E}b`);
+  });
+});
+
 describe("the cherry-pick of several commits (FR-052 to FR-055)", () => {
+  test("a refresh with the menu open keeps the commits that the menu names", async () => {
+    const world = menuWorld();
+    const double = await selectTwo(world);
+    await press(historyList(), "F10", { shiftKey: true });
+    // A new commit moves each row down.
+    const tip = "9".repeat(40);
+    world.oids = [tip, ...world.oids];
+    world.refsDigest = "e".repeat(64);
+    await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "F5", code: "F5", bubbles: true, cancelable: true })));
+    await settle();
+    expect(menuName()).toBe("Actions for 2 commits");
+    await click(menuItem(PICK_2));
+    expect(reviews(double).at(-1)).toEqual({ action: "cherry-pick", commits: [C, B], mainline: null, recordOrigin: false });
+  });
+
   // Control: drop `toReversed()` in CommitActions.tsx; the order test must fail.
   test("the review gets the oldest commit first, and shows the count, the order, and the branch; nothing runs before the confirmation", async () => {
     const double = await openPick();
@@ -144,6 +186,8 @@ describe("the cherry-pick of several commits (FR-052 to FR-055)", () => {
     ["a commit of the branch", "WORKBENCH_UNAVAILABLE", { reason: "already-on-branch", commit: C }, `${short(C)} is already on this branch.`],
     ["a wrong order", "INVALID_REQUEST", undefined, "A selected commit comes after its descendant. Select the commits again."],
     ["a review limit", "WORKBENCH_UNAVAILABLE", { reason: "limit" }, "These commits are too large for the check of the review. Select fewer commits."],
+    ["an unreadable path", "WORKBENCH_UNAVAILABLE", { reason: "unreadable" }, "Arbareto cannot read a path that the cherry-pick writes, so Cherry-pick is unavailable."],
+    ["a path with a colon", "WORKBENCH_UNAVAILABLE", { reason: "path" }, "A path that the cherry-pick writes starts with a colon, so Cherry-pick is unavailable."],
     ["local changes", "WORKBENCH_UNAVAILABLE", { reason: "dirty-tree" }, "Commit or stash your changes first. Git cherry-picks only onto a clean working tree."],
     ["untracked files", "UNTRACKED_IN_WAY", { reason: "untracked-in-way", paths: ["a\u202eb.txt"], more: 1 }, "Git would overwrite these untracked files: a\\u{202E}b.txt, and 1 more. Move or delete them first."],
   ] as const) {

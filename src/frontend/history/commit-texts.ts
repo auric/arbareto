@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+import { visiblePath } from "../lib/path";
 import { shortId } from "../status/OperationStatus";
 
 // Feature 010 plan.md D11 "Menu", "Check out", "Create tag", "Reset", "Cherry-pick and Revert", and "Expiry". Counts of 1 take the singular form.
@@ -100,11 +101,14 @@ export const PICK = {
       ? `Git applies the changes of this commit to ${branch} as a new commit. Git copies its message and its author. To change the message, use Amend last commit.`
       : `Git creates a new commit on ${branch} that undoes the changes of this commit. Git writes the commit message. To change it, use Amend last commit.`,
   legend: (pick: boolean) => (pick ? "This is a merge commit. Select the parent that Git compares it with." : "This is a merge commit. Select the parent to keep."),
-  parent: (index: number, oid: string, subject: string | null) => `Parent ${index}: ${shortId(oid)}${subject === null ? "" : ` ${subject}`}`,
+  parent: (index: number, oid: string, subject: string | null) => `Parent ${index}: ${shortId(oid)}${subject === null ? "" : ` ${visiblePath(subject)}`}`,
   button: (pick: boolean) => (pick ? "Cherry-pick" : "Revert"),
   alreadyOnBranch: (branch: string) => `${branch} already has this commit.`,
   dirtyTree: (pick: boolean) => (pick ? "Commit or stash your changes first. Git cherry-picks only onto a clean working tree." : "Commit or stash your changes first. Git reverts only on a clean working tree."),
   notMerge: "This commit is no merge commit.",
+  tooLarge: "This commit is too large for the check of the review.",
+  unreadable: (pick: boolean) => `Arbareto cannot read a path that the ${pick ? "cherry-pick" : "revert"} writes, so ${pick ? "Cherry-pick" : "Revert"} is unavailable.`,
+  colonPath: (pick: boolean) => `A path that the ${pick ? "cherry-pick" : "revert"} writes starts with a colon, so ${pick ? "Cherry-pick" : "Revert"} is unavailable.`,
   done: (pick: boolean, oid: string, branch: string) => (pick ? `Cherry-picked ${shortId(oid)} to ${branch}.` : `Reverted ${shortId(oid)} on ${branch}.`),
   stoppedConflicts: (pick: boolean, count: number) => {
     const kind = pick ? "cherry-pick" : "revert";

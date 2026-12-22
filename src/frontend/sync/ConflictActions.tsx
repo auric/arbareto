@@ -9,7 +9,7 @@ import { CommandRemedy } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
 import { BLOCKED_TEXT } from "../changes/HunkControls";
 import { Button } from "../components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { visiblePath } from "../lib/path";
 import { isObject } from "../lib/utils";
@@ -134,6 +134,8 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
       aria-describedby={own === null ? undefined : describedBy}
       className={danger ? "text-removed" : undefined}
       onClick={() => void (own === null && activate(name))}
+      // The focus stays on the button at the next stop, so a held Enter would act on several commits.
+      onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
     >
       <HugeiconsIcon icon={icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
       {label}
@@ -240,6 +242,7 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
   const kind = KINDS[plan.operationState];
   const commit = plan.skippedCommit;
   const discards = plan.discards;
+  const title = action === "abort" ? kind.title : "Skip this commit?";
   const warning = (line: string) => (
     <p className="flex items-center gap-2">
       <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 text-warning" />
@@ -249,28 +252,31 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
   return (
     <Dialog open onOpenChange={(next) => void (next || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={cancel} finalFocus={finalFocus ?? true} className="flex flex-col gap-2 sm:max-w-lg">
-        {action === "abort" ? (
-          <>
-            <DialogTitle>{kind.title}</DialogTitle>
-            <p>{plan.sequence ? SEQUENCE_ABORT : kind.body}</p>
-            {plan.operationState === "merging" ? <p>Git can fail to restore uncommitted changes from before the merge.</p> : null}
-          </>
-        ) : (
-          <>
-            <DialogTitle>{discards === undefined ? "Skip this commit?" : "Skip this commit and discard your changes?"}</DialogTitle>
-            <p>{plan.sequence ? SEQUENCE_SKIP : `Skip leaves commit ${shortId(commit!.objectId)} out of the rebased branch.`}</p>
-            <ul>
-              <li className="flex gap-2">
-                <code className="shrink-0">{shortId(commit!.objectId)}</code>
-                {commit!.subject === null ? null : <span className="min-w-0 break-words">{commit!.subject}</span>}
-              </li>
-            </ul>
-            {warning("Git discards the index and working-file changes of this step.")}
-          </>
-        )}
+        <DialogTitle>{discards === undefined ? title : `${title.slice(0, -1)} and discard your changes?`}</DialogTitle>
+        {/* The initial focus is on Cancel, below the texts. The description reads them out, without the path list. */}
+        <DialogDescription render={<div />} className="flex flex-col gap-2 text-xs/relaxed text-foreground">
+          {action === "abort" ? (
+            <>
+              <p>{plan.sequence ? SEQUENCE_ABORT : kind.body}</p>
+              {plan.operationState === "merging" ? <p>Git can fail to restore uncommitted changes from before the merge.</p> : null}
+            </>
+          ) : (
+            <>
+              <p>{plan.sequence ? SEQUENCE_SKIP : `Skip leaves commit ${shortId(commit!.objectId)} out of the rebased branch.`}</p>
+              <ul>
+                <li className="flex gap-2">
+                  <code className="shrink-0">{shortId(commit!.objectId)}</code>
+                  {commit!.subject === null ? null : <span className="min-w-0 break-words">{visiblePath(commit!.subject)}</span>}
+                </li>
+              </ul>
+              {warning("Git discards the index and working-file changes of this step.")}
+            </>
+          )}
+          {plan.ignoredReplaced === undefined ? null : warning(IGNORED(plan.ignoredReplaced))}
+          {discards === undefined ? null : warning(DISCARDS)}
+        </DialogDescription>
         {discards === undefined ? null : (
           <>
-            {warning(DISCARDS)}
             <ul tabIndex={0} aria-label={DISCARDS} className="max-h-[240px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
               {discards.paths.map((path, index) => (
                 <li key={index} className="break-all">
@@ -281,7 +287,6 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
             {discards.count > discards.paths.length ? <p>{MORE(discards.count - discards.paths.length)}</p> : null}
           </>
         )}
-        {plan.ignoredReplaced === undefined ? null : warning(IGNORED(plan.ignoredReplaced))}
         <div className="flex justify-end gap-2">
           <Button ref={cancel} variant="outline" onClick={onCancel}>
             Cancel

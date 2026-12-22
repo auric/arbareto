@@ -121,6 +121,7 @@ export function HistoryListSlot({ inspection, onSelectCommit, onBack, now, fileS
         <BlameView
           inspection={inspection}
           now={now}
+          history={targets?.history}
           onSelectCommit={(oid) => void onSelectCommit(oid)}
           onBack={() => {
             inspection.closeBlame();

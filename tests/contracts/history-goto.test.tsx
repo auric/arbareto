@@ -5,16 +5,20 @@
 // Spec FR-010 to FR-015 and FR-024, plan.md D3, D11, D12, and "Texts". The rows come from the T038 fake bridge: row i is commit `oid(i)`.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { act } from "react";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { oid, stubLayout } from "./history-fake";
+import { createFake, oid, stubLayout, TARGET } from "./history-fake";
 import { keyboardFocus, tooltipText } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/GoToCommit.tsx", import.meta.dir);
 printOrigin("../../src/frontend/views/HistoryView.tsx", import.meta.dir);
 registerDom();
 const { button, click, mountNav, press, selected, settle, text, type, unmountAll } = await import("./history-nav-fake");
+const { createHistoryView, createInspection } = await import("../../src/frontend/state/history-view");
+const { createRoot } = await import("react-dom/client");
+const { BlameView } = await import("../../src/frontend/blame/BlameView");
 
 let restore: () => void = () => {};
 beforeAll(() => void (restore = stubLayout(800)));
@@ -215,5 +219,270 @@ describe("FR-014 and FR-024: the notice and its actions", () => {
     expect(notes(host)).toContain("is not in the shown history.");
     await click(host.querySelector<HTMLElement>('[role="option"][data-item="3"]')!);
     expect(notes(host)).not.toContain("is not in the shown history.");
+  });
+});
+
+// Track 27 UX8: each click that names a commit gives a selection or a notice.
+describe("UX8: a named commit that the list cannot select gives a notice", () => {
+  test("a running highlight search states that the search still runs", async () => {
+    const { view, host } = await mountNav({ total: 20, loaded: 10, matches: () => true, hold: { search: true, load: true } });
+    void view.search("Commit", "highlight");
+    await settle();
+    let target: unknown;
+    await act(async () => void (target = await view.goToOid(oid(15))));
+    await settle();
+    expect(target).toBe("unknown");
+    expect(notes(host)).toContain("The filter search is still running. Try again when it ends.");
+  });
+
+  test("a reference that names no commit gives its notice, keeps the selection, and a later selection clears it", async () => {
+    const { view, host } = await mountNav({ total: 10, loaded: 10 });
+    view.select(oid(2), 2);
+    await act(async () => view.noCommit("docs-tree"));
+    expect(notes(host)).toContain('Git did not resolve "docs-tree" to a commit.');
+    expect(host.querySelectorAll('[data-slot="nav-notice"] button')).toHaveLength(0);
+    expect(selected(view)).toBe(oid(2));
+    await act(async () => view.select(oid(3), 3));
+    expect(host.querySelector('[data-slot="nav-notice"]')).toBeNull();
+  });
+
+  test("a reference that names no commit ends an older click that still reads", async () => {
+    const { view } = await mountNav({ total: 10, loaded: 10 });
+    await act(async () => {
+      const older = view.goToOid(oid(5));
+      view.noCommit("docs-tree");
+      expect(await older).toBeNull();
+    });
+    expect(selected(view)).toBeNull();
+    expect(view.getState().notice).toEqual({ kind: "noCommit", name: "docs-tree" });
+  });
+});
+
+// The view opens again on a refresh, so a click can come when no view is open.
+describe("a click during a refresh", () => {
+  /** A view whose next opens wait. `release` ends the oldest one. */
+  async function held(options: Parameters<typeof createFake>[0]) {
+    const fake = createFake(options);
+    const waits: (() => void)[] = [];
+    let hold = false;
+    const open: typeof fake.bridge.openHistory = async (...args) => {
+      if (hold) await new Promise<void>((resolve) => waits.push(resolve));
+      return fake.bridge.openHistory(...args);
+    };
+    const view = createHistoryView({ ...fake.bridge, openHistory: open }, TARGET);
+    await view.open("all", false);
+    view.select(oid(2), 2);
+    hold = true;
+    return { fake, view, release: () => waits.shift()!(), stop: () => void (hold = false) };
+  }
+
+  test("runs when the view is open, and the newest click wins", async () => {
+    const { view, release } = await held({ total: 40, loaded: 10 });
+    void view.refresh();
+    const older = view.goToOid(oid(5));
+    const newer = view.goToOid(oid(35));
+    release();
+    expect(await Promise.all([older, newer])).toEqual([null, "found"]);
+    await settle();
+    expect(selected(view)).toBe(oid(35));
+  });
+
+  test("a refresh that starts during the load of the click keeps the target", async () => {
+    const { fake, view, release } = await held({ total: 40, loaded: 10, hold: { load: true } });
+    const click = view.goToOid(oid(35));
+    await settle();
+    expect(fake.of("loadHistory")).toHaveLength(1);
+    void view.refresh();
+    fake.release();
+    release();
+    for (let i = 0; i < 10 && view.getState().arrivals === 0; i++) {
+      await settle();
+      fake.release();
+    }
+    expect(await click).toBe("found");
+    expect(selected(view)).toBe(oid(35));
+  });
+
+  test("a target that the new view does not hold gives the notice", async () => {
+    const { view, release } = await held({ total: 10, loaded: 10 });
+    void view.refresh();
+    const click = view.goToOid("f".repeat(40));
+    release();
+    expect(await click).toBe("none");
+    expect(view.getState().notice).toMatchObject({ kind: "missing", oid: "f".repeat(40) });
+  });
+
+  test("a click during a refresh with a filter selects no row of another list: a hidden commit gives a notice, a match gives its filter row", async () => {
+    for (const [target, index] of [[5, null], [50, 5]] as const) {
+      const { view, release } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+      await view.search("Commit", "filter");
+      void view.refresh();
+      const click = view.goToOid(oid(target));
+      release();
+      const found = await click;
+      for (let i = 0; i < 3; i++) await settle();
+      expect(view.filterMode()).toBe(true);
+      if (index === null) {
+        expect(found).not.toBe("found");
+        expect(view.getState().notice).not.toBeNull();
+        expect(selected(view)).not.toBe(oid(target));
+      } else {
+        expect(found).toBe("found");
+        expect(view.getState().selection).toEqual({ id: oid(target), index, mode: "filter" });
+      }
+    }
+  });
+
+  test("a click waits for the filter of the refresh to start, so it reads no row of the full list", async () => {
+    const { fake, view, release } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0, hold: { accepted: true, search: true } });
+    const search = view.search("Commit", "filter");
+    await settle();
+    fake.accept();
+    fake.release();
+    await search;
+    void view.refresh();
+    const click = view.goToOid(oid(5));
+    release();
+    await settle();
+    expect(selected(view)).not.toBe(oid(5));
+    fake.accept();
+    fake.release();
+    expect(await click).toBe("none");
+    await settle();
+    expect(view.getState().notice).toMatchObject({ kind: "missing", oid: oid(5), causes: ["filter"] });
+  });
+
+  test("a filter that starts during the read of a click moves the click to the filter list", async () => {
+    const { view, stop } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+    stop();
+    const click = view.goToOid(oid(5));
+    const search = view.search("Commit", "filter");
+    expect(await click).not.toBe("found");
+    await search;
+    expect(selected(view)).not.toBe(oid(5));
+    expect(view.getState().notice).not.toBeNull();
+  });
+
+  test("the notice of a commit that the filter hides ends with the filter mode", async () => {
+    for (const end of [(v: ReturnType<typeof createHistoryView>) => v.editText(""), (v: ReturnType<typeof createHistoryView>) => v.setMode("highlight")]) {
+      const { view } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+      await view.search("Commit", "filter");
+      await view.goToOid(oid(50));
+      await view.goToOid(oid(5));
+      expect(view.getState().notice).toMatchObject({ kind: "missing", causes: ["filter"] });
+      await end(view);
+      expect(view.getState().notice).toBeNull();
+    }
+  });
+
+  test("Enter or a path filter during the read of a click: the end of the search leaves a selected row", async () => {
+    for (const start of [(v: ReturnType<typeof createHistoryView>) => v.search("Commit", "filter"), (v: ReturnType<typeof createHistoryView>) => v.setPaths(["a.txt"])]) {
+      const { view } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+      const search = start(view);
+      // The click finds its row before the filter list shows.
+      view.select(oid(5), 5, "full");
+      await search;
+      await settle();
+      expect(view.filterMode()).toBe(true);
+      expect(view.selectedIndex()).toBe(1);
+      expect(selected(view)).toBe(oid(10));
+    }
+  });
+
+  test("a click during a highlight search ends with its commit after the search ends or is canceled", async () => {
+    for (const cancel of [true, false]) {
+      const { fake, view } = await held({ total: 100, loaded: 10, matches: () => true, hold: { search: true } });
+      void view.search("Commit", "highlight");
+      await settle();
+      expect(await view.goToOid(oid(50))).toBe("unknown");
+      expect(view.getState().notice).toEqual({ kind: "running" });
+      if (cancel) view.cancelSearch();
+      else fake.release();
+      for (let i = 0; i < 5; i++) await settle();
+      expect(selected(view)).toBe(oid(50));
+      expect(view.getState().notice).toBeNull();
+    }
+  });
+
+  test("a path filter that ends before its search starts leaves the selected row in the full list", async () => {
+    const { view } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+    await view.setPaths(["a.txt"]);
+    expect(await view.goToOid(oid(20))).toBe("found");
+    void view.setPaths(["b.txt"]);
+    void view.clearPaths();
+    for (let i = 0; i < 5; i++) await settle();
+    expect([view.filterMode(), view.selectedIndex()]).toEqual([false, 20]);
+  });
+
+  test("a repository switch and a close drop the target", async () => {
+    const { view, release, stop } = await held({ total: 10, loaded: 10 });
+    void view.refresh();
+    const click = view.goToOid(oid(5));
+    stop();
+    await view.open("all", false);
+    release();
+    expect(await click).toBeNull();
+    expect(selected(view)).not.toBe(oid(5));
+    const second = await held({ total: 10, loaded: 10 });
+    void second.view.refresh();
+    const dropped = second.view.goToOid(oid(5));
+    second.view.close();
+    expect(await dropped).toBeNull();
+  });
+
+  test("a failed refresh keeps the target for the next open", async () => {
+    let fail = false;
+    const fake = createFake({ total: 10, loaded: 10 });
+    const view = createHistoryView({ ...fake.bridge, openHistory: async (...args) => (fail ? rejected("BUSY") : fake.bridge.openHistory(...args)) }, TARGET);
+    await view.open("all", false);
+    fail = true;
+    const refresh = view.refresh();
+    const click = view.goToOid(oid(5));
+    await refresh;
+    expect(view.getState().openFailure).not.toBeNull();
+    fail = false;
+    await view.refresh();
+    expect(await click).toBe("found");
+    expect(selected(view)).toBe(oid(5));
+  });
+});
+
+// Blame and the search pane hide the list and its rows above it.
+describe("a view that hides the list shows the load of a click", () => {
+  async function shown(options: Parameters<typeof createFake>[0]) {
+    const fake = createFake(options);
+    const view = createHistoryView(fake.bridge, TARGET);
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    await act(async () => void (await view.open("all", false)));
+    const inspection = createInspection({ readBlame: () => new Promise(() => {}), cancel: async () => ({}) } as never, TARGET);
+    void inspection.openBlame({ source: { changesId: oid(1), fileId: 0 } as never, path: "a.txt", oid: oid(1) });
+    await act(async () => root.render(<BlameView inspection={inspection} history={view} onBack={() => {}} onSelectCommit={(o) => void view.goToOid(o)} />));
+    return { fake, view, host, done: async () => (await act(async () => root.unmount()), host.remove()) };
+  }
+
+  test("progress with Cancel, then nothing after the load", async () => {
+    const { fake, view, host, done } = await shown({ total: 40, loaded: 10, hold: { load: true } });
+    await act(async () => void view.goToOid(oid(35)));
+    await settle();
+    expect(text(host)).toContain("Loading commits up to the selected commit…");
+    expect([...host.querySelectorAll('p[role="status"]')].map(text).join(" ")).toContain("Loading commits up to the selected commit…");
+    // The first Cancel stops the blame that still runs.
+    await click([...host.querySelectorAll("p")].find((p) => text(p).startsWith("Loading commits"))!.querySelector("button")!);
+    expect(fake.of("cancel")).toHaveLength(1);
+    await settle();
+    expect(text(host)).not.toContain("Loading commits");
+    await done();
+  });
+
+  test("a failed load gives its text with Retry", async () => {
+    const { view, host, done } = await shown({ total: 40, loaded: 10, loadResponse: () => rejected("BUSY") });
+    await act(async () => void (await view.goToOid(oid(35))));
+    await settle();
+    expect(text(host)).toContain("Loading more commits stopped: BUSY.");
+    // No list is visible, so nothing can scroll.
+    expect(text(host)).not.toContain("Scroll to the end");
+    expect(button(host, "Retry")).not.toBeNull();
+    await done();
   });
 });

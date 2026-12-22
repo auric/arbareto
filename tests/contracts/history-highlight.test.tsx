@@ -43,7 +43,7 @@ const button = (host: ParentNode, name: string) => [...host.querySelectorAll<HTM
 async function mount(options: FakeOptions) {
   const fake = createFake(options);
   const view = createHistoryView(fake.bridge, TARGET);
-  const host = await show(<HistoryList view={view} entries={[]} density="compact" profile="wide" onSelect={() => {}} onScope={() => {}} />);
+  const host = await show(<HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={() => {}} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   return { fake, view, host };

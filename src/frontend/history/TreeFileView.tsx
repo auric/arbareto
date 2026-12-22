@@ -10,6 +10,7 @@ import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import type { CommitTree } from "../state/commit-tree";
 import { contentText, type Inspection } from "../state/history-view";
+import { firstVisible } from "./reading-line";
 import { readFailureText, TREE_LOADING } from "./TreeBrowser";
 
 // Feature 014 plan.md D5 "Content" and D9 texts, spec FR-026, FR-027, FR-034. The lines follow `BlameView.tsx`.
@@ -28,6 +29,7 @@ const VIRTUAL_MIN = 200;
 export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspection: Pick<Inspection, "openBlame" | "subscribe" | "getState"> }) {
   const state = useSyncExternalStore(tree.subscribe, tree.getState, tree.getState);
   const reasonId = useId();
+  const region = useRef<HTMLElement>(null);
   const selection = state.selection;
   const file = state.file !== null && state.file.key === selection?.key ? state.file : null;
   const loaded = file?.state === "loaded" ? file.result : null;
@@ -36,15 +38,22 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
   // Spec Edge Cases: a Blame result of this selection wins over the latest content read.
   const blameReason = selection.blameReason ?? loaded?.reason ?? null;
   const blameText = blameReason === null ? null : REFUSAL[blameReason]();
+  const mark = state.mark?.key === selection.key ? state.mark.line : null;
+  /** The marked line, else the first visible line. */
+  const readingLine = () => {
+    const lines = region.current?.querySelector('[data-slot="tree-content"]') ?? null;
+    const shown = lines === null ? null : firstVisible(lines.querySelectorAll<HTMLElement>("[data-line]"), lines);
+    return mark ?? (shown === null ? undefined : Number(shown.dataset.line));
+  };
   const body =
     file === null ? null
     // A second UNKNOWN_TARGET fails the tree and leaves the file read in the loading state.
     : file.state === "loading" ? state.status === "loaded" ? <p className="p-2 text-muted-text">{TREE_LOADING}</p> : null
     : file.state === "failed" ? <p className="p-2">{readFailureText("The file", file)}</p>
     : file.result.reason !== undefined ? file.result.reason === "submodule" ? null : <p className="p-2">{CONTENT_TEXT[file.result.reason]}</p>
-    : <Lines result={file.result} mark={state.mark?.key === selection.key ? state.mark.line : null} slot="tree-content" />;
+    : <Lines result={file.result} mark={mark} slot="tree-content" />;
   return (
-    <section aria-label="Content of the selected file" data-slot="tree-file" data-section="historyDiff" tabIndex={-1} aria-busy={file?.state === "loading" || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <section ref={region} aria-label="Content of the selected file" data-slot="tree-file" data-section="historyDiff" tabIndex={-1} aria-busy={file?.state === "loading" || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
         <TextTooltip text={selection.display}>
           <span className="min-w-0 truncate font-mono font-semibold">{selection.display}</span>
@@ -63,7 +72,7 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
             aria-disabled={blameText !== null || undefined}
             aria-describedby={blameText === null ? undefined : reasonId}
             onClick={() => {
-              if (blameText === null) tree.blame(inspection);
+              if (blameText === null) tree.blame(inspection, readingLine());
             }}
           >
             Blame

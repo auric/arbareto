@@ -9,7 +9,7 @@ import { act, type ReactNode } from "react";
 import { HISTORY_LOAD_MARGIN } from "../../src/contracts/limits";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { createFake, oid, stubLayout, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
+import { createFake, oid, stubLayout, stubListWidth, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
 
 printOrigin("../../src/frontend/history/HistoryList.tsx", import.meta.dir);
 registerDom();
@@ -56,7 +56,7 @@ async function mount(options: FakeOptions, density: "compact" | "comfortable" = 
   const fake = createFake(options);
   const view = createHistoryView(fake.bridge, TARGET, cacheLimit);
   const selected: string[] = [];
-  const host = await show(<HistoryList view={view} entries={[]} density={density} profile="wide" dateFormat={UTC} onSelect={(id) => void selected.push(id)} onScope={() => {}} />);
+  const host = await show(<HistoryList view={view} entries={[]} density={density} dateFormat={UTC} onSelect={(id) => void selected.push(id)} onScope={() => {}} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
@@ -529,4 +529,20 @@ describe("viewport height change", () => {
     await resize(list, 2);
     expect(list.scrollTop).toBe(20 * 26);
   });
+});
+
+// Track 27 UX20g, 001 plan.md:791: the width of the list decides, not the window profile.
+describe("UX20g: the author and date columns follow the list width", () => {
+  for (const [width, shown] of [[768, true], [767, false]] as const)
+    test(`a list ${width} DIPs wide ${shown ? "shows" : "hides"} them, and the option name keeps them`, async () => {
+      const restoreWidth = stubListWidth(width);
+      try {
+        const { host } = await mount({ total: 3, loaded: 3 });
+        const row = item(host, 2)!;
+        expect([...row.querySelectorAll("span")].some((s) => s.textContent === "Ada")).toBe(shown);
+        expect(row.getAttribute("aria-label")).toContain("Ada");
+      } finally {
+        restoreWidth();
+      }
+    });
 });

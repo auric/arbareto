@@ -695,6 +695,101 @@ describe("details lifetime (spec FR-009; T087 M1, M2)", () => {
   });
 });
 
+// Track 27 UX8 and UX20e.
+const branchRow = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => (r.getAttribute("aria-label") ?? "").startsWith(name))!;
+const selectedHistory = () => historyRows().filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.dataset.rowId);
+describe("a commit click and the highlight while stash details show (track 27 UX8, UX20e)", () => {
+  test("a branch click selects its commit and closes the details, also for the row that is already selected; the focus stays on the branch", async () => {
+    await mount();
+    for (let round = 0; round < 2; round++) {
+      await click(stashRow("stash@{0}"));
+      expect(details()).not.toBeNull();
+      const row = branchRow("main");
+      row.focus();
+      await click(row);
+      await settle();
+      expect(details()).toBeNull();
+      expect(selectedHistory()).toEqual([A]);
+      expect(document.activeElement === row).toBe(true);
+    }
+  });
+
+  test("a stash click wins over an older branch click that still reads", async () => {
+    const world = stashWorld();
+    await mount(world);
+    const rows = world.answers.readHistoryRows!;
+    let release = () => {};
+    world.answers.readHistoryRows = (args) => ("oid" in (args[1] as { at: object }).at ? new Promise((resolve) => (release = () => resolve(rows(args)))) : rows(args));
+    await click(branchRow("main"));
+    world.answers.readHistoryRows = rows;
+    await click(stashRow("stash@{0}"));
+    await act(async () => release());
+    for (let i = 0; i < 3; i++) await settle();
+    expect(details()).not.toBeNull();
+  });
+
+  test("the rows of a multi-selection are not selected while the details show", async () => {
+    await mount();
+    await click(historyRows()[3]!);
+    await act(async () => void historyRows()[4]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })));
+    await settle();
+    expect(selectedHistory()).toHaveLength(2);
+    await click(stashRow("stash@{0}"));
+    expect(selectedHistory()).toEqual([]);
+  });
+
+  test("a branch whose commit the list does not hold gives the notice and keeps the details", async () => {
+    const world = stashWorld();
+    world.branches.push({ name: "zzz", objectId: "9".repeat(40), upstream: null, upstreamObjectId: null, track: { state: "none" }, current: false });
+    await mount(world);
+    await click(stashRow("stash@{0}"));
+    await click(branchRow("zzz"));
+    await settle();
+    expect(text(document.querySelector('[data-slot="nav-notice"]')!)).toContain("Commit 999999999999 is not in the shown history.");
+    expect(details()).not.toBeNull();
+  });
+
+  test("Back to the row that is already selected closes the details too", async () => {
+    await mount();
+    await click(historyRows()[2]!);
+    await click(historyRows()[3]!);
+    await click(stashRow("stash@{0}"));
+    expect(details()).not.toBeNull();
+    await click(button("Back"));
+    await settle();
+    expect(details()).toBeNull();
+    await click(stashRow("stash@{0}"));
+    await click(branchRow("main"));
+    await settle();
+    expect(details()).toBeNull();
+  });
+
+  test("Parent 1 moves the focus to the History list, because its link leaves", async () => {
+    await mount();
+    await click(stashRow("stash@{0}"));
+    const link = details()!.querySelector<HTMLElement>(`button[aria-label="${A}"]`)!;
+    link.focus();
+    await click(link);
+    await settle();
+    expect(document.activeElement === historyListBox()).toBe(true);
+  });
+
+  test("no History row is selected while the details show; the kept row is selected again when they close", async () => {
+    const world = stashWorld();
+    await mount(world);
+    await click(historyRows()[1]!);
+    const kept = selectedHistory();
+    expect(kept).toHaveLength(1);
+    await click(stashRow("stash@{0}"));
+    expect(selectedHistory()).toEqual([]);
+    expect(historyListBox().querySelectorAll('[aria-selected="true"]')).toHaveLength(0);
+    // The entry leaves the list, so its details close without a click in History.
+    await refreshWith(world, [{ ...STASH_1, position: 0, selector: "stash@{0}" }]);
+    expect(details()).toBeNull();
+    expect(selectedHistory()).toEqual(kept);
+  });
+});
+
 describe("details keyboard and board 03 (plan.md D5; T087 M3)", () => {
   test("the lists show no Filter files field and no layout buttons", async () => {
     await mount();

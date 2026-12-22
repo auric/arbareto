@@ -44,7 +44,7 @@ const text = (element: Element | null) => (element?.textContent ?? "").replace(/
 async function mount(options: FakeOptions) {
   const fake = createFake(options);
   const view = createHistoryView(fake.bridge, TARGET);
-  const host = await show(<HistoryList view={view} entries={[]} density="compact" profile="wide" onSelect={() => {}} onScope={(scope) => void view.setScope(scope)} />);
+  const host = await show(<HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={(scope) => void view.setScope(scope)} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   const input = host.querySelector<HTMLInputElement>('input[aria-label="Filter commit messages"]')!;

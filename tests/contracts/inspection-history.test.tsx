@@ -20,9 +20,37 @@ registerDom();
 
 // The PatchView double records its props. Pierre needs the Vite build (T160).
 const patchProps: Record<string, unknown>[] = [];
+// Track 27 UX9: a patch whose double renders rows as Pierre 1.5.1 does (DiffHunksRenderer.js, unified): `data-line` in a shadow root, with the old number only on `change-deletion`.
+const READ_PATCH = [
+  "diff --git a/a.txt b/a.txt", "--- a/a.txt", "+++ b/a.txt",
+  "@@ -10,4 +20,4 @@", " ten", "-eleven", "-twelve", "+new 21", "+new 22", " thirteen",
+  "@@ -40,3 +50,1 @@", " forty", "-forty-one", "-forty-two", "",
+].join("\n");
+const PIERRE_ROWS = [["context", 20], ["change-deletion", 11], ["change-deletion", 12], ["change-addition", 21], ["change-addition", 22], ["context", 23], ["context", 50], ["change-deletion", 41], ["change-deletion", 42]] as const;
+/** The number of rows that the scroll moved above the visible area. */
+const scrolled = { rows: 0 };
+const rect = (top: number, height: number) => ({ top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => null });
+function DiffDouble() {
+  return (
+    <div
+      ref={(host) => {
+        if (host === null || host.shadowRoot !== null) return;
+        const root = host.attachShadow({ mode: "open" });
+        for (const [i, [type, line]] of PIERRE_ROWS.entries()) {
+          const row = document.createElement("div");
+          row.dataset.line = String(line);
+          row.dataset.lineType = type;
+          row.getBoundingClientRect = () => rect((i - scrolled.rows) * 20, 20);
+          root.append(row);
+        }
+      }}
+    />
+  );
+}
 mock.module("../../src/frontend/changes/PatchView", () => ({
   default: (props: Record<string, unknown>) => {
     patchProps.push(props);
+    if (props.patch === READ_PATCH) return <DiffDouble />;
     return <pre data-slot="patch-double" data-hunk-action={String(props.hunkAction !== undefined)} data-lines={String(props.onLines !== undefined)}>{props.patch as string}</pre>;
   },
 }));
@@ -141,28 +169,29 @@ async function historyView(): Promise<HistoryView> {
   return view;
 }
 
-type Mounted = { host: HTMLElement; view: HistoryView; inspection: Inspection; double: ReturnType<typeof inspectionDouble>; viewId: string; trusts: number[]; blames: unknown[]; rerender(oid: string): Promise<void>; display(oid: string): Promise<void> };
+type Mounted = { host: HTMLElement; view: HistoryView; inspection: Inspection; double: ReturnType<typeof inspectionDouble>; viewId: string; trusts: number[]; blames: unknown[]; blameLines: (number | undefined)[]; rerender(oid: string): Promise<void>; display(oid: string): Promise<void> };
 // The Workbench passes the selected commit, and T068 reads only a commit that the current view selected.
 const rowOf = (oid: string) => Array.from({ length: 10 }, (_, i) => fakeOid(i)).indexOf(oid);
 const selectIn = (view: HistoryView, oid: string) => act(async () => view.select(oid, rowOf(oid), "full"));
-async function mountChanges(oid = fakeOid(2), profile: "wide" | "narrow" | "constrained" = "wide", given?: HistoryView, revert?: ChangesProps["revert"]): Promise<Mounted> {
+async function mountChanges(oid = fakeOid(2), profile: "wide" | "narrow" | "constrained" = "wide", given?: HistoryView, revert?: ChangesProps["revert"], tools?: ChangesProps["tools"]): Promise<Mounted> {
   const view = given ?? (await historyView());
   await selectIn(view, oid);
   const double = inspectionDouble();
   const inspection = createInspection(double.bridge, TARGET);
   const trusts: number[] = [];
   const blames: unknown[] = [];
+  const blameLines: (number | undefined)[] = [];
   const node = (o: string) => (
     <ViewCommitDetails
       view={view}
       oid={o}
       profile={profile}
-      changes={<WithPanes inspection={inspection} view={view} oid={o} profile={profile} onTrust={async () => (trusts.push(1), true)} onBlame={(request) => blames.push(request)} revert={revert} />}
+      changes={<WithPanes inspection={inspection} view={view} oid={o} profile={profile} onTrust={async () => (trusts.push(1), true)} onBlame={(request, line) => (blames.push(request), blameLines.push(line))} revert={revert} tools={tools} />}
     />
   );
   const { host, rerender } = await show(node(oid));
   await settle();
-  return { host, view, inspection, double, viewId: view.getState().view!.viewId, trusts, blames, rerender: async (o) => (await selectIn(view, o), await rerender(node(o)), await settle()), display: async (o) => (await rerender(node(o)), await settle()) };
+  return { host, view, inspection, double, viewId: view.getState().view!.viewId, trusts, blames, blameLines, rerender: async (o) => (await selectIn(view, o), await rerender(node(o)), await settle()), display: async (o) => (await rerender(node(o)), await settle()) };
 }
 /** Mounts and answers the first `readCommitChanges` with `files`. */
 async function loaded(files: FileSpec[], fields: Record<string, unknown> = {}, oid = fakeOid(2), profile: "wide" | "narrow" | "constrained" = "wide") {
@@ -560,6 +589,83 @@ describe("the diff header and body (spec FR-014)", () => {
     await answer(m.double.last("readCommitFile"), succeeded(fileResult(m.result.changesId, 0)));
     await click([...diff(m.host).querySelectorAll("button")].find((b) => text(b) === "Blame")!);
     expect(m.blames).toEqual([{ source: { changesId: m.result.changesId, fileId: 0 }, path: "src/a.txt", oid: fakeOid(2) }]);
+  });
+
+  describe("UX9: Blame opens at the line that the user reads", () => {
+    const REVERT = { reason: null, quiet: false, review: async () => null, run: async () => null, onStatus: () => {} };
+    const TOOLS = { wsl: false, root: "C:\\repo", block: null, quiet: false, onStatus: () => {} } as unknown as NonNullable<ChangesProps["tools"]>;
+    async function shown(file: FileSpec, fields: Record<string, unknown> = {}) {
+      const m = await mountChanges(fakeOid(2), "wide", undefined, REVERT, TOOLS);
+      const result = changesResult(m.viewId, fakeOid(2), [file, { path: "z.txt" }]);
+      await answer(m.double.last("readCommitChanges"), succeeded(result));
+      await answer(m.double.last("readCommitFile"), succeeded(fileResult(result.changesId, 0, { patch: b64(READ_PATCH), ...fields })));
+      return m;
+    }
+    const blameLine = async (m: Mounted) => {
+      await click([...diff(m.host).querySelectorAll("button")].find((b) => text(b) === "Blame")!);
+      return m.blameLines.at(-1);
+    };
+    const select = (range: unknown) => act(async () => (patchProps.at(-1)!.onLines as (range: unknown) => void)(range));
+    afterEach(() => void (scrolled.rows = 0));
+
+    test("without a selection, the first visible row of a hunk: its new line; a deleted line gives the new line at its position", async () => {
+      const m = await shown({ path: "a.txt" });
+      const lines: unknown[] = [];
+      for (scrolled.rows = 0; scrolled.rows < 9; scrolled.rows++) lines.push(await blameLine(m));
+      // Rows 41 and 42 end their hunk, so they give the line after line 50 (the mirror of 005 FR-056).
+      expect(lines).toEqual([20, 21, 21, 21, 22, 23, 50, 51, 51]);
+    });
+
+    test("a selection wins, and its topmost row counts, also for a selection from the bottom to the top", async () => {
+      const m = await shown({ path: "a.txt" });
+      scrolled.rows = 6;
+      await select({ start: 22, side: "additions", end: 22, endSide: "additions" });
+      expect(await blameLine(m)).toBe(22);
+      await select({ start: 23, side: "additions", end: 12, endSide: "deletions" });
+      expect(await blameLine(m)).toBe(21);
+    });
+
+    test("without a selection, the selected hunk gives its first line, also when the diff shows another hunk; a selection wins over it", async () => {
+      const m = await shown({ path: "a.txt" });
+      const next = diff(m.host).querySelector<HTMLElement>('[aria-label="Next hunk"]')!;
+      await click(next);
+      await click(next);
+      expect(await blameLine(m)).toBe(50);
+      scrolled.rows = 8;
+      await click(diff(m.host).querySelector<HTMLElement>('[aria-label="Previous hunk"]')!);
+      expect(await blameLine(m)).toBe(20);
+      await select({ start: 22, side: "additions", end: 22, endSide: "additions" });
+      expect(await blameLine(m)).toBe(22);
+    });
+
+    test("a renamed file takes the new line; a deleted file blames the parent, so it takes the old line", async () => {
+      const renamed = await shown({ status: "renamed", path: "a.txt", old: "b.txt" });
+      scrolled.rows = 5;
+      expect(await blameLine(renamed)).toBe(23);
+      const deleted = await shown({ status: "deleted", path: "a.txt" });
+      scrolled.rows = 1;
+      expect(await blameLine(deleted)).toBe(11);
+    });
+
+    test("the word diff has no line numbers, so the first visible hunk gives its start", async () => {
+      const words = [[10, 4, 20, 4], [40, 2, 49, 0]].map(([oldStart, oldCount, newStart, newCount]) => ({ oldStart, oldCount, newStart, newCount, rows: [[{ kind: "same", text: "x" }]] }));
+      const m = await shown({ path: "a.txt" }, { words });
+      const hunks = [...diff(m.host).querySelectorAll<HTMLElement>('[data-slot="word-hunk"]')];
+      hunks.forEach((h, i) => (h.getBoundingClientRect = () => rect((i - scrolled.rows) * 20, 20) as DOMRect));
+      expect(await blameLine(m)).toBe(20);
+      scrolled.rows = 1;
+      // Git names the line before an empty side, so the line after it counts.
+      expect(await blameLine(m)).toBe(50);
+    });
+
+    test("Blame of the file list opens the shown file at the read line", async () => {
+      const m = await shown({ path: "a.txt" });
+      scrolled.rows = 3;
+      const row = item(m.host, "a.txt, modified");
+      await act(async () => row.focus());
+      await key(row, "b");
+      expect(m.blameLines).toEqual([21]);
+    });
   });
 
   test("a deleted row blames at the chosen parent", async () => {

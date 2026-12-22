@@ -75,6 +75,7 @@
   "parallel": [
     "tests/contracts/pull-request-vectors.test.ts",
     "tests/git/pull-request.test.ts",
+    "tests/contracts/history-multiselect.test.tsx",
     "tests/contracts/about-dialog.test.tsx",
     "tests/contracts/action-menu-submenu.test.tsx",
     "tests/contracts/admission.test.ts",
@@ -522,6 +523,7 @@
     "tests/contracts/history-navigation-model.test.ts",
     "tests/contracts/history-nav-state.test.tsx",
     "tests/contracts/history-goto.test.tsx",
+    "tests/contracts/history-sequences.test.ts",
     "tests/contracts/history-nav-keys.test.tsx",
     "tests/contracts/history-filter-options.test.tsx",
     "tests/contracts/rebase-editor-autosquash.test.tsx",

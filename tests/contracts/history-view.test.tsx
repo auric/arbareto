@@ -10,7 +10,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import type { WorkspaceSnapshot } from "../../src/contracts/envelope";
 import type { BridgeResponse } from "../../src/frontend/bridge";
-import { createFake, oid, stubLayout, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
+import { createFake, oid, stubLayout, stubListWidth, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
 import { hoverTooltip } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/HistoryList.tsx", import.meta.dir);
@@ -59,7 +59,7 @@ async function mount(options: Partial<FakeOptions> = {}, { entries = [] as Entry
   const fake = createFake({ total: 3, loaded: 3, ...options });
   const view = createHistoryView(fake.bridge, TARGET);
   const selected: string[] = [];
-  const host = await show(<HistoryList view={view} entries={entries} density="compact" profile="wide" dateFormat={dateFormat} onSelect={(id) => void selected.push(id)} onScope={() => {}} />);
+  const host = await show(<HistoryList view={view} entries={entries} density="compact" dateFormat={dateFormat} onSelect={(id) => void selected.push(id)} onScope={() => {}} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   return { fake, view, host, selected, list: host.querySelector<HTMLElement>('[role="listbox"]')! };
@@ -163,7 +163,8 @@ describe("History list", () => {
     const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tokyo" });
     const local = dateFormat.format(new Date(1577836800 * 1000));
     expect(local).toContain("9:00");
-    const { host } = await mount({ total: 1, loaded: 1 }, { dateFormat });
+    const restoreWidth = stubListWidth(1000);
+    const { host } = await mount({ total: 1, loaded: 1 }, { dateFormat }).finally(restoreWidth);
     expect(commits(host)[0]!.getAttribute("aria-label")).toContain(`, Ada, ${local}`);
     expect(text(commits(host)[0]!)).toContain(local.replace(/\s+/g, " "));
     expect(text(commits(host)[0]!)).not.toContain("2020-01-01T00:00:00Z");
@@ -673,7 +674,7 @@ describe("OUTPUT_LIMIT by response state", () => {
       readHistoryRows: (target, payload) => (payload.text === "rows" ? new Promise((resolve) => setTimeout(() => resolve(FAILED), 0)) : fake.bridge.readHistoryRows(target, payload)),
     };
     const view = createHistoryView(bridge, TARGET);
-    const host = await show(<HistoryList view={view} entries={[]} density="compact" profile="wide" dateFormat={UTC} onSelect={() => {}} onScope={() => {}} />);
+    const host = await show(<HistoryList view={view} entries={[]} density="compact" dateFormat={UTC} onSelect={() => {}} onScope={() => {}} />);
     await act(async () => void (await view.open("all", false)));
     await settle();
     expect(view.getState().stale?.code).toBe("OUTPUT_LIMIT");

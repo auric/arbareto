@@ -4,7 +4,7 @@
 import { ArrowDown01Icon, ArrowRight01Icon, ArrowTurnBackwardIcon, ArrowUp01Icon, CherryIcon, Copy01Icon, CubeIcon, File01Icon, Folder01Icon, InformationCircleIcon, ListIcon, ListTreeIcon, MoreHorizontalIcon, Search01Icon, Undo03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
-import { lazy, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import type { CommitChanges as Changes, CommitFile } from "../../contracts/envelope";
 import { MULTI_FILE_ACTION_FILES } from "../../contracts/limits";
 import type { BridgeResponse } from "../bridge";
@@ -34,6 +34,7 @@ import type { BlameRequest, HistoryView, Inspection } from "../state/history-vie
 import { HISTORY_FILTER_PATH_BYTES, HISTORY_FILTER_PATHS, REPO_PATH_BYTES } from "../../contracts/limits";
 import { repoPathRefusal } from "../../contracts/repo-path";
 import { bytesOf, strictText, type CommitTree } from "../state/commit-tree";
+import { blameLine, firstVisible } from "./reading-line";
 import { TreeBrowser } from "./TreeBrowser";
 import { TreeFileView } from "./TreeFileView";
 import { textOf } from "../state/history-view";
@@ -229,7 +230,8 @@ export type CommitChangesProps = {
   /** Trust… of a read that needs trust. It resolves true after an approval. */
   onTrust(): Promise<boolean>;
   /** Blame of the shown file (spec FR-053). */
-  onBlame(request: BlameRequest): void;
+  /** `line` is the line that the user reads in the version of `request`. */
+  onBlame(request: BlameRequest, line?: number): void;
   /** Ctrl+F focuses it while the focus is in Changed files or in the diff (plan.md D15 keyboard map). */
   filterRef?: RefObject<HTMLInputElement | null>;
   /** The Changed files width and layout. The Workbench keeps them, so they survive the blame view. */
@@ -333,6 +335,8 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   if (confirm !== null && confirm.changesId !== result?.changesId) setConfirm(null);
   const reviewing = useRef(false);
   const listRef = useRef<HTMLElement>(null);
+  // The diff sets it while it shows: the blame line of `CommitDiff`.
+  const readingLine = useRef<(() => number) | null>(null);
   const listing = useMemo<Listing>(() => listingOf(sorted), [sorted]);
   // The list state lives here, so it survives a profile change that remounts the parts.
   const [collapsed, setCollapsed] = useState<{ id: string | null; keys: ReadonlySet<string> }>({ id: null, keys: new Set() });
@@ -350,7 +354,7 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   // Contract Δ3 `readSubmoduleChange`: `record` is the `fileId` of the retained listing of this view, commit, and parent.
   const source = selected?.kind === "submodule" && result !== null ? { kind: "commit" as const, viewId: result.viewId, oid: result.oid, parent: index, record: selected.fileId } : null;
   const change = useSubmoduleChange(submodules, source, null);
-  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules, viewId };
+  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, listRef, readingLine, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules, viewId };
 }
 export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
 
@@ -580,7 +584,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       case "blame": {
         // 005 plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
         const at = entry.status === "deleted" && result.base.kind === "parent" ? result.base.oid : result.oid;
-        return onBlame?.({ source, path: textOf(entry.pathBytes), oid: at });
+        return onBlame?.({ source, path: textOf(entry.pathBytes), oid: at }, entry.fileId === model.selected?.fileId ? model.readingLine.current?.() : undefined);
       }
       case "find":
         focusAfter.current = filterRef?.current ?? null;
@@ -879,11 +883,12 @@ export function ChangesDiff({ model, onBlame, revert, tools, line = null }: Chan
       lineActions={revert === undefined || selected === null ? undefined : { reason: revert.reason, quiet: revert.quiet, onStatus: revert.onStatus, start: (action, request) => void startLines(action, request) }}
       onDifftool={onDifftool}
       line={line}
-      onBlame={() => {
+      readingLine={model.readingLine}
+      onBlame={(line) => {
         if (selected === null || result === null) return;
         // Plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
-        const at = selected.status === "deleted" && result.base.kind === "parent" ? result.base.oid : result.oid;
-        onBlame({ source: { changesId: result.changesId, fileId: selected.fileId }, path: textOf(selected.pathBytes), oid: at });
+        const oid = selected.status === "deleted" && result.base.kind === "parent" ? result.base.oid : result.oid;
+        onBlame({ source: { changesId: result.changesId, fileId: selected.fileId }, path: textOf(selected.pathBytes), oid }, line);
       }}
     />
   );
@@ -1277,7 +1282,7 @@ function touchedHunks(rows: Patch, range: LineRange): ReadonlySet<number> {
  * Without `onBlame`, the header has no Blame button (feature 016 spec FR-036).
  * `reading` true: `file` is the old diff, and a new read runs (016 T041). Absent: the header has no reading line.
  */
-export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool, line = null, reading }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(): void; lineActions?: LineActions; onDifftool?(): void; line?: DiffLine | null; reading?: boolean }) {
+export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool, line = null, reading, readingLine }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(line: number): void; lineActions?: LineActions; onDifftool?(): void; line?: DiffLine | null; reading?: boolean; readingLine?: RefObject<(() => number) | null> }) {
   const copy = useCopy();
   const result = file?.state === "loaded" ? file.result : null;
   // Contract Δ2: the `words` form sends the porcelain word diff as `patch`, so the line view gets none.
@@ -1323,6 +1328,33 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   const [lineSel, setLineSel] = useState<{ patch: string | null; range: LineRange | null }>({ patch, range: null });
   const range = lineSel.patch === patch ? lineSel.range : null;
   const onLines = (next: LineRange | null) => setLineSel({ patch, range: next });
+  const region = useRef<HTMLElement>(null);
+  /** The topmost selected line, else the first line of the selected hunk, else the first visible row of a hunk, as a line of the version that Blame shows. */
+  function blameAt(): number {
+    // Contract Δ3 `readBlame`: a deleted file blames the parent. Every other file, also a renamed one, blames the commit.
+    const parent = entry?.status === "deleted";
+    const body = region.current?.querySelector('[data-slot="diff-body"]') ?? null;
+    if (body === null) return 1;
+    if (result?.words !== undefined) {
+      const shown = [...body.querySelectorAll('[data-slot="word-hunk"]')];
+      const first = firstVisible(shown, body);
+      const hunk = result.words[first === null ? 0 : shown.indexOf(first)];
+      return hunk === undefined ? 1 : parent ? hunk.oldStart : hunk.newCount === 0 ? hunk.newStart + 1 : hunk.newStart;
+    }
+    if (patch === null) return 1;
+    const all = patchRows(patch).rows;
+    let index: number;
+    if (range !== null) index = Math.min(rowOf(all, range.start, range.side), rowOf(all, range.end, range.endSide ?? range.side));
+    else if (at !== null) index = all.findIndex((r) => r.hunk === at);
+    else {
+      // Pierre 1.5.1 renders the rows in a shadow root. `data-line` is the old number only on a `change-deletion` row.
+      const root = [...body.querySelectorAll("*")].find((e) => e.shadowRoot !== null)?.shadowRoot;
+      const row = firstVisible(root?.querySelectorAll<HTMLElement>("[data-line]") ?? [], body);
+      index = row === null ? 0 : rowOf(all, Number(row.dataset.line), row.dataset.lineType === "change-deletion" ? "deletions" : "additions");
+    }
+    return blameLine(all, Math.max(0, index), parent, hunks?.patch === patch ? hunks.list : []);
+  }
+  useImperativeHandle(readingLine, () => blameAt);
   const loaded = file?.state === "loaded" ? file.result : null;
   /** Spec FR-032 and FR-062: the reason that blocks every hunk and line action of this file, or null. */
   function linesBlock(action: LinesAction): string | null {
@@ -1434,7 +1466,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
       </section>
     );
   return (
-    <section aria-label="Diff of the selected file" data-slot="history-diff" data-section="historyDiff" data-file-tools={onDifftool === undefined ? undefined : ""} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <section ref={region} aria-label="Diff of the selected file" data-slot="history-diff" data-section="historyDiff" data-file-tools={onDifftool === undefined ? undefined : ""} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       {path === null ? null : (
         // The zero basis of the path keeps it out of the wrap decision. Only the controls wrap, and only when they do not fit.
         <div data-slot="diff-header" className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
@@ -1459,7 +1491,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
               </>
             ) : null}
             {onBlame === undefined ? null : (
-              <Button variant="outline" size="sm" style={{ height: 24 }} onClick={onBlame}>
+              <Button variant="outline" size="sm" style={{ height: 24 }} onClick={() => onBlame(blameAt())}>
                 Blame
               </Button>
             )}

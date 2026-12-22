@@ -279,6 +279,42 @@ describe("a target never goes into the wrong commit (FR-016)", () => {
     });
   }
 
+  test("a STALE_REVIEW amend shows the stale text of the status bar", async () => {
+    const t = await mountTray({ amend: { headOid: HEAD.oid, message: "Add login form", text: "Add login form" } });
+    await click(button(COMMIT_LABEL, t.host));
+    await t.reply("reviewCommit", amendReview());
+    await t.reply("commit", failed("STALE_REVIEW"));
+    expect(text(t.host.querySelector('[role="status"]')!)).toBe(STALE);
+  });
+
+  for (const when of ["before the review ends", "while the confirmation is open"] as const) {
+    test(`a worktree switch ${when}: the rewrite confirmation shows only in its own worktree, at the next Commit`, async () => {
+      const rewrites = ok({ ...commitReviewed(fixtureId(0x107)), amend: { headOid: HEAD.oid, message: "Add login form", upstream: { name: "refs/remotes/origin/main", present: true }, rewritesUpstream: true } });
+      const amend = { headOid: HEAD.oid, message: "Add login form", text: "Add login form" };
+      const dialog = () => document.querySelector('[role="dialog"]');
+      const NOTICE = "Amend last commit needs your confirmation. Select Commit again.";
+      const t = await mountTray({ amend });
+      await click(button(COMMIT_LABEL, t.host));
+      if (when === "while the confirmation is open") {
+        await t.reply("reviewCommit", rewrites);
+        expect(dialog()).not.toBeNull();
+      }
+      await t.set({ worktreeKey: OTHER_KEY, amend: null });
+      if (when === "before the review ends") await t.reply("reviewCommit", rewrites);
+      expect(dialog()).toBeNull();
+      expect(text(t.host)).not.toContain(NOTICE);
+      await t.set({ worktreeKey: KEY, amend });
+      expect(text(t.host)).toContain(NOTICE);
+      expect(t.callsOf("commit").length).toBe(0);
+      await click(button(COMMIT_LABEL, t.host));
+      await t.reply("reviewCommit", rewrites);
+      expect(dialog()).not.toBeNull();
+      expect(t.callsOf("commit").length).toBe(0);
+      await click(button("Amend", dialog()!));
+      expect(t.callsOf("commit").map((c) => c.payload)).toMatchObject([{ amend: true, confirmRewrite: true }]);
+    });
+  }
+
   test("a late notice of one worktree does not replace the notice that the other worktree shows", async () => {
     const t = await mountTray({ draft: "My own words" });
     await click(button(COMMIT_LABEL, t.host));

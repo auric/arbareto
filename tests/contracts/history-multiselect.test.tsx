@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { act } from "react";
 import { PICK_COMMITS } from "../../src/contracts/limits";
 import type { BridgeResponse } from "../../src/frontend/bridge";
+import type { ViewRow } from "../../src/frontend/state/history-view";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { createFake, oid, stubLayout, TARGET, type FakeOptions } from "./history-fake";
@@ -33,7 +34,7 @@ const STASH = [{ kind: "stash" as const, name: "stash", invalidUtf8: false }];
 
 async function mount(options: Partial<FakeOptions> = {}, cacheLimit?: number) {
   const fake = createFake({ total: 40, loaded: 40, ...options });
-  const reads: { at: unknown; count: number; answer(): void }[] = [];
+  const reads: { at: unknown; count: number; answer(change?: (rows: ViewRow[]) => ViewRow[]): void }[] = [];
   const control = { hold: false };
   // With `hold`, a read of several rows without text waits for `answer`.
   const bridge: typeof fake.bridge = {
@@ -41,7 +42,7 @@ async function mount(options: Partial<FakeOptions> = {}, cacheLimit?: number) {
     readHistoryRows: async (target, payload) => {
       const response = await fake.bridge.readHistoryRows(target, payload);
       if (!control.hold || payload.text !== "none") return response;
-      return new Promise<BridgeResponse>((resolve) => reads.push({ at: payload.at, count: payload.count, answer: () => resolve(response) }));
+      return new Promise<BridgeResponse>((resolve) => reads.push({ at: payload.at, count: payload.count, answer: (change = (rows) => rows) => resolve({ ...response, result: { ...(response.result as object), rows: change((response.result as { rows: ViewRow[] }).rows) } }) }));
     },
   };
   const view = createHistoryView(bridge, TARGET, cacheLimit);
@@ -362,6 +363,18 @@ describe("a range over rows that left the cache", () => {
     expect((await press(m.list, "Escape")).defaultPrevented).toBe(false);
   });
 
+  test("a waiting read does not hold the new list after Refresh", async () => {
+    const m = await far();
+    m.control.hold = true;
+    await m.click(195, SHIFT);
+    m.control.hold = false;
+    await m.run(() => m.view.refresh());
+    expect((await press(m.list, "Escape")).defaultPrevented).toBe(false);
+    // The waiting read of the old view has no answer yet.
+    await m.click(118, CTRL);
+    expect([m.picked(), m.focus()]).toEqual([[118, 120], 118]);
+  });
+
   test("a second Ctrl+click during the read of the first one applies after it", async () => {
     const m = await far();
     m.control.hold = true;
@@ -405,6 +418,62 @@ describe("a range over rows that left the cache", () => {
     await m.run(() => m.view.refresh());
     await m.run(() => m.reads[0]!.answer());
     expect(m.picked()).toEqual([]);
+  });
+});
+
+describe("two filters of one view are two lists", () => {
+  // Filter A lists every second commit, and filter B lists every third one.
+  const filtered = async (cacheLimit?: number) => {
+    const rule = { every: 2 };
+    const m = await mount({ total: 3000, loaded: 3000, matches: (i) => i % rule.every === 0 }, cacheLimit);
+    await m.run(() => m.view.search("a", "filter"));
+    const second = () => {
+      rule.every = 3;
+      return m.view.search("b", "filter");
+    };
+    return { ...m, second };
+  };
+
+  test("a read of filter A gives no row to filter B", async () => {
+    const m = await filtered(1);
+    await m.run(() => m.view.select(oid(240), 120, "filter", true, "store"));
+    await m.wheel(190);
+    m.control.hold = true;
+    await m.click(192, CTRL);
+    expect(m.reads).toHaveLength(1);
+    m.control.hold = false;
+    await m.run(m.second);
+    // The cache of B does not hold row 192, so no shown row can prove the commit.
+    await m.wheel(500);
+    expect(m.view.row(192)).toBeUndefined();
+    await m.run(() => m.reads[0]!.answer());
+    expect(m.picked()).toEqual([]);
+  });
+
+  test("the focus row and the cached rows of filter A start no selection in filter B", async () => {
+    const m = await filtered();
+    await m.click(4);
+    m.control.hold = true;
+    // The start of B still waits for the row of the kept commit, so the focus row holds its index of A.
+    await m.run(m.second);
+    expect(m.focus()).toBe(4);
+    m.control.hold = false;
+    await m.click(6, CTRL);
+    // Commit 8 is the kept focus row. No other commit stands in for it.
+    expect(m.picked()).toEqual([]);
+    expect(m.view.getState().selection).toMatchObject({ id: oid(18), index: 6 });
+  });
+});
+
+describe("a row that another commit takes", () => {
+  test("a read that names another commit than the shown row selects nothing", async () => {
+    const m = await mount({ total: 2000, loaded: 2000 }, 1);
+    await m.scroll(120);
+    await m.wheel(190);
+    m.control.hold = true;
+    await m.click(195, SHIFT);
+    await m.run(() => m.reads[0]!.answer((rows) => rows.map((r) => (r.index === 192 ? { ...r, oid: oid(999) } : r))));
+    expect([m.picked(), m.focus()]).toEqual([[], 120]);
   });
 });
 

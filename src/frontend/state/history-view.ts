@@ -367,7 +367,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   type PickRun = { turn: number; list: string; last: Promise<void> };
   // The multi-select actions that share one turn, until the last one ends.
   let picking: PickRun | null = null;
-  const pickWaits = () => picking !== null && picking.turn === turn;
+  const pickWaits = () => picking !== null && picking.turn === turn && picking.list === listNow();
 
   /**
    * `toggle`: Ctrl+click. `range`: Shift+click, Shift+Up, and Shift+Down, from the anchor to `index`. The row must be loaded. A refused action changes no selection.
@@ -417,6 +417,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     }
     const added = { oid: target.oid, index };
     const show = (rows: readonly Picked[], to: Picked, from: number) => {
+      // The shown row proves each commit.
+      if (rows.some((p) => (cachedRows(p.index, 1)?.[0]?.oid ?? p.oid) !== p.oid)) return;
       [pickedList, anchor] = [run.list, from];
       // A removed row stays under the pointer, so the focus moves without a scroll.
       select(to.oid, to.index, undefined, to.index === index ? true : "still", step === 0 ? "user" : "step", rows.length > 1 ? rows : NONE_PICKED);
@@ -495,7 +497,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     evict();
   }
 
-  /** The cache holds the rows of one list: the view, the mode, and the search of highlight rows. */
+  /** The cache holds the rows of one list: the view, the mode, and the search. */
   const keyNow = () => {
     const live = liveSearch();
     return `${state.view?.viewId}:${live?.mode === "filter" ? "filter" : "full"}:${live?.searchId ?? ""}`;

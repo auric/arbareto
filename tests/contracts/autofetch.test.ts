@@ -307,6 +307,35 @@ describe("data-model §2 schedule", () => {
     expect([ends, s.entry?.waitVisible, s.entry?.due]).toEqual([["hidden", "done"], false, 30 * MIN]);
   });
 
+  // T065. Control mutation: remove the `catch` of `run`.
+  test("an attempt that throws gives no rejection, and the next attempt comes one interval later", async () => {
+    const clock = fakeClock();
+    const runs: number[] = [];
+    const s = createBackgroundSchedule({
+      now: clock.now,
+      setTimer: clock.setTimer,
+      attempt: async () => {
+        runs.push(clock.now());
+        if (runs.length === 1) throw new Error("attempt failed");
+        return "done";
+      },
+    });
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => void rejections.push(reason);
+    process.on("unhandledRejection", onRejection);
+    try {
+      s.configure(on);
+      s.setTarget("r1");
+      await clock.advance(15 * MIN);
+      await Bun.sleep(0);
+      expect([rejections, s.entry?.due, clock.pending()]).toEqual([[], 30 * MIN, 1]);
+      await clock.advance(15 * MIN);
+      expect(runs).toEqual([15 * MIN, 30 * MIN]);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+    }
+  });
+
   test("a new target during a running attempt gets its timer when the attempt ends", async () => {
     const clock = fakeClock();
     const runs: string[] = [];

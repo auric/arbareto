@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 93] = [
+pub const OPERATIONS: [&str; 98] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -66,6 +66,7 @@ pub const OPERATIONS: [&str; 93] = [
     "chooseSyncPath",
     "clearSyncPath",
     "launchPuttygen",
+    "chooseCloneParent",
     // Feature 004 contract Δ1.
     "readBranches",
     "readWorktrees",
@@ -113,6 +114,10 @@ pub const OPERATIONS: [&str; 93] = [
     "readCommandLog",
     "clearCommandLog",
     "saveTextFile",
+    "openTerminal",
+    "openRepositoryFolder",
+    "readToolSettings",
+    "setTerminal",
     // Feature 020 contract Δ4 to Δ7.
     "readCommitIdentity",
     "readEarlierMessages",
@@ -139,7 +144,7 @@ pub const OPERATIONS: [&str; 93] = [
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 29] = [
+const NATIVE_FIRST: [&str; 32] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -156,6 +161,7 @@ const NATIVE_FIRST: [&str; 29] = [
     "chooseSyncPath",
     "clearSyncPath",
     "launchPuttygen",
+    "chooseCloneParent",
     // Feature 004 contract Δ1.
     "openWorktree",
     "setSwitchChoice",
@@ -175,12 +181,14 @@ const NATIVE_FIRST: [&str; 29] = [
     "readUpdateStatus",
     "setUpdateCheck",
     "saveTextFile",
+    "readToolSettings",
+    "setTerminal",
     // Feature 027 contract Δ2.
     "setBackgroundFetch",
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
-const NATIVE_ANSWERS: [&str; 17] = [
+const NATIVE_ANSWERS: [&str; 20] = [
     "listRecentRepositories",
     "removeRecentRepository",
     "readSyncSettings",
@@ -189,6 +197,7 @@ const NATIVE_ANSWERS: [&str; 17] = [
     "chooseSyncPath",
     "clearSyncPath",
     "launchPuttygen",
+    "chooseCloneParent",
     "setSwitchChoice",
     "chooseWorktreeFolder",
     "setSpelling",
@@ -199,6 +208,8 @@ const NATIVE_ANSWERS: [&str; 17] = [
     "readUpdateStatus",
     "setUpdateCheck",
     "saveTextFile",
+    "readToolSettings",
+    "setTerminal",
     // Feature 027 contract Δ2.
     "setBackgroundFetch",
 ];
@@ -1172,6 +1183,15 @@ pub async fn clear_sync_path(
 }
 
 #[tauri::command]
+pub async fn choose_clone_parent(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "chooseCloneParent", request.body().clone()).await
+}
+
+#[tauri::command]
 pub async fn read_branches(
     webview: Webview,
     ipc: State<'_, Arc<Ipc>>,
@@ -1545,6 +1565,48 @@ pub async fn save_text_file(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "saveTextFile", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_terminal(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "openTerminal", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_repository_folder(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(
+        webview,
+        &ipc,
+        "openRepositoryFolder",
+        request.body().clone(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn read_tool_settings(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readToolSettings", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_terminal(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setTerminal", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2228,6 +2290,32 @@ mod tests {
         assert_eq!(pending(&ipc), 0);
     }
 
+    /// Feature 003 contract Δ1 and Δ3: the shell answers `chooseCloneParent` itself, also without a service session.
+    #[test]
+    fn choose_clone_parent_is_answered_natively_and_never_forwarded() {
+        let (ipc, frames, native) = connected(Box::new(|| Ok(None)));
+        ipc.set_session(None);
+        assert_eq!(
+            send(&ipc, &request("chooseCloneParent", json!({}))),
+            Outcome::Answer(
+                json!({ "requestId": REQUEST_ID, "state": "succeeded", "result": { "operation": "chooseCloneParent", "entries": [] } })
+            )
+        );
+        assert_eq!(*native.prepares.lock().expect("prepares"), 1);
+        for payload in [
+            json!({ "path": "C:\\src" }),
+            json!({ "repositoryId": OPERATION_ID }),
+        ] {
+            assert_eq!(
+                send(&ipc, &request("chooseCloneParent", payload)),
+                rejected("INVALID_REQUEST")
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 1, "no dialog");
+        assert!(frames.lock().expect("frames").is_empty());
+        assert_eq!(pending(&ipc), 0);
+    }
+
     /// Feature 004 contract Δ1 and Δ3: `openWorktree` and the `worktree-add` review run their native step.
     /// The step of the review gets the `repositoryId` of the envelope. The service gets the native payload.
     #[test]
@@ -2468,6 +2556,8 @@ mod tests {
                 json!({ "target": "tag", "version": "0.1.8" }),
             ),
             ("readUpdateStatus", json!({})),
+            ("readToolSettings", json!({})),
+            ("setTerminal", json!({ "terminal": "gitBash" })),
             ("setUpdateCheck", json!({ "enabled": true })),
             (
                 "saveTextFile",
@@ -2490,7 +2580,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(*native.prepares.lock().expect("prepares"), 14);
+        assert_eq!(*native.prepares.lock().expect("prepares"), 18);
         assert!(
             native.prepared.lock().expect("prepared").is_empty(),
             "no prepare step"

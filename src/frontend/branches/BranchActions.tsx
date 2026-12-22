@@ -17,7 +17,7 @@ import { SHOW_BRANCH_HISTORY, shortRef, showBranchHistoryItem, shownHistoryItems
 import { isObject } from "../lib/utils";
 import type { BranchEntry, Workbench } from "../state/workbench";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { AddSelection } from "../worktrees/AddWorktreePanel";
 import { CHECKOUT_BUTTON, CHECKOUT_DISCARD_BUTTON, CHECKOUT_TITLE, CMP } from "../history/commit-texts";
 import type { CompareRequest } from "../state/history-view";
@@ -158,9 +158,7 @@ export function useBranchActions(options: BranchActionsOptions) {
   }
 
   async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]): Promise<BridgeResponse | null> {
-    const t = target();
-    // The second review takes the generation of the full read after the approval.
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    return reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
   }
 
   async function run(token: string, action: string, display: string, detached = false) {
@@ -385,6 +383,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       previousHunk: null,
       nextHunk: null,
       primary: null,
+      commitAndPush: null,
       save: null,
       deleteFiles: null,
       deletePermanently: null,
@@ -459,7 +458,8 @@ export function useBranchActions(options: BranchActionsOptions) {
           onOperation,
           onEnded: (response: BridgeResponse) => workbench.ended("runWorkbench", response),
           opener: panel.opener,
-          onClose: () => setPanel(null),
+          // A run can end after another panel opened, also in another repository.
+          onClose: () => setPanel((open) => (open === panel ? null : open)),
         };
   const panelNode =
     panelProps === null ? null : panel?.kind === "upstream" ? (
@@ -511,7 +511,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       const name = head === null || head.state === "detached" ? null : branchName(head.target);
       create.push({ label: CMP.branch(name), icon: GitCompareIcon, reason, onSelect: () => (setMenu(null), reason === null && onCompare({ left: { kind: "head" }, right: { kind: "branch", ref: entry.ref } })) });
     }
-    // Feature 011 plan D1: group 2 of a remote-tracking branch ends with X1.
+    // 011 plan D1: X1 follows Add worktree; 017 plan D1: G20 follows X1.
     if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true), merged], [copyItem], ...(shown.length === 0 ? [] : [shown])];
     const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), panelItem(UPSTREAM.item, "upstream", CloudIcon), item(T.delete, "delete", Delete02Icon, true), merged], [item(T.push, "push", Upload04Icon), copyItem]];
     // 002 FR-049 change: the item stays on the current branch.
@@ -686,7 +686,7 @@ function outcomeText(action: string, display: string, response: BridgeResponse, 
   const remedy = isObject(r.remedy) ? r.remedy : null;
   const lead =
     response.state !== "succeeded"
-      ? OUTCOME.failed(ACTION_NAMES[action] ?? action, response.code ?? response.state)
+      ? OUTCOME.failed(ACTION_NAMES[action] ?? action, response)
       : action === "switch"
         ? detached
           ? OUTCOME.detached(display)

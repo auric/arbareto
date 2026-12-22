@@ -9,7 +9,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { b64, contextMenu, entry, expectChromiumFocus, item, menuItem, openCommitView, pressKey, statusBar, typeInto } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, hoverTooltip, REGISTRATION, settle, succeeded, text, unmountAll, type Call } from "./sync-fake";
+import { answer, button, click, createWorld, hoverTooltip, REGISTRATION, settle, succeeded, text, unmountAll, warmWorkbench, type Call } from "./sync-fake";
 
 // tasks.md T049 (feature 005, WP7). Story US5. Spec FR-034 to FR-046, FR-067, FR-068. Plan D8, D9, D10, D15 ("Ignore editor", "Ignore editor keys", "Ignore editor texts").
 
@@ -23,6 +23,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 const { PREVIEW_PAUSE_MS } = await import("../../src/frontend/state/workbench");
 
 let restoreLayout: () => void = () => {};
@@ -320,6 +321,21 @@ describe("save, close, and keys (FR-042, FR-044, FR-046, plan D15)", () => {
     expect(editor()).toBeNull();
   });
 
+  test("a save review that ends after another repository opened writes nothing and shows nothing there", async () => {
+    const { double } = await opened();
+    await click(button("Save", editor()!));
+    const review = double.pending("reviewWorkbench");
+    await openMenubar("Repository");
+    await click(menuItem("Open folder…"));
+    await click(button("Discard", dialog()!));
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    const before = statusBar();
+    await answer(review, saveReviewed);
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(statusBar()).toBe(before);
+  });
+
   test("Ctrl+S in the editor saves; Ctrl+S outside the editor panel does not", async () => {
     const { double } = await opened();
     const save = await pressKey(field(), "s", { ctrlKey: true });
@@ -391,11 +407,40 @@ describe("save, close, and keys (FR-042, FR-044, FR-046, plan D15)", () => {
     expect(double.count("readIgnoreFile")).toBe(2);
   });
 
+  test("a stale save without ignore-changed keeps the text, offers no Reload, and the next Save reviews again and succeeds (T138)", async () => {
+    const { double } = await opened();
+    await click(button("Save", editor()!));
+    await answer(double.pending("reviewWorkbench"), saveReviewed);
+    await answer(double.pending("runWorkbench"), { requestId: fixtureId(0x8e2), state: "failed", code: "STALE_REVIEW" });
+    expect(text(editor()!)).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(text(editor()!)).not.toContain("changed on disk");
+    expect([...editor()!.querySelectorAll("button")].map((b) => text(b))).not.toContain("Reload");
+    expect(statusBar()).not.toContain("STALE_REVIEW");
+    expect(dialog()).toBeNull();
+    expect(field().value).toBe("node_modules/\n/notes.txt\n");
+    await click(button("Save", editor()!));
+    expect(double.count("reviewWorkbench")).toBe(2);
+    await answer(double.pending("reviewWorkbench"), saveReviewed);
+    await answer(double.pending("runWorkbench"), succeeded({ action: "ignore-save", outcome: "replaced" }));
+    expect(statusBar()).toContain("Saved .gitignore.");
+    expect(field().value).toBe("node_modules/\n/notes.txt\n");
+  });
+
+  test("a save whose file changed shows the file text in the status bar too, without the code", async () => {
+    const { double } = await opened();
+    await click(button("Save", editor()!));
+    await answer(double.pending("reviewWorkbench"), saveReviewed);
+    await answer(double.pending("runWorkbench"), { requestId: fixtureId(0x8e2), state: "failed", code: "STALE_REVIEW", result: { action: "ignore-save", reason: "ignore-changed" } });
+    expect(button("Reload", editor()!)).toBeDefined();
+    expect(statusBar()).toContain(".gitignore changed on disk after Arbareto loaded it. Arbareto did not save your text.");
+  });
+
   const saveRefusals: [unknown, string][] = [
     [rejected("WORKBENCH_UNAVAILABLE", { reason: "ignore-size" }), "The text is larger than 1 MiB. Arbareto did not save it."],
     [rejected("WORKBENCH_UNAVAILABLE", { reason: "ignore-nul" }), "The text holds a NUL character. Arbareto did not save it."],
     [rejected("BUSY"), "A Git operation is running. Its progress and Cancel are in the status bar."],
     [rejected("GIT_FAILED"), "Save did not complete: GIT_FAILED."],
+    [rejected("REPOSITORY_CHANGED"), "The repository changed before the action started. Arbareto changed nothing. Try again."],
   ];
   for (const [response, sentence] of saveRefusals) {
     test(`a save refusal shows "${sentence}" and keeps the text`, async () => {

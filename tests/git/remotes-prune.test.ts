@@ -8,12 +8,14 @@
 import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
 import { heldPlans, pruneInput, prunePlan } from "../../src/git-service/remotes-prune";
+import { HOST_SCRIPT } from "./bun-runner";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
 import { gitOut, gitRun, type GitHost } from "./remote-fixtures";
 import { caseTest, type RegistrationResult, type Service } from "./service-harness";
 import { hostFor, register, reviewed, sync, TIMEOUT_MS, until, withSync } from "./sync-harness";
 
+const { holdFile } = require(HOST_SCRIPT) as typeof import("./win32");
 printOrigin("../../src/git-service/remotes-prune.ts", import.meta.dir);
 printOrigin("../../src/git-service/remotes.ts", import.meta.dir);
 useFixtureRoot();
@@ -166,6 +168,25 @@ describeGit("prune apply (T017)", () => {
     });
   }, TIMEOUT_MS);
 
+  caseTest("T042", "service rule (022 T042, FR-009): another commit after the review gives STALE_REVIEW without prune-stale and deletes none; a new check prunes", SHELL, async () => {
+    const f = fixture("t042-head");
+    await withSync("t042-head", async (service) => {
+      const r = await register(service, f.repo);
+      await approve(service, r);
+      const { prune } = await check(service, r);
+      const review = await service.request<{ workbenchToken: string }>("reviewWorkbench", { action: "remote-prune", planId: prune!.planId!, count: 2 }, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
+      expect(review.state).toBe("succeeded");
+      const before = refs(f);
+      gitRun(f.h, f.repo, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "later"]);
+      const remotesOf = (text: string) => text.split("\n").filter((line) => line.includes("refs/remotes/"));
+      const response = await service.response<{ reason?: string }>(service.send("runWorkbench", { workbenchToken: review.result!.workbenchToken, start: true }, { repositoryId: r.repositoryId }));
+      expect({ state: response.state, code: response.code, reason: response.result?.reason }).toEqual({ state: "failed", code: "STALE_REVIEW", reason: undefined });
+      expect(remotesOf(refs(f))).toEqual(remotesOf(before));
+      const again = await check(service, r);
+      expect((await apply(service, r, again.prune!.planId!, 2)).state).toBe("succeeded");
+    });
+  }, TIMEOUT_MS);
+
   // Control mutation: drop the `remote-prune` entry of FACT_REFUSALS. The run then gives STALE_REVIEW prune-stale.
   caseTest("T017", "spec FR-013: a merge that starts after the review refuses the run with OPERATION_IN_PROGRESS; the refs stay", SHELL, async () => {
     const f = fixture("t017-merge");
@@ -196,6 +217,47 @@ describeGit("prune apply (T017)", () => {
       // Contract §6: a workspace of the same common identity replaces and releases the first one, at once or when its mutation slot frees.
       await register(service, linked);
       await until(() => heldPlans(r.repositoryId) === 0, "released plan");
+    });
+  }, TIMEOUT_MS);
+
+  caseTest("T045", "FR-021: a candidate deleted outside Arbareto before the run gives prune-stale with 0 deleted; the other candidate stays", SHELL, async () => {
+    const f = fixture("t045-outside");
+    await withSync("t045-outside", async (service) => {
+      const r = await register(service, f.repo);
+      await approve(service, r);
+      const { prune } = await check(service, r);
+      gitRun(f.h, f.repo, ["update-ref", "-d", "refs/remotes/origin/b1"]);
+      const before = refs(f);
+      const stale = await apply(service, r, prune!.planId!, 2);
+      expect({ state: stale.state, code: stale.code, deleted: stale.result?.deleted, reason: stale.result?.reason }).toEqual({ state: "failed", code: "STALE_REVIEW", deleted: 0, reason: "prune-stale" });
+      expect(refs(f)).toBe(before);
+    });
+  }, TIMEOUT_MS);
+
+  // refs/files-backend.c `files_transaction_finish` unlinks the loose refs one by one and stops at the first failure.
+  // Control mutation: count 0 deletions after each nonzero exit.
+  caseTest("T045", "FR-021: another program holds the loose ref b2, so Git deletes b1 and exits 128; the result counts 1 deleted and gives no prune-stale", [...SHELL, "windows-path-rules"], async () => {
+    const f = fixture("t045-partial");
+    // The clone writes packed refs. Only a loose ref needs an unlink of its own file.
+    for (const b of ["b1", "b2"]) {
+      const oid = gitOut(f.h, f.repo, ["rev-parse", `refs/remotes/origin/${b}`]).trim();
+      gitRun(f.h, f.repo, ["update-ref", "-d", `refs/remotes/origin/${b}`]);
+      gitRun(f.h, f.repo, ["update-ref", `refs/remotes/origin/${b}`, oid]);
+    }
+    await withSync("t045-partial", async (service) => {
+      const r = await register(service, f.repo);
+      await approve(service, r);
+      const { prune } = await check(service, r);
+      // FILE_SHARE_READ and FILE_SHARE_WRITE, without FILE_SHARE_DELETE.
+      const held = holdFile(`${f.repo}/.git/refs/remotes/origin/b2`, 3);
+      try {
+        const partial = await apply(service, r, prune!.planId!, 2);
+        expect(refs(f)).not.toContain("refs/remotes/origin/b1 ");
+        expect(refs(f)).toContain("refs/remotes/origin/b2 ");
+        expect({ state: partial.state, code: partial.code, deleted: partial.result?.deleted, reason: partial.result?.reason }).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", deleted: 1, reason: undefined });
+      } finally {
+        held.close();
+      }
     });
   }, TIMEOUT_MS);
 });

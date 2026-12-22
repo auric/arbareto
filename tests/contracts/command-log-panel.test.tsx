@@ -26,8 +26,16 @@ import { button, click, createWorld, expectChromiumFocus, itemLabel, mountWorkbe
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/tools/CommandLogPanel.tsx", import.meta.dir);
 registerDom();
+// T064: the panel builds its time format at import. A fixed 12-hour default locale makes the locale format differ from HH:MM:SS on every PC.
+const NativeFormat = Intl.DateTimeFormat;
+Intl.DateTimeFormat = class extends NativeFormat {
+  constructor(locale?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+    super(locale ?? "en-US", options);
+  }
+} as typeof Intl.DateTimeFormat;
 const workbench = await import("../../src/frontend/app/Workbench");
 const logPanel = await import("../../src/frontend/tools/CommandLogPanel");
+Intl.DateTimeFormat = NativeFormat;
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));
@@ -187,7 +195,8 @@ describe("T021 View menu and rows (FR-004, FR-007, plan.md D3)", () => {
     records = [record(1, ["status"])];
     await mount();
     await openPanel();
-    const time = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }).format(records[0]!.startedAt);
+    const time = new Intl.DateTimeFormat("en-US", { timeStyle: "medium" }).format(records[0]!.startedAt);
+    expect(time).toMatch(/^\d{1,2}:\d\d:\d\d\s[AP]M$/);
     expect(rows()[0]!.children[0]!.textContent).toBe(time);
     await click(button("Copy all", panel()!));
     expect(copied.at(-1)!.split("\t")[0]).toBe(time);

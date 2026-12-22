@@ -36,7 +36,7 @@ Add six Git Extensions tools: a bounded, redacted, in-memory Git command log; Op
 | II. TypeScript/Bun and Minimal Native Code | Pass | Record, parse, URL build, and update compare are TypeScript. Native code only for program search, process start, Explorer, browser, and settings, which already live in the shell. |
 | III. Validated Operation Boundaries | Pass | New operations take a registered repository ID or a fixed setting value. The renderer never passes a program, a folder, or a URL to open (D4, D6, D8). |
 | IV. Real Git State Verification | Pass | Create pull request and `http.proxy` tests use real disposable repositories and compare configuration bytes (SC-006, SC-007). |
-| V. Untrusted Repositories and Credential Protection | Pass | Records and `http.proxy` values pass the 001 §7 redaction (FR-003, FR-023). The page URL never carries user information (FR-028). No new repository program runs, so no trust prompt changes. |
+| V. Untrusted Repositories and Credential Protection | Pass | Records pass the 001 §7 redaction (FR-003). `http.proxy` values pass the contract Δ6 redaction (FR-023). The page URL never carries user information (FR-028). No new repository program runs, so no trust prompt changes. |
 | VI. Platform-Specific Evidence | Not verified (v0.1.8): T055 open parts, T059 (US1); the other stories are 0.1.9 | Packaged runs for terminal start, Explorer, fonts, and the no-network count (SC-004, SC-005, SC-008). The font name field is a new editable target, so it keeps the full IME evidence rule: packaged IME composition in the field must not apply the name or start another action (T054). |
 | VII. Accessible and Measured Interface | Not verified (v0.1.8): T016, T055, T057, T058 | Keyboard, names, contrast, forced colors, both densities (SC-009). Budgets below. |
 | VIII. Locked Dependencies | Pass | No dependency change. |
@@ -109,13 +109,13 @@ contracts/operations.md lists each new operation and process request with its fi
 
 - Renderer → service `openTerminal { repositoryId }` or `openRepositoryFolder { repositoryId }`. The service checks the registration and sends the process request `openTerminal` or `openFolder` with the top-level folder, the kind (`windows` or `wsl`), the distro and Linux path for WSL, and the selected Git installation root for Windows.
 - `src-tauri/src/terminal.rs` resolves the program by research R2, checks that the folder is a directory by a stat fact, and starts it with `CREATE_NEW_CONSOLE` and the working folder. It returns `started`, `programMissing { program, searched }`, `folderMissing`, or `startFailed { code }`. A test-injected `Start` records each call, as `TerminalStart` does in `process_requests.rs:166`.
-- `src-tauri/src/folder_open.rs` calls `ShellExecuteExW` with the verb `explore` on the STA thread pattern of `links.rs`. A return value of 32 or less gives `startFailed { code }`.
+- `src-tauri/src/folder_open.rs` calls `ShellExecuteExW` with the verb `explore` on the STA thread pattern of `links.rs`. A false result of `ShellExecuteExW` gives `startFailed` with its `GetLastError` code.
 - The terminal gets the shell's own start environment (research R2).
 
 ### D6 Create pull request (FR-024 to FR-029)
 
 - Renderer → shell command `openPullRequest { repositoryId, branch }`. The shell asks the service `resolvePullRequest`, gets `{ url, pushUrlCount }` or a refusal, checks that `url` starts with `https://github.com/` and holds only RFC 3986 unreserved, `%`, `/`, `.`, `?`, `=`, and the literal `...`, and then opens it through `links.rs`. The renderer never supplies a URL.
-- Service steps, each a `read` policy Git process: (1) `for-each-ref --format=%(push:remotename)%00%(push:remoteref)%00%(push) refs/heads/<branch>`; (2) `for-each-ref --format=%(refname) <push ref>` for existence; (3) `symbolic-ref --quiet refs/remotes/<remote>/HEAD` (exit 1 gives `NO_REMOTE_HEAD`); (4) `remote get-url --push --all <remote>`. The parse of research R5 then builds the URL.
+- Service steps, each a `read` policy Git process: (1) the 003 push record `for-each-ref`, `config list --show-scope --show-origin -z`, and `remote`, then the 003 push destination rule; (2) `for-each-ref` of the remote-tracking reference for existence; (3) `symbolic-ref --quiet refs/remotes/<remote>/HEAD` (exit 1 gives `NO_REMOTE_HEAD`), and `for-each-ref refs/remotes/<remote>/HEAD`, which lists nothing when the target does not exist (`NO_REMOTE_HEAD`); (4) `remote get-url --push --all <remote>`. The parse of research R5 then builds the URL.
 - The References sidebar local-branch menu and the Repository menu both call it. The menu item shows its unavailable reason from a `reviewPullRequest` read when the menu opens, so the user sees the reason before a selection.
 
 ### D7 Fonts (FR-017 to FR-020)
@@ -127,14 +127,14 @@ contracts/operations.md lists each new operation and process request with its fi
 
 - Shell settings entry `updateCheck: bool`, default false.
 - After the main window shows, the renderer calls the shell command `checkForUpdate`. The shell returns `skipped { reason: "off" | "local" }` without a service call, or forwards `{ owner, repository, version, preview }` from its build facts (`release_link.rs`, 007 FR-002) to the service operation `checkUpdate`. The shell keeps the result for About.
-- `src/git-service/update-check.ts` takes an injected `fetch` like `dictionaries.ts`. It sends one GET to `https://api.github.com/repos/<owner>/<repository>/releases`, with `redirect: "manual"`, a 10-second abort, and a streamed body read that stops above 1 MiB. It parses JSON with a schema, applies the compare of FR-033, and returns `upToDate`, `available { version }`, or `failed { code }`.
+- `src/git-service/update-check.ts` takes an injected `fetch` like `dictionaries.ts`. It sends one GET to `https://api.github.com/repos/<owner>/<repository>/releases?per_page=100`, with `redirect: "manual"`, a 10-second abort, and a streamed body read that stops above 4 MiB. It parses JSON with a schema, applies the compare of FR-033, and returns `upToDate`, `available { version }`, or `failed { code }`. Amended (2026-12-22, T065): the page size of 100 and the 4 MiB bound. A list with a next page and no newer version on the read page gives `TOO_LARGE`, never `upToDate`.
 - Release page: the 007 `openReleaseLink` gets a target `tag` with a version that the shell checks against `^\d+\.\d+\.\d+$`.
 - Note 2026-12-11: the service operation is `checkForUpdate` (the saveFiles pattern), not `checkUpdate`. The shell guard and the payload replacement keep the renderer from calling it without the guard.
 - Note 2026-12-11: The 018 update check (`update-check.ts`) is the second network site. It is opt-in and off by default (user decision 2026-12-10).
 
 ### D9 `http.proxy` (FR-021 to FR-023)
 
-- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value whose 001 §7 parse finds user information is read-only in its scope with the reason `credentials-in-value`. Save refuses such a new value with `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }`, as for the 004 reasons `multi-value` and `included`, before Git runs.
+- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value that holds an `@` is read-only (contract Δ6) in its scope with the reason `credentials-in-value`. Save refuses such a new value with `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }`, as for the 004 reasons `multi-value` and `included`, before Git runs.
 
 ### D10 Earlier spec notes
 

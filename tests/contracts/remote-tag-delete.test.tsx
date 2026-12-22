@@ -168,6 +168,7 @@ describe("017 T025 Delete tag on remote run and outcomes (FR-022, FR-025, G17, G
     ["a refusal without a checked cause gives G27", syncEnded("delete-remote-tag", "failed", { push: push("rejected", true, "! :refs/tags/v1.0 [rejected]"), reason: "rejected" }, "PUSH_REJECTED"), G27],
     ["a remote rejection gives G27", syncEnded("delete-remote-tag", "failed", { push: push("remote-rejected", true), reason: "remote-rejected" }, "PUSH_REJECTED"), G27],
     ["Cancel gives G17, never a rollback", syncEnded("delete-remote-tag", "canceled", { push: push("none", true) }), G17],
+    ["a stale delete gives the general text", { requestId: crypto.randomUUID(), state: "failed", code: "STALE_REVIEW" }, "The repository changed before the action started. Arbareto changed nothing. Try again."],
     ["a token that the service does not hold gives G57", { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" }, G57],
   ])("%s", async (_, response, expected) => {
     const { run } = await confirmed();

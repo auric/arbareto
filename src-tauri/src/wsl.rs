@@ -4545,6 +4545,9 @@ mod tests {
                 let _ = out.flush();
                 std::thread::sleep(Duration::from_millis(300));
             }
+            if mode == Some("late") && lines == 1 {
+                std::thread::sleep(Duration::from_secs(2));
+            }
             let answer = match mode {
                 Some("constant") => format!("{lines} 500"),
                 Some("unknown") => format!("{lines} -"),
@@ -4597,6 +4600,7 @@ mod tests {
 
     /// A WSL Job takes its activity sum only from the anchor. A Job child changes the Job `IO_COUNTERS` every 100 ms.
     /// With a constant anchor sum, the tracker still stalls. With a changing or an unknown anchor sum, it never stalls.
+    /// A first answer after more than the stall time is only the base, so it is no stall.
     /// The anchor gets one line each second while the process is tracked.
     #[test]
     fn a_wsl_job_takes_its_activity_only_from_one_anchor_line_each_second() {
@@ -4605,7 +4609,12 @@ mod tests {
 
         let fixture = Fixture::new();
         let directory = std::env::temp_dir();
-        for (mode, stalls) in [("constant", true), ("count", false), ("unknown", false)] {
+        for (mode, stalls) in [
+            ("constant", true),
+            ("count", false),
+            ("unknown", false),
+            ("late", false),
+        ] {
             let supervisor = Supervisor::start().expect("supervisor");
             supervisor.open(OPERATION).expect("open");
             let lines_file = fixture.path(&format!("lines-{mode}"));

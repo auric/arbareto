@@ -112,6 +112,7 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 - Verdict: ship (already shipped). 024 counts: must-fix 0, should-fix 0, nit 3, suspicions 1 (not verified). No heuristic found. The review withdrew its early `BISECT_LOG` finding: Git `cmd_bisect__reset` calls `bisect_clean_state()` also after "We are not bisecting.", as R7 and the Git 2.56.0 probe record.
 - Nits 1 to 3 are tasks.md T094. Suspicion S2 (the bar marks an old HEAD) is T095.
 - Verify-fixed, early review 2026-12-10 (must-fix 0, should-fix 3, nit 6): S1 (merge-base bound), S3 (symref bisect record), N6, N7, and N9 are fixed. S2 (lone `BISECT_LOG` remedy) is not needed. N4 (status tuple), N5 (extra `conflicted` read), and N8 (trust ask "switch") are not fixed (T094).
+- Status 2026-12-22 (T094): N4 is fixed. N5 is not a defect, and the read stays. The framework gate passes `unmerged = false`, so only this read gives `CONFLICTED`. N8 is open.
 - Report in local scratch review-0118/024-025.md.
 
 ## Follow-up review 2026-12-20

@@ -72,6 +72,28 @@ describe("resolveRevision equals the rev-parse oracle (SC-001)", () => {
     TIMEOUT_MS,
   );
 
+  // gitrevisions(7): `^<rev>` excludes commits. git-rev-parse(1) prints such a name as `^<oid>` with exit 0, so it names no commit to go to (T055).
+  test(
+    "an exclusion ^<rev> gives REVISION_NOT_RESOLVED after one Git step",
+    async () => {
+      const repo = resolve(gotoRepo(h()).dir);
+      for (const text of ["^HEAD", "^HEAD^{tree}"]) {
+        const first = h().run(repo, [...RESOLVE, text]);
+        expect({ exit: first.exitCode, out: first.stdout.toString("utf8") }).toEqual({ exit: 0, out: expect.stringMatching(/^\^[0-9a-f]{40}\n$/) });
+      }
+      await withService("goto-exclusion", async (service) => {
+        const { repositoryId } = await service.register(repo);
+        for (const text of ["^HEAD", "^HEAD^{tree}", "^nosuch"]) {
+          const before = service.runner.calls.filter((c) => c.arguments.includes("--verify")).length;
+          const got = await resolveNav(service, repositoryId, text);
+          expect({ text, state: got.state, code: got.code }).toEqual({ text, state: "failed", code: "REVISION_NOT_RESOLVED" });
+          expect(service.runner.calls.filter((c) => c.arguments.includes("--verify")).length - before).toBe(1);
+        }
+      });
+    },
+    TIMEOUT_MS,
+  );
+
   test(
     "an ambiguous short ID gives REVISION_NOT_RESOLVED",
     async () => {

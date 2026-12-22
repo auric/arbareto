@@ -8,6 +8,7 @@ import type { ProcessContext } from "../contracts/channel";
 import { COMMAND_ARGUMENT_UNITS, COMMAND_ARGUMENTS_UNITS, COMMAND_LOG_RECORDS, COMMAND_LOG_RESULT_BYTES, type CommandEnd, type CommandRecord } from "../contracts/command-log";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { checkCall, checkWslProbe, exitKind, type GitCall, type GitExit, type GitRunner, type WslProbeRun } from "./git-runner";
+import { hideProxies } from "./proxy-output";
 import { encodedBytes } from "./read-steps";
 
 // The registration facts of a call context. Null fields: the context names no registered repository, or no WSL Git.
@@ -38,7 +39,7 @@ function cutArguments(args: readonly string[], policy: GitCall["environmentPolic
   let value = false;
   for (const [i, arg] of args.entries()) {
     const filter = options && !value ? FILTER_OPTIONS.find((o) => arg.startsWith(o)) : undefined;
-    const shown = value ? SEARCH_TEXT : filter !== undefined ? filter + SEARCH_TEXT : redactUrlUserInfo(arg);
+    const shown = value ? SEARCH_TEXT : filter !== undefined ? filter + SEARCH_TEXT : redactUrlUserInfo(hideProxies(arg));
     if (!value && arg === "--") options = false;
     value = options && !value && arg === "-e";
     let cut = shown.slice(0, COMMAND_ARGUMENT_UNITS);

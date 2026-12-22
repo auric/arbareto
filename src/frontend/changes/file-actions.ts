@@ -5,7 +5,7 @@ import type { ChangeEntry, WorkspaceSnapshot } from "../../contracts/envelope";
 import { FILE_FACT_COMPONENT_UNITS, MULTI_FILE_ACTION_FILES } from "../../contracts/limits";
 import { isWindowsComponent } from "../../contracts/windows-name";
 import type { BridgeResponse, createBridge } from "../bridge";
-import { TEXTS } from "../integrate/texts";
+import { staleText, TEXTS } from "../integrate/texts";
 import type { IgnoreTarget } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { folderEntries, formatCount, type FilesRequest } from "./file-tree";
@@ -72,7 +72,8 @@ export function deleteReason(entries: readonly ChangeEntry[]): string | null {
   if (!entries.every((e) => namesOk(e.pathBytes))) return DELETE_REASON.path!;
   return null;
 }
-const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+// `ignoreBOM` keeps a leading U+FEFF, which is part of the name.
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 // Plan D6 `path`: the name rule of the service review (git-service/file-delete.ts `namesOf`) and of the shell `below` rule.
 function namesOk(pathBytes: string): boolean {
   let text: string;
@@ -95,7 +96,8 @@ export type DeletePlan = { mode: "recycle" | "permanent"; entryIds: string[]; fi
 /** `inPlace`: the refusal shows in the dialog area in place of the confirmation (plan D15, decision U3). */
 export type DeleteReview = { ok: true; token: string; plan: DeletePlan } | { ok: false; text: string; inPlace?: true };
 
-const utf8 = new TextDecoder("utf-8");
+// `ignoreBOM` keeps a leading U+FEFF, which is part of the name.
+const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 /** The display text of base64 path bytes. */
 export const pathText = (base64: string) => utf8.decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
 const many = (n: number, one: string, more: string) => `${formatCount(n)} ${n === 1 ? one : more}`;
@@ -141,7 +143,7 @@ export function deleteOutcome(response: BridgeResponse, paths: ReadonlyMap<strin
   if (response.code === "STALE_REVIEW" && reason === "files-changed") return { text: "The files changed after the review. Arbareto deleted nothing. Select Refresh (F5), then delete again.", lines: [] };
   if (response.code === "APPROVAL_EXPIRED") return { text: "The review expired. Select Delete again.", lines: [] };
   const result = response.result;
-  if (!isOutcomes(result)) return { text: `${DELETE_TEXTS[0]} did not complete: ${coded(response)}`, lines: [] };
+  if (!isOutcomes(result)) return { text: staleText(response) ?? `${DELETE_TEXTS[0]} did not complete: ${coded(response)}`, lines: [] };
   const lines = result.entries.map((e) => `${paths.get(e.entryId) ?? e.entryId}: ${e.outcome === "error" ? `Not deleted: ${e.code ?? "error"}` : (OUTCOME_LINE[e.outcome] ?? e.outcome)}`);
   const files = OUTCOME_PART.map(([outcome]) => ({ outcome, count: result.entries.filter((e) => e.outcome === outcome).length }));
   return { text: deleteRunText(files, response.state === "canceled"), lines };
@@ -191,7 +193,7 @@ export function fileActions(deps: FilesDeps) {
       if (response.code === "STALE_SELECTION") return { ok: false, text: STALE_SELECTION_TEXT };
       if (response.code === "OPERATION_IN_PROGRESS") return { ok: false, text: TEXTS.operationInProgress };
       if (response.code === "CONFLICTED" && typeof result?.unmerged === "number") return { ok: false, text: TEXTS.conflicted(result.unmerged) };
-      return { ok: false, text: `${DELETE_TEXTS[0]} did not start: ${coded(response)}` };
+      return { ok: false, text: staleText(response) ?? `${DELETE_TEXTS[0]} did not start: ${coded(response)}` };
     },
     /** Feature 005 contract Δ3 `runWorkbench` `delete`. The outcome names each file (plan D15 "Delete run texts"). */
     async runDelete(review: Extract<DeleteReview, { ok: true }>): Promise<BridgeResponse | null> {

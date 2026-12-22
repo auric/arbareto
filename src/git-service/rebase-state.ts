@@ -58,9 +58,9 @@ export type StopKind = RebaseFacts["kind"];
 export type PlanMeta = { branch: string; oldTip: string };
 
 // Data-model §4: `meta.json` of a plan names the worktree Git directory of its rebase, the branch, and the old tip (plan.md D8). Null: no such plan.
-export async function planFor(plans: string | undefined, planId: string, w: { gitDirectory: string; objectFormat: ObjectFormat }): Promise<PlanMeta | null> {
+export async function planFor(plans: string | undefined, planId: string, w: { gitDirectory: string; objectFormat: ObjectFormat }, read = readBounded): Promise<PlanMeta | null> {
   if (plans === undefined || !PLAN_ID.test(planId)) return null;
-  const meta = await readBounded(join(plans, planId, "meta.json"), REBASE_STATE_LINE_BYTES * 64);
+  const meta = await read(join(plans, planId, "meta.json"), REBASE_STATE_LINE_BYTES * 64);
   if (!(meta instanceof Uint8Array)) return null;
   try {
     const value = JSON.parse(Buffer.from(meta).toString("utf8")) as { planId?: unknown; gitDirectory?: unknown; branch?: unknown; oldTip?: unknown };
@@ -95,21 +95,69 @@ export function markerPlan(marker: Uint8Array | null | "unreadable"): Fact<strin
   return { value: text.endsWith("\n") && PLAN_ID.test(text.slice(0, -1)) ? text.slice(0, -1) : null };
 }
 
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+// 023 research.md R1: `head-name` holds the full branch name or `detached HEAD`, then LF. `dir` is the absolute `rebase-merge` path.
+// Git path.c keeps `rebase-merge` and `rebase-apply` in the same worktree Git directory. Undefined: no valid branch name.
+async function branchOf(dir: string, read: typeof readBounded): Promise<string | undefined> {
+  const bytes = (await read(join(dir, "head-name"), REBASE_STATE_LINE_BYTES)) ?? (await read(join(dir, "..", "rebase-apply", "head-name"), REBASE_STATE_LINE_BYTES));
+  if (!(bytes instanceof Uint8Array) || bytes.at(-1) !== 0x0a) return undefined;
+  try {
+    const name = utf8.decode(bytes.subarray(0, -1));
+    return name.startsWith("refs/heads/") && isRefName(name) ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Plan.md D8 "Stop kind" and the stop facts while the state is `rebasing`. `unmerged` comes from the caller's index read.
 export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: string | undefined): Promise<Fact<RebaseFacts & { planId: string | null }>> {
   const dir = await gitPathOf(ctx, "rebase-merge");
   if (!("value" in dir)) return dir;
-  const read = (name: string) => readBounded(join(dir.value, name), REBASE_STATE_LINE_BYTES);
-  const [kind, msgnum, end, marker] = await Promise.all([stopKind(dir.value, unmerged > 0), read("msgnum"), read("end"), read("arbareto-plan")]);
-  if (!("value" in kind)) return kind;
+  const kind = await stopKind(dir.value, unmerged > 0);
+  return "value" in kind ? stopFacts(ctx, dir.value, kind.value, plans) : kind;
+}
+
+// The files of `rebase-merge` that decide a stop fact.
+export const REBASE_FACT_FILES = ["amend", "done", "msgnum", "end", "head-name", "arbareto-plan"] as const;
+
+type Stopped = NonNullable<RebaseFacts["stopped"]>;
+export type StoppedCache = { last: Stopped | null };
+
+// The commit of `REBASE_HEAD`. Null: no such ref. The `files` format stores the ref as its object ID, then LF.
+// So equal file bytes name the commit of the last Git answer, and no Git process starts.
+async function stoppedOf(ctx: ObserveContext, cache: StoppedCache): Promise<Fact<Stopped | null>> {
+  const { gitDirectory, refFormat } = ctx.workspace;
+  if (cache.last !== null && refFormat === "files") {
+    const bytes = await readBounded(join(gitDirectory, "REBASE_HEAD"), REBASE_STATE_LINE_BYTES);
+    if (bytes instanceof Uint8Array && Buffer.from(bytes).toString("latin1") === `${cache.last.oid}\n`) return { value: cache.last };
+  }
   const head = await rebaseHead(ctx);
-  if (!("value" in head) && !("refused" in head)) return head;
-  const stopped = "value" in head ? { oid: head.value.objectId, title: head.value.subject ?? "" } : null;
+  if ("refused" in head) return { value: null };
+  if (!("value" in head)) return head;
+  cache.last = { oid: head.value.objectId, title: head.value.subject ?? "" };
+  return { value: cache.last };
+}
+
+// The stop facts of a known kind. `dir` is the absolute `rebase-merge` path. `cache` holds the last stopped commit of the workspace.
+// `partial`: a file was unreadable, so a fact can hold its default. An absent file is a fact.
+export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind, plans: string | undefined, cache: StoppedCache = { last: null }): Promise<Fact<RebaseFacts & { planId: string | null }> & { partial?: boolean }> {
+  let partial = false;
+  const tracked: typeof readBounded = async (path, max) => {
+    const bytes = await readBounded(path, max);
+    partial ||= bytes === "unreadable";
+    return bytes;
+  };
+  const read = (name: (typeof REBASE_FACT_FILES)[number]) => tracked(join(dir, name), REBASE_STATE_LINE_BYTES);
+  const [msgnum, end, marker] = await Promise.all([read("msgnum"), read("end"), read("arbareto-plan")]);
+  const stopped = await stoppedOf(ctx, cache);
+  if (!("value" in stopped)) return stopped;
   const own = markerPlan(marker);
   if (!("value" in own)) return own;
   const planId = own.value;
-  const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace)) !== null;
-  return { value: { kind: kind.value, stopped, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId } };
+  const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace, tracked)) !== null;
+  const branch = await branchOf(dir, tracked);
+  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(branch === undefined ? {} : { branch }) }, partial };
 }
 
 // Plan.md D5 "Removal" at service start: a plan stays only while its worktree holds a marker with its ID. Only UUID-named children of `plans` go.

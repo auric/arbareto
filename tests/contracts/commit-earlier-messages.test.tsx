@@ -5,12 +5,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { keyboardFocus, oid, press, tooltipText } from "./sync-fake";
-import { alertDialog, button, click, draftText, earlier, failed, mountTray, spellingDouble, spellMarks, text, unavailable, unmountTrays, type Tray } from "./commit-options-fake";
+import { alertDialog, button, click, draftText, earlier, failed, loadTray, mountTray, spellingDouble, spellMarks, text, unavailable, unmountTrays, type Tray } from "./commit-options-fake";
 
 // Feature 020 tasks.md T022 (US1). Spec FR-018 to FR-021, FR-034; plan.md D8 (layout answers 2026-12-11), "UI states", "Texts"; data-model §2, §3, §5.
 
 printOrigin("../../src/frontend/commit/CommitTray.tsx", import.meta.dir);
 registerDom();
+await loadTray();
 
 afterEach(unmountTrays);
 

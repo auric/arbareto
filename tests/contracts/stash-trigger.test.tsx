@@ -13,7 +13,7 @@ import { fixtureId } from "./bridge-contract";
 import { TOKEN } from "./commit-menu-fake";
 import { statusBar } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, mountWorkbench, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, mountWorkbench, press, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 printOrigin("../../src/frontend/state/requests.ts", import.meta.dir);
 printOrigin("../../src/frontend/stash/StashPanel.tsx", import.meta.dir);
@@ -133,6 +133,58 @@ describe("readStashes trigger (plan.md D3)", () => {
   });
 });
 
+// Tasks.md T127, plan.md budget B7: `followed` ends after the stash reply of the newest refs read.
+describe("the `followed` wait of a Refresh (budget B7)", () => {
+  const next = () => reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() });
+  /** A Refresh whose refs read is pending. `ended` tells whether `followed` resolved. */
+  async function waiting() {
+    const s = await opened(reply("succeeded", list(W0)));
+    const wait = { ended: false };
+    void s.requests.refresh().followed.then(() => (wait.ended = true));
+    await s.resolve(s.of("readWorkspace")[1], next());
+    expect(s.of("readRefs")).toHaveLength(2);
+    return { ...s, wait };
+  }
+
+  for (const order of ["first", "last"] as const) {
+    test(`a newer refs read takes the wait; the reply of the older read comes ${order}`, async () => {
+      const s = await waiting();
+      s.requests.refresh();
+      await s.resolve(s.of("readWorkspace")[2], next());
+      expect(s.of("readRefs")).toHaveLength(3);
+      const older = () => s.resolve(s.of("readRefs")[1], reply("canceled", undefined));
+      if (order === "first") await older();
+      expect(s.wait.ended).toBe(false);
+      await s.resolve(s.of("readRefs")[2], reply("succeeded", refs(true)));
+      if (order === "last") await older();
+      expect(s.of("readStashes")).toHaveLength(2);
+      expect(s.wait.ended).toBe(false);
+      await s.resolve(s.of("readStashes")[1], reply("succeeded", list(W1)));
+      expect(s.wait.ended).toBe(true);
+    });
+  }
+
+  test("a failed newest refs read ends the wait", async () => {
+    const s = await waiting();
+    s.requests.refresh();
+    await s.resolve(s.of("readWorkspace")[2], next());
+    await s.resolve(s.of("readRefs")[1], reply("canceled", undefined));
+    await s.resolve(s.of("readRefs")[2], reply("failed", undefined, "GIT_FAILED"));
+    expect(s.wait.ended).toBe(true);
+  });
+
+  test("a repository open does not take the wait: the reply of the old read ends it", async () => {
+    const s = await waiting();
+    s.requests.open({ repositoryId: crypto.randomUUID(), generation: 1, worktreeKey: "f".repeat(64) });
+    await s.resolve(s.of("readWorkspace")[2], next());
+    expect(s.of("readRefs")).toHaveLength(3);
+    expect(s.wait.ended).toBe(false);
+    // The refs read of the new repository stays pending.
+    await s.resolve(s.of("readRefs")[1], reply("canceled", undefined));
+    expect(s.wait.ended).toBe(true);
+  });
+});
+
 describe("a failed readStashes (decisions gap 6)", () => {
   test("a failed, limited, or canceled read keeps the last list", async () => {
     const s = await opened(reply("succeeded", list(W0)));
@@ -244,5 +296,74 @@ describe("plan.md O-5", () => {
     expect(double.count("openHistory")).toBe(opens + 1);
     expect(double.count("readRefs")).toBeGreaterThan(1);
     expect(text()).not.toContain("References changed.");
+  });
+});
+
+// UX20c (user decision 2026-12-22): the panel returns to the view from which it was opened.
+describe("the view after the Stash panel closes", () => {
+  const nav = () => document.querySelector('header nav[aria-label="Views"]')!;
+  const shown = () => [...document.querySelectorAll<HTMLElement>("[data-view]")].filter((v) => !v.closest("[hidden]")).map((v) => v.dataset.view);
+  const opened = async (view: "Commit" | "History") => {
+    const world = createWorld();
+    world.answers.readStashes = () => succeeded(list());
+    const double = await mountWorkbench(workbench, world);
+    const history = shown();
+    if (view === "Commit") await click(button("Commit", nav()));
+    return { double, before: shown(), history };
+  };
+  const open = async (view: "Commit" | "History") => {
+    const o = await opened(view);
+    await click(button("Stash changes"));
+    return o;
+  };
+
+  test.each([["Commit", "Close"], ["Commit", "Escape"], ["History", "Close"], ["History", "Escape"]] as const)("from %s, %s returns to that view and focuses the opener", async (view, close) => {
+    const { before } = await open(view);
+    if (close === "Close") await click(button("Close stash panel"));
+    else await press(button("Close stash panel"), "Escape");
+    expect(shown()).toEqual(before);
+    expect(document.activeElement === button("Stash changes")).toBe(true);
+  });
+
+  test("a second Stash press keeps the first view", async () => {
+    const { before } = await open("Commit");
+    await click(button("Stash changes"));
+    await click(button("Close stash panel"));
+    expect(shown()).toEqual(before);
+  });
+
+  test("from a Settings page, Close returns to that page, and Settings then returns to Commit", async () => {
+    const { before } = await opened("Commit");
+    const item = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => text(e).startsWith(label))!;
+    await click(item("Repository"));
+    await click(item("Settings…"));
+    await settle();
+    const tab = () => text(document.querySelector('[data-view="settings"] [role="tab"][aria-selected="true"]')!);
+    const start = tab();
+    await click([...document.querySelectorAll<HTMLElement>('[data-view="settings"] [role="tab"]')].find((t) => text(t) === "SSH")!);
+    expect(start === "SSH").toBe(false);
+    await click(button("Stash changes"));
+    expect(document.querySelector('[data-view="settings"]') === null).toBe(true);
+    await click(button("Close stash panel"));
+    expect(tab()).toBe("SSH");
+    await click(button("Close settings"));
+    expect(shown()).toEqual(before);
+  });
+
+  test("a view that the user chose while the panel is open stays after Close", async () => {
+    const { history } = await opened("Commit");
+    await click(button("Stash changes"));
+    await click(button("Commit", nav()));
+    await click(button("History", nav()));
+    await click(button("Close stash panel"));
+    expect(shown()).toEqual(history);
+  });
+
+  test("a finished stash returns to the Commit view", async () => {
+    const { double, before } = await open("Commit");
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "stash-push", plan: { submodules: false, ignoredReplaced: 0 }, workbenchToken: TOKEN }));
+    await click(button("Stash (Ctrl+Enter)"));
+    await answer(double.pending("runWorkbench"), runResult());
+    expect(shown()).toEqual(before);
   });
 });

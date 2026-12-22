@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEntry, Comparison } from "../../contracts/envelope";
 import { CopyButton } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
-import { RunningTooltip } from "../components/running-tooltip";
+import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import type { TrustReport } from "../trust/TrustChip";
@@ -24,7 +24,7 @@ export type FileControlsProps = {
   comparison: Comparison;
   category: ChangeEntry["category"];
   /** The status facts of the selected entry. A gitlink gets the D20 reason texts. */
-  entry?: Pick<ChangeEntry, "submodule" | "modes">;
+  entry?: Pick<ChangeEntry, "submodule" | "modes" | "pathBytes">;
   /** The current `readSubmoduleChange` read of the selected row. A moved gitlink needs it (feature 005 plan.md D20 "Preview equality"). */
   preview?: ChangeRead | null;
   blocked?: Blocked;
@@ -44,6 +44,9 @@ export type FileControlsProps = {
   onSuccess?(): void;
   onOperation?(op: StatusOperation): void;
 };
+
+/** The controls without a shown comparison: an unavailable button with the action of the selected row, and its reason. */
+export type IdleControls = Pick<FileControlsProps, "onReason"> & { idle: { category?: ChangeEntry["category"]; reason: string } };
 
 type Direction = "stage" | "unstage" | "resolve";
 /** `quiet`: the reason is the merge or rebase block (spec FR-105). It shows only as the tooltip and the hidden description. */
@@ -81,7 +84,7 @@ async function send(props: Omit<FileControlsProps, "reasonId">, decision: Decisi
   const { comparison } = props;
   const payload = { comparisonId: comparison.comparisonId, snapshotId: comparison.snapshotId, direction: decision.direction };
   const target = props.target!;
-  const response = await trackOperation("applyFile", decision.direction, (onProgress) => props.bridge.applyFile(target, payload, onProgress), props.onOperation);
+  const response = await trackOperation("applyFile", decision.direction, (onProgress) => props.bridge.applyFile(target, payload, onProgress), (op) => props.onOperation?.({ ...op, pathBytes: props.entry?.pathBytes }));
   props.onRefresh?.(response);
   if (response.state === "succeeded") props.onOutcome?.(OUTCOME[decision.direction]);
   else props.onFailed?.(response);
@@ -121,22 +124,35 @@ export function FileFailure({ response }: { response: BridgeResponse }) {
   );
 }
 
-/** "Stage file (Space)", "Unstage file (Space)", or "Mark resolved (Space)" in the stage bar. */
-export function FileControls(props: FileControlsProps) {
-  const decision = decide(props);
+export const NO_FILE = "No file is selected.";
+const IDLE_LABEL: Record<ChangeEntry["category"], Decision["label"]> = { unstaged: LABEL.stage, untracked: LABEL.stage, staged: LABEL.unstage, conflicted: LABEL.resolve };
+
+/**
+ * "Stage file (Space)", "Unstage file (Space)", or "Mark resolved (Space)" in the stage bar.
+ * The button stays mounted with and without a comparison, and the tooltip always wraps it. A new button would drop the focus to the body.
+ */
+export function FileControls(props: FileControlsProps | IdleControls) {
+  const live = "idle" in props ? null : props;
+  const decision = "idle" in props ? { label: IDLE_LABEL[props.idle.category ?? "unstaged"], reason: props.idle.reason, quiet: true } : decide(props);
+  const tip = decision.quiet ? decision.reason : null;
+  const idleId = useId();
   const running = useRef(false);
   const [stale, setStale] = useState<string | null>(null);
   const { onReason } = props;
-  useEffect(() => onReason?.(decision.reason, decision.quiet), [decision.reason, decision.quiet]);
+  // The idle reason has its own element, so the reason line gets none.
+  const lineReason = live === null ? null : decision.reason;
+  useEffect(() => onReason?.(lineReason, decision.quiet), [lineReason, decision.quiet]);
   useEffect(() => () => onReason?.(null), []);
 
   async function activate() {
-    if (decision.reason !== null || running.current) return;
+    if (live === null || running.current) return;
+    const current = decide(live);
+    if (current.reason !== null) return;
     running.current = true;
     try {
-      const response = await send(props, decision);
-      setStale(response.code === "STALE_SELECTION" ? props.comparison.comparisonId : null);
-      if (response.state === "succeeded") props.onSuccess?.();
+      const response = await send(live, current);
+      setStale(response.code === "STALE_SELECTION" ? live.comparison.comparisonId : null);
+      if (response.state === "succeeded") live.onSuccess?.();
     } finally {
       running.current = false;
     }
@@ -144,7 +160,7 @@ export function FileControls(props: FileControlsProps) {
 
   return (
     <div className="flex min-w-0 flex-col gap-1 py-1">
-      <RunningTooltip reason={decision.quiet ? decision.reason : null}>
+      <TextTooltip text={tip ?? ""} disabled={tip === null}>
         <Button
           variant="outline"
           size="sm"
@@ -152,14 +168,21 @@ export function FileControls(props: FileControlsProps) {
           aria-keyshortcuts="Space"
           disabled={decision.reason !== null}
           focusableWhenDisabled
-          aria-describedby={decision.reason === null ? undefined : props.reasonId}
-          onClick={() => void activate()}
+          aria-describedby={live === null ? idleId : decision.reason === null ? undefined : live.reasonId}
+          // After click 1, the button acts on the next file, so click 2 of a double click does nothing. A key press has `detail` 0.
+          onClick={(event) => void (event.detail < 2 && activate())}
+          onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
         >
           {decision.label} (Space)
         </Button>
-      </RunningTooltip>
+      </TextTooltip>
+      {live !== null ? null : (
+        <span id={idleId} hidden>
+          {`${decision.label} is unavailable: ${decision.reason}`}
+        </span>
+      )}
       {/* The live element stays mounted. Only its text changes. */}
-      <p role="status">{stale === props.comparison.comparisonId ? STALE_TEXT : null}</p>
+      <p role="status">{live !== null && stale === live.comparison.comparisonId ? STALE_TEXT : null}</p>
     </div>
   );
 }

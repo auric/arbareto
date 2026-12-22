@@ -59,8 +59,8 @@ describe("Δ4 checkUpdate result", () => {
     [{ result: "notChecked" }, false],
     [{ result: "skipped", reason: "off" }, false],
   ])("%j gives %p", (value, expected) => expect(ok(update.UpdateCheckResult, value)).toBe(expected));
-  test("the bounds are 1 MiB and 10 s", () => {
-    expect(update.RELEASE_LIST_BYTES).toBe(1_048_576);
+  test("the bounds are 4 MiB and 10 s", () => {
+    expect(update.RELEASE_LIST_BYTES).toBe(4_194_304);
     expect(update.UPDATE_CHECK_DEADLINE_MS).toBe(10_000);
   });
 });

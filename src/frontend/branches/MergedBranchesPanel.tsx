@@ -12,7 +12,7 @@ import { RUNNING_REASON } from "../components/running-tooltip";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { MERGED, OUTCOME, REASONS, refusalText } from "./texts";
 
 // Feature 017 spec FR-030 to FR-039, plan.md D5 and D12 (G20, G31 to G36, G31a, G31b, G33a to G33e, G34a, G34b, G35a), data-model §3, board B3.
@@ -101,16 +101,14 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
   latest.current = { target, askTrust };
   const repositoryId = target()?.repositoryId ?? null;
 
-  const send = (payload: Parameters<MergedBranchesPanelProps["bridge"]["reviewWorkbench"]>[1]) => {
-    const t = latest.current.target();
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(latest.current.target() ?? t, payload), WORKBENCH_TRUST["delete-merged-branches"], latest.current.askTrust);
-  };
+  const send = (payload: Parameters<MergedBranchesPanelProps["bridge"]["reviewWorkbench"]>[1]) =>
+    reviewHere(() => latest.current.target(), (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST["delete-merged-branches"], latest.current.askTrust);
 
   // Plan.md D5: the open review gives the rows and no token. The newest request wins.
   useEffect(() => {
     const mine = ++seq.current;
-    void send({ action: "delete-merged-branches", target: branch.ref })?.then((response) => {
-      if (mine === seq.current) setReview(reviewOf(response, name));
+    void send({ action: "delete-merged-branches", target: branch.ref }).then((response) => {
+      if (response !== null && mine === seq.current) setReview(reviewOf(response, name));
     });
     // `send` reads the newest target and trust callback through a ref.
   }, [bridge, repositoryId, branch.ref, name, readKey, epoch]);
@@ -187,7 +185,7 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
     const line = done !== null ? null : response.code === "STALE_REVIEW" ? await staleLine(plan, refs) : null;
     setRunning(false);
     // Only a rejected run did not start. Any other run without its lists states its code.
-    const failed = response.state === "rejected" ? refusalText(response, name) : OUTCOME.failed(MERGED.confirm, response.code ?? response.state);
+    const failed = response.state === "rejected" ? refusalText(response, name) : OUTCOME.failed(MERGED.confirm, response);
     setOutcome(done ?? { line: line ?? failed, lists: null });
     setEpoch((e) => e + 1);
   }

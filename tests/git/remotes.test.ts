@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, rmSync } from "node:fs";
 import { printOrigin } from "../origin";
-import { exitReason, matchesDestination, overlaps, readOnlyOf, refspecDestination, urlRefusal, type RemotesState } from "../../src/git-service/remotes";
+import { exitReason, matchesDestination, overlaps, samePath, readOnlyOf, refspecDestination, urlRefusal, type RemotesState } from "../../src/git-service/remotes";
 import { parseConfigListing } from "../../src/git-service/trust";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
@@ -97,8 +97,30 @@ describe("refspec and URL rules (research.md R1, R2, R5)", () => {
     expect(urlRefusal("https://example.invalid/a:b@c")).toBeNull();
   });
 
+  // Controls: read the user information only up to a raw `@`; drop `%3A` from the password check; count `%3A` for every scheme; keep the slashes after `https://`.
+  test("an escaped `@` or `:` hides no password, and a valid host or IPv6 zone passes", () => {
+    for (const url of [
+      "ssh://user:SAMPLE%40example.invalid/r.git",
+      "ssh://user%3ASAMPLE%40example.invalid/r.git",
+      "ssh://user%3aSAMPLE@example.invalid/r.git",
+      "https://user:SAMPLE%40example.invalid/r.git",
+      "https::https://user:SAMPLE%40example.invalid/r.git",
+      "ssh://user:SAM/PLE@[example.invalid]/r.git",
+      "https:///user:SAMPLE@example.invalid/r.git",
+      "http:///\\user:SAMPLE@example.invalid/r.git",
+    ])
+      expect({ url, refusal: urlRefusal(url) }).toEqual({ url, refusal: "credentials-in-url" });
+    for (const url of ["ssh://user%40example.invalid/r.git", "ssh://user@[fe80::1%2540]:22/r.git", "https://[fe80::1%2540]:8443/r.git", "ssh://[fe80::1%25eth0]:22/r.git", "https://12%37.0.0.1:8443/r.git", "https://example.invalid:8443/a%40b", "https:///example.invalid:8443/a@b", "https://user%3Aname@example.invalid/r.git"])
+      expect({ url, refusal: urlRefusal(url) }).toEqual({ url, refusal: null });
+  });
+
   test("names overlap by one slash step either way (spec FR-012)", () => {
-    expect([overlaps(["a"], "a/b"), overlaps(["x/y"], "x"), overlaps(["a"], "ab"), overlaps(["a"], "a/b", "a")]).toEqual([true, true, false, false]);
+    expect([overlaps(["a"], "a/b"), overlaps(["x/y"], "x"), overlaps(["a"], "ab"), overlaps(["a/b"], "a/c")]).toEqual([true, true, false, false]);
+  });
+
+  test("a case-insensitive file system can store two names at one path: ASCII letters fold, and a non-ASCII unit against another unit stays undecided", () => {
+    expect([samePath("Fork", "fork"), samePath("a/B", "A/b"), samePath("\u00dc", "\u00fc"), samePath("x\u00e9", "X\u00fc")]).toEqual([true, true, true, true]);
+    expect([samePath("fork", "forks"), samePath("fork", "work"), samePath("origin", "\u00fcber"), samePath("a\u00e9", "b\u00e9")]).toEqual([false, false, false, false]);
   });
 
   // Text pack 3 `editable.source` for the scopes that the real-repository case cannot build: the fixture sets GIT_CONFIG_NOSYSTEM=1, and the service gets no `-c`.
@@ -524,6 +546,96 @@ describeGit("remote-change: Rename and Remove (T012)", () => {
     });
   }, TIMEOUT_MS);
 
+  // T046. Git moves the config section before it prepares the ref transaction, so its exit 128 leaves half a rename (builtin/remote.c `mv`).
+  // Control mutation: skip the renamed remote in `overlaps`.
+  caseTest("T046", "spec FR-012: Rename a to a/b with a branch b, and a/b to a, refuse with remote-name-overlap and change nothing; Git's own command on a copy stops halfway", SHELL, async () => {
+    for (const [name, from, to] of [["nest", "a", "a/b"], ["unnest", "a/b", "a"]] as const) {
+      const f = fixture(`t046-${name}`);
+      git(f, ["remote", "add", "--", from, "https://example.invalid/a.git"]);
+      for (const branch of ["b", "c"]) git(f, ["update-ref", `refs/remotes/${from}/${branch}`, head(f)]);
+      const before = state(f);
+      const c = copyOf(f);
+      expect(gitRun(c.h, c.repo, ["remote", "rename", "--", from, to], { allowExit: [128] }).exitCode).toBe(128);
+      expect(refs(c)).toBe(before.refs);
+      expect(config(c)).not.toBe(before.config);
+      await withSync(`t046-${name}`, async (service) => {
+        const r = await register(service, f.repo);
+        const token = rowOf(await list(service, r), from).token;
+        expect(refusal(await review(service, r, { action: "remote-change", remote: from, token, change: { kind: "rename", name: to } }))).toEqual(unavailable("remote-name-overlap"));
+        expect(state(f)).toEqual(before);
+      });
+    }
+  }, TIMEOUT_MS);
+
+  // A case-insensitive file system gives one lock path to both names. Control mutation: compare the names as on a case-sensitive file system.
+  caseTest("T046", "spec FR-012: Rename Fork to fork refuses with remote-name-case; Git's own command on a copy stops halfway; Rename to tmp and then to fork works", [...SHELL, "windows-path-rules"], async () => {
+    const f = fixture("t046-case");
+    git(f, ["remote", "add", "--", "Fork", "https://example.invalid/fork.git"]);
+    git(f, ["update-ref", "refs/remotes/Fork/main", head(f)]);
+    git(f, ["branch", "-q", "--set-upstream-to", "Fork/main", "main"]);
+    expect(gitOut(f.h, f.repo, ["config", "get", "--type=bool", "core.ignorecase"]).trim()).toBe("true");
+    const before = state(f);
+    const c = copyOf(f);
+    expect(gitRun(c.h, c.repo, ["remote", "rename", "--", "Fork", "fork"], { allowExit: [128] }).exitCode).toBe(128);
+    expect(refs(c)).toBe(before.refs);
+    expect(config(c)).not.toBe(before.config);
+    await withSync("t046-case", async (service) => {
+      const r = await register(service, f.repo);
+      const token = rowOf(await list(service, r), "Fork").token;
+      expect(refusal(await review(service, r, { action: "remote-change", remote: "Fork", token, change: { kind: "rename", name: "fork" } }))).toEqual(unavailable("remote-name-case"));
+      expect(state(f)).toEqual(before);
+      for (const [from, name] of [["Fork", "tmp"], ["tmp", "fork"]] as const) expect((await changed(service, r, from, { kind: "rename", name })).response.state).toBe("succeeded");
+      expect(refs(f)).toBe(before.refs.replace("refs/remotes/Fork/main", "refs/remotes/fork/main"));
+      expect(gitOut(f.h, f.repo, ["rev-parse", "--abbrev-ref", "main@{upstream}"]).trim()).toBe("fork/main");
+    });
+  }, TIMEOUT_MS);
+
+  caseTest("T046", "spec FR-012: a change to the reftable format after the registration counts, so Rename Fork to fork equals Git's own command on a copy", [...SHELL, "windows-path-rules"], async () => {
+    const f = fixture("t046-reftable");
+    git(f, ["remote", "add", "--", "Fork", "https://example.invalid/fork.git"]);
+    git(f, ["update-ref", "refs/remotes/Fork/main", head(f)]);
+    await withSync("t046-reftable", async (service) => {
+      const r = await register(service, f.repo);
+      git(f, ["refs", "migrate", "--ref-format=reftable"]);
+      const c = copyOf(f);
+      git(c, ["remote", "rename", "--", "Fork", "fork"]);
+      expect((await changed(service, r, "Fork", { kind: "rename", name: "fork" })).response.state).toBe("succeeded");
+      expect(state(f)).toEqual(state(c));
+    });
+  }, TIMEOUT_MS);
+
+  // Control mutation: skip the ref check of `renameConflict`.
+  caseTest("T046", "spec FR-012: Rename refuses with remote-refs-exist when a ref exists at, below, or above the new name; Git's own command stops halfway or adopts the ref", SHELL, async () => {
+    for (const [name, to, leftover, exit] of [["same", "c", "c/main", 128], ["other", "c", "c/old", 0], ["at", "c", "c", 128], ["above", "c/d", "c", 128]] as const) {
+      const f = fixture(`t046-left-${name}`);
+      git(f, ["remote", "add", "--", "origin", "https://example.invalid/o.git"]);
+      for (const ref of ["origin/main", leftover]) git(f, ["update-ref", `refs/remotes/${ref}`, head(f)]);
+      const before = state(f);
+      const c = copyOf(f);
+      expect({ name, exit: gitRun(c.h, c.repo, ["remote", "rename", "--", "origin", to], { allowExit: [0, 128] }).exitCode }).toEqual({ name, exit });
+      expect(config(c)).not.toBe(before.config);
+      await withSync(`t046-left-${name}`, async (service) => {
+        const r = await register(service, f.repo);
+        const token = rowOf(await list(service, r), "origin").token;
+        expect({ name, ...refusal(await review(service, r, { action: "remote-change", remote: "origin", token, change: { kind: "rename", name: to } })) }).toEqual({ name, ...unavailable("remote-refs-exist") });
+        expect(state(f)).toEqual(before);
+      });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest("T046", "spec FR-012: refs of the remote Fork refuse Rename origin to fork with remote-refs-exist on a case-insensitive file system", [...SHELL, "windows-path-rules"], async () => {
+    const f = fixture("t046-left-case");
+    for (const name of ["origin", "Fork"]) git(f, ["remote", "add", "--", name, "https://example.invalid/o.git"]);
+    for (const ref of ["origin/main", "Fork/main"]) git(f, ["update-ref", `refs/remotes/${ref}`, head(f)]);
+    const before = state(f);
+    await withSync("t046-left-case", async (service) => {
+      const r = await register(service, f.repo);
+      const token = rowOf(await list(service, r), "origin").token;
+      expect(refusal(await review(service, r, { action: "remote-change", remote: "origin", token, change: { kind: "rename", name: "fork" } }))).toEqual(unavailable("remote-refs-exist"));
+      expect(state(f)).toEqual(before);
+    });
+  }, TIMEOUT_MS);
+
   caseTest("T012", "spec FR-009: a ref change after the Remove review stops the run with stale-remote", SHELL, async () => {
     const f = tracked("t012-ref-stale");
     await withSync("t012-ref-stale", async (service) => {
@@ -638,6 +750,20 @@ describeGit("remote-change: key file entries (T012, T013)", () => {
       });
       expect(config(f)).toEqual(config(c));
       expect(keyFrames(service)).toHaveLength(1);
+      expect(service.runner.inject.keyFiles).toEqual(seeded);
+    });
+  }, TIMEOUT_MS);
+
+  // T047: an entry holds no URL, and Settings accepts an entry for a name without a remote. So no fact tells an old entry from a prepared one.
+  caseTest("T047", "spec FR-024 limit: after a removal outside Arbareto, Add with the old name sends no keyFiles request and keeps the entry", WINDOWS_SHELL, async () => {
+    const { f } = linked("t047-add");
+    await withSync("t047-add", async (service) => {
+      const r = await register(service, f.repo);
+      const seeded = [entry(r.worktreeKey, "fork")];
+      service.runner.inject.keyFiles = structuredClone(seeded);
+      git(f, ["remote", "remove", "--", "fork"]);
+      expect((await changed(service, r, null, { kind: "add", name: "fork", url: "https://example.invalid/other.git" })).response.state).toBe("succeeded");
+      expect(keyFrames(service)).toEqual([]);
       expect(service.runner.inject.keyFiles).toEqual(seeded);
     });
   }, TIMEOUT_MS);

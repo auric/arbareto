@@ -10,7 +10,7 @@ import { TERMINAL_STATES, type ErrorCode } from "../contracts/errors";
 import { APPROVAL_LIFETIME_MS, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, SUBMODULE_UPDATE_CEILING_MS } from "../contracts/limits";
 import type { OperationEvent } from "../contracts/outcome";
 import { buildRemedyCommand, type RemedyValue } from "../contracts/remedy-command";
-import type { StallRemedy } from "../contracts/submodules";
+import { hasUrlUserInfo, type StallRemedy } from "../contracts/submodules";
 import type { SubmoduleReviewer } from "./submodule-review";
 import type { CommitChanges } from "./commit-changes";
 import type { ComparisonReader } from "./comparison";
@@ -95,8 +95,6 @@ export interface StepOptions {
   rebasePlan?: string;
   // Feature 022 contract Δ3 `remote-prune`: the `update-ref --stdin -z` commands.
   input?: Uint8Array;
-  // Feature 022 spec FR-003: an argument with URL user information keeps the stall command out of the operation view.
-  hideStallCommand?: boolean;
 }
 
 // The step helpers of one `runWorkbench` operation. `q` reads with a signal that never aborts (contract §8).
@@ -112,6 +110,8 @@ export interface WorkbenchRun {
   progress(phase: Phase, counters?: Record<string, number>): void;
   // Enters `reconciling` after the steps. Null: a WSL step gave no process-end fact, so the outcome stays unknown.
   reconcile(ends: readonly StepEnd[]): Promise<{ canceled: boolean } | null>;
+  // Feature 015 contract Δ8: ends the run before any step with no result, as a stop of the run observation does.
+  refuse(f: Failure | Stop): void;
   finish(event: OperationEvent, result: unknown): void;
   // Feature 025 plan.md D7: keeps a value with the consumed token of this run until the workspace release.
   keep(value: unknown): void;
@@ -136,6 +136,7 @@ interface HandlerSteps<A extends WorkbenchAction, B> {
   // False: the frame skips the `before` read after the run observation, and the run reads no `before`. The run observation of contract Δ3 `runWorkbench` step 2 stays.
   // Feature 005 plan.md D2: an action that runs no repository Git process before its reconcile read, because the run observation reads the index.
   // Feature 015 plan.md D2: `stash-push` and `stash-drop`, because their outcomes compare only fresh reads with the bound.
+  // Feature 015 T122: `stash-apply` and `stash-pop`, because they compare only the index, and read it themselves.
   observeBefore?: false;
   run(r: WorkbenchRun, payload: PayloadOf<A>, bound: B): Promise<void>;
 }
@@ -454,7 +455,8 @@ export function createWorkbench(o: WorkbenchOptions) {
           // Feature 003 contract Δ2 percent rule: only Git's own counter gives a percent.
           const stderr = stepStderr(path === undefined ? () => {} : (percent) => ((counters = { percent }), report()));
           // Feature 025 plan.md D3: a clone step argument holds the URL, so its notice names no command.
-          const stall = trackStall(registry, operationId, report, () => (path !== undefined || options.hideStallCommand ? { text: STEP_REMEDY_TEXT } : stallRemedy(args)));
+          // Feature 022 spec FR-003 and 001 contract §7: an argument with URL user information keeps the command out of the operation view.
+          const stall = trackStall(registry, operationId, report, () => (path !== undefined || args.some(hasUrlUserInfo) ? { text: STEP_REMEDY_TEXT } : stallRemedy(args)));
           let exit: GitExit | null = null;
           let refused: ErrorCode | null = null;
           const policy = tool ? "mergetool" : path === undefined ? "integrate" : "network";
@@ -487,6 +489,7 @@ export function createWorkbench(o: WorkbenchOptions) {
           registry.apply(operationId, "code" in f ? { type: "reconciliation-read-failed", code: f.code } : { type: "reconciliation-read-deadline" }, result, "code" in f ? f.code : "DEADLINE");
         },
         remedy,
+        refuse,
         fileMove: (request) => o.runner.fileMove(request),
         keyFiles: (request) => o.runner.keyFiles(request),
       });

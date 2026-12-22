@@ -10,7 +10,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { contractChecked, fixtureId } from "./bridge-contract";
-import { answer, button, buttons, click, createWorld, itemLabel, keyboardFocus, menuItem, mountWorkbench, press, settle, snapshot, succeeded, text, tooltipText, unmountAll, type World } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, itemLabel, keyboardFocus, menuItem, mountWorkbench, press, settle, snapshot, succeeded, text, tooltipText, unmountAll, warmWorkbench, type World } from "./sync-fake";
 
 // tasks.md T066 (feature 004, WP23). Story US7. Spec FR-069 to FR-075. Plan D12, D14, D15.
 
@@ -23,6 +23,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 const { TrustChip } = await import("../../src/frontend/trust/TrustChip");
 const { IntegratePanel } = await import("../../src/frontend/integrate/IntegratePanel");
 const { reviewWithTrust } = await import("../../src/frontend/trust/ask");
@@ -383,6 +384,7 @@ describe("the ask at first use (FR-069, plan D12 \"Ask\")", () => {
         current="main"
         bridge={double.bridge as never}
         target={{ repositoryId: REPOSITORY, repositoryGeneration: 1 }}
+        liveTarget={() => ({ repositoryId: REPOSITORY, repositoryGeneration: 1 })}
         blockedReason={null}
         operationRunning={false}
         onOperation={() => {}}

@@ -20,7 +20,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 
 `L` stands for `--no-lazy-fetch`. Reads add `--no-optional-locks`.
 
-Error codes (data-model §5): the 12 `REMOTE_REASONS` are `WORKBENCH_UNAVAILABLE` reasons, and a `remote-change` review refusal gives `WORKBENCH_UNAVAILABLE` with its reason. `prune-check` gives `prune-outside-remote-tracking` and `prune-too-many` only in its `prune` result `{ state: "refused" }`, with no error code. `stale-remote` and `prune-stale` are `STALE_REVIEW` reasons.
+Error codes (data-model §5): the 14 `REMOTE_REASONS` are `WORKBENCH_UNAVAILABLE` reasons, and a `remote-change` review refusal gives `WORKBENCH_UNAVAILABLE` with its reason. `prune-check` gives `prune-outside-remote-tracking` and `prune-too-many` only in its `prune` result `{ state: "refused" }`, with no error code. `stale-remote` and `prune-stale` are `STALE_REVIEW` reasons.
 
 ### `listRemotes`
 
@@ -62,7 +62,7 @@ Error codes (data-model §5): the 12 `REMOTE_REASONS` are `WORKBENCH_UNAVAILABLE
 
 - Review payload: `{ action: "remote-prune", planId, count }`. `count` must equal the plan count.
 - Git: `L update-ref --stdin -z`. Input per candidate: `option no-deref` NUL, `delete <ref>` NUL `<old-oid>` NUL.
-- Run result: `RemotePruneRun { action, deleted, view: RemotesView, reason?: "prune-stale", outputTail? }`. A plan is used once and expires when the repository closes.
+- Run result: `RemotePruneRun { action, deleted, view: RemotesView, reason?: "prune-stale", outputTail? }`. `deleted` counts the reviewed references that are gone, also with `failed-with-effects` (spec FR-021). A plan is used once and expires when the repository closes.
 
 ## Δ4 Redaction (001 §5 output rules)
 

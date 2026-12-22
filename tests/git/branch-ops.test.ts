@@ -95,7 +95,7 @@ caseTest(TASK, "FR-015 and quickstart Q9: Create branch here with and without Sw
       expect(response.result!.refs).toEqual([{ ref: `refs/heads/${name}` }]);
       expect(oid(f, `refs/heads/${name}`)).toBe(start);
       expect(response.result!.head).toEqual(switchTo ? { state: "branch", target: `refs/heads/${name}`, oid: start } : { state: "branch", target: "refs/heads/main", oid: f.oids.main });
-      expect(steps(service, from)).toEqual([switchTo ? ["--no-lazy-fetch", "checkout", "--no-recurse-submodules", "-b", name, start, "--"] : ["--no-lazy-fetch", "branch", "--end-of-options", name, start]]);
+      expect(steps(service, from)).toEqual([switchTo ? ["--no-lazy-fetch", "checkout", "--no-recurse-submodules", "-b", name, `${start}^{commit}`, "--"] : ["--no-lazy-fetch", "branch", "--end-of-options", name, `${start}^{commit}`]]);
     });
     git(o, switchTo ? ["checkout", "-q", "-b", name, start, "--"] : ["branch", "--end-of-options", name, start]);
     expect(stateOf(f)).toEqual(stateOf(o));

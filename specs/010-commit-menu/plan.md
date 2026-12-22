@@ -134,7 +134,7 @@ Opening:
 - The confirm popover never extends past the window. Its height is at most the available height, and its body scrolls.
 - Focus: a refusal of the named Create tag review, such as a tag that exists, puts the focus on Tag name. The last Mark resolved removes its row button. When the focus was on that button, Continue in the band takes the focus. This applies in all four in-app states: merge, rebase, cherry-pick, and revert.
 
-Items and groups: the labels, order, and groups of D11 "Menu". Create branch here keeps `KEYS.createBranch` (Ctrl+B, `shortcuts.ts:180`). No item gets a new key. Git Extensions has none for these items. A new key needs the 004 R13 collision check. `ITEM_REVERT` is the label that 008 reserved (008 `spec.md:358`). Reset has its own group (constitution VII). The Reset item has no danger color. The Hard option in the popover has it, as Discard does (`BranchActions.tsx:556`). On a detached or unborn HEAD, the Reset label drops the branch name, as `T.merge(null)` does (`branches/texts.ts:55`).
+Items and groups: the labels, order, and groups of D11 "Menu". Create branch here keeps `KEYS.createBranch` (Ctrl+B, `shortcuts.ts:180`). No item gets a new key. Git Extensions has none for these items. A new key needs the 004 R13 collision check. `ITEM_REVERT` is the label that 008 reserved (008 `spec.md:358`). Reset has its own group (constitution VII). The Reset item has no danger color. The Hard option in the popover has it, as Discard does (`BranchActions.tsx:556`). On a detached or unborn HEAD, the Reset label drops the branch name, as `T.merge(null)` does (`branches/texts.ts:55`). User decision 2026-12-22: the menu of the newest commit (HEAD) gains `ITEM_UNDO`. It opens the reset popover for the first parent, with Soft selected (T029).
 
 Availability: the client reads the latest `readWorkspace` head and operation state, and `mutationReason` (`Workbench.tsx:1773`). The service review checks every rule again.
 
@@ -162,7 +162,7 @@ Keyboard and accessibility (arbareto-ux skill §2, 004 FR-085 and FR-087, 008 FR
 
 ### D2 Check out, Create branch, Copy
 
-- Check out reuses the 004 `switch` with `target: { detach: <oid> }` (`envelope.ts:282-286`, `switch.ts:208-359`). The step is `checkout --no-recurse-submodules --detach <oid> --` (`workbench-commands.ts:241-243`).
+- Check out reuses the 004 `switch` with `target: { detach: <oid> }` (`envelope.ts:282-286`, `switch.ts:208-359`). The step is `checkout --no-recurse-submodules --detach <oid>^{commit} --` (`workbench-commands.ts:241-243`). Amended (2026-12-22): the `^{commit}` suffix (004 plan.md "Remote-tracking target").
 - Frontend: `useBranchActions` gets `checkout(oid, anchor)`. It calls `reviewSwitch({ detach: oid }, shortId(oid), anchor, true, await preset())` (`BranchActions.tsx:168`). `confirm = true`, so the confirmation always shows.
 - `SwitchConfirm` (`BranchActions.tsx:527-569`) for a detach target uses `CHECKOUT_TITLE`, `T.detachNote`, and `CHECKOUT_BUTTON` (D11). With the Discard choice, the button is `CHECKOUT_DISCARD_BUTTON`, as `T.discardSwitch` is for a switch. The first focus stays on Cancel, the `ConfirmPopover` default (`confirm-popover.tsx:38`). The Keep, Stash, and Discard choices, the unreachable note, and the in-the-way refusal stay as 004 FR-009 to FR-013. The outcome is `OUTCOME.detached`.
 - Refusals and binding stay as in 004 (`switch.ts:222-263`).
@@ -192,7 +192,7 @@ Payload `{ action: "create-tag", name: TagName | null, target: ObjectId, message
 
 ### D4 Reset current branch to here
 
-Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`. The popover preselects Mixed each time (user decision, 2026-11-04). A mode change reviews again, because the token binds the payload, as the switch choice does (`BranchActions.tsx:192-193`).
+Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`. The popover preselects Mixed each time (user decision, 2026-11-04). A mode change reviews again, because the token binds the payload, as the switch choice does (`BranchActions.tsx:192-193`). Amended (2026-12-22, T029): "Undo last commit…" preselects Soft.
 
 - Reads, in order, after the dispatcher:
   1. An unborn HEAD gives `unborn`. A detached HEAD gives `detached` (reviewer default, as 004 FR-028).
@@ -217,7 +217,7 @@ Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`
 - Effects per mode (git-reset(1) and the probes):
   - Soft: the index and the working files stay. The difference between the old tip and the target shows as staged changes. Untracked files stay.
   - Mixed: the working files stay. The index equals the target. Staged new files become untracked (P4e). Untracked files stay.
-  - Hard: the index and the tracked working files equal the target. Unstaged and staged changes go, also staged new files (P4d). Untracked files that are not in the way stay. An untracked file in the way refuses (read 7). Git replaces ignored files in the way (P4c). Submodule worktrees stay. The 001 submodule notice then offers Update submodules.
+  - Hard: the index and the tracked working files equal the target. Unstaged and staged changes go, also staged new files (P4d). Untracked files that are not in the way stay. An untracked file in the way refuses (read 7). Git replaces ignored files in the way (P4c). Submodule worktrees stay. The 001 submodule notice then offers Update submodules. User decision 2026-12-22: it does not count a submodule that is ahead of the recorded commit (004 T188).
   - Every mode: the commits of `<target>..HEAD` leave the branch. Git sets ORIG_HEAD. With `reflogOnly > 0`, only the reflog keeps them, for a limited time.
 - Confirmation: the popover is the explicit confirmation of Soft and Mixed (constitution I). For Hard, the popover button opens the 008-style alert dialog (D13 `AlertConfirm`). Its danger button runs.
 
@@ -335,6 +335,7 @@ Menu:
 | `ITEM_REVERT` (group 2) | "Revert commit…" |
 | `ITEM_RESET` (group 3) | "Reset current branch (<branch>) to here…" |
 | `ITEM_RESET_NO_BRANCH` (group 3) | "Reset current branch to here…" |
+| `ITEM_UNDO` (group 3, only on the HEAD commit; user decision 2026-12-22, T029) | "Undo last commit…" |
 | `ITEM_COPY` (group 4) | "Copy commit ID" |
 | `AT_COMMIT` | "HEAD is at this commit." |
 | `BLOCKED_TEXT.operation` (changed) | "A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band." |
@@ -371,7 +372,7 @@ Create tag:
 | `TAG_REASON.tag-signing` | "Your Git configuration signs every tag, and a signed tag needs a message. Select Annotated tag." |
 | `TAG_REASON.message-size` | "The message is too long. Use at most 8 KiB." |
 | `TAG_REASON.invalid-config` | "A tag setting in your Git configuration is not valid, so Git stops." |
-| `TAG_DONE` | "Created tag <name> at <short ID>. Arbareto does not push tags." |
+| `TAG_DONE` | "Created tag <name> at <short ID>." User decision 2026-12-22: the false sentence about the push of tags goes (T030). |
 
 Reset:
 
@@ -450,7 +451,7 @@ These codes and reasons reuse existing texts. They get no new text:
 - `CONFLICTED` of a sync Continue review: the same `TEXTS.conflicted(n)`. Resolve conflicts replaces Continue while files are unmerged, so only a race gives this refusal.
 - `UNKNOWN_TARGET`, `INVALID_REQUEST`, `limit`, and `GIT_FAILED`: the 004 fallback of `refusalText` with the code and the reason (`branches/texts.ts:120`).
 - `mainline-needed`: no text. The popover shows the parent choice from the refusal `{ parents }`, with parent 1 preselected.
-- `STALE_REVIEW`: the existing 004 stale text. No such text exists. T025 (0.1.9) adds it.
+- `STALE_REVIEW`: "The repository changed before the action started. Arbareto changed nothing. Try again." Amended (2026-12-22, T025): the four views and the status bar share this text. The text awaits the approval of the user.
 
 Band:
 

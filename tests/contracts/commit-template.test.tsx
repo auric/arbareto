@@ -13,6 +13,7 @@ import {
   commitWith,
   describedBy,
   draftText,
+  loadTray,
   mountTray,
   ok,
   openMenu,
@@ -29,6 +30,7 @@ import {
 
 printOrigin("../../src/frontend/commit/CommitTray.tsx", import.meta.dir);
 registerDom();
+await loadTray();
 
 afterEach(unmountTrays);
 

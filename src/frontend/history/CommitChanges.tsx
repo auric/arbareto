@@ -1275,8 +1275,9 @@ function touchedHunks(rows: Patch, range: LineRange): ReadonlySet<number> {
 /**
  * The diff of the selected file: the 32 px header, the fact rows, and `PatchView`. Feature 012 adds the hunk actions and the line selection (spec FR-029, FR-030).
  * Without `onBlame`, the header has no Blame button (feature 016 spec FR-036).
+ * `reading` true: `file` is the old diff, and a new read runs (016 T041). Absent: the header has no reading line.
  */
-export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool, line = null }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(): void; lineActions?: LineActions; onDifftool?(): void; line?: DiffLine | null }) {
+export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool, line = null, reading }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(): void; lineActions?: LineActions; onDifftool?(): void; line?: DiffLine | null; reading?: boolean }) {
   const copy = useCopy();
   const result = file?.state === "loaded" ? file.result : null;
   // Contract Δ2: the `words` form sends the porcelain word diff as `patch`, so the line view gets none.
@@ -1440,6 +1441,14 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
           <TextTooltip text={path}>
             <span className="min-w-0 flex-1 basis-0 truncate font-mono font-semibold">{path}</span>
           </TextTooltip>
+          {/* The zero basis and the negative margin keep the line out of the wrap decision, so the diff does not move. The region stays mounted for one polite announcement. */}
+          {reading === undefined ? null : (
+            <TextTooltip text={READING_DIFF} disabled={!reading}>
+              <span role="status" className={`-ml-2 min-w-0 max-w-max basis-0 truncate text-muted-text ${reading ? "grow-3" : ""}`}>
+                {reading ? <span className="ml-2">{READING_DIFF}</span> : null}
+              </span>
+            </TextTooltip>
+          )}
           {total > 0 ? <span className="num shrink-0 text-muted-text">{`${total} ${total === 1 ? "hunk" : "hunks"}`}</span> : null}
           <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
             <IconButton icon={Copy01Icon} label="Copy path" onClick={() => copy(path)} />

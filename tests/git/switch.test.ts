@@ -796,6 +796,32 @@ caseTest("T124", "plan.md D3 stash protocol: our push stores nothing or fails, a
   expect(seen).toEqual(expected);
 }, TIMEOUT_MS);
 
+// git-stash(1): only `--include-untracked` and `--all` add a third parent, and our push has neither. Control mutation (skip the parent count) turns this case red.
+caseTest("T124", "plan.md D3 stash protocol: a `git stash push -u` in the same worktree before our push step gives an entry with three parents; Stash and Discard stop before the checkout, start no apply and no drop step, and keep the entry with its untracked file", SHELL, async () => {
+  for (const choice of ["stash", "discard"]) {
+    const f = build("switch-clean");
+    put(f, "b.txt", "b changed\n");
+    put(f, "local-only.txt", "local\n");
+    const head = oid(f, "HEAD");
+    let foreign = "";
+    await withSync(`t124-untracked-${choice}`, async (service) => {
+      const r = await open(service, f.repo);
+      const rv = await reviewed(service, r, switchTo(choice));
+      const from = service.runner.calls.length;
+      const release = service.runner.holdStart((call) => {
+        if (foreign === "" && isStep(call, "stash", "push")) {
+          git(f, ["stash", "push", "--quiet", "-u", "-m", "foreign"]);
+          foreign = oid(f, "refs/stash");
+        }
+        return false;
+      });
+      const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
+      expect({ choice, ...outcome(response), stash: response.result?.stash, steps: subcommands(service, from) }).toEqual({ choice, ...WITH_EFFECTS, stash: { oid: foreign, state: "kept-stash-changed" }, steps: ["stash push"] });
+      expect({ choice, list: git(f, ["stash", "list", "--format=%H"]).trim(), untracked: git(f, ["show", `${foreign}^3:local-only.txt`]), head: oid(f, "HEAD") }).toEqual({ choice, list: foreign, untracked: "local\n", head });
+    });
+  }
+}, TIMEOUT_MS);
+
 // 001 contract §5 "Deadline outcomes": the reflog read starts after the ref check exit, so only the deadline-first rule of `stashOf` stops the switch.
 caseTest("T105", "015 plan.md D4 and 001 contract §5: with no refs/stash before and after the push, the stashOf reflog read at its deadline after the ref check exited stops the switch before the checkout; HEAD, the index bytes, and every working byte stay", SHELL, async () => {
   const f = build("switch-clean");

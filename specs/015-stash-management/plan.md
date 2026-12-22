@@ -477,6 +477,7 @@ Control mutations (each must turn its suite red; one per verification):
 95. Read the value with `cat-file --batch-command` (T124; the exact-name cases turn red).
 96. End `stashOf` at a failed `for-each-ref` read (T124; the missing-object case turns red).
 97. End `stashOf` at the output limit of the `for-each-ref` read (T124; the large-commit case turns red).
+98. Skip the two-parent check of Stash and switch and Discard (T124; the three-parent case turns red).
 
 The service controls 67 to 74 and 79 to 87 run from one script in local scratch (`f6/controls.ts`): backup, one exact replacement, the named cases, restore, and a byte compare per control.
 

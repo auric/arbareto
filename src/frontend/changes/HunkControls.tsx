@@ -375,7 +375,10 @@ export function HunkControls(props: HunkControlsProps) {
   const runLines = (direction: "stage" | "unstage") => {
     // Plan.md D9 VIEW_BLOCK_S and VIEW_BLOCK_U (mockup board M2): S or U states the action in the reason line and sends nothing.
     if (viewBlocked) return void ((direction === "unstage") === unstage && setNotice({ comparisonId: comparison.comparisonId, text: unstage ? VIEW_TEXT.blockUnstage : VIEW_TEXT.blockStage }));
-    if ((direction === "unstage") !== unstage || lineReason !== null || picked === null || lineHunk === undefined) return;
+    if ((direction === "unstage") !== unstage) return;
+    // UX15: without a line selection, S and U act on the selected hunk.
+    if (pick === undefined) return void act();
+    if (lineReason !== null || picked === null || lineHunk === undefined) return;
     void act({ hunk: lineHunk, ordinals: picked.lines });
   };
   // Feature 008 spec FR-012 and FR-046: R reverts the line selection, else the selected hunk.
@@ -409,7 +412,7 @@ export function HunkControls(props: HunkControlsProps) {
         {navButton({ label: "Previous hunk", icon: ArrowUp01Icon, keys: ["Alt+ArrowUp", "Alt+Up"], reason: navReason.previous, reasonId: ids.previous, onStep: () => step("previous") })}
         {navButton({ label: "Next hunk", icon: ArrowDown01Icon, keys: ["Alt+ArrowDown", "Alt+Down"], reason: navReason.next, reasonId: ids.next, onStep: () => step("next") })}
         <RunningTooltip reason={quiet ? actionReason : null}>
-          <Button variant="outline" size="sm" disabled={actionReason !== null} focusableWhenDisabled aria-describedby={actionReason === null ? undefined : ids.action} onClick={() => void act()}>
+          <Button variant="outline" size="sm" disabled={actionReason !== null} focusableWhenDisabled aria-keyshortcuts={pick === undefined ? (unstage ? "U" : "S") : undefined} aria-describedby={actionReason === null ? undefined : ids.action} onClick={() => void act()}>
             {label}
           </Button>
         </RunningTooltip>

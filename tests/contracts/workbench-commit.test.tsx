@@ -788,6 +788,57 @@ describe("line selection (FR-041 to FR-044, contract Δ4)", () => {
     expect(double.pending("applyHunk")!.args[1]).toEqual({ comparisonId: fixtureId(0x7ff), hunkId: fixtureId(0x700), snapshotId: expect.any(String), direction: "stage", lines: [2, 3, 4] });
   });
 
+  // UX15: without a line selection, S and U act on the selected hunk, as "Stage selected hunk" does.
+  const answerStage = (double: Awaited<ReturnType<typeof shownDiff>>["double"]) => answer(double.pending("applyHunk"), { requestId: fixtureId(0x5ff), state: "rejected", code: "STALE_SELECTION" });
+  test("UX15: S stages the selected hunk through the path of its button, U does nothing in an unstaged diff, and a stale selection shows its text", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    const stage = button("Stage selected hunk", commitView()!);
+    expect(stage.getAttribute("aria-keyshortcuts")).toBe("S");
+    await press(diffBody(), "u");
+    expect(double.count("applyHunk")).toBe(0);
+    await press(diffBody(), "s");
+    expect(double.pending("applyHunk")!.args[1]).toEqual({ comparisonId: fixtureId(0x7ff), hunkId: fixtureId(0x700), snapshotId: expect.any(String), direction: "stage" });
+    await answerStage(double);
+    expect(text(commitView()!)).toContain(STALE_TEXT.slice(0, -1));
+  });
+
+  test("UX15: U unstages the selected hunk of a staged diff, and S does nothing there", async () => {
+    const { double } = await shownDiff("staged");
+    await click(button("Next hunk", commitView()!));
+    expect(button("Unstage selected hunk", commitView()!).getAttribute("aria-keyshortcuts")).toBe("U");
+    await press(diffBody(), "s");
+    expect(double.count("applyHunk")).toBe(0);
+    await press(diffBody(), "u");
+    expect(double.pending("applyHunk")!.args[1]).toMatchObject({ hunkId: fixtureId(0x700), direction: "unstage" });
+  });
+
+  test("UX15: a held S sends one request, also after the first one ended", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    await press(diffBody(), "s");
+    await answerStage(double);
+    await press(diffBody(), "s", { repeat: true });
+    expect(double.count("applyHunk")).toBe(1);
+  });
+
+  test("UX15: with no hunk and no line selected, S sends nothing and the reason shows", async () => {
+    const { double } = await shownDiff();
+    await press(diffBody(), "s");
+    expect(double.count("applyHunk")).toBe(0);
+    expect(text(commitView()!.querySelector('[data-slot="reason-line"]')!)).toContain("No hunk is selected.");
+  });
+
+  test("UX15: a refused line selection wins over the selected hunk, so S sends nothing", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    await act(async () => pierre.onLines!({ start: 4, side: "additions", end: 12 }));
+    await settle();
+    expect(button("Stage selected hunk", commitView()!).hasAttribute("aria-keyshortcuts")).toBe(false);
+    await press(diffBody(), "s");
+    expect(double.count("applyHunk")).toBe(0);
+  });
+
   test("S outside the diff does nothing (FR-087)", async () => {
     const { double } = await shownDiff();
     await act(async () => pierre.onLines!({ start: 2, side: "deletions", end: 2 }));

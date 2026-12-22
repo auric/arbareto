@@ -256,10 +256,10 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
     if ((rows === null && !viewBlocked) || isEditable(event.target as HTMLElement)) return;
     const key = scopedAction(event.nativeEvent, "diff");
     if (key === "stageLines" || key === "unstageLines") {
-      // Plan.md D5: in a non-default view, S and U state the block (HunkControls `runLines`).
-      if (range === null && !viewBlocked) return;
       event.preventDefault();
-      return action.current?.(key === "stageLines" ? "stage" : "unstage");
+      // A line action clears the line selection, so a held key would then take the whole hunk.
+      if (!event.repeat) action.current?.(key === "stageLines" ? "stage" : "unstage");
+      return;
     }
     // Feature 008 spec FR-046: a held R opens at most one modal.
     if (key === "revertLines") {

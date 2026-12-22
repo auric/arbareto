@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// plan.md "Keyboard and focus". Only Ctrl+Enter in the message field commits, and the page handler maps no single-letter key or Space.
+// plan.md "Keyboard and focus". Only Ctrl+Enter and Ctrl+Shift+Enter in the message field commit, and the page handler maps no single-letter key or Space.
 
 /** The docked panel below the history list (plan.md "Dock region"), or the feature 004 Settings view (plan.md D15 F6 order). */
 export type Panel = "commit" | "details" | "settings";
@@ -189,6 +189,7 @@ export type ScopedAction =
   | "previousHunk"
   | "nextHunk"
   | "primary"
+  | "commitAndPush"
   | "save"
   | "deleteFiles"
   | "deletePermanently"
@@ -243,6 +244,7 @@ export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: re
   previousHunk: { aria: "Alt+ArrowUp", text: "Alt+Up", scopes: ["diff"] },
   nextHunk: { aria: "Alt+ArrowDown", text: "Alt+Down", scopes: ["diff"] },
   primary: { aria: "Control+Enter", text: "Ctrl+Enter", scopes: ["message", "panel"] },
+  commitAndPush: { aria: "Control+Shift+Enter", text: "Ctrl+Shift+Enter", scopes: ["message"] },
   save: { aria: "Control+S", text: "Ctrl+S", scopes: ["settingsView", "ignoreEditor"] },
   deleteFiles: { aria: "Delete", text: "Del", scopes: ["changesList"] },
   deletePermanently: { aria: "Shift+Delete", text: "Shift+Del", scopes: ["changesList"] },

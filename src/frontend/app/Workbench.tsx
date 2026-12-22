@@ -2269,6 +2269,12 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     branches,
     stashGroup: stashActions.historyGroup,
     bisect: { fact: workspace?.bisect ?? null, state: state.bisect, reading: state.bisectReading, trackedChanges, operationState },
+    // The menu opens on the selected row, so the selection index finds it.
+    parentsOf: (oid) => {
+      const index = historyView.getState().selection?.index ?? null;
+      const row = index === null ? undefined : historyView.row(index);
+      return row?.oid === oid ? row.parents : null;
+    },
     findInFiles: (oid) => {
       const viewId = historyView.getState().view?.viewId;
       if (viewId !== undefined) openFind({ kind: "commit", viewId, oid });

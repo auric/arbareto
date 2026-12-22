@@ -14,6 +14,9 @@ export const ITEM_TAG = "Create tag here…";
 export const ITEM_PICK = "Cherry-pick commit…";
 export const ITEM_REVERT = "Revert commit…";
 export const ITEM_RESET = (branch: string | null) => (branch === null ? "Reset current branch to here…" : `Reset current branch (${branch}) to here…`);
+export const ITEM_UNDO = "Undo last commit…";
+// True for a first commit and for the boundary of a shallow clone.
+export const NO_PARENT = "This repository holds no parent of this commit.";
 export const ITEM_COPY = "Copy commit ID";
 // Feature 026 plan.md D7 "Menu item". The key shows in the key column.
 export const ITEM_FIND = "Find in files…";
@@ -50,7 +53,7 @@ export const TAG = {
   messageNeeded: "Type a message for an annotated tag.",
   signs: "Git signs this tag. Your Git configuration asks for it.",
   button: "Create tag",
-  done: (name: string, oid: string) => `Created tag ${name} at ${shortId(oid)}. Arbareto does not push tags.`,
+  done: (name: string, oid: string) => `Created tag ${name} at ${shortId(oid)}.`,
 };
 export const TAG_REASON: Record<string, (name: string) => string> = {
   "invalid-name": () => "Git does not accept this tag name.",

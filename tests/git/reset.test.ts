@@ -211,6 +211,41 @@ describeGit("reset current branch to here (T007)", () => {
     expect(stateOf(h, f.repo)).toEqual(stateOf(h, o));
   }, TIMEOUT_MS);
 
+  // UX18: "Undo last commit…" is Soft to the first parent. Nothing that the user staged, edited, or left untracked may go away.
+  // Control: send Mixed; the index comparison must fail.
+  caseTest(TASK, "UX18: Soft to the first parent keeps every index entry and every working byte, for a plain HEAD and for a merge HEAD", SHELL, async () => {
+    const h = hostFor("t007-undo");
+    for (const merge of [false, true]) {
+      const f = build(h, `undo-${merge}`);
+      if (merge) gitRun(h, f.repo, ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "--no-ff", "other"]);
+      // a.txt is staged with one text and edited again, b.txt is only edited, and staged.txt is new.
+      h.write(`${f.repo}/a.txt`, "a staged\n");
+      h.write(`${f.repo}/staged.txt`, "staged\n");
+      gitRun(h, f.repo, ["add", "--", "a.txt", "staged.txt"]);
+      h.write(`${f.repo}/a.txt`, "a unstaged\n");
+      h.write(`${f.repo}/b.txt`, "b unstaged\n");
+      h.write(`${f.repo}/notes.txt`, "notes\n");
+      const undone = gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim();
+      const parent = gitOut(h, f.repo, ["rev-parse", "HEAD^1"]).trim();
+      const index = () => gitOut(h, f.repo, ["ls-files", "-z", "--stage"]);
+      const files = () => ["a.txt", "b.txt", "c.txt", "e.txt", "p.txt", "staged.txt", "notes.txt", ...(merge ? ["o.txt"] : [])].map((path) => [path, h.read(`${f.repo}/${path}`)?.toString()]);
+      const before = { index: index(), files: files() };
+      await withSync(`t007-undo-${merge}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const rv = await reviewed(service, r, RESET(parent, "soft"));
+        expect({ from: rv.plan.from, leave: rv.plan.leave, gain: rv.plan.gain }).toEqual({ from: undone, leave: merge ? 2 : 1, gain: 0 });
+        expect(outcome(await service.response<ResetRun>(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
+      });
+      expect(gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim()).toBe(parent);
+      expect({ index: index(), files: files() }).toEqual(before);
+      // The changes of the undone commit are staged, with the staged changes of the user.
+      const staged = gitOut(h, f.repo, ["diff", "--cached", "--name-only", "-z", "HEAD"]).split("\0").filter((path) => path !== "");
+      expect(staged.sort()).toEqual(merge ? ["a.txt", "o.txt", "staged.txt"] : ["a.txt", "e.txt", "staged.txt"]);
+      expect(gitOut(h, f.repo, ["show", ":a.txt"])).toBe("a staged\n");
+      expect(gitOut(h, f.repo, ["cat-file", "-t", undone]).trim()).toBe("commit");
+    }
+  }, TIMEOUT_MS);
+
   // A tracking ref makes the second review stage four reads: three counts and the force note count.
   function tracked(h: GitHost, name: string): Fixture {
     const f = build(h, name);

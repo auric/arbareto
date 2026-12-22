@@ -12,6 +12,7 @@ import { ActionMenu, type ActionGroup, type ActionItem } from "../components/act
 import { IconButton } from "../components/icon-button";
 import { Button } from "../components/ui/button";
 import { RunningTooltip } from "../components/running-tooltip";
+import { TextTooltip } from "../components/text-tooltip";
 import { matches } from "../components/switcher-popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { KEYS, scopedAction, type ScopedAction } from "../keyboard/shortcuts";
@@ -123,6 +124,8 @@ export type ChangesPaneProps = {
   sideBySide?: boolean;
   /** The T202 file controls. The stage bar between Changes and Staged holds them. */
   stageBar?: ReactNode;
+  /** The height of the taller Changes or Staged heading in a file band, with the horizontal scrollbar of its list. The heading grows when its buttons do not fit on one line. */
+  onListHeading?(height: number): void;
   /** The fixed row height in DIPs (plan.md density table). */
   rowHeight?: number;
   /** Data-model §14: the layout and the Untracked state of the window session. Without them, the pane keeps its own. */
@@ -723,19 +726,47 @@ export function ChangesPane(props: ChangesPaneProps) {
   const untrackedCount = changes.find((r) => r.kind === "section")?.count ?? 0;
 
   // Splitter between Changes and Staged: the Staged size in DIPs, measured from the pane, for the window session.
-  const [stagedSize, setStagedSize] = useState<number | null>(null);
+  // A height is no width, so the lane and the file band keep one size each.
+  const [stagedSizes, setStagedSizes] = useState<{ lane?: number; band?: number }>({});
+  const axis = sideBySide ? "band" : "lane";
   const [box, setBox] = useState(0);
+  // Without a user size, the two lists share the room beside the stage bar equally.
+  const bar = useRef<HTMLDivElement>(null);
+  const [barSize, setBarSize] = useState(0);
+  const hasBar = stageBar !== undefined && stageBar !== null;
   useLayoutEffect(() => {
     const element = body.current;
     if (element === null || typeof ResizeObserver === "undefined") return;
-    const measure = () => setBox(sideBySide ? element.clientWidth : element.clientHeight);
+    const measure = () => {
+      setBox(sideBySide ? element.clientWidth : element.clientHeight);
+      setBarSize((sideBySide ? bar.current?.offsetWidth : bar.current?.offsetHeight) ?? 0);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    if (bar.current !== null) observer.observe(bar.current);
     return () => observer.disconnect();
-  }, [sideBySide]);
+  }, [sideBySide, hasBar]);
   const minPane = rowHeight * 3;
-  const staged = stagedSize ?? Math.round(box / 2);
+  const staged = stagedSizes[axis] === undefined ? Math.round((box - barSize) / 2) : Math.min(stagedSizes[axis], box - barSize - minPane);
+  const splits = box - barSize > minPane * 2;
+  const headings = useRef<Partial<Record<"changes" | "staged", HTMLElement | null>>>({});
+  const [headingHeight, setHeadingHeight] = useState(0);
+  const { onListHeading } = props;
+  useLayoutEffect(() => {
+    const boxes = [headings.current.changes, headings.current.staged].filter((e) => e != null);
+    if (!sideBySide || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      // A button wider than its list gives the section a horizontal scrollbar. The scrollbar takes height from the rows, as the heading does.
+      const height = Math.max(...boxes.map((e) => e.getBoundingClientRect().height + e.parentElement!.offsetHeight - e.parentElement!.clientHeight));
+      setHeadingHeight(height);
+      onListHeading?.(height);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const e of boxes) observer.observe(e);
+    return () => observer.disconnect();
+  }, [sideBySide, onListHeading]);
 
   // The no-match line shows only when no hidden row can match: a collapsed Untracked section creates no rows (spec FR-030).
   const collapsed = rows.changes.some((r) => r.kind === "section" && !r.expanded);
@@ -771,11 +802,18 @@ export function ChangesPane(props: ChangesPaneProps) {
         {noMatch ? NO_FILE_MATCH : null}
       </p>
       <div ref={body} data-slot="changes-pane" className={`flex min-h-0 flex-1 ${sideBySide ? "flex-row" : "flex-col"}`}>
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+        {/* A visible reason can overflow the section. The stable gutter then keeps the width that the measured heading depends on. */}
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto has-[[data-slot=files-reason]:not([hidden])]:[scrollbar-gutter:stable]">
           {conflictedCount === 0 ? null : (
             // Plan D15 "Conflict guidance": always expanded, with no collapse control and no layout buttons.
-            <section data-section="conflicted" tabIndex={-1} className="flex max-h-[40%] min-h-0 shrink-0 flex-col border-b border-divider">
-              <ListHeading level={2} label="Conflicted" count={conflictedCount} rowHeight={rowHeight} />
+            // In a file band, the group takes one to three rows and its border (profiles.ts `conflictedGroup`). It shrinks before the three Changes rows do.
+            <section
+              data-section="conflicted"
+              tabIndex={-1}
+              className={`flex min-h-0 shrink-0 flex-col border-b border-divider ${sideBySide ? "" : "max-h-[40%]"}`}
+              style={sideBySide ? { maxHeight: `clamp(var(--h-pane-heading) + ${rowHeight + 1}px, 100% - max(var(--h-pane-heading), ${headingHeight}px) - ${3 * rowHeight}px, var(--h-pane-heading) + ${3 * rowHeight + 1}px)` } : undefined}
+            >
+              <ListHeading level={2} label="Conflicted" count={conflictedCount} rowHeight={rowHeight} oneLine={sideBySide} />
               <TreeList {...listProps("conflicted")} label="Conflicted" layout="flat" cut={false} untrackedCount={0} section={null} fit />
             </section>
           )}
@@ -794,7 +832,7 @@ export function ChangesPane(props: ChangesPaneProps) {
               {files.reason}
             </span>
           )}
-          <ListHeading level={2} label="Changes" count={working} rowHeight={rowHeight}>
+          <ListHeading level={2} label="Changes" count={working} rowHeight={rowHeight} oneLine={sideBySide} boxRef={(e) => void (headings.current.changes = e)}>
             {files === undefined ? null : (
               <>
                 {changesMarks !== null && changesMarks.size > 1 ? (
@@ -837,30 +875,30 @@ export function ChangesPane(props: ChangesPaneProps) {
           )}
           <TreeList {...listProps("changes")} label="Changes" describedBy={helpId} layout={layout} cut={files?.cut === true} untrackedCount={untrackedCount} section={{ reason: untrackedReason, reasonId: untrackedReasonId, quiet }} />
         </section>
-        {stageBar === undefined || stageBar === null ? null : (
+        {!hasBar ? null : (
           // plan.md "Section minima": one row-button row. In a file band, the bar stands between the two lists.
-          <div className={`flex shrink-0 gap-2 border-divider px-2 ${sideBySide ? "flex-col justify-center border-l" : "items-center border-t"}`} style={{ minHeight: "var(--h-stage-bar)" }}>
+          <div ref={bar} className={`flex shrink-0 gap-2 border-divider px-2 ${sideBySide ? "flex-col justify-center border-l" : "items-center border-t"}`} style={{ minHeight: "var(--h-stage-bar)" }}>
             {stageBar}
           </div>
         )}
-        {box > minPane * 2 ? (
+        {splits ? (
           <Splitter
             label="Resize Changes and Staged"
             orientation={sideBySide ? "vertical" : "horizontal"}
             value={staged}
             min={minPane}
-            max={box - minPane}
+            max={box - barSize - minPane}
             reverse
-            onChange={setStagedSize}
+            onChange={(size) => setStagedSizes((sizes) => ({ ...sizes, [axis]: size }))}
           />
         ) : null}
         <section
           data-section="staged"
           tabIndex={-1}
-          className={`flex min-h-0 min-w-0 flex-col overflow-y-auto border-divider ${sideBySide ? "border-l" : "border-t"} ${box > minPane * 2 ? "shrink-0" : "flex-1"}`}
-          style={box > minPane * 2 ? { flexBasis: staged } : undefined}
+          className={`flex min-h-0 min-w-0 flex-col overflow-y-auto border-divider ${sideBySide ? "border-l" : "border-t"} ${splits ? "shrink-0" : "flex-1"}`}
+          style={splits ? { flexBasis: staged } : undefined}
         >
-          <ListHeading level={2} label="Staged" count={stagedCount} rowHeight={rowHeight}>
+          <ListHeading level={2} label="Staged" count={stagedCount} rowHeight={rowHeight} oneLine={sideBySide} boxRef={(e) => void (headings.current.staged = e)}>
             {files === undefined ? null : (
               <>
                 {stagedMarks !== null && stagedMarks.size > 1 ? (
@@ -897,15 +935,24 @@ export function ChangesPane(props: ChangesPaneProps) {
   );
 }
 
-function ListHeading({ level, label, count, rowHeight, children }: { level: 2 | 3; label: string; count: number; rowHeight: number; children?: ReactNode }) {
+type ListHeadingProps = { level: 2 | 3; label: string; count: number; rowHeight: number; oneLine: boolean; boxRef?: Ref<HTMLDivElement>; children?: ReactNode };
+
+/** `oneLine`: the name gives way to the buttons down to two characters with an ellipsis, and its tooltip gives the full name. The buttons take the width first. They wrap beside the name, and a visible reason puts them below it. */
+function ListHeading({ level, label, count, rowHeight, oneLine, boxRef, children }: ListHeadingProps) {
   const Heading = level === 2 ? "h2" : "h3";
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-2 px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
-      <Heading tabIndex={-1} data-list-heading={label} className="flex items-center gap-2 font-semibold" style={{ minHeight: rowHeight }}>
-        <span>{label}</span>
+    <div ref={boxRef} className="flex shrink-0 flex-wrap items-center gap-x-2 px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
+      <Heading tabIndex={-1} data-list-heading={label} className={`flex items-center gap-2 font-semibold ${oneLine ? "flex-1" : ""}`} style={{ minHeight: rowHeight }}>
+        {oneLine ? (
+          <TextTooltip text={label}>
+            <span className="w-[2ch] max-w-max grow truncate">{label}</span>
+          </TextTooltip>
+        ) : (
+          <span>{label}</span>
+        )}
         <span className="num text-muted-text">{formatCount(count)}</span>
       </Heading>
-      <span className="ml-auto flex flex-wrap items-center gap-1">{children}</span>
+      <span className={`ml-auto flex flex-wrap items-center gap-1 ${oneLine ? "max-w-max grow-[9999] basis-[min-content] justify-end has-[[data-slot=files-reason]:not([hidden])]:max-w-none has-[[data-slot=files-reason]:not([hidden])]:basis-full" : ""}`}>{children}</span>
     </div>
   );
 }
@@ -1243,7 +1290,8 @@ const Row = memo(function Row({ row, list, layout, sectionReason, sectionReasonI
       className="invisible group-hover:visible group-focus:visible group-focus-within:visible"
       onClick={(event) => {
         event.stopPropagation();
-        onRowAction();
+        // After click 1, the next row can be under the pointer. Click 2 of a double click does nothing.
+        if (event.detail < 2) onRowAction();
       }}
     />
   );
@@ -1348,7 +1396,7 @@ const Row = memo(function Row({ row, list, layout, sectionReason, sectionReasonI
       ) : (
         letterMark
       )}
-      {rowButton(`${ROW_LABEL[direction]} ${name}`, direction === "unstage" ? MinusSignIcon : PlusSignIcon, direction === "resolve" ? null : (stageReason?.text ?? null), stageReason?.id)}
+      {rowButton(`${ROW_LABEL[direction]} ${name}`, ROW_ICON[direction], direction === "resolve" ? null : (stageReason?.text ?? null), stageReason?.id)}
     </div>
   );
 });

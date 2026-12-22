@@ -188,6 +188,7 @@
     "tests/contracts/read-scheduler.test.ts",
     "tests/contracts/rebase-contracts.test.ts",
     "tests/contracts/rebase-editor-program.test.ts",
+    "tests/contracts/rebase-shell-contract.test.ts",
     "tests/contracts/rebase-todo-model.test.ts",
     "tests/contracts/remedy-command.test.ts",
     "tests/contracts/remote-delete-contract.test.ts",

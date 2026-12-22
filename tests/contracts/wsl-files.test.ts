@@ -201,6 +201,23 @@ describe("native runner wslFiles", () => {
     expect(await result).toEqual(results);
   });
 
+  // Feature 023 contract Δ6.
+  test("a plan write and a plan removal take only the results of their mode", async () => {
+    const planId = id();
+    const write = { mode: "rebasePlan", planId, files: [{ name: "id", bytes: "" }, { name: "todo", bytes: "" }] };
+    const remove = { mode: "rebasePlanRemove", planId };
+    for (const [fields, kind, other] of [[write, "written", "removed"], [remove, "removed", "written"], [remove, "absent", "written"]] as const) {
+      const c = channel();
+      const result = c.runner.wslFiles(call(fields), SIGNAL);
+      expect(c.last("wslFiles")).toMatchObject(fields);
+      expect(c.reply({ type: "wslFiles", callId: c.last("wslFiles").callId, results: [{ kind }] })).toBe(true);
+      expect(await result).toEqual([{ kind }]);
+      const wrong = c.runner.wslFiles(call(fields), SIGNAL);
+      expect(c.reply({ type: "wslFiles", callId: c.last("wslFiles").callId, results: [{ kind: other }] })).toBe(false);
+      await expect(wrong).rejects.toMatchObject({ code: "PROCESS_OWNERSHIP_FAILED" });
+    }
+  });
+
   test.each([
     ["a count that differs from the entry count", { mode: "digest", bound: "COMPARED_RAW_VERSION_BYTES", files: [entry()] }, [{ kind: "absent" }, { kind: "absent" }]],
     ["a kind of another mode", { mode: "lock", bound: "MUTATION_RAW_INDEX_BYTES", token: TOKEN }, [{ kind: "published", size: 1, sha256: HEX }]],

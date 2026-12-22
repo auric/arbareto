@@ -44,6 +44,7 @@ use crate::jobs::Supervisor;
 use crate::process_requests::{
     BOOTSTRAP_DEADLINE_MS, Code, Destination, encode_base64, is_identifier,
 };
+use crate::rebase_plan;
 use crate::schema::process_reply::{
     FileFactErrorCode, FileFactFileBound, FileFactFileBytes, FileFactLinkTag, FileFactLinkTarget,
     FileFactsReplyFactsItem as Fact, IdentityRefusedReason, WslExit,
@@ -82,6 +83,8 @@ pub struct Texts {
     pub file_facts: String,
     /// Contract §6 "WSL file work": the Perl `wslFiles` text.
     pub wsl_files: String,
+    /// Feature 023 contract Δ6: the Perl text of the `wslFiles` modes `rebasePlan` and `rebasePlanRemove`.
+    pub rebase_plan: String,
     /// Feature 002 contract Δ3 "Matching probe": the `/bin/sh` probe text with the Git path and the probe arguments.
     pub matching_probe: String,
     /// Feature 005 contract Δ11: the `/bin/sh` text of the two-phase `submoduleWork` script.
@@ -113,6 +116,7 @@ pub fn texts() -> &'static Texts {
             canonical: text("canonical"),
             file_facts: perl("fileFacts"),
             wsl_files: perl("wslFiles"),
+            rebase_plan: perl("rebasePlan"),
             matching_probe: text("matchingProbe"),
             submodule_work: text("submoduleWork"),
         }
@@ -383,6 +387,8 @@ pub enum Mode {
     Difftool,
     /// Feature 027 contract Δ6: `GCM_INTERACTIVE=never SSH_ASKPASS_REQUIRE=never`.
     Background,
+    /// Feature 023 plan.md D11: only `rebase_command` runs it, with the plan ID before the program.
+    Rebase,
 }
 
 impl Mode {
@@ -398,6 +404,7 @@ impl Mode {
             Mode::Mergetool => "mergetool",
             Mode::Difftool => "difftool",
             Mode::Background => "background",
+            Mode::Rebase => "rebase",
         }
     }
 }
@@ -533,6 +540,7 @@ pub fn git_command(
     if first != "--no-lazy-fetch"
         || !directory.starts_with('/')
         || (index.is_some() && mode != Mode::Mutation)
+        || mode == Mode::Rebase
     {
         return Err(INVALID);
     }
@@ -544,6 +552,37 @@ pub fn git_command(
         unit,
         index,
         &installation.git,
+        &git,
+        base,
+        stdin,
+    ))
+}
+
+/// Feature 023 plan.md D11, D13: a Git process with the policy `rebase`. The wrapper takes the plan ID before the program.
+/// It derives the plan folder in the distro, because the shell has no fact of the distro `$HOME`.
+pub fn rebase_command(
+    installation: &Installation,
+    unit: &str,
+    plan_id: &str,
+    directory: &str,
+    arguments: &[String],
+    base: &[(OsString, OsString)],
+    stdin: Stdin,
+) -> Result<Command, Code> {
+    let [first, rest @ ..] = arguments else {
+        return Err(INVALID);
+    };
+    if first != "--no-lazy-fetch" || !directory.starts_with('/') || !is_identifier(plan_id) {
+        return Err(INVALID);
+    }
+    let mut git = strings(&[&installation.git, "--no-lazy-fetch", "-C", directory]);
+    git.extend(rest.iter().cloned());
+    Ok(wrapped(
+        installation,
+        Mode::Rebase,
+        unit,
+        None,
+        plan_id,
         &git,
         base,
         stdin,
@@ -1493,6 +1532,8 @@ pub struct FilesRequest {
     pub fields: Vec<String>,
     /// `indexDigest` with `sharedIndex`: the result holds a shared part.
     pub shared: bool,
+    /// Feature 023 contract Δ6: the plan files of `rebasePlan`, without `editor.sh`. `fields` holds the plan ID.
+    pub files: Vec<(String, Vec<u8>)>,
 }
 
 /// The Perl text through the wrapper in `probe` mode. The arguments are the mode, the three Linux roots, the approved Git, and the approved `sha256sum`.
@@ -1504,6 +1545,9 @@ pub fn wsl_files_command(
     request: &FilesRequest,
     base: &[(OsString, OsString)],
 ) -> Command {
+    if matches!(request.mode, "rebasePlan" | "rebasePlanRemove") {
+        return plan_command(installation, unit, request, base);
+    }
     let mut tokens = vec![request.bound.bytes().to_string()];
     for entry in &request.entries {
         tokens.push(entry.root.to_string());
@@ -1527,6 +1571,46 @@ pub fn wsl_files_command(
         None,
         PERL,
         &arguments,
+        base,
+        Stdin::Bytes(input),
+    )
+}
+
+/// Feature 023 contract Δ6: the `rebasePlan` text through the wrapper in `probe` mode. The one argument is the mode.
+/// Stdin holds the plan ID. For a write, the file count follows, then the name, the size, and the raw bytes of each file.
+/// The first file is `editor.sh` of the shell.
+fn plan_command(
+    installation: &Installation,
+    unit: &str,
+    request: &FilesRequest,
+    base: &[(OsString, OsString)],
+) -> Command {
+    let mut input = Vec::new();
+    let mut token = |text: &str, raw: &[u8]| {
+        input.extend_from_slice(text.as_bytes());
+        input.push(0);
+        input.extend_from_slice(raw);
+    };
+    for field in &request.fields {
+        token(field, b"");
+    }
+    if request.mode == "rebasePlan" {
+        token(&(request.files.len() + 1).to_string(), b"");
+        token(rebase_plan::PROGRAM, b"");
+        let program = rebase_plan::program().as_bytes();
+        token(&program.len().to_string(), program);
+        for (name, bytes) in &request.files {
+            token(name, b"");
+            token(&bytes.len().to_string(), bytes);
+        }
+    }
+    wrapped(
+        installation,
+        Mode::Probe,
+        unit,
+        None,
+        PERL,
+        &strings(&["-e", &texts().rebase_plan, "--", request.mode]),
         base,
         Stdin::Bytes(input),
     )
@@ -1702,6 +1786,9 @@ fn files_result(records: &mut Records, request: &FilesRequest, at: usize) -> Opt
         ("tool", "toolFile") => Some(FileResult::ToolFile {
             regular: records.flag()?,
         }),
+        ("rebasePlan", "written") => Some(FileResult::Written),
+        ("rebasePlanRemove", "removed") => Some(FileResult::Removed),
+        ("rebasePlanRemove", "absent") => Some(FileResult::Absent),
         (_, "error") => error_result(records, 0),
         _ => None,
     }
@@ -4226,6 +4313,67 @@ mod tests {
                 Some(INVALID)
             );
         }
+    }
+
+    /// Feature 023 plan.md D11: the wrapper takes the plan ID and derives the folder in the distro, because the shell does not know `$HOME`.
+    #[test]
+    fn a_rebase_command_passes_a_checked_plan_id_before_git_and_no_other_command_uses_the_mode() {
+        let arguments = strings(&["--no-lazy-fetch", "rebase", "--continue"]);
+        let rebase = |plan: &str, directory: &str, arguments: &[String]| {
+            rebase_command(
+                &installation(),
+                "arbareto-op-3.scope",
+                plan,
+                directory,
+                arguments,
+                &base(),
+                Stdin::Closed,
+            )
+        };
+        let command = rebase(OPERATION, "/r", &arguments).expect("command");
+        assert_eq!(command.arguments[10], "rebase");
+        assert_eq!(command.arguments[11], "", "no index");
+        assert_eq!(
+            command.arguments[16..],
+            strings(&[
+                OPERATION,
+                "/usr/local/bin/git",
+                "--no-lazy-fetch",
+                "-C",
+                "/r",
+                "rebase",
+                "--continue"
+            ])
+        );
+        let upper = OPERATION.to_uppercase();
+        let (nul, newline) = (format!("{OPERATION}\0"), format!("{OPERATION}\n"));
+        let (up, slash) = (format!("../{OPERATION}"), format!("{OPERATION}/.."));
+        let absolute = format!("/home/u/.local/state/arbareto/rebase-plans/{OPERATION}");
+        for plan in [
+            "", "..", "-x", &upper, &nul, &newline, &up, &slash, &absolute,
+        ] {
+            assert_eq!(
+                rebase(plan, "/r", &arguments).err(),
+                Some(INVALID),
+                "{plan:?}"
+            );
+        }
+        assert_eq!(rebase(OPERATION, "-x", &arguments).err(), Some(INVALID));
+        assert_eq!(
+            rebase(OPERATION, "/r", &arguments[1..]).err(),
+            Some(INVALID)
+        );
+        let plain = git_command(
+            &installation(),
+            Mode::Rebase,
+            "arbareto-op-3.scope",
+            None,
+            "/r",
+            &arguments,
+            &base(),
+            Stdin::Closed,
+        );
+        assert_eq!(plain.err(), Some(INVALID), "a rebase without a plan");
     }
 
     #[test]

@@ -449,9 +449,10 @@ export function createWorkbench(o: WorkbenchOptions) {
           const stall = trackStall(registry, operationId, report, () => (path !== undefined || args.some(hasUrlUserInfo) ? { text: STEP_REMEDY_TEXT } : stallRemedy(args)));
           let exit: GitExit | null = null;
           let refused: ErrorCode | null = null;
-          const policy = tool ? "mergetool" : path === undefined ? "integrate" : "network";
+          const planId = options.rebasePlan;
+          const policy = planId !== undefined ? "rebase" : tool ? "mergetool" : path === undefined ? "integrate" : "network";
           try {
-            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: policy, ...(options.rebasePlan === undefined ? {} : { rebasePlan: options.rebasePlan }), limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, ...(options.input === undefined ? {} : { input: options.input }), stdout, stderr, signal, onActivity: stall.onActivity });
+            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: policy, ...(planId === undefined ? {} : { planId }), limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, ...(options.input === undefined ? {} : { input: options.input }), stdout, stderr, signal, onActivity: stall.onActivity });
             lastDescendants = exit.activeDescendants ?? 0;
           } catch (error) {
             if (!signal.aborted && !(error instanceof RunnerRefusal)) throw error;

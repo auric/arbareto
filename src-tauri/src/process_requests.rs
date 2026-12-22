@@ -44,6 +44,7 @@ use crate::jobs::{Event, Supervisor, Tracker};
 use crate::network;
 use crate::putty;
 use crate::putty::Program;
+use crate::rebase_plan;
 use crate::reveal;
 use crate::save_as;
 use crate::schema::mutation_request::StartedKind;
@@ -3107,10 +3108,16 @@ impl ProcessRequests {
             _ => (None, None, None),
         };
         // Feature 002 contract Δ6, feature 005 contract Δ6: each fixed script takes one policy.
-        let script = match request {
-            RunGroup::RegisteredOperation { script, .. } => *script,
-            _ => None,
+        let (script, plan_id) = match request {
+            RunGroup::RegisteredOperation {
+                script, plan_id, ..
+            } => (*script, plan_id.as_ref().map(|id| id.as_str())),
+            _ => (None, None),
         };
+        // Feature 023 plan.md D13: the policy `rebase` and a plan ID come only together.
+        if (policy == EnvironmentPolicy::Rebase) != plan_id.is_some() {
+            return Err(INVALID);
+        }
         let script_fits = match script {
             None => true,
             Some(frame::RunRegisteredScript::MatchingProbe) => policy == EnvironmentPolicy::Search,
@@ -3135,6 +3142,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Integrate
                     | EnvironmentPolicy::Mergetool
                     | EnvironmentPolicy::Background
+                    | EnvironmentPolicy::Rebase
             );
         let policy_fits = match kind {
             Kind::Bootstrap(_) => matches!(policy, EnvironmentPolicy::Probe),
@@ -3149,6 +3157,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Mergetool
                     | EnvironmentPolicy::Difftool
                     | EnvironmentPolicy::Background
+                    | EnvironmentPolicy::Rebase
             ),
             Kind::Clone => matches!(policy, EnvironmentPolicy::Remote),
             Kind::GlobalConfig => {
@@ -3230,6 +3239,11 @@ impl ProcessRequests {
                 Some(StartedKind::Sync | StartedKind::Workbench | StartedKind::ApplyFiles)
             ),
             EnvironmentPolicy::Mergetool => started == Some(Mutation::MergeTool),
+            // Feature 023 plan.md D13: the start of an interactive rebase, and the `sync` steps that continue or end it.
+            EnvironmentPolicy::Rebase => {
+                started == Some(Mutation::InteractiveRebase)
+                    || (started_kind == Some(StartedKind::Sync) && !background)
+            }
             _ => true,
         };
         if !started_fits {
@@ -3240,6 +3254,10 @@ impl ProcessRequests {
         } else {
             self.target(&mut state, ids, kind, operation_id)?
         };
+        // Feature 023 T056: `hold` checks only a Windows folder. The WSL plan route opens with T044.
+        if plan_id.is_some() && target.wsl.is_some() {
+            return Err(INVALID);
+        }
         // Feature 005 contract Δ6: the `ignorePreview` context admits only the fixed shadow arrays (plan.md D9, D14).
         if kind == Kind::IgnorePreview && !shadow::fits(&arguments, target.wsl.is_none()) {
             return Err(INVALID);
@@ -3307,17 +3325,22 @@ impl ProcessRequests {
                     &arguments,
                     &input,
                     script,
+                    plan_id,
                 )?;
                 (Some(command), Vec::new(), Vec::new())
             }
             None => {
                 let mut full = self.config.argument_prefix.clone();
                 full.extend(arguments);
+                let plan = plan_id
+                    .map(|id| rebase_plan::folder(&self.config.launch_directory, id).ok_or(INVALID))
+                    .transpose()?;
                 // `git_env` fails only with `INVALID_REQUEST`. It keys its policies by the contract name.
                 let mut environment = child_environment(
                     &policy.to_string(),
                     &self.config.base_environment,
                     index_file.as_deref(),
+                    plan.as_deref(),
                 )
                 .map_err(|_| INVALID)?;
                 // Feature 003 contract Δ6: only a `remote` run on a Windows context gets the PuTTY pair.
@@ -3374,6 +3397,7 @@ impl ProcessRequests {
             unacknowledged: Arc::clone(&unacknowledged),
         });
         let generation = self.current();
+        let plan_id = plan_id.map(str::to_string);
         let wsl = wsl_command.is_some();
         let clone = target
             .clone
@@ -3399,6 +3423,14 @@ impl ProcessRequests {
                 if let Err(code) = me.revalidate(&target, now) {
                     return refused(code);
                 }
+                let held = plan_id.as_deref().map(|id| {
+                    let git_directory = target.git_directory.as_deref().ok_or(INVALID)?;
+                    rebase_plan::hold(&me.config.launch_directory, id, git_directory, &stop.flag)
+                });
+                let plan = match held.transpose() {
+                    Ok(plan) => plan,
+                    Err(code) => return refused(code),
+                };
                 // A stop closes the Job and marks the call closed under the state lock, so no closed Job opens again.
                 let opened = {
                     let state = me.state();
@@ -3492,7 +3524,7 @@ impl ProcessRequests {
                         std::thread::spawn(move || me.read_stream(&run, stream))
                     });
                     let wait = (limits.wait, limits.expiry);
-                    std::thread::spawn(move || me.watch(&run, (process, pid), wait, readers));
+                    std::thread::spawn(move || me.watch(&run, (process, pid), wait, readers, plan));
                     None
                 })
             },
@@ -4532,6 +4564,7 @@ impl ProcessRequests {
         arguments: &[String],
         input: &RunInput,
         script: Option<frame::RunRegisteredScript>,
+        plan_id: Option<&str>,
     ) -> Result<wsl::Command, Code> {
         let mode = match policy {
             EnvironmentPolicy::Probe => wsl::Mode::Probe,
@@ -4544,6 +4577,7 @@ impl ProcessRequests {
             EnvironmentPolicy::Mergetool => wsl::Mode::Mergetool,
             EnvironmentPolicy::Difftool => wsl::Mode::Difftool,
             EnvironmentPolicy::Background => wsl::Mode::Background,
+            EnvironmentPolicy::Rebase => wsl::Mode::Rebase,
         };
         let index = index_file
             .map(|file| wsl::linux_path(file, &installation.distro).ok_or(INVALID))
@@ -4563,6 +4597,17 @@ impl ProcessRequests {
                 return wsl::submodule_work_command(installation, &unit, arguments, base, stdin);
             }
             None => {}
+        }
+        if let Some(plan_id) = plan_id {
+            return wsl::rebase_command(
+                installation,
+                &unit,
+                plan_id,
+                directory,
+                arguments,
+                base,
+                stdin,
+            );
         }
         if let Some(index) = shadow_index {
             return wsl::shadow_command(
@@ -5369,13 +5414,14 @@ impl ProcessRequests {
 
     /// Ends the run at its process handle signal, never at pipe end-of-file (contract §6 "Completion signal").
     /// `limit` is the deadline, or the ceiling of a `network` request. `reason` names it in the exit reply.
-    /// `readers` are the `read_stream` threads of stdout and stderr.
+    /// `readers` are the `read_stream` threads of stdout and stderr. `plan` stays held until the exit reply.
     fn watch(
         &self,
         run: &Run,
         (process, pid): (Arc<Owned>, u32),
         (limit, reason): (Duration, ExitDeadline),
         readers: [JoinHandle<()>; 2],
+        plan: Option<rebase_plan::Held>,
     ) {
         let mut expired = None;
         if !wait(process.0, limit) {
@@ -5447,6 +5493,8 @@ impl ProcessRequests {
         {
             self.contexts.bind_clone(bootstrap_id);
         }
+        // The service removes the plan folder after the exit reply.
+        drop(plan);
         self.send(run.generation, reply);
     }
 }
@@ -5678,7 +5726,7 @@ struct RunLimits {
 }
 
 /// Each limit within its contract cap. `stallMs` never exists in a bootstrap context (feature 003 contract Δ2).
-/// The `network`, `remote`, and `integrate` policies carry the inactivity limit and the ceiling (feature 003 contract Δ6).
+/// The `network`, `remote`, `integrate`, `background`, and `rebase` policies carry the inactivity limit and the ceiling (feature 003 contract Δ6).
 /// The `mergetool` policy carries only the ceiling, so it has no inactivity limit and no stall notice (feature 004 contract Δ6).
 /// No other policy carries them. typify drops the integer ranges and the `stallMs` const, so this check keeps them.
 /// Feature 008 contract Δ3 and Δ6: `size_rule` marks the `CHECKOUT_TEMP` array of a registered operation. Its deadline has no shell cap,
@@ -5700,6 +5748,7 @@ fn run_limits(
             | EnvironmentPolicy::Remote
             | EnvironmentPolicy::Integrate
             | EnvironmentPolicy::Background
+            | EnvironmentPolicy::Rebase
     );
     match limits {
         Limits::Network(inactivity, ceiling, stall_ms)
@@ -6242,6 +6291,7 @@ pub(crate) mod tests {
         CHILD_PREFIX, CLOSE_BOUND, Fixture, LastIo, Proc, TEST_END, WAIT, ends_by_test, eventually,
         test_exe, wait_file,
     };
+    use crate::rebase_plan::tests::write_plan;
 
     /// The `register` digest of a test Git. The shell checks only its form.
     const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -12673,7 +12723,7 @@ pub(crate) mod tests {
             .find(|p| p.is_file())
     }
 
-    fn find_git() -> Option<PathBuf> {
+    pub(crate) fn find_git() -> Option<PathBuf> {
         let found = std::env::var_os("ARBARETO_TEST_GIT")
             .map(PathBuf::from)
             .filter(|p| p.is_file())
@@ -14506,6 +14556,343 @@ pub(crate) mod tests {
         assert_eq!(exit["deadline"], "ceiling", "{exit}");
         assert_eq!(exit["exitCode"], Value::Null);
         assert!(at.duration_since(sent) >= Duration::from_millis(1000));
+    }
+
+    fn rebase_body(
+        call: &str,
+        operation: &str,
+        workspace: &Workspace,
+        mode: &[&str],
+        plan: &str,
+    ) -> Value {
+        let limits = network_limits(30_000, 60_000);
+        let mut body = run_body(call, operation, workspace, mode, "rebase", limits);
+        body["planId"] = json!(plan);
+        body
+    }
+
+    fn rebase_plan_of(harness: &Harness, workspace: &Workspace, id: &str) -> PathBuf {
+        let git_directory = workspace.worktree.join(".git");
+        write_plan(
+            &harness.fixture.path("launch"),
+            id,
+            git_directory.to_str().expect("path"),
+        )
+    }
+
+    /// Feature 023 plan.md D13: the child gets the plan folder of the shell and the fixed editor values.
+    /// The plan stays held while Git runs, and it is free at the `exit` reply, because the service then removes it.
+    #[test]
+    fn a_rebase_run_gets_the_plan_folder_and_holds_it_until_the_exit() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let (operation, id) = (uuid(), uuid());
+        harness.started_as(&operation, Mutation::InteractiveRebase, &workspace);
+        let plan = rebase_plan_of(&harness, &workspace, &id);
+        let names = [
+            "env",
+            "ARBARETO_REBASE_PLAN",
+            "GIT_EDITOR",
+            "GIT_SEQUENCE_EDITOR",
+            "GIT_TERMINAL_PROMPT",
+        ];
+        let call = uuid();
+        harness.send(rebase_body(&call, &operation, &workspace, &names, &id));
+        let line = harness.output_line(&call, "stdout", "ENV");
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).expect("ENV JSON"),
+            json!({
+                "ARBARETO_REBASE_PLAN": plan.to_str().expect("path").replace('\\', "/"),
+                "GIT_EDITOR": r#"sh "$ARBARETO_REBASE_PLAN/editor.sh" message"#,
+                "GIT_SEQUENCE_EDITOR": r#"sh "$ARBARETO_REBASE_PLAN/editor.sh" todo"#,
+                "GIT_TERMINAL_PROMPT": "0",
+            })
+        );
+        assert_eq!(harness.exit(&call, WAIT).expect("exit").1["exitCode"], 0);
+        assert!(plan.join("editor.sh").is_file());
+
+        let call = uuid();
+        harness.send(rebase_body(
+            &call,
+            &operation,
+            &workspace,
+            &["sleep", "60000"],
+            &id,
+        ));
+        harness.output_line(&call, "stdout", "PID");
+        let away = harness.fixture.path("away");
+        assert!(
+            std::fs::rename(&plan, &away).is_err(),
+            "held while Git runs"
+        );
+        harness.send(json!({ "type": "cancel", "callId": call }));
+        harness.exit(&call, WAIT).expect("exit");
+        std::fs::remove_dir_all(&plan).expect("free at the exit reply");
+    }
+
+    /// Feature 023 plan.md D13: `rebase` serves only the action `interactive-rebase` and the kind `sync`.
+    #[test]
+    fn rebase_runs_fit_an_interactive_rebase_and_a_sync_and_nothing_else() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let id = uuid();
+        rebase_plan_of(&harness, &workspace, &id);
+        for (mutation, fits) in [
+            (Mutation::InteractiveRebase, true),
+            (Mutation::Continue, true),
+            (Mutation::Skip, true),
+            (Mutation::Abort, true),
+            (Mutation::BackgroundFetch, false),
+            (Mutation::Rebase, false),
+            (Mutation::MergeTool, false),
+            (Mutation::StageFiles, false),
+            (Mutation::Commit, false),
+        ] {
+            let (call, operation) = (uuid(), uuid());
+            harness.started_as(&operation, mutation, &workspace);
+            harness.send(rebase_body(
+                &call,
+                &operation,
+                &workspace,
+                &["emit", "x", "0"],
+                &id,
+            ));
+            let reply = harness
+                .wait_reply(WAIT, |v| v["callId"] == call && v["type"] != "output")
+                .expect("reply")
+                .1;
+            assert_eq!(
+                reply["type"],
+                if fits { "exit" } else { "refused" },
+                "{mutation:?}"
+            );
+        }
+        let call = uuid();
+        harness.send(rebase_body(
+            &call,
+            &uuid(),
+            &workspace,
+            &["emit", "x", "0"],
+            &id,
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "no started frame"
+        );
+    }
+
+    /// Feature 023 plan.md D13: the frame names a plan only by its ID, and a refused plan starts nothing.
+    #[test]
+    fn a_rebase_run_that_breaks_a_plan_rule_is_refused() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let other = harness.child_workspace("other");
+        let (operation, id, foreign, linked) = (uuid(), uuid(), uuid(), uuid());
+        harness.started_as(&operation, Mutation::InteractiveRebase, &workspace);
+        let plan = rebase_plan_of(&harness, &workspace, &id);
+        rebase_plan_of(&harness, &other, &foreign);
+        assert!(junction(&plan.with_file_name(&linked), &plan), "junction");
+        let candidate = workspace
+            .worktree
+            .join(".git")
+            .join("arbareto-candidate-0001");
+        let policy = |name: &'static str| set("environmentPolicy", json!(name));
+        let read = |name| both(policy(name), set("limits", json!({ "deadlineMs": 30_000 })));
+        let mut cases = vec![
+            ("no planId", remove("planId")),
+            ("integrate with a planId", policy("integrate")),
+            ("remote with a planId", policy("remote")),
+            ("read with a planId", read("read")),
+            ("mutation with a planId", read("mutation")),
+            (
+                "a plan of another repository",
+                set("planId", json!(foreign)),
+            ),
+            ("a missing plan", set("planId", json!(uuid()))),
+            ("a junction as the plan", set("planId", json!(linked))),
+            ("a planId that is no string", set("planId", json!(5))),
+            ("a script", set("script", json!("matchingProbe"))),
+            ("a program field", set("program", json!("C:/evil.exe"))),
+            (
+                "an environment field",
+                set("environment", json!({ "GIT_EDITOR": "evil" })),
+            ),
+            ("the mergetool limits", set("limits", ceiling(1000))),
+            (
+                "a deadline alone",
+                set("limits", json!({ "deadlineMs": 30_000 })),
+            ),
+            (
+                "an index file",
+                both(
+                    set("transactionId", json!(uuid())),
+                    set("indexFile", json!(candidate)),
+                ),
+            ),
+        ];
+        cases.extend(
+            crate::rebase_plan::tests::bad_ids(&id)
+                .into_iter()
+                .map(|bad| ("a bad planId", set("planId", json!(bad)))),
+        );
+        let base = |call: &str| rebase_body(call, &operation, &workspace, &["emit", "x", "0"], &id);
+        expect_refusals(&harness, base, cases, "INVALID_REQUEST");
+        assert!(
+            !plan.join("editor.sh").exists(),
+            "no refused run wrote a program"
+        );
+        let call = uuid();
+        harness.send(base(&call));
+        assert_eq!(harness.exit(&call, WAIT).expect("control").1["exitCode"], 0);
+    }
+
+    /// Feature 023 T056: a WSL repository takes no plan of the Windows side.
+    #[test]
+    fn a_wsl_rebase_run_is_refused_and_starts_nothing() {
+        let wsl = wsl_harness(true);
+        let (git, repository) = wsl_repository(&wsl);
+        let (operation, id, call) = (uuid(), uuid(), uuid());
+        let launch = wsl.harness.fixture.path("launch");
+        write_plan(&launch, &id, &format!(r"{WSL_PATH}\.git"));
+        wsl.harness.requests.tag(
+            &operation,
+            Mutation::InteractiveRebase,
+            crate::bootstrap::PhysicalIdentity::Wsl(wsl::WslIdentity {
+                guid: WSL_GUID.to_string(),
+                file_system_id: "fedc9aa3bd65bc57".to_string(),
+                inode: "4243".to_string(),
+            }),
+        );
+        let before = wsl.host.commands().len();
+        wsl.harness.send(json!({
+            "type": "run", "callId": call, "operationId": operation, "contextKind": "registeredOperation",
+            "gitInstallationId": git, "repositoryId": repository, "arguments": ["--no-lazy-fetch", "rebase", "--continue"],
+            "environmentPolicy": "rebase", "planId": id, "limits": network_limits(30_000, 60_000),
+        }));
+        assert_eq!(wsl.harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        assert_eq!(wsl.host.commands().len(), before);
+    }
+
+    /// Feature 023 contract Δ6: the plan modes send the plan ID and the files. The shell adds `editor.sh` first.
+    #[test]
+    fn the_rebase_plan_modes_run_their_own_text_and_a_file_outside_the_list_is_refused() {
+        let wsl = wsl_harness(true);
+        let (git, repository) = wsl_repository(&wsl);
+        let id = uuid();
+        let message = format!("messages/{}", "b".repeat(40));
+        let write = |files: Value| json!({ "mode": "rebasePlan", "planId": id, "files": files });
+        let file = |name: &str, data: &[u8]| json!({ "name": name, "bytes": encode(data) });
+        let program: Value =
+            serde_json::from_str(include_str!("../../src/contracts/rebase-editor.json"))
+                .expect("JSON");
+        let program: String = program["program"]
+            .as_array()
+            .expect("program")
+            .iter()
+            .map(|line| format!("{}\n", line.as_str().expect("line")))
+            .collect();
+        let mut stdin = format!(
+            "{id}\x003\x00editor.sh\x00{}\x00{program}id\x003\x00a\x00\n{message}\x000\x00",
+            program.len()
+        );
+        for (fields, input, records, expected) in [
+            (
+                write(json!([file("id", b"a\0\n"), file(&message, b"")])),
+                std::mem::take(&mut stdin),
+                "Swritten\0",
+                json!({ "kind": "written" }),
+            ),
+            (
+                json!({ "mode": "rebasePlanRemove", "planId": id }),
+                format!("{id}\x00"),
+                "Sremoved\0",
+                json!({ "kind": "removed" }),
+            ),
+            (
+                json!({ "mode": "rebasePlanRemove", "planId": id }),
+                format!("{id}\x00"),
+                "Sabsent\0",
+                json!({ "kind": "absent" }),
+            ),
+            (
+                json!({ "mode": "rebasePlanRemove", "planId": id }),
+                format!("{id}\x00"),
+                "Swritten\0",
+                json!({ "kind": "error", "component": 0, "code": "other-error" }),
+            ),
+            (
+                write(json!([file("id", b"")])),
+                format!(
+                    "{id}\x002\x00editor.sh\x00{}\x00{program}id\x000\x00",
+                    program.len()
+                ),
+                "Serror\x000\0access-denied\0",
+                json!({ "kind": "error", "component": 0, "code": "access-denied" }),
+            ),
+        ] {
+            wsl.host.push(0, records.as_bytes());
+            let call = uuid();
+            let mode = fields["mode"].as_str().expect("mode").to_string();
+            wsl.harness
+                .send(wsl_files_body(&call, &git, &repository, fields));
+            assert_eq!(wsl.harness.reply(&call)["results"], json!([expected]));
+            let probe = wsl.host.commands().last().expect("Perl text").clone();
+            assert!(probe.arguments.ends_with(&[
+                wsl::texts().rebase_plan.clone(),
+                "--".to_string(),
+                mode
+            ]));
+            assert_eq!(stdin_of(&probe), input.into_bytes());
+        }
+        let before = wsl.host.commands().len();
+        let one = json!([file("id", b"x")]);
+        let mut cases = vec![
+            write(json!([])),
+            write(json!([{ "name": "id", "bytes": "***" }])),
+            write(json!([{ "name": "id", "bytes": "eA==", "path": "/x" }])),
+            write(json!([
+                file("todo", &vec![b'x'; 5 << 20]),
+                file("id", &vec![b'x'; 5 << 20])
+            ])),
+        ];
+        for name in [
+            "editor.sh",
+            "meta.json",
+            "result",
+            "",
+            "..",
+            "../id",
+            "/id",
+            "commands",
+            "commands/..",
+            "messages/x",
+            "id\0",
+            "id\n",
+            "ID",
+        ] {
+            cases.push(write(json!([file(name, b"x")])));
+        }
+        for bad in crate::rebase_plan::tests::bad_ids(&id) {
+            cases.push(json!({ "mode": "rebasePlan", "planId": bad, "files": one }));
+            cases.push(json!({ "mode": "rebasePlanRemove", "planId": bad }));
+        }
+        for fields in cases {
+            let call = uuid();
+            let name = fields.to_string().chars().take(120).collect::<String>();
+            wsl.harness
+                .send(wsl_files_body(&call, &git, &repository, fields));
+            assert_eq!(
+                wsl.harness.reply(&call),
+                refused(&call, "INVALID_REQUEST"),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            wsl.host.commands().len(),
+            before,
+            "no refused request started a process"
+        );
     }
 
     /// Feature 013 plan.md D3: `difftool` takes the `mergetool` limits, the ceiling alone, and no deadline or network limits.

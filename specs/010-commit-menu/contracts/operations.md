@@ -32,7 +32,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
   1. HEAD (`unborn`, `detached`).
   2. `indexState` (`CONFLICTED`).
   3. `cat-file --batch-command` `info <oid>^{commit}` (`UNKNOWN_TARGET`).
-  4. `rev-list --count <target>..HEAD` and `rev-list --count HEAD..<target>`.
+  4. `rev-list --left-right --count HEAD...<target>`: the commits that leave, a TAB, and the commits that arrive. Changed (2026-12-22, T026): one process replaces two. The numbers of this list give the order of the refusals, and a deadline decides first. Reads 4 and 5 start after reads 2 and 3 end, and they run beside `trackedStatus`. At most 4 review reads run at once. Read 7 starts after all other reads end.
   5. `rev-list --count HEAD --not <target> --exclude=<branch> --branches --tags --remotes`.
   6. The force note, then `trackedStatus`.
   7. Hard only: `diff-index --cached -R -z --no-renames --name-status <target> --` and the 004 in-the-way facts (`limit`, `UNTRACKED_IN_WAY`). Note (2026-11-06): the read is `diff-index -R -z --no-renames --name-status <target> --`, without `--cached`, so it compares the target with the working files (plan D4 read 7, research R2 P17). For each ignored folder in the way, `ls-files -z --others --ignored --exclude-standard -- <folders>` runs. A record that ends with `/` and has a `.git` file or folder gives `UNTRACKED_IN_WAY` with that folder path (P18). Note (2026-11-06): `ls-files -z -v` runs at the same time as the listing. Each entry with the tag `h` (assume-unchanged) is a candidate path, as a listed `M` path (P19). A record with another tag than `H`, `S`, `M`, `h`, `s`, or `m` gives `MALFORMED_GIT_OUTPUT`. Changed (2026-12-05, 004 T182): the listing uses `--raw` in place of `--name-status`. A folder at a path where the target records a gitlink is not in the way (plan D4 read 7). Changed (2026-12-05, 004 T182): the listing also passes `--ignore-submodules=dirty`, because a `submodule.<name>.ignore` value dropped the gitlink record (004 research R4).
@@ -57,6 +57,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ### `runWorkbench` (004 Δ3)
 
 - Every action: the frame's full observation again. A difference gives `STALE_REVIEW`. Then the step. Then a fresh `observe` and the outcome mapping of data-model §4.
+  - Accepted (2026-12-23, T026): Mixed and Hard run the index comparison (`diff-index --cached --quiet <target> --`) beside the other reads after the reset. A deadline of this comparison closes the reads that still run. Then the outcome is `unknown`, and the result names no head, no refs, and no tracked changes. Before, a run with another ref change gave `failed-with-effects` there, because it did not start the comparison. This case never reports a false success.
 - Steps:
   - `reset`: `[L, "reset", "--quiet", "--no-recurse-submodules", "--<mode>", oid, "--"]`.
   - `create-tag` lightweight: `[L, "tag", "--end-of-options", name, oid]`.

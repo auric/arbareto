@@ -285,11 +285,6 @@ export function assumedArgs(): string[] {
   return read("ls-files", "-z", "-v");
 }
 
-// Plan.md D4 read 4: the commits that arrive. `rewrittenCountArgs` gives the commits that leave.
-export function gainCountArgs(target: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", `HEAD..${oid(target, objectFormat)}`);
-}
-
 // Plan.md D4 read 4: the commits that leave and that no other branch, tag, or remote-tracking ref holds. The `--exclude` pattern is literal, as in `unmergedCountArgs`.
 export function reflogOnlyCountArgs(target: string, branch: string, objectFormat: ObjectFormat): string[] {
   branchRef(branch);

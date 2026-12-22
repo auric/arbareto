@@ -7,9 +7,8 @@ import type { z } from "zod";
 import type { ReadGitSettingsResult } from "../../../contracts/envelope";
 import { codeText, OutputTail, unknownFormText, unknownReadText } from "../../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../../bridge";
-import { RUNNING_REASON } from "../../components/running-tooltip";
+import { RUNNING_REASON, RunningTooltip } from "../../components/running-tooltip";
 import { matches } from "../../components/switcher-popover";
-import { TextTooltip } from "../../components/text-tooltip";
 import { Button } from "../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { KEYS } from "../../keyboard/shortcuts";
@@ -57,6 +56,11 @@ export type GitSettingsProps = {
 
 const own = (value: ConfigValue, scope: Writable): ConfigEntry | undefined => value.scopes[scope][0];
 const writable = (scope: Scope): scope is Writable => scope === "local" || scope === "global";
+/** A value equal to the read is no change. */
+const isStored = (value: ConfigValue, scope: Writable, next: string | null) => {
+  const entry = own(value, scope);
+  return entry === undefined ? next === null : next === entry.value;
+};
 type PlanChange = { key: string; earlier: { origin: string; value: string | null } | null };
 // Contract Δ3: a `config-save` plan change holds `key` and `earlier`.
 const isPlanChange = (c: unknown): c is PlanChange =>
@@ -66,8 +70,10 @@ const isPlanChange = (c: unknown): c is PlanChange =>
 export function useGitSettings({ bridge, target, operationRunning, onOperation, onEnded }: GitSettingsProps) {
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [pending, setPending] = useState<Record<Writable, Pending>>({ local: {}, global: {} });
-  const [message, setMessage] = useState<{ scope: Writable; text: ReactNode } | null>(null);
+  const [messages, setMessages] = useState<Record<Writable, ReactNode>>({ local: null, global: null });
   const [saving, setSaving] = useState(false);
+  /** The changes of the running save. */
+  const sent = useRef<{ scope: Writable; values: Pending } | null>(null);
   // Cancel and a repository switch remount the rows, so a row drops its local state, such as an open Custom field.
   // A new read keeps the rows, because a remount drops the focus to `body`, out of reach of Ctrl+S and Escape.
   const [epoch, setEpoch] = useState(0);
@@ -94,28 +100,29 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     owner.current = repositoryId;
     setRead({ state: "loading" });
     setPending({ local: {}, global: {} });
-    setMessage(null);
+    sent.current = null;
+    setMessages({ local: null, global: null });
     setSaving(false);
     setEpoch((e) => e + 1);
   }, [repositoryId]);
 
   function change(scope: Writable, value: ConfigValue, next: string | null) {
-    const entry = own(value, scope);
+    // A running save makes the read old for its keys.
+    const inFlight = sent.current?.scope === scope && value.key in sent.current.values;
     setPending((p) => {
       const scoped = { ...p[scope] };
-      // A value equal to the read is no change.
-      if (entry === undefined ? next === null : next === entry.value) delete scoped[value.key];
+      if (!inFlight && isStored(value, scope, next)) delete scoped[value.key];
       else scoped[value.key] = next;
       return { ...p, [scope]: scoped };
     });
   }
   const cancel = (scope: Writable) => {
     setPending((p) => ({ ...p, [scope]: {} }));
-    setMessage(null);
+    setMessages((m) => ({ ...m, [scope]: null }));
     setEpoch((e) => e + 1);
   };
 
-  const clearMessage = useCallback((scope: Scope) => setMessage((m) => (m?.scope === scope ? null : m)), []);
+  const clearMessage = useCallback((scope: Scope) => writable(scope) && setMessages((m) => ({ ...m, [scope]: null })), []);
 
   async function save(scope: Writable) {
     if (target === null || repositoryId === null || read.state !== "loaded" || saving || operationRunning) return;
@@ -124,8 +131,24 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     const changes = Object.entries(scoped).map(([key, value]) => ({ key, value }));
     if (changes.length === 0) return;
     setSaving(true);
-    setMessage(null);
-    const say = (text: ReactNode) => setMessage({ scope, text });
+    sent.current = { scope, values: scoped };
+    const say = (text: ReactNode) => setMessages((m) => ({ ...m, [scope]: text }));
+    say(null);
+    // The user can type while the save runs. Only a written key that still holds the sent value leaves the changes.
+    const settle = (written: (key: string) => boolean = () => false) => {
+      setSaving(false);
+      sent.current = null;
+      setPending((p) => ({
+        ...p,
+        [scope]: Object.fromEntries(
+          Object.entries(p[scope]).filter(([key, value]) => {
+            if (!(key in scoped)) return true;
+            if (written(key)) return value !== scoped[key];
+            return !isStored(shown.values.find((v) => v.key === key)!, scope, value);
+          }),
+        ),
+      }));
+    };
     // A reply that arrives after a repository switch belongs to the earlier repository, so it sets no state.
     const moved = () => owner.current !== repositoryId;
     const review = await bridge.reviewWorkbench(target, { action: "config-save", scope, changes });
@@ -133,7 +156,7 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     const reviewed = isObject(review.result) ? review.result : {};
     const token = review.state === "succeeded" && typeof reviewed.workbenchToken === "string" ? reviewed.workbenchToken : null;
     if (token === null) {
-      setSaving(false);
+      settle();
       const reason = typeof reviewed.reason === "string" ? reviewed.reason : null;
       // Contract Δ6: the service refuses each sent proxy value with an `@`. Without one, the stored value is the cause.
       const credentials = scoped["http.proxy"]?.includes("@") ? TEXTS.proxyRefused : TEXTS.readOnly["credentials-in-value"]();
@@ -145,7 +168,7 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     const plan = isObject(reviewed.plan) && Array.isArray(reviewed.plan.changes) ? (reviewed.plan.changes as unknown[]) : null;
     // Plan D15 "Malformed result": without the plan changes of known form, the earlier check has no input.
     if (plan === null || !plan.every(isPlanChange)) {
-      setSaving(false);
+      settle();
       say(unknownFormText(TEXTS.save));
       reload();
       return;
@@ -156,7 +179,7 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
       return c.earlier === null ? entry === undefined : entry !== undefined && entry.origin === c.earlier.origin && entry.value === c.earlier.value;
     });
     if (!same) {
-      setSaving(false);
+      settle();
       say(TEXTS.changedOutside);
       reload();
       return;
@@ -169,14 +192,13 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     );
     onEnded(response);
     if (moved()) return;
-    setSaving(false);
     const result = isObject(response.result) ? response.result : {};
     const written = new Set(Array.isArray(result.written) ? (result.written as string[]) : []);
     const failed = isObject(result.failed) && typeof result.failed.key === "string" ? (result.failed as { key: string; exitCode: number | null; reason?: string }) : null;
     const stale = typeof result.stale === "string" ? result.stale : null;
     const tail = typeof result.outputTail === "string" && result.outputTail !== "" ? result.outputTail : null;
     const done = response.state === "succeeded" && failed === null && stale === null;
-    setPending((p) => ({ ...p, [scope]: done ? {} : Object.fromEntries(Object.entries(p[scope]).filter(([key]) => !written.has(key))) }));
+    settle((key) => done || written.has(key));
     if (done) say(TEXTS.saved);
     else if (response.code === "STALE_REVIEW") say(TEXTS.staleReview);
     else
@@ -191,7 +213,7 @@ export function useGitSettings({ bridge, target, operationRunning, onOperation, 
     reload();
   }
 
-  return { read, pending, message, saving, operationRunning, epoch, change, cancel, clearMessage, save };
+  return { read, pending, messages, saving, operationRunning, epoch, change, cancel, clearMessage, save };
 }
 export type GitSettingsState = ReturnType<typeof useGitSettings>;
 
@@ -434,7 +456,11 @@ function KeyRow({ value, scope, files, pending, wslDistro, onChange }: { value: 
     body = (
       <>
         {reason === "multi-value" || reason === "unreadable-value" ? <Entries entries={entries} /> : null}
-        {control}
+        {control === null ? null : (
+          <div ref={toPage} className="contents">
+            {control}
+          </div>
+        )}
         {reason === null ? null : <span id={reasonId} className="text-warning">{reason === "multi-value" ? TEXTS.readOnly[reason](value.key) : reason === "included" ? TEXTS.readOnly.included(entry?.origin ?? "") : TEXTS.readOnly[reason]()}</span>}
         {value.key in pending ? (
           <span>
@@ -484,9 +510,9 @@ function pageValues(name: string, values: readonly ConfigValue[]): ConfigValue[]
 
 /** One Git configuration page in the selected scope, with the pending changes and Save (FR-064, FR-065). */
 export function GitPage({ name, scope, query, settings, wslDistro }: { name: string; scope: Scope; query: string; settings: GitSettingsState; wslDistro: string | null }) {
-  const { read, pending, message, epoch, change, clearMessage } = settings;
+  const { read, pending, messages, epoch, change, clearMessage } = settings;
   // A message goes away with the page or the scope that showed it. A late result waits for its own scope.
-  useEffect(() => () => clearMessage(scope), [name, scope, clearMessage]);
+  useEffect(() => () => void clearMessage(scope), [name, scope, clearMessage]);
   if (read.state === "loading") return <p className="text-muted-text">{TEXTS.loading}</p>;
   if (read.state === "failed") return <p role="alert">{read.text}</p>;
   const { values, files } = read.value;
@@ -500,7 +526,7 @@ export function GitPage({ name, scope, query, settings, wslDistro }: { name: str
         <KeyRow key={`${scope}:${value.key}:${epoch}`} value={value} scope={scope} files={files} pending={scoped} wslDistro={wslDistro} onChange={(next) => writable(scope) && change(scope, value, next)} />
       ))}
       <div role="status" className="flex flex-col gap-1 pt-2">
-        {message?.scope === scope ? message.text : null}
+        {writable(scope) ? messages[scope] : null}
       </div>
     </div>
   );
@@ -521,12 +547,11 @@ export function SaveRow({ scope, settings }: { scope: Scope; settings: GitSettin
       <Button variant="outline" disabled={saving} onClick={() => cancel(scope)}>
         {TEXTS.cancel}
       </Button>
-      {/* One tree for both states: a remounted button drops the focus. */}
-      <TextTooltip text={quiet ?? ""} disabled={quiet === null}>
+      <RunningTooltip reason={quiet}>
         <Button disabled={blocked !== null} focusableWhenDisabled aria-keyshortcuts={KEYS.save.aria} aria-describedby={blocked === null ? undefined : reason} onClick={() => blocked === null && void save(scope)}>
           {`${TEXTS.save} (${KEYS.save.text})`}
         </Button>
-      </TextTooltip>
+      </RunningTooltip>
       {blocked === null ? null : (
         <span id={reason} hidden={quiet !== null} className="text-muted-text">
           {blocked}

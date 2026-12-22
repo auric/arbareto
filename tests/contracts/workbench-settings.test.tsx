@@ -776,6 +776,78 @@ describe("a new configuration generation keeps the rows (018 T037 follow-up)", (
     expect(row("user.email").querySelector("input")!.value).toBe("b@x");
   });
 
+  /** Starts a local save of `user.name` from Ann to Bob, up to the running write. */
+  async function running() {
+    const r = await render({ git: gitSettings({ "user.name": configValue("user.name", [local("Ann")]) }) });
+    await scope("local");
+    await type(row("user.name").querySelector("input")!, "Bob");
+    await click(button("Save (Ctrl+S)"));
+    await answer(r.double.pending("reviewWorkbench"), reviewed("local", [{ key: "user.name", value: "Bob", earlier: { origin: `file:${LOCAL}`, value: "Ann" } }]));
+    const end = async (written: boolean) => {
+      if (written) r.double.git = gitSettings({ "user.name": configValue("user.name", [local("Bob")]) });
+      await answer(r.double.pending("runWorkbench"), written ? ran("succeeded", { written: ["user.name"] }) : ran("failed", { failed: { key: "user.name", exitCode: 4 } }, "GIT_FAILED"));
+      if (written) await r.retarget(NEXT);
+    };
+    return { r, end };
+  }
+  const value = (key: string) => row(key).querySelector("input")!.value;
+
+  // Control mutation: `done` clears every pending change of the scope.
+  test.each([
+    ["another key", "user.email", "bob@x"],
+    ["the sent key", "user.name", "Bobby"],
+    ["the sent key back to its old value", "user.name", "Ann"],
+  ])("text typed while a save runs stays after it: %s", async (_, key, typed) => {
+    const { r, end } = await running();
+    await type(row(key).querySelector("input")!, typed);
+    await end(true);
+    expect(value(key)).toBe(typed);
+    if (key !== "user.name") expect(value("user.name")).toBe("Bob");
+    expect(text(view())).toContain("1 change.");
+    await click(button("Save (Ctrl+S)"));
+    expect(r.double.pending("reviewWorkbench")!.args[1]).toEqual({ action: "config-save", scope: "local", changes: [{ key, value: typed }] });
+  });
+
+  test("after a failed save, the sent draft stays, and a value typed back to the stored one is no change", async () => {
+    const kept = await running();
+    await kept.end(false);
+    expect(value("user.name")).toBe("Bob");
+    for (const unmount of roots.splice(0)) await unmount();
+    const { end } = await running();
+    await type(row("user.name").querySelector("input")!, "Ann");
+    await end(false);
+    expect(value("user.name")).toBe("Ann");
+    expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+  });
+
+  test("a failed local save that ends while Global shows stays after Cancel and after a new save in Global", async () => {
+    const { r, end } = await running();
+    await scope("global");
+    await end(false);
+    await type(row("user.name").querySelector("input")!, "G");
+    await click(button("Cancel"));
+    await type(row("user.name").querySelector("input")!, "H");
+    await click(button("Save (Ctrl+S)"));
+    await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(text(content())).toContain("Save is unavailable: UNKNOWN_TARGET");
+    expect(text(content())).not.toContain("Git did not write user.name");
+    await scope("local");
+    expect(text(content())).toContain("Git did not write user.name");
+    expect(text(content())).not.toContain("UNKNOWN_TARGET");
+  });
+
+  test("a focused field that becomes multi-value moves the focus to the page, and Escape acts", async () => {
+    const r = await render();
+    await scope("local");
+    row("user.name").querySelector("input")!.focus();
+    r.double.git = gitSettings({ "user.name": configValue("user.name", [local("a"), local("b")], { local: "multi-value" }) });
+    await r.retarget(NEXT);
+    expect(row("user.name").querySelector("input")).toBeNull();
+    expect(document.activeElement).toBe(content());
+    await press(document.activeElement!, "Escape");
+    expect(r.closed()).toBe(1);
+  });
+
   test("a save result that arrives after a scope change shows only in its own scope", async () => {
     const r = await render();
     await scope("local");

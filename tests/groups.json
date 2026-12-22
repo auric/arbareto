@@ -208,6 +208,7 @@
     "tests/contracts/revert-contract.test.ts",
     "tests/contracts/revert-keys.test.tsx",
     "tests/contracts/revert-menus.test.tsx",
+    "tests/contracts/running-tooltip.test.tsx",
     "tests/contracts/schemas.test.ts",
     "tests/contracts/search-targets.test.tsx",
     "tests/contracts/search-view.test.tsx",

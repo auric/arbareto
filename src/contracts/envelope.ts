@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { BRANCH_NAME_BYTES } from "./branch-name";
+import { CLONE_URL_TEXT, isCloneUrl } from "./clone-url";
 import { BACKGROUND_FETCH_FIELDS, BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
 import { ClearCommandLogPayload, ReadCommandLogPayload, SaveTextFilePayload } from "./command-log";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
@@ -124,6 +125,7 @@ import {
   SubmoduleUrl,
 } from "./submodules";
 import { tagNameRefusal } from "./tag-name";
+import { SetTerminalPayload } from "./tools";
 import { CheckUpdateRequest, VERSION_PATTERN } from "./update-check";
 
 export { DEFAULT_VIEW, DiffView, isDefaultView } from "./diff-view";
@@ -389,13 +391,13 @@ const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("push-tag"), ref: TagRef, remote: RemoteName.optional() }).meta({ title: "ReviewPushTag" }),
   z.strictObject({ action: z.literal("delete-remote-tag"), ref: TagRef, remote: RemoteName.optional() }).meta({ title: "ReviewDeleteRemoteTag" }),
 ]);
-// Contract Δ3 `clone`: 1 to 4,096 UTF-8 bytes and no control character (Unicode category Cc).
+// Contract Δ3 `clone`. JSON Schema gets the length and the pattern only.
 const CloneUrl = z
   .string()
   .min(1)
   .max(CLONE_URL_BYTES)
-  .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/)
-  .refine((url) => url.isWellFormed() && new TextEncoder().encode(url).length <= CLONE_URL_BYTES);
+  .regex(CLONE_URL_TEXT)
+  .refine(isCloneUrl);
 // Data-model §10.
 export const DEFAULT_PULL_ACTIONS = ["pull", "pull-merge", "pull-rebase", "fetch", "fetch-all"] as const;
 // Data-model §10: a key file belongs to one worktree and remote. The other targets name neither.
@@ -415,6 +417,7 @@ const SetDefaultPullAction = op("setDefaultPullAction", {}, z.strictObject({ act
 const ChooseSyncPath = op("chooseSyncPath", {}, SyncPathTarget);
 const ClearSyncPath = op("clearSyncPath", {}, SyncPathTarget);
 const LaunchPuttygen = op("launchPuttygen", {}, empty());
+const ChooseCloneParent = op("chooseCloneParent", {}, empty());
 
 // ---- Feature 004 operations (contract Δ1 to Δ3, data-model §2 to §13) ----
 
@@ -763,6 +766,12 @@ const ReadCommandLog = op("readCommandLog", {}, ReadCommandLogPayload);
 const ClearCommandLog = op("clearCommandLog", {}, ClearCommandLogPayload);
 // Feature 018 contract Δ3: the renderer sends no path. The shell shows its Save dialog and writes the text.
 const SaveTextFile = op("saveTextFile", {}, SaveTextFilePayload);
+// Feature 018 contract Δ1: the renderer names only the repository. It sends no program, folder, or argument.
+const OpenTerminal = op("openTerminal", { repositoryId: Identifier }, empty());
+const OpenRepositoryFolder = op("openRepositoryFolder", { repositoryId: Identifier }, empty());
+// Feature 018 contract Δ3 and data-model §2.
+const ReadToolSettings = op("readToolSettings", {}, empty());
+const SetTerminal = op("setTerminal", {}, SetTerminalPayload);
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
 // Feature 020 contract Δ4 to Δ7. A registered workspace is one worktree, so the snapshot target names the worktree.
@@ -904,6 +913,7 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ChooseSyncPath,
   ClearSyncPath,
   LaunchPuttygen,
+  ChooseCloneParent,
   ReadBranches,
   ReadWorktrees,
   ReadGitSettings,
@@ -942,6 +952,10 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadCommandLog,
   ClearCommandLog,
   SaveTextFile,
+  OpenTerminal,
+  OpenRepositoryFolder,
+  ReadToolSettings,
+  SetTerminal,
   ReadCommitIdentity,
   ReadEarlierMessages,
   ReadCommitTemplate,
@@ -979,6 +993,7 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   ChooseSyncPath,
   ClearSyncPath,
   LaunchPuttygen,
+  ChooseCloneParent,
   // Feature 004 contract Δ1: only the `worktree-add` review is native-first.
   op("reviewWorkbench", snapshot, WorktreeAddRenderer),
   OpenWorktree,
@@ -998,6 +1013,8 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   ReadUpdateStatus,
   SetUpdateCheck,
   SaveTextFile,
+  ReadToolSettings,
+  SetTerminal,
   // Feature 027 contract Δ2.
   SetBackgroundFetch,
 ]);
@@ -1073,6 +1090,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   // Feature 018 contract Δ1.
   ReadCommandLog,
   ClearCommandLog,
+  OpenTerminal,
+  OpenRepositoryFolder,
   ReadCommitIdentity,
   ReadEarlierMessages,
   ReadCommitTemplate,
@@ -1452,6 +1471,8 @@ export const RebaseFacts = z
       .nullable(),
     own: z.boolean(),
     planPresent: z.boolean(),
+    // The branch that the rebase moves, from `head-name`. Absent: the rebase started detached, or the file gives no valid name.
+    branch: LocalRef.optional(),
   })
   .refine((r) => r.own || !r.planPresent)
   .meta({ title: "RebaseFacts" });
@@ -2198,7 +2219,7 @@ export const ServiceEvent = z
 
 // ---- Feature 004 results (contract Δ3 and Δ10, data-model §2 to §7) ----
 
-// Contract Δ3 `chooseWorktreeFolder`: the picked parent folder.
+// Contract Δ3 `chooseWorktreeFolder` and feature 003 contract Δ3 `chooseCloneParent`: the picked parent folder.
 export const ChooseWorktreeFolderResult = z.strictObject({ path: ChannelPath }).meta({ title: "ChooseWorktreeFolderResult" });
 
 // ---- Feature 006 results (contract Δ3 and Δ9, data-model §4 and §7) ----

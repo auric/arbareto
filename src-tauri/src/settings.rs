@@ -66,6 +66,8 @@ pub struct Settings {
     pub spelling: Spelling,
     /// Feature 018 data-model §2 `updateCheck`. The default is off.
     pub update_check: bool,
+    /// Feature 018 data-model §2 `terminal`.
+    pub terminal: TerminalChoice,
     /// Feature 027 data-model §1.
     pub background_fetch: BackgroundFetch,
 }
@@ -144,6 +146,41 @@ impl SwitchChoice {
             SwitchChoice::Keep => "keep",
             SwitchChoice::Stash => "stash",
         }
+    }
+}
+
+/// Feature 018 data-model §2 `terminal`: the program of Open terminal. `src/contracts/tools.ts` `TERMINALS` holds the same names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerminalChoice {
+    #[default]
+    WindowsTerminal,
+    Pwsh,
+    WindowsPowerShell,
+    GitBash,
+}
+
+impl TerminalChoice {
+    const ALL: [TerminalChoice; 4] = [
+        TerminalChoice::WindowsTerminal,
+        TerminalChoice::Pwsh,
+        TerminalChoice::WindowsPowerShell,
+        TerminalChoice::GitBash,
+    ];
+
+    pub fn text(self) -> &'static str {
+        match self {
+            TerminalChoice::WindowsTerminal => "windowsTerminal",
+            TerminalChoice::Pwsh => "pwsh",
+            TerminalChoice::WindowsPowerShell => "windowsPowerShell",
+            TerminalChoice::GitBash => "gitBash",
+        }
+    }
+
+    pub fn parse(value: &Value) -> Option<TerminalChoice> {
+        let text = value.as_str()?;
+        TerminalChoice::ALL
+            .into_iter()
+            .find(|choice| choice.text() == text)
     }
 }
 
@@ -899,6 +936,10 @@ pub fn load(path: &Path) -> Settings {
             })
             .unwrap_or_default(),
         update_check: file.get("updateCheck").and_then(Value::as_bool) == Some(true),
+        terminal: file
+            .get("terminal")
+            .and_then(TerminalChoice::parse)
+            .unwrap_or_default(),
         background_fetch: background_fetch(&file),
     }
 }
@@ -988,6 +1029,9 @@ fn save_with(path: &Path, settings: &Settings, fault: Fault) -> io::Result<()> {
     }
     if settings.update_check {
         file.insert("updateCheck".to_string(), json!(true));
+    }
+    if settings.terminal != TerminalChoice::default() {
+        file.insert("terminal".to_string(), json!(settings.terminal.text()));
     }
     let (fetch, default) = (settings.background_fetch, BackgroundFetch::default());
     if fetch.enabled != default.enabled {
@@ -2689,6 +2733,7 @@ mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: TerminalChoice::default(),
             background_fetch: Default::default(),
         }
     }
@@ -3184,6 +3229,39 @@ mod tests {
     }
 
     // ---- Feature 006 language selection and catalog (data-model §1, §2, §8) ----
+
+    /// Feature 018 data-model §2 and T029: a missing or unknown `terminal` reads as `windowsTerminal`. The default writes no key.
+    #[test]
+    fn the_terminal_setting_defaults_to_windows_terminal_and_round_trips() {
+        let fixture = Fixture::new();
+        let path = fixture.path("settings.json");
+        let default = TerminalChoice::WindowsTerminal;
+        assert_eq!(load(&path).terminal, default, "missing file");
+        for (text, terminal) in [
+            ("windowsTerminal", default),
+            ("pwsh", TerminalChoice::Pwsh),
+            ("windowsPowerShell", TerminalChoice::WindowsPowerShell),
+            ("gitBash", TerminalChoice::GitBash),
+        ] {
+            assert_eq!(TerminalChoice::parse(&json!(text)), Some(terminal));
+            let settings = Settings {
+                terminal,
+                ..Settings::default()
+            };
+            save(&path, &settings).expect("save");
+            assert_eq!(load(&path).terminal, terminal);
+            let file: Value =
+                serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("JSON");
+            assert_eq!(
+                file.get("terminal").cloned(),
+                (terminal != default).then(|| json!(text))
+            );
+        }
+        for value in [json!(null), json!("cmd.exe"), json!("GitBash"), json!(1)] {
+            std::fs::write(&path, json!({ "terminal": value }).to_string()).expect("write");
+            assert_eq!(load(&path).terminal, default, "{value}");
+        }
+    }
 
     /// Feature 018 data-model §2 and T047: `updateCheck` defaults to false. Only `true` reads as on. The default writes no key.
     #[test]

@@ -694,7 +694,7 @@ async function shownDiff(category: "unstaged" | "staged" = "unstaged", patch = P
   const double = await openCommitView(world);
   await click(item(category === "staged" ? "Staged" : "Changes", "f.ts"));
   await settle();
-  return { double, file };
+  return { double, file, world };
 }
 const diffBody = () => commitView()!.querySelector<HTMLElement>('[data-slot="diff-body"]')!;
 
@@ -786,6 +786,126 @@ describe("line selection (FR-041 to FR-044, contract Δ4)", () => {
     expect(double.count("applyHunk")).toBe(0);
     await press(diffBody(), "s");
     expect(double.pending("applyHunk")!.args[1]).toEqual({ comparisonId: fixtureId(0x7ff), hunkId: fixtureId(0x700), snapshotId: expect.any(String), direction: "stage", lines: [2, 3, 4] });
+  });
+
+  // UX15: without a line selection, S and U act on the selected hunk, as "Stage selected hunk" does.
+  const answerStage = (double: Awaited<ReturnType<typeof shownDiff>>["double"]) => answer(double.pending("applyHunk"), { requestId: fixtureId(0x5ff), state: "rejected", code: "STALE_SELECTION" });
+  test("UX15: S stages the selected hunk through the path of its button, U does nothing in an unstaged diff, and a stale selection shows its text", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    const stage = button("Stage selected hunk", commitView()!);
+    expect(stage.getAttribute("aria-keyshortcuts")).toBe("S");
+    await press(diffBody(), "u");
+    expect(double.count("applyHunk")).toBe(0);
+    await press(diffBody(), "s");
+    expect(double.pending("applyHunk")!.args[1]).toEqual({ comparisonId: fixtureId(0x7ff), hunkId: fixtureId(0x700), snapshotId: expect.any(String), direction: "stage" });
+    await answerStage(double);
+    expect(text(commitView()!)).toContain(STALE_TEXT.slice(0, -1));
+  });
+
+  test("UX15: U unstages the selected hunk of a staged diff, and S does nothing there", async () => {
+    const { double } = await shownDiff("staged");
+    await click(button("Next hunk", commitView()!));
+    expect(button("Unstage selected hunk", commitView()!).getAttribute("aria-keyshortcuts")).toBe("U");
+    await press(diffBody(), "s");
+    expect(double.count("applyHunk")).toBe(0);
+    await press(diffBody(), "u");
+    expect(double.pending("applyHunk")!.args[1]).toMatchObject({ hunkId: fixtureId(0x700), direction: "unstage" });
+  });
+
+  test("UX15: a held S sends one request, also after the first one ended", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    await press(diffBody(), "s");
+    await answerStage(double);
+    await press(diffBody(), "s", { repeat: true });
+    expect(double.count("applyHunk")).toBe(1);
+  });
+
+  test("UX15: with no hunk and no line selected, S sends nothing and the reason shows", async () => {
+    const { double } = await shownDiff();
+    await press(diffBody(), "s");
+    expect(double.count("applyHunk")).toBe(0);
+    expect(text(commitView()!.querySelector('[data-slot="reason-line"]')!)).toContain("No hunk is selected.");
+  });
+
+  test("UX15: a refused line selection wins over the selected hunk, so S sends nothing", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    await act(async () => pierre.onLines!({ start: 4, side: "additions", end: 12 }));
+    await settle();
+    expect(button("Stage selected hunk", commitView()!).hasAttribute("aria-keyshortcuts")).toBe(false);
+    await press(diffBody(), "s");
+    expect(double.count("applyHunk")).toBe(0);
+  });
+
+  // Hunk 1 keeps its digest, so the store keeps its selection. S would then stage more than the lines that the user selected.
+  for (const [category, key, next] of [["unstaged", "s", "Stage selected hunk"], ["staged", "u", "Unstage selected hunk"]] as const)
+    test(`UX15: a new patch that drops the line selection also drops the hunk selection, so ${key.toUpperCase()} sends nothing (${category})`, async () => {
+      const { double, world } = await shownDiff(category);
+      await click(button("Next hunk", commitView()!));
+      await act(async () => pierre.onLines!({ start: 2, side: "additions", end: 2 }));
+      await settle();
+      expect(button(next, commitView()!).getAttribute("aria-disabled")).not.toBe("true");
+      const changed = world.answers.readComparison!;
+      world.answers.readComparison = (args) => {
+        const response = changed(args) as { result: Record<string, unknown> };
+        return { ...response, result: { ...response.result, comparisonId: fixtureId(0x7fd), patch: b64(PATCH.replace("+y", "+changed")), hunks: [hunk(0, 1, 4, 1, 5), { ...hunk(1, 10, 2, 11, 3), digest: "9".repeat(64) }] } };
+      };
+      await act(async () => void (window.dispatchEvent(new Event("blur")), window.dispatchEvent(new Event("focus"))));
+      await settle();
+      expect(text(commitView()!)).toContain("The file changed outside Arbareto.");
+      await press(diffBody(), key);
+      expect(double.count("applyHunk")).toBe(0);
+      expect(text(commitView()!.querySelector('[data-slot="reason-line"]')!)).toContain("No hunk is selected.");
+    });
+
+  test("UX15: a new patch without a line selection keeps the selected hunk of the same digest", async () => {
+    const { double, world } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    const same = world.answers.readComparison!;
+    world.answers.readComparison = (args) => {
+      const response = same(args) as { result: Record<string, unknown> };
+      return { ...response, result: { ...response.result, comparisonId: fixtureId(0x7fd), patch: b64(PATCH.replace("+y", "+changed")) } };
+    };
+    await act(async () => void (window.dispatchEvent(new Event("blur")), window.dispatchEvent(new Event("focus"))));
+    await settle();
+    await press(diffBody(), "s");
+    expect(double.pending("applyHunk")!.args[1]).toMatchObject({ comparisonId: fixtureId(0x7fd), hunkId: fixtureId(0x700) });
+  });
+
+  for (const [category, key, name, direction] of [["unstaged", "s", "Stage hunk", "stage"], ["staged", "u", "Unstage hunk", "unstage"]] as const)
+    test(`UX15: ${key.toUpperCase()} acts on the hunk that holds the focus, not on the selected hunk (${category})`, async () => {
+      const { double } = await shownDiff(category);
+      await click(button("Next hunk", commitView()!));
+      const second = buttons(name, commitView()!)[1]!;
+      await act(async () => second.focus());
+      await press(second, key);
+      expect(double.pending("applyHunk")!.args[1]).toEqual({ comparisonId: fixtureId(0x7ff), hunkId: fixtureId(0x701), snapshotId: expect.any(String), direction });
+    });
+
+  for (const [name, range, expected] of [
+    ["reviews the hunk that holds the focus, not the selected hunk", null, { hunkId: fixtureId(0x701) }],
+    ["reviews the selected lines, not the hunk that holds the focus", { start: 2, side: "additions", end: 2 }, { hunkId: fixtureId(0x700), lines: [3] }],
+  ] as const)
+    test(`UX15: R ${name}`, async () => {
+      const { double } = await shownDiff();
+      await click(button("Next hunk", commitView()!));
+      if (range !== null) await act(async () => pierre.onLines!(range));
+      await settle();
+      const second = buttons("Stage hunk", commitView()!)[1]!;
+      await act(async () => second.focus());
+      await press(second, "r");
+      const payload = double.pending("reviewWorkbench")!.args[1];
+      expect(payload).toEqual({ action: "revert-lines", snapshotId: expect.any(String), comparisonId: fixtureId(0x7ff), ...expected });
+    });
+
+  test("UX15: S in the open More actions menu of a hunk stages nothing", async () => {
+    const { double } = await shownDiff();
+    await click(button("Next hunk", commitView()!));
+    await click(buttons("More actions", diffBody())[1]!);
+    await press(menuItems()[0]!, "s");
+    expect(double.count("applyHunk")).toBe(0);
   });
 
   test("S outside the diff does nothing (FR-087)", async () => {
@@ -1308,16 +1428,214 @@ describe("status letters and the Staged block (plan D16, T091)", () => {
     expect(letterOf("r.ts")).toEqual(["R", "text-text"]);
   });
 
-  test("without a shown comparison, the Staged list starts directly below the splitter, with no empty stage bar", async () => {
+  // UX11: the elements and classes that take room in the stage bar. Hidden texts take none.
+  const room = (e: Element): string => (e.hasAttribute("hidden") ? "" : `${e.tagName}.${e.className}(${[...e.children].map(room).join("")})`);
+  const stageBar = () => commitView()!.querySelector<HTMLElement>('[style*="--h-stage-bar"]')!;
+  const stageButton = () => stageBar().querySelector("button")!;
+
+  test("the stage bar keeps its row and its elements when a selection starts, moves by keyboard, and ends (UX11)", async () => {
+    const world = createWorld({ entries: [entry("unstaged", "a.ts", ".M"), entry("unstaged", "b.ts", ".M")] });
+    world.answers.readComparison = undefined;
+    const double = await openCommitView(world);
+    const deliver = async () => {
+      const call = double.calls.filter((c) => c.operation === "readComparison").at(-1)!;
+      const payload = call.args[1] as { snapshotId: string; entryId: string };
+      await answer(call, succeeded({ comparisonId: crypto.randomUUID(), snapshotId: payload.snapshotId, entryId: payload.entryId, scope: "index-to-worktree", completeness: { state: "complete" }, patch: b64(PATCH), hunks: [hunk(0, 1, 4, 1, 5), hunk(1, 10, 2, 11, 3)], support: "supported", fileAction: "stage", remedy: null, fileChange: "modified" }));
+      await settle();
+    };
+    const PENDING = "Stage file is unavailable: Its comparison is still loading.";
+    const bar = stageBar();
+    const before = room(bar);
+    expect(stageButton().textContent).toBe("Stage file (Space)");
+    expect(stageButton().getAttribute("aria-disabled")).toBe("true");
+    expect(describedBy(stageButton())).toBe("Stage file is unavailable: No file is selected.");
+    expect(await hoverTooltip(stageButton())).toContain("No file is selected.");
+    const seen = new Set<string>();
+    const observer = new MutationObserver(() => void seen.add(bar.isConnected ? room(bar) : "gone"));
+    observer.observe(commitView()!, { childList: true, subtree: true, attributes: true });
+    await click(item("Changes", "a.ts"));
+    expect(describedBy(stageButton())).toBe(PENDING);
+    // One button for both states: the focus stays when the comparison arrives.
+    const focused = stageButton();
+    await act(async () => focused.focus());
+    await deliver();
+    expect(document.activeElement === focused).toBe(true);
+    expect(stageButton().getAttribute("aria-disabled")).not.toBe("true");
+    await act(async () => item("Changes", "a.ts").focus());
+    await press(item("Changes", "a.ts"), "ArrowDown");
+    expect(item("Changes", "b.ts").getAttribute("aria-selected")).toBe("true");
+    expect(describedBy(stageButton())).toBe(PENDING);
+    await deliver();
+    expect(stageButton().getAttribute("aria-disabled")).not.toBe("true");
+    const field = document.querySelector<HTMLInputElement>('input[aria-label="Filter files"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "a.ts");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    expect(describedBy(stageButton())).toBe("Stage file is unavailable: No file is selected.");
+    observer.disconnect();
+    expect(stageBar()).toBe(bar);
+    expect([...seen]).toEqual([before]);
+  });
+
+  // After click 1, the selection moves to the next file, and its row moves under the pointer.
+  test.each([
+    ["the stage button", "unstaged", () => stageButton()],
+    ["Mark resolved in the stage bar", "conflicted", () => stageButton()],
+    ["the row button", "unstaged", (path: string) => button(`Stage file ${path}`, commitView()!)],
+    ["the row button of Mark resolved", "conflicted", (path: string) => button(`Mark resolved ${path}`, commitView()!)],
+  ] as const)("a double click on %s acts on one file", async (_, category, target) => {
+    const entries = ["a.ts", "b.ts"].map((path) => entry(category, path, category === "conflicted" ? "UU" : ".M"));
+    const world = mergeWorld(entries);
+    if (category === "unstaged") world.operationState = "normal";
+    const double = await openCommitView(world);
+    const list = category === "conflicted" ? "Conflicted" : "Changes";
+    const files = () => double.calls.filter((c) => c.operation === "applyFile").length;
+    await click(item(list, "a.ts"));
+    await clickWith(target("a.ts"), { detail: 1 });
+    expect(files()).toBe(1);
+    // The status read ends after the file action, as with the real service.
+    world.answers.readWorkspace = undefined;
+    world.entries = [entries[1]!];
+    await answer(double.pending("applyFile"), succeeded({}));
+    await answer(double.pending("readWorkspace"), succeeded(snapshotOf(world)));
+    await settle();
+    expect(item(list, "b.ts").getAttribute("aria-selected")).toBe("true");
+    expect(target("b.ts").getAttribute("aria-disabled")).not.toBe("true");
+    await clickWith(target("b.ts"), { detail: 2 });
+    expect(files()).toBe(1);
+    // A key press has `detail` 0.
+    await clickWith(target("b.ts"), { detail: 0 });
+    expect(files()).toBe(2);
+  });
+
+  test("a held Enter presses the stage button once", async () => {
+    await openCommitView(mergeWorld([entry("conflicted", "a.ts", "UU")]));
+    await click(item("Conflicted", "a.ts"));
+    for (const repeat of [false, true]) {
+      const event = new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true });
+      await act(async () => void stageButton().dispatchEvent(event));
+      expect(event.defaultPrevented).toBe(repeat);
+    }
+  });
+
+  // The pane is `width` wide and 600 high, and the stage bar takes 40.
+  function sizeBand(size: { width: number }) {
     const restore = sizeTrees(600);
+    const keys = ["offsetWidth", "clientWidth"] as const;
+    const own = Object.fromEntries(keys.map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)!]));
+    for (const key of keys)
+      Object.defineProperty(HTMLElement.prototype, key, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return (this.getAttribute("style") ?? "").includes("--h-stage-bar") ? 40 : this.dataset.slot === "changes-pane" ? size.width : own[key]!.get!.call(this);
+        },
+      });
+    return () => {
+      for (const key of keys) Object.defineProperty(HTMLElement.prototype, key, own[key]!);
+      restore();
+    };
+  }
+
+  test("Changes and Staged share the room beside the stage bar, and a stored size leaves Changes its minimum in a smaller pane and in the other layout", async () => {
+    const size = { width: 1200 };
+    const restore = sizeBand(size);
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    roots.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    });
+    // The key change of a real resize is a `ResizeObserver` call. A layout switch and back measures again too.
+    const show = async (sideBySide: boolean) => {
+      await act(async () => root.render(<ChangesPane entries={board().all} selection={null} onSelect={() => {}} onFileAction={() => new Promise(() => {})} stageBar={<button type="button">bar</button>} sideBySide={sideBySide} />));
+      await settle();
+    };
+    const splitter = () => host.querySelector<HTMLElement>('[role="separator"][aria-label="Resize Changes and Staged"]')!;
+    const values = () => ["aria-valuemax", "aria-valuenow"].map((name) => splitter().getAttribute(name));
     try {
-      await openCommitView(createWorld({ entries: board().all }));
-      const staged = commitView()!.querySelector<HTMLElement>('[data-section="staged"]')!;
-      expect(staged.previousElementSibling?.getAttribute("aria-label")).toBe("Resize Changes and Staged");
-      expect(commitView()!.innerHTML).not.toContain("--h-stage-bar");
+      await show(true);
+      expect(values()).toEqual([String(1200 - 40 - 78), "580"]);
+      await press(splitter(), "End");
+      expect(values()).toEqual(["1082", "1082"]);
+      // The lane keeps its own size.
+      await show(false);
+      expect(splitter().getAttribute("aria-valuenow")).toBe("300");
+      size.width = 900;
+      await show(true);
+      expect(values()).toEqual(["782", "782"]);
+      // The stored value stays: the wide pane gets it back.
+      await show(false);
+      size.width = 1200;
+      await show(true);
+      expect(values()).toEqual(["1082", "1082"]);
     } finally {
       restore();
     }
+  });
+
+  test("the unavailable stage button names the action of the selected row", async () => {
+    const { FileControls } = await import("../../src/frontend/changes/FileControls");
+    for (const [category, label] of [[undefined, "Stage file"], ["untracked", "Stage file"], ["staged", "Unstage file"], ["conflicted", "Mark resolved"]] as const) {
+      const host = await render(<FileControls idle={{ category, reason: "Its comparison is still loading." }} />);
+      const idle = host.querySelector("button")!;
+      expect(idle.textContent).toBe(`${label} (Space)`);
+      expect(describedBy(idle)).toBe(`${label} is unavailable: Its comparison is still loading.`);
+    }
+  });
+
+  test("in the file band, the Conflicted group takes one to three rows and leaves three Changes rows; in the lane, 40% (UX1)", async () => {
+    const entries = [entry("conflicted", "c.ts", "UU"), entry("unstaged", "a.ts", ".M")];
+    for (const sideBySide of [true, false]) {
+      const host = await render(<ChangesPane entries={entries} selection={null} onSelect={() => {}} onFileAction={() => new Promise(() => {})} sideBySide={sideBySide} />);
+      const group = host.querySelector<HTMLElement>('[data-section="conflicted"]')!;
+      expect(group.style.maxHeight.replace(/\s+/g, " ")).toBe(sideBySide ? "clamp(var(--h-pane-heading) + 27px, 100% - max(var(--h-pane-heading), 0px) - 78px, var(--h-pane-heading) + 79px)" : "");
+      expect(group.className.includes("max-h-[40%]")).toBe(!sideBySide);
+    }
+  });
+
+  test("the Workbench gives the file band the room of a shown Conflicted group (UX1)", async () => {
+    const bands: string[] = [];
+    for (const world of [createWorld({ operationState: "merging", entries: board().all }), createWorld({ operationState: "merging", entries: [entry("conflicted", "c.ts", "UU"), ...board().all] })]) {
+      await openCommitView(world);
+      expect(document.querySelector("[data-profile]")!.getAttribute("data-profile")).toBe("constrained");
+      bands.push(commitView()!.querySelector<HTMLElement>('[data-section="workingChanges"]')!.parentElement!.style.gridTemplateRows.split(" ")[0]!);
+      await unmountAll();
+    }
+    expect(bands).toEqual(["146px", "257px"]);
+  });
+
+  test("the Workbench adds the measured height of a wrapped list heading and of its horizontal scrollbar to the file band (UX1)", async () => {
+    // Heading box: 32 + 28. Scrollbar: 15. One pixel covers the rounding.
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+    const headed = (e: Element) => e.querySelector(":scope > [data-list-heading]") !== null;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return headed(this) ? new DOMRect(0, 0, 300, 60) : rect.call(this);
+    };
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return [...this.children].some(headed) ? 15 : offset.get!.call(this);
+      },
+    });
+    try {
+      await openCommitView(createWorld({ entries: board().all }));
+      expect(commitView()!.querySelector<HTMLElement>('[data-section="workingChanges"]')!.parentElement!.style.gridTemplateRows.split(" ")[0]).toBe(`${146 + 28 + 15 + 1}px`);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", offset);
+    }
+  });
+
+  test("the row button of Mark resolved shows the check mark of its menu item, not the plus (UX20d)", async () => {
+    const host = await render(<ChangesPane entries={[entry("conflicted", "c.ts", "UU"), entry("unstaged", "a.ts", ".M")]} selection={null} onSelect={() => {}} onFileAction={() => new Promise(() => {})} />);
+    const icon = (from: Element) => from.querySelector("svg")!.innerHTML;
+    const resolve = icon(button("Mark resolved c.ts", host));
+    expect(resolve).not.toBe(icon(button("Stage file a.ts", host)));
+    await contextMenu(item("Conflicted", "c.ts"));
+    expect(resolve).toBe(icon(menuItem("Mark resolved")));
   });
 });
 

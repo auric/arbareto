@@ -385,6 +385,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       previousHunk: null,
       nextHunk: null,
       primary: null,
+      commitAndPush: null,
       save: null,
       deleteFiles: null,
       deletePermanently: null,

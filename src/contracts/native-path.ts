@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { posix, win32 } from "node:path";
+import { isAbsolutePosixPath, isAbsoluteWindowsPath } from "./absolute-path";
 import { hasDosDrivePrefix } from "./drive-prefix";
 import { foldAscii } from "./fold-ascii";
 import { isWindowsComponent } from "./windows-name";
@@ -9,11 +10,8 @@ import { isWindowsComponent } from "./windows-name";
 // Contract §6 "Channel frames": the native path rules. Shared code takes every platform path rule from this module.
 export const PATH_RULES = {
   windows: {
-    // Microsoft Learn "File path formats on Windows systems": a drive letter and a separator, or a UNC server and share.
-    // Rust `Path::is_absolute` needs a nonempty server and share. `win32.isAbsolute` accepts `\x` and `\\?\C:\x`, so it cannot serve here.
-    // The same page names the `\\.\` and `\\?\` device paths. A device such as a pipe can block a read without end.
-    isAbsolute: (path: string) => /^(?:[A-Za-z]:[\\/]|[\\/]{2}(?![.?][\\/])[^\\/]+[\\/][^\\/])/.test(path),
-    // Contract §7 "Inside and outside". The same page: a UNC path and the `\\.\` and `\\?\` device paths start with two separators.
+    isAbsolute: isAbsoluteWindowsPath,
+    // Contract §7 "Inside and outside". Microsoft Learn "File path formats on Windows systems": a UNC path and the `\\.\` and `\\?\` device paths start with two separators.
     isUncOrDevice: (path: string) => /^[\\/]{2}/.test(path),
     hasDrivePrefix: hasDosDrivePrefix,
     // The same page: `\\.\` and `\\?\` name devices. The Win32 file namespace forms `\\?\<drive>:\` and `\\?\UNC\` name ordinary files.
@@ -47,7 +45,7 @@ export const PATH_RULES = {
   },
   posix: {
     // POSIX has no device prefix. A port must refuse FIFOs and devices by their file type.
-    isAbsolute: (path: string) => posix.isAbsolute(path),
+    isAbsolute: isAbsolutePosixPath,
     // POSIX has no UNC or device prefix.
     isUncOrDevice: (_path: string) => false,
     // git-compat-util.h: `has_dos_drive_prefix` is 0 outside Windows.

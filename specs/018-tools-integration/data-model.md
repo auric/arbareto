@@ -35,7 +35,7 @@ A missing or invalid entry reads as its default (settings.rs rule, line 43).
 
 ## 3 Pull request target (service result, FR-025 to FR-028)
 
-`{ url, remote, pushUrlCount }` or a refusal `{ code, remote?, host?, ref? }` with `code` in `DETACHED`, `NO_PUSH_TARGET`, `NOT_PUSHED`, `NOT_A_BRANCH`, `NO_REMOTE_HEAD`, `SAME_BRANCH`, `UNKNOWN_HOST`, `UNKNOWN_URL_FORM`.
+`{ url, remote, pushUrlCount }` or a refusal `{ code, remote?, host?, ref? }` with `code` in `NO_PUSH_TARGET`, `NOT_PUSHED`, `NOT_A_BRANCH`, `NO_REMOTE_HEAD`, `SAME_BRANCH`, `UNKNOWN_HOST`, `UNKNOWN_URL_FORM`. `DETACHED` comes from the Repository menu, not from the service (contract Δ1).
 
 ## 4 Update check result (shell memory, one per application start)
 

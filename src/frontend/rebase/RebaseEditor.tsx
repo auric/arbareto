@@ -436,6 +436,9 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
             <DialogTitle>{TEXTS.discardTitle}</DialogTitle>
             <p id={ids.confirmBody}>{confirm.rebuilds ? TEXTS.rebuildBody : TEXTS.discardBody}</p>
             <div className="flex justify-end gap-2">
+              <Button ref={cancel} variant="outline" className="h-(--h-button)" onClick={() => setConfirm(null)}>
+                {TEXTS.cancel}
+              </Button>
               <Button
                 className="danger-button h-(--h-button)"
                 onClick={() => {
@@ -446,9 +449,6 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
                 }}
               >
                 {TEXTS.discard}
-              </Button>
-              <Button ref={cancel} variant="outline" className="h-(--h-button)" onClick={() => setConfirm(null)}>
-                {TEXTS.cancel}
               </Button>
             </div>
           </DialogContent>

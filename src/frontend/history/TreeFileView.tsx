@@ -15,7 +15,7 @@ import { readFailureText, TREE_LOADING } from "./TreeBrowser";
 // Feature 014 plan.md D5 "Content" and D9 texts, spec FR-026, FR-027, FR-034. The lines follow `BlameView.tsx`.
 
 /** Plan.md D9 "Content": the reason that replaces the content. A submodule has no text here: the contract carries no gitlink ID (report, contract gap). */
-const CONTENT_TEXT: Record<Exclude<TreeFileReason, "submodule">, string> = {
+export const CONTENT_TEXT: Record<Exclude<TreeFileReason, "submodule">, string> = {
   binary: "Binary file. Arbareto shows no content.",
   size: "This file is larger than 4 MiB. Arbareto shows no content.",
   lines: "This file has more than 100,000 lines. Arbareto shows no content.",
@@ -42,7 +42,7 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
     : file.state === "loading" ? state.status === "loaded" ? <p className="p-2 text-muted-text">{TREE_LOADING}</p> : null
     : file.state === "failed" ? <p className="p-2">{readFailureText("The file", file)}</p>
     : file.result.reason !== undefined ? file.result.reason === "submodule" ? null : <p className="p-2">{CONTENT_TEXT[file.result.reason]}</p>
-    : <Lines result={file.result} mark={state.mark?.key === selection.key ? state.mark.line : null} />;
+    : <Lines result={file.result} mark={state.mark?.key === selection.key ? state.mark.line : null} slot="tree-content" />;
   return (
     <section aria-label="Content of the selected file" data-slot="tree-file" data-section="historyDiff" tabIndex={-1} aria-busy={file?.state === "loading" || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
@@ -76,10 +76,10 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
 }
 
 /** Feature 026 plan.md D7: the screen-reader name of a marked match line. */
-export const MATCH_LINE = "Match line";
+const MATCH_LINE = "Match line";
 
-/** Plain, selectable lines of the stored bytes (spec FR-026, FR-034). TanStack Virtual renders only the lines near the view. Feature 026 plan.md D5: `mark` is no text selection. */
-function Lines({ result, mark }: { result: TreeFile; mark: number | null }) {
+/** Plain, selectable lines of the stored bytes (spec FR-026, FR-034). TanStack Virtual renders only the lines near the view. Feature 026 plan.md D5: `mark` is no text selection, and the "Working file" pane has no `slot`, because `tree-content` is a Ctrl+Shift+F scope (D7a). */
+export function Lines({ result, mark, slot }: { result: Pick<TreeFile, "content" | "lines">; mark: number | null; slot?: "tree-content" }) {
   const scroller = useRef<HTMLDivElement>(null);
   const text = useMemo(() => contentText(result.content!).split("\n"), [result]);
   const count = result.lines!;
@@ -94,7 +94,7 @@ function Lines({ result, mark }: { result: TreeFile; mark: number | null }) {
   }, [result, mark]);
   return (
     // A scrolled region needs a Tab stop and a name, so a keyboard user can scroll it.
-    <div ref={scroller} role="region" aria-label="File content" tabIndex={0} data-slot="tree-content" className="min-h-0 flex-1 overflow-auto pt-1 font-mono">
+    <div ref={scroller} role="region" aria-label="File content" tabIndex={0} data-slot={slot} className="min-h-0 flex-1 overflow-auto pt-1 font-mono">
       <div className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : count * LINE_HEIGHT }}>
         {items.map(({ index, start }) => (
           <div

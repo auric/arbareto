@@ -797,15 +797,14 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (state.place?.state === "reading") set({ place: state.selection === null || state.stale !== null || rowFailure === null ? null : { state: "failed", code: rowFailure } });
   }
 
-  /** Reads the row of the kept commit again after its read failed. It gives the row index, or null without the row or after a later selection action. */
-  async function placeAgain(): Promise<number | null> {
-    if (state.place?.state !== "failed" || state.selection === null) return null;
+  /** Looks for the kept commit while its row in the shown list is not known. Only a running search shows rows before `open` looks for the commit. */
+  async function placeAgain() {
+    if (state.view === null || state.selection === null || state.selection.index === null || selectedIndex() !== null || (state.place?.state === "reading" && !searching())) return;
     const view = state.view;
     rowFailure = null;
     set({ place: { state: "reading" } });
-    const target = await goToOid(state.selection.id);
+    await goToOid(state.selection.id);
     if (view === state.view) endPlace();
-    return target === "found" ? selectedIndex() : null;
   }
 
   // ---- Search ----

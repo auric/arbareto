@@ -332,6 +332,21 @@ describe("Show all files in the View menu (spec FR-008, FR-033, plan.md D9 Clear
     expect(viewItem(SHOW_ALL).getAttribute("aria-disabled")).toBe("true");
   });
 
+  test("First parent only is an unchecked checkbox; a click opens the first-parent view and checks it, and the next click ends it (019 spec FR-040)", async () => {
+    const m = await mounted();
+    const views = () => m.sent("openHistory").map((c) => (c.args[1] as { firstParent?: boolean }).firstParent);
+    const box = () => viewItem("First parent only");
+    const before = views().length;
+    await openView();
+    expect(box().getAttribute("role")).toBe("menuitemcheckbox");
+    expect(box().getAttribute("aria-checked")).toBe("false");
+    await clickWith(box());
+    expect(views().slice(before)).toEqual([true]);
+    expect(box().getAttribute("aria-checked")).toBe("true");
+    await clickWith(box());
+    expect(views().slice(before)).toEqual([true, undefined]);
+  });
+
   test("keyboard: Arrow Down from Current branch only reaches the item and Enter clears the filter", async () => {
     const m = await mounted();
     await filterA(m);

@@ -77,9 +77,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 
 - [x] T010 [P] Write `tests/git/file-search-facts.test.ts`: record each **experiment** fact of research.md R2 and R3 again as a test on the host Git: the `-z` record form, the `<oid>:` name prefix, CR kept, NUL after 8,000 bytes, binary text without `-I`, `color.grep=always`, `submodule.recurse=true` with `--untracked` (exit 128), `grep.patternType=perl` with `-F`, the `\E` defect (`a\Eb` missed, `a\E` false match), the `-F -i` folding cases, `-E` byte matching, `-P` matching, an invalid `-P` exit 128, the deleted-file silence, and the per-file output order with several threads. `Local: Windows`.
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e (Windows host, Git 2.56.0.windows.2): 1072 pass, 2 fail; the 2 failures are the known-red bridge tests of T024; ORIGIN in the feature worktree. Probe task: no control.
-- [ ] T011 [P] Probe: a blobless partial clone (`--filter=blob:none`) with `--no-lazy-fetch`: run a commit search over a missing blob. Print the exit code, the record count, and whether stderr is empty. Record the result in research.md R4 and close its **unverified** mark. `Local: Windows`.
+- [x] T011 [P] Probe: a blobless partial clone (`--filter=blob:none`) with `--no-lazy-fetch`: run a commit search over a missing blob. Print the exit code, the record count, and whether stderr is empty. Record the result in research.md R4 and close its **unverified** mark. `Local: Windows`.
   - Open 2026-12-11: queue run r1 prints `OBSERVATION T011: blobless clone commit search exit 128, records 0, stderr non-empty`. Exit 128 is a fatal end, not the "stderr and continue" case of research.md R4 and the spec.md edge case. research.md R4 keeps its **unverified** mark until a spec decision.
   - Decided 2026-12-11: the main session accepted the observed result. Exit 128, 0 records, and non-empty stderr give `GIT_FAILED` under research.md R4. spec.md "Edge Cases" and research.md R4 record the fact. The **unverified** mark of R4 is closed with a dated note. No tick: a green run must verify this task.
+  - Done 2026-12-22: the T011 case of `file-search-facts.test.ts` is green on Git 2.56.0.windows.2. It prints exit 128, 0 records, and a non-empty stderr, as research.md R4 states. The unmutated Git files are green on 43911f83 with the new cases (15 files, 194 pass, 2 skip, 0 fail).
 - [ ] T014 [P] [US5] Probe on `Ubuntu-26.04` with Git 2.55: the T010 facts inside the distro, `-P` availability, and the folding cases under `LC_ALL=C.UTF-8`. Record the results in research.md R3. `Local: WSL`.
   - Open 2026-12-11: needs a WSL run. The test queue does not run WSL tests.
   - Status (2026-12-20): moved to 0.1.9 with User Story 5 (moved list, note 2026-12-20).
@@ -92,9 +93,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: 1072 pass, 2 fail (the known-red bridge tests of T024); ORIGIN in the feature worktree. Control c4 (split the name at the last colon) red.
 - [x] T012 [P] Write failing tests in `tests/git/grep-probe.test.ts`: the probe stream imports into an empty bare repository; each fixed case and the regex case gives its contract record; a doctored expected record turns the probe to `fail`; the probe folder is gone afterwards.
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: 1072 pass, 2 fail (the known-red bridge tests of T024); ORIGIN in the feature worktree. The task names no control.
-- [ ] T015 [P] Write failing tests in `tests/git/grep-args.test.ts` for `grepArgs` (plan.md D1): the exact argv for each scope, mode, and option; `-e` before the text; the full OID; `LC_ALL=C.UTF-8`. Add the hostile configuration fixture of plan.md D9 item 3 and compare its results with a clean fixture. Add a `core.fsmonitor` canary, a `filter.<x>.clean` and `smudge` canary, and a `diff.<x>.textconv` canary for both scopes: no canary runs after the trust approval path refuses, and the textconv canary never runs (spec FR-006).
+- [x] T015 [P] Write failing tests in `tests/git/grep-args.test.ts` for `grepArgs` (plan.md D1): the exact argv for each scope, mode, and option; `-e` before the text; the full OID; `LC_ALL=C.UTF-8`. Add the hostile configuration fixture of plan.md D9 item 3 and compare its results with a clean fixture. Add a `core.fsmonitor` canary, a `filter.<x>.clean` and `smudge` canary, and a `diff.<x>.textconv` canary for both scopes: no canary runs after the trust approval path refuses, and the textconv canary never runs (spec FR-006).
   - Open 2026-12-11: queue run r1 on committed tree 4538571e: the argv, hostile configuration, and canary tests pass; ORIGIN in the feature worktree. Controls c1, c2, c3, and c6 red. Gap: no queued test asserts `LC_ALL=C.UTF-8` for the search process.
   - Status (2026-12-20): 0.1.8 ships without the `LC_ALL=C.UTF-8` case for the search process. The fixed-text folding facts depend on that locale (research.md R3). The case stays open. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-22: the gap is closed. New case in `grep-args.test.ts`: the search process has `LC_ALL=C.UTF-8`. Controls: the `read` environment policy turns it red. No `-I`, no `--no-color`, no `--no-recurse-submodules`, and no trust refusal each turn a case red. The unmutated Git files are green on 43911f83 with the new cases (15 files, 194 pass, 2 skip, 0 fail). Each file came back by SHA-256.
 
 ### Implementation
 
@@ -104,10 +106,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: the T008 vectors pass; ORIGIN in the feature worktree. Control c4 (split the name at the last colon) red.
 - [x] T013 Implement `src/contracts/grep-probe.ts` and the probe run in `src/git-service/file-search.ts`, on the `matching-probe.ts` pattern. Depends on T012, T010.
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: the T010 and T012 tests pass; ORIGIN in the feature worktree. The task names no control.
-- [ ] T016 Implement `grepArgs` in `src/git-service/commands.ts`. Depends on T015, T010.
+- [x] T016 Implement `grepArgs` in `src/git-service/commands.ts`. Depends on T015, T010.
   - Open 2026-12-11: its test task T015 is open. No queued test asserts `LC_ALL=C.UTF-8` for the search process (T015 names it as a `tests/git/grep-args.test.ts` case).
   - Run 2026-12-11, tree 4538571e: r1, the `grepArgs` argv test passes. Controls c1 (drop `-I`), c2 (drop `--no-color`), and c3 (drop `--no-recurse-submodules`) turned red.
   - Status (2026-12-20): 0.1.8 ships `grepArgs`. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T015 (the `LC_ALL` case). Target: 0.1.9.
+  - Done 2026-12-22: the T015 cases are green, and the T015 controls are red.
 
 ---
 
@@ -156,29 +159,35 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 
 ### Tests (write first; do not edit `tests/groups.json` except in T030)
 
-- [ ] T025 [P] [US1] [US2] [US4] Write failing DOM tests in `tests/contracts/search-view.test.tsx`: each plan.md D8 state and D7 text; the options and the scope picker; the field refusals; the summary count is not final while running; the late response of an older search changes nothing; the results list is one Tab stop with roving focus; group expand and collapse; accessible names and tooltips.
+- [x] T025 [P] [US1] [US2] [US4] Write failing DOM tests in `tests/contracts/search-view.test.tsx`: each plan.md D8 state and D7 text; the options and the scope picker; the field refusals; the summary count is not final while running; the late response of an older search changes nothing; the results list is one Tab stop with roving focus; group expand and collapse; accessible names and tooltips.
   - Open 2026-12-11: waits for T004 and T024. No DOM test exists.
   - Update 2026-12-11 (late batch): T004 is done (plan.md D7, D8). T024 still blocks.
   - Status (2026-12-20): `tests/contracts/search-view.test.tsx` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The "No DOM test exists" note and the T024 block are stale. Open: a recorded run that names this task. Target: 0.1.9.
-- [ ] T026 [P] [US1] Write failing tests in `tests/contracts/shortcuts-026.test.ts`: Ctrl+Shift+F opens the view on each non-editable History focus and does nothing in an editable field or during a composition; Enter in the field during a composition starts no search; Escape cancels a running search in the field and returns to History outside it; F3 and Shift+F3 move between match rows; B and D act only in the results list; "Find in files…" shows in the 013 group 2 slot and in the commit row menu.
+  - Done 2026-12-22: each case of the task line has a test in `search-view.test.tsx`. Controls: no `\E` refusal turns the fixed-mode case red. A late response is dropped in two places; no drop in both turns the late-response case red. One drop alone stays green. The unmutated DOM and contract files are green on 43911f83 with the new cases (26 files, 632 pass, 0 fail). Each file came back by SHA-256.
+- [x] T026 [P] [US1] Write failing tests in `tests/contracts/shortcuts-026.test.ts`: Ctrl+Shift+F opens the view on each non-editable History focus and does nothing in an editable field or during a composition; Enter in the field during a composition starts no search; Escape cancels a running search in the field and returns to History outside it; F3 and Shift+F3 move between match rows; B and D act only in the results list; "Find in files…" shows in the 013 group 2 slot and in the commit row menu.
   - Open 2026-12-11: waits for T004 and T024.
   - Update 2026-12-11 (late batch): T004 is done (plan.md D7a). T024 still blocks.
   - Status (2026-12-20): `tests/contracts/shortcuts-026.test.ts` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The T024 block is stale. Open: a recorded run that names this task. Target: 0.1.9.
+  - Done 2026-12-22: each case of the task line has a test. The 013 group 2 slot is in `history-path-menu.test.tsx`. Controls: Ctrl+Shift+F in an editable field, and during a composition, turn the cases of `shortcuts-026.test.ts` red. The unmutated DOM and contract files are green on 43911f83 with the new cases (26 files, 632 pass, 0 fail). Each file came back by SHA-256.
 
 ### Implementation
 
-- [ ] T027 Implement `src/frontend/state/file-search.ts`. Depends on T025.
+- [x] T027 Implement `src/frontend/state/file-search.ts`. Depends on T025.
   - Open 2026-12-11: waits for T025.
   - Status (2026-12-20): 0.1.8 ships `src/frontend/state/file-search.ts`. The G2 `test:all` at 2c5d2eae ran its tests. Open: T025. Target: 0.1.9.
-- [ ] T028 Implement `src/frontend/history/SearchView.tsx` and its place in `HistoryView.tsx`, as `BlameView` replaces the History list. Depends on T025, T027.
+  - Done 2026-12-22: the T025 cases are green, and the T025 controls are red.
+- [x] T028 Implement `src/frontend/history/SearchView.tsx` and its place in `HistoryView.tsx`, as `BlameView` replaces the History list. Depends on T025, T027.
   - Open 2026-12-11: waits for T025.
   - Status (2026-12-20): 0.1.8 ships `SearchView.tsx` in History. The G2 `test:all` at 2c5d2eae ran its tests. Open: T025 and T027. Target: 0.1.9.
-- [ ] T029 Add Ctrl+Shift+F, B, D, and F3 in the results scope to `src/frontend/keyboard/shortcuts.ts`, and the menu items. Remove Ctrl+Shift+F from the 013 reserved keys. Depends on T026, T028.
+  - Done 2026-12-22: control: a History list that ignores the open search. It turns the slot case of `search-view.test.tsx` and the open case of `shortcuts-026.test.ts` red. The unmutated DOM and contract files are green on 43911f83 with the new cases (26 files, 632 pass, 0 fail). Each file came back by SHA-256.
+- [x] T029 Add Ctrl+Shift+F, B, D, and F3 in the results scope to `src/frontend/keyboard/shortcuts.ts`, and the menu items. Remove Ctrl+Shift+F from the 013 reserved keys. Depends on T026, T028.
   - Open 2026-12-11: waits for T026.
   - Status (2026-12-20): 0.1.8 ships the keys and the menu items. The G2 `test:all` at 2c5d2eae ran their tests. Open: T026 and T028. Target: 0.1.9.
-- [ ] T030 Add the 026 test files to `tests/groups.json`. Not `[P]`. Depends on T025, T026.
+  - Done 2026-12-22: the T026 cases are green, and the T026 controls are red.
+- [x] T030 Add the 026 test files to `tests/groups.json`. Not `[P]`. Depends on T025, T026.
   - Open 2026-12-11: waits for T025 and T026.
   - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran the 026 test files through `tests/groups.json` (007 research.md "v0.1.8 pre-tag verification"). Open: T025 and T026. Target: 0.1.9.
+  - Done 2026-12-22: the 026 files are in `tests/groups.json`. Control: no `search-view.test.tsx` entry turns `groups.test.ts` red. The unmutated DOM and contract files are green on 43911f83 with the new cases (26 files, 632 pass, 0 fail). Each file came back by SHA-256.
 
 ---
 
@@ -200,8 +209,9 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Done (2026-12-22): `WorkingFilePane` uses the File tree content renderer. Evidence: the case "the pane shows the lines with the File tree content renderer (T033)" in `tests/contracts/search-view.test.tsx`.
 - [x] T046 Mark the match line for assistive technology and forced colors (plan.md D5 note 2026-12-15, D7 "Match line") in `TreeFileView.tsx`, `SearchView.tsx`, and `index.css`.
   - Done (2026-12-15): the marked line has `aria-current="true"`, a visually hidden "Match line" name, and a left bar that forced colors draw in `Highlight`. Evidence: two cases in `tests/contracts/search-targets.test.tsx` (File tree content and Working file pane), red before the change and green after it.
-- [ ] T034 Control mutation: compare the line bytes always as `same` in the renderer path, then restore. T031 must turn red. Depends on T032, T033.
+- [x] T034 Control mutation: compare the line bytes always as `same` in the renderer path, then restore. T031 must turn red. Depends on T032, T033.
   - Open 2026-12-11: waits for T032 and T033.
+  - Done 2026-12-22: the control ran: a renderer that takes each line as `same` turns "a changed line shows the Line changed notice" red. The notice is absent, so the assertion ends with a `TypeError` on the null element. This T031 case is in `search-view.test.tsx`. The unmutated DOM and contract files are green on 43911f83 with the new cases (26 files, 632 pass, 0 fail). Each file came back by SHA-256.
 
 ---
 
@@ -221,9 +231,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 - [ ] T037 Check the T035 record against constitution VI. Record "OBSERVATION T037: IME record meets VI" in research.md R7, or name the missing part and stop. Depends on T035.
   - Open 2026-12-11: needs the T035 record.
   - Status (2026-12-20): the T035 IME record moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9.
-- [ ] T038 Budget gate: check that research.md holds the T005 approval and that plan.md "Budgets" and spec.md SC-005 hold the fixed values. When any is missing, stop and report; no measurement runs.
+- [x] T038 Budget gate: check that research.md holds the T005 approval and that plan.md "Budgets" and spec.md SC-005 hold the fixed values. When any is missing, stop and report; no measurement runs.
   - Open 2026-12-11: needs the T005 budget decision. Update 2026-12-11 (late batch): T005 is done; research.md "Approvals", plan.md "Budgets", and spec.md SC-005 hold the approval. The gate check itself has not run.
   - Status (2026-12-20): the gate check did not run. Target: 0.1.9 (user decision 2026-12-20).
+  - Done 2026-12-22: the gate check passes. research.md "Approvals" holds the T005 approval of B1 to B7. plan.md "Budgets" and spec.md SC-005 hold the fixed values. This check has no control.
 - [ ] T039 Write `tests/windows/file-search-perf.test.ts` with the T005 budgets B1 to B7: cold and warm, next to Git's own `git grep` time, CPU and memory by the 002 rule. Depends on T038.
   - Open 2026-12-11: needs packaged runs and the T005 budgets. Update 2026-12-11 (late batch): T005 is done. Packaged runs and T038 still block.
   - Status (2026-12-20): no run. 0.1.8 shipped 026 without the B1 to B7 measurement (SC-005, FR-027). Target: 0.1.9 (user decision 2026-12-20).
@@ -260,9 +271,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 
 Source: the post-release review 2026-12-20 (research.md R9, report in local scratch review-0118/026-late.md). Target: 0.1.9 (orchestrator default 2026-12-20).
 
-- [ ] T047 Review should-fix (spec FR-028): the 018 command log records the search text. The 018 runner proxy (`recordCalls`) keeps the grep argv `... -e <text> --untracked --` in memory, and Save as writes it to a file. 018 redacts only URL user information. Case: a working-tree search for `sk_live_abc123` puts that text in the command log. Smallest fix: in `src/git-service/command-log.ts` `cutArguments`, show the argument after each `-e` of a search call (`environmentPolicy` `search`) as `<search text>`, with one test. This also hides the History `--grep` text. In the same task, fix the false comment at `src/git-service/file-search.ts:5` ("No log entry, cause, or diagnostic holds it."). Alternative: amend FR-028 by user decision so that it allows the in-memory 018 command log. Cross-reference: 018 tools integration owns the command log (specs/018-tools-integration). Agent: implementer.
+- [x] T047 Review should-fix (spec FR-028): the 018 command log records the search text. The 018 runner proxy (`recordCalls`) keeps the grep argv `... -e <text> --untracked --` in memory, and Save as writes it to a file. 018 redacts only URL user information. Case: a working-tree search for `sk_live_abc123` puts that text in the command log. Smallest fix: in `src/git-service/command-log.ts` `cutArguments`, show the argument after each `-e` of a search call (`environmentPolicy` `search`) as `<search text>`, with one test. This also hides the History `--grep` text. In the same task, fix the false comment at `src/git-service/file-search.ts:5` ("No log entry, cause, or diagnostic holds it."). Alternative: amend FR-028 by user decision so that it allows the in-memory 018 command log. Cross-reference: 018 tools integration owns the command log (specs/018-tools-integration). Agent: implementer.
   - Status (2026-12-20): the user approved the fix text "(search text)" (user decision 2026-12-20). `cutArguments` shows the argument after each `-e` of a search call as `(search text)`. So the 018 command log line reads `git grep … -e (search text)`. This text replaces `<search text>` above. The FR-028 amend alternative is moot. plan.md D7 holds the text. Target: 0.1.9, first items (user decision 2026-12-20).
   - Status (2026-12-21): code done, not ticked. `cutArguments` gets the call policy. In a `search` call, each `-e` value before the first `--` shows as "(search text)", with 0 hidden characters. Other policies and paths after `--` stay unchanged. The `file-search.ts` comment now states this rule. Tests: `tests/git/command-log.test.ts` "T047 the search text", 5 cases (one `-e`; two `-e` with the values `-e` and `--`; a long text; a last value and a last `-e`; a `read` call with `-e`). The first 4 are red on the old code. Control (show the `-e` value unchanged): the same 4 cases fail. Restored by SHA-256, then green. The task line above is wrong on one point: History items have the form `--grep=<text>`, without `-e`. User decision 2026-12-21: the command log also hides History `--grep=`, `--author=`, and `--committer=` values. In a `search` call before the first `--`, these items show as `--grep=(search text)`, `--author=(search text)`, and `--committer=(search text)`. This covers `historySearchArgs`, the native matching and field probes, and the WSL `matchingProbe` script arguments. A script record holds only the script name, not the script text. More tests: a message, author, and committer filter; a value with `=` and `--`, with a path after `--`; the WSL probe script; a `read` call with `--grep=`. The first 3 are red on the `-e`-only code, and all 39 tests in the file pass. Control (show the filter item unchanged): the same 3 cases fail. Restored by SHA-256, then green. The README.md "Known issues" line about the command log stays true for v0.1.8. The 0.1.9 release README update removes it.
+  - Done 2026-12-22: controls: the `-e` value shown unchanged, and the History filter value shown unchanged, each turn the T047 cases of `command-log.test.ts` red. The unmutated Git files are green on 43911f83 with the new cases (15 files, 194 pass, 2 skip, 0 fail). Each file came back by SHA-256.
 - [ ] T048 Review suspicion, not verified (spec FR-029, SC-006): `FileLines` in `src/frontend/history/SearchView.tsx` is a focusable `div` (`tabIndex=0`, `aria-labelledby`) without a role. Some screen readers ignore the name of a `div` without a role. Check it with Narrator in the packaged app. If the name is not read, give the region a role (for example `region` or `document`) and add a DOM test. Agent: frontend-implementer.
 
 ---

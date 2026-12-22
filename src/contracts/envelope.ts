@@ -138,6 +138,8 @@ const ErrorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
 const Generation = Count;
 const repository = { repositoryId: Identifier };
 const snapshot = { repositoryId: Identifier, repositoryGeneration: Generation };
+// Contract §5 "Concurrent reads": the renderer sets it on a read that no user action waits for.
+const background = { background: z.literal(true).optional() };
 const empty = () => z.strictObject({});
 // Data-model §2 `objectFormat`: SHA-1 and SHA-256 object IDs in lowercase hex.
 const ObjectId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
@@ -323,7 +325,7 @@ const Commit = op(
     ),
 );
 // Feature 004 contract Δ12: `scope` names one row, and the review covers it and its nested rows.
-const ReviewSubmodules = op("reviewSubmodules", snapshot, z.strictObject({ snapshotId: Identifier, scope: z.strictObject({ path: Text.min(1) }).optional() }));
+const ReviewSubmodules = op("reviewSubmodules", { ...snapshot, ...background }, z.strictObject({ snapshotId: Identifier, scope: z.strictObject({ path: Text.min(1) }).optional() }));
 const UpdateSubmodules = op("updateSubmodules", snapshot, z.strictObject({ submoduleReviewToken: Identifier, start: z.literal(true), confirmHosts: z.literal(true).optional() }));
 const Cancel = op("cancel", {}, z.strictObject({ operationId: Identifier }));
 const GetOperation = op("getOperation", {}, z.strictObject({ operationId: Identifier }));
@@ -786,7 +788,7 @@ const ReadBisect = op("readBisect", snapshot, empty());
 // Feature 023 contract Δ2 `readRebaseRange`: the base commit of the range.
 const ReadRebaseRange = op("readRebaseRange", snapshot, z.strictObject({ base: ObjectId }));
 // Feature 022 contract Δ3 `listRemotes`: the snapshot target and an empty payload.
-const ListRemotes = op("listRemotes", snapshot, empty());
+const ListRemotes = op("listRemotes", { ...snapshot, ...background }, empty());
 // Feature 026 data-model §1. The service refuses the text with UNSUPPORTED_FILTER_TEXT, as 002 does, so the schema takes any nonempty string.
 const SearchScope = z
   .discriminatedUnion("kind", [z.strictObject({ kind: z.literal("commit"), viewId: Identifier, oid: ObjectId }).meta({ title: "SearchCommitScope" }), z.strictObject({ kind: z.literal("workingTree") }).meta({ title: "SearchWorkingTreeScope" })])

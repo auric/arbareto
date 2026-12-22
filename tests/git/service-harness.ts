@@ -492,6 +492,7 @@ export interface Envelope {
   repositoryId?: string;
   repositoryGeneration?: number;
   selectionId?: string;
+  background?: true;
   sessionId?: string;
   requestId?: string;
 }
@@ -933,6 +934,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
           ...(envelope.repositoryId === undefined ? {} : { repositoryId: envelope.repositoryId }),
           ...(envelope.repositoryGeneration === undefined ? {} : { repositoryGeneration: envelope.repositoryGeneration }),
           ...(envelope.selectionId === undefined ? {} : { selectionId: envelope.selectionId }),
+          ...(envelope.background === undefined ? {} : { background: envelope.background }),
           payload,
         },
       });

@@ -23,6 +23,8 @@ export interface ReadJob<O, S> {
   // A superseding read: a new read with the same key in the same workspace cancels each unfinished one (contract §5 "Pending reads").
   // `readComparison` and `readRefs` use their operation names as keys.
   selection?: string;
+  // A read that no user action waits for. Contract §5 "Concurrent reads" bounds this class.
+  background?: boolean;
   // False for a read that contract §5 "Ordinary read deadline" exempts: `admit` arms no total timer for it.
   deadline?: false;
   // The read work under `operationId`. It never rejects.
@@ -68,15 +70,21 @@ export function createReadScheduler({ closeJob, cancel, readDeadlineMs = READ_DE
   // The release step of each running read. After it, the read ends `canceled` without a re-read.
   const releases = new Map<Job, () => void>();
 
-  const hasSlot = (repositoryId: string) => running.size < CONCURRENT_READS_GLOBAL && (perWorkspace.get(repositoryId) ?? 0) < CONCURRENT_READS_PER_WORKSPACE;
+  // Contract §5 "Concurrent reads": at most 1 background read runs in a workspace.
+  const hasSlot = (repositoryId: string, background = false) =>
+    running.size < CONCURRENT_READS_GLOBAL &&
+    (perWorkspace.get(repositoryId) ?? 0) < CONCURRENT_READS_PER_WORKSPACE &&
+    !(background && [...running].some((other) => other.background && other.repositoryId === repositoryId));
 
-  // Admits the waiting reads in arrival order. A read of a workspace at its cap lets later reads of other workspaces pass.
+  // Admits the waiting user reads and then the waiting background reads, each class in arrival order. A read without a slot lets later reads pass.
   function pump(): void {
-    for (const [job, leave] of pending) {
-      if (!hasSlot(job.repositoryId)) continue;
-      pending.delete(job);
-      job.signal.removeEventListener("abort", leave);
-      admit(job);
+    for (const background of [false, true]) {
+      for (const [job, leave] of pending) {
+        if ((job.background ?? false) !== background || !hasSlot(job.repositoryId, background)) continue;
+        pending.delete(job);
+        job.signal.removeEventListener("abort", leave);
+        admit(job);
+      }
     }
   }
 
@@ -166,8 +174,8 @@ export function createReadScheduler({ closeJob, cancel, readDeadlineMs = READ_DE
 
   return {
     // Contract §5 "Pending reads": false when the read can neither start nor wait.
-    accepts(repositoryId: string): boolean {
-      return hasSlot(repositoryId) || pending.size < PENDING_READS_GLOBAL;
+    accepts(repositoryId: string, background?: boolean): boolean {
+      return hasSlot(repositoryId, background) || pending.size < PENDING_READS_GLOBAL;
     },
 
     schedule<O, S>(job: ReadJob<O, S>): void {

@@ -59,7 +59,8 @@ export type TraySetup = {
 };
 
 /** The `session` prop of tray tests that apply no author and insert no template. */
-export const NO_SESSION = { value: { author: { applied: null, field: null }, loaded: null, fixup: null }, onChange: () => {} };
+const NO_OPTIONS = { author: { applied: null, field: null }, loaded: null, fixup: null, notice: null };
+export const NO_SESSION = { value: NO_OPTIONS, read: () => NO_OPTIONS, onChange: () => {}, choose: () => () => true };
 
 const unmounts: (() => Promise<void>)[] = [];
 /** Unmounts every tray and clears `localStorage`. Call it in `afterEach`. */
@@ -117,10 +118,13 @@ export async function mountTray(setup: TraySetup = {}) {
   const worktreeKey = setup.worktreeKey ?? KEY;
   if (setup.draft !== undefined) await drafts.change(worktreeKey, setup.draft);
   const state = { amend: setup.amend ?? null, head: setup.head ?? (HEAD as Head), worktreeKey, operationState: setup.operationState ?? "normal" };
+  if (setup.amend) store.setCommitView(worktreeKey, { amend: setup.amend });
   if (setup.fixup) store.setCommitView(worktreeKey, { fixup: { branch: HEAD.target, ...setup.fixup } });
   const pushes: number[] = [];
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
+  // As in Workbench.tsx, `amend.onChange` belongs to the worktree of its render.
+  const amendOf = (key: string) => ({ value: state.amend, onChange: (next: Amend | null) => (key === state.worktreeKey && (state.amend = next), store.setCommitView(key, { amend: next }), draw()) });
   const props = () => ({
     bridge,
     target: TARGET,
@@ -133,8 +137,8 @@ export async function mountTray(setup: TraySetup = {}) {
     operationState: state.operationState,
     requestTrust: async () => true,
     onPush: setup.onPush ?? (() => void pushes.push(1)),
-    amend: { value: state.amend, onChange: (next: Amend | null) => ((state.amend = next), draw()) },
-    session: { value: store.commitView(state.worktreeKey), onChange: (key: string, patch: object) => (store.setCommitView(key, patch), draw()) },
+    amend: amendOf(state.worktreeKey),
+    session: { value: store.commitView(state.worktreeKey), onChange: (key: string, patch: object) => (store.setCommitView(key, patch), draw()), read: store.commitView, choose: store.choose },
     ...(setup.spelling === undefined ? {} : { spelling: setup.spelling }),
   });
   const draw = () => root.render(<CommitTray {...(props() as unknown as Parameters<typeof CommitTray>[0])} />);

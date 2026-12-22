@@ -68,7 +68,7 @@ describe("the fixup in the Commit view (FR-014, data-model §2)", () => {
 
   test("an empty Staged list still blocks Commit", async () => {
     const t = await mountTray({ fixup: FIXUP, staged: 0 });
-    expect(commitReason(t)).toBe("The Staged list is empty.");
+    expect(commitReason(t)).toContain("The Staged list is empty.");
   });
 
   test("Remove fixup target gives the draft back and moves the focus to the editor", async () => {
@@ -219,6 +219,158 @@ describe("a target never goes into the wrong commit (FR-016)", () => {
     expect(t.target(KEY)).toBeNull();
     expect(t.target(OTHER_KEY)?.oid).toBe(oid(0x32));
   });
+
+  test("an Amend check that ends after a worktree switch changes only its own worktree", async () => {
+    const t = await mountTray({ fixup: FIXUP });
+    await click(amendBox(t.host));
+    await t.set({ worktreeKey: OTHER_KEY });
+    await t.setTarget({ ...SQUASH, oid: oid(0x32) });
+    await t.reply("reviewCommit", amendReview());
+    expect(t.target(OTHER_KEY)?.oid).toBe(oid(0x32));
+    expect(t.target(KEY)).toBeNull();
+    expect(amendBox(t.host).checked).toBe(false);
+  });
+
+  test("a detached fixup whose new HEAD shows before the response ends with no branch notice", async () => {
+    const t = await mountTray({ head: { state: "detached", oid: HEAD.oid }, fixup: { ...FIXUP, branch: HEAD.oid } });
+    await click(button(COMMIT_LABEL, t.host));
+    await t.reply("readTrust", ok(REPORT));
+    await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
+    await t.set({ head: { state: "detached", oid: oid(0x99) } });
+    expect(text(t.host)).not.toContain("The current branch changed");
+    await t.reply("commit", ok({}));
+    expect(text(t.host)).not.toContain("The current branch changed");
+    expect(t.target()).toBeNull();
+  });
+
+  for (const kind of ["fixup", "squash"] as const) {
+    for (const state of ["unknown", "failed-with-effects"] as const) {
+      test(`a ${kind} commit that ends ${state} removes the target and says so`, async () => {
+        const t = await mountTray({ fixup: { ...FIXUP, kind } });
+        await commitWith(t, { ...failed("GIT_FAILED"), state } as never);
+        expect(t.target()).toBeNull();
+        expect(text(t.host)).toContain(`Arbareto removed the ${kind} target, because the commit can exist. Check History before you commit again.`);
+      });
+    }
+  }
+
+  test("a canceled fixup made no commit, so the target stays", async () => {
+    const t = await mountTray({ fixup: FIXUP });
+    await commitWith(t, { ...failed("CANCELED"), state: "canceled" } as never);
+    expect(t.target()?.oid).toBe(OID);
+  });
+
+  test("a commit that ends clears only its own target, not a later one", async () => {
+    const t = await mountTray({ fixup: FIXUP });
+    await click(button(COMMIT_LABEL, t.host));
+    await t.reply("readTrust", ok(REPORT));
+    await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
+    await t.setTarget({ ...SQUASH, oid: oid(0x32) });
+    await t.reply("commit", ok({}));
+    expect(t.target()?.oid).toBe(oid(0x32));
+  });
+
+  test("Commit describes its target", async () => {
+    const t = await mountTray({ fixup: FIXUP });
+    expect(describedBy(button(COMMIT_LABEL, t.host))).toContain(`Fixup for 000000000031 ${SUBJECT}`);
+    await t.setTarget(SQUASH);
+    expect(describedBy(button(COMMIT_LABEL, t.host))).toContain(`Squash into 000000000031 ${SUBJECT}`);
+  });
+
+  test("an amend text that changes during the review is not lost, and no commit starts", async () => {
+    const t = await mountTray({ amend: { headOid: HEAD.oid, message: "Add login form", text: "Add login form" } });
+    await click(button(COMMIT_LABEL, t.host));
+    await typeInto(t.field(), "Add login form, again");
+    await t.reply("reviewCommit", amendReview());
+    expect(t.callsOf("commit").length).toBe(0);
+    expect(t.state.amend?.text).toBe("Add login form, again");
+    expect(text(t.host)).toContain(STALE);
+  });
+});
+
+describe("the last choice counts, and a late Amend answer changes nothing", () => {
+  type T = Awaited<ReturnType<typeof mountTray>>;
+  /** Commits and gives the mode that went out. */
+  async function sentMode(t: T) {
+    await commitWith(t, ok({}));
+    const { options } = t.callsOf("commit").at(-1)!.payload as { options?: { fixup?: { kind: string } } };
+    return options?.fixup?.kind ?? "plain";
+  }
+  const shownMode = (t: T) => (amendBox(t.host).checked ? "amend" : (t.target()?.kind ?? "plain"));
+
+  for (const from of ["plain", "fixup", "squash"] as const) {
+    const fixup = from === "plain" ? null : from === "fixup" ? FIXUP : SQUASH;
+    for (const to of ["plain", "fixup", "squash"] as const) {
+      if (from === "plain" && to === "plain") continue;
+      for (const answer of [amendReview(), failed("GIT_FAILED")]) {
+        test(`${from}, Amend, ${to}, then the late ${answer.state} answer: ${to} shows and goes out`, async () => {
+          const t = await mountTray({ fixup, draft: "My own words" });
+          await click(amendBox(t.host));
+          if (to === "plain") await click(button(`Remove ${from} target`, t.host));
+          else await t.setTarget({ ...(to === "fixup" ? FIXUP : SQUASH), oid: oid(0x32) });
+          await t.reply("reviewCommit", answer);
+          expect(shownMode(t)).toBe(to);
+          expect(text(t.host)).not.toContain("Amend last commit did not start");
+          expect(draftText(t)).toBe("My own words");
+          expect(await sentMode(t)).toBe(to);
+        });
+      }
+    }
+
+    test(`${from}, then Amend last: Amend shows after its answer`, async () => {
+      const t = await mountTray({ fixup });
+      await click(amendBox(t.host));
+      await t.reply("reviewCommit", amendReview());
+      expect(shownMode(t)).toBe("amend");
+      expect(t.target()).toBeNull();
+    });
+
+    test(`${from}, Amend, then Commit during the load: Commit sends ${from}, and the late answer changes nothing`, async () => {
+      const t = await mountTray({ fixup, draft: "My own words" });
+      await click(amendBox(t.host));
+      const check = t.callsOf("reviewCommit")[0]!;
+      await click(button(COMMIT_LABEL, t.host));
+      await t.reply("readTrust", ok(REPORT));
+      await act(async () => check.resolve(amendReview()));
+      expect(shownMode(t)).toBe(from);
+      await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
+      expect((t.callsOf("commit")[0]!.payload.options as { fixup?: { kind: string } } | undefined)?.fixup?.kind ?? "plain").toBe(from);
+      expect(shownMode(t)).toBe(from);
+    });
+
+    test(`${from}, Commit, then Amend during the review: no ${from} commit starts`, async () => {
+      const t = await mountTray({ fixup, draft: "My own words" });
+      await click(button(COMMIT_LABEL, t.host));
+      await t.reply("readTrust", ok(REPORT));
+      await click(amendBox(t.host));
+      await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
+      expect(t.callsOf("commit").length).toBe(0);
+      await t.reply("reviewCommit", amendReview());
+      expect(shownMode(t)).toBe("amend");
+    });
+  }
+
+  test("Amend, a target, Remove, Amend: only the second check counts", async () => {
+    const t = await mountTray({});
+    await click(amendBox(t.host));
+    await t.setTarget(FIXUP);
+    await click(button("Remove fixup target", t.host));
+    await click(amendBox(t.host));
+    expect(t.callsOf("reviewCommit").length).toBe(2);
+    await t.reply("reviewCommit", amendReview("Older"));
+    expect(shownMode(t)).toBe("plain");
+    await t.reply("reviewCommit", amendReview("Newer"));
+    expect(t.state.amend?.text).toBe("Newer");
+  });
+
+  test("Amend off during the review of an amend starts no commit", async () => {
+    const t = await mountTray({ amend: { headOid: HEAD.oid, message: "Add login form", text: "Add login form" }, draft: "My own words" });
+    await click(button(COMMIT_LABEL, t.host));
+    await click(amendBox(t.host));
+    await t.reply("reviewCommit", amendReview());
+    expect(t.callsOf("commit").length).toBe(0);
+    expect(shownMode(t)).toBe("plain");
+  });
 });
 
 const ITEMS = ["Create fixup commit", "Create squash commit"] as const;
@@ -272,6 +424,22 @@ describe("the two History items (FR-013, FR-015)", () => {
     });
   }
 
+  test("a move of HEAD with the menu open runs a new check, and the earlier answer changes nothing", async () => {
+    const world = menuWorld();
+    world.answers.readFixupTarget = undefined;
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    const first = double.pending("readFixupTarget");
+    world.head = { state: "branch", target: "refs/heads/dev", oid: A };
+    await press(document.body, "F5");
+    expect(menu()).not.toBeNull();
+    expect(double.count("readFixupTarget")).toBe(2);
+    await answer(first, ok({ contained: true }));
+    expect(itemReasons()).toEqual(["Loading…", "Loading…"]);
+    await answer(double.pending("readFixupTarget"), ok({ contained: false }));
+    expect(itemReasons()).toEqual(Array(2).fill("The current branch does not contain this commit."));
+  });
+
   for (const [name, fields, reason] of [
     ["a merge", { operationState: "merging" }, "Finish or abort the merge or rebase first."],
     ["an unborn branch", { head: { state: "unborn", target: "refs/heads/main" } }, "The branch has no commits yet."],
@@ -288,6 +456,121 @@ describe("the two History items (FR-013, FR-015)", () => {
     await mountWorkbench(workbench, menuWorld({ head: { state: "detached", oid: A } } as never));
     await rightClick(option(B));
     expect(itemReasons()).toEqual([null, null]);
+  });
+});
+
+describe("History unmounts the tray while a commit is checked (data-model §1)", () => {
+  type Double = Awaited<ReturnType<typeof mountWorkbench>>;
+  const pick = async (id: string, label = "Create fixup commit") => {
+    await click(button("History", views()));
+    expect(message()).toBeNull();
+    await rightClick(option(id));
+    await click(menuItem(label));
+  };
+  /** Clicks Commit and answers the trust read. The review stays open. */
+  async function startCommit(double: Double) {
+    await click(button(COMMIT_LABEL));
+    if (double.pending("readTrust") !== undefined) await answer(double.pending("readTrust"), ok(REPORT));
+    expect(double.pending("reviewCommit")).toBeDefined();
+  }
+  const review = (double: Double) => answer(double.pending("reviewCommit"), ok(commitReviewed(fixtureId(0x106))));
+  const mount = async () => mountWorkbench(workbench, menuWorld({ entries: staged }));
+
+  test("a fixup of B, then C from History during the review: no commit, the stale text, and C stays", async () => {
+    const double = await mount();
+    await pick(B);
+    await startCommit(double);
+    await pick(C);
+    await review(double);
+    expect(double.count("commit")).toBe(0);
+    expect(text(chip()!)).toContain(C.slice(0, 12));
+    expect(text()).toContain(STALE);
+  });
+
+  test("a target chosen during the trust read stops a plain commit before its review", async () => {
+    const double = await mount();
+    await click(button("Commit", views()));
+    await typeInto(message(), "My own words");
+    await click(button(COMMIT_LABEL));
+    const trust = double.pending("readTrust");
+    await pick(B);
+    await answer(trust, ok(REPORT));
+    expect(double.count("reviewCommit")).toBe(0);
+    expect(text()).toContain(STALE);
+  });
+
+  test("Remove after the return stops the reviewed fixup", async () => {
+    const double = await mount();
+    await pick(B);
+    await startCommit(double);
+    await click(button("History", views()));
+    await click(button("Commit", views()));
+    await click(button("Remove fixup target"));
+    await review(double);
+    expect(double.count("commit")).toBe(0);
+    expect(text()).toContain(STALE);
+  });
+
+  test("Amend after the return stops the reviewed fixup", async () => {
+    const double = await mount();
+    await pick(B);
+    await startCommit(double);
+    const first = double.pending("reviewCommit");
+    await click(button("History", views()));
+    await click(button("Commit", views()));
+    await click(amendBox());
+    await answer(first, ok(commitReviewed(fixtureId(0x106))));
+    expect(double.count("commit")).toBe(0);
+    await answer(double.pending("reviewCommit"), amendReview());
+    expect(amendBox().checked).toBe(true);
+    expect(chip()).toBeNull();
+  });
+
+  test("a plain commit stops when a target is chosen during the review, and the draft stays", async () => {
+    const double = await mount();
+    await click(button("Commit", views()));
+    await typeInto(message(), "My own words");
+    await startCommit(double);
+    await pick(B, "Create squash commit");
+    await review(double);
+    expect(double.count("commit")).toBe(0);
+    expect(text()).toContain(STALE);
+    expect(message().value).toBe("My own words");
+  });
+
+  test("History and back with no other choice: the reviewed fixup runs once and ends its target", async () => {
+    const double = await mount();
+    await pick(B);
+    await startCommit(double);
+    await click(button("History", views()));
+    await click(button("Commit", views()));
+    await review(double);
+    expect(double.count("commit")).toBe(1);
+    await answer(double.pending("commit"), ok({}));
+    expect(chip()).toBeNull();
+  });
+
+  test("a refusal that arrives while History shows waits in the Commit view", async () => {
+    const double = await mount();
+    await pick(B);
+    await startCommit(double);
+    await click(button("History", views()));
+    await answer(double.pending("reviewCommit"), failed("GIT_FAILED"));
+    await click(button("Commit", views()));
+    expect(text()).toContain("Commit did not start. Git could not check the commit.");
+  });
+
+  test("a second Commit after the return replaces the first with no stale text", async () => {
+    const double = await mount();
+    await pick(B);
+    await startCommit(double);
+    const first = double.pending("reviewCommit");
+    await click(button("History", views()));
+    await click(button("Commit", views()));
+    await click(button(COMMIT_LABEL));
+    await answer(first, ok(commitReviewed(fixtureId(0x106))));
+    expect(double.count("commit")).toBe(0);
+    expect(text()).not.toContain(STALE);
   });
 });
 
@@ -322,6 +605,30 @@ describe("a History item opens the Commit view with its target (FR-013, plan.md 
     await click(button("Commit", views()));
     expect(chip()).toBeNull();
     expect(text()).toContain("The current branch changed, so Arbareto removed the squash target.");
+  });
+
+  for (const label of ["Create fixup commit", "Create squash commit"] as const) {
+    test(`${label} in History during the Amend check wins over its late answer`, async () => {
+      const double = await mountWorkbench(workbench, menuWorld({ entries: staged }));
+      await click(button("Commit", views()));
+      await click(amendBox());
+      await click(button("History", views()));
+      await rightClick(option(B));
+      await click(menuItem(label));
+      await answer(double.pending("reviewCommit"), amendReview());
+      expect(amendBox().checked).toBe(false);
+      expect(text(chip()!)).toContain(B.slice(0, 12));
+    });
+  }
+
+  test("Amend, then History and back with no other choice: the late answer still checks Amend", async () => {
+    const double = await mountWorkbench(workbench, menuWorld({ entries: staged }));
+    await click(button("Commit", views()));
+    await click(amendBox());
+    await click(button("History", views()));
+    await answer(double.pending("reviewCommit"), amendReview());
+    await click(button("Commit", views()));
+    expect(amendBox().checked).toBe(true);
   });
 
   test("a target clears an unchanged amend; a changed amend text blocks the items, so no text is lost", async () => {

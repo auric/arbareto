@@ -11,13 +11,18 @@ No new service storage. Git is the authority for every value except the sign-off
 | `signoff` | boolean | per worktree (`worktreeKey`), persisted in `arbareto.signoff.v1` (research.md R10) | user |
 | `author` | `{ name, email }` or null | window session, reset after a started commit (FR-002) | user, prefilled from `readCommitIdentity` |
 | `authorText` | string | as `author` | the raw field text; `author` is set only when `validAuthor` passes |
-| `fixup` | `{ kind, oid, shortId, subject }` or null | window session, cleared at the commit start, by Remove, or by Amend | History menu |
+| `fixup` | `{ kind, oid, shortId, subject, branch }` or null | window session, cleared at the commit end (see below), by Remove, by Amend, or by a branch switch | History menu |
 
 State changes:
 
 - Commit request sent and Git started (any terminal state, including `interrupted` and `unknown`) → `author = null`, `authorText = ""`, `fixup = null`.
 - Refusal before the start (`STALE_REVIEW`, trust refused, `AMEND_PUSH_REFUSED`, `FIXUP_NOT_CONTAINED`, validation) → no change, except `FIXUP_NOT_CONTAINED` and a stale target, which clear `fixup` and show the reason.
 - Amend checked → `fixup = null`. Fixup set → Amend unchecked; the amend text goes back to the draft rule of 004 FR-098.
+- Amended (2026-12-22, T031): `branch` is the full ref of HEAD at the choice, or the commit ID of a detached HEAD. A HEAD with another value clears `fixup` and shows a notice. The check waits while a commit runs, because the commit itself moves a detached HEAD.
+- Amended (2026-12-22, T031): an amend text that the user changed blocks both History items with a reason, so no typed text is lost.
+- Amended (2026-12-22, T031): a failed `readFixupTarget` blocks both History items with a sentence and shows no error code.
+- Amended (2026-12-22, T031): a fixup keeps the draft and the loaded template text, so an unchanged template still blocks the next normal commit.
+- Amended (2026-12-22, T031): the last mode choice counts. A choice of another target, Remove, Amend, or a changed amend text before the commit run stops that commit with the stale text. A commit clears only its own target. `failed` and `canceled` keep the target, because no commit exists. `unknown` and `failed-with-effects` clear it and show a notice.
 - Worktree switch → the options of the other worktree show. Each worktree keeps its own.
 
 ## 2. Message input by mode

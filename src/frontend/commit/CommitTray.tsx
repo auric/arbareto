@@ -48,6 +48,7 @@ import {
   EARLIER_FIXUP,
   fixupEditor,
   fixupStale,
+  REFUSED,
   REPLACE_BODY,
   REPLACE_CONFIRM,
   REPLACE_TITLE,
@@ -57,6 +58,7 @@ import {
   TARGET_REMOVE,
   targetBranchChanged,
   targetChip,
+  targetEnded,
   TEMPLATE_ITEM,
   TEMPLATE_UNCHANGED,
   TEMPLATE_UNSET,
@@ -111,10 +113,10 @@ export type CommitTrayProps = {
   /** Feature 006 plan.md D8: the spell check of the message editor. Without it, the editor shows no marks and no chip. */
   spelling?: Spelling;
   commitRef?: Ref<HTMLButtonElement>;
-  /** Feature 020 data-model §1 and §4: the author override, the fixup or squash target, and the loaded template text of the shown worktree for the window session. `onChange` names the worktree, because a commit or a read can end after a worktree switch. */
-  session: { value: CommitSession; onChange(key: string, patch: Partial<CommitSession>): void };
+  /** Feature 020 data-model §1 and §4: the author override, the fixup or squash target, and the loaded template text of the shown worktree for the window session. `onChange` names the worktree, because a commit or a read can end after a worktree switch. `choose` marks a new mode choice: an answer applies only while its result is true. `read` gives the present state, also after this tray unmounts. */
+  session: { value: CommitSession; read(key: string): CommitSession; onChange(key: string, patch: Partial<CommitSession>): void; choose(key: string): () => boolean };
 };
-type CommitSession = Pick<CommitViewState, "author" | "loaded" | "fixup">;
+type CommitSession = Pick<CommitViewState, "author" | "loaded" | "fixup" | "notice">;
 
 // Feature 004 plan.md D15 "Commit view texts".
 export const AMEND_LABEL = "Amend last commit";
@@ -265,7 +267,18 @@ export function CommitTray(props: CommitTrayProps) {
   const [busy, setBusy] = useState(false);
   const [composing, setComposing] = useState(false);
   // A refusal text of this tray: a trust read failure, a refused review, or the Stale selection text.
-  const [notice, setNotice] = useState<ReactNode>(null);
+  const [ownNotice, setOwnNotice] = useState<ReactNode>(null);
+  const notice = props.session.value.notice ?? ownNotice;
+  // History unmounts this tray while a commit is checked. A text after that goes to the store, and the next tray shows it.
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  const setNotice = (text: ReactNode) => {
+    if (mounted.current) setOwnNotice(text);
+    if (worktreeKey !== null && (!mounted.current || props.session.read(worktreeKey).notice !== null)) props.session.onChange(worktreeKey, { notice: mounted.current ? null : text });
+  };
   const draft = useSyncExternalStore(drafts.subscribe, () => (worktreeKey === null ? null : drafts.draft(worktreeKey)));
   const failure = useSyncExternalStore(drafts.subscribe, () => (worktreeKey === null ? null : drafts.failure(worktreeKey)));
   const amending = props.amend?.value ?? null;
@@ -321,11 +334,13 @@ export function CommitTray(props: CommitTrayProps) {
 
   const setTarget = (key: string | null, next: FixupTarget | null) => void (key !== null && live.current.session.onChange(key, { fixup: next }));
   // The target belongs to one branch state, so a switch of the branch removes it.
+  // A commit moves a detached HEAD itself, and that move can show before its response. So the check waits for the end of the commit.
+  const committing = busy || runningBlock(props.blocked);
   useEffect(() => {
-    if (held === null || fixup !== null) return;
+    if (held === null || fixup !== null || committing) return;
     setTarget(worktreeKey, null);
     setNotice(targetBranchChanged(held.kind));
-  }, [held, fixup, worktreeKey]);
+  }, [held, fixup, worktreeKey, committing]);
 
   /** Contract Δ1: the options of the next review and commit. No option gives no `options` field. A valid value that the user typed in the open author field counts as applied (user decision 2026-12-21). An untouched prefill does not. */
   function optionsOf(): { options: CommitOptions } | Record<string, never> {
@@ -426,6 +441,8 @@ export function CommitTray(props: CommitTrayProps) {
   async function activate(push = false) {
     if (disabled || running.current || target === null || snapshotId === null || worktreeKey === null) return;
     running.current = true;
+    // Commit sends the shown mode, so an Amend check that still loads is dropped.
+    const chosen = props.session.choose(worktreeKey);
     setBusy(true);
     setNotice(null);
     try {
@@ -439,15 +456,24 @@ export function CommitTray(props: CommitTrayProps) {
         setNotice(failureText("Trust review", trust, trustFailureCode(trust)));
         return false;
       };
+      // The store holds the mode after History unmounts this tray, and `live` does not.
+      const sameMode = () => props.session.read(worktreeKey).fixup === fixup && (!mounted.current || targetOf(live.current) === fixup);
+      /** True when a later choice or a branch switch replaced the reviewed mode. Nothing ran, and the notice says so. A second Commit of the next tray replaces this one with no text. */
+      const replaced = () => {
+        if (chosen() && sameMode()) return false;
+        if (mounted.current || !sameMode()) setNotice(TEXTS.stale);
+        return true;
+      };
       // The awaits can change the workspace, the staged list, the message, or the box. The disable rules apply again.
       const shown = () => {
         const now = live.current;
-        const same = now.target !== null && now.snapshotId !== null && now.target.repositoryId === target.repositoryId && now.worktreeKey === worktreeKey && (now.amend?.value != null) === amended && targetOf(now) === fixup;
+        const same = now.target !== null && now.snapshotId !== null && now.target.repositoryId === target.repositoryId && now.worktreeKey === worktreeKey && (now.amend?.value != null) === amended;
         return same && disableReason(now, composingRef.current, liveOption.current) === null ? { now, reviewed: now.target!, snapshotId: now.snapshotId! } : null;
       };
       // plan.md Commit row: the Trust dialog opens first when `commit` needs an approval that the workspace lacks.
       // An amend takes the need from its review disclosure instead (contract Δ3).
       if (!amended && !(await trusted(trustBeforeReview))) return focusField();
+      if (replaced()) return focusField();
       let current = shown();
       if (current === null) return focusField();
       // The commit sends the message that the disable rules checked. An edit during the review stays as the draft.
@@ -458,24 +484,27 @@ export function CommitTray(props: CommitTrayProps) {
       let parsed = review.state === "succeeded" ? commitReviewOf(review.result) : null;
       if (amended && parsed !== null && amendNeedsTrust(parsed)) {
         if (!(await trusted(() => true))) return focusField();
+        if (replaced()) return focusField();
         // The approval runs a new full read, so the review names the snapshot that shows then.
         current = shown();
         if (current === null) return focusField();
         review = await bridge.reviewCommit(current.reviewed, { snapshotId: current.snapshotId, amend: true, ...options, ...pushed });
         parsed = review.state === "succeeded" ? commitReviewOf(review.result) : null;
       }
-      const { reviewed } = current;
       const amend = current.now.amend?.value ?? null;
       const token = parsed?.reviewToken;
+      if (replaced()) return focusField();
       if (token === undefined) {
         // Contract §3 `reviewCommit`: a result without `reviewToken` reviewed an empty staged scope, so the shown Staged list is stale.
         const malformed = review.state === "succeeded" && parsed === null;
         const lost = review.code === "FIXUP_NOT_CONTAINED" && fixup !== null;
         if (lost) setTarget(worktreeKey, null);
-        setNotice(lost ? fixupStale(fixup.shortId) : fixup !== null && staleText(review) !== null ? TEXTS.stale : malformed ? unknownFormText("Commit") : review.code === "AMEND_PUSH_REFUSED" ? amendPushText(review.result) : review.state === "succeeded" || review.code === "STALE_REVIEW" ? STALE_TEXT : codeText("Commit did not start: ", review.code ?? review.state));
+        const refused = REFUSED[review.code ?? ""];
+        setNotice(lost ? fixupStale(fixup.shortId) : fixup !== null && staleText(review) !== null ? TEXTS.stale : malformed ? unknownFormText("Commit") : review.code === "AMEND_PUSH_REFUSED" ? amendPushText(review.result) : review.state === "succeeded" || review.code === "STALE_REVIEW" ? STALE_TEXT : refused !== undefined ? `Commit did not start. ${refused}` : codeText("Commit did not start: ", review.code ?? review.state));
         props.onEnded?.(review);
         return focusField();
       }
+      const { reviewed } = current;
       let response: BridgeResponse;
       if (amend !== null) {
         // FR-099: the amend binds to the HEAD commit whose message the box loaded. A moved HEAD refuses and asks for a refresh.
@@ -488,14 +517,16 @@ export function CommitTray(props: CommitTrayProps) {
         }
         // FR-100: `true` and `unknown` need the destructive confirmation first. Only `false` skips it. Cancel has the first focus.
         const confirm = reviewedAmend.rewritesUpstream !== false;
+        // An unmounted tray shows no confirmation.
+        if (confirm && !mounted.current) return setNotice(TEXTS.stale);
         if (confirm && !(await new Promise<boolean>((resolve) => setRewrite({ text: rewriteText(reviewedAmend), resolve })))) return focusField();
+        if (replaced()) return focusField();
         const payload = { reviewToken: token, message: amend.text, confirmFullScope: true as const, amend: true as const, ...(confirm ? { confirmRewrite: true as const } : {}), ...options };
         response = await trackOperation("commit", undefined, (onProgress) => bridge.commit(reviewed, payload, onProgress), props.onOperation);
         if (response.code === "STALE_REVIEW") setNotice(STALE_TEXT);
-        if (response.state === "succeeded") live.current.amend?.onChange(null);
+        // An amend text that changed during the run stays.
+        if (response.state === "succeeded" && chosen()) props.amend?.onChange(null);
       } else {
-        // Remove, Amend, or a branch switch during the review takes the target away, so the reviewed commit must not start.
-        if (fixup !== null && targetOf(live.current) !== fixup) return focusField();
         // Contract Δ3: a fixup and a blank squash text send the empty message. Without a target, the disable check holds a non-blank draft.
         const typed = submission?.text ?? "";
         const message = fixup !== null && BLANK.test(typed) ? "" : typed;
@@ -506,7 +537,11 @@ export function CommitTray(props: CommitTrayProps) {
       // Data-model §1 and §4: a started commit resets the author override, the target, and the loaded template text.
       if (STARTED_STATES.includes(response.state)) {
         setAuthor(worktreeKey, NO_AUTHOR);
-        setTarget(worktreeKey, null);
+        // `canceled` states no effect (contract §9), so no commit took the target. A target that the user chose during the run stays.
+        if (fixup !== null && response.state !== "canceled" && props.session.read(worktreeKey).fixup === fixup) {
+          setTarget(worktreeKey, null);
+          if (response.state === "unknown" || response.state === "failed-with-effects") setNotice(targetEnded(fixup.kind));
+        }
         // A fixup keeps the draft, so the FR-027 check of an unchanged template stays too.
         if (!noMessage) setInserted(worktreeKey, null);
       }
@@ -531,23 +566,26 @@ export function CommitTray(props: CommitTrayProps) {
   }
 
   // FR-098: checking loads the HEAD message through `reviewCommit` with `amend` (contract Δ3). Clearing shows the draft again.
-  const checking = useRef(false);
+  const checking = useRef<(() => boolean) | null>(null);
   const amendBlock = amendReason(head, props.operationState);
   async function toggleAmend(checked: boolean) {
     const box = props.amend;
-    if (box === undefined || checking.current) return;
+    if (box === undefined || checking.current?.()) return;
     if (!checked) return box.onChange(null);
-    if (amendBlock !== null || target === null || snapshotId === null) return;
-    checking.current = true;
+    if (amendBlock !== null || target === null || snapshotId === null || worktreeKey === null) return;
+    const chosen = props.session.choose(worktreeKey);
+    checking.current = chosen;
     setNotice(null);
     try {
       const review = await bridge.reviewCommit(target, { snapshotId, amend: true });
+      if (!chosen()) return;
       const loaded = review.state === "succeeded" ? (commitReviewOf(review.result)?.amend ?? null) : null;
       if (loaded === null) return setNotice(failureText(AMEND_LABEL, review, undefined, `${AMEND_LABEL} did not start: `));
-      live.current.amend?.onChange({ headOid: loaded.headOid, message: loaded.message, text: loaded.message });
-      setTarget(live.current.worktreeKey, null);
+      // `box` belongs to the worktree of the check, also after a worktree switch.
+      box.onChange({ headOid: loaded.headOid, message: loaded.message, text: loaded.message });
+      setTarget(worktreeKey, null);
     } finally {
-      checking.current = false;
+      if (checking.current === chosen) checking.current = null;
     }
   }
 
@@ -599,8 +637,10 @@ export function CommitTray(props: CommitTrayProps) {
   const hideReason = quietBlock(props.blocked);
   // Plan.md D15 "Trust texts": the Commit trust reason shows beside Commit, after the shield icon.
   const trustShown = shownReason !== null && blockReason(props.blocked) === null && props.trustReason != null;
+  // The focus goes to Commit after Create fixup commit, so its description names the target.
+  const describe = (reason: string | null) => [reason, fixup === null ? null : `${reasonId}-target`].filter(Boolean).join(" ") || undefined;
   const commitButton = (
-    <Button ref={props.commitRef} aria-keyshortcuts="Control+Enter" disabled={disabled} focusableWhenDisabled aria-describedby={shownReason === null ? undefined : reasonId} onClick={() => void activate()}>
+    <Button ref={props.commitRef} aria-keyshortcuts="Control+Enter" disabled={disabled} focusableWhenDisabled aria-describedby={describe(shownReason === null ? null : reasonId)} onClick={() => void activate()}>
       Commit (Ctrl+Enter)
     </Button>
   );
@@ -717,7 +757,7 @@ export function CommitTray(props: CommitTrayProps) {
               variant="outline"
               disabled={disabled || pushReason !== null}
               focusableWhenDisabled
-              aria-describedby={pushReason === null ? undefined : pushSharesReason ? reasonId : `${reasonId}-push`}
+              aria-describedby={describe(pushReason === null ? null : pushSharesReason ? reasonId : `${reasonId}-push`)}
               aria-keyshortcuts={KEYS.commitAndPush.aria}
               onClick={pushFromTray}
             >
@@ -736,9 +776,11 @@ export function CommitTray(props: CommitTrayProps) {
             {fixup === null ? null : (
               <OptionChip
                 slot="target-chip"
+                textId={`${reasonId}-target`}
                 text={targetChip(fixup.kind, fixup.shortId, visibleText(fixup.subject))}
                 remove={TARGET_REMOVE[fixup.kind]}
                 onRemove={() => {
+                  if (worktreeKey !== null) props.session.choose(worktreeKey);
                   setTarget(worktreeKey, null);
                   focusField();
                 }}
@@ -826,10 +868,10 @@ export function CommitTray(props: CommitTrayProps) {
 }
 
 /** Plan.md D8: a chip of the option line with its Remove button. The text wraps and never truncates. */
-function OptionChip({ slot, text, remove, onRemove }: { slot: string; text: string; remove: string; onRemove(): void }) {
+function OptionChip({ slot, textId, text, remove, onRemove }: { slot: string; textId?: string; text: string; remove: string; onRemove(): void }) {
   return (
     <span data-slot={slot} className="inline-flex max-w-full items-start gap-1 rounded-sm border border-control-border bg-hover-fill pl-2">
-      <span className="[overflow-wrap:anywhere]">{text}</span>
+      <span id={textId} className="[overflow-wrap:anywhere]">{text}</span>
       <IconButton icon={Cancel01Icon} label={remove} onClick={onRemove} />
     </span>
   );

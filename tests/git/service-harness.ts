@@ -30,7 +30,7 @@ import {
   ReviewWorkbenchResult,
   RunWorkbenchResult,
 } from "../../src/contracts/envelope";
-import { PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
+import { GIT_PROCESS_DEADLINE_MS, PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
 import { isObject } from "../../src/contracts/strict-json";
 import type { TemplateOpener } from "../../src/git-service/commit-options";
 import type { StartedReply, WalkDeadline } from "../../src/git-service/git-runner";
@@ -474,6 +474,8 @@ export interface OpenOptions extends ServiceSeams {
   onStarted?: (frame: MutationStarted) => void | Promise<StartedReply | WalkDeadline | void>;
   // The `BunRunnerOptions` fixture isolation of WSL processes: the Linux path of the owned global configuration.
   wslGlobalConfig?: string;
+  // Multiplies each time of the default response wait, for the cases of that wait. 1 without it.
+  waitScale?: number;
 }
 
 export interface ServiceResponse<R = unknown> {
@@ -606,7 +608,7 @@ export interface Service {
   responseAt: Map<string, number>;
   log(): readonly unknown[];
   send(operation: string, payload: object, envelope?: Envelope): string;
-  // The first response of `requestId`.
+  // The first response of `requestId`. Without `timeoutMs`, the wait follows the steps of the request (`waitEnd`).
   response<R>(requestId: string, timeoutMs?: number): Promise<ServiceResponse<R>>;
   request<R>(operation: string, payload: object, envelope?: Envelope): Promise<ServiceResponse<R>>;
   operationId(requestId: string): Promise<string>;
@@ -630,9 +632,15 @@ export interface Service {
 
 // Contract §5: a read ends by its 30-second deadline, and its outcome follows within the 5-second reconciliation target.
 export const RESPONSE_WAIT_MS = READ_DEADLINE_MS + RECONCILIATION_TARGET_MS;
-// Contract §5 "Ordinary read deadline": `reviewSubmodules`, the `updateSubmodules` preflight, and its level reads have no total read deadline. This wait is a test budget below the 120-second case timeout.
+// Contract §5 "Ordinary read deadline": `reviewSubmodules`, the `updateSubmodules` preflight, and its level reads have no total read deadline. A case that sets this wait has a test budget below the 120-second case timeout.
 export const NO_TOTAL_DEADLINE_WAIT_MS = 90_000;
-const NO_TOTAL_DEADLINE = new Set(["reviewSubmodules", "updateSubmodules"]);
+
+interface OpenCall {
+  operationId: string | undefined;
+  name: string;
+  at: number;
+  limitMs: number;
+}
 
 // Contract §5 "Private/reply frame": a pipe frame body holds at most 16 MiB of encoded JSON.
 export function checkFrame(frame: object): void {
@@ -696,8 +704,69 @@ export async function openService(options: OpenOptions): Promise<Service> {
     for (const listener of [...listeners]) listener();
   };
 
-  // Bounded wait for a value that a later frame provides.
-  function waitFor<T>(find: () => T | undefined, timeoutMs: number, what: string): Promise<T> {
+  const scale = options.waitScale ?? 1;
+  const idleMs = RESPONSE_WAIT_MS * scale;
+  // The runner calls without a reply.
+  const openCalls = new Set<OpenCall>();
+  // The time of the last call start, call end, or progress event of each operation.
+  const lastStep = new Map<string | undefined, number>();
+  // The operations that made a runner call.
+  const callers = new Set<string | undefined>();
+  const step = (operationId: string | undefined) => void lastStep.set(operationId, performance.now());
+  // The runner for the service. It records each call that replies with a promise.
+  const tracked = Object.fromEntries(
+    Object.entries(runner).map(([name, value]) => {
+      if (typeof value !== "function") return [name, value];
+      const original = value as (...args: unknown[]) => unknown;
+      const record = (...args: unknown[]) => {
+        const result = original(...args);
+        if (!(result instanceof Promise)) return result;
+        // `identities` and `lingeringCount` take the operation ID as the first argument.
+        const request = (typeof args[0] === "string" ? { operationId: args[0] } : args[0]) as { operationId?: string; arguments?: readonly string[]; limits?: { deadlineMs?: number; inactivityMs?: number } } | undefined;
+        const operationId = request?.operationId;
+        // Contract §5 "Walk deadline": a call without limits has the Git process deadline.
+        const call = { operationId, name: [name, ...(request?.arguments ?? [])].join(" ").slice(0, 200), at: performance.now(), limitMs: request?.limits?.deadlineMs ?? request?.limits?.inactivityMs ?? GIT_PROCESS_DEADLINE_MS };
+        openCalls.add(call);
+        callers.add(operationId);
+        step(operationId);
+        const end = () => {
+          openCalls.delete(call);
+          step(operationId);
+        };
+        result.then(end, end);
+        return result;
+      };
+      return [name, record];
+    }),
+  ) as unknown as BunRunner;
+
+  // Accepts each operation that can carry work of `requestId`. A re-read has an operation ID that no event names, so only the operation of another request is foreign.
+  // A request without a runner call can wait in the read queue. Then every step counts.
+  function worksFor(requestId: string): (operationId: string | undefined) => boolean {
+    const own = acceptedBy.get(requestId);
+    if (own === undefined || !callers.has(own)) return () => true;
+    const accepted = new Set<string | undefined>(acceptedBy.values());
+    return (operationId) => operationId === own || !accepted.has(operationId);
+  }
+
+  // Contract §5 bounds each step, not each operation. The wait ends RECONCILIATION_TARGET_MS after the limit of the last open call, or RESPONSE_WAIT_MS after the last step.
+  function waitEnd(requestId: string, from: number): number {
+    const mine = worksFor(requestId);
+    const steps = [...lastStep].filter(([operationId]) => mine(operationId)).map(([, at]) => at + idleMs);
+    const calls = [...openCalls].filter((call) => mine(call.operationId)).map((call) => call.at + (call.limitMs + RECONCILIATION_TARGET_MS) * scale);
+    return Math.max(from + idleMs, ...steps, ...calls);
+  }
+
+  function openState(requestId: string): string {
+    const mine = worksFor(requestId);
+    const calls = [...openCalls].filter((call) => mine(call.operationId)).map((call) => `${call.name} (${Math.round(performance.now() - call.at)} ms)`);
+    return `open calls: ${calls.length === 0 ? "none" : calls.join(", ")}`;
+  }
+
+  // Bounded wait for a value that a later frame of `requestId` provides.
+  function waitFor<T>(find: () => T | undefined, requestId: string, timeoutMs: number | undefined, what: string): Promise<T> {
+    const from = performance.now();
+    const label = `${what} of ${sentOperations.get(requestId) ?? "an unsent request"} ${requestId}`;
     return new Promise((resolve, reject) => {
       const check = () => {
         const value = find();
@@ -709,17 +778,27 @@ export async function openService(options: OpenOptions): Promise<Service> {
           reject(frameError);
         } else if (closed) {
           done();
-          reject(new Error(`${what}: the service is disposed`));
+          reject(new Error(`${label}: the service is disposed`));
         }
       };
-      const timer = setTimeout(() => {
-        done();
-        reject(new Error(`${what}: no answer within ${timeoutMs} ms`));
-      }, timeoutMs);
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const done = () => {
         clearTimeout(timer);
         listeners.delete(check);
       };
+      const arm = () => {
+        const now = performance.now();
+        const state = () => `${Math.round(now - from)} ms, ${openState(requestId)}`;
+        const left = (timeoutMs === undefined ? waitEnd(requestId, from) : from + timeoutMs) - now;
+        if (left <= 0) {
+          done();
+          return reject(new Error(`${label}: no answer within ${state()}`));
+        }
+        // A case timeout ends this wait without its error, so each later round prints the state.
+        if (timer !== undefined) console.log(`WAIT ${label}: ${state()}`);
+        timer = setTimeout(arm, Math.ceil(Math.min(left, idleMs)));
+      };
+      arm();
       listeners.add(check);
       check();
     });
@@ -755,6 +834,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
         const event = frame.progress;
         progress.push(event);
         progressAt.push(performance.now());
+        if (typeof event.operationId === "string") step(event.operationId);
         if (event.state === "accepted" && typeof event.requestId === "string" && typeof event.operationId === "string") acceptedBy.set(event.requestId, event.operationId);
       }
       notify();
@@ -792,7 +872,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
   const sessionOptions: SessionOptions & ServiceSeams = {
     writer,
     runner: {
-      ...runner,
+      ...tracked,
       receive: () => false,
       started: (frame: MutationStarted) => {
         const held = options.onStarted?.(frame);
@@ -858,8 +938,8 @@ export async function openService(options: OpenOptions): Promise<Service> {
       });
       return requestId;
     },
-    async response<R>(requestId: string, timeoutMs = NO_TOTAL_DEADLINE.has(sentOperations.get(requestId) ?? "") ? NO_TOTAL_DEADLINE_WAIT_MS : RESPONSE_WAIT_MS) {
-      return (await waitFor(() => firstResponse.get(requestId), timeoutMs, `response of ${requestId}`)) as ServiceResponse<R>;
+    async response<R>(requestId: string, timeoutMs?: number) {
+      return (await waitFor(() => firstResponse.get(requestId), requestId, timeoutMs, "response")) as ServiceResponse<R>;
     },
     request<R>(operation: string, payload: object, envelope?: Envelope) {
       return service.response<R>(service.send(operation, payload, envelope));
@@ -872,8 +952,9 @@ export async function openService(options: OpenOptions): Promise<Service> {
           const response = firstResponse.get(requestId);
           return response && { response };
         },
-        RESPONSE_WAIT_MS,
-        `operationId of ${requestId}`,
+        requestId,
+        undefined,
+        "operationId",
       );
       if ("response" in found) throw new Error(`no operationId: ${JSON.stringify(found.response)}`);
       return found.operationId;

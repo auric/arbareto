@@ -256,7 +256,7 @@ caseTest(TASK, "a user Fetch during a background fetch starts within 5 s, gets n
       // The user fetch itself waits for the slow transport, so the test cancels it after the start.
       const operationId = await service.operationId(requestId);
       await service.cancel(operationId);
-      const response = await service.response(requestId, 30_000);
+      const response = await service.response(requestId);
       expect(response.code).not.toBe("BUSY");
       expect(results.filter((x) => x.outcome !== "running").map((x) => [x.outcome, x.remote])).toEqual([["stopped", "origin"]]);
       const listed = gitOut(h, clone, ["for-each-ref", "--format=%(refname) %(objectname)"]).split("\n").filter((l) => l !== "").map((l) => l.split(" "));
@@ -281,7 +281,7 @@ caseTest(TASK, "FR-018: a background fetch that does not end within the injected
       clock.advance(5 * 60_000);
       await until(() => service.runner.calls.some((c) => c.environmentPolicy === "background"), "background fetch start", 30_000);
       const review = await reviewed(service, r, { action: "fetch" });
-      const response = await service.response<{ reason?: string }>(sendSync(service, r, review.syncReviewToken), 30_000);
+      const response = await service.response<{ reason?: string }>(sendSync(service, r, review.syncReviewToken));
       expect([response.code, response.result?.reason]).toEqual(["BUSY", "yield"]);
       await until(() => results.some((x) => x.outcome === "stopped"), "background stop", 30_000);
     },
@@ -299,7 +299,7 @@ caseTest(TASK, "contract Δ4: a shell `busy` reply with reason `yield` gives the
       expect((await service.approveTrust(r.repositoryId, "fetch")).state).toBe("succeeded");
       const review = await reviewed(service, r, { action: "fetch" });
       const from = service.runner.calls.length;
-      const response = await service.response<{ reason?: string; remedy?: { text: string } }>(sendSync(service, r, review.syncReviewToken), 30_000);
+      const response = await service.response<{ reason?: string; remedy?: { text: string } }>(sendSync(service, r, review.syncReviewToken));
       expect([response.code, response.result?.reason, response.result?.remedy?.text]).toEqual(["BUSY", "yield", CROSS_INSTANCE_YIELD_TEXT]);
       expect(service.runner.calls.slice(from).some((c) => c.arguments.includes("fetch"))).toBe(false);
     },
@@ -346,7 +346,7 @@ async function userSyncCanceled(service: Service, r: RegistrationResult, payload
   const requestId = sendSync(service, r, (await reviewed(service, r, payload)).syncReviewToken);
   await until(() => phaseSeen(service, requestId, "preflight"), "user mutation start", 10_000);
   await service.cancel(await service.operationId(requestId));
-  return service.response(requestId, 30_000);
+  return service.response(requestId);
 }
 
 // Contract §8: the stopped background run has a known outcome, so the shell gets `resolved` for its marker.
@@ -410,7 +410,7 @@ caseTest("T020", "a background fetch sends no `pageant` and gets no stall notice
       const user = await service.operationId(requestId);
       expect(pageants()).toEqual([user]);
       await service.cancel(user);
-      await service.response(requestId, 30_000);
+      await service.response(requestId);
       expect(results.filter((x) => x.outcome !== "running").map((x) => x.outcome)).toEqual(["stopped"]);
     },
     { background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => FACTS, emit: (x) => void results.push(x) } },
@@ -452,7 +452,7 @@ caseTest(TASK, "features 027 and 017: a tag push during a background fetch makes
     const clone = `${h.root}/clone`;
     gitRun(h, clone, ["tag", "v1", "main"]);
     const review = await reviewed(service, r, { action: "push-tag", ref: "refs/tags/v1", remote: "origin" });
-    const response = await service.response(sendSync(service, r, review.syncReviewToken), 30_000);
+    const response = await service.response(sendSync(service, r, review.syncReviewToken));
     expect([response.state, response.code]).toEqual(["succeeded", undefined]);
     expect(refMap(h, `${h.root}/origin.git`, ["refs/tags"])).toEqual(refMap(h, clone, ["refs/tags"]));
     return response;

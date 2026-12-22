@@ -452,6 +452,7 @@
     "tests/git/revert-write-kinds.test.ts",
     "tests/git/search-targets.test.ts",
     "tests/git/service-harness.test.ts",
+    "tests/git/service-wait.test.ts",
     "tests/git/snapshot.test.ts",
     "tests/git/ssh-server.test.ts",
     "tests/git/stall.test.ts",

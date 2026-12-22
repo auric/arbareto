@@ -3,7 +3,7 @@
 
 // 001 contract §7 "URL user information" with an escaped `@`: the Remotes page, the push review, the push output, and the Git command log of one real repository.
 // No case leaves this computer: curl refuses the `https` URL ("Port number was not a decimal number"), and no process opens the `ssh` URL.
-// Control mutation: remove `%40` from `USER_END` in `src/contracts/submodules.ts`.
+// Control mutation: remove `%40` from `USER_INFO_END` in `src/contracts/submodules.ts`.
 
 import { expect } from "bun:test";
 import { printOrigin } from "../origin";

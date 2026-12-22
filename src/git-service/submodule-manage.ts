@@ -248,7 +248,8 @@ function urlReason(url: string): SubmoduleManageReason | null {
   if (hasUrlPassword(url)) return "url-password";
   // Only the first authority is the one that Git connects to. A `<helper>::` prefix can stand before the scheme.
   const at = url.indexOf("://");
-  return urlUserInfos(url)[0]?.start === at + 3 && /(?:^|:)https?$/i.test(url.slice(0, at)) ? "url-user-info" : null;
+  const first = urlUserInfos(url)[0];
+  return first !== undefined && /^[/\\]*$/.test(url.slice(at + 3, first.start)) && /(?:^|:)https?$/i.test(url.slice(0, at)) ? "url-user-info" : null;
 }
 const isRelativeUrl = (url: string) => url.startsWith("./") || url.startsWith("../");
 

@@ -431,6 +431,8 @@ describe("URL redaction (contract §7 'URL user information')", () => {
     ["ssh://alice:SAMPLE%40[fe80::1%2540]:22/o/r", "ssh://<redacted>%40[fe80::1%2540]:22/o/r"],
     ["https://alice:SAMPLE[::1%2540host.example/o/r", "https://<redacted>%2540host.example/o/r"],
     ["https::https://alice:SAMPLE%40host.example/o/r", "https::https://<redacted>%40host.example/o/r"],
+    // Probe at a local server: Git sends the Basic header for `///` and for `\\` after the slashes. curl refuses four slashes, and Git then prints the URL.
+    ...["http:///", "https:///", "HTTP:///", "https::http:///", "ftp:///", "http:////", "http://///", "http://\\", "http:///\\", "http://\\/"].map((p): [string, string] => [`${p}alice:SAMPLE@host.example/r.git`, `${p}<redacted>@host.example/r.git`]),
   ];
   for (const [url, shown] of HIDDEN) {
     test(`hides the user information of ${url}`, () => {
@@ -449,6 +451,11 @@ describe("URL redaction (contract §7 'URL user information')", () => {
       "ssh://host.example/a%40b",
       "https://host.example/a%40b",
       "https://host.example/a@[b]/c",
+      "file:///C:/a@b/c",
+      // `git fetch-pack --diag-url` gives an empty host and the path `/a@b/c`.
+      "ssh:///a@b/c",
+      "git:///a@b/c",
+      "https:///host.example/a@b",
       // Git does not decode the scp form.
       "a%40host.example:o/r",
     ])
@@ -468,7 +475,16 @@ describe("URL redaction (contract §7 'URL user information')", () => {
     }
   });
 
-  // Control: search for `@[` again at each `://`. A repository can write such a value.
+  // Control: search for `@[` up to the end of the text.
+  test("the search for `@[` stops at the end of the line and at the next `://`", () => {
+    for (const end of ["\n", "\r"]) {
+      const rejected = `To ssh://host.example/o/r.git${end} ! [remote rejected] main -> main (hook declined)${end}remote: a.m:12 error: @[] is no list`;
+      expect(redactUrlUserInfo(rejected)).toBe(rejected);
+    }
+    expect(redactUrlUserInfo("'ssh://h1/a' failed, tried 'ssh://u@[::1]/b'")).toBe("'ssh://h1/a' failed, tried 'ssh://<redacted>@[::1]/b'");
+  });
+
+  // Control: search for `@[` in the whole text at each `://`. A repository can write such a value.
   test("a value of many URLs takes linear time", () => {
     const value = "ssh://%4".repeat(40_000);
     const start = performance.now();

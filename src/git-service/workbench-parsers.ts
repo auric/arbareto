@@ -419,7 +419,9 @@ export function configView(listing: readonly ConfigEntry[], key: string, files: 
     if (inScope.length > 1) return "multi-value";
     if (inScope.length === 0) return null;
     if (fromInclude(listing, inScope[0]!, files[scope] ?? [])) return "included";
-    if (key === "http.proxy" && proxyHasUserInfo(inScope[0]!.value)) return "credentials-in-value";
+    // 001 contract §7: the view shows such a value redacted, so a save could write the redaction back.
+    const value = inScope[0]!.value;
+    if (key === "http.proxy" ? proxyHasUserInfo(value) : value !== null && hasUrlUserInfo(value)) return "credentials-in-value";
     return type.kind === "bool" && configReading(key, inScope[0]!.value) === null ? "unreadable-value" : null;
   };
   const scopes = Object.fromEntries(VIEW_SCOPES.map((scope) => [scope, entries.filter((e) => e.scope === scope)])) as ConfigView["scopes"];

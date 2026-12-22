@@ -558,7 +558,7 @@ registerWorkbenchAction<"remote-change", ChangeBound>("remote-change", {
   async run(r, p, b) {
     const payload = p as ChangePayload;
     const c = payload.change;
-    const end = await r.step(remoteChangeArgs(payload.remote ?? null, c), "config", { hideStallCommand: "url" in c && hasUrlUserInfo(c.url) });
+    const end = await r.step(remoteChangeArgs(payload.remote ?? null, c), "config");
     await settleChange(r, payload, b, end);
   },
 });

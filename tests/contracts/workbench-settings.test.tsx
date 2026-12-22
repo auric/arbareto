@@ -32,7 +32,7 @@ const BOOLS = new Set(["fetch.prune", "merge.autostash", "rebase.autostash", "re
 const ENUMS: Record<string, string[]> = { "core.autocrlf": ["true", "false", "input"], "pull.rebase": ["true", "false", "merges", "interactive"], "pull.ff": ["true", "false", "only"], "push.default": ["nothing", "current", "upstream", "simple", "matching", "tracking"] };
 
 type Entry = { scope: "system" | "global" | "local" | "worktree" | "command"; origin: string; value: string | null; reading?: string | null };
-type ReadOnly = "multi-value" | "included" | "unreadable-value" | null;
+type ReadOnly = "multi-value" | "included" | "unreadable-value" | "credentials-in-value" | null;
 function configValue(key: string, entries: Entry[] = [], readOnly: { local?: ReadOnly; global?: ReadOnly } = {}) {
   const full = entries.map((e) => ({ scope: e.scope, origin: e.origin, value: e.value, reading: e.reading === undefined ? e.value : e.reading }));
   const type = BOOLS.has(key) ? { kind: "bool" } : ENUMS[key] ? { kind: "enum", values: ENUMS[key] } : { kind: "text" };
@@ -391,6 +391,7 @@ describe("read-only keys (FR-063)", () => {
       "user.email": configValue("user.email", [local("a@x.invalid"), local("b@x.invalid")], { local: "multi-value" }),
       "user.name": configValue("user.name", [{ scope: "local", origin: "file:C:/Repos/sample/.git/extra.inc", value: "Inc" }], { local: "included" }),
       "fetch.prune": configValue("fetch.prune", [local("maybe", null)], { local: "unreadable-value" }),
+      "commit.template": configValue("commit.template", [local("https://<redacted>@host.invalid/t")], { local: "credentials-in-value" }),
     });
     await render({ git });
     await scope("local");
@@ -403,6 +404,9 @@ describe("read-only keys (FR-063)", () => {
     expect(text(row("fetch.prune"))).toContain("maybe");
     expect(text(row("fetch.prune"))).toContain("Git cannot read this value as on or off.");
     expect([...row("fetch.prune").querySelectorAll("input")].every((i) => i.disabled)).toBe(true);
+    await page("Editor and tools");
+    expect(text(row("commit.template"))).toContain("This value holds credentials. Change it in a terminal.");
+    expect([...row("commit.template").querySelectorAll("input")].map((i) => [i.value, i.readOnly])).toEqual([["https://<redacted>@host.invalid/t", true]]);
   });
 });
 

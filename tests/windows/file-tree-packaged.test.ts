@@ -13,9 +13,9 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, findLiveRegions, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -151,11 +151,11 @@ describe.skipIf(process.platform !== "win32")("T039 packaged File tree", () => {
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // The installed 0.1.5 package does not hold feature 014, so the cases run only on an app-folder copy.
@@ -456,7 +456,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged File tree", () => {
         const blame = `[...(document.querySelector('[data-slot=tree-file]')?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Blame')`;
         await until<boolean>(s.c, "the Blame button", `!!(${blame})`, (v) => v, ACTION_WAIT_MS);
         const geometry = await s.c.evaluate<unknown>(
-          `(() => { const inside = (e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; }; return { tabs: [...document.querySelectorAll('[role=tablist][aria-label="Files of the commit"] [role=tab]')].map(inside), row: inside(document.activeElement), blame: inside(${blame}) }; })()`,
+          `(() => { ${INSIDE_WINDOW} const lies = (e) => inside(e.getBoundingClientRect()); return { tabs: [...document.querySelectorAll('[role=tablist][aria-label="Files of the commit"] [role=tab]')].map(lies), row: lies(document.activeElement), blame: lies(${blame}) }; })()`,
         );
         console.log(`GEOMETRY ${TASK}: ${target}% ${js(geometry)}`);
         expect(geometry).toEqual({ tabs: [true, true], row: true, blame: true });

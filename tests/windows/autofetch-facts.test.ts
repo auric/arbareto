@@ -14,7 +14,7 @@ import { fixtureDir, fixtureEnv, fixtureGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { makeKeyPair, sshTools, startSshServer } from "../support/ssh-server";
-import { appGate, ATTEMPT_MS, backgroundOn, END_MS, isEnd, LINE, LINE_NOW, START_MS, until, useApps, waitEvent, watchWindows, windowCheckControl, type TopWindow } from "./autofetch-app";
+import { appGate, ATTEMPT_MS, backgroundOn, connectionProfile, END_MS, isEnd, LINE, LINE_NOW, START_MS, until, useApps, waitEvent, watchWindows, windowCheckControl, type TopWindow } from "./autofetch-app";
 import { PROBE_TIMEOUT_MS } from "./installed-app";
 
 printOrigin("./autofetch-app.ts", import.meta.dir);
@@ -29,16 +29,6 @@ const HAS_PUTTY = PUTTY_DIR !== "" && PROGRAMS.every((p) => existsSync(join(PUTT
 const tools = GIT === null ? null : sshTools(GIT);
 // The plink run waits at most this long for Pageant. A passphrase window holds the agent reply until the end.
 const PLINK_MS = 20_000;
-
-// Microsoft Learn `NetworkInformation.GetInternetConnectionProfile`. Windows PowerShell 5.1 loads WinRT types; PowerShell 7 does not.
-const PROFILE_SCRIPT = `[void][Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]; if ($null -eq [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()) { 'null' } else { 'profile' }`;
-function connectionProfile(): "null" | "profile" {
-  const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const proc = Bun.spawnSync([powershell, "-NoProfile", "-NonInteractive", "-Command", PROFILE_SCRIPT], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
-  const out = proc.stdout.toString().trim();
-  if (proc.exitCode !== 0 || (out !== "null" && out !== "profile")) throw new Error(`the profile read exited ${proc.exitCode}: ${JSON.stringify(out)} ${proc.stderr.toString()}`);
-  return out;
-}
 
 describe("probes P7 and P8", () => {
   const apps = useApps(TASK);

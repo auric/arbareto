@@ -12,6 +12,7 @@ import { credentialHelper, gitRun, HTTP_PASSWORD, HTTP_USER, type GitHost } from
 import type { Cdp } from "./cdp";
 import {
   findInstalledApp,
+  HOOK_LIMIT_MS,
   InstalledAppRefusal,
   PROBE_TIMEOUT_MS,
   powershellJson,
@@ -117,11 +118,11 @@ export function useOwnedApps(): { owned: Set<OwnedProcess>; sockets: Set<Cdp> } 
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   return { owned, sockets };
 }
 

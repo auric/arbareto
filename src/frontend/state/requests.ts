@@ -207,8 +207,10 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   // Contract §11 "Change polling": the WSL poll timer, a poll that fell due during another read, and the running poll.
   let pollTimer: unknown = null;
   let pollDue = false;
-  // Feature 008 contract Δ8: the revert runs in flight. No change poll starts while one runs.
+  // Contract §11 "Change polling": the workbench runs that hold the change polls. No change poll starts while one holds them.
   let runs = 0;
+  // The reconcile read of each `run` response. `mutationEnded` with the same response sends no second read.
+  const runReads = new WeakMap<BridgeResponse, Promise<string | null>>();
   let poll: { operationId: string | null; cancel: boolean } | null = null;
   let focused = false;
   let interval: unknown = null;
@@ -569,6 +571,24 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       void read.then(end);
     });
 
+  /** Reads the workspace in full to reconcile after a mutation (contract §3). Resolves with the snapshot ID of the reconcile read, or null. The caller shows the completion notice. */
+  function mutationEnded(operation: string, response: BridgeResponse): Promise<string | null> {
+    const started = runReads.get(response);
+    if (started !== undefined) return started;
+    if (APPROVAL_OPERATIONS.has(operation) && response.code !== undefined && APPROVAL_ENDED.has(response.code) && state.selection) requestComparison(state.selection.entryId);
+    // Contract §9: an expired submodule token starts no Git process. The Submodules group answers it with a new `reviewSubmodules`, which a read would race.
+    if (operation === "updateSubmodules" && response.state === "rejected" && response.code === "APPROVAL_EXPIRED") {
+      update({});
+      return Promise.resolve(null);
+    }
+    const read = new Promise<string | null>((resolve) => {
+      reconciling = readWorkspace(false, "full", false, resolve) ?? null;
+      update({});
+    });
+    reconciled = read;
+    return read;
+  }
+
   function reset() {
     epoch++;
     repository = null;
@@ -659,34 +679,34 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       if (hunkId === null || hunks.some((h) => h.hunkId === hunkId)) set({ selectedHunk: hunkId });
     },
 
-    /** Feature 008 contract Δ8: pauses the change polls for one revert run. Call the result after `mutationEnded` of the run, so the reconcile read goes first. */
-    pausePolls(): () => void {
+    /** Contract §11 "Change polling": sends one `runWorkbench` and holds the change polls. Its end starts the reconcile read before the polls resume. */
+    async run(send: (onProgress: OnProgress) => Promise<BridgeResponse>, onProgress?: OnProgress): Promise<BridgeResponse> {
       const e = epoch;
-      let done = false;
-      runs++;
-      return () => {
-        if (done || e !== epoch) return;
-        done = true;
-        runs--;
-        readEnded();
+      let held = false;
+      const hold = (next: boolean) => {
+        if (next === held || e !== epoch) return;
+        held = next;
+        runs += next ? 1 : -1;
+        if (!next) readEnded();
       };
+      hold(true);
+      try {
+        const response = await send((event) => {
+          // A merge tool, or a process with the stall flag (contract §6), can wait for a person for hours. The polls run meanwhile.
+          hold(event.phase !== "mergetool" && event.stalled !== true);
+          onProgress?.(event);
+        });
+        if (e === epoch) runReads.set(response, mutationEnded("runWorkbench", response));
+        return response;
+      } catch (error) {
+        if (e === epoch) readWorkspace(false, "full");
+        throw error;
+      } finally {
+        hold(false);
+      }
     },
 
-    /** Reads the workspace in full to reconcile after a mutation (contract §3). Resolves with the snapshot ID of the reconcile read, or null. The caller shows the completion notice. */
-    mutationEnded(operation: string, response: BridgeResponse): Promise<string | null> {
-      if (APPROVAL_OPERATIONS.has(operation) && response.code !== undefined && APPROVAL_ENDED.has(response.code) && state.selection) requestComparison(state.selection.entryId);
-      // Contract §9: an expired submodule token starts no Git process. The Submodules group answers it with a new `reviewSubmodules`, which a read would race.
-      if (operation === "updateSubmodules" && response.state === "rejected" && response.code === "APPROVAL_EXPIRED") {
-        update({});
-        return Promise.resolve(null);
-      }
-      const read = new Promise<string | null>((resolve) => {
-        reconciling = readWorkspace(false, "full", false, resolve) ?? null;
-        update({});
-      });
-      reconciled = read;
-      return read;
-    },
+    mutationEnded,
 
     /**
      * A repository review (003 plan.md D12): it waits for the reconcile read of the last mutation and names the newest generation.

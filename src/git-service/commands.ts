@@ -855,6 +855,11 @@ export function submoduleReachArgs(location: SubmoduleLocation, target: string, 
   return submoduleRead(location, "rev-list", "-n", "1", treeItem(target, objectFormat), "--not", "--all");
 }
 
+// git-merge-base(1) `--is-ancestor`: exit 0 when `recorded` is an ancestor of HEAD, exit 1 when it is not. Another exit is an error.
+export function submoduleAncestorArgs(location: SubmoduleLocation, recorded: string, objectFormat: ObjectFormat): string[] {
+  return submoduleRead(location, "merge-base", "--is-ancestor", treeItem(recorded, objectFormat), "HEAD");
+}
+
 export function submoduleTreeArgs(location: SubmoduleLocation, commit: string, objectFormat: ObjectFormat): string[] {
   return submoduleRead(location, "ls-tree", "-r", "-z", "--full-tree", treeItem(commit, objectFormat));
 }

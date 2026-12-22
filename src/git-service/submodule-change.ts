@@ -27,6 +27,7 @@ import {
   isObjectId,
   isOneLevelRefName,
   objectCheckArgs,
+  submoduleAncestorArgs,
   submoduleCommitExistsArgs,
   submoduleConfigListArgs,
   submoduleCountArgs,
@@ -499,7 +500,8 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
 
   // ---- readSubmoduleWork ----
 
-  type WorkEntry = { pathBytes: string; path: string } & (
+  type Relation = "ahead" | "not-ahead" | "unknown";
+  type WorkEntry = { pathBytes: string; path: string; relation?: Relation } & (
     | { state: "checked"; modified: boolean; untracked: boolean }
     | { state: "not-initialized" | "not-located" }
     | { state: "unchecked"; reason: "programs" }
@@ -514,21 +516,32 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
     return listing.listing.integrations.some((i) => i.repositoryControlled && statusProgram(i.key));
   }
 
-  // Contract Δ3 `readSubmoduleWork` step 1 check 5 and steps 2 and 3 for one target. Null: the target is not initialized.
-  async function workOf(t: InspectionTarget, location: { worktree: string }): Promise<WorkFacts | "programs" | null> {
+  // The relation of the submodule HEAD to the recorded commit. The command loads no index and runs no program. Only exit 0 and exit 1 are answers, so it never fails a target.
+  async function relationOf(t: InspectionTarget, location: { worktree: string }, recorded: string): Promise<Relation> {
+    const out = small();
+    const s = await runRead(runner, t, submoduleAncestorArgs(location, recorded, t.workspace.objectFormat), out);
+    if (t.signal.aborted || "refused" in s || s.exit.deadline !== undefined || s.exit.diagnosticLimit || exitKind(s.exit, "read", out) === "jobClosed") return "unknown";
+    return s.exit.exitCode === 0 ? "ahead" : s.exit.exitCode === 1 ? "not-ahead" : "unknown";
+  }
+
+  // Contract Δ3 `readSubmoduleWork` step 1 check 5 and steps 2 and 3 for one target. Null: the target is not initialized. `relate` runs only after check 5 passes.
+  async function workOf(t: InspectionTarget, location: { worktree: string }, relate: () => Promise<void>): Promise<WorkFacts | "programs" | null> {
     const config = createCollector({ maxBytes: TRUST_INPUT_BYTES });
     // Both commands load no index and run no program, so the listing runs beside the location check.
     const [here, listedExit] = await both(located(t, location), step(t, submoduleConfigListArgs(location), config));
     if (!here) return null;
-    const entries = configFrom(config.limited, listedExit.exitCode, config.take());
-    if (typeof entries === "string") throw fail(entries);
-    if (await programsIn(t, location.worktree, entries)) return "programs";
-    // A `limited` collector stops its process (contract §6 "Byte caps"). Both facts, or a status bound, end the status.
-    const status = statusFrom(t.workspace.objectFormat);
-    const exit = await step(t, submoduleStatusArgs(location), status.out);
-    const facts = status.end(exit.exitCode, false);
-    if (typeof facts === "string") throw fail(facts);
-    return facts;
+    const statusOf = async (): Promise<WorkFacts | "programs"> => {
+      const entries = configFrom(config.limited, listedExit.exitCode, config.take());
+      if (typeof entries === "string") throw fail(entries);
+      if (await programsIn(t, location.worktree, entries)) return "programs";
+      // A `limited` collector stops its process (contract §6 "Byte caps"). Both facts, or a status bound, end the status.
+      const status = statusFrom(t.workspace.objectFormat);
+      const exit = await step(t, submoduleStatusArgs(location), status.out);
+      const facts = status.end(exit.exitCode, false);
+      if (typeof facts === "string") throw fail(facts);
+      return facts;
+    };
+    return (await both(statusOf(), relate()))[0];
   }
 
   // One run of the fixed script. A runner refusal gives its code.
@@ -578,7 +591,7 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
 
   // Contract Δ3 `readSubmoduleWork` "WSL route": phase a, the step 2 trust check of each target, then phase b. `set` gives a target its result.
   // A target without a result after a deadline gives DEADLINE.
-  async function scriptWork(t: InspectionTarget, outer: AbortSignal, page: AbortController, jobs: readonly { i: number; worktree: string }[], set: (i: number, r: WorkFacts | "programs" | null | { code: ErrorCode }) => void): Promise<void> {
+  async function scriptWork(t: InspectionTarget, outer: AbortSignal, page: AbortController, jobs: readonly { i: number; worktree: string }[], set: (i: number, r: WorkFacts | "programs" | null | { code: ErrorCode }) => void, relate: (i: number, worktree: string) => Promise<void>): Promise<void> {
     const deadline = page.signal;
     const listed: { i: number; worktree: string; entries: ConfigEntry[] }[] = [];
     const phaseA = await phaseRuns(
@@ -612,7 +625,8 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
     const worker = async () => {
       for (let job = queue.shift(); job !== undefined && !t.signal.aborted; job = queue.shift()) {
         try {
-          if (await programsIn(t, job.worktree, job.entries)) set(job.i, "programs");
+          const [programs] = await both(programsIn(t, job.worktree, job.entries), relate(job.i, job.worktree));
+          if (programs) set(job.i, "programs");
           else passed.push(job);
         } catch (error) {
           // Any other error ends the read. The abort stops the other workers before they start more trust checks.
@@ -672,6 +686,7 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
     const targets = positions.filter((p): p is IndexEntry => typeof p !== "string");
     // Null: plan.md D11 check 4 or 5 failed, so the target gives `not-initialized`, or `not-located` for a moved gitlink.
     const results: (WorkEntry | null | undefined)[] = targets.map(() => undefined);
+    const relations = targets.map((e): Relation | undefined => (moved.has(named(e).pathBytes) ? "unknown" : undefined));
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), readDeadlineMs);
     const signal = AbortSignal.any([t.signal, deadline.signal]);
@@ -703,11 +718,15 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
           if (r === "programs") return { ...base, state: "unchecked", reason: "programs" };
           return "code" in r ? { ...base, state: "unchecked", reason: "failed", code: r.code } : { ...base, state: "checked", ...r };
         };
+        const relate = async (i: number, worktree: string) => {
+          if (relations[i] !== undefined) relations[i] = await relationOf(inner, { worktree }, targets[i]!.oid);
+        };
         const worker = async () => {
           for (let job = queue.shift(); job !== undefined && !signal.aborted; job = queue.shift()) {
             const { i, p } = job;
+            const worktree = root + p.join("/");
             try {
-              results[i] = entryOf(i, await workOf(inner, { worktree: root + p.join("/") }));
+              results[i] = entryOf(i, await workOf(inner, { worktree }, () => relate(i, worktree)));
             } catch (error) {
               // Any other error ends the read. The abort stops the other workers before they start more Git processes.
               if (!(error instanceof Stop)) {
@@ -722,7 +741,7 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
           }
         };
         if (w.wsl !== undefined && wslPerTarget !== true) {
-          await scriptWork(inner, t.signal, deadline, queue.map(({ i, p }) => ({ i, worktree: root + p.join("/") })), (i, r) => void (results[i] = entryOf(i, r)));
+          await scriptWork(inner, t.signal, deadline, queue.map(({ i, p }) => ({ i, worktree: root + p.join("/") })), (i, r) => void (results[i] = entryOf(i, r)), relate);
         } else await Promise.all(Array.from({ length: SUBMODULE_WORK_PARALLEL }, worker));
       } catch (error) {
         // A read deadline during the gate or the file facts leaves every target without a result, so each gives DEADLINE below.
@@ -731,8 +750,9 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
       if (t.signal.aborted) return { result: "canceled" };
       const entries: WorkEntry[] = [];
       results.forEach((r, i) => {
-        if (r === undefined) entries.push({ ...named(targets[i]!), state: "unchecked", reason: "failed", code: "DEADLINE" });
-        else entries.push(r ?? { ...named(targets[i]!), state: moved.has(named(targets[i]!).pathBytes) ? "not-located" : "not-initialized" });
+        const relation = relations[i];
+        if (r === null) entries.push({ ...named(targets[i]!), state: relation === undefined ? "not-initialized" : "not-located" });
+        else entries.push({ ...(r ?? { ...named(targets[i]!), state: "unchecked", reason: "failed", code: "DEADLINE" }), ...(relation === undefined ? {} : { relation }) });
       });
       // Plan.md D11 check 3: the unlisted moved gitlinks of the page come after its targets. Each gives `not-located`.
       for (const pathBytes of positions.filter((p): p is string => typeof p === "string")) entries.push({ pathBytes, path: displayPath(Buffer.from(pathBytes, "base64")), state: "not-located" });

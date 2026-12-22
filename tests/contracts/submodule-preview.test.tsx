@@ -898,3 +898,86 @@ describe("T123 page cycle (FR-075, plan D19 \"Page cycle\", \"Rows across snapsh
     expect(workingTree("dep1")).toBe("modified content");
   });
 });
+
+describe("Submodule notice of a moved submodule (004 T188, 001 FR-053)", () => {
+  const related = (relation: string) => ({ ...checked("lib", false, false), relation });
+  const unchecked = (fields: object) => ({ pathBytes: b64("lib"), path: "lib", state: "unchecked", ...fields });
+  const noticeCount = () => /Count: (\d+)\./.exec(document.querySelector('[data-slot="submodule-notice"]')?.textContent ?? "")?.[1] ?? null;
+  const refresh = async () => {
+    await pressKey(document.body, "F5");
+    await settle();
+  };
+  // `paths`: the counted submodules of the workspace read. `lib` is the moved one.
+  async function mount(script: ((args: unknown[]) => unknown)[], paths = ["lib"], entries: World["entries"] = [LIB()]) {
+    const reads = slow((args) => script.shift()!(args));
+    const world = createWorld({ entries });
+    world.answers.readComparison = submoduleComparison;
+    world.answers.listRecentRepositories = recent;
+    world.answers.readSubmoduleWork = reads.answer;
+    world.answers.readWorkspace = () => succeeded({ ...snapshot(world), submoduleNotice: { count: paths.length, paths, filter: "applied" } });
+    await openCommitView(workbench, world);
+    return { reads, world };
+  }
+
+  test("a submodule that is only ahead never shows the notice, before and after the answer and in the next cycle", async () => {
+    const { reads } = await mount([work({ entries: [related("ahead")] }), work({ entries: [related("ahead")] })]);
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBeNull();
+    expect(text(item("Changes", "lib"))).toContain("lib");
+    await refresh();
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBeNull();
+  });
+
+  test.each([
+    ["not-ahead", () => related("not-ahead")],
+    ["unknown", () => related("unknown")],
+    ["unknown with a program setting", () => unchecked({ reason: "programs", relation: "unknown" })],
+    ["not-located, without a relation", () => ({ pathBytes: b64("lib"), path: "lib", state: "not-located" })],
+  ])("%s counts after the answer, and the notice stays while the next cycle runs", async (_, make) => {
+    const { reads } = await mount([work({ entries: [make()] }), work({ entries: [make()] })]);
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+    if ("relation" in make()) {
+      await refresh();
+      expect(noticeCount()).toBe("1");
+    }
+  });
+
+  test("a failed work read counts the moved submodule", async () => {
+    const { reads } = await mount([() => rejected("TRUST_REQUIRED")]);
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("an uninitialized submodule shows the notice at once, and an ahead one beside it never counts", async () => {
+    const { reads } = await mount([work({ entries: [related("ahead")] })], ["lib", "solo"]);
+    expect(noticeCount()).toBe("1");
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("a deleted submodule folder shows the notice at once", async () => {
+    await mount([work({ entries: [] })], ["lib"], [entry("unstaged", "lib", { submodule: "SC..", xy: ".D", modes: ["160000", "160000", "000000"] })]);
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("a moved submodule that the notice does not name takes nothing from the count", async () => {
+    const { reads } = await mount([work({ entries: [related("ahead")] })], ["solo"]);
+    expect(noticeCount()).toBe("1");
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("a moved submodule on a later page counts only when its page or the cycle end gives no proof", async () => {
+    const { reads } = await mount([work({ entries: [checked("dep", false, false)], next: 1 }), work({ entries: [related("not-ahead")] })]);
+    await reads.next();
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+  });
+});

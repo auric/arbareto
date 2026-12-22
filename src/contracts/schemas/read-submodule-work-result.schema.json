@@ -34,6 +34,14 @@
               },
               "untracked": {
                 "type": "boolean"
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "ahead",
+                  "not-ahead",
+                  "unknown"
+                ]
               }
             },
             "required": [
@@ -118,6 +126,14 @@
               "reason": {
                 "type": "string",
                 "const": "programs"
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "ahead",
+                  "not-ahead",
+                  "unknown"
+                ]
               }
             },
             "required": [
@@ -222,6 +238,14 @@
                   "AMEND_PUSH_REFUSED",
                   "FIXUP_NOT_CONTAINED",
                   "WSL_UNSUPPORTED"
+                ]
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "ahead",
+                  "not-ahead",
+                  "unknown"
                 ]
               }
             },

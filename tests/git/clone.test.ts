@@ -337,7 +337,7 @@ describeGit("clone (T052)", () => {
         const command = `& ${psQuote(gitExe())} clone -- ${psQuote(url)} ${psQuote(destination)}`;
         await until(() => progressOf(service, requestId).some((p) => p.stalled === true), "stalled event");
         expect(((await service.getOperation(operationId)).result as { stallRemedy?: unknown }).stallRemedy).toEqual({ command, text: REMEDY_TEXT });
-        const response = await service.response<Cloned>(requestId, 60_000);
+        const response = await service.response<Cloned>(requestId);
         const step = callsOf(service, operationId).find((c) => c.contextKind === "clone")!;
         expect(outcome(response)).toEqual({ state: "failed", code: "DEADLINE" });
         expect(step.exit?.deadline).toBe("inactivity");

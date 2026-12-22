@@ -2365,6 +2365,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       const viewId = historyView.getState().view?.viewId;
       if (viewId !== undefined) openFind({ kind: "commit", viewId, oid });
     },
+    picked: () => historyView.getState().picked,
     compare: { marked: compareMarked, onMark: (oid) => setCompareMark(oid === null ? null : { repository: state.repository, oid }), onCompare: openComparison },
   });
   // Feature 024 plan.md D6: the bar shows while the fact is not `none`, from the first `readBisect` state on.

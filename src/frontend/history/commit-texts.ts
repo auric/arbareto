@@ -113,6 +113,25 @@ export const PICK = {
   stopped: (pick: boolean) => `The ${pick ? "cherry-pick" : "revert"} stopped. Read the Git output, then select Continue or Abort in the Notices band.`,
 };
 
+/** Feature 017 plan.md D12 G40 to G46: the menu and the cherry-pick of several commits. */
+export const SEVERAL = {
+  menu: (count: number) => `Actions for ${count} commits`,
+  item: (count: number) => `Cherry-pick ${count} commits…`,
+  copy: "Copy commit IDs",
+  selectOne: "Select one commit.",
+  title: (count: number, branch: string) => `Cherry-pick ${count} commits to ${branch}?`,
+  order: (oids: readonly string[]) => `Git applies the commits oldest first: ${oids.map(shortId).join(", ")}.`,
+  done: (count: number) => `Cherry-picked ${count} commits.`,
+  merge: "A merge commit cannot be in a selection of several commits. Cherry-pick it alone.",
+  onBranch: (oid: string) => `${shortId(oid)} is already on this branch.`,
+  wrongOrder: "A selected commit comes after its descendant. Select the commits again.",
+  tooLarge: "These commits are too large for the check of the review. Select fewer commits.",
+};
+/** Feature 017 G43 and contract Δ3 `ignoredReplaced`. */
+export const PICK_ORIGIN = 'Add a "cherry picked from" line';
+export const PICK_IGNORED = (pick: boolean, several: boolean, count: number) =>
+  `Git replaces ${count === 1 ? "1 ignored file with a file" : `${n(count)} ignored files with files`} of the ${pick ? (several ? "picked commits" : "picked commit") : "reverted commit"}.`;
+
 /** D11 "Expiry". `action` is the close-prompt name of D11 "Trust sentences and close-prompt names". */
 export const EXPIRED = (action: string) => `The review expired. Arbareto changed nothing. Select ${action} again.`;
 /** D11 `CLOSE_*`: the close-prompt name of each action. */

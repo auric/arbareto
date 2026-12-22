@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { describe, expect, test } from "bun:test";
-import { PLACES, SHORTCUT_GROUPS } from "../../src/frontend/keyboard/shortcut-list";
+import { keyText, PLACES, SHORTCUT_GROUPS, type KeyName } from "../../src/frontend/keyboard/shortcut-list";
 import { createShortcutHandler, KEYS, scopedAction, WINDOW_KEYS, type KeyScope, type ScopedAction, type ShortcutEvent, type WindowKey } from "../../src/frontend/keyboard/shortcuts";
 import { printOrigin } from "../origin";
 
@@ -45,7 +45,15 @@ describe("the page handler and WINDOW_KEYS", () => {
   });
 });
 
+// The keys that the lists handle themselves (`LIST_KEYS`), with the group of each.
+const LIST: Record<string, string> = { deleteEntry: "References: tags, worktrees, stashes, submodules", extendUp: "History: commit list", extendDown: "History: commit list", keepFocused: "History: commit list" };
+
 describe("the rows (UX19)", () => {
+  test("every list key has a row in its group (017 FR-050)", () => {
+    expect(rows.flatMap((r) => r.keys.filter((k) => k in LIST).map((k) => [k, r.title])).sort()).toEqual(Object.entries(LIST).sort());
+    expect(["extendUp", "extendDown", "keepFocused"].map((k) => keyText(k as KeyName))).toEqual(["Shift+Up", "Shift+Down", "Esc"]);
+  });
+
   test("every window key has a row", () => {
     expect(windowKeys.filter((k) => !rows.some((r) => r.keys.includes(k)))).toEqual([]);
   });
@@ -56,7 +64,7 @@ describe("the rows (UX19)", () => {
   });
 
   test("every row names a key that exists and that acts in its group", () => {
-    const wrong = rows.flatMap((r) => r.keys.filter((k) => (k in KEYS ? !KEYS[k as ScopedAction].scopes.some((scope) => r.scopes.includes(scope)) : !(k in WINDOW_KEYS) && k !== "deleteEntry")).map((k) => `${k} in ${r.title}`));
+    const wrong = rows.flatMap((r) => r.keys.filter((k) => (k in KEYS ? !KEYS[k as ScopedAction].scopes.some((scope) => r.scopes.includes(scope)) : !(k in WINDOW_KEYS) && !(k in LIST))).map((k) => `${k} in ${r.title}`));
     expect(wrong).toEqual([]);
   });
 

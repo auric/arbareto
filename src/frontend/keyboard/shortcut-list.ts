@@ -6,7 +6,12 @@ import { KEYS, WINDOW_KEYS, type KeyScope, type ScopedAction, type WindowKey } f
 // UX19: the rows of Help > Keyboard shortcuts. shortcut-list.test.ts fails when a key of `KEYS` or `WINDOW_KEYS` has no row.
 
 /** Keys that a list handles itself, so neither table holds them. */
-const LIST_KEYS = { deleteEntry: { aria: "Delete", text: "Del" } } as const;
+const LIST_KEYS = {
+  deleteEntry: { aria: "Delete", text: "Del" },
+  extendUp: { aria: "Shift+ArrowUp", text: "Shift+Up" },
+  extendDown: { aria: "Shift+ArrowDown", text: "Shift+Down" },
+  keepFocused: { aria: "Escape", text: "Esc" },
+} as const;
 const ALL_KEYS: Record<KeyName, { text: string }> = { ...WINDOW_KEYS, ...KEYS, ...LIST_KEYS };
 export type KeyName = ScopedAction | WindowKey | keyof typeof LIST_KEYS;
 export const keyText = (name: KeyName) => ALL_KEYS[name].text;
@@ -63,6 +68,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: "History: commit list",
     scopes: ["historyRow"],
     rows: [
+      row(["extendUp", "extendDown"], "Select several commits, for Cherry-pick"),
+      row("keepFocused", "Keep only the focused commit selected"),
       row("goToCommit", "Go to commit, from each part of the History view while the commit list shows", ["historyView"]),
       row(["back", "forward"], "Back or Forward, also from the commit details and the changed files", ["commitDetails", "commitFileList"]),
       row("createBranch", "Create branch here…"),

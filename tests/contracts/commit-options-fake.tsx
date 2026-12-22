@@ -65,12 +65,30 @@ export async function unmountTrays() {
   localStorage.clear();
 }
 
+/**
+ * Loads the modules of `mountTray` and mounts the tray once. Each test file awaits it at its top level, after `registerDom()`.
+ * The first load and the first mount take seconds on a busy computer. Inside the first test, that time counts against the case limit, and a timeout breaks every later case.
+ */
+export async function loadTray() {
+  modules = await loadModules();
+  await mountTray();
+  await unmountTrays();
+}
+async function loadModules() {
+  const [{ createRoot }, { CommitTray }, { createDrafts }, { createWorkbench }] = await Promise.all([
+    import("react-dom/client"),
+    import("../../src/frontend/commit/CommitTray"),
+    import("../../src/frontend/state/drafts"),
+    import("../../src/frontend/state/workbench"),
+  ]);
+  return { createRoot, CommitTray, createDrafts, createWorkbench };
+}
+let modules: Awaited<ReturnType<typeof loadModules>> | undefined;
+
 /** Mounts `CommitTray` alone, as `commit-and-push.test.tsx` does. Each bridge call waits unless `answers` answers it. */
 export async function mountTray(setup: TraySetup = {}) {
-  const { createRoot } = await import("react-dom/client");
-  const { CommitTray } = await import("../../src/frontend/commit/CommitTray");
-  const { createDrafts } = await import("../../src/frontend/state/drafts");
-  const { createWorkbench } = await import("../../src/frontend/state/workbench");
+  if (modules === undefined) throw new Error("Await loadTray() at the top level of the test file, after registerDom().");
+  const { createRoot, CommitTray, createDrafts, createWorkbench } = modules;
   // T049: the workbench store holds the author override and the loaded template text, as in Workbench.tsx.
   const store = createWorkbench({ bridge: {} as never, target: () => null, mutationEnded: async () => null, refreshHistory: () => {} });
   const calls: Call[] = [];

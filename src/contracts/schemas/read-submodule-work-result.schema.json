@@ -34,6 +34,18 @@
               },
               "untracked": {
                 "type": "boolean"
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "ahead",
+                  "not-ahead",
+                  "unknown"
+                ]
+              },
+              "recorded": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
               }
             },
             "required": [
@@ -118,6 +130,18 @@
               "reason": {
                 "type": "string",
                 "const": "programs"
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "ahead",
+                  "not-ahead",
+                  "unknown"
+                ]
+              },
+              "recorded": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
               }
             },
             "required": [
@@ -228,6 +252,18 @@
                   "FIXUP_NOT_CONTAINED",
                   "WSL_UNSUPPORTED"
                 ]
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "ahead",
+                  "not-ahead",
+                  "unknown"
+                ]
+              },
+              "recorded": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
               }
             },
             "required": [

@@ -475,7 +475,6 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     if (row.kind === "folder") return folderReason(action);
     if (revert === undefined) return null;
     if (revert.reason !== null) return revert.reason;
-    if (result?.base.kind === "shallow") return APPROVED.shallow;
     const set = targetSet(row.entry);
     if (set.length > MULTI_FILE_ACTION_FILES) return APPROVED.limit;
     const first = set.find((e) => rowLimit(e) !== null);
@@ -663,10 +662,15 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       : {
           marks: marks?.ids ?? null,
           onTool,
-          onMark: (entry, mode, visible) => {
+          onMark: (entry, mode, visible, held = false) => {
             const next = markIds(marks, file?.fileId ?? null, entry.fileId, mode, visible);
             setMarked({ changesId: result!.changesId, ...next });
-            if (next.ids.has(entry.fileId) && file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
+            if (!held && next.ids.has(entry.fileId) && file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
+          },
+          onRangeEnd: (entry) => {
+            // A refresh gives new file IDs and clears the marks. `byPath` also holds the old path of a rename.
+            const now = listing.byPath.get(entry.pathBytes);
+            if (now?.pathBytes === entry.pathBytes) void inspection.selectFile(now.fileId);
           },
           onAction: (action, row, element) => void startFile(action, row, element),
           onMenu: (row, anchor, byKey) => {
@@ -965,7 +969,9 @@ function ListNotes({ read, result, root, onTrust }: { read: ReturnType<Inspectio
 /** Feature 012 plan.md D10: the marks, the four keys, and the row menu of the list. Feature 013 plan.md D11 adds the file tool keys. A stash part has only the menu. */
 type TreeActions = {
   marks: ReadonlySet<number> | null;
-  onMark?(entry: Entry, mode: "toggle" | "range", visible: readonly number[]): void;
+  /** `held`: a repeated key marks the row and reads nothing. `onRangeEnd` then names the last row (plan.md, T101). */
+  onMark?(entry: Entry, mode: "toggle" | "range", visible: readonly number[], held?: boolean): void;
+  onRangeEnd?(entry: Entry): void;
   onAction?(action: FileAction, row: ChangeRow, element: HTMLElement): void;
   onTool?(tool: FileTool, row: ChangeRow, element: HTMLElement): void;
   onMenu(row: ChangeRow, anchor: HTMLElement, byKey: boolean): void;
@@ -992,6 +998,8 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
   const scroller = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const toFocus = useRef<string | null>(null);
+  // The last row of a held keyboard range, until the range ends.
+  const held = useRef<Entry | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const keyIndex = useMemo(() => new Map(rows.map((r, i) => [r.key, i])), [rows]);
   const indexOf = (key: string | null) => (key === null ? -1 : (keyIndex.get(key) ?? -1));
@@ -1094,12 +1102,26 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
     focusKey(target.key);
     // Spec FR-007: the diff shows at once, without motion.
     if (target.kind !== "file") return;
-    if (range) actions!.onMark!(target.entry, "range", visible);
+    held.current = range && event.repeat ? target.entry : null;
+    if (range) actions!.onMark!(target.entry, "range", visible, event.repeat);
     else onSelect(target.entry);
   }
 
   const latest = useRef({ onSelect, onToggle, actions, visible, onRowMenu });
   latest.current = { onSelect, onToggle, actions, visible, onRowMenu };
+  const [endRange] = useState(() => () => {
+    const entry = held.current;
+    held.current = null;
+    if (entry !== null) latest.current.actions?.onRangeEnd?.(entry);
+  });
+  // A window without the focus and an unmounted list get no keyup.
+  useEffect(() => {
+    window.addEventListener("blur", endRange);
+    return () => {
+      window.removeEventListener("blur", endRange);
+      endRange();
+    };
+  }, [endRange]);
   const [events] = useState<RowEvents>(() => ({
     ref: (key, element) => void (element ? elements.current.set(key, element) : elements.current.delete(key)),
     focus: (row) => setActiveKey(row.key),
@@ -1107,6 +1129,7 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       setActiveKey(row.key);
       const { actions: a, visible: v } = latest.current;
       if (row.kind === "folder") return latest.current.onToggle(row.key);
+      held.current = null;
       // Spec FR-046 and 004 FR-034: Ctrl+click toggles a mark, Shift+click marks a range.
       if (a?.onMark !== undefined && (event.ctrlKey || event.metaKey)) return a.onMark(row.entry, "toggle", v);
       if (a?.onMark !== undefined && event.shiftKey) return a.onMark(row.entry, "range", v);
@@ -1122,7 +1145,7 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
   }));
   const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * height }));
   return (
-    <div ref={scroller} role="tree" aria-label={label} aria-multiselectable={actions?.onMark === undefined ? undefined : true} className="relative min-h-(--h-row) flex-1 overflow-y-auto px-1" onKeyDown={onKeyDown}>
+    <div ref={scroller} role="tree" aria-label={label} aria-multiselectable={actions?.onMark === undefined ? undefined : true} className="relative min-h-(--h-row) flex-1 overflow-y-auto px-1" onKeyDown={onKeyDown} onKeyUp={(event) => (event.key === "Shift" || event.key === "ArrowDown" || event.key === "ArrowUp") && endRange()} onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && endRange()}>
       <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * height }}>
         {items.map((item) => {
           const row = rows[item.index]!;

@@ -91,13 +91,15 @@ export function setFontDensity(next: Density) {
 }
 
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+// The third argument serves a render without a DOM.
+const useFonts = <T>(read: () => T) => useSyncExternalStore(subscribe, read, read);
 /** The diff line height in px, or null while Pierre uses its own. */
-export const useDiffLine = () => useSyncExternalStore(subscribe, () => diffLine);
-export const useTextRow = (base: number) => useSyncExternalStore(subscribe, () => textRow(base));
+export const useDiffLine = () => useFonts(() => diffLine);
+export const useTextRow = (base: number) => useFonts(() => textRow(base));
 /** The larger chosen size as a factor of the density text size, at least 1. A width limit in DIPs grows with it. */
-export const useSizeFactor = () => useSyncExternalStore(subscribe, () => Math.max(1, (uiSize ?? 0) / TEXT[density].size, (codeSize ?? 0) / TEXT[density].size));
+export const useSizeFactor = () => useFonts(() => Math.max(1, (uiSize ?? 0) / TEXT[density].size, (codeSize ?? 0) / TEXT[density].size));
 /** A component that calls `metrics()` in its render needs this subscription. */
-export const useFontChanges = () => void useSyncExternalStore(subscribe, () => version);
+export const useFontChanges = () => void useFonts(() => version);
 
 /** TanStack Virtual keeps its sizes when only `estimateSize` changes. */
 export function useRemeasure(virtualizer: { measure(): void }, height: number | string) {

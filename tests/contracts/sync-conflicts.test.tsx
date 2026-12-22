@@ -318,32 +318,33 @@ describe("band rows", () => {
     await answer(double.pending("sync"), connectFailure("fetch"));
   }
 
-  test("the connect row and the conflict row each take a band row", async () => {
+  // 012 T096: one shown row reserves the band cap of two rows.
+  test("the connect row joins the conflict row inside the two reserved rows", async () => {
     const { double } = await open("merging", [conflicted("a.txt")]);
     const one = listHeight();
     await failFetchWithConnect(double);
     expect(buttons("Connect in a terminal", band())).toHaveLength(1);
     expect(row()).not.toBeNull();
-    const two = listHeight();
-    expect(two).toBeLessThan(one);
+    expect(listHeight()).toBe(one);
   });
 
   test("a third row scrolls inside the two reserved rows", async () => {
     const double = await mountWorkbench(workbench, createWorld());
+    const none = listHeight();
     await click(document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!);
     await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode: null }, syncReviewToken: TOKEN }));
     await answer(double.pending("sync"), succeeded({ action: "pull", counts: { ahead: 2, behind: 3 }, integration: { state: "mode-required" }, modeSource: null }));
     const one = listHeight();
+    expect(one).toBeLessThan(none);
     await click(button("Push"));
     await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin"], destination: { remote: "origin", ref: "refs/heads/main", trackingRef: "refs/remotes/origin/main", url: "u", setUpstream: false, upstreamRebase: false, source: "push-default-branch" } }, syncReviewToken: TOKEN_2 }));
     await answer(double.pending("sync"), { requestId: fixtureId(203), operationId: fixtureId(204), state: "failed", code: "PUSH_REJECTED", result: { action: "push", push: { status: "rejected", oldObjectId: oid(9), newObjectId: oid(9), reasonText: "fetch first", lease: false, upstreamWritten: false, upstreamNotSet: false, outputTail: "" } } });
-    const two = listHeight();
-    expect(two).toBeLessThan(one);
+    expect(listHeight()).toBe(one);
     await failFetchWithConnect(double);
     expect(text(band())).toContain("Push rejected.");
     expect(text(band())).toContain("Choose Rebase or Merge for this pull.");
     expect(buttons("Connect in a terminal", band())).toHaveLength(1);
-    expect(listHeight()).toBe(two);
+    expect(listHeight()).toBe(one);
   });
 });
 

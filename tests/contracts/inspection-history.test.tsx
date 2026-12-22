@@ -5,6 +5,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { act, useState, type ReactNode } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import type { BridgeResponse, OnProgress } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -277,7 +278,7 @@ describe("reads (spec FR-007, plan.md D3 Selection)", () => {
     expect(text(diff(m.host))).toContain("Arbareto reads the diff.");
     await answer(reads[2]!, succeeded(fileResult(m.result.changesId, 2)));
     // The diff view loads lazily.
-    for (let i = 0; i < 200 && diff(m.host).querySelector('[data-slot="patch-double"]') === null; i++) await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 10))));
+    for (const end = performance.now() + READ_DEADLINE_MS; diff(m.host).querySelector('[data-slot="patch-double"]') === null && performance.now() < end; ) await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 10))));
     expect(diff(m.host).querySelector('[data-slot="patch-double"]')!.textContent).toBe(PATCH);
   });
 

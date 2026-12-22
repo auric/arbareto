@@ -15,7 +15,7 @@ import { FIXTURE_ROOT, fixtureDir, ownedGit, type OwnedGitOptions } from "./fixt
 import { put, type Built } from "./fixtures";
 import { GIT } from "./git-binary";
 import { indexEntries, operationMarkers, rawIndexDigest, workingFileDigests, type IndexEntry } from "./git-oracle";
-import { openService, type ChangeEntry, type Envelope, type OpenOptions, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
+import { openService, RESPONSE_WAIT_MS, type ChangeEntry, type Envelope, type OpenOptions, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
 
 export const TIMEOUT_MS = 120_000;
 
@@ -325,7 +325,7 @@ export function barrier(root: string, tag: string): Barrier {
   };
 }
 
-export async function until(check: () => boolean, what: string, timeoutMs = 10_000): Promise<void> {
+export async function until(check: () => boolean, what: string, timeoutMs = RESPONSE_WAIT_MS): Promise<void> {
   const end = performance.now() + timeoutMs;
   while (!check()) {
     if (performance.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);

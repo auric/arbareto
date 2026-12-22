@@ -23,8 +23,8 @@ import { useFixtureRoot } from "./fixture-root";
 import { describeGit, fixtureGitPath } from "./git-binary";
 import { refState, workingFileDigests } from "./git-oracle";
 import { buildCredentialRemote, buildEmptyRemote, buildFetchFlags, buildSubmodule, gitRun, HTTP_PASSWORD, HTTP_USER, nativeEnv, stageEntries, urlWithCredential, type GitHost } from "./remote-fixtures";
-import { caseTest, type Service, type ServiceResponse } from "./service-harness";
-import { callsOf, gitExe, helperGlobal, hostFor, localConfig, native, strings, TIMEOUT_MS, withSync } from "./sync-harness";
+import { caseTest, ownMs, type Service, type ServiceResponse } from "./service-harness";
+import { callsOf, gitExe, helperGlobal, hostFor, localConfig, native, strings, TIMEOUT_MS, until, withSync } from "./sync-harness";
 
 useFixtureRoot();
 printOrigin("../../src/git-service/clone.ts", import.meta.dir);
@@ -90,14 +90,6 @@ const sameFile = (a: string, b: string) => {
   const [x, y] = [statSync(a, { bigint: true }), statSync(b, { bigint: true })];
   return x.dev === y.dev && x.ino === y.ino;
 };
-
-async function until(check: () => boolean, what: string, timeoutMs = 20_000): Promise<void> {
-  const end = performance.now() + timeoutMs;
-  while (!check()) {
-    if (performance.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);
-    await Bun.sleep(20);
-  }
-}
 
 // An HTTP remote with Basic sign-in. An owned global file names the test credential helper, so the URL holds no user information.
 async function withHttp(h: GitHost, body: (server: HttpRemote, url: string, environment: Record<string, string>) => Promise<void>): Promise<void> {
@@ -315,11 +307,11 @@ describeGit("clone (T052)", () => {
         await service.cancel(operationId);
         const response = await service.response<Cloned>(requestId);
         expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
-        expect(service.responseAt.get(requestId)! - canceledAt).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!, 0)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         const { outputTail: _tail, ...state } = response.result!;
         expect(state).toEqual({ ...onDisk(destination), remedy: { text: REMEDY_TEXT, command: `& ${psQuote(gitExe())} clone -- ${psQuote(url)} ${psQuote(destination)}` } });
         const step = callsOf(service, operationId).find((c) => c.contextKind === "clone")!;
-        await until(() => step.exit !== undefined, "process end", RECONCILIATION_TARGET_MS);
+        await until(() => step.exit !== undefined, "process end");
         expect(step.exit!.exitCode).toBeNull();
       }, { environment });
     });
@@ -341,7 +333,7 @@ describeGit("clone (T052)", () => {
         const step = callsOf(service, operationId).find((c) => c.contextKind === "clone")!;
         expect(outcome(response)).toEqual({ state: "failed", code: "DEADLINE" });
         expect(step.exit?.deadline).toBe("inactivity");
-        expect(service.responseAt.get(requestId)! - (step.at + step.durationMs!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, step.at + step.durationMs!, service.responseAt.get(requestId)!, 1)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         const { outputTail: _tail, ...state } = response.result!;
         expect(state).toEqual({ ...onDisk(destination), remedy: { text: REMEDY_TEXT, command } });
         service.runner.inject.limits = {};

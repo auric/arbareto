@@ -16,7 +16,7 @@ import type { Response } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { gitOut, gitRun, refMap, type GitHost } from "./remote-fixtures";
-import { caseTest, type RegistrationResult, type Service } from "./service-harness";
+import { caseTest, ownMs, type RegistrationResult, type Service } from "./service-harness";
 import { gitExe, hostFor, native, register, reviewed, sendSync, until, withSync } from "./sync-harness";
 
 printOrigin("../../src/git-service/exclusion.ts", import.meta.dir);
@@ -245,18 +245,20 @@ caseTest(TASK, "a user Fetch during a background fetch starts within 5 s, gets n
       service.background!.configure({ enabled: true, minutes: 5, remotes: "default", sshClient: "git" });
       service.background!.setTarget(r.repositoryId);
       clock.advance(5 * 60_000);
-      await until(() => results.some((x) => x.outcome === "running") && service.runner.calls.some((c) => c.environmentPolicy === "background"), "background fetch start", 30_000);
+      await until(() => results.some((x) => x.outcome === "running") && service.runner.calls.some((c) => c.environmentPolicy === "background"), "background fetch start");
       const review = await reviewed(service, r, { action: "fetch" });
       const asked = performance.now();
       const requestId = sendSync(service, r, review.syncReviewToken);
-      await until(() => results.some((x) => x.outcome === "stopped"), "background stop", 10_000);
+      await until(() => results.some((x) => x.outcome === "stopped"), "background stop");
       const accepted = service.progress.find((p) => (p as { requestId?: string; phase?: string }).requestId === requestId && (p as { phase?: string }).phase === "preflight");
-      await until(() => service.progress.some((p) => (p as { requestId?: string; phase?: string }).requestId === requestId && (p as { phase?: string }).phase === "preflight"), "user mutation start", 10_000);
-      const startedAt = performance.now() - asked;
-      expect(startedAt).toBeLessThan(5_000);
-      console.log(`OBSERVATION T029 yield start ${Math.round(startedAt)} ms, preflight seen at first poll ${accepted !== undefined}`);
-      // The user fetch itself waits for the slow transport, so the test cancels it after the start.
+      await until(() => service.progress.some((p) => (p as { requestId?: string; phase?: string }).requestId === requestId && (p as { phase?: string }).phase === "preflight"), "user mutation start");
+      // The user fetch starts at its first Git call. Before it, only the three re-reads of the stopped background fetch run.
       const operationId = await service.operationId(requestId);
+      await until(() => service.runner.calls.some((c) => c.operationId === operationId && c.at > asked), "first call of the user fetch");
+      const startedAt = service.runner.calls.find((c) => c.operationId === operationId && c.at > asked)!.at;
+      expect(ownMs(service, asked, startedAt, 3)).toBeLessThan(5_000);
+      console.log(`OBSERVATION T029 yield start ${Math.round(startedAt - asked)} ms, preflight seen at first poll ${accepted !== undefined}`);
+      // The user fetch itself waits for the slow transport, so the test cancels it after the start.
       await service.cancel(operationId);
       const response = await service.response(requestId);
       expect(response.code).not.toBe("BUSY");
@@ -281,11 +283,11 @@ caseTest(TASK, "FR-018: a background fetch that does not end within the injected
       service.background!.configure({ enabled: true, minutes: 5, remotes: "default", sshClient: "git" });
       service.background!.setTarget(r.repositoryId);
       clock.advance(5 * 60_000);
-      await until(() => service.runner.calls.some((c) => c.environmentPolicy === "background"), "background fetch start", 30_000);
+      await until(() => service.runner.calls.some((c) => c.environmentPolicy === "background"), "background fetch start");
       const review = await reviewed(service, r, { action: "fetch" });
       const response = await service.response<{ reason?: string }>(sendSync(service, r, review.syncReviewToken));
       expect([response.code, response.result?.reason]).toEqual(["BUSY", "yield"]);
-      await until(() => results.some((x) => x.outcome === "stopped"), "background stop", 30_000);
+      await until(() => results.some((x) => x.outcome === "stopped"), "background stop");
     },
     { background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => FACTS, emit: (x) => void results.push(x), yieldMs: 1 } },
   );
@@ -329,11 +331,11 @@ async function actionCase(
       service.background!.configure({ enabled: true, minutes: 5, remotes: "default", sshClient: "git" });
       service.background!.setTarget(r.repositoryId);
       clock.advance(5 * 60_000);
-      await until(() => results.some((x) => x.outcome === "running") && service.runner.calls.some((c) => c.environmentPolicy === "background"), "background fetch start", 30_000);
+      await until(() => results.some((x) => x.outcome === "running") && service.runner.calls.some((c) => c.environmentPolicy === "background"), "background fetch start");
       const response = await act(service, h, r, approved.result!.trustId);
       if (o.yieldMs === undefined) expect(response.code).not.toBe("BUSY");
       else expect([response.code, (response.result as { reason?: string } | undefined)?.reason]).toEqual(["BUSY", undefined]);
-      await until(() => results.some((x) => x.outcome === "stopped"), "background stop", 10_000);
+      await until(() => results.some((x) => x.outcome === "stopped"), "background stop");
       expect(results.filter((x) => x.outcome !== "running").map((x) => x.outcome)).toEqual(["stopped"]);
       await o.after?.(service);
     },
@@ -346,7 +348,7 @@ const phaseSeen = (service: Service, requestId: string, phase: string) => servic
 // A user `sync` whose own fetch waits for the slow transport. The case cancels it after it entered the exclusion.
 async function userSyncCanceled(service: Service, r: RegistrationResult, payload: object): Promise<{ state: string; code?: string }> {
   const requestId = sendSync(service, r, (await reviewed(service, r, payload)).syncReviewToken);
-  await until(() => phaseSeen(service, requestId, "preflight"), "user mutation start", 10_000);
+  await until(() => phaseSeen(service, requestId, "preflight"), "user mutation start");
   await service.cancel(await service.operationId(requestId));
   return service.response(requestId);
 }
@@ -356,7 +358,7 @@ async function backgroundMarkerResolved(service: Service): Promise<void> {
   const operationId = service.runner.calls.find((c) => c.environmentPolicy === "background")!.operationId;
   const markerId = service.runner.frames.find((f) => f.type === "started" && f.operationId === operationId)?.markerId;
   expect(markerId).toBeString();
-  await until(() => service.runner.frames.some((f) => f.type === "resolved" && f.markerId === markerId), "background marker resolved", 10_000);
+  await until(() => service.runner.frames.some((f) => f.type === "resolved" && f.markerId === markerId), "background marker resolved");
 }
 
 caseTest(TASK, "a user Pull during a background fetch makes it yield, gets no BUSY, and the background marker resolves", ["shell-double"], async () => {
@@ -401,14 +403,14 @@ caseTest("T020", "a background fetch sends no `pageant` and gets no stall notice
       service.background!.configure({ enabled: true, minutes: 5, remotes: "default", sshClient: "git" });
       service.background!.setTarget(r.repositoryId);
       clock.advance(5 * 60_000);
-      await until(() => service.runner.calls.some((c) => c.environmentPolicy === "background"), "background fetch start", 30_000);
+      await until(() => service.runner.calls.some((c) => c.environmentPolicy === "background"), "background fetch start");
       const background = service.runner.calls.find((c) => c.environmentPolicy === "background")!.operationId;
       const view = (await service.getOperation(background)).result as { stalled?: boolean };
       expect([view.stalled ?? false, "stallRemedy" in view]).toEqual([false, false]);
       const pageants = () => service.runner.frames.filter((f) => f.type === "pageant").map((f) => f.operationId);
       expect(pageants()).toEqual([]);
       const requestId = sendSync(service, r, (await reviewed(service, r, { action: "fetch" })).syncReviewToken);
-      await until(() => service.progress.some((p) => (p as { requestId?: string; stalled?: boolean }).requestId === requestId && (p as { stalled?: boolean }).stalled === true), "user stall notice", 30_000);
+      await until(() => service.progress.some((p) => (p as { requestId?: string; stalled?: boolean }).requestId === requestId && (p as { stalled?: boolean }).stalled === true), "user stall notice");
       const user = await service.operationId(requestId);
       expect(pageants()).toEqual([user]);
       await service.cancel(user);

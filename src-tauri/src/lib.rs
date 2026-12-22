@@ -153,6 +153,7 @@ pub fn run() {
             ipc::choose_sync_path,
             ipc::clear_sync_path,
             ipc::launch_puttygen,
+            ipc::choose_clone_parent,
             ipc::read_branches,
             ipc::read_worktrees,
             ipc::read_git_settings,

@@ -50,6 +50,7 @@ const COMMANDS: &[&str] = &[
     "choose_sync_path",
     "clear_sync_path",
     "launch_puttygen",
+    "choose_clone_parent",
     "read_branches",
     "read_worktrees",
     "read_git_settings",

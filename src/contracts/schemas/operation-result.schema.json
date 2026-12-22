@@ -51,6 +51,7 @@
         "chooseSyncPath",
         "clearSyncPath",
         "launchPuttygen",
+        "chooseCloneParent",
         "readBranches",
         "readWorktrees",
         "readGitSettings",

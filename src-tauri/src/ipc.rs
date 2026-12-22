@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 97] = [
+pub const OPERATIONS: [&str; 98] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -66,6 +66,7 @@ pub const OPERATIONS: [&str; 97] = [
     "chooseSyncPath",
     "clearSyncPath",
     "launchPuttygen",
+    "chooseCloneParent",
     // Feature 004 contract Δ1.
     "readBranches",
     "readWorktrees",
@@ -143,7 +144,7 @@ pub const OPERATIONS: [&str; 97] = [
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 31] = [
+const NATIVE_FIRST: [&str; 32] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -160,6 +161,7 @@ const NATIVE_FIRST: [&str; 31] = [
     "chooseSyncPath",
     "clearSyncPath",
     "launchPuttygen",
+    "chooseCloneParent",
     // Feature 004 contract Δ1.
     "openWorktree",
     "setSwitchChoice",
@@ -186,7 +188,7 @@ const NATIVE_FIRST: [&str; 31] = [
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
-const NATIVE_ANSWERS: [&str; 19] = [
+const NATIVE_ANSWERS: [&str; 20] = [
     "listRecentRepositories",
     "removeRecentRepository",
     "readSyncSettings",
@@ -195,6 +197,7 @@ const NATIVE_ANSWERS: [&str; 19] = [
     "chooseSyncPath",
     "clearSyncPath",
     "launchPuttygen",
+    "chooseCloneParent",
     "setSwitchChoice",
     "chooseWorktreeFolder",
     "setSpelling",
@@ -1177,6 +1180,15 @@ pub async fn clear_sync_path(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "clearSyncPath", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn choose_clone_parent(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "chooseCloneParent", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2274,6 +2286,32 @@ mod tests {
         );
         assert_eq!(*native.prepares.lock().expect("prepares"), 1);
         assert!(native.prepared.lock().expect("prepared").is_empty());
+        assert!(frames.lock().expect("frames").is_empty());
+        assert_eq!(pending(&ipc), 0);
+    }
+
+    /// Feature 003 contract Δ1 and Δ3: the shell answers `chooseCloneParent` itself, also without a service session.
+    #[test]
+    fn choose_clone_parent_is_answered_natively_and_never_forwarded() {
+        let (ipc, frames, native) = connected(Box::new(|| Ok(None)));
+        ipc.set_session(None);
+        assert_eq!(
+            send(&ipc, &request("chooseCloneParent", json!({}))),
+            Outcome::Answer(
+                json!({ "requestId": REQUEST_ID, "state": "succeeded", "result": { "operation": "chooseCloneParent", "entries": [] } })
+            )
+        );
+        assert_eq!(*native.prepares.lock().expect("prepares"), 1);
+        for payload in [
+            json!({ "path": "C:\\src" }),
+            json!({ "repositoryId": OPERATION_ID }),
+        ] {
+            assert_eq!(
+                send(&ipc, &request("chooseCloneParent", payload)),
+                rejected("INVALID_REQUEST")
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 1, "no dialog");
         assert!(frames.lock().expect("frames").is_empty());
         assert_eq!(pending(&ipc), 0);
     }

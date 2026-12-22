@@ -45,6 +45,7 @@
     "allow-choose-sync-path",
     "allow-clear-sync-path",
     "allow-launch-puttygen",
+    "allow-choose-clone-parent",
     "allow-read-branches",
     "allow-read-worktrees",
     "allow-read-git-settings",

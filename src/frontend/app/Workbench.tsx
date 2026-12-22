@@ -180,6 +180,7 @@ export type WorkbenchBridge = RequestBridge &
     | "chooseSyncPath"
     | "clearSyncPath"
     | "launchPuttygen"
+    | "chooseCloneParent"
     | "readBranches"
     | "readWorktrees"
     | "applyFiles"

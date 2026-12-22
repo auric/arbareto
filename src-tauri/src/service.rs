@@ -1001,6 +1001,9 @@ fn save_changed(stores: &Stores, change: impl FnOnce(&mut Settings)) -> Result<(
     Ok(())
 }
 
+/// Feature 003 plan.md D12: the title of the `chooseCloneParent` picker.
+const CLONE_PARENT_TITLE: &str = "Select the folder for the clone";
+
 /// The native answer of `listRecentRepositories` and `removeRecentRepository` (contract §3). No folder check and no process.
 /// Feature 003 contract Δ3: the six settings operations. `Ok(None)` is a canceled picker.
 /// Feature 004 contract Δ3: `setSwitchChoice` stores data-model §13 `switchChoice` and answers the same settings result.
@@ -1066,6 +1069,12 @@ fn answer(
         settings.spelling = spelling;
         let _ = settings::save(&stores.settings_path, &settings);
         return Ok(Some(settings_result(&settings)));
+    }
+    // Feature 003 contract Δ3 `chooseCloneParent`. The picker shows without the settings lock.
+    if operation == "chooseCloneParent" {
+        let start = lock(&stores.settings).sync.default_clone_folder.clone();
+        let chosen = dialogs::choose_folder(native, CLONE_PARENT_TITLE, start.as_deref())?;
+        return Ok(chosen.map(|path| json!({ "path": path })));
     }
     if !matches!(
         operation,
@@ -1352,7 +1361,9 @@ fn prepare(
         "importDictionary" => {
             let language = payload["language"].as_str().ok_or(INVALID)?;
             let entry = settings::catalog().entry(language).ok_or(INVALID)?;
-            let Some(folder) = dialogs::choose_dictionary_folder(native, &entry.name)? else {
+            let title = format!("Choose the folder with the {} dictionary files", entry.name);
+            // The service reads a WSL folder through its UNC path (feature 006 plan.md D6), so no route rule applies.
+            let Some(folder) = dialogs::choose_folder(native, &title, None)? else {
                 return Ok(None);
             };
             return Ok(Some(Prepared {
@@ -1801,8 +1812,12 @@ mod tests {
         fn pick_parent_folder(&self) -> Result<Option<PathBuf>, &'static str> {
             self.fake.pick_parent_folder()
         }
-        fn pick_titled_folder(&self, title: &str) -> Result<Option<PathBuf>, &'static str> {
-            self.fake.pick_titled_folder(title)
+        fn pick_titled_folder(
+            &self,
+            title: &str,
+            start: Option<&Path>,
+        ) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_titled_folder(title, start)
         }
         fn pick_file(&self, kind: dialogs::FileKind) -> Result<Option<PathBuf>, &'static str> {
             let key = "k".repeat(64);
@@ -3288,6 +3303,35 @@ mod tests {
                 .default_clone_folder,
             Some(folder)
         );
+    }
+
+    /// Contract Δ3 `chooseCloneParent`: the picker starts in the default clone folder, and the answer stores nothing.
+    #[test]
+    fn the_clone_parent_picker_starts_in_the_default_clone_folder_and_stores_nothing() {
+        let shell = Shell::new();
+        let choose =
+            |native: &Fake| answer(&shell.stores, native, &[], "chooseCloneParent", &json!({}));
+        for folder in [r"D:\src", r"\\wsl.localhost\Ubuntu\home\u"] {
+            let native = Fake {
+                folder: Some(PathBuf::from(folder)),
+                ..Fake::default()
+            };
+            assert_eq!(choose(&native), Ok(Some(json!({ "path": folder }))));
+            assert_eq!(native.calls(), ["pick_titled_folder"]);
+            assert_eq!(*native.titles.borrow(), ["Select the folder for the clone"]);
+            assert_eq!(*native.starts.borrow(), [None]);
+        }
+        let clones = PathBuf::from(r"E:\clones");
+        lock(&shell.stores.settings).sync.default_clone_folder = Some(clones.clone());
+        let canceled = Fake::default();
+        assert_eq!(choose(&canceled), Ok(None));
+        assert_eq!(*canceled.starts.borrow(), [Some(clones)]);
+        let refused = Fake {
+            folder: Some(PathBuf::from(r"\\?\D:\src")),
+            ..Fake::default()
+        };
+        assert_eq!(choose(&refused), Err(INVALID.into()));
+        assert!(!shell.stores.settings_path.exists(), "nothing is stored");
     }
 
     // ---- Feature 004 native steps (contract Δ1, Δ3, data-model §13) ----

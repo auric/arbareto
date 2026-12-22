@@ -47,7 +47,7 @@ const id = () => crypto.randomUUID();
 const ok = (schema: z.ZodType, value: unknown) => schema.safeParse(value).success;
 
 const NEW_RENDERER = ["readTracking", "reviewSync", "sync", "clone", "connectInTerminal"];
-const NEW_SHELL = ["readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen"];
+const NEW_SHELL = ["readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "chooseCloneParent"];
 const SYNC_PHASES = ["sync-fetch", "sync-merge", "sync-rebase", "sync-push", "sync-continue", "clone", "pageant"];
 
 const request = (operation: string, payload: unknown, target: Record<string, unknown> = {}) => ({ version: 1, sessionId: id(), requestId: id(), operation, ...target, payload });
@@ -354,6 +354,12 @@ describe("contract Δ3 payloads", () => {
         expect(check(request(name, { target: "pageant" }))).toBe("INVALID_REQUEST");
         expect(check(request(name, { target: "plink", path: PLINK }))).toBe("INVALID_REQUEST");
       }
+    });
+
+    test("chooseCloneParent takes an empty payload and no repository (spec FR-046)", () => {
+      expect(check(request("chooseCloneParent", {}))).toBe("ok");
+      for (const payload of [{ path: "C:\\src" }, { repositoryId: id() }]) expect(check(request("chooseCloneParent", payload))).toBe("INVALID_REQUEST");
+      expect(check(request("chooseCloneParent", {}, repo()))).toBe("INVALID_REQUEST");
     });
   });
 });

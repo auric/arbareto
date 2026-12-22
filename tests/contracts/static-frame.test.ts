@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { printOrigin } from "../origin";
 
 const css = readFileSync(printOrigin("../../src/frontend/index.css", import.meta.dir), "utf8");
+const commitTray = readFileSync(printOrigin("../../src/frontend/commit/CommitTray.tsx", import.meta.dir), "utf8");
 const patchView = readFileSync(printOrigin("../../src/frontend/changes/PatchView.tsx", import.meta.dir), "utf8");
 
 /** The declarations of the first rule whose selector list is exactly `selectors`. */
@@ -51,7 +52,22 @@ describe("static frame", () => {
 // plan.md "Note (2026-11-07, user decision)": one code font stack for all code text, the commit message included.
 describe("code font", () => {
   test("the code font stack is Cascadia Mono first, then the Windows, macOS, and Linux system monospace fonts", () => {
-    expect(rule("@theme inline")["--font-mono"]).toBe('"Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, Menlo, Monaco, "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", monospace');
+    expect(rule(":root")["--code-fonts"]).toBe('"Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, Menlo, Monaco, "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", monospace');
+  });
+
+  // Feature 018 FR-019: Tailwind copies an `@theme inline` value into the `font-mono` utility, so a root property would not reach the commit message.
+  test("the font-mono utility reads the root property, so a chosen code font reaches it", () => {
+    expect(rule("@theme inline")).not.toHaveProperty("--font-mono");
+    expect(rule("@theme")["--font-mono"]).toBe("var(--code-fonts)");
+  });
+
+  test("the commit message box is code text (user decision 2026-11-07)", () => {
+    expect(commitTray).toMatch(/data-guide-column="72"\s+className="[^"]*(?<!:)\bfont-mono\b/);
+  });
+
+  test("without a chosen size, each density keeps its text size", () => {
+    expect(rule(":root")).toMatchObject({ "--font-ui-base": "12px", "--font-code-base": "12px", "--font-ui": "var(--font-ui-base)", "--font-code": "var(--font-code-base)" });
+    expect(rule(':root[data-density="comfortable"]')).toMatchObject({ "--font-ui-base": "13px", "--font-code-base": "13px" });
   });
 
   test("all code text uses the stack without ligatures", () => {

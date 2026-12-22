@@ -8,8 +8,10 @@ import { ProcessReply, ProcessRequest } from "../../src/contracts/channel";
 import { SAVE_TEXT_FILE_BYTES, SAVE_TEXT_FILE_NAME, SaveTextFilePayload } from "../../src/contracts/command-log";
 import { validateRequest } from "../../src/contracts/envelope";
 import { ERROR_CODES_BY_CATEGORY } from "../../src/contracts/errors";
+import { fontNameRefusal } from "../../src/contracts/font-name";
 import { OpenRepositoryFolderResult, OpenTerminalResult, TERMINALS, ToolSettings } from "../../src/contracts/tools";
 import { printOrigin } from "../origin";
+import FONT_NAMES from "../vectors/font-names.json";
 
 printOrigin("../../src/contracts/tools.ts", import.meta.dir);
 printOrigin("../../src/contracts/channel.ts", import.meta.dir);
@@ -17,6 +19,7 @@ printOrigin("../../src/contracts/channel.ts", import.meta.dir);
 const ID = "0f0f0f0f-0000-4000-8000-000000000001";
 const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) => schema.safeParse(value).success;
 const envelope = (operation: string, payload: unknown, target: object = {}) => ({ version: 1, sessionId: ID, requestId: ID, operation, ...target, payload });
+const fonts = { uiSize: null, codeSize: null, codeFont: null };
 const code = (request: unknown, side: "renderer" | "service") => {
   const result = validateRequest(request, side);
   return result.ok ? "ok" : result.code;
@@ -37,9 +40,21 @@ describe("Δ1 and Δ3 renderer operations", () => {
     expect(code(envelope("readToolSettings", {}), "renderer")).toBe("ok");
     expect(code(envelope("setTerminal", { terminal: "pwsh" }), "service")).toBe("UNKNOWN_OPERATION");
     expect(code(envelope("readToolSettings", {}), "service")).toBe("UNKNOWN_OPERATION");
-    expect(ok(ToolSettings, { terminal: "pwsh", updateCheck: false })).toBe(true);
-    expect(ok(ToolSettings, { terminal: "cmd", updateCheck: false })).toBe(false);
+    expect(ok(ToolSettings, { terminal: "pwsh", fonts, updateCheck: false })).toBe(true);
+    expect(ok(ToolSettings, { terminal: "cmd", fonts, updateCheck: false })).toBe(false);
+    expect(ok(ToolSettings, { terminal: "pwsh", updateCheck: false })).toBe(false);
   });
+  // The shell answers a bad name with its own code, so the envelope takes any text.
+  test("setFonts takes whole sizes of 10 to 20, and any font name text", () => {
+    for (const size of [null, 10, 20]) expect(code(envelope("setFonts", { ...fonts, uiSize: size, codeSize: size }), "renderer")).toBe("ok");
+    for (const size of [9, 21, 12.5, "12", undefined]) {
+      expect(code(envelope("setFonts", { ...fonts, uiSize: size }), "renderer")).toBe("INVALID_REQUEST");
+      expect(code(envelope("setFonts", { ...fonts, codeSize: size }), "renderer")).toBe("INVALID_REQUEST");
+    }
+    expect(code(envelope("setFonts", { ...fonts, codeFont: "a;b" }), "renderer")).toBe("ok");
+    expect(code(envelope("setFonts", fonts), "service")).toBe("UNKNOWN_OPERATION");
+  });
+  test.each(FONT_NAMES.filter((v) => v.name !== null))("the font name %j", ({ name, refusal }) => expect<unknown>(fontNameRefusal(name!)).toEqual(refusal));
   test("each refusal value is closed", () => {
     expect([...ERROR_CODES_BY_CATEGORY.tools]).toEqual(["PROGRAM_MISSING", "FOLDER_MISSING", "FOLDER_REFUSED", "START_FAILED", "SETTINGS_NOT_SAVED"]);
     for (const value of [{ program: "wt.exe", searched: null }, { program: "git-bash.exe", searched: "C:\\Git\\git-bash.exe" }, { path: "C:\\repo" }, { path: "C:\\repo", program: "wt.exe" }, { program: "wsl.exe", code: 5 }]) expect(ok(OpenTerminalResult, value)).toBe(true);

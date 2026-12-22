@@ -203,7 +203,7 @@ describe("scopes and sources (FR-058, FR-059)", () => {
     await scope("global");
     for (const name of pageNames()) {
       await page(name);
-      expect([name, scopes()]).toEqual([name, ["Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling", "Tools"].includes(name) ? 0 : 4]);
+      expect([name, scopes()]).toEqual([name, ["Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling", "Appearance", "Tools", "Updates"].includes(name) ? 0 : 4]);
     }
     await page("User");
     expect(section("scopeBar").querySelector<HTMLInputElement>('input[value="global"]')!.checked).toBe(true);
@@ -225,7 +225,7 @@ describe("scopes and sources (FR-058, FR-059)", () => {
   test("without a repository, Settings shows the app pages, and the Git pages need an open repository", async () => {
     const r = await render({ target: null });
     expect(r.double.of("readGitSettings").length).toBe(0);
-    expect(pageNames()).toEqual(["User", "Editor and tools", "Line endings", "Pull and push", "Fetch", "Merge and rebase", "Credentials", "Advanced", "Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling", "Tools"]);
+    expect(pageNames()).toEqual(["User", "Editor and tools", "Line endings", "Pull and push", "Fetch", "Merge and rebase", "Credentials", "Advanced", "Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling", "Appearance", "Tools", "Updates"]);
     expect(text(content())).toContain("SSH client");
     await page("User");
     expect(text(content())).toContain("Git settings need an open repository.");
@@ -399,8 +399,8 @@ describe("Find a setting (plan D15)", () => {
     expect(pageNames()).toEqual([]);
     expect(text(content())).toContain("No setting matches the filter.");
     await type(find(), "");
-    // Feature 027 plan.md adds the app page "Background fetch". Feature 018 plan.md adds "Tools".
-    expect(pageNames().length).toBe(15);
+    // Feature 027 plan.md adds the app page "Background fetch". Feature 018 plan.md adds "Appearance", "Tools", and "Updates".
+    expect(pageNames().length).toBe(17);
   });
 
   test("the filter takes the text literally", async () => {

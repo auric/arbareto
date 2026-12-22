@@ -128,7 +128,7 @@ import {
   SubmoduleUrl,
 } from "./submodules";
 import { tagNameRefusal } from "./tag-name";
-import { SetTerminalPayload } from "./tools";
+import { Fonts, SetTerminalPayload } from "./tools";
 import { CheckUpdateRequest, VERSION_PATTERN } from "./update-check";
 
 export { DEFAULT_VIEW, DiffView, isDefaultView } from "./diff-view";
@@ -781,6 +781,7 @@ const OpenPullRequest = op("openPullRequest", { repositoryId: Identifier }, Revi
 // Feature 018 contract Δ3 and data-model §2.
 const ReadToolSettings = op("readToolSettings", {}, empty());
 const SetTerminal = op("setTerminal", {}, SetTerminalPayload);
+const SetFonts = op("setFonts", {}, Fonts);
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
 // Feature 020 contract Δ4 to Δ7. A registered workspace is one worktree, so the snapshot target names the worktree.
@@ -965,6 +966,7 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   OpenRepositoryFolder,
   ReadToolSettings,
   SetTerminal,
+  SetFonts,
   ReadCommitIdentity,
   ReadEarlierMessages,
   ReadCommitTemplate,
@@ -1026,6 +1028,7 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   SaveTextFile,
   ReadToolSettings,
   SetTerminal,
+  SetFonts,
   // Feature 027 contract Δ2.
   SetBackgroundFetch,
   // Feature 018 contract Δ3: the shell forwards it as `reviewPullRequest`.

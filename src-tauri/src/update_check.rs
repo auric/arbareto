@@ -84,23 +84,34 @@ impl Status {
         } else if !enabled {
             "off"
         } else {
-            return request(repository, version).map(Step::Forward);
+            let forward = request(repository, version);
+            if forward.is_err() {
+                state.status = no_result();
+            }
+            return forward.map(Step::Forward);
         };
         state.status = json!({ "result": "skipped", "reason": reason });
         Ok(Step::Answer(state.status.clone()))
     }
 
-    /// Keeps the result of a `succeeded` service response for About (spec FR-035). Any other response keeps `notChecked`.
+    /// Keeps the result of a `succeeded` service response for About (spec FR-035). Any other response is `NO_RESULT`.
     pub fn finish(&self, response: &Value) {
         let result = &response["result"];
         let known = matches!(
             result["result"].as_str(),
             Some("upToDate" | "available" | "failed")
         );
-        if response["state"] == "succeeded" && known {
-            self.state().status = result.clone();
-        }
+        self.state().status = if response["state"] == "succeeded" && known {
+            result.clone()
+        } else {
+            no_result()
+        };
     }
+}
+
+/// Data-model §4, user decision 2026-12-11: the check ended without a service result.
+fn no_result() -> Value {
+    json!({ "result": "failed", "code": "NO_RESULT" })
 }
 
 /// Contract Δ4: the service payload from the build facts. The renderer payload never reaches it.
@@ -249,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_succeeded_service_result_is_kept() {
+    fn a_check_without_a_service_result_is_a_failed_check() {
         for response in [
             json!({ "state": "rejected", "code": "INVALID_REQUEST" }),
             json!({ "state": "unknown", "code": "STATE_UNKNOWN" }),
@@ -260,7 +271,7 @@ mod tests {
             status.finish(&response);
             assert_eq!(
                 status.read(),
-                json!({ "result": "notChecked" }),
+                json!({ "result": "failed", "code": "NO_RESULT" }),
                 "{response}"
             );
         }
@@ -287,10 +298,15 @@ mod tests {
             (REPOSITORY, "01.1.7"),
             (REPOSITORY, "0.1"),
         ] {
+            let status = Status::default();
             assert_eq!(
-                Status::default().begin("preview", true, repository, version),
+                status.begin("preview", true, repository, version),
                 Err(INVALID),
                 "{repository} {version}"
+            );
+            assert_eq!(
+                status.read(),
+                json!({ "result": "failed", "code": "NO_RESULT" })
             );
         }
     }

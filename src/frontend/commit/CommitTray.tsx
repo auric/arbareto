@@ -673,7 +673,7 @@ export function CommitTray(props: CommitTrayProps) {
   );
   // The field row keeps two message lines, the 8 px field padding, and the 2 px field border (001 plan.md "Section minima"). `trayFieldMin` in profiles.ts counts the same height.
   return (
-    <div className="grid h-full min-h-0 gap-x-2 gap-y-1" style={{ gridTemplateColumns: "minmax(0, 1fr) fit-content(50%)", gridTemplateRows: "auto minmax(calc(2 * var(--leading-ui) + 10px), 1fr) auto" }}>
+    <div className="grid h-full min-h-0 gap-x-2 gap-y-1" style={{ gridTemplateColumns: "minmax(0, 1fr) fit-content(50%)", gridTemplateRows: "auto minmax(calc(2 * var(--leading-code) + 10px), 1fr) auto" }}>
       <div className="col-span-2 flex items-center gap-2">
         <span className="font-semibold">Commit message</span>
         {/* Plan.md D8 "Chip": a 12 px gap after the label. */}

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { setLanguageOverride, type DiffLineAnnotation, type Hunk, type SelectedLineRange } from "@pierre/diffs";
+import { DEFAULT_VIRTUAL_FILE_METRICS, setLanguageOverride, type DiffLineAnnotation, type Hunk, type SelectedLineRange } from "@pierre/diffs";
 import { FileDiff, Virtualizer, useWorkerPool } from "@pierre/diffs/react";
 import { use, useMemo, useRef, type ReactNode } from "react";
 import { diffLanguage } from "../highlight/language";
+import { useDiffLine } from "../layout/fonts";
 import { singularPatch } from "./hunk-mapping";
 import { DIFF_THEME } from "../highlight/set";
 import { PATCH_CSS } from "./patch-css";
@@ -64,6 +65,7 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
     return lang === undefined ? file : setLanguageOverride(file, lang);
   }, [patch]);
   const themeType = useDiffThemeType();
+  const lineHeight = useDiffLine();
   const range = selected ? hunkRange(selected) : null;
   // Each hunk start carries its hunk button. The selected hunk adds its label there.
   const annotations: DiffLineAnnotation<Mark>[] =
@@ -92,6 +94,9 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
         {/* T087: `contain: strict` ignores the content size, so the parent layout must set this element's size. */}
         <Virtualizer className="min-h-0 flex-1 overflow-auto select-text" style={{ contain: "strict" }}>
           <FileDiff
+            // Pierre reads `metrics` only when it creates its instance.
+            key={lineHeight}
+            metrics={lineHeight === null ? undefined : { ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight }}
             fileDiff={fileDiff}
             selectedLines={lines ?? range}
             lineAnnotations={annotations}

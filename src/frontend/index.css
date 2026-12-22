@@ -22,12 +22,13 @@
 /* plan.md "Motion": this curve replaces the Tailwind default `--ease-out` on purpose, also for every `ease-out` utility. */
 @theme {
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Not in `@theme inline`: that block copies the value into the `font-mono` utility, so the root property of a chosen font would not reach it. */
+  --font-mono: var(--code-fonts);
 }
 
 @theme inline {
   --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --font-heading: var(--font-sans);
-  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, Menlo, Monaco, "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", monospace;
   --spacing: 4px;
   --text-xs: calc(var(--font-ui) * var(--text-scale));
   --text-xs--line-height: var(--leading-ui);
@@ -135,9 +136,14 @@
   /* Windows text size factor, 1 to 2.25. */
   --text-scale: 1;
 
+  --code-fonts: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, Menlo, Monaco, "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", monospace;
+  /* Feature 018 plan.md D7: a chosen size replaces these two on the root element. */
+  --font-ui: var(--font-ui-base);
+  --font-code: var(--font-code-base);
+
   /* Compact density (plan.md density table). */
-  --font-ui: 12px;
-  --font-code: 12px;
+  --font-ui-base: 12px;
+  --font-code-base: 12px;
   --line-ui: 18px;
   --marker-height: 16px;
   --h-row-base: 26px;
@@ -212,8 +218,8 @@
 }
 
 :root[data-density="comfortable"] {
-  --font-ui: 13px;
-  --font-code: 13px;
+  --font-ui-base: 13px;
+  --font-code-base: 13px;
   --line-ui: 20px;
   --marker-height: 20px;
   --h-row-base: 34px;
@@ -235,7 +241,9 @@
 
 /* plan.md "Windows text size": a text-holding height grows by (factor - 1) x line height. */
 :root {
-  --leading-ui: calc(var(--line-ui) * var(--text-scale));
+  /* The density line height holds each density text size. Only a larger chosen size exceeds it. */
+  --leading-ui: calc(max(var(--line-ui), var(--font-ui) * 1.25) * var(--text-scale));
+  --leading-code: calc(max(var(--line-ui), var(--font-code) * 1.25) * var(--text-scale));
   --grow: calc((var(--text-scale) - 1) * var(--line-ui));
   --h-row: calc(var(--h-row-base) + var(--grow));
   --h-button: calc(var(--h-button-base) + var(--grow));
@@ -318,7 +326,7 @@
   .font-mono {
     font-family: var(--font-mono);
     font-size: calc(var(--font-code) * var(--text-scale));
-    line-height: var(--leading-ui);
+    line-height: var(--leading-code);
     font-variant-ligatures: none;
   }
 }

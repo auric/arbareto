@@ -88,6 +88,7 @@
     "allow-open-repository-folder",
     "allow-read-tool-settings",
     "allow-set-terminal",
+    "allow-set-fonts",
     "allow-read-commit-identity",
     "allow-read-earlier-messages",
     "allow-read-commit-template",

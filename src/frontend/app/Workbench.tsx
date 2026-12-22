@@ -89,6 +89,7 @@ import type { TrustAction } from "../../contracts/channel";
 import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
 import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
 import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
+import { UpdateNotice } from "./UpdateNotice";
 import { headPullRequest, usePullRequests } from "../tools/pull-request";
 import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, SETTING_NOT_SAVED_TEXT, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
 import { folderName, RepositorySwitcher } from "./RepositorySwitcher";
@@ -220,6 +221,10 @@ export type WorkbenchBridge = RequestBridge &
     | "openPullRequest"
     | "readToolSettings"
     | "setTerminal"
+    | "setFonts"
+    | "setUpdateCheck"
+    | "checkForUpdate"
+    | "readUpdateStatus"
     | "setBackgroundTarget"
     | "setBackgroundFetch"
   >;
@@ -3573,6 +3578,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             <Suspense fallback={null}>
               <SettingsView
                 bridge={actionBridge}
+                channel={environment?.buildIdentity.channel}
                 target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
                 wslDistro={workspace?.location.kind === "wsl" ? workspace.location.distro : null}
                 spelling={spelling.store}
@@ -3654,6 +3660,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             notice={statusText}
             background={background}
           >
+            <UpdateNotice bridge={bridge} />
             {paneStatus === null || paneStatus.text !== programMissing ? null : (
               <Button
                 variant="outline"

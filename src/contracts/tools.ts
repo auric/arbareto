@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 018 contract Δ1 to Δ3 and data-model §2: the terminal choice, Open terminal, and Open in Explorer.
+// Feature 018 contract Δ1 to Δ3 and data-model §2: the terminal choice, the fonts, Open terminal, and Open in Explorer.
 
 import { z } from "zod";
+import { FONT_SIZE_MAX, FONT_SIZE_MIN } from "./font-name";
 import { ChannelPath } from "./operations";
 
 // Data-model §2 `terminal`. The first entry is the default.
@@ -15,8 +16,15 @@ export type TerminalProgram = (typeof TERMINAL_PROGRAMS)[number];
 
 export const SetTerminalPayload = z.strictObject({ terminal: z.enum(TERMINALS) }).meta({ title: "SetTerminalPayload" });
 
-// Data-model §2 without the font entries: no code stores them yet (tasks T031 to T034).
-export const ToolSettings = z.strictObject({ terminal: z.enum(TERMINALS), updateCheck: z.boolean() }).meta({ title: "ToolSettings" });
+// Data-model §2 `fonts`: null is the density default, and the default code font list. The shell refuses a bad name with its own code, so this form takes any text.
+const FontSize = z.int().min(FONT_SIZE_MIN).max(FONT_SIZE_MAX).nullable();
+export const Fonts = z.strictObject({ uiSize: FontSize, codeSize: FontSize, codeFont: z.string().nullable() }).meta({ title: "SetFontsPayload" });
+export type Fonts = z.infer<typeof Fonts>;
+// FONT_NAME_CHARACTER gives the first forbidden character. FONT_NAME_LENGTH and FONT_NAME_SPACE give no value.
+export const SetFontsRefusal = z.strictObject({ character: z.string() }).meta({ title: "SetFontsRefusal" });
+
+// Data-model §2.
+export const ToolSettings = z.strictObject({ terminal: z.enum(TERMINALS), fonts: Fonts, updateCheck: z.boolean() }).meta({ title: "ToolSettings" });
 export type ToolSettings = z.infer<typeof ToolSettings>;
 
 export const Win32Code = z.int().min(0).max(0xffff_ffff);

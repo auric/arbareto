@@ -100,7 +100,7 @@ describe("Settings page Tools (board B3)", () => {
     expect(settingsButton()).toBeUndefined();
     expect(text(document.querySelector('[data-section="pageList"] [role="tab"][aria-selected="true"]')!)).toBe("Tools");
     expect(radios()).toEqual([]);
-    await answer(double.pending("readToolSettings"), succeeded({ terminal: "windowsTerminal", updateCheck: false }));
+    await answer(double.pending("readToolSettings"), succeeded({ terminal: "windowsTerminal", fonts: { uiSize: null, codeSize: null, codeFont: null }, updateCheck: false }));
     const group = document.querySelector('[data-slot="terminal-choice"]')!;
     expect(text(group.querySelector("h3")!)).toBe("Terminal");
     expect(text(group)).toContain("A WSL repository opens the shell of its distro.");
@@ -120,7 +120,7 @@ describe("Settings page Tools (board B3)", () => {
 
   test.each([
     [{ requestId: fixtureId(0x184), state: "rejected", code: "SERVICE_UNAVAILABLE" }, "The settings did not load: SERVICE_UNAVAILABLE."],
-    [succeeded({ terminal: "cmd", updateCheck: false }), "The settings did not load: the result has an unknown form."],
+    [succeeded({ terminal: "cmd", fonts: { uiSize: null, codeSize: null, codeFont: null }, updateCheck: false }), "The settings did not load: the result has an unknown form."],
   ])("a failed or malformed read shows its text and no choice: %j", async (response, shown) => {
     const double = await setup();
     await choose("Settings…");

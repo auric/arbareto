@@ -216,14 +216,15 @@ describe("start", () => {
     expect(document.querySelector('footer [role="status"]')?.textContent).toBe("No repository open");
     expect(document.querySelector('[role="alert"]')).toBeNull();
     // Only the start page reads the recent list (plan.md "Cold-start critical path").
-    expect(double.calls.map((c) => c.operation)).toEqual(["listRecentRepositories"]);
+    // Feature 018 plan.md D8: the shell answers `checkForUpdate` itself while the setting is off.
+    expect(double.calls.map((c) => c.operation).sort()).toEqual(["checkForUpdate", "listRecentRepositories"]);
   });
 
   test("a restoreWorkspace registration shows the one view without mode tabs and sends the full read, openHistory, and readTrust", async () => {
     const double = await mount(succeeded(REGISTRATION));
     // Feature 003 data-model §10: the Pull main part reads `readSyncSettings`. Feature 015 plan.md D3: the open reads `readStashes`.
     // Feature 027 contract Δ1: the open repository becomes the background target.
-    expect(double.calls.map((c) => c.operation).sort()).toEqual(["openHistory", "readBranches", "readStashes", "readSyncSettings", "readTrust", "readWorkspace", "readWorktrees", "setBackgroundTarget"]);
+    expect(double.calls.map((c) => c.operation).sort()).toEqual(["checkForUpdate", "openHistory", "readBranches", "readStashes", "readSyncSettings", "readTrust", "readWorkspace", "readWorktrees", "setBackgroundTarget"]);
     expect(double.pending("readWorkspace").args[1]).toEqual({ refresh: false, check: "full" });
     expect(document.querySelector('[role="tab"], [role="tablist"]')).toBeNull();
     expect(document.querySelector('section[aria-label="History"]')).not.toBeNull();
@@ -1196,7 +1197,7 @@ describe("pane scrolling", () => {
       const rows = commitGrid().style.gridTemplateRows.split(/\s+(?![^(]*\))/);
       expect(rows).toEqual(["146px", "0", "minmax(0px, 1fr)", "0", "85px"]);
       const tray = document.querySelector<HTMLElement>(`${COMMIT_VIEW} [data-section="composer"]`)!.firstElementChild as HTMLElement;
-      expect(tray.style.gridTemplateRows).toBe("auto minmax(calc(2 * var(--leading-ui) + 10px), 1fr) auto");
+      expect(tray.style.gridTemplateRows).toBe("auto minmax(calc(2 * var(--leading-code) + 10px), 1fr) auto");
     });
   });
 });

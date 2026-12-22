@@ -37,6 +37,8 @@ export const UpdateStatus = z
     z.strictObject({ result: z.literal("notChecked") }),
     z.strictObject({ result: z.literal("skipped"), reason: z.enum(["off", "local"]) }),
     UpdateCheckResult,
+    // Data-model §4, user decision 2026-12-11: the check ended without a service result. Only the shell gives it.
+    z.strictObject({ result: z.literal("failed"), code: z.literal("NO_RESULT") }),
   ])
   .meta({ title: "UpdateStatus" });
 export type UpdateStatus = z.infer<typeof UpdateStatus>;

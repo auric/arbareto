@@ -156,7 +156,7 @@ describe("Δ3 and Δ4 update operations", () => {
   });
 
   test("data-model §4 status values", () => {
-    for (const value of [{ result: "notChecked" }, { result: "skipped", reason: "off" }, { result: "skipped", reason: "local" }, { result: "upToDate" }, { result: "available", version: "0.1.8" }, { result: "failed", code: "TIMEOUT" }]) {
+    for (const value of [{ result: "notChecked" }, { result: "failed", code: "NO_RESULT" }, { result: "skipped", reason: "off" }, { result: "skipped", reason: "local" }, { result: "upToDate" }, { result: "available", version: "0.1.8" }, { result: "failed", code: "TIMEOUT" }]) {
       expect(ok(update.UpdateStatus, value)).toBe(true);
     }
     for (const value of [{ result: "skipped" }, { result: "skipped", reason: "other" }, { result: "notChecked", reason: "off" }]) expect(ok(update.UpdateStatus, value)).toBe(false);

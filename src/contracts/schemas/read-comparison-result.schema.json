@@ -346,6 +346,9 @@
                     "FOLDER_REFUSED",
                     "START_FAILED",
                     "SETTINGS_NOT_SAVED",
+                    "FONT_NAME_CHARACTER",
+                    "FONT_NAME_LENGTH",
+                    "FONT_NAME_SPACE",
                     "AMEND_PUSH_REFUSED",
                     "FIXUP_NOT_CONTAINED",
                     "WSL_UNSUPPORTED"
@@ -1069,6 +1072,9 @@
                     "FOLDER_REFUSED",
                     "START_FAILED",
                     "SETTINGS_NOT_SAVED",
+                    "FONT_NAME_CHARACTER",
+                    "FONT_NAME_LENGTH",
+                    "FONT_NAME_SPACE",
                     "AMEND_PUSH_REFUSED",
                     "FIXUP_NOT_CONTAINED",
                     "WSL_UNSUPPORTED"

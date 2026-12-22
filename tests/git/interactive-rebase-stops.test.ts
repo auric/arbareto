@@ -310,6 +310,7 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
         ["amend", null, { kind: "stopped" }],
         ["done", `pick ${a} # a\npick ${b} # b\n`, { kind: "stopped" }],
         ["arbareto-plan", null, { own: false, planPresent: false }],
+        ["git-rebase-todo", "", {}],
         ["head-name", "detached HEAD\n", { branch: undefined }],
         ["REBASE_HEAD", null, { stopped: null }],
         ["REBASE_HEAD", `${a}\n`, { stopped: { oid: a, title: "a" } }],

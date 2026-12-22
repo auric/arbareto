@@ -4,11 +4,11 @@
 // Feature 023 plan.md D8 stop facts and plan.md D5 own-rebase marker. Repository files are untrusted: every read is bounded.
 
 import { constants } from "node:fs";
-import { open, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, open, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { z } from "zod";
 import type { RebaseFacts as RebaseFactsSchema } from "../contracts/envelope";
-import { REBASE_PLAN_BYTES, REBASE_STATE_LINE_BYTES, SYNC_REBASE_TODO_BYTES } from "../contracts/limits";
+import { COMMIT_MESSAGE_BYTES, REBASE_PLAN_BYTES, REBASE_STATE_LINE_BYTES, SYNC_REBASE_TODO_BYTES } from "../contracts/limits";
 import { isObjectId, isRefName, type ObjectFormat } from "./commands";
 import { PLAN_ID } from "./git-runner";
 import type { Fact, ObserveContext } from "./hunk-publish";
@@ -40,12 +40,23 @@ export async function readBounded(path: string, max: number): Promise<Uint8Array
 // Research.md R4: the command word of the last `done` line. Leading spaces and tabs go, a final CR goes, and the word ends at a space, a tab, or the line end.
 export const lastCommand = (done: Uint8Array): string | null => lastWords(done)?.[0] ?? null;
 
-function lastWords(done: Uint8Array): string[] | null {
-  const lines = Buffer.from(done).toString("latin1").split("\n");
+function linesOf(bytes: Uint8Array): string[] {
+  const lines = Buffer.from(bytes).toString("latin1").split("\n");
   if (lines.at(-1) === "") lines.pop();
-  const line = lines.at(-1);
-  if (line === undefined) return null;
-  return line.replace(/\r$/, "").replace(/^[ \t]+/, "").split(/[ \t]/);
+  return lines;
+}
+
+const wordsOf = (line: string): string[] => line.replace(/\r$/, "").replace(/^[ \t]+/, "").split(/[ \t]/);
+
+function lastWords(done: Uint8Array): string[] | null {
+  const line = linesOf(done).at(-1);
+  return line === undefined ? null : wordsOf(line);
+}
+
+// The commit ID of a todo or `done` line, as the program text reads it. `fixup -C <ID>` holds it in the third word.
+function rowOf(line: string): string | undefined {
+  const [command, first, second] = wordsOf(line);
+  return (command === "fixup" || command === "f") && (first === "-C" || first === "-c") ? second : first;
 }
 
 // Plan.md D8 "Step": `msgnum` and `end` each hold decimal digits, then LF.
@@ -113,15 +124,15 @@ async function branchOf(dir: string, read: typeof readBounded): Promise<string |
 }
 
 // Plan.md D8 "Stop kind" and the stop facts while the state is `rebasing`. `unmerged` comes from the caller's index read.
-export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: string | undefined): Promise<Fact<RebaseFacts & { planId: string | null }>> {
+export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: string | undefined, head: string | null): Promise<Fact<RebaseFacts & { planId: string | null }>> {
   const dir = await gitPathOf(ctx, "rebase-merge");
   if (!("value" in dir)) return dir;
   const kind = await stopKind(dir.value, unmerged > 0);
-  return "value" in kind ? stopFacts(ctx, dir.value, kind.value, plans) : kind;
+  return "value" in kind ? stopFacts(ctx, dir.value, kind.value, plans, head) : kind;
 }
 
-// The files of `rebase-merge` that decide a stop fact.
-export const REBASE_FACT_FILES = ["amend", "done", "msgnum", "end", "head-name", "arbareto-plan"] as const;
+// The files that decide a stop fact, relative to `rebase-merge`.
+export const REBASE_FACT_FILES = ["amend", "done", "msgnum", "end", "head-name", "arbareto-plan", "git-rebase-todo", "../MERGE_MSG"] as const;
 
 type Stopped = NonNullable<RebaseFacts["stopped"]>;
 export type StoppedCache = { last: Stopped | null };
@@ -143,7 +154,7 @@ async function stoppedOf(ctx: ObserveContext, cache: StoppedCache): Promise<Fact
 
 // The stop facts of a known kind. `dir` is the absolute `rebase-merge` path. `cache` holds the last stopped commit of the workspace.
 // `partial`: a file was unreadable, so a fact can hold its default. An absent file is a fact.
-export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind, plans: string | undefined, cache: StoppedCache = { last: null }): Promise<Fact<RebaseFacts & { planId: string | null }> & { partial?: boolean }> {
+export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind, plans: string | undefined, head: string | null, cache: StoppedCache = { last: null }): Promise<Fact<RebaseFacts & { planId: string | null }> & { partial?: boolean }> {
   let partial = false;
   const tracked: typeof readBounded = async (path, max) => {
     const bytes = await readBounded(path, max);
@@ -159,14 +170,16 @@ export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind
   const planId = own.value;
   const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace, tracked)) !== null;
   const branch = await branchOf(dir, tracked);
-  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(branch === undefined ? {} : { branch }) }, partial };
+  const missing = planPresent ? await missingMessages(plans!, planId, dir, head) : { value: {} };
+  if (!("value" in missing)) return missing;
+  // The plan files are in no stat tuple, so a read during a run keeps none.
+  partial ||= planPresent && (await readBounded(join(plans!, planId, "offered"), REBASE_STATE_LINE_BYTES)) !== null;
+  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(branch === undefined ? {} : { branch }), ...missing.value }, partial };
 }
 
 // The commit of the Reword line at which Git stopped, or null. sequencer.c `error_with_patch` writes `stopped-sha`; a rescheduled line has none.
-async function rewordStop(ctx: ObserveContext): Promise<Fact<string | null>> {
-  const dir = await gitPathOf(ctx, "rebase-merge");
-  if (!("value" in dir)) return dir;
-  const [done, stopped] = await Promise.all([readBounded(join(dir.value, "done"), SYNC_REBASE_TODO_BYTES), readBounded(join(dir.value, "stopped-sha"), REBASE_STATE_LINE_BYTES)]);
+async function rewordStop(dir: string): Promise<Fact<string | null>> {
+  const [done, stopped] = await Promise.all([readBounded(join(dir, "done"), SYNC_REBASE_TODO_BYTES), readBounded(join(dir, "stopped-sha"), REBASE_STATE_LINE_BYTES)]);
   if (done === "unreadable" || stopped === "unreadable") return { code: "GIT_FAILED" };
   const [command, oid] = (done === null ? null : lastWords(done)) ?? [];
   return { value: oid !== undefined && (command === "reword" || command === "r") && stopped !== null && Buffer.from(stopped).toString("latin1") === `${oid}\n` ? oid : null };
@@ -176,7 +189,9 @@ async function rewordStop(ctx: ObserveContext): Promise<Fact<string | null>> {
 // MERGE_MSG exists from the merge until the first commit succeeds, and a fast-forward writes none. So right after the run that reached the stop, its absence means that `head` waits for its message.
 // The file `reword` of the plan keeps this fact, because later user commands can move HEAD and remove MERGE_MSG.
 export async function noteReword(ctx: ObserveContext, plans: string, planId: string, head: string): Promise<Fact<null>> {
-  const [oid, merging] = await Promise.all([rewordStop(ctx), gitPathExists(ctx, "MERGE_MSG")]);
+  const dir = await gitPathOf(ctx, "rebase-merge");
+  if (!("value" in dir)) return dir;
+  const [oid, merging] = await Promise.all([rewordStop(dir.value), gitPathExists(ctx, "MERGE_MSG")]);
   if (!("value" in oid)) return oid;
   if (!("value" in merging)) return merging;
   if (oid.value === null || merging.value) return { value: null };
@@ -190,11 +205,68 @@ export async function noteReword(ctx: ObserveContext, plans: string, planId: str
 
 // True: Git still stops at the noted Reword line, and `head` is still its commit. After a Skip, HEAD is the same commit at a later line.
 export async function rewordWaits(ctx: ObserveContext, plans: string, planId: string, head: string): Promise<Fact<boolean>> {
+  const dir = await gitPathOf(ctx, "rebase-merge");
+  return "value" in dir ? waitsAt(dir.value, plans, planId, head) : dir;
+}
+
+async function waitsAt(dir: string, plans: string, planId: string, head: string | null): Promise<Fact<boolean>> {
   const noted = await readBounded(join(plans, planId, "reword"), REBASE_STATE_LINE_BYTES);
   if (noted === "unreadable") return { code: "GIT_FAILED" };
   if (noted === null) return { value: false };
-  const oid = await rewordStop(ctx);
+  const oid = await rewordStop(dir);
   return "value" in oid ? { value: oid.value !== null && Buffer.from(noted).toString("latin1") === `${head} ${oid.value}\n` } : oid;
+}
+
+// Before each own run. The program adds the row of each message that it writes for Git to `offered`. A line of an earlier run proves nothing.
+export async function openOffers(plans: string, planId: string): Promise<Fact<null>> {
+  try {
+    await writeFile(join(plans, planId, "offered"), "");
+    return { value: null };
+  } catch {
+    return { code: "GIT_FAILED" };
+  }
+}
+
+// After an own run ended. Git stops at a failed commit, so a run that went past a row made the commit with the offered message. The row of the last `done` line has no such proof.
+// `dir`: the `rebase-merge` path, or null when the rebase or its last commit is complete. A failed step leaves the message without proof.
+export async function settleOffers(plans: string, planId: string, dir: string | null): Promise<void> {
+  const file = (name: string) => join(plans, planId, name);
+  const [offered, done] = await Promise.all([readBounded(file("offered"), SYNC_REBASE_TODO_BYTES), dir === null ? null : readBounded(join(dir, "done"), SYNC_REBASE_TODO_BYTES)]);
+  try {
+    if (offered instanceof Uint8Array && done !== "unreadable") {
+      const last = done === null ? undefined : rowOf(linesOf(done).at(-1) ?? "");
+      await appendFile(file("delivered"), linesOf(offered).filter((row) => row !== last).map((row) => `${row}\n`).join(""));
+    }
+    await rm(file("offered"), { force: true });
+  } catch {}
+}
+
+// Data-model §7 and §8 `messagesMaybeMissing`. `dir`: the `rebase-merge` path, or null when the rebase ended. A row that waits in the todo, or whose message Continue still delivers, is not missing.
+export async function missingMessages(plans: string, planId: string, dir: string | null, head: string | null): Promise<Fact<{ messagesMaybeMissing?: string[] }>> {
+  let rows: string[];
+  try {
+    rows = (await readdir(join(plans, planId, "messages"))).sort();
+  } catch {
+    return { code: "GIT_FAILED" };
+  }
+  const delivered = rows.length === 0 ? null : await readBounded(join(plans, planId, "delivered"), SYNC_REBASE_TODO_BYTES);
+  const proved = new Set(delivered instanceof Uint8Array ? linesOf(delivered) : []);
+  let missing = rows.filter((row) => !proved.has(row));
+  if (dir !== null && missing.length > 0) {
+    const [done, todo] = await Promise.all(["done", "git-rebase-todo"].map((name) => readBounded(join(dir, name), SYNC_REBASE_TODO_BYTES)));
+    if (done === "unreadable" || todo === "unreadable") return { code: "GIT_FAILED" };
+    const last = rowOf((done && linesOf(done).at(-1)) || "");
+    const waiting = new Set((todo ? linesOf(todo) : []).map(rowOf));
+    missing = missing.filter((row) => !waiting.has(row));
+    if (last !== undefined && missing.includes(last)) {
+      // Git keeps MERGE_MSG while the commit of the row does not exist, and its Continue opens the editor.
+      const merging = (await readBounded(join(dir, "..", "MERGE_MSG"), COMMIT_MESSAGE_BYTES)) instanceof Uint8Array;
+      const waits = merging ? { value: true } : await waitsAt(dir, plans, planId, head);
+      if (!("value" in waits)) return waits;
+      if (waits.value) missing = missing.filter((row) => row !== last);
+    }
+  }
+  return { value: missing.length === 0 ? {} : { messagesMaybeMissing: missing } };
 }
 
 // Signal 0 only tests the process. Each error except ESRCH leaves its existence open, so the process counts as live.

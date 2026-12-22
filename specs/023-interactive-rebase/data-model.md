@@ -53,6 +53,8 @@ Windows store: `<launch directory>/rebase-plans/<plan ID>/`. WSL: the same names
 | `commands/<ID>` | Rebase merges mode: the command word for a changed row, LF | service |
 | `messages/<ID>` | the reviewed `messages[].text` as UTF-8, byte for byte. The service adds no final LF and changes no line end. Git's message cleanup runs after the program, as with its own editor. | service |
 | `reword` | only after a failed amend at a Reword: `<HEAD ID> <ID of the Reword row>`, LF. This HEAD commit waits for its typed message (plan.md D9). | service |
+| `offered` | the row ID of each message that the program wrote for Git in the current run, one per line, LF. The file exists only during a run, or after a run without its conclude reads. | service (empty, before each run), program (lines) |
+| `delivered` | the row IDs whose message a commit has, one per line, LF (plan.md D9) | service |
 | `result` | `written`, `stale`, `mismatch`, `unreadable`, or `unwritten`, LF | program |
 
 Every file and the total are bounded (`REBASE_PLAN_BYTES`). The plan ID is a lowercase UUID.
@@ -60,7 +62,7 @@ Every file and the total are bounded (`REBASE_PLAN_BYTES`). The plan ID is a low
 ## 5. Program contract (`editor.sh`)
 
 - Inputs: environment `ARBARETO_REBASE_PLAN` (the plan folder), argument 1 (`todo` or `message`), argument 2 (the file that Git appends).
-- Outputs: the file of argument 2; in `todo` mode also `rebase-merge/arbareto-plan` and `result`.
+- Outputs: the file of argument 2; in `todo` mode also `rebase-merge/arbareto-plan` and `result`; in `message` mode also a line in `offered`.
 - Exit codes: 0 written or unchanged; 3 stale; 4 mismatch; 5 unreadable; 6 unwritten.
 - It runs no other program and evaluates no file content.
 
@@ -89,12 +91,14 @@ Every file and the total are bounded (`REBASE_PLAN_BYTES`). The plan ID is a low
 
 ## 7. Workspace rebase facts (`readWorkspace`)
 
-`rebase` (only while the state is `rebasing`): {kind, stopped: {oid, title} or null, step: {n, m} or null, own, planPresent, branch?}. `branch` is the full name of the branch that the rebase moves (`head-name`). It is absent for a detached start, and for an absent, unreadable, or invalid `head-name`. Facts: plan.md D8.
+`rebase` (only while the state is `rebasing`): {kind, stopped: {oid, title} or null, step: {n, m} or null, own, planPresent, branch?, messagesMaybeMissing?}. `branch` is the full name of the branch that the rebase moves (`head-name`). It is absent for a detached start, and for an absent, unreadable, or invalid `head-name`. Facts: plan.md D8.
+
+`messagesMaybeMissing`: the old commit IDs of the rows with a `messages/<ID>` file, without a line in `delivered`, that do not wait in `git-rebase-todo`. The row of the last `done` line is left out while Continue still delivers its message: MERGE_MSG exists, or the `reword` file names HEAD and this row. The field is absent when no such row exists, and when `planPresent` is false. During a run it can name the row that runs.
 
 ## 8. Run result
 
-- `done`: {oldTip, newTip}.
-- `unchanged`: {tip}. The rebase ended, and the branch did not move.
+- `done`: {oldTip, newTip, messagesMaybeMissing?}. The field names each row with a `messages/<ID>` file and without a line in `delivered`. A skipped row and a row whose commit became empty are in it.
+- `unchanged`: {tip, messagesMaybeMissing?}. The rebase ended, and the branch did not move.
 - `stopped`: the §7 object and the output tail. A stop of kind `stopped` is the typed result for research.md gap G1 and G3.
 - `not-started`: the output tail. It is the typed result for research.md gap G2.
 - `STALE_REVIEW` `range-changed`.

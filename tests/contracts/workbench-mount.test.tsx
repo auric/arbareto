@@ -885,7 +885,8 @@ describe("history selection", () => {
     await settle();
     await serveHistory(double, [second]);
     expect(document.querySelector('section[aria-label="Dock"]')!.textContent).toContain("Commit 2222");
-  });
+    // The case answers the history reads four times in the full Workbench. It takes up to 5.5 s on a busy computer, above the 5 s Bun default.
+  }, 30_000);
 });
 
 describe("repository menu", () => {
@@ -1261,7 +1262,8 @@ describe("single view", () => {
     } finally {
       mark.mockRestore();
     }
-  });
+    // The case selects three rows in the full Workbench. It takes up to 6.9 s on a busy computer, above the 5 s Bun default.
+  }, 30_000);
 
   test("F6 moves from the header to the references sidebar, then to the history list, and wraps", async () => {
     await opened();

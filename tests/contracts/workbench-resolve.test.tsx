@@ -8,7 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
-import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, settle, snapshot, succeeded, text, tooltipText, unmountAll, type Call } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, settle, snapshot, succeeded, text, tooltipText, unmountAll, warmWorkbench, type Call } from "./sync-fake";
 import type { ResolveViewProps } from "../../src/frontend/resolve/ResolveView";
 import type { StatusOperation } from "../../src/frontend/status/OperationStatus";
 
@@ -23,6 +23,7 @@ registerDom();
 const { createRoot } = await import("react-dom/client");
 const { ResolveView } = await import("../../src/frontend/resolve/ResolveView");
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));

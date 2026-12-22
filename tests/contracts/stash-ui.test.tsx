@@ -12,7 +12,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { A, B, C, TOKEN, keyMenu, menu, menuName, menuWorld, option, popover, rightClick } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, itemLabel, menuItem, mountWorkbench, press, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, itemLabel, menuItem, mountWorkbench, press, settle, succeeded, text, unmountAll, warmWorkbench, type World } from "./sync-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/CommitActions.tsx", import.meta.dir);
@@ -23,6 +23,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 const { LOCAL_DATE } = await import("../../src/frontend/history/CommitDetails");
 
 let restoreLayout: () => void = () => {};
@@ -406,7 +407,8 @@ describe("Stashes group (spec FR-001, FR-002, FR-034; plan.md D10)", () => {
       await rightClick(stashRow("stash@{9995}"));
       expect(menuName()).toBe("stash@{9995}");
       expect(activeOption()).toBe("stash@{9995}");
-    });
+      // The case walks a list of 10,000 stashes. It takes up to 5.9 s on a busy computer, above the 5 s Bun default.
+    }, 30_000);
   });
 });
 

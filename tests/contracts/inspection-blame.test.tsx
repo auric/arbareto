@@ -36,6 +36,7 @@ const { BlameView } = await import("../../src/frontend/blame/BlameView");
 const { relativeDate, ageSteps } = await import("../../src/frontend/blame/blame-time");
 const { HistoryListSlot } = await import("../../src/frontend/views/HistoryView");
 const { createInspection } = await import("../../src/frontend/state/history-view");
+const { mountWorkbench, HEAD } = await import("./inspection-workbench");
 type Inspection = import("../../src/frontend/state/history-view").Inspection;
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -615,7 +616,6 @@ describe("virtual rows (spec FR-068)", () => {
 
 describe("workbench dock swap", () => {
   test("Blame in the History diff replaces the History list; the dock shows the commit of the selected line; Escape returns", async () => {
-    const { mountWorkbench, HEAD } = await import("./inspection-workbench");
     const w = await mountWorkbench(() => blameResult([{ oid: HEAD, time: NOW_S - DAY }], [{ commit: 0, count: 2 }], { commit: HEAD, pathBytes: b64("src/a.txt") }));
     unmounts.push(w.unmount);
     await w.selectCommit();
@@ -659,7 +659,6 @@ describe("select the line's commit (spec FR-056)", () => {
 });
 
 const harness = async () => {
-  const { mountWorkbench, HEAD } = await import("./inspection-workbench");
   const w = await mountWorkbench(() => blameResult([{ oid: HEAD, time: NOW_S - DAY }], [{ commit: 0, count: 2 }], { commit: HEAD, pathBytes: b64("src/a.txt") }));
   unmounts.push(w.unmount);
   await w.selectCommit();
@@ -759,7 +758,6 @@ describe("options re-blame the shown result (plan.md D12)", () => {
   });
 
   test("a toggle after a History refresh sends the shown result's blameId", async () => {
-    const { mountWorkbench, HEAD } = await import("./inspection-workbench");
     const results: { blameId: string }[] = [];
     const w = await mountWorkbench(() => {
       const r = blameResult([{ oid: HEAD, time: NOW_S - DAY }], [{ commit: 0, count: 2 }], { commit: HEAD, pathBytes: b64("src/a.txt") });

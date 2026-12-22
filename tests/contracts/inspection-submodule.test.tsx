@@ -8,7 +8,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { b64, contextMenu, describedBy, entry, item, menuItem, menuLabels, openCommitView, pressKey, statusBar } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, mountWorkbench, settle, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, mountWorkbench, settle, snapshot, succeeded, text, unmountAll, warmWorkbench, type World } from "./sync-fake";
 
 // tasks.md T050 (feature 005, WP7). Story US6. Spec FR-044, FR-047 to FR-052, FR-067. Plan D11, D15 ("Submodules", "Parent button"), data-model §9, contract Δ3 `openSubmodule`, Δ12.
 
@@ -23,6 +23,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 
 // The wide profile shows the Submodules group below the references (004 plan D15 "P2 regions").
 const happy = (window as unknown as { happyDOM: { setInnerWidth(n: number): void; setInnerHeight(n: number): void } }).happyDOM;

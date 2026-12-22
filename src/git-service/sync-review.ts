@@ -533,7 +533,7 @@ async function laterCommits(ctx: ObserveContext, later: Pick<Todo, "picks" | "ma
 
 // Feature 010 FR-044: the reset of Skip and Abort replaces an ignored file at a path that it restores, and it deletes a repository in a folder. Git refuses an untracked file, or a hard reset deletes it.
 // `reset`: the commit that the reset restores (null: HEAD), and the unmerged paths, whose files the reset replaces. `hard`: the reset of a rebase. Null: Continue, which resets nothing.
-// `later`: the commits that Git applies after the step. `laterUnchecked`: no fact names all files that they replace.
+// `later`: the commits that Git applies after the step. `laterUnchecked`: no fact names all files that the step or they replace.
 async function replacedFiles(ctx: ObserveContext, reset: { target: string | null; hard: boolean; unmerged: readonly string[] } | null, later: Pick<Todo, "picks" | "mainline" | "unchecked"> | null): Promise<Fact<{ ignoredReplaced?: number; laterUnchecked?: true }> | Observation> {
   // `switch.ts` registers its actions in a module that loads this one first, so a static import fails.
   const { inTheWayCheck, replacedCheck } = await import("./switch");
@@ -542,10 +542,15 @@ async function replacedFiles(ctx: ObserveContext, reset: { target: string | null
     if (!("refused" in f)) return f;
     return f.refused === "UNTRACKED_IN_WAY" ? { refused: f.refused, way: f.result as unknown as { paths: string[]; more: number } } : { code: f.result?.reason === "limit" ? "OUTPUT_LIMIT" : "UNSUPPORTED_REPOSITORY" };
   };
+  // The user has no other way out of a stop, so a bound of the check does not refuse Skip or Abort (010 FR-044).
+  const bounded = (f: object) => reset !== null && (("code" in f && f.code === "OUTPUT_LIMIT") || ("result" in f && (f.result as { reason?: string }).reason === "limit"));
+  let unchecked = later?.unchecked === true;
   const step = listing(false);
   const way = step === null ? { value: { ignored: 0 } } : await inTheWayCheck(ctx, [step], true);
   let ignored = 0;
-  if ("value" in way) ignored = way.value.ignored;
+  const over = bounded(way);
+  if (over) unchecked = true;
+  else if ("value" in way) ignored = way.value.ignored;
   else {
     // 010 FR-044: Git's own reset restores a tracked file whose stopped commit changed its case or its kind, so only a file that Git does not track, or a repository, refuses. `discards` names an edit, or Git refuses it.
     const own = "refused" in way && way.refused === "UNTRACKED_IN_WAY" ? await replacedCheck(ctx, listing(true), new Uint8Array(), reset!.unmerged) : way;
@@ -556,15 +561,14 @@ async function replacedFiles(ctx: ObserveContext, reset: { target: string | null
   }
   const commits = later === null || later.picks.length === 0 ? { value: new Uint8Array() } : await laterCommits(ctx, later);
   if (!("value" in commits)) return commits;
-  const check = commits.value === null ? null : await replacedCheck(ctx, listing(true), commits.value, reset?.unmerged ?? []);
-  let unchecked = later?.unchecked === true;
+  const check = commits.value === null ? null : await replacedCheck(ctx, over ? null : listing(true), commits.value, reset?.unmerged ?? []);
   if (check !== null && "value" in check) {
     const { sure, unsure } = check.value;
     if (sure.repositories !== null) return { refused: "UNTRACKED_IN_WAY", way: sure.repositories };
     ignored = sure.ignored;
-    unchecked ||= unsure.ignored > 0 || unsure.repositories !== null;
+    unchecked ||= sure.undecided || unsure.undecided || unsure.ignored > 0 || unsure.repositories !== null;
   } else {
-    if (check !== null && (later === null || "stop" in check)) return ended(check);
+    if (check !== null && !bounded(check) && (later === null || "stop" in check)) return ended(check);
     // A bound of the check must not refuse a step that Git can do.
     unchecked = true;
   }

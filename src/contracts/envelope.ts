@@ -1951,7 +1951,7 @@ export const SyncPlan = z
     discards: StashPaths.optional(),
     // Feature 010 FR-044: the ignored files that Skip, Abort, or Continue replaces. Absent without such a file.
     ignoredReplaced: Count.min(1).optional(),
-    // Feature 017 contract Δ4, Skip and Continue: Arbareto cannot name all files that the later steps write, so they can replace ignored files that `ignoredReplaced` does not count.
+    // Feature 017 contract Δ4, Skip, Abort, and Continue: Arbareto cannot name all files that the action or the later steps write, so they can replace files that `ignoredReplaced` does not count.
     laterUnchecked: z.literal(true).optional(),
     quit: z.literal(true).optional(),
     needsDestination: NeedsDestination.optional(),
@@ -1979,7 +1979,7 @@ export const ReviewSyncResult = z
           (r.plan?.sequence === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan?.operationState === "cherry-picking")) &&
           (r.plan?.discards === undefined || (r.plan.discards.count > 0 && (r.action === "skip" || r.action === "abort") && r.plan.operationState !== undefined)) &&
           (r.plan?.ignoredReplaced === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan.operationState !== undefined)) &&
-          (r.plan?.laterUnchecked === undefined || ((r.action === "skip" || r.action === "continue") && (r.plan.operationState === "rebasing" || r.plan.sequence === true))) &&
+          (r.plan?.laterUnchecked === undefined || (CONFLICT_ACTIONS.includes(r.action) && (r.action === "abort" ? r.plan.operationState !== undefined : r.plan.operationState === "rebasing" || r.plan.sequence === true))) &&
           (r.plan?.quit === undefined || (r.action === "abort" && r.plan.operationState === undefined)) &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
           (r.action !== "delete-remote-branch" || (r.plan?.destination !== undefined && r.plan?.lease !== undefined)) &&

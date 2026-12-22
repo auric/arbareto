@@ -259,13 +259,15 @@ interface Replaced {
   untracked: { paths: string[]; more: number } | null;
   // Git deletes the folder of a submodule, or of a nested repository in an ignored folder, with its local changes.
   repositories: { paths: string[]; more: number } | null;
+  // The file system has a folder at the path, and Git lists no file there that it does not track. The name has a letter that is not ASCII, which Git matches only in its own case, so the folder can hold such files under another spelling.
+  undecided: boolean;
 }
 
 // The files that Git does not track, and the repositories, at the candidates.
 // Without case in the file system, Git finds a folder also under a name in another case, so these reads take any case.
 // shortcut: on a file system with case, a second folder that differs only in case also counts, read `core.ignoreCase` when a user meets this.
 async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: ReadonlySet<string>): Promise<Fact<Replaced> | Refused> {
-  if (c.paths.length === 0) return { value: { ignored: 0, untracked: null, repositories: null } };
+  if (c.paths.length === 0) return { value: { ignored: 0, untracked: null, repositories: null, undecided: false } };
   const known = await pathFacts(ctx, c.paths);
   if (!("value" in known)) return known;
   const { texts, facts } = known.value;
@@ -310,6 +312,8 @@ async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: R
       return records.pop() === "" && collect(nested, records.filter((record) => record.startsWith(`${GITLINK} `)).map((record) => record.slice(record.indexOf("\t") + 1)));
     }));
   if (end !== null) return end;
+  // Paths are byte strings.
+  const undecided = folders.some((path) => !held.has(path) && /[\x80-\xff]/.test(path));
   const replaced = new Set(files);
   const blocked = c.paths.filter((path) => replaced.has(path) || held.has(path));
   let untracked: Replaced["untracked"] = null;
@@ -327,14 +331,14 @@ async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: R
     untracked = verdict;
     ignored += latin1(stdout).split("\0").filter((path) => replaced.has(path)).length;
   }
-  if (nested.length === 0) return { value: { ignored, untracked, repositories: null } };
+  if (nested.length === 0) return { value: { ignored, untracked, repositories: null, undecided } };
   const repos = await pathFacts(ctx, nested, [".git"]);
   if (!("value" in repos)) return repos;
   // A submodule without a checkout has no `.git`.
   const there = nested.flatMap((path, i) => (repos.value.facts[i]!.kind === "absent" ? [] : [{ path, fact: repos.value.facts[i]! }]));
   const verdict = nestedVerdict(there.map((r) => r.path), there.map((r) => r.fact));
   if (verdict === "unknown") return unavailable("unreadable");
-  return verdict === "malformed" ? MALFORMED : { value: { ignored, untracked, repositories: there.length === 0 ? null : verdict } };
+  return verdict === "malformed" ? MALFORMED : { value: { ignored, untracked, repositories: there.length === 0 ? null : verdict, undecided } };
 }
 
 // Feature 017 contract Δ4: what Git replaces with no stop. `step`: the `--raw -z` listing of the step that runs now. `commits`: the `diff-tree --stdin` lines of the commits that Git applies later.

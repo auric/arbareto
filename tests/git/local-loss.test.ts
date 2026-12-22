@@ -5,9 +5,9 @@
 // Each case puts local files where the action, or a commit that Git applies later, writes a file. The review refuses or counts them, or Git keeps them.
 // Control: give `folders: []` from `sortFacts`; the refusal cases must fail.
 
-import { expect } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
-import { DISCARD_CHECK_PATHS } from "../../src/contracts/limits";
+import { expect, mock } from "bun:test";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import * as limits from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { fc, gitOut, gitRun, importStream, type GitHost } from "./remote-fixtures";
@@ -251,9 +251,9 @@ async function wayOf(h: GitHost, from: string, change: Change, stop: string, act
   await withSync(`way-${copies}`, async (service) => {
     const r = await register(service, repo);
     const review = await reviewSync(service, r, { action });
-    const result = review.result as { reason?: string; paths?: string[]; plan?: { discards?: { paths: string[] } }; syncReviewToken?: string } | undefined;
+    const result = review.result as { reason?: string; paths?: string[]; plan?: { discards?: { paths: string[] }; laterUnchecked?: true }; syncReviewToken?: string } | undefined;
     if (review.state !== "succeeded") said = `refused ${result?.paths?.join(" ") ?? result?.reason ?? review.code}`;
-    else said = `${(await service.response(sendSync(service, r, result!.syncReviewToken!))).state}${result?.plan?.discards ? `, names ${result.plan.discards.paths.join(" ")}` : ""}`;
+    else said = `${(await service.response(sendSync(service, r, result!.syncReviewToken!))).state}${result?.plan?.discards ? `, names ${result.plan.discards.paths.join(" ")}` : ""}${result?.plan?.laterUnchecked ? ", unchecked" : ""}`;
   });
   if (local !== "none") return `${said}, ${h.read(`${repo}/${target}`)?.toString() === "mine\n" ? "kept" : "LOST"}`;
   gitRun(h, oracle, [OWN[stop]!, `--${action}`], { env: INTEGRATE_ENV });
@@ -294,7 +294,7 @@ const EXITS: Record<string, { stop: string; then?(h: GitHost, repo: string): voi
   "an exec line": { stop: "exec", answers: { skip: "rebase-exec", abort: "works", continue: "rebase-exec" } },
   "no plan": { stop: "rebase", then: (h, repo) => h.write(`${repo}/.git/rebase-merge/arbareto-plan`, "00000000-0000-4000-8000-000000000000\n"), answers: { skip: "rebase-plan-missing", abort: "works", continue: "rebase-plan-missing" } },
   "no REBASE_HEAD": { stop: "rebase", then: (_, repo) => rmSync(native(`${repo}/.git/REBASE_HEAD`)), answers: { skip: "no-skip-commit", abort: "works", continue: "works" } },
-  "more paths than the check reads": { stop: "many", answers: { skip: "not-rebasing", abort: "OUTPUT_LIMIT", continue: "works" } },
+  "more paths than the check reads": { stop: "many", answers: { skip: "not-rebasing", abort: "works, unchecked", continue: "works" } },
   // The app starts neither of these, and it offers no action for them. The notice of the first names a terminal.
   "a revert sequence": { stop: "reverts", answers: { skip: "not-rebasing", abort: "sequence", continue: "sequence" } },
   "an am": { stop: "am", answers: { skip: "unknown-operation", abort: "unknown-operation", continue: "unknown-operation" } },
@@ -311,7 +311,7 @@ caseTest("T035", "010 FR-044: each reason that refuses Skip or Abort of a stop t
     refreshIndex(h, repo);
     const git = (...args: string[]) => void gitRun(h, repo, args, { allowExit: [0, 1, 128], env: INTEGRATE_ENV });
     if (stop === "many") {
-      const paths = Array.from({ length: DISCARD_CHECK_PATHS + 1 }, (_, i) => `M 100644 :1 many/${i}\n`).join("");
+      const paths = Array.from({ length: limits.DISCARD_CHECK_PATHS + 100 }, (_, i) => `M 100644 :1 many/${i}\n`).join("");
       const commit = (ref: string, from: string, changes: string) => `commit refs/heads/${ref}\ncommitter a <a@example.invalid> 1 +0000\ndata 0\n${from}${changes}\n`;
       const text = (value: string) => `M 100644 inline f.txt\ndata ${value.length}\n${value}\n`;
       importStream(h, repo, [Buffer.from(`blob\nmark :1\ndata 0\n\n${commit("many", "from refs/heads/main\n", paths)}${commit("few", "from refs/heads/many\n", `D many\n${text("few\n")}`)}${commit("many", "", text("many\n"))}`)]);
@@ -335,7 +335,7 @@ caseTest("T035", "010 FR-044: each reason that refuses Skip or Abort of a stop t
       let token: string | undefined;
       for (const action of ["continue", "skip", "abort"] as const) {
         const review = await reviewSync(service, r, { action });
-        answers[action] = review.state === "succeeded" ? "works" : review.code === "SYNC_UNAVAILABLE" ? review.result!.reason! : review.code!;
+        answers[action] = review.state === "succeeded" ? `works${(review.result!.plan as { laterUnchecked?: true }).laterUnchecked ? ", unchecked" : ""}` : review.code === "SYNC_UNAVAILABLE" ? review.result!.reason! : review.code!;
         token = review.result?.syncReviewToken ?? token;
       }
       got[name] = answers;
@@ -344,5 +344,113 @@ caseTest("T035", "010 FR-044: each reason that refuses Skip or Abort of a stop t
   }
   expect(got).toEqual(Object.fromEntries(Object.entries(EXITS).map(([name, { answers }]) => [name, answers])));
   // The last allowed action runs.
-  expect(ran).toEqual(Object.fromEntries(Object.entries(EXITS).map(([name, { answers }]) => [name, Object.values(answers).includes("works") ? "succeeded" : "none"])));
+  expect(ran).toEqual(Object.fromEntries(Object.entries(EXITS).map(([name, { answers }]) => [name, Object.values(answers).some((answer) => answer.startsWith("works")) ? "succeeded" : "none"])));
 }, TIMEOUT_MS);
+
+// `switch-check.ts` reads the limit through a live import binding.
+async function withPathLimit(paths: number, body: () => Promise<void>): Promise<void> {
+  const real = { ...limits };
+  mock.module("../../src/contracts/limits", () => ({ ...real, DISCARD_CHECK_PATHS: paths }));
+  try {
+    await body();
+  } finally {
+    mock.module("../../src/contracts/limits", () => real);
+  }
+}
+
+caseTest("T035", "017 contract Δ4: above the path limit, Skip and Abort say that the check is incomplete, name the edits, and refuse a stale review", SHELL, async () => {
+  const h = hostFor("limit");
+  const from = wayRepo(h, "case of a file");
+  await withPathLimit(0, async () => {
+    const got: Record<string, string[]> = {};
+    for (const [stop, { actions }] of Object.entries(STOPS)) for (const action of actions) {
+      got[`${stop}, ${action}`] = [];
+      for (const local of ["none", "edited", "untracked"] as const) got[`${stop}, ${action}`]!.push(await wayOf(h, from, "case of a file", stop, action, local));
+    }
+    // Git refuses a file in the way, except at the hard reset of a rebase.
+    const kept = ["succeeded, unchecked, as Git", "failed, unchecked, kept", "failed, unchecked, kept"];
+    expect(got).toEqual({
+      "pick of several, skip": kept,
+      "pick of several, abort": kept,
+      "pick of one, abort": kept,
+      "merge, abort": kept,
+      "rebase, skip": [kept[0]!, "failed, names KEEP.txt, unchecked, kept", "failed, names KEEP.txt, unchecked, kept"],
+      "rebase, abort": [kept[0]!, "succeeded, names KEEP.txt, unchecked, LOST", "succeeded, names KEEP.txt, unchecked, LOST"],
+      "revert, abort": kept,
+    });
+
+    const repo = `${h.root}/stale`;
+    h.copy(from, repo);
+    refreshIndex(h, repo);
+    gitRun(h, repo, ["merge", "topic"], { allowExit: [1], env: INTEGRATE_ENV });
+    await withSync("limit-stale", async (service) => {
+      const r = await register(service, repo);
+      const review = await reviewSync(service, r, { action: "abort" });
+      expect(review.result!.plan).toMatchObject({ laterUnchecked: true });
+      h.write(`${repo}/f.txt`, "later\n");
+      const run = await service.response(sendSync(service, r, review.result!.syncReviewToken!));
+      expect({ state: run.state, code: run.code, file: h.read(`${repo}/f.txt`)!.toString() }).toEqual({ state: "failed", code: "STALE_REVIEW", file: "later\n" });
+    });
+  });
+}, TIMEOUT_MS);
+
+// Git matches only ASCII letters in any case, and the file system also matches other letters. So Git lists nothing below `ä` for the path `Ä`.
+// `gone`: the stopped commit deletes the file `Ä`. `folder`: it makes `Ä` a folder. The Abort of a revert writes the state before the revert, so its commit goes the other way.
+async function letterOf(h: GitHost, letter: "gone" | "folder", stop: string, action: "skip" | "abort", local: "none" | "ignored" | "repository"): Promise<string> {
+  const repo = `${h.root}/letter-${++copies}`;
+  gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
+  for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, repo, ["config", key, value]);
+  h.write(`${repo}/.git/info/exclude`, "*.log\ninner/\n");
+  const git = (...args: string[]) => void gitRun(h, repo, args);
+  const commit = (text: string) => (h.write(`${repo}/f.txt`, text), git("add", "-A"), git("commit", "-q", "-m", text.trim()));
+  const file = () => (rmSync(native(`${repo}/Ä`), { recursive: true, force: true }), h.write(`${repo}/Ä`, "a\n"));
+  const other = () => (rmSync(native(`${repo}/Ä`), { recursive: true, force: true }), letter === "folder" && (mkdirSync(native(`${repo}/Ä`)), h.write(`${repo}/Ä/x.txt`, "x\n")));
+  const [before, after] = stop === "revert" ? [other, file] : [file, other];
+  mkdirSync(native(`${repo}/Ü`));
+  h.write(`${repo}/Ü/ö.txt`, "o\n");
+  before();
+  commit("b\n");
+  git("checkout", "-q", "-b", "topic");
+  after();
+  rmSync(native(`${repo}/Ü/ö.txt`));
+  h.write(`${repo}/Ü.txt`, "u\n");
+  commit("s\n");
+  h.write(`${repo}/z.txt`, "z\n");
+  commit("s\n");
+  git("checkout", "-q", "-b", "undo");
+  commit("u\n");
+  git("checkout", "-q", "main");
+  commit("m\n");
+  for (const args of STOPS[stop]!.stop) gitRun(h, repo, args, { allowExit: [0, 1], env: INTEGRATE_ENV });
+  expect(unmergedPaths(h, repo)).toEqual(["f.txt"]);
+  const mine = `${repo}/ä/${local === "repository" ? "inner/mine.txt" : "mine.log"}`;
+  if (local !== "none") {
+    if (existsSync(native(`${repo}/Ä`))) {
+      renameSync(native(`${repo}/Ä`), native(`${repo}/tmp`));
+      renameSync(native(`${repo}/tmp`), native(`${repo}/ä`));
+    } else mkdirSync(native(`${repo}/ä`));
+    if (local === "repository") gitRun(h, repo, ["init", "-q", "ä/inner"]);
+    h.write(mine, "mine\n");
+  }
+  let said = "";
+  await withSync(`letter-${copies}`, async (service) => {
+    const r = await register(service, repo);
+    const review = await reviewSync(service, r, { action });
+    const result = review.result as { reason?: string; paths?: string[]; plan?: { laterUnchecked?: true }; syncReviewToken?: string };
+    if (review.state !== "succeeded") said = `refused ${result.paths?.join(" ") ?? result.reason ?? review.code}`;
+    else said = `${(await service.response(sendSync(service, r, result.syncReviewToken!))).state}${result.plan!.laterUnchecked ? ", unchecked" : ""}`;
+  });
+  return local === "none" ? said : `${said}, ${h.read(mine)?.toString() === "mine\n" ? "kept" : "LOST"}`;
+}
+
+for (const letter of ["gone", "folder"] as const) {
+  caseTest("T035", `010 FR-044: Skip and Abort ask when a folder in the way differs in the case of a letter that is not ASCII: ${letter}`, SHELL, async () => {
+    const h = hostFor("letters");
+    // Without a folder at the path, the other names that are not ASCII give no warning. Git does not tell the spelling of a folder that it tracks, so that folder always asks.
+    const want = { none: letter === "gone" ? "succeeded" : "succeeded, unchecked", ignored: "succeeded, unchecked, LOST", repository: "succeeded, unchecked, LOST" };
+    for (const [stop, action] of [["pick of several", "skip"], ["pick of several", "abort"], ["rebase", "skip"], ["merge", "abort"], ["revert", "abort"]] as const) {
+      const at = { stop, action };
+      expect({ ...at, none: await letterOf(h, letter, stop, action, "none"), ignored: await letterOf(h, letter, stop, action, "ignored"), repository: await letterOf(h, letter, stop, action, "repository") }).toEqual({ ...at, ...want });
+    }
+  }, TIMEOUT_MS);
+}

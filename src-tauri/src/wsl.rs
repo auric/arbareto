@@ -83,7 +83,7 @@ pub struct Texts {
     pub file_facts: String,
     /// Contract §6 "WSL file work": the Perl `wslFiles` text.
     pub wsl_files: String,
-    /// Feature 023 contract Δ6: the Perl text of the `wslFiles` modes `rebasePlan` and `rebasePlanRemove`.
+    /// Feature 023 contract Δ6: the Perl text of the `wslFiles` modes `rebasePlan`, `rebasePlanFind`, and `rebasePlanRemove`.
     pub rebase_plan: String,
     /// Feature 002 contract Δ3 "Matching probe": the `/bin/sh` probe text with the Git path and the probe arguments.
     pub matching_probe: String,
@@ -1545,7 +1545,10 @@ pub fn wsl_files_command(
     request: &FilesRequest,
     base: &[(OsString, OsString)],
 ) -> Command {
-    if matches!(request.mode, "rebasePlan" | "rebasePlanRemove") {
+    if matches!(
+        request.mode,
+        "rebasePlan" | "rebasePlanFind" | "rebasePlanRemove"
+    ) {
         return plan_command(installation, unit, request, base);
     }
     let mut tokens = vec![request.bound.bytes().to_string()];
@@ -1793,6 +1796,8 @@ fn files_result(records: &mut Records, request: &FilesRequest, at: usize) -> Opt
             }
             reply::wsl_written(std::str::from_utf8(records.raw(length)?).ok()?)
         }
+        ("rebasePlanFind", "directory") => Some(FileResult::Directory),
+        ("rebasePlanFind", "absent") => Some(FileResult::Absent),
         ("rebasePlanRemove", "removed") => Some(FileResult::Removed),
         ("rebasePlanRemove", "absent") => Some(FileResult::Absent),
         (_, "error") => error_result(records, 0),

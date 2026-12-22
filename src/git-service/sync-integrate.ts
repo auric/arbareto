@@ -351,7 +351,8 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const args = quit ? quitArgs() : action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
   const phase: StepPhase = quit ? "sync-cherry-pick" : action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
   const remedy = stepRemedy(s, args);
-  const run = (argv: string[]) => s.step(argv, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan?.id);
+  // Spec FR-044: Abort needs no plan, so a plan that the shell or the wrapper refuses cannot stop it.
+  const run = (argv: string[]) => s.step(argv, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", action === "abort" ? undefined : b.plan?.id);
   const ends: StepEnd[] = [];
   // Feature 023 plan.md D9: Git's own `--continue` drops the typed message of a Reword whose amend failed. While HEAD does not move, the message is not delivered.
   // Skip drops the row of a Reword without a commit.

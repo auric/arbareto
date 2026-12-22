@@ -7,7 +7,7 @@
 // Control: write the plan on the Windows side. The case that reads the plan inside the distro must fail.
 
 import { expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { WSL_STATE_HOME } from "../git/bun-runner";
@@ -84,8 +84,8 @@ const windowsPlans = (s: Service) => (existsSync(s.runner.rebasePlans) ? readdir
 const plans = (s: Service, w: WslHost) => ({ windows: windowsPlans(s), distro: distroPlans(w) });
 const NONE = { windows: [], distro: [] };
 
-const start = async (s: Service, w: WslHost, r: Repos, rows: readonly Row[], messages: { oid: string; text: string }[] = []) => {
-  const { review, run } = await startRebase(s, uncPath(w, r.app), r.base, rows, messages);
+const start = async (s: Service, w: WslHost, r: Repos, rows: readonly Row[], messages: { oid: string; text: string }[] = [], options: Parameters<typeof startRebase>[5] = {}) => {
+  const { review, run } = await startRebase(s, uncPath(w, r.app), r.base, rows, messages, options);
   expect({ ...outcome(review), result: review.state === "succeeded" ? null : review.result }).toEqual({ ...SUCCEEDED, result: null } as never);
   return run as { state: string; code?: string; result: Result };
 };
@@ -303,6 +303,149 @@ W("T044: a plan folder that is gone from the distro refuses Continue and Skip wi
   });
 });
 
+// The record names the old folder, and the wrapper finds no plan in the new one.
+W("T044 FR-044: a state folder that changes during a stop refuses Continue and Skip with rebase-plan-missing, Abort works, and a Start removes the plan when the folder is back", async (w) => {
+  const g = fresh(w);
+  const r = repos(g, files(["a", "b"]));
+  const [a, b] = r.ids as [string, string];
+  const home = WSL_STATE_HOME(w.folder);
+  await withWsl(w, "t044-state-home", async (s) => {
+    const rows: Row[] = [{ oid: a, action: "edit" }, { oid: b, action: "reword" }];
+    const messages = [{ oid: b, text: "secret\n" }];
+    expect((await start(s, w, r, rows, messages)).result.outcome).toBe("stopped");
+    const [id] = windowsPlans(s) as [string];
+    const record = join(s.runner.rebasePlans, id, "wsl-folder");
+    const before = readFileSync(record);
+    sh(w, 'mkdir -- "$1/old" && mv -- "$1/arbareto" "$1/old/"', [home]);
+    writeFileSync(record, uncPath(w, `${home}/old/arbareto/rebase-plans/${id}`));
+    for (const action of ["continue", "skip"]) {
+      const refused = await reviewSync(s, await target(s, w, r), { action });
+      expect({ action, ...outcome(refused), result: refused.result }).toEqual({ action, state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "rebase-plan-missing" } } as never);
+    }
+    expect(outcome(await act(s, w, r, "abort"))).toEqual(SUCCEEDED);
+    expect({ tip: tip(g, r.app), state: (await facts(s, w, r)).operationState }).toEqual({ tip: b, state: "normal" });
+    // The recorded folder still holds the message, so the record stays, also after a Start.
+    expect(windowsPlans(s)).toEqual([id]);
+    expect((await start(s, w, r, [{ oid: b, action: "pick" }, { oid: a, action: "pick" }])).result.outcome).toBe("done");
+    expect(plans(s, w)).toEqual({ windows: [id], distro: [] });
+    const [second, first] = text(g, r.app, ["log", "--format=%H", "-2"]).trim().split("\n") as [string, string];
+    sh(w, 'rm -rf -- "$1/arbareto" && mv -- "$1/old/arbareto" "$1/"', [home]);
+    writeFileSync(record, before);
+    expect((await start(s, w, r, [{ oid: second, action: "pick" }, { oid: first, action: "pick" }])).result.outcome).toBe("done");
+    expect(plans(s, w)).toEqual(NONE);
+  });
+});
+
+W("T044: a result file that the service cannot read gives an unknown outcome and keeps the plan", async (w) => {
+  const g = fresh(w);
+  const r = repos(g, files(["a", "b"]));
+  const [a, b] = r.ids as [string, string];
+  hook(g, r, "post-rewrite", 'rm -f "$ARBARETO_REBASE_PLAN/result"; mkdir "$ARBARETO_REBASE_PLAN/result"\n');
+  await withWsl(w, "t044-result", async (s) => {
+    expect((await s.approveTrust((await open(s, w, r.app)).repositoryId, "rebase")).state).toBe("succeeded");
+    const run = await start(s, w, r, [{ oid: b, action: "pick" }, { oid: a, action: "pick" }]);
+    expect({ ...run, moved: tip(g, r.app) !== b }).toEqual({ state: "unknown", code: "STATE_UNKNOWN", result: { action: "interactive-rebase" }, moved: true } as never);
+    expect(windowsPlans(s).length).toBe(1);
+    expect(distroPlans(w)).toEqual(windowsPlans(s));
+  });
+});
+
+// 001 contract §12: Linux processes can still write after a stopped WSL process, until the process-end fact.
+W("T044: after a stopped plan write, the removal waits for the end of the process, so no late file stays", async (w) => {
+  const g = fresh(w);
+  const r = repos(g, files(["a", "b"]));
+  const [a, b] = r.ids as [string, string];
+  await withWsl(w, "t044-late", async (s) => {
+    const { repositoryId, review } = await reviewRebase(s, uncPath(w, r.app), r.base, [{ oid: b, action: "reword" }, { oid: a, action: "pick" }], [{ oid: b, text: "secret\n" }]);
+    expect(outcome(review)).toEqual(SUCCEEDED);
+    let stopped = false;
+    s.runner.inject.holdWalk = (kind) => {
+      // The record comes before the write, so the first walk with a record is the write.
+      if (kind !== "wslFiles" || stopped || windowsPlans(s).length === 0) return Promise.resolve();
+      stopped = true;
+      void s.operationId(requestId).then((operationId) => s.cancel(operationId));
+      return new Promise(() => {});
+    };
+    // The process-end run gives the last moment of the stopped process.
+    let late = false;
+    const release = s.runner.holdStart((call) => {
+      if (stopped && !late && call.arguments.includes("version")) {
+        late = true;
+        sh(w, 'mkdir -p -- "$1/messages" && echo secret > "$1/messages/x"', [`${plansOf(w)}/${windowsPlans(s)[0]!}`]);
+      }
+      return false;
+    });
+    const requestId = sendRun(s, repositoryId, review);
+    const ended = await s.response<Result>(requestId, RESPONSE_MS);
+    release();
+    expect({ state: ended.state, outcome: ended.result?.outcome }).toEqual({ state: "canceled", outcome: "not-started" });
+    expect({ late, tip: tip(g, r.app), ...plans(s, w) }).toEqual({ late: true, tip: b, ...NONE });
+  });
+});
+
+W("T044: a new service session continues a stop, delivers the typed message, and removes the plan", async (w) => {
+  const g = fresh(w);
+  const r = repos(g, files(["a", "b"]));
+  const [a, b] = r.ids as [string, string];
+  let saved = "";
+  await withWsl(w, "t044-session-1", async (s) => {
+    expect((await start(s, w, r, [{ oid: a, action: "edit" }, { oid: b, action: "reword" }], [{ oid: b, text: "typed\n" }])).result.outcome).toBe("stopped");
+    saved = `${s.runner.rebasePlans}-saved`;
+    cpSync(s.runner.rebasePlans, saved, { recursive: true });
+  });
+  await withWsl(w, "t044-session-2", async (s) => {
+    cpSync(saved, s.runner.rebasePlans, { recursive: true });
+    expect((await facts(s, w, r)).rebase).toMatchObject({ kind: "edit", own: true, planPresent: true });
+    const done = await act(s, w, r, "continue");
+    expect({ ...outcome(done), result: done.result }).toEqual({ ...SUCCEEDED, result: { action: "continue", outcome: "done", oldTip: b, newTip: tip(g, r.app) } } as never);
+    expect(subjects(g, r)).toEqual(["a", "typed"]);
+    expect(plans(s, w)).toEqual(NONE);
+  });
+});
+
+W("T044: messages of 64 KiB with CRLF reach the commits of a Reword and a squash byte for byte", async (w) => {
+  const g = fresh(w);
+  const r = repos(g, files(["a", "b", "c"]));
+  const [a, b, c] = r.ids as [string, string, string];
+  const mark = `${g.root}/editor ran`;
+  const editor = `${g.root}/user-editor.sh`;
+  g.write(editor, `#!/bin/sh\n: > '${mark}'\n`);
+  const config = { "commit.cleanup": "verbatim", "core.editor": editor, "sequence.editor": editor, "rebase.instructionFormat": "%s $(touch x) `id`", "rebase.abbreviateCommands": "true", "rebase.autoSquash": "true", "rebase.updateRefs": "true" };
+  for (const [key, value] of Object.entries(config)) gitRun(g, r.app, ["config", key, value]);
+  const size = 64 * 1024;
+  const line = "абв 0123456789 \\ $HOME `x`\t\r\n";
+  let body = "title\r\n\r\n";
+  while (Buffer.byteLength(body + line) < size) body += line;
+  body += "x".repeat(size - Buffer.byteLength(body));
+  await withWsl(w, "t044-large", async (s) => {
+    expect((await s.approveTrust((await open(s, w, r.app)).repositoryId, "rebase")).state).toBe("succeeded");
+    const rows: Row[] = [{ oid: a, action: "reword" }, { oid: b, action: "pick" }, { oid: c, action: "squash" }];
+    expect((await start(s, w, r, rows, [{ oid: a, text: body }, { oid: c, text: body }])).result.outcome).toBe("done");
+    const message = (rev: string) => text(g, r.app, ["cat-file", "commit", rev]).replace(/^[^]*?\n\n/, "");
+    expect({ size: Buffer.byteLength(body), reword: message("main~1") === body, squash: message("main") === body, ...plans(s, w) }).toEqual({ size, reword: true, squash: true, ...NONE });
+    sh(w, '[ ! -e "$1" ]', [mark]);
+  });
+});
+
+W("T044: Rebase merges keeps the merge, delivers a typed message on its side, and drops a commit", async (w) => {
+  const g = fresh(w);
+  const r = repos(g, files(["a", "b"]));
+  const [a, b] = r.ids as [string, string];
+  gitRun(g, r.app, ["checkout", "-q", "-b", "side", a]);
+  gitRun(g, r.app, ["commit", "-q", "--allow-empty", "-m", "s"]);
+  const side = text(g, r.app, ["rev-parse", "HEAD"]).trim();
+  gitRun(g, r.app, ["checkout", "-q", "main"]);
+  gitRun(g, r.app, ["merge", "-q", "--no-ff", "-m", "M", "side"]);
+  gitRun(g, r.app, ["branch", "-D", "side"]);
+  const order = text(g, r.app, ["log", "--reverse", "--topo-order", "--format=%H", `${r.base}..main`]).trim().split("\n");
+  await withWsl(w, "t044-merges", async (s) => {
+    const rows = order.map((oid): Row => ({ oid, action: oid === side ? "reword" : oid === b ? "drop" : "pick" }));
+    expect((await start(s, w, r, rows, [{ oid: side, text: "typed ш\n" }], { rebaseMerges: true })).result.outcome).toBe("done");
+    expect(commitsAfter(g, r.app, r.base).map((row) => [String(row[3]).trim(), row[2]])).toEqual([["a", 1], ["typed ш", 1], ["M", 2]]);
+    expect(plans(s, w)).toEqual(NONE);
+  });
+});
+
 W("T044: a plan write that fails in the distro starts no rebase and ends with GIT_FAILED, and the next Start removes the record", async (w) => {
   const g = fresh(w);
   const r = repos(g, files(["a", "b"]));
@@ -313,14 +456,18 @@ W("T044: a plan write that fails in the distro starts no rebase and ends with GI
     await withWsl(w, "t044-write", async (s) => {
       const rows: Row[] = [{ oid: b, action: "reword" }, { oid: a, action: "pick" }];
       const messages = [{ oid: b, text: "secret\n" }];
-      const run = await start(s, w, r, rows, messages);
-      expect(run).toEqual({ state: "failed", code: "GIT_FAILED", result: { action: "interactive-rebase", outcome: "not-started" } } as never);
+      const refused = { state: "failed", code: "GIT_FAILED", result: { action: "interactive-rebase", outcome: "not-started" } } as never;
+      expect(await start(s, w, r, rows, messages)).toEqual(refused);
       expect(s.runner.calls.some((call) => call.arguments.includes("rebase"))).toBe(false);
       expect(tip(g, r.app)).toBe(b);
       // The removal has no proof that the distro holds no plan, so the record stays. It holds no message text.
       const [left] = windowsPlans(s) as [string];
       expect(readFileSync(join(s.runner.rebasePlans, left, "messages", b), "utf8")).toBe("");
-      sh(w, 'rm -- "$1"', [arbareto]);
+      // Another user can open this folder, so the write refuses it.
+      sh(w, 'rm -- "$1" && mkdir -m 0755 -- "$1"', [arbareto]);
+      expect(await start(s, w, r, rows, messages)).toEqual(refused);
+      expect(plans(s, w)).toEqual(NONE);
+      sh(w, 'rmdir -- "$1"', [arbareto]);
       expect((await start(s, w, r, rows, messages)).result.outcome).toBe("done");
       expect(plans(s, w)).toEqual(NONE);
     });
@@ -342,7 +489,7 @@ W("T044: a Start removes only the ended plans of its own worktree", async (w) =>
       const planId = crypto.randomUUID();
       mkdirSync(join(s.runner.rebasePlans, planId), { recursive: true });
       writeFileSync(join(s.runner.rebasePlans, planId, "meta.json"), JSON.stringify({ planId, wsl: w.distro, ...meta }));
-      sh(w, 'mkdir -p -- "$1/messages" && echo secret > "$1/messages/x"', [`${plansOf(w)}/${planId}`]);
+      sh(w, 'umask 077; mkdir -p -- "$1/messages" && echo secret > "$1/messages/x"', [`${plansOf(w)}/${planId}`]);
       return [name, planId];
     }));
     expect((await start(s, w, r, [{ oid: b, action: "pick" }, { oid: a, action: "pick" }])).result.outcome).toBe("done");

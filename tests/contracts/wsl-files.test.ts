@@ -206,9 +206,10 @@ describe("native runner wslFiles", () => {
     const planId = id();
     const write = { mode: "rebasePlan", planId, files: [{ name: "id", bytes: "" }, { name: "todo", bytes: "" }] };
     const remove = { mode: "rebasePlanRemove", planId };
+    const find = { mode: "rebasePlanFind", planId };
     const written = { kind: "written", folder: "/home/u/state/arbareto/rebase-plans/x" } as const;
     const removed = { kind: "removed" } as const;
-    for (const [fields, own, other] of [[write, written, removed], [write, written, { kind: "written" }], [remove, removed, written], [remove, { kind: "absent" }, written]] as const) {
+    for (const [fields, own, other] of [[write, written, removed], [write, written, { kind: "written" }], [remove, removed, written], [remove, { kind: "absent" }, written], [find, { kind: "directory" }, removed], [find, { kind: "absent" }, removed]] as const) {
       const c = channel();
       const result = c.runner.wslFiles(call(fields), SIGNAL);
       expect(c.last("wslFiles")).toMatchObject(fields);

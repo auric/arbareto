@@ -351,8 +351,14 @@ export async function sweepPlans(plans: string, ctx?: WslContext): Promise<void>
   }
 }
 
-// The Windows record of a WSL plan goes last. So a later Start finds a folder that stayed in the distro.
+// The Windows record of a WSL plan goes last, and only when the recorded folder is gone too. So a later Start finds a folder that stayed in the distro.
 export async function removePlan(plans: string, planId: string, ctx?: WslContext): Promise<void> {
   if (!PLAN_ID.test(planId)) return;
-  if (ctx?.workspace.wsl === undefined || (await wslRemovePlan(ctx, planId))) await rm(join(plans, planId), { recursive: true, force: true }).catch(() => {});
+  if (ctx?.workspace.wsl !== undefined) {
+    if (!(await wslRemovePlan(ctx, planId))) return;
+    const folder = await readBounded(join(plans, planId, WSL_FOLDER), REBASE_PLAN_BYTES);
+    if (folder === "unreadable") return;
+    if (folder !== null && (await readBounded(join(Buffer.from(folder).toString("utf8"), "id"), REBASE_STATE_LINE_BYTES)) !== null) return;
+  }
+  await rm(join(plans, planId), { recursive: true, force: true }).catch(() => {});
 }

@@ -24,7 +24,7 @@ import { observe } from "./sync-integrate";
 import { gitPathOf, readOut, refKey, refText, trackedChanges } from "./sync-review";
 import { missingMessages, noteReword, openOffers, readBounded, rebaseFacts, removePlan, runningPlans, settleOffers, sweepPlans, WSL_FOLDER } from "./rebase-state";
 import { killed, registerWorkbenchAction, type PayloadOf, type StepEnd, type WorkbenchContext } from "./workbench-review";
-import { wslWritePlan } from "./wsl-files";
+import { processEnd, wslWritePlan } from "./wsl-files";
 import { autosquashNamesArgs, rangeAncestorArgs, rangeCountArgs, rangeLogArgs, unpublishedArgs } from "./workbench-commands";
 
 type RangeRefusal = (typeof RANGE_REFUSALS)[number];
@@ -301,7 +301,11 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     if (dir === null) return notStarted({ code: "MALFORMED_GIT_OUTPUT" });
     const meta = { planId, gitDirectory: ctx.workspace.gitDirectory, branch: bound.head.branch, base: bound.base, oldTip: bound.head.oid, rows: bound.rows, rebaseMerges: bound.rebaseMerges, wsl: wsl === undefined ? null : wsl.distro, servicePid: process.pid, created: new Date().toISOString() };
     const program = await writePlan(ctx, plans, planId, planFiles(planId, dir, bound), meta);
-    if (!("value" in program)) return void (await removePlan(plans, planId, q), await notStarted(program));
+    if (!("value" in program)) {
+      // 001 contract §12: after a stopped write, the Linux process can still write. Without the process-end fact, the record stays for the next Start.
+      if (wsl === undefined || (await processEnd(q)) === "fact") await removePlan(plans, planId, q);
+      return notStarted(program);
+    }
     try {
       await ctx.rebaseCheckpoint?.("before-git");
       const end = await r.step(rebaseArgs(bound.base, bound.rebaseMerges), "interactive-rebase", { rebasePlan: planId });
@@ -337,6 +341,8 @@ async function startOutcome(q: WorkbenchContext, plans: string, planId: string, 
   }
   if (o.value.state !== "normal") return { unknown: { code: "GIT_FAILED" }, result: {} };
   const result = await readBounded(join(programFolder, "result"), REBASE_STATE_LINE_BYTES);
+  // The file exists, so the program ran, and Git can have moved the branch.
+  if (result === "unreadable") return { unknown: { code: "GIT_FAILED" }, result: {} };
   await settleOffers(plans, planId, null);
   const missing = await missingMessages(plans, planId, null, null);
   // Plan.md D5 "Removal": only a fresh read without `rebase-merge` removes the plan. A failed read or an `unknown` state keeps it.

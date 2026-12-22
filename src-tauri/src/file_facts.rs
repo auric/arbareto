@@ -369,6 +369,10 @@ pub(crate) fn wsl_files_request<'a>(
             request.files = decoded;
             request
         }
+        G::RebasePlanFind { plan_id, .. } => {
+            let id = plan_field(plan_id)?;
+            files("rebasePlanFind", FileBound::Compared, vec![], id)
+        }
         G::RebasePlanRemove { plan_id, .. } => {
             let id = plan_field(plan_id)?;
             files("rebasePlanRemove", FileBound::Compared, vec![], id)

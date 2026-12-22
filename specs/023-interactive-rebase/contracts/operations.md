@@ -47,7 +47,8 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 
 ## Δ6 Shell (001 §6)
 
-- `wslFiles` mode `rebasePlan` {planId, files: {name, bytes}[]}: create `<plan root>/<planId>` with mode 0700. Write `editor.sh` from the shell's embedded contract text, then each request file, with mode 0600. Results: `written` {folder: the Linux path of the plan} or `error`. A folder with another owner, or with a mode bit for others, gives `error` before any file. It refuses an existing folder, a request file named `editor.sh`, a name outside the data-model §4 list, a link in the path, and a total above `REBASE_PLAN_BYTES`.
+- `wslFiles` mode `rebasePlan` {planId, files: {name, bytes}[]}: create `<plan root>/<planId>` with mode 0700. Write `editor.sh` from the shell's embedded contract text, then each request file, with mode 0600. Results: `written` {folder: the Linux path of the plan} or `error`. A folder of the last three path levels with another owner, or with a mode bit for others, gives `error` before any file. It refuses an existing folder, a request file named `editor.sh`, a name outside the data-model §4 list, a link in the path, and a total above `REBASE_PLAN_BYTES`.
+- `wslFiles` mode `rebasePlanFind` {planId}: look for that folder. Results: `directory`, `absent`, or `error`.
 - `wslFiles` mode `rebasePlanRemove` {planId}: remove that folder. Results: `removed`, `absent`, or `error`.
 - The plan root is `${XDG_STATE_HOME:-$HOME/.local/state}/arbareto/rebase-plans` as the distro user's shell resolves it.
 

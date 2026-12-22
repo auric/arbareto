@@ -66,7 +66,14 @@ export async function wslWritePlan(ctx: WslContext, planId: string, files: Reado
   return folder === null || linuxPathOf(folder) === null ? { code: "GIT_FAILED" } : { value: folder };
 }
 
-// True: the distro holds no such plan. A removal also follows a cancel.
+// Whether the state folder of now holds the plan. It can differ from the recorded folder, and the wrapper uses this one.
+export async function wslFindPlan(ctx: WslContext, planId: string): Promise<Fact<boolean>> {
+  const r = await send(ctx, { mode: "rebasePlanFind", planId }, ctx.signal);
+  if (!isResult(r)) return r;
+  return r.kind === "directory" ? { value: true } : r.kind === "absent" ? { value: false } : { code: "GIT_FAILED" };
+}
+
+// True: the state folder of now holds no such plan. A removal also follows a cancel.
 export async function wslRemovePlan(ctx: WslContext, planId: string): Promise<boolean> {
   const r = await send(ctx, { mode: "rebasePlanRemove", planId }, LIVE);
   return isResult(r) && (r.kind === "removed" || r.kind === "absent");

@@ -649,6 +649,7 @@ describe("the preview states before a preview (T094, FR-041)", () => {
     const { double } = await setup();
     await openFrom(double, "notes.txt");
     expect(text(preview())).toBe("Change the text to see its effect on ignored files.");
+    expect([...preview().querySelectorAll(".sr-only")].map(text)).toEqual([""]);
   });
 
   // T423: the pause of the added line can end before the chooseRepository answer, while the old snapshot exists.

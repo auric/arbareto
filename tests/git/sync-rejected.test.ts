@@ -209,6 +209,47 @@ describeGit("rejected push and force push with lease (T035)", () => {
     expect(seen).toEqual(cases.map(([name, , reason]) => [name, { state: "failed", code: "SYNC_UNAVAILABLE", result: { reason } }]));
   }, TIMEOUT_MS);
 
+  caseTest("T104", "D5: with push.default=current and an upstream of another name, the lease and the push take the destination of Git's own push, and no other remote ref moves", SHELL, async () => {
+    // `panel` is true when no fetch refspec maps the upstream: then a plain push asks for its destination.
+    for (const [remote, panel] of [["origin", true], ["second", true], ["origin", false], ["second", false]] as const) {
+      const a = diverged(true);
+      const { h, repo } = a;
+      const [T, O] = ["refs/heads/topic", "refs/heads/other"];
+      gitRun(h, repo, ["push", "-q", "origin", `refs/remotes/origin/topic~1:${O}`]);
+      gitRun(h, repo, ["push", "-q", "-f", "second", `refs/remotes/origin/topic~2:${T}`, `refs/remotes/origin/topic~3:${O}`]);
+      gitRun(h, repo, ["fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*"]);
+      gitRun(h, repo, ["fetch", "-q", "second", "+refs/heads/*:refs/remotes/second/*"]);
+      for (const [k, v] of [["push.default", "current"], ["branch.topic.remote", "origin"], ["branch.topic.merge", O], ["remote.second.fetch", "+refs/heads/*:refs/remotes/second/*"]] as const) gitRun(h, repo, ["config", k, v]);
+      if (panel) gitRun(h, repo, ["config", "remote.origin.fetch", `+${T}:refs/remotes/origin/topic`]);
+      if (remote === "second") gitRun(h, repo, ["config", "branch.topic.pushRemote", "second"]);
+      const tracking = `refs/remotes/${remote}/topic`;
+      const expected = revParse(h, repo, tracking);
+      const oids = ["origin/topic", "origin/other", "second/topic", "second/other"].map((n) => revParse(h, repo, `refs/remotes/${n}`));
+      expect(new Set(oids).size).toBe(4);
+      const before = { origin: refMap(h, a.remotes.origin!), second: refMap(h, a.remotes.second!) };
+      const head = revParse(h, repo, "HEAD");
+      const own = gitRun(h, repo, ["push", "--dry-run", "--porcelain"], { allowExit: [1] }).stdout.toString("utf8").split("\n");
+      const url = own.find((l) => l.startsWith("To "))!.slice(3);
+      const refs = own.map((l) => l.split("\t")).filter((f) => f.length === 3).map((f) => f[1]!);
+      expect(refs).toEqual([`${T}:${T}`]);
+      expect(url).toBe(gitOut(h, repo, ["remote", "get-url", "--push", remote]).trim());
+
+      await withSync(`t104-current-${copies}`, async (service) => {
+        const r = await register(service, repo);
+        const push = await reviewSync(service, r, { action: "push" });
+        expect(push.state).toBe("succeeded");
+        expect(push.result!.plan.needsDestination !== undefined).toBe(panel);
+        const review = await reviewed(service, r, { action: "force-push" });
+        expect(review.plan.destination).toMatchObject({ remote, url, ref: refs[0]!.split(":")[1]!, trackingRef: tracking });
+        expect(review.plan.lease).toMatchObject({ trackingRef: tracking, expect: expected });
+        const from = service.runner.calls.length;
+        expect(outcome(await sync(service, r, review.syncReviewToken))).toEqual(SUCCEEDED);
+        expect(remoteCalls(service, from).filter((c) => subcommandOf(c.arguments) === "push").map((c) => c.arguments.slice(-4))).toEqual([[`--force-with-lease=${T}:${expected}`, "--", remote, `${T}:${T}`]]);
+      });
+      expect({ origin: refMap(h, a.remotes.origin!), second: refMap(h, a.remotes.second!) }).toEqual({ ...before, [remote]: { ...before[remote], [T]: head } });
+    }
+  }, TIMEOUT_MS);
+
   caseTest("T104", "D5: the push sends the reviewed lease value after the remote moved, and the remote keeps its commits", SHELL, async () => {
     const a = diverged(true);
     const reviewedOid = revParse(a.h, a.repo, "refs/remotes/origin/topic");

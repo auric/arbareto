@@ -3,7 +3,7 @@
 
 import { useRef, useState } from "react";
 import type { SYNC_ACTIONS } from "../../contracts/channel";
-import type { PushNotice } from "../app/NoticeBand";
+import { pushNoticeText, type PushNotice } from "../app/NoticeBand";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { branchName } from "../history/HistoryView";
 import { shortRef } from "../refs/ReferencesSidebar";
@@ -32,7 +32,7 @@ type Plan = {
 } & ConflictPlan;
 type Reviewed = { action: SyncAction; plan: Plan; syncReviewToken?: unknown };
 /** Data-model §5 and §7: the result fields that decide the notice. */
-type Result = { push?: { status: string; lease: boolean }; reason?: string; integration?: { state: string; operation?: string } };
+type Result = { push?: { status: string; lease: boolean; oldObjectId: string | null }; reason?: string; integration?: { state: string; operation?: string } };
 
 /** Feature 011 plan.md D13: the names of the status texts of a remote branch delete. */
 function namesOf(action: SyncAction, plan: Plan): { names?: SyncNames; tag?: string } {
@@ -78,8 +78,9 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
   const [panel, setPanel] = useState<NeedsDestination | null>(null);
   const [confirm, setConfirm] = useState<{ plan: Plan & ForcePlan; token: string } | null>(null);
   // FR-023: the notice and the branch that it belongs to. `trackingRef` is the tracking ref of the push destination.
+  // `before` is the object ID of `trackingRef` before the rejected push.
   // `stopped` holds the operation state in which a pull of that branch stopped.
-  const [notice, setNotice] = useState<(PushNotice & { target: string; remote: string; trackingRef: string | null; stopped?: string }) | null>(null);
+  const [notice, setNotice] = useState<(PushNotice & { target: string; remote: string; trackingRef: string | null; before: string | null; stopped?: string }) | null>(null);
   // FR-027: a pull that needs a mode, with the HEAD commit that it belongs to.
   const [modeChoice, setModeChoice] = useState<{ oid: string | null } | null>(null);
   // FR-042, FR-044: the reviewed Abort or Skip that waits for its confirmation.
@@ -124,7 +125,7 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
     // Data-model §5: only reason `stale-lease` means that the remote branch changed (FR-025). Another lease rejection keeps the band as it is.
     else if (here && PUSHING.includes(action) && response.code === "PUSH_REJECTED" && status === "rejected" && (!result.push!.lease || result.reason === "stale-lease") && plan.destination !== undefined && typeof branch === "string") {
       const d = plan.destination;
-      setNotice({ kind: result.push!.lease ? "stale" : "rejected", tracking: d.trackingRef === null ? `${shortRef(d.ref)} on ${d.remote}` : shortRef(d.trackingRef), branch: branchName(branch), target: branch, remote: d.remote, trackingRef: d.trackingRef });
+      setNotice({ kind: result.push!.lease ? "stale" : "rejected", tracking: d.trackingRef === null ? `${shortRef(d.ref)} on ${d.remote}` : shortRef(d.trackingRef), branch: branchName(branch), target: branch, remote: d.remote, trackingRef: d.trackingRef, before: result.push!.oldObjectId });
     }
     // FR-026: a pull that integrated can offer Push, also after its stops. The caller also checks the counts. Data-model §7 `done` and `up-to-date` decide.
     const integration = result.integration;
@@ -170,6 +171,12 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
         (confirmed !== null && (plan.operationState === undefined || (confirmed === "skip" && plan.skippedCommit === undefined)));
       if (incomplete) {
         onRefused(`${SYNC_NAMES[payload.action]} did not start: the review is incomplete.`);
+        return null;
+      }
+      if (force && plan.lease!.count === 0) {
+        // The rejected push proved that this record of the remote branch is old, so its 0 commits prove nothing.
+        const old = notice !== null && notice.trackingRef === plan.lease!.trackingRef && notice.before === plan.lease!.expect;
+        onRefused(old ? pushNoticeText(notice.kind === "pulled" ? { ...notice, kind: "rejected" } : notice) : `${shortRef(plan.lease!.trackingRef)} has no commits that a force push would remove. Use Push.`);
         return null;
       }
       if (force) {

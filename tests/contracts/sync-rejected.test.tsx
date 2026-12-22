@@ -52,6 +52,24 @@ describe("push-rejected notice (FR-023)", () => {
     expect(band().querySelector('[aria-haspopup="menu"]')).toBeNull();
   });
 
+  test("while the local record is the one from before the rejected push, a lease of 0 commits repeats the rejection; after a fetch it names Push", async () => {
+    const { double } = await rejected();
+    const force = async (expectOid: string) => {
+      await click(button("Force push with lease…", band()));
+      await answer(double.pending("reviewSync"), succeeded({ action: "force-push", plan: { remotes: ["origin"], destination: DESTINATION, lease: { ...LEASE, expect: expectOid, count: 0, commits: [] } }, syncReviewToken: fixtureId(0x102) }));
+      await settle();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(double.count("sync")).toBe(1);
+      return text(document.querySelector("footer")!);
+    };
+    const USE_PUSH = "origin/main has no commits that a force push would remove. Use Push.";
+    const old = await force(oid(9));
+    expect(old).toContain(REJECTED);
+    expect(old).not.toContain(USE_PUSH);
+    expect(bandButtons()).toContain("Fetch");
+    expect(await force(oid(8))).toContain(USE_PUSH);
+  });
+
   test("the actions send the pull modes, the fetch of the push remote, and the force-push review", async () => {
     const { double } = await rejected();
     for (const [label, payload] of [

@@ -407,8 +407,9 @@ describe("another repository", () => {
     await edit();
     await start(double);
     await answer(double.pending("chooseRepository"), other());
-    await answer(double.pending("runWorkbench"), ran("done", { oldTip: A, newTip: C }));
+    await answer(double.pending("runWorkbench"), ran("done", { oldTip: A, newTip: C, messagesMaybeMissing: [X] }));
     expect(status()).not.toContain("Rebased");
+    expect(status()).not.toContain("may be missing");
     expect(editor()).toBeNull();
   });
 
@@ -438,6 +439,7 @@ describe("the start and its result (FR-022, FR-024, FR-047)", () => {
   test("each outcome shows its text, and the panel closes when the rebase started", async () => {
     const cases: [ReturnType<typeof ran>, string][] = [
       [ran("done", { oldTip: A, newTip: C }), `Rebased main. It moved from ${short(A)} to ${short(C)}. The reflog keeps the old commits.`],
+      [ran("done", { oldTip: A, newTip: C, messagesMaybeMissing: [X] }), `The new message of ${short(X)} may be missing. Check the history. Rebased main.`],
       [ran("unchanged", { tip: A }), `The rebase ended. main still points at ${short(A)}.`],
       // The result holds no count of the conflicted files. The band reads it from the status.
       [ran("stopped", { rebase: { ...facts, kind: "conflict" } }, "failed-with-effects"), "A rebase is in progress. Step 1 of 2."],

@@ -158,14 +158,26 @@ export function stopText(facts: RebaseFacts, conflicted: number): string {
   return plain + at;
 }
 
+/** Data-model §7 and §8 `messagesMaybeMissing`: old commit IDs. Null: nothing to show. */
+export function missingText(oids: unknown): string | null {
+  if (!Array.isArray(oids) || oids.length === 0) return null;
+  const shown = oids.slice(0, 3).map(shortId).join(", ");
+  if (oids.length === 1) return `The new message of ${shown} may be missing.`;
+  return `The new messages of ${commits(oids.length)} may be missing: ${shown}${oids.length > 3 ? ` and ${(oids.length - 3).toLocaleString("en-US")} more` : ""}.`;
+}
+
 /** Plan.md "Results": the status text of an own rebase that ran, or null when the result holds no outcome of it. */
 export function endText(result: unknown, branch: string | undefined): string | null {
   if (!isObject(result)) return null;
   if (result.outcome === "stopped" && isObject(result.rebase)) return stopText(result.rebase as RebaseFacts, 0);
   if (result.outcome === "not-started") return TEXTS.notStarted;
-  if (branch === undefined) return null;
-  if (result.outcome === "done" && typeof result.oldTip === "string" && typeof result.newTip === "string") return TEXTS.done(branch, result.oldTip, result.newTip);
-  if (result.outcome === "unchanged" && typeof result.tip === "string") return TEXTS.unchanged(branch, result.tip);
+  const missing = missingText(result.messagesMaybeMissing);
+  // The status line cuts its end, so the warning comes first.
+  const warning = missing === null ? "" : `${missing} Check the history.`;
+  if (branch === undefined) return warning || null;
+  const before = warning && `${warning} `;
+  if (result.outcome === "done" && typeof result.oldTip === "string" && typeof result.newTip === "string") return before + TEXTS.done(branch, result.oldTip, result.newTip);
+  if (result.outcome === "unchanged" && typeof result.tip === "string") return before + TEXTS.unchanged(branch, result.tip);
   return null;
 }
 

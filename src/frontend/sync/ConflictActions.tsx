@@ -15,7 +15,7 @@ import { visiblePath } from "../lib/path";
 import { isObject } from "../lib/utils";
 import { REFUSAL_TEXT, shortId, SYNC_NAMES } from "../status/OperationStatus";
 import { DISCARDS, IGNORED, MORE, NO_SKIP, QUIT, UNCHECKED } from "./conflict-texts";
-import { stopText, TEXTS as REBASE, type RebaseFacts } from "../rebase/texts";
+import { missingText, stopText, TEXTS as REBASE, type RebaseFacts } from "../rebase/texts";
 import { quietReason } from "./SyncToolbar";
 
 // Feature 003 spec FR-030, FR-042 to FR-045, plan.md D7 and D12, contract Δ3 `reviewSync` abort, continue, and skip.
@@ -175,6 +175,7 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
     </Tooltip>
   );
   const skip = tip("skip", action("skip", sequence ? SKIP_COMMIT : "Skip…", NextIcon, reason, reasonId), (sequence ? SKIP.sequence : skipOf(rebase)).tooltip);
+  const missing = operationState === "rebasing" ? missingText(rebase?.messagesMaybeMissing) : null;
   // Refusals other than `rebase-exec` and `unknown-operation` name their action and reason.
   const lines = (Object.entries(refusals) as [ConflictAction, Refusal][]).filter(([, r]) => r.reason !== "rebase-exec" && r.reason !== "unknown-operation" && !(r.reason === "unstaged-changes" && unstagedReason !== null) && !(r.reason === "rebase-plan-missing" && planLost) && !(r.reason === "no-skip-commit" && noCommit));
   return (
@@ -212,6 +213,7 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
         </span>
       )}
       {noCommit && operationState === "rebasing" && !planLost && !unknown && exec === undefined ? <span>{NO_SKIP_TEXT}</span> : null}
+      {missing === null ? null : <span>{missing}</span>}
       {planLost ? <span>{REFUSAL_TEXT.get("rebase-plan-missing")}</span> : null}
       {lines.map(([name, r]) =>
         name === "skip" && r.reason === "no-skip-commit" ? (

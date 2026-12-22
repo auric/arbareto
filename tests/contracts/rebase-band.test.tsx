@@ -67,6 +67,38 @@ describe("the band text of a stop (FR-040, FR-041)", () => {
   }
 });
 
+const ids = (n: number) => Array.from({ length: n }, (_, i) => oid(0xd0 + i));
+const cut = (n: number) => ids(n).map((id) => id.slice(0, 12)).join(", ");
+const MISSING: [number, string][] = [
+  [1, `The new message of ${cut(1)} may be missing.`],
+  [3, `The new messages of 3 commits may be missing: ${cut(3)}.`],
+  [5, `The new messages of 5 commits may be missing: ${cut(3)} and 2 more.`],
+];
+
+describe("messages that may be missing (data-model §7 and §8)", () => {
+  for (const [n, sentence] of MISSING) {
+    test(`${n} at a stop`, async () => {
+      await mountWorkbench(workbench, stopped(facts({ messagesMaybeMissing: ids(n) })).w);
+      expect([...row().querySelectorAll("span")].filter((s) => text(s) === sentence)).toHaveLength(1);
+    });
+  }
+
+  test("an absent and an empty fact show nothing", async () => {
+    for (const fact of [{}, { messagesMaybeMissing: [] }]) {
+      await mountWorkbench(workbench, stopped(facts(fact)).w);
+      expect(text(row())).not.toContain("may be missing");
+      await unmountAll();
+    }
+  });
+
+  test("the state after the rebase shows no line of the stop", async () => {
+    const at = stopped(facts({ messagesMaybeMissing: ids(1) }));
+    at.at.state = "merging";
+    await mountWorkbench(workbench, at.w);
+    expect(text(row())).not.toContain("may be missing");
+  });
+});
+
 // `git rebase --skip` of Git 2.56 resets to HEAD and goes on. At an Edit stop, HEAD holds the commit already.
 // At a conflict, HEAD does not hold it. A refused Reword keeps it, and a refused Pick, Squash, or Fixup does not.
 describe("Skip tells the truth at each stop", () => {
@@ -180,6 +212,25 @@ describe("the end of a step (FR-042, FR-047)", () => {
     const double = await go(stopped(facts()));
     await answer(double.pending("sync"), ended({ outcome: "unchanged", tip: oid(0xa) }));
     expect(status()).toContain(`The rebase ended. main still points at ${oid(0xa).slice(0, 12)}.`);
+  });
+
+  test("the end names the messages that may be missing first, in one live element", async () => {
+    const DONE = `Rebased main. It moved from ${oid(0xa).slice(0, 12)} to ${oid(0xb).slice(0, 12)}. The reflog keeps the old commits.`;
+    const SAME = `The rebase ended. main still points at ${oid(0xa).slice(0, 12)}.`;
+    const done = { outcome: "done", oldTip: oid(0xa), newTip: oid(0xb) };
+    const cases: [first: Facts, result: Record<string, unknown>, line: string][] = [
+      ...MISSING.map(([n, sentence]): [Facts, Record<string, unknown>, string] => [facts(), { ...done, messagesMaybeMissing: ids(n) }, `${sentence} Check the history. ${DONE}`]),
+      [facts(), { outcome: "unchanged", tip: oid(0xa), messagesMaybeMissing: ids(1) }, `${MISSING[0]![1]} Check the history. ${SAME}`],
+      [facts(), { ...done, messagesMaybeMissing: [] }, DONE],
+      // Without a valid `head-name`, no text names the branch.
+      [facts({ branch: undefined }), { ...done, messagesMaybeMissing: ids(1) }, `${MISSING[0]![1]} Check the history.`],
+    ];
+    for (const [first, result, line] of cases) {
+      const double = await go(stopped(first));
+      await answer(double.pending("sync"), ended(result));
+      expect([...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].map(text).filter((t) => t.includes("Rebased") || t.includes("rebase ended") || t.includes("may be missing"))).toEqual([line]);
+      await unmountAll();
+    }
   });
 
   test("a conflict stop and an Edit stop show no output (FR-042)", async () => {

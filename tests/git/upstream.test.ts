@@ -127,6 +127,11 @@ caseTest(TASK, "FR-041 and FR-043: refusals before any step: no upstream to remo
     // git-config(1) `branch.<name>.remote`: `gone` is no configured remote, so %(upstream) is empty.
     const gone = await reviewed(service, r, { action: "unset-upstream", branch: "refs/heads/held" });
     expect(gone.plan).toEqual({ branch: "refs/heads/held", upstream: "", remote: "gone", merge: "refs/heads/held", remoteMissing: true, chosen: null });
+    // git-config(1) `branch.<name>.remote`: the value can be a URL.
+    git(f, ["config", "branch.held.remote", "ssh://SAMPLE%40example.invalid/r.git"]);
+    const url = await reviewed(service, r, { action: "unset-upstream", branch: "refs/heads/held" });
+    expect(url.plan).toMatchObject({ remote: "ssh://<redacted>%40example.invalid/r.git", remoteMissing: true });
+    git(f, ["config", "branch.held.remote", "gone"]);
     expect(steps(service, from)).toEqual([]);
   });
   expect({ config: config(f), refs: refs(f) }).toEqual(before);

@@ -555,6 +555,15 @@ describe("026 search view: the working-file read (plan.md D5, contract Δ2)", ()
     expect(pane.querySelector("[data-line]")).toBeNull();
   });
 
+  // Control mutation: drop the `event.repeat` check.
+  test("a held Enter on the open match starts one read", async () => {
+    const { reads, last } = await openLast();
+    last().focus();
+    await key(last(), "Enter");
+    for (let i = 0; i < 3; i++) await key(last(), "Enter", { repeat: true });
+    expect(reads()).toHaveLength(3);
+  });
+
   test("a late answer of an older read changes nothing", async () => {
     const { pane, reads, answer, last } = await openLast();
     await click(last());

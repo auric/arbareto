@@ -13,7 +13,7 @@ import { repoPathRefusal } from "../contracts/repo-path";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "../contracts/strict-json";
 import { isWindows, NATIVE } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
-import { RunnerRefusal, type FileToolsRunner, type GitRunner, type SyncRunner, type WslRunner } from "./git-runner";
+import { RunnerRefusal, type FileToolsRunner, type GitRunner, type OpenFolderReply, type OpenTerminalReply, type SyncRunner, type WslRunner } from "./git-runner";
 import { createApprovals } from "./approvals";
 import { commandSource, createCommandLog, recordCalls, type CommandLog } from "./command-log";
 import { createBlameReader, type BlameOptions } from "./blame";
@@ -32,6 +32,7 @@ import { createDictionaries, type DictionaryFetch, type DictionaryTimer } from "
 import { checkUpdate } from "./update-check";
 import catalogFile from "../contracts/dictionaries.json";
 import { Catalog } from "../contracts/dictionaries";
+import { openFolderOf, openTerminalRequest } from "./open-tools";
 import { createCommitReviewer } from "./commit-review";
 import { createComparisonReader, rawRecord } from "./comparison";
 import { getEnvironment } from "./environment";
@@ -46,6 +47,7 @@ import { createHistoryViews } from "./history-view";
 import { createHunkPublisher, hunkApprovals, type HunkPublisherOptions } from "./hunk-publish";
 import { createSessionLog, type DiagnosticCause } from "./log";
 import { createOperationRegistry } from "./operations";
+import { noteProxyEnvironment } from "./proxy-output";
 import { createReadScheduler, type ReadEnd, type RereadTarget } from "./read-scheduler";
 import { createRefsReader, type RefsOutcome } from "./refs";
 import { createRecovery } from "./recovery";
@@ -199,6 +201,8 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
 }
 
 export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, submoduleManageCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, historyHeaderRuns, historyDateRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog(), rebasePlansFolder, rebaseCheckpoint, background }: SessionOptions) {
+  // A Windows Git gets the environment of this service. A WSL Git reads the distro environment, which the service does not know (027 contract gap G3).
+  noteProxyEnvironment(environment);
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
@@ -394,6 +398,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       comparisons.release(workspace.repositoryId);
       reviews.release(workspace.repositoryId);
       submoduleReviews.release(workspace.repositoryId);
+      submoduleReads.release(workspace.repositoryId);
       syncs.release(workspace.repositoryId);
       approvals.release(workspace.repositoryId);
       workbench.release(workspace.repositoryId);
@@ -982,6 +987,34 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         (error: unknown) => void finish(error instanceof RunnerRefusal ? error.code : "GIT_FAILED"),
       );
     ask(path, parent);
+  };
+
+  // Feature 018 contract Δ1, spec FR-010 and FR-016: no trust check, no Git process, and no command log record.
+  const openTool = (request: { requestId: string; operation: "openTerminal" | "openRepositoryFolder" }, folder: string, ask: () => Promise<OpenTerminalReply | OpenFolderReply>) => {
+    const { operationId } = registry.start(request.operation, request.requestId);
+    registry.apply(operationId, { type: "valid-read" });
+    const finish = (code: ErrorCode | null, result?: unknown) => {
+      if (registry.get(operationId)?.state === "cancel-requested") return registry.apply(operationId, { type: "processes-stopped" });
+      registry.apply(operationId, code === null ? { type: "read-complete", result: "succeeded" } : { type: "read-complete", result: "failed", code }, result);
+    };
+    ask().then(
+      (reply) => {
+        if (reply.result === "started") return void finish(null);
+        if (reply.result === "folderMissing") return void finish("FOLDER_MISSING", { path: folder });
+        if (reply.result === "folderRefused") return void finish("FOLDER_REFUSED", "program" in reply ? { path: folder, program: reply.program } : { path: folder });
+        const { result, ...facts } = reply;
+        finish(result === "programMissing" ? "PROGRAM_MISSING" : "START_FAILED", facts);
+      },
+      // The start can have run without its reply, so the outcome is unknown.
+      (error: unknown) => finish(error instanceof RunnerRefusal ? error.code : "STATE_UNKNOWN"),
+    );
+  };
+  const openTerminal: Handler<"openTerminal"> = (request) => {
+    const w = workspaceOf(request.repositoryId);
+    if (installationOf(w) === null) return reject(request.requestId, gitCode());
+    const target = openTerminalRequest(w);
+    if (target === null) return reject(request.requestId, "UNKNOWN_TARGET");
+    openTool(request, target.folder, () => runner.openTerminal(target));
   };
 
   // Feature 013 contract Δ1: an unknown repository gives UNKNOWN_TARGET before any operation, as `revealPath` does.
@@ -1887,6 +1920,11 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       registry.apply(operationId, { type: "valid-read" });
       commandLog.clear();
       registry.apply(operationId, { type: "read-complete", result: "succeeded" }, { cleared: true });
+    },
+    openTerminal,
+    openRepositoryFolder: (request) => {
+      const folder = openFolderOf(workspaceOf(request.repositoryId));
+      openTool(request, folder, () => runner.openFolder({ folder }));
     },
     readCommitIdentity,
     readEarlierMessages,

@@ -23,6 +23,8 @@ import {
   type SaveCloseReply as SaveCloseReplySchema,
   type SaveOpenReply as SaveOpenReplySchema,
   type SaveWriteReply as SaveWriteReplySchema,
+  type OpenFolderReply as OpenFolderReplySchema,
+  type OpenTerminalReply as OpenTerminalReplySchema,
   type ShellOpenReply as ShellOpenReplySchema,
   type FileMoveReply as FileMoveReplySchema,
   type KeyFilesReply as KeyFilesReplySchema,
@@ -220,6 +222,11 @@ type ReplyOf<S extends z.ZodType> = DistributiveOmit<z.infer<S>, "type" | "callI
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 export type ShellOpenRequest = FrameOf<"shellOpen">;
 export type ShellOpenResult = ReplyOf<typeof ShellOpenReplySchema>;
+// Feature 018 contract Δ2.
+export type OpenTerminalRequest = FrameOf<"openTerminal">;
+export type OpenTerminalReply = ReplyOf<typeof OpenTerminalReplySchema>;
+export type OpenFolderRequest = FrameOf<"openFolder">;
+export type OpenFolderReply = ReplyOf<typeof OpenFolderReplySchema>;
 export type SaveOpenRequest = FrameOf<"saveOpen">;
 export type SaveOpenResult = ReplyOf<typeof SaveOpenReplySchema>;
 export type SaveWriteRequest = FrameOf<"saveWrite">;
@@ -323,6 +330,9 @@ export type TerminalReply = { result: "started" } | PuttyFailed;
 // T093: an abort of `signal` sends `cancel` for `saveOpen`, which stops the layout walk with no reply (contract §6 "Walks").
 export interface FileToolsRunner {
   shellOpen(request: ShellOpenRequest): Promise<ShellOpenResult>;
+  // Feature 018 contract Δ2: the shell starts the program or Explorer and replies at once. No operation ID and no cancel.
+  openTerminal(request: OpenTerminalRequest): Promise<OpenTerminalReply>;
+  openFolder(request: OpenFolderRequest): Promise<OpenFolderReply>;
   saveOpen(request: SaveOpenRequest, signal: AbortSignal): Promise<SaveOpenResult | WalkStop>;
   saveWrite(request: SaveWriteRequest): Promise<SaveWriteResult>;
   saveClose(request: SaveCloseRequest): Promise<SaveCloseResult>;
@@ -678,7 +688,7 @@ export function checkTrust(request: TrustRequest): void {
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
 export function checkSyncRequest(
-  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove" | "keyFiles" | "networkFacts",
+  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove" | "keyFiles" | "networkFacts" | "openTerminal" | "openFolder",
   request: object,
 ): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);

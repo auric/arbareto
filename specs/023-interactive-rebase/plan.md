@@ -111,7 +111,7 @@ tests/              contracts/rebase-*.test.ts(x), git/interactive-rebase-*.test
 - `reviewWorkbench` gains the action `interactive-rebase` {base, digest, rows: {oid, action}[], messages: {oid, text}[], rebaseMerges, confirmPublished}. `action` is one of `pick`, `reword`, `edit`, `squash`, `fixup`, `fixup-c`, `drop`. `text` is a `CommitMessage` (`COMMIT_MESSAGE_BYTES`, `limits.ts:18`) without NUL.
 - `WORKBENCH_ACTIONS` (`channel.ts:979`) and `WORKBENCH_STARTED_ACTIONS` gain `interactive-rebase`. The phase `interactive-rebase` has no counter.
 - `reviewSync` and `sync` keep `continue`, `skip`, and `abort`. New `SYNC_UNAVAILABLE` reasons: `rebase-plan-missing`, `unstaged-changes`.
-- `readWorkspace` gains `rebase` (only while the state is `rebasing`): {kind: `conflict` or `edit` or `stopped`, stopped: {oid, title} or null, step: {n, m} or null, own: boolean, planPresent: boolean}.
+- `readWorkspace` gains `rebase` (only while the state is `rebasing`): {kind: `conflict` or `edit` or `stopped`, stopped: {oid, title} or null, step: {n, m} or null, own: boolean, planPresent: boolean, branch?: a full `refs/heads/` name}. `branch` comes from `head-name`. It is absent for a detached start and for a name that is not valid.
 - Run results: {outcome: `done`, oldTip, newTip}, {outcome: `unchanged`, tip}, {outcome: `stopped`, rebase, tail}, {outcome: `not-started`, tail}, or `STALE_REVIEW` reason `range-changed` (D8).
 - New bounds in `limits.ts`: `INTERACTIVE_REBASE_COMMITS` = 1,000; `REBASE_RANGE_BYTES` = 4 MiB (the encoded range result); `REBASE_STATE_LINE_BYTES` = 1 KiB (`head-name`, `onto`, `orig-head`, `amend`, `msgnum`, `end`, marker); `done` and the backup use `SYNC_REBASE_TODO_BYTES` (`limits.ts:146`); `REBASE_PLAN_BYTES` = 8 MiB (all plan files).
 
@@ -229,7 +229,7 @@ Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 
 ### D10 Edit-stop staging (FR-043)
 
-- The staging refusals at `file-publish.ts:261` and `hunk-publish.ts:348` and `:1050` allow the state `rebasing` when the D8 kind is `edit`. The kind is part of the staging bound, so a change of kind gives a stale result.
+- The staging refusals of `file-publish.ts`, `hunk-publish.ts`, and `multi-publish.ts` allow the state `rebasing` when the D8 kind is `edit`. The kind is part of the staging bound, so a change of kind gives a stale result.
 - `commit.ts:137` keeps `OPERATION_IN_PROGRESS`. The Commit view shows the FR-043 reason on Commit and Amend last commit.
 - Discard (008) and the History file actions (012) stay refused during every rebase.
 

@@ -42,6 +42,7 @@ describe("Add form (FR-007, FR-011, FR-012)", () => {
     await click(tool("Add remote"));
     expect(text(page())).toContain("Arbareto does not fetch the new remote. Select Fetch to get its branches.");
     expect(buttons("Cancel", page()).length).toBe(1);
+    expect([...page().querySelectorAll('[data-slot="remote-form"] button')].map((b) => text(b))).toEqual(["Cancel", "Add"]);
     const pending = await submitAddFromOpen(double, "backup", "https://git.example.invalid/b.git");
     expect(pending!.args[1]).toEqual({ action: "remote-change", change: { kind: "add", name: "backup", url: "https://git.example.invalid/b.git" } });
     await answer(pending, reviewed(plan("add", "backup")));
@@ -348,6 +349,28 @@ describe("Prune (FR-018 to FR-022)", () => {
     expect(double.of("cancel")[0]!.args[0]).toEqual({ operationId: fixtureId(9) });
     await answer(call, { requestId: "r", state: "canceled", result: { action: "prune-check" } });
     expect(text(page())).toContain("The check stopped. No branch is deleted.");
+  });
+
+  const OTHER = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+  test("a prune review that ends after another repository opened starts no check there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool("Prune…"));
+    const review = double.pending("reviewSync");
+    await mounted.rerender({ target: OTHER });
+    await answer(review, succeeded({ action: "prune-check", plan: { remotes: ["origin"] }, syncReviewToken: fixtureId(0x55) }));
+    expect(double.of("sync").length).toBe(0);
+    expect(text(page())).not.toContain("Checking origin…");
+  });
+
+  test("a prune check that ends after another repository opened asks nothing there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    const call = await check(double);
+    await mounted.rerender({ target: OTHER });
+    await answer(call, succeeded({ action: "prune-check", prune: { state: "ready", planId: fixtureId(0x56), candidates: [{ shortName: "origin/old" }] } }));
+    expect(dialog() === null).toBe(true);
+    expect(text(page())).not.toContain("origin/old");
   });
 
   const RESULTS: [string, unknown, string[]][] = [

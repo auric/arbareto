@@ -8,8 +8,8 @@ These deltas extend 001 contracts/operations.md. Section numbers there stay vali
 |---|---|---|
 | `readCommandLog` | `{ after: integer ≥ 0 }` | `{ records: CommandRecord[] (newest first), cut: boolean, firstSequence, lastSequence }` (data-model §1) |
 | `clearCommandLog` | `{}` | `{ cleared: true }` |
-| `openTerminal` | envelope `repositoryId` | `started`, or refusal `PROGRAM_MISSING { program, searched }`, `FOLDER_MISSING { path }`, `START_FAILED { program, code }` |
-| `openRepositoryFolder` | envelope `repositoryId` | `started`, or refusal `FOLDER_MISSING`, `START_FAILED` |
+| `openTerminal` | envelope `repositoryId` | `started`, or refusal `PROGRAM_MISSING { program, searched }`, `FOLDER_MISSING { path }`, `FOLDER_REFUSED { path, program }`, `START_FAILED { program, code }` |
+| `openRepositoryFolder` | envelope `repositoryId` | `started`, or refusal `FOLDER_MISSING { path }`, `FOLDER_REFUSED { path }`, `START_FAILED { code }` |
 | `reviewPullRequest` | envelope `repositoryId`, `{ branch: string }` | data-model §3, without the opened URL side effect |
 
 `branch` is a local branch name that `git check-ref-format --branch` accepts. The service reads `refs/heads/<branch>` only. The service never answers `DETACHED`, because the request always names a branch. The Repository menu gives `DETACHED` from the HEAD state that it shows, and sends no request. The push destination, and so the answer for `matching` and for a remote-tracking reference that no fetch refspec maps, follows the Push panel.
@@ -25,9 +25,12 @@ Note 2026-12-11: the `readCommandLog` result has a bound of 8 MiB (8,388,608 byt
 
 ## Δ2 Service process requests (service → shell)
 
-- `openTerminal { callId, folder, kind: "windows" | "wsl", gitRoot?: string, distro?: string, linuxPath?: string }`. Reply: `{ result: "started" } | { result: "programMissing", program, searched } | { result: "folderMissing" } | { result: "startFailed", program, code }`.
-- `openFolder { callId, folder }`. Reply: `{ result: "started" } | { result: "folderMissing" } | { result: "startFailed", code }`.
+- `openTerminal { callId, folder, kind: "windows" | "wsl", distro?: string, linuxPath?: string }`. Reply: `{ result: "started" } | { result: "programMissing", program, searched } | { result: "folderMissing" } | { result: "folderRefused", program } | { result: "startFailed", program, code }`.
+- `openFolder { callId, folder }`. Reply: `{ result: "started" } | { result: "folderMissing" } | { result: "folderRefused" } | { result: "startFailed", code }`.
 - The shell reads the `terminal` setting itself. The request never names a program.
+- The shell derives the Git root from the Git file that the user selected at registration. The request never gives it.
+- `openTerminal` gives `folderRefused` when a program can read the WSL name or path as another command (research R2). `program` is `wt.exe` when another terminal can open the folder, and `wsl.exe` when no choice can.
+- `openFolder` gives `folderRefused` when Explorer shows a system view for the folder, not its files (research R3).
 
 ## Δ3 Shell commands (renderer → shell)
 
@@ -38,9 +41,9 @@ Note 2026-12-11: the `readCommandLog` result has a bound of 8 MiB (8,388,608 byt
 | `checkForUpdate` | `{}` | data-model §4 |
 | `readUpdateStatus` | `{}` | data-model §4 |
 | `readToolSettings` | `{}` | data-model §2 |
-| `setTerminal` | `{ terminal }` | `{ ok: true }` or `INVALID_REQUEST` |
+| `setTerminal` | `{ terminal }` | `{ ok: true }` or `INVALID_REQUEST`, `SETTINGS_NOT_SAVED` |
 | `setFonts` | `{ uiSize, codeSize, codeFont }` | `{ ok: true }` or `FONT_NAME_CHARACTER { character }`, `FONT_NAME_LENGTH`, `FONT_NAME_SPACE`, `INVALID_REQUEST` |
-| `setUpdateCheck` | `{ enabled: boolean }` | `{ ok: true }` or `UNAVAILABLE_LOCAL_BUILD` |
+| `setUpdateCheck` | `{ enabled: boolean }` | `{ ok: true }` or `UNAVAILABLE_LOCAL_BUILD`, `SETTINGS_NOT_SAVED` |
 | `openReleaseLink` | adds target `tag` with `version` | 007 contract result |
 
 Note 2026-12-11: `saveTextFile` gets its own shell request bound, `SAVE_TEXT_REQUEST_BYTES = 6 × 8 MiB + 2 MiB` (52,428,800 bytes). Done 2026-12-12 (commit fd5daf66): the shell checks a `saveTextFile` body against this bound before the parse. Every other request body keeps `PUBLIC_REQUEST_BYTES` (2 MiB).
@@ -67,7 +70,7 @@ Note 2026-12-11: the service operation is `checkForUpdate` (the saveFiles patter
 
 ## Δ6 `http.proxy` in Git settings
 
-Key on page Advanced, kind string. Read-only reason `credentials-in-value` and save refusal `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }` when the value holds an `@`. Each `@` counts as user information, also after a `/` and in a malformed URL. The view redacts from the start of the authority through the last `@`. A value without a scheme and `://` starts with its authority (Git `Documentation/config/http.adoc`). The rule also refuses one valid form: a SOCKS socket path with an `@`. The save refusal comes before any Git process.
+Key on page Advanced, kind string. Read-only reason `credentials-in-value` and save refusal `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }` when the value holds an `@`, `%40`, or `%2540` (amended 2026-12-22). Each of them counts as user information, also after a `/` and in a malformed URL. Git decodes `user:password%40host` and signs in with it. `%2540` directly after `[` and an IPv6 address starts the zone 40, so it does not count. The view redacts from the start of the authority up to the last of them. A value without a scheme and `://` starts with its authority (Git `Documentation/config/http.adoc`). The rule also refuses one valid form: a SOCKS socket path with an `@`. The save refusal comes before any Git process.
 
 ## Δ7 Earlier contract note
 

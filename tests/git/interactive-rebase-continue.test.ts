@@ -257,6 +257,23 @@ describe("Edit-stop staging (plan.md D10, FR-043)", () => {
     TIMEOUT_MS,
   );
 
+  // Checkpoint 5 is after the first compare of the stop kind, so only the compare under the index lock sees the change.
+  caseTest("T062", "a kind change during the stage of a file set gives STALE_SELECTION and keeps the index", SHELL, () => {
+    let amend: string | null = null;
+    return withService({ name: "f023-edit-sets-lock", hunkCheckpoint: ({ step }) => void (step === 5 && amend !== null && rmSync(amend)) }, async (service) => {
+      const t = twin("sets-lock", FOLDERS, withSource);
+      const [a, b, c, d] = t.ids as [string, string, string, string];
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "pick" }, { oid: b, action: "pick" }, { oid: c, action: "pick" }, { oid: d, action: "edit" }]))).toBe("edit");
+      changeFiles(t.app);
+      const index = staged(t.app);
+      const { repositoryId } = await service.register(t.app);
+      amend = join(gitText(t.app, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]).trim(), "amend");
+      expect(outcome(await sendSet(service, repositoryId, { direction: "stage", kind: "selected", paths: ["a.txt", "b.txt"] }))).toEqual({ state: "failed", code: "STALE_SELECTION" });
+      expect(existsSync(amend)).toBe(false);
+      expect(staged(t.app)).toBe(index);
+    });
+  }, TIMEOUT_MS);
+
   // Plan.md D10: the kind is part of the staging bound. Without `rebase-merge/amend`, the D8 kind is `stopped`.
   caseTest(TASK, "a kind change between the selection and the stage gives STALE_SELECTION", SHELL, () =>
     withService({ name: "f023-edit-kind" }, async (service) => {
@@ -365,7 +382,7 @@ describe("Continue and Skip outcomes of an own rebase (plan.md D8, T059)", () =>
         state: "failed-with-effects",
         code: "FAILED_WITH_EFFECTS",
         outcome: "stopped",
-        rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true },
+        rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true, branch: "refs/heads/main" },
         integration: undefined,
       });
       expect(readdirSync(service.runner.rebasePlans).length).toBe(1);

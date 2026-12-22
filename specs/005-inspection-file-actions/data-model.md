@@ -182,6 +182,7 @@ Each section names its source. Field names are contract names. "001 data-model �
   - `not-located`: the same failure for a moved gitlink (plan D20 rule 2). An unlisted moved gitlink also gets this state. It has no stage-0 gitlink entry in the snapshot index (check 3). Check 3 maps to `not-located` on purpose (orchestrator decision 2026-11-04). Then the status and the index of one snapshot disagree. Such a snapshot refuses the same way, and the next refresh reads again.
   - `checked`: `modified` (a `1`, `2`, or `u` record in the submodule status) and `untracked` (a `?` record).
   - `unchecked`: `reason` is `programs`, or `failed` with the error code.
+  - Amended (2026-12-22, 004 T188): a `checked` or `unchecked` entry of a moved gitlink also holds `relation` and `recorded`. `relation` is `ahead`, `not-ahead`, or `unknown` (contract Δ3 step 4). `recorded` is the index object ID that the answer is for. No other entry holds them.
 - `limited`: the count of gitlinks and unlisted moved gitlinks that have no entry on any page. Each page of one snapshot gives the same value.
 - `next`: the next page, an integer from 1 to 15, or null on the last page. The renderer follows only `next` and the page cycle rule (contract Δ3 "Page cycle"). It never infers a later page from the entry count.
 - `extraRows`: the entries of this page with `checked`, `modified` or `untracked` true, and no record in the parent status. The renderer lists them in Changes (spec FR-075).

@@ -1,0 +1,5 @@
+{
+  "schema": "service-envelope",
+  "text": "{\"version\":1,\"sessionId\":\"0f0f0f0f-0000-4000-8000-000000000001\",\"requestId\":\"0f0f0f0f-0000-4000-8000-000000000001\",\"operation\":\"openRepositoryFolder\",\"repositoryId\":\"0f0f0f0f-0000-4000-8000-000000000001\",\"payload\":{}}",
+  "expected": "valid"
+}

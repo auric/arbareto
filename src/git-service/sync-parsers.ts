@@ -7,6 +7,7 @@
 import { isUtf8 } from "node:buffer";
 import { FETCH_FLAGS } from "../contracts/envelope";
 import { SYNC_FETCH_LISTED_REFS } from "../contracts/limits";
+import { redactUrlUserInfo } from "../contracts/submodules";
 import { isObjectId, type ObjectFormat } from "./commands";
 import { type ConfigEntry, parseMaybeBool } from "./trust";
 
@@ -103,7 +104,7 @@ function pushLine(flag: string, rest: string): PushLine | null {
   const tail = rest.slice(end);
   if (tail !== "" && !(tail.startsWith(" (") && tail.endsWith(")"))) return null;
   const status = flag === "!" ? REFUSED.get(rest.slice(0, end)) : PUSHED.get(flag);
-  return status === undefined ? null : { status, reasonText: tail === "" ? null : tail.slice(2, -1) };
+  return status === undefined ? null : { status, reasonText: tail === "" ? null : redactUrlUserInfo(tail.slice(2, -1)) };
 }
 
 // `refspec` is `<from>:<to>` as the push argv holds it. Exactly one status line must carry it or `alias`.
@@ -350,7 +351,7 @@ export function parsePushRecord(stdout: Uint8Array, branch: string, objectFormat
 export interface PushDestination {
   remote: string;
   ref: string;
-  // Null gives `no-lease` for Force push with lease (plan.md D5).
+  // Null refuses Force push with lease (plan.md D5).
   trackingRef: string | null;
   source: "remote-push-refspec" | "push-default-upstream" | "push-default-branch" | "push-default-triangular";
 }
@@ -456,6 +457,10 @@ function stopsGit({ key, value }: ConfigValue): boolean {
 export function invalidRemoteValue(config: readonly ConfigValue[]): boolean {
   return config.some(stopsGit);
 }
+
+// remote.c `set_merge` gives a branch no upstream without `branch.<name>.remote` or `branch.<name>.merge`.
+// An empty `%(upstream)` alone does not prove this: Git also prints it when no fetch refspec maps the upstream.
+export const hasNoUpstream = (config: readonly ConfigValue[], branch: string): boolean => ["remote", "merge"].some((name) => !config.some((e) => e.key === `branch.${branch}.${name}`));
 
 export function decidePushDestination(record: PushRecord, remotes: readonly string[], config: readonly ConfigValue[]): PushDecision {
   if (invalidRemoteValue(config) || autoSetupRemote(config) === null) return { kind: "refused", reason: "invalid-config" };

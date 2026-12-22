@@ -358,6 +358,8 @@ describe("host lines (contract Δ12, plan.md D13, spec FR-079)", () => {
     ["svn://host.xz/repo", "windows", UNKNOWN],
     ["SSH://host.xz/repo", "windows", UNKNOWN],
     ["https://h%61st.xz/repo", "windows", UNKNOWN],
+    // `ssh` gets the text with the `%`, and a token can stand in front of `%40`.
+    ["SAMPLE%40host.xz:repo", "windows", UNKNOWN],
     ["https://host.xz", "windows", UNKNOWN],
     ["rsync://host.xz/repo", "windows", UNKNOWN],
     ["ssh://host.xz:abc/repo", "windows", host("host.xz:abc")],

@@ -183,6 +183,16 @@ describe("T014 redaction and cuts (FR-003, FR-007, SC-002)", () => {
     expect(s.log.read(0).records[2]!.arguments[3]).toBe("https://<redacted>@example.invalid/r.git");
   });
 
+  test("a URL with an escaped `@`, alone or inside an argument, never enters a record", async () => {
+    const s = setup();
+    await s.runner.run(call(["remote", "add", "--", "origin", "ssh://SAMPLE%40example.invalid/r.git", "https://u:SAMPLE%40example.invalid/r.git"]));
+    await s.runner.run(call(["-c", "url.ssh://SAMPLE%40example.invalid/.insteadOf=https://u:SAMPLE%2540example.invalid/", "fetch"]));
+    expect(s.log.read(0).records.map((r) => r.arguments)).toEqual([
+      ["-c", "url.ssh://<redacted>%40example.invalid/.insteadOf=https://<redacted>%2540example.invalid/", "fetch"],
+      ["remote", "add", "--", "origin", "ssh://<redacted>%40example.invalid/r.git", "https://<redacted>%40example.invalid/r.git"],
+    ]);
+  });
+
   test("redaction comes before the cut: a password longer than the cut stays hidden", async () => {
     const s = setup();
     const long = `https://u:secretpw${"x".repeat(1100)}@example.invalid/r`;

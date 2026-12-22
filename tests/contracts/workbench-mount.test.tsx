@@ -592,6 +592,28 @@ describe("submodule update mount", () => {
     });
   });
 
+  for (const name of ["Keyboard shortcuts", "About Arbareto"])
+    test(`UX19: a canceled update leaves the focus in the open ${name} dialog`, async () => {
+      await sized(1600, 900, async () => {
+        const environment = { buildIdentity: { version: "0.1.0", commit: "c".repeat(40), channel: "local" }, platformScope: "qualification-target", detectedVersion: "2.55.0.windows.3", minimumVersion: "2.55.0.windows.3", qualification: "unverified", markers: [], damagedMarkers: [] } as unknown as Environment;
+        const double = await mount(succeeded(REGISTRATION), environment);
+        await serveHistory(double);
+        await resolve(double.pending("readWorkspace"), succeeded(snapshot(NOTICE)));
+        await act(async () => document.querySelector<HTMLElement>("[data-submodules-update]")!.click());
+        await settle();
+        await resolve(latest(double, "reviewSubmodules"), succeeded(REVIEW()));
+        const update = latest(double, "updateSubmodules");
+        await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Help")!.click());
+        await settle();
+        await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((e) => e.textContent === name)!.click());
+        await settle();
+        const focused = document.activeElement;
+        expect(dialog()!.contains(focused)).toBe(true);
+        await resolve(update, { requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "canceled", result: {} });
+        expect(document.activeElement === focused).toBe(true);
+      });
+    });
+
   test("a failed review shows its code in the status bar and opens no dialog", async () => {
     const double = await mount(succeeded(REGISTRATION));
     await resolve(double.pending("readWorkspace"), succeeded(snapshot(NOTICE)));
@@ -885,7 +907,8 @@ describe("history selection", () => {
     await settle();
     await serveHistory(double, [second]);
     expect(document.querySelector('section[aria-label="Dock"]')!.textContent).toContain("Commit 2222");
-  });
+    // The case answers the history reads four times in the full Workbench. It takes up to 5.5 s on a busy computer, above the 5 s Bun default.
+  }, 30_000);
 });
 
 describe("repository menu", () => {
@@ -1151,14 +1174,14 @@ describe("pane scrolling", () => {
     });
   }
 
-  test("at 720x480 compact with one band row, the file band takes the reduced pane minimum, and the tray keeps two message lines", async () => {
+  test("at 720x480 compact with one band row, the file band holds three file rows, and the tray keeps two message lines", async () => {
     await sized(720, 480, async () => {
       const double = await mount(succeeded(REGISTRATION));
       await serveHistory(double);
       await resolve(double.pending("readWorkspace"), succeeded(snapshot({ entries: [changeEntry("a.txt")], entryCount: 1, submoduleNotice: { count: 1, paths: ["s"], filter: "applied" } })));
       await openCommitView();
       const rows = commitGrid().style.gridTemplateRows.split(/\s+(?![^(]*\))/);
-      expect(rows).toEqual(["58px", "0", "minmax(0px, 1fr)", "0", "85px"]);
+      expect(rows).toEqual(["146px", "0", "minmax(0px, 1fr)", "0", "85px"]);
       const tray = document.querySelector<HTMLElement>(`${COMMIT_VIEW} [data-section="composer"]`)!.firstElementChild as HTMLElement;
       expect(tray.style.gridTemplateRows).toBe("auto minmax(calc(2 * var(--leading-ui) + 10px), 1fr) auto");
     });
@@ -1261,7 +1284,8 @@ describe("single view", () => {
     } finally {
       mark.mockRestore();
     }
-  });
+    // The case selects three rows in the full Workbench. It takes up to 6.9 s on a busy computer, above the 5 s Bun default.
+  }, 30_000);
 
   test("F6 moves from the header to the references sidebar, then to the history list, and wraps", async () => {
     await opened();
@@ -1348,6 +1372,7 @@ describe("Select Git result", () => {
     const responses = [
       { requestId: crypto.randomUUID(), state: "canceled" },
       { requestId: crypto.randomUUID(), state: "rejected", code: "GIT_UNAVAILABLE", result: { minimumVersion: "2.55.0.windows.3" } },
+      { requestId: crypto.randomUUID(), state: "failed", code: "GIT_UNSUPPORTED", result: { detectedVersion: "2.47.1.windows.2", minimumVersion: "2.55.0.windows.3" } },
     ];
     const double = bridgeDouble();
     const host = document.body.appendChild(document.createElement("div"));
@@ -1384,6 +1409,9 @@ describe("Select Git result", () => {
     expect(status()).toContain("Select Git did not complete: GIT_UNAVAILABLE");
     // B4-5: a text that ends in a code has no final period (plan.md "Status and fallback texts").
     expect(status()).not.toContain("GIT_UNAVAILABLE.");
+    // 001 T443: the Git menu names both versions, as the boot view does.
+    await choose();
+    expect(status()).toContain("This Git is version 2.47.1.windows.2. Arbareto needs 2.55.0.windows.3 or later. Update Git, then select it again.");
   });
 });
 
@@ -1487,8 +1515,8 @@ describe("menus", () => {
     const menu = await openMenu("Repository");
     const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const label = (e: HTMLElement) => [...e.childNodes].filter((n) => !(n instanceof HTMLElement && n.dataset.slot === "menubar-shortcut")).map((n) => n.textContent).join("").trim();
-    // Feature 003 plan.md D12 adds Clone… and Settings…. Feature 005 spec FR-034 adds the ignore editor items. Feature 025 plan.md D1 adds the two submodule items.
-    expect(items.map(label)).toEqual(["Open folder…", "Recent repositories", "Clone…", "Select Git", "Settings…", "Update submodules", "Add submodule…", "Synchronize submodule URLs…", "Edit .gitignore", "Edit info/exclude"]);
+    // Feature 003 plan.md D12 adds Clone… and Settings…. Feature 005 spec FR-034 adds the ignore editor items. Feature 025 plan.md D1 adds the two submodule items. Feature 018 plan.md D5 adds Open terminal and Open in Explorer.
+    expect(items.map(label)).toEqual(["Open folder…", "Recent repositories", "Clone…", "Select Git", "Settings…", "Update submodules", "Add submodule…", "Synchronize submodule URLs…", "Edit .gitignore", "Edit info/exclude", "Open terminal", "Open in Explorer"]);
     const keys = [...menu.querySelectorAll<HTMLElement>('[data-slot="menubar-shortcut"]')];
     expect(keys.map((k) => k.textContent)).toEqual(["Ctrl+O", "Ctrl+R"]);
     for (const k of keys) expect(k.className.split(/\s+/)).toEqual(expect.arrayContaining(["ml-auto", "whitespace-nowrap", "text-muted-text"]));

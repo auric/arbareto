@@ -97,6 +97,23 @@ describe("refspec and URL rules (research.md R1, R2, R5)", () => {
     expect(urlRefusal("https://example.invalid/a:b@c")).toBeNull();
   });
 
+  // Controls: read the user information only up to a raw `@`; drop `%3A` from the password check; count `%3A` for every scheme; keep the slashes after `https://`.
+  test("an escaped `@` or `:` hides no password, and a valid host or IPv6 zone passes", () => {
+    for (const url of [
+      "ssh://user:SAMPLE%40example.invalid/r.git",
+      "ssh://user%3ASAMPLE%40example.invalid/r.git",
+      "ssh://user%3aSAMPLE@example.invalid/r.git",
+      "https://user:SAMPLE%40example.invalid/r.git",
+      "https::https://user:SAMPLE%40example.invalid/r.git",
+      "ssh://user:SAM/PLE@[example.invalid]/r.git",
+      "https:///user:SAMPLE@example.invalid/r.git",
+      "http:///\\user:SAMPLE@example.invalid/r.git",
+    ])
+      expect({ url, refusal: urlRefusal(url) }).toEqual({ url, refusal: "credentials-in-url" });
+    for (const url of ["ssh://user%40example.invalid/r.git", "ssh://user@[fe80::1%2540]:22/r.git", "https://[fe80::1%2540]:8443/r.git", "ssh://[fe80::1%25eth0]:22/r.git", "https://12%37.0.0.1:8443/r.git", "https://example.invalid:8443/a%40b", "https:///example.invalid:8443/a@b", "https://user%3Aname@example.invalid/r.git"])
+      expect({ url, refusal: urlRefusal(url) }).toEqual({ url, refusal: null });
+  });
+
   test("names overlap by one slash step either way (spec FR-012)", () => {
     expect([overlaps(["a"], "a/b"), overlaps(["x/y"], "x"), overlaps(["a"], "ab"), overlaps(["a/b"], "a/c")]).toEqual([true, true, false, false]);
   });

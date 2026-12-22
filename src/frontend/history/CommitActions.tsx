@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { Alert02Icon, ArrowTurnBackwardIcon, Bookmark01Icon, BookmarkRemove01Icon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, GitCompareIcon, NextIcon, Search01Icon, StopCircleIcon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, Undo03Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowTurnBackwardIcon, Bookmark01Icon, BookmarkRemove01Icon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, GitCompareIcon, NextIcon, Search01Icon, StopCircleIcon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, Undo02Icon, Undo03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { BisectState, WorkspaceSnapshot } from "../../contracts/envelope";
@@ -22,9 +22,9 @@ import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { CompareRequest } from "../state/history-view";
-import { AT_COMMIT, CLOSE_NAMES, CMP, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_FIND, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, MENU_NAME, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
+import { AT_COMMIT, CLOSE_NAMES, CMP, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_FIND, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, ITEM_UNDO, MENU_NAME, NO_PARENT, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
 import { BUTTON, ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
 import { branchName } from "./HistoryView";
 
@@ -46,7 +46,7 @@ type Mark = "bad" | "good" | "skip";
 
 type Overlay =
   | { kind: "tag"; anchor: Element | null; oid: string; name: string; annotated: boolean; message: string; signs: Signs | null; error: string | null }
-  | { kind: "reset"; anchor: Element | null; oid: string; mode: Mode; plan: ResetPlan | null; token: string | null; error: string | null; inTheWay: { paths: string[]; more: number } | null }
+  | { kind: "reset"; anchor: Element | null; oid: string; undo: string | null; mode: Mode; plan: ResetPlan | null; token: string | null; error: string | null; inTheWay: { paths: string[]; more: number } | null }
   | { kind: "hard"; anchor: Element | null; oid: string; plan: ResetPlan; token: string }
   | { kind: "pick"; action: PickAction; anchor: Element | null; oid: string; mainline: number | null; parents: Parent[]; branch: string | null; token: string | null; pending: boolean; error: string | null; note: string | null }
   | { kind: "bisect-start"; anchor: Element | null; oid: string; mark: "bad" | "good"; error: string | null }
@@ -101,7 +101,7 @@ const MARK_ICON = { bad: ThumbsDownIcon, good: ThumbsUpIcon, skip: NextIcon } as
 
 /** The menu, the popovers, and the Hard dialog of a History commit row. */
 export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, bisect, askTrust, findInFiles, compare }: CommitActionsOptions) {
-  const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; merge: boolean; pointerX: number | null } | null>(null);
+  const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; parents: readonly string[]; pointerX: number | null } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
   const seq = useRef(0);
@@ -120,8 +120,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   const listOf = (anchor: Element | null) => (anchor?.closest<HTMLElement>('[role="listbox"]') ?? null) as HTMLElement | null;
 
   async function review(payload: Payload): Promise<BridgeResponse | null> {
-    const t = target();
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    return reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
   }
   /** Reviews `payload` and applies the newest response only. */
   async function reviewLatest(payload: Payload, apply: (response: BridgeResponse) => void) {
@@ -217,8 +216,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
         item(ITEM_BRANCH, GitBranchIcon, r.branch, () => branches.create(m.oid, m.anchor, true), { aria: KEYS.createBranch.aria, text: KEYS.createBranch.text }),
         item(ITEM_TAG, Tag01Icon, r.tag, () => startTag(m.oid, m.anchor)),
       ],
-      [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.merge)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.merge))],
-      [item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor))],
+      [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.parents.length >= 2)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.parents.length >= 2))],
+      [...undoItem(m, item, r.reset), item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor))],
       // Feature 024 spec FR-011 (tasks.md T092): no Bisect group on a stash row.
       ...(bisect === undefined || bisect.fact === null || stashRow ? [] : [bisectGroup(m, item, { ...bisect, fact: bisect.fact })]),
       ...compareGroup,
@@ -228,6 +227,13 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       // Mockup board 09: the stash group follows the 010 items.
       ...(stashRow ? [stash] : []),
     ];
+  }
+
+  /** UX18: the item shows only on the commit that HEAD names. */
+  function undoItem(m: NonNullable<typeof menu>, item: (label: string, icon: IconSvgElement, reason: string | null, start: () => void) => ActionItem, reset: string | null): ActionItem[] {
+    if (head === null || head.state === "unborn" || head.oid !== m.oid) return [];
+    const parent = m.parents[0];
+    return [item(ITEM_UNDO, Undo02Icon, reset ?? (parent === undefined ? NO_PARENT : null), () => startReset(parent!, m.anchor, "soft", m.oid))];
   }
 
   // ---- Bisect (feature 024 plan.md D7, D8) ----
@@ -319,7 +325,10 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       const inTheWay = response.code === "UNTRACKED_IN_WAY" && Array.isArray(r.paths) ? { paths: r.paths.filter((p): p is string => typeof p === "string"), more: typeof r.more === "number" ? r.more : 0 } : null;
       setOverlay((o) =>
         o?.kind === "reset" && o.oid === oid
-          ? reviewed !== null && reviewed.token !== null
+          ? // UX18: HEAD moved after the menu opened, so the parent is not the parent of the last commit.
+            o.undo !== null && reviewed !== null && reviewed.plan.from !== o.undo
+            ? { ...o, plan: null, token: null, inTheWay: null, error: TEXTS.stale }
+            : reviewed !== null && reviewed.token !== null
             ? { ...o, plan: reviewed.plan as ResetPlan, token: reviewed.token, error: null, inTheWay: null }
             : { ...o, plan: null, token: null, inTheWay, error: inTheWay === null ? refusalText(response, current ?? "") : null }
           : o,
@@ -327,10 +336,11 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     });
   }
 
-  function startReset(oid: string, anchor: Element | null) {
-    // User decision 2026-11-04: Mixed is preselected each time.
-    setOverlay({ kind: "reset", anchor, oid, mode: "mixed", plan: null, token: null, error: null, inTheWay: null });
-    reviewReset(oid, "mixed");
+  /** `undo` is the commit that "Undo last commit…" takes back. */
+  function startReset(oid: string, anchor: Element | null, mode: Mode = "mixed", undo: string | null = null) {
+    // User decision 2026-11-04: Mixed is preselected each time. UX18: Undo last commit preselects Soft.
+    setOverlay({ kind: "reset", anchor, oid, undo, mode, plan: null, token: null, error: null, inTheWay: null });
+    reviewReset(oid, mode);
   }
 
   function confirmReset(o: Extract<Overlay, { kind: "reset" }>) {
@@ -467,10 +477,10 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   );
 
   return {
-    /** Plan D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `merge` is true for a row with two or more parents. */
-    openMenu(oid: string, anchor: Element, byKey: boolean, merge: boolean, pointerX?: number) {
+    /** Plan D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `parents` are the parents of the row as Git gives them. */
+    openMenu(oid: string, anchor: Element, byKey: boolean, parents: readonly string[], pointerX?: number) {
       handoff.current = false;
-      setMenu({ oid, anchor, byKey, merge, pointerX: byKey || pointerX === undefined ? null : pointerX });
+      setMenu({ oid, anchor, byKey, parents, pointerX: byKey || pointerX === undefined ? null : pointerX });
     },
     overlays,
     /** Feature 024 spec FR-012, FR-014: the bisect bar actions. They are the menu actions with HEAD as the commit. */

@@ -37,7 +37,7 @@ describe("interactive-rebase stops (plan.md D8, D9)", () => {
       const rows: Row[] = [{ oid: a, action: "pick" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }];
       const started = await startRebase(service, t.app, t.base, rows);
       const { outputTail: _tail, ...stop } = started.run?.result as { outputTail?: string };
-      expect({ state: started.run?.state, code: started.run?.code, result: stop }).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "interactive-rebase", outcome: "stopped", rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true } } });
+      expect({ state: started.run?.state, code: started.run?.code, result: stop }).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "interactive-rebase", outcome: "stopped", rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true, branch: "refs/heads/main" } } });
       expect(readdirSync(service.runner.rebasePlans).length).toBe(1);
       writeFileSync(join(t.app, "a.txt"), "unstaged\n");
       expect(refusal(await reviewSync(service, await target(service, t.app), { action: "continue" }))).toEqual(unavailable("unstaged-changes"));
@@ -72,7 +72,7 @@ describe("interactive-rebase stops (plan.md D8, D9)", () => {
   );
 });
 
-type Stop = { outcome: string; outputTail?: string; rebase: { kind: string; stopped: { oid: string; title: string } | null; step: { n: number; m: number } | null; own: boolean; planPresent: boolean } };
+type Stop = { outcome: string; outputTail?: string; rebase: { kind: string; stopped: { oid: string; title: string } | null; step: { n: number; m: number } | null; own: boolean; planPresent: boolean; branch?: string } };
 const stopOf = (started: Awaited<ReturnType<typeof startRebase>>) => started.run?.result as Stop;
 const rebaseDir = (repo: string) => gitText(repo, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]).trim();
 const XY = [{ file: "f.txt", text: "x\n", message: "x\n" }, { file: "f.txt", text: "y\n", message: "y\n" }];
@@ -81,9 +81,12 @@ const XY = [{ file: "f.txt", text: "x\n", message: "x\n" }, { file: "f.txt", tex
 const rebaseOf = async (service: Service, repo: string) => ((await readOk(service, (await service.register(repo)).repositoryId)) as { rebase?: Stop["rebase"] }).rebase;
 
 // GNU gettext "The Format of GNU MO Files": Git reads `<GIT_TEXTDOMAINDIR>/de/LC_MESSAGES/git.mo` (Git `gettext.c`). Git for Windows ships no catalog.
+// The format needs the message IDs in byte order.
 const GERMAN: [string, string][] = [
   ["", "Content-Type: text/plain; charset=UTF-8\n"],
+  ["Could not apply %s... %.*s", "Konnte %s... %.*s nicht anwenden"],
   ["Stopped at %s...  %.*s\n", "Angehalten bei %s... %.*s\n"],
+  ["The following untracked working tree files would be overwritten by merge:\n%%sPlease move or remove them before you merge.", "Die folgenden unversionierten Dateien würden durch den Merge überschrieben werden:\n%%sBitte verschieben oder entfernen Sie sie."],
   ["could not apply %s... %s", "konnte %s... %s nicht anwenden"],
 ];
 function germanEnv(): Record<string, string> {
@@ -137,7 +140,7 @@ for (const german of [false, true]) {
         const d = twin("kind-edit", THREE);
         const [da, db, dc] = d.ids as [string, string, string];
         const edit = stopOf(await startRebase(service, d.app, d.base, [{ oid: da, action: "pick" }, { oid: db, action: "edit" }, { oid: dc, action: "pick" }]));
-        expect(edit.rebase).toEqual({ kind: "edit", stopped: { oid: db, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true });
+        expect(edit.rebase).toEqual({ kind: "edit", stopped: { oid: db, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true, branch: "refs/heads/main" });
         tailHas(edit, "Stopped at ", "Angehalten bei ");
         expect(await rebaseOf(service, d.app)).toEqual(edit.rebase);
       }),
@@ -158,6 +161,7 @@ for (const german of [false, true]) {
         const [ha, hb, hc] = h.ids as [string, string, string];
         const hook = stopOf(await startRebase(service, h.app, h.base, [{ oid: hb, action: "reword" }, { oid: ha, action: "pick" }, { oid: hc, action: "pick" }], [{ oid: hb, text: "B\n" }]));
         expect({ outcome: hook.outcome, kind: hook.rebase.kind }).toEqual({ outcome: "stopped", kind: "stopped" });
+        tailHas(hook, "Could not apply ", "Konnte ");
         expect(await rebaseOf(service, h.app)).toEqual(hook.rebase);
 
         // The Edit row stops before its commit exists, so `rebase-merge/amend` is absent and the kind is not `edit`.
@@ -171,6 +175,7 @@ for (const german of [false, true]) {
         expect(readFileSync(join(rebaseDir(u.app), "done"), "latin1").trim().split("\n").at(-1)!.split(" ")[0]).toBe("edit");
         expect(existsSync(join(rebaseDir(u.app), "amend"))).toBe(false);
         expect({ outcome: untracked.outcome, kind: untracked.rebase.kind }).toEqual({ outcome: "stopped", kind: "stopped" });
+        tailHas(untracked, "untracked working tree files", "unversionierten Dateien");
         expect(await rebaseOf(service, u.app)).toEqual(untracked.rebase);
         expect(readFileSync(join(u.app, "n.txt"), "utf8")).toBe("mine\n");
       }),
@@ -280,7 +285,7 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
   const CHANGES = { refresh: false, check: "changes" } as const;
 
   // Watcher hints are off, so only the stat tuple can show an outside change of the state files.
-  caseTest(TASK, "a check \"changes\" read keeps the facts of a stop, and a change of a rebase-merge file or of the plan shows after the next read; Abort removes the object", SHELL, () =>
+  caseTest(TASK, "a check \"changes\" read keeps the facts of a stop, and a change of a rebase-merge file or of REBASE_HEAD shows after the next one; a removed plan shows after the next full read; Abort removes the object", SHELL, () =>
     withService({ name: "f023-facts", watchHints: false }, async (service) => {
       const t = twin("facts", THREE);
       const [a, b, c] = t.ids as [string, string, string];
@@ -298,31 +303,61 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
       expect(await settle()).toEqual({ operationState: "rebasing", readKind: "retained", rebase: facts });
 
       const dir = rebaseDir(t.app);
-      const bytes = (name: string) => readFileSync(join(dir, name));
+      const at = (name: string) => (name === "REBASE_HEAD" ? join(t.app, ".git", name) : join(dir, name));
       const changes: [string, string | null, Partial<Stop["rebase"]>][] = [
         ["msgnum", "two\n", { step: null }],
         ["end", "1\n", { step: null }],
         ["amend", null, { kind: "stopped" }],
         ["done", `pick ${a} # a\npick ${b} # b\n`, { kind: "stopped" }],
         ["arbareto-plan", null, { own: false, planPresent: false }],
+        ["head-name", "detached HEAD\n", { branch: undefined }],
+        ["REBASE_HEAD", null, { stopped: null }],
+        ["REBASE_HEAD", `${a}\n`, { stopped: { oid: a, title: "a" } }],
       ];
       for (const [name, text, expected] of changes) {
-        const before = bytes(name);
-        if (text === null) rmSync(join(dir, name));
-        else writeFileSync(join(dir, name), text);
+        const before = readFileSync(at(name));
+        if (text === null) rmSync(at(name));
+        else writeFileSync(at(name), text);
         expect({ name, ...(await read(CHANGES)) }).toEqual({ name, operationState: "rebasing", readKind: "full", rebase: { ...facts, ...expected } });
-        writeFileSync(join(dir, name), before);
+        writeFileSync(at(name), before);
         expect({ name, ...(await settle()) }).toEqual({ name, operationState: "rebasing", readKind: "retained", rebase: facts });
       }
 
-      // An unreadable `amend` or marker is no fact, so the object is absent and the state stays.
-      for (const name of ["amend", "arbareto-plan"]) {
-        const before = bytes(name);
-        rmSync(join(dir, name));
-        mkdirSync(join(dir, name));
-        expect({ name, ...(await read(FULL)) }).toEqual({ name, operationState: "rebasing", readKind: "full", rebase: undefined });
-        rmSync(join(dir, name), { recursive: true });
-        writeFileSync(join(dir, name), before);
+      // An equal `REBASE_HEAD` file needs no Git process for the stopped commit.
+      const from = service.runner.calls.length;
+      expect((await read(FULL)).rebase).toEqual(facts);
+      expect(service.runner.calls.slice(from).filter((call) => call.arguments.includes("REBASE_HEAD") || call.arguments.includes("--batch-command")).map((call) => call.arguments)).toEqual([]);
+
+      // An unreadable file is no fact, so the object is absent and the state stays. Each poll reads in full until the fact is back.
+      for (const name of ["amend", "arbareto-plan", "REBASE_HEAD"]) {
+        const before = readFileSync(at(name));
+        rmSync(at(name));
+        // git-show-ref(1) `--exists` gives status 2 for a folder, so a broken value makes the `REBASE_HEAD` read fail.
+        if (name === "REBASE_HEAD") writeFileSync(at(name), "broken\n");
+        else mkdirSync(at(name));
+        for (const payload of [FULL, CHANGES, CHANGES]) expect({ name, ...(await read(payload)) }).toEqual({ name, operationState: "rebasing", readKind: "full", rebase: undefined });
+        rmSync(at(name), { recursive: true });
+        writeFileSync(at(name), before);
+        expect({ name, ...(await settle()) }).toEqual({ name, operationState: "rebasing", readKind: "retained", rebase: facts });
+      }
+
+      // An unreadable file behind an optional fact keeps the object with its default. Each poll still reads in full until the file is back.
+      const meta = join(service.runner.rebasePlans, readdirSync(service.runner.rebasePlans)[0]!, "meta.json");
+      for (const [path, expected] of [
+        [at("msgnum"), { step: null }],
+        [at("end"), { step: null }],
+        [meta, { planPresent: false }],
+        [at("head-name"), { branch: undefined }],
+      ] as const) {
+        const before = readFileSync(path);
+        rmSync(path);
+        mkdirSync(path);
+        const reads = [];
+        for (const payload of [FULL, CHANGES, CHANGES]) reads.push(await read(payload));
+        expect({ path, reads }).toEqual({ path, reads: Array.from({ length: 3 }, () => ({ operationState: "rebasing", readKind: "full", rebase: { ...facts, ...expected } })) });
+        rmSync(path, { recursive: true });
+        writeFileSync(path, before);
+        expect({ path, ...(await settle()) }).toEqual({ path, operationState: "rebasing", readKind: "retained", rebase: facts });
       }
 
       for (const name of readdirSync(service.runner.rebasePlans)) rmSync(join(service.runner.rebasePlans, name), { recursive: true });
@@ -335,12 +370,44 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
     TIMEOUT_MS,
   );
 
+  // git-rebase(1), git-merge(1), git-cherry-pick(1): `--quit` removes the state files and keeps HEAD, the index, and the working files.
+  caseTest(TASK, "without watcher hints, an outside --quit of a rebase, a merge, or a cherry-pick shows after the next check \"changes\" read", SHELL, () =>
+    withService({ name: "f023-quit", watchHints: false }, async (service) => {
+      const after: unknown[] = [];
+      for (const [state, start, quit] of [
+        ["rebasing", ["rebase", "--apply", "other"], ["rebase", "--quit"]],
+        ["merging", ["merge", "other"], ["merge", "--quit"]],
+        ["cherry-picking", ["cherry-pick", "other"], ["cherry-pick", "--quit"]],
+      ] as const) {
+        const { app, base } = twin("quit", XY.slice(0, 1));
+        git(app, ["checkout", "-q", "-b", "other", base]);
+        writeFileSync(join(app, "f.txt"), "other\n");
+        git(app, ["add", "--", "f.txt"]);
+        git(app, ["commit", "-q", "--no-verify", "-m", "other"]);
+        git(app, ["checkout", "-q", "main"]);
+        git(app, [...start], { allowExit: [1] });
+        git(app, ["add", "--", "f.txt"]);
+        const { repositoryId } = await service.register(app);
+        const read = async (check: "full" | "changes") => {
+          const { operationState, readKind } = (await service.readWorkspace(repositoryId, { refresh: false, check })).result as unknown as { operationState: string; readKind: string };
+          return { operationState, readKind };
+        };
+        for (const check of ["full", "changes"] as const) await read(check);
+        expect(await read("changes")).toEqual({ operationState: state, readKind: "retained" });
+        git(app, [...quit]);
+        after.push({ state, ...(await read("changes")) });
+      }
+      expect(after).toEqual(["rebasing", "merging", "cherry-picking"].map((state) => ({ state, operationState: "normal", readKind: "full" })));
+    }),
+    TIMEOUT_MS,
+  );
+
   caseTest(TASK, "a foreign rebase of the merge backend and of the apply backend gives own false and no plan", SHELL, () =>
     withService({ name: "f023-facts-foreign" }, async (service) => {
       const t = twin("facts-foreign", THREE);
       const [a, b, c] = t.ids as [string, string, string];
       ownRebase(t.own, t.base, [{ oid: a, action: "pick" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }]);
-      expect(await rebaseOf(service, t.own)).toEqual({ kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: false, planPresent: false });
+      expect(await rebaseOf(service, t.own)).toEqual({ kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: false, planPresent: false, branch: "refs/heads/main" });
 
       // git-rebase(1) `--apply` keeps its state in `rebase-apply`, which has none of the D8 step files.
       const x = twin("facts-apply", XY.slice(0, 1));
@@ -350,7 +417,64 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
       git(x.own, ["commit", "-q", "--no-verify", "-m", "other"]);
       git(x.own, ["checkout", "-q", "main"]);
       git(x.own, ["rebase", "--apply", "other"], { allowExit: [1] });
-      expect(await rebaseOf(service, x.own)).toEqual({ kind: "conflict", stopped: { oid: x.ids[0]!, title: "x" }, step: null, own: false, planPresent: false });
+      expect(await rebaseOf(service, x.own)).toEqual({ kind: "conflict", stopped: { oid: x.ids[0]!, title: "x" }, step: null, own: false, planPresent: false, branch: "refs/heads/main" });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // UX14: `branch` comes from `head-name`. "changes" reads show that no retained read keeps the name of an older rebase.
+  caseTest(TASK, "branch names the branch of both backends, also in a linked worktree and after a new rebase of another branch with the same step", SHELL, () =>
+    withService({ name: "f023-branch", watchHints: false }, async (service) => {
+      const t = twin("branch", XY.slice(0, 1));
+      const own = t.own;
+      git(own, ["checkout", "-q", "-b", "onto", t.base]);
+      writeFileSync(join(own, "f.txt"), "onto\n");
+      git(own, ["add", "--", "f.txt"]);
+      git(own, ["commit", "-q", "--no-verify", "-m", "onto"]);
+      git(own, ["branch", "topic/a", "main"]);
+      const linked = join(own, "..", "linked");
+      git(own, ["worktree", "add", "-q", "--detach", linked, "main"]);
+      for (const repo of [own, linked]) {
+        const { repositoryId } = await service.register(repo);
+        const branchAt = async (payload: typeof FULL | typeof CHANGES) => {
+          const { operationState, rebase } = (await service.readWorkspace(repositoryId, payload)).result as unknown as { operationState: string; rebase?: Stop["rebase"] };
+          return { operationState, present: rebase !== undefined, branch: rebase?.branch };
+        };
+        for (const backend of ["--merge", "--apply"]) {
+          await branchAt(FULL);
+          for (const name of repo === own ? ["main", "topic/a"] : ["topic/a", "main"]) {
+            git(repo, ["checkout", "-q", name]);
+            git(repo, ["rebase", backend, "onto"], { allowExit: [1] });
+            expect({ backend, ...(await branchAt(CHANGES)) }).toEqual({ backend, operationState: "rebasing", present: true, branch: `refs/heads/${name}` });
+            await branchAt(CHANGES);
+            git(repo, ["rebase", "--abort"]);
+          }
+          git(repo, ["checkout", "-q", "--detach", "main"]);
+          git(repo, ["rebase", backend, "onto"], { allowExit: [1] });
+          expect({ backend, ...(await branchAt(CHANGES)) }).toEqual({ backend, operationState: "rebasing", present: true, branch: undefined });
+          git(repo, ["rebase", "--abort"]);
+        }
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a missing, oversized, or invalid head-name leaves branch out and keeps the other facts", SHELL, () =>
+    withService({ name: "f023-head-name" }, async (service) => {
+      const t = twin("head-name", THREE);
+      ownRebase(t.own, t.base, [{ oid: t.ids[0]!, action: "pick" }, { oid: t.ids[1]!, action: "edit" }, { oid: t.ids[2]!, action: "pick" }]);
+      const { branch, ...others } = (await rebaseOf(service, t.own))!;
+      expect(branch).toBe("refs/heads/main");
+      const file = join(rebaseDir(t.own), "head-name");
+      rmSync(file);
+      expect(await rebaseOf(service, t.own)).toEqual(others);
+      writeFileSync(file, "refs/heads/тема/ü\n");
+      expect(await rebaseOf(service, t.own)).toEqual({ ...others, branch: "refs/heads/тема/ü" });
+      const invalid = ["", "detached HEAD\n", "refs/heads/main", "refs/heads/\n", "refs/remotes/origin/main\n", "refs/heads/a..b\n", "refs/heads/a\nb\n", Buffer.from("refs/heads/\xff\n", "latin1"), `refs/heads/${"a".repeat(1024)}\n`];
+      for (const content of invalid) {
+        writeFileSync(file, content);
+        expect(await rebaseOf(service, t.own)).toEqual(others);
+      }
     }),
     TIMEOUT_MS,
   );

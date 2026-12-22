@@ -11,7 +11,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { b64, contextMenu, describedBy, entry, expectChromiumFocus, item, menuItem, menuItems, menuLabels, openCommitView, pressKey, statusBar, tree } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, settle, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, settle, snapshot, succeeded, text, unmountAll, warmWorkbench, type World } from "./sync-fake";
 
 // tasks.md T048 (feature 005, WP7). Stories US2, US4, US7. Spec FR-017 to FR-033, FR-053, FR-054, FR-067. Plan D5, D6, D15 ("Commit view row menu", "Delete confirmation", "Delete run texts"), contract Δ3, Δ8.
 
@@ -26,6 +26,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 const { deleteReason } = await import("../../src/frontend/changes/file-actions");
 
 let restoreLayout: () => void = () => {};

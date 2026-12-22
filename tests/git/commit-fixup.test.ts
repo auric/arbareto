@@ -5,11 +5,12 @@
 // The oracle is Git's own `commit --fixup` and `--squash`, then `rebase --autosquash`, on a copy. The service side runs the 004 rebase with Autosquash. Control mutation: skip the run-time ancestor check.
 
 import { describe, expect } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AUTHOR, buildRepo, commit, commitRuns, count, oid, oracle, printOrigins, read, review, reviewOk, SHELL } from "./commit-options-harness";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { put } from "./fixtures";
-import { approve, barrier, commitFacts, copyRepo, git, gitText, outcome, putHook, readOk, SUCCEEDED, TIMEOUT_MS, withService } from "./hunk-harness";
+import { approve, barrier, commitFacts, copyRepo, git, gitText, outcome, putHook, readOk, shQuote, SUCCEEDED, TIMEOUT_MS, until, withService } from "./hunk-harness";
 import { caseTest, type Service } from "./service-harness";
 
 printOrigins();
@@ -18,6 +19,15 @@ useFixtureRoot();
 const TASK = "T029";
 const facts = (f: ReturnType<typeof commitFacts>) => ({ tree: f.tree, parents: f.parents, author: f.author, committer: f.committer, body: f.body });
 const target = (kind: "fixup" | "squash", at: string) => ({ options: { fixup: { kind, oid: at } } });
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 async function contained(service: Service, repositoryId: string, at: string) {
   const ws = await readOk(service, repositoryId);
@@ -45,16 +55,22 @@ describe("fixup and squash commits (FR-013 to FR-016)", () => {
       }
     }), TIMEOUT_MS);
 
-  caseTest(TASK, "a squash with an empty and with a non-empty text equals Git's own commit --squash --file=-", SHELL, () =>
+  caseTest(TASK, "a squash with an empty and with a non-empty text equals Git's own commit --squash --file=-, with and without sign-off and author", SHELL, () =>
     withService({ name: "t029-squash" }, async (service) => {
       for (const message of ["", "extra text\n"]) {
-        const repo = buildRepo(`t029-squash-${message.length}`);
-        const at = oid(repo, "HEAD");
-        const want = oracle(repo, `t029-squash-${message.length}-oracle`, [`--squash=${at}`, "--file=-"], message);
-        const { repositoryId } = await service.register(repo);
-        const r = await reviewOk(service, repositoryId, target("squash", at));
-        expect(outcome(await commit(service, repositoryId, r, message, target("squash", at)))).toEqual(SUCCEEDED);
-        expect({ message, facts: facts(commitFacts(repo)) }).toEqual({ message, facts: facts(want) });
+        for (const [tag, extra, args] of [
+          ["plain", {}, []],
+          ["options", { signoff: true, author: AUTHOR }, ["--signoff", `--author=${AUTHOR.name} <${AUTHOR.email}>`]],
+        ] as const) {
+          const repo = buildRepo(`t029-squash-${tag}-${message.length}`);
+          const at = oid(repo, "HEAD");
+          const want = oracle(repo, `t029-squash-${tag}-${message.length}-oracle`, [`--squash=${at}`, "--file=-", ...args], message);
+          const { repositoryId } = await service.register(repo);
+          const payload = { options: { ...extra, fixup: { kind: "squash", oid: at } } };
+          const r = await reviewOk(service, repositoryId, payload);
+          expect({ tag, message, ...outcome(await commit(service, repositoryId, r, message, payload)) }).toEqual({ tag, message, ...SUCCEEDED });
+          expect({ tag, message, facts: facts(commitFacts(repo)) }).toEqual({ tag, message, facts: facts(want) });
+        }
       }
     }), TIMEOUT_MS);
 
@@ -109,6 +125,26 @@ describe("fixup and squash commits (FR-013 to FR-016)", () => {
       expect({ commits: count(repo), runs: commitRuns(service).length }).toEqual({ commits: before, runs: 0 });
     }), TIMEOUT_MS);
 
+  caseTest(TASK, "FR-016: a HEAD that moves off the target after the preflight reads gives STALE_REVIEW and zero new commits (test seam: the run check waits)", SHELL, () =>
+    withService({ name: "t029-moved" }, async (service) => {
+      const repo = buildRepo("t029-moved");
+      const [at, parent] = [oid(repo, "HEAD"), oid(repo, "HEAD~1")];
+      const { repositoryId } = await service.register(repo);
+      const r = await reviewOk(service, repositoryId, target("fixup", at));
+      const from = service.runner.calls.length;
+      const isCheck = (call: { arguments: readonly string[] }) => call.arguments.includes("--is-ancestor");
+      const release = service.runner.holdStart(isCheck);
+      const pending = commit(service, repositoryId, r, "", target("fixup", at));
+      try {
+        await until(() => service.runner.calls.slice(from).some(isCheck), "held run check");
+        git(repo, ["update-ref", "refs/heads/main", parent, at]);
+      } finally {
+        release();
+      }
+      expect(outcome(await pending)).toEqual({ state: "failed", code: "STALE_REVIEW" });
+      expect({ head: oid(repo, "HEAD"), runs: commitRuns(service).length }).toEqual({ head: parent, runs: 0 });
+    }), TIMEOUT_MS);
+
   caseTest(TASK, "Cancel during a fixup run ends the process tree, and the 001 reconcile reports no new commit", SHELL, () =>
     withService({ name: "t029-cancel" }, async (service) => {
       const repo = buildRepo("t029-cancel");
@@ -127,6 +163,36 @@ describe("fixup and squash commits (FR-013 to FR-016)", () => {
       const response = await service.response(requestId);
       expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
       expect(oid(repo, "HEAD")).toBe(before);
+    }), TIMEOUT_MS);
+
+  caseTest(TASK, "Cancel after Git created the fixup commit ends the hook process, and the 001 reconcile reports that commit", SHELL, () =>
+    withService({ name: "t029-cancel-late" }, async (service) => {
+      const repo = buildRepo("t029-cancel-late");
+      const at = oid(repo, "HEAD~1");
+      const before = oid(repo, "HEAD");
+      const dir = fixtureDir("t029-cancel-late");
+      const pidFile = join(dir, "hook.pid");
+      const gate = barrier(dir, "t029-post-commit");
+      // MSYS gives the Windows PID in `/proc/<pid>/winpid`. Other systems have no such file.
+      putHook(repo, "post-commit", `{ cat "/proc/$$/winpid" 2>/dev/null || echo $$; } > ${shQuote(pidFile)}\n${gate.body}`);
+      const { repositoryId } = await service.register(repo);
+      await approve(service, repositoryId);
+      const r = await reviewOk(service, repositoryId, target("fixup", at));
+      const requestId = service.send("commit", { reviewToken: r.token, message: "", confirmFullScope: true, ...target("fixup", at) }, { repositoryId, repositoryGeneration: r.read.generation });
+      try {
+        const operationId = await service.operationId(requestId);
+        await gate.reached();
+        await service.cancel(operationId);
+        const response = await service.response<{ commitOid?: string }>(requestId);
+        const head = oid(repo, "HEAD");
+        expect({ ...outcome(response), commitOid: response.result?.commitOid }).toEqual({ ...SUCCEEDED, commitOid: head });
+        expect(oid(repo, "HEAD~1")).toBe(before);
+        // The gate is still closed, so only the Cancel can end the hook.
+        const pid = Number(readFileSync(pidFile, "utf8").trim());
+        await until(() => !alive(pid), "hook end");
+      } finally {
+        gate.release();
+      }
     }), TIMEOUT_MS);
 
   caseTest(TASK, "an unborn branch, a merge in progress, and an empty Staged list refuse the review", SHELL, () =>

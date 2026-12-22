@@ -83,8 +83,10 @@ async function render(node: ReactNode) {
   await settle();
   return host;
 }
+/** The repository that is open now. */
+let open = TARGET;
 type Mount = { double: Double; ended: unknown[]; closed: number[]; opener: HTMLButtonElement; ops: StatusOperation[] };
-async function mount(action: "merge" | "rebase", fields: { blockedReason?: string | null; operationRunning?: boolean } = {}): Promise<Mount> {
+async function mount(action: "merge" | "rebase", fields: { blockedReason?: string | null; operationRunning?: boolean; askTrust?: IntegratePanelProps["askTrust"] } = {}): Promise<Mount> {
   const double = createDouble();
   const ended: unknown[] = [];
   const closed: number[] = [];
@@ -92,6 +94,7 @@ async function mount(action: "merge" | "rebase", fields: { blockedReason?: strin
   const opener = document.body.appendChild(document.createElement("button"));
   opener.textContent = "opener";
   opener.focus();
+  open = TARGET;
   const request = action === "merge" ? { action, ref: LOGIN.ref, name: "feature/login" } : { action, ref: LOGIN.ref, name: "feature/login" };
   await render(
     <IntegratePanel
@@ -99,8 +102,10 @@ async function mount(action: "merge" | "rebase", fields: { blockedReason?: strin
       current="main"
       bridge={double.bridge}
       target={TARGET}
+      liveTarget={() => open}
       blockedReason={fields.blockedReason ?? null}
       operationRunning={fields.operationRunning ?? false}
+      askTrust={fields.askTrust}
       onOperation={(op) => ops.push(op)}
       onEnded={(response) => ended.push(response)}
       onClose={() => closed.push(1)}
@@ -164,6 +169,27 @@ describe("Merge panel (FR-021, FR-022, plan D5)", () => {
     await press(primary("Merge"), "Enter", { ctrlKey: true });
     expect(double.of("reviewWorkbench").length).toBe(before + 1);
     expect(payloads(double).at(-1)).toEqual({ action: "merge", ref: LOGIN.ref, result: "squash", noFastForward: false, noCommit: false, message: null });
+  });
+
+  test.each(["merge", "rebase"] as const)("a %s review that ends after another repository opened starts nothing", async (action) => {
+    const plan = action === "merge" ? mergePlan() : rebasePlan({ autostash: { value: false, source: "default" } });
+    const { double, ops } = await mount(action);
+    await answer(double.pending("reviewWorkbench"), reviewed(action, plan));
+    await press(primary(action === "merge" ? "Merge" : "Rebase"), "Enter", { ctrlKey: true });
+    const review = double.pending("reviewWorkbench");
+    expect(review === undefined).toBe(false);
+    open = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+    await answer(review, reviewed(action, plan));
+    expect(double.of("runWorkbench").length).toBe(0);
+    expect(ops.length).toBe(0);
+  });
+
+  test("a review that needs trust asks nothing after another repository opened", async () => {
+    const asked: string[] = [];
+    const { double } = await mount("merge", { askTrust: async (action) => (asked.push(action), false) });
+    open = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+    await answer(double.pending("reviewWorkbench"), refused("TRUST_REQUIRED"));
+    expect(asked).toEqual([]);
   });
 
   test("Don't commit with a possible fast-forward selects No fast-forward and locks it", async () => {
@@ -338,6 +364,25 @@ describe("Run, conflicts, and keys (FR-023, FR-027, plan D15)", () => {
     expect(closed.length).toBe(1);
     // The panel holds no conflict action of its own.
     expect([...document.querySelectorAll("button")].some((b) => ["Abort…", "Abort merge…", "Abort rebase…", "Continue", "Skip"].includes(text(b)))).toBe(false);
+  });
+
+  // UX4 (user decision 2026-12-22).
+  test.each([
+    ["merge", "failed-with-effects", "merging", 2, "The merge stopped with 2 conflicted files. Resolve them, then select Continue in the Notices band."],
+    ["rebase", "failed-with-effects", "rebasing", 1, "The rebase stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band."],
+    // An edit stop, a failed hook, or an empty commit.
+    ["rebase", "failed-with-effects", "rebasing", 0, undefined],
+    // Squash and a failed autostash reapply leave conflicts without an operation, so no Continue exists.
+    ["merge", "failed-with-effects", "conflicted", 2, undefined],
+    ["rebase", "completed-with-effects", "conflicted", 2, undefined],
+  ] as const)("a %s run that ends %s in state %s with %i unmerged files", async (action, state, operationState, unmerged, expected) => {
+    const { double, ops } = await mount(action);
+    const plan = () => reviewed(action, action === "merge" ? mergePlan() : rebasePlan({ autostash: { value: false, source: "default" } }));
+    await answer(double.pending("reviewWorkbench"), plan());
+    await press(primary(action === "merge" ? "Merge" : "Rebase"), "Enter", { ctrlKey: true });
+    await answer(double.pending("reviewWorkbench"), plan());
+    await answer(double.pending("runWorkbench"), { ...ran(state, state === "failed-with-effects" ? "FAILED_WITH_EFFECTS" : undefined, operationState, unmerged), ...(action === "rebase" ? { result: { action, head: { state: "detached", oid: "1".repeat(40) }, refs: { listed: [], count: 0 }, operationState, unmerged, stash: null } } : {}) });
+    expect(ops.at(-1)!.outcome).toBe(expected);
   });
 
   for (const action of ["merge", "rebase"] as const) {

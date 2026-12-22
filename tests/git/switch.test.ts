@@ -696,19 +696,21 @@ caseTest(TASK, "plan.md D3 stash protocol: nothing to stash runs as Keep changes
 // 015 plan.md D4 (0.1.8): the `stashOf` reflog read is `stashHeadsArgs`.
 const isReflogRead = (call: { arguments: readonly string[] }) => call.arguments.includes("--format=%H%x00%gD%x00%gd");
 const isStashCheck = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
+// 015 T124: the `stashOf` value read. `show-ref --exists` follows only when it gives no record.
+const isStashTip = (call: { arguments: readonly string[] }) => call.arguments.includes("--format=%(refname)%00%(objectname)%00%(parent)");
 
-caseTest("T105", "015 plan.md D4: the stashOf log -g refs/stash request exists at the exit of the first show-ref --exists refs/stash after the push step; Stash and reapply still succeeds", SHELL, async () => {
+caseTest("T105", "015 plan.md D4: the stashOf log -g refs/stash request exists at the exit of the stashOf value read after the push step; Stash and reapply still succeeds", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t105-parallel", async (service) => {
     const r = await open(service, f.repo);
     const rv = await reviewed(service, r, switchTo("stash"));
     const from = service.runner.calls.length;
     const atExit: boolean[] = [];
-    // This exit barrier holds no call. It records at the first ref check exit after the push step.
+    // This exit barrier holds no call. It records at the value read exit after the push step.
     const release = service.runner.holdExit((call) => {
       const own = service.runner.calls.slice(from).filter((c) => c.operationId === call.operationId);
       const push = own.findIndex((c) => isStep(c, "stash", "push"));
-      if (isStashCheck(call) && push > -1 && atExit.length === 0) atExit.push(own.slice(push).some(isReflogRead));
+      if (isStashTip(call) && push > -1 && atExit.length === 0) atExit.push(own.slice(push).some(isReflogRead));
       return false;
     });
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
@@ -729,6 +731,95 @@ caseTest("T105", "015 plan.md D4: with no refs/stash before and after the push, 
   });
   expect(git(f, ["stash", "list", "--format=%H"])).toBe("");
   expect(stateOf(f).head).toBe(TARGET);
+}, TIMEOUT_MS);
+
+// gitrevisions(7): an absent `refs/stash` also resolves to `refs/heads/refs/stash`, so a reapply of that commit would write foreign changes.
+caseTest("T124", "015 plan.md D4: with no refs/stash and a branch refs/heads/refs/stash whose commit has HEAD as parent 1, a clean Stash and reapply runs as Keep changes; no apply and no drop step starts", SHELL, async () => {
+  const f = build("switch-clean");
+  const foreign = git(f, ["commit-tree", "-p", "HEAD", "-m", "branch", "HEAD^{tree}"]).trim();
+  git(f, ["branch", "refs/stash", foreign]);
+  await withSync("t124-exact", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const from = service.runner.calls.length;
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
+    expect({ ...outcome(response), stash: response.result!.stash, steps: subcommands(service, from) }).toEqual({ ...SUCCEEDED, stash: null, steps: ["stash push", "checkout"] });
+  });
+  expect(stateOf(f).head).toBe(TARGET);
+}, TIMEOUT_MS);
+
+// `refs/stash` is one ref for every linked worktree (git-worktree(1) "REFS"). A push of nothing exits 0, so an entry of another worktree at the same HEAD passes each `stashOf` check.
+// Research.md R4e (015): `git stash` skips a gitlink record, so the tracked count alone does not prove that the push stores an entry. Control mutation (use the count of every record) turns the gitlink row red.
+caseTest("T124", "plan.md D3 stash protocol: our push stores nothing or fails, and a linked worktree at the same HEAD stashes at the push step exit; Stash and Discard stop before the checkout, start no apply and no drop step, and keep the foreign entry", SHELL, async () => {
+  const cases: [string, (f: WbFixture) => void, number | null][] = [
+    ["clean", () => {}, null],
+    ["untracked files only", (f) => put(f, "local-only.txt", "local\n"), null],
+    ["a staged gitlink only", (f) => {
+      mkdirSync(join(f.repo, "link"));
+      git(f, ["update-index", "--add", "--cacheinfo", `160000,${oid(f, "HEAD")},link`]);
+    }, null],
+    ["a push that fails", (f) => put(f, "b.txt", "b changed\n"), 1],
+  ];
+  const seen: object[] = [];
+  const expected: object[] = [];
+  for (const [name, prepare, exit] of cases) {
+    for (const choice of ["stash", "discard"]) {
+      const f = build("switch-clean");
+      const linked = join(f.root, "linked");
+      git(f, ["worktree", "add", "-q", "--detach", linked, "HEAD"]);
+      prepare(f);
+      const before = stateOf(f);
+      let foreign = "";
+      await withSync("t124-foreign", async (service) => {
+        const r = await open(service, f.repo);
+        const rv = await reviewed(service, r, switchTo(choice));
+        const from = service.runner.calls.length;
+        service.runner.inject.exit = (c) => (exit !== null && isStep(c, "stash", "push") ? exit : undefined);
+        const release = service.runner.holdExit((call) => {
+          if (foreign === "" && isStep(call, "stash", "push")) {
+            writeFileSync(join(linked, "a.txt"), "foreign\n");
+            git(f, ["stash", "push", "--quiet", "-m", "foreign"], [0], linked);
+            foreign = oid(f, "refs/stash");
+          }
+          return false;
+        });
+        const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(() => {
+          release();
+          service.runner.inject.exit = undefined;
+        });
+        const now = stateOf(f);
+        seen.push({ name, choice, ...outcome(response), stash: response.result?.stash, steps: subcommands(service, from), list: now.stash.trim(), head: now.head, index: now.index, files: now.files });
+        expected.push({ name, choice, ...WITH_EFFECTS, stash: { oid: foreign, state: "kept-stash-changed" }, steps: ["stash push"], list: foreign, head: before.head, index: before.index, files: before.files });
+      });
+    }
+  }
+  expect(seen).toEqual(expected);
+}, TIMEOUT_MS);
+
+// git-stash(1): only `--include-untracked` and `--all` add a third parent, and our push has neither. Control mutation (skip the parent count) turns this case red.
+caseTest("T124", "plan.md D3 stash protocol: a `git stash push -u` in the same worktree before our push step gives an entry with three parents; Stash and Discard stop before the checkout, start no apply and no drop step, and keep the entry with its untracked file", SHELL, async () => {
+  for (const choice of ["stash", "discard"]) {
+    const f = build("switch-clean");
+    put(f, "b.txt", "b changed\n");
+    put(f, "local-only.txt", "local\n");
+    const head = oid(f, "HEAD");
+    let foreign = "";
+    await withSync(`t124-untracked-${choice}`, async (service) => {
+      const r = await open(service, f.repo);
+      const rv = await reviewed(service, r, switchTo(choice));
+      const from = service.runner.calls.length;
+      const release = service.runner.holdStart((call) => {
+        if (foreign === "" && isStep(call, "stash", "push")) {
+          git(f, ["stash", "push", "--quiet", "-u", "-m", "foreign"]);
+          foreign = oid(f, "refs/stash");
+        }
+        return false;
+      });
+      const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
+      expect({ choice, ...outcome(response), stash: response.result?.stash, steps: subcommands(service, from) }).toEqual({ choice, ...WITH_EFFECTS, stash: { oid: foreign, state: "kept-stash-changed" }, steps: ["stash push"] });
+      expect({ choice, list: git(f, ["stash", "list", "--format=%H"]).trim(), untracked: git(f, ["show", `${foreign}^3:local-only.txt`]), head: oid(f, "HEAD") }).toEqual({ choice, list: foreign, untracked: "local\n", head });
+    });
+  }
 }, TIMEOUT_MS);
 
 // 001 contract §5 "Deadline outcomes": the reflog read starts after the ref check exit, so only the deadline-first rule of `stashOf` stops the switch.
@@ -757,12 +848,13 @@ caseTest("T105", "015 plan.md D4 and 001 contract §5: with no refs/stash before
 caseTest("T105", "015 plan.md D4 and 001 contract §5: after a push that stashed, the stashOf reflog read at its deadline gives failed-with-effects with reason deadline; no checkout starts", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t105-deadline-dirty", async (service) => {
+    // The value read has a record, so no ref check runs.
     const r = await open(service, f.repo);
     const rv = await reviewed(service, r, switchTo("stash"));
     const from = service.runner.calls.length;
     const pushed = (operationId: string) => service.runner.calls.some((c) => c.operationId === operationId && isStep(c, "stash", "push"));
     const afterPush = (match: (call: { arguments: readonly string[] }) => boolean) => (call: { operationId: string; arguments: readonly string[] }) => match(call) && pushed(call.operationId);
-    const release = deadlineAfterExit(service, afterPush(isReflogRead), afterPush(isStashCheck));
+    const release = deadlineAfterExit(service, afterPush(isReflogRead), afterPush(isStashTip));
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
     const view = (await service.getOperation(response.operationId!)).result as { reason?: string };
     expect({ ...outcome(response), reason: view.reason, steps: subcommands(service, from) }).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", reason: "deadline", steps: ["stash push"] });

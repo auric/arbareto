@@ -124,3 +124,22 @@ export async function reviewWithTrust(review: () => Promise<BridgeResponse>, act
   if (!needsTrust(first) || trustGate(first) === "target" || action === null || ask === undefined) return first;
   return (await ask(action)) ? review() : first;
 }
+
+type Target = { repositoryId: string; repositoryGeneration: number };
+/** True after another repository opened. That repository shows and starts nothing of `t` (001 plan.md "Closing"). A closed service session has no repository and keeps `t`. */
+export const leftRepository = (now: Target | null, t: Pick<Target, "repositoryId">) => now !== null && now.repositoryId !== t.repositoryId;
+
+/** `reviewWithTrust` for the open repository. Null without one, and null when another repository opened during the review: the caller then does nothing. */
+export async function reviewHere(target: () => Target | null, review: (t: Target) => Promise<BridgeResponse>, action: TrustAction | null, ask: AskTrust | undefined): Promise<BridgeResponse | null> {
+  const t = target();
+  if (t === null) return null;
+  // The second review takes the generation of the full read after the approval.
+  const current = () => {
+    const now = target();
+    return now === null || leftRepository(now, t) ? t : now;
+  };
+  // The question names the open repository, so it never opens for `t` in another one.
+  const askHere = ask && ((a: TrustAction) => (leftRepository(target(), t) ? Promise.resolve(false) : ask(a)));
+  const response = await reviewWithTrust(() => review(current()), action, askHere);
+  return leftRepository(target(), t) ? null : response;
+}

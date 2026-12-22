@@ -17,7 +17,7 @@ import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
 import { Button } from "../components/ui/button";
 import { EXPIRED } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
-import { staleText } from "../integrate/texts";
+import { staleText, stoppedConflicts } from "../integrate/texts";
 import { isEditable, type Panel } from "../keyboard/shortcuts";
 import { cn, isObject } from "../lib/utils";
 import { TAG_PUSH, TAG_REMOTE_DELETE } from "../tags/texts";
@@ -41,9 +41,13 @@ export type StatusOperation = {
   opens?: boolean;
   /** Feature 003 FR-052: `resolve` is Mark resolved. */
   direction?: "stage" | "unstage" | "resolve";
+  /** The file of an `applyFile`. */
+  pathBytes?: string;
   /** Feature 003: the action of a `sync` and the remotes of its review plan, in `git remote` order (contract Δ3). Feature 011: the names of a remote branch delete. */
-  /** Feature 017: `tag` is the short tag name of a tag push or a remote tag delete. */
-  sync?: { action: SyncAction; remotes: readonly string[]; names?: SyncNames; tag?: string };
+  /** Feature 017: `tag` is the short tag name of a tag push or a remote tag delete. `destination` names the remote branch of a push, from its plan. */
+  sync?: { action: SyncAction; remotes: readonly string[]; names?: SyncNames; tag?: string; destination?: string };
+  /** What the Git settings lack, read after a failed commit (`identityText`). */
+  identity?: string;
   /** The latest progress event, or null before the first one. */
   progress: ProgressEvent | null;
   /** The terminal response, or null while the operation runs. */
@@ -79,6 +83,8 @@ export type OperationStatusProps = {
   onFocusMessageField(): void;
   onClearMessage(): void;
   onRefresh(): void;
+  /** Opens the Settings page of `user.name` and `user.email`. */
+  onOpenGitSettings?(): void;
   /** The opener of the submodule review, or the nearest surviving logical control. A declined Run confirmation returns focus there. */
   declinedFocus?: () => HTMLElement | null;
   /** The plan.md "Status area" maximum in DIPs (`statusAreaHeight`). */
@@ -130,6 +136,8 @@ type Outcome = {
   localNotDeleted?: boolean;
   /** Feature 003 data-model §6 and §7: the integration state and the mode source of a pull or integrate result. */
   integration?: string;
+  /** The stop facts of data-model §7 `stopped`. */
+  stopped?: { operation: unknown; unmerged: unknown };
   modeSource?: string | null;
 };
 type StallRemedy = { text: string; command?: string };
@@ -182,6 +190,13 @@ const PUSH_CANCELED = "The remote can hold this push. Fetch to see the remote st
 const REMOTE_REJECTED = "Rejected by the remote";
 // Feature 003 plan.md D5 "Helper refusal". A refused review has no plan, so the text names no ref.
 const HELPER_FORCE_PUSH = "This branch pushes through a remote helper. Git cannot show that a remote helper keeps the lease, so Arbareto does not force push this branch.";
+const FORCE_PUSH_REFUSALS = new Map([
+  ["remote-helper", HELPER_FORCE_PUSH],
+  ["no-lease", "Git has no record of the remote branch, so it cannot check a lease. Arbareto changed nothing."],
+  ["no-upstream", "The branch has no upstream, so Arbareto cannot check a lease. Push once with Set upstream, then try again. Arbareto changed nothing."],
+  ["push-remote-differs", "The branch pushes to another remote than its upstream, so Arbareto cannot check a lease. Arbareto changed nothing."],
+  ["no-push-destination", "Arbareto cannot read one push destination of the branch from Git, so it cannot check a lease. Arbareto changed nothing."],
+]);
 // Feature 010 plan.md D11 "Band" (`sequence`). Feature 023 spec FR-044, plan.md "Texts": the Continue reasons. The conflict row and the status bar share them.
 export const REFUSAL_TEXT = new Map([
   ["sequence", "A cherry-pick or revert sequence is in progress. Finish it in a terminal."],
@@ -291,6 +306,7 @@ function SubmoduleRow({ row }: { row: SubmoduleRowResult }) {
 function outcomeOf(response: BridgeResponse | null | undefined): Outcome {
   const r = response?.result;
   if (!isObject(r)) return {};
+  const integration = isObject(r.integration) ? r.integration : undefined;
   const remedy = isObject(r.remedy) ? { text: isText(r.remedy.text) ? r.remedy.text : undefined, command: isText(r.remedy.command) ? r.remedy.command : null } : undefined;
   const e = r.effects;
   const { "fetch": fetched } = r;
@@ -300,11 +316,12 @@ function outcomeOf(response: BridgeResponse | null | undefined): Outcome {
     remotes: remotes?.map((x) => ({ name: x.name as string, state: x.state as string, outputTail: isText(x.outputTail) ? x.outputTail : "" })),
     push: push === undefined ? undefined : { status: push.status as string, lease: push.lease === true, reasonText: isText(push.reasonText) && push.reasonText !== "" ? push.reasonText : null },
     reason: isText(r.reason) ? r.reason : undefined,
-    integration: isObject(r.integration) && isText(r.integration.state) ? r.integration.state : undefined,
+    integration: isText(integration?.state) ? integration.state : undefined,
+    stopped: integration?.state === "stopped" ? { operation: integration.operation, unmerged: integration.unmerged } : undefined,
     modeSource: isText(r.modeSource) || r.modeSource === null ? r.modeSource : undefined,
     effects: isObject(e) && EFFECT_FIELDS.every((f) => typeof e[f] === "boolean") ? (e as Record<EffectField, boolean>) : undefined,
     commitOid: isText(r.commitOid) ? r.commitOid : undefined,
-    outputTail: isText(r.outputTail) ? r.outputTail : push !== undefined && isText(push.outputTail) && push.outputTail !== "" ? push.outputTail : undefined,
+    outputTail: isText(r.outputTail) ? r.outputTail : [push?.outputTail, integration?.outputTail].filter(isText).find((tail) => tail !== ""),
     remedy,
     foreign: Array.isArray(r.foreign) ? r.foreign.filter(isText) : undefined,
     lingeringDescendants: typeof r.lingeringDescendants === "number" ? r.lingeringDescendants : undefined,
@@ -362,11 +379,11 @@ function operationText(op: StatusOperation, worktreeRoot: string, head: Head | n
   }
   if (op.outcome !== undefined) return { lead: op.outcome, tail: "" };
   const outcome = outcomeOf(response);
-  // Two stale responses do not fit the text: a pull that ran its fetch, and a submodule host that needs a confirmation (004 contract Δ12).
+  // Two stale responses do not fit the text: a pull that already fetched, and a submodule host that needs a confirmation (004 contract Δ12).
   const stale = outcome.remotes === undefined && outcome.reason !== "hosts" ? staleText(response) : null;
   if (stale !== null) return { lead: stale, tail: "" };
   const tag = op.sync?.tag;
-  const sync = op.kind !== "sync" ? null : tag !== undefined && op.sync!.remotes[0] !== undefined ? tagOutcome(op.sync!.action, response, outcome, tag, op.sync!.remotes[0]) : syncOutcome(name, response, outcome, head, op.sync?.names);
+  const sync = op.kind !== "sync" ? null : tag !== undefined && op.sync!.remotes[0] !== undefined ? tagOutcome(op.sync!.action, response, outcome, tag, op.sync!.remotes[0]) : syncOutcome(name, response, outcome, head, op.sync);
   if (sync !== null) return sync;
   const totals = op.kind === "updateSubmodules" ? submoduleTotals(response, outcome) : null;
   if (totals !== null) return { lead: totals, tail: "" };
@@ -481,8 +498,28 @@ const MODE_SOURCE: Record<string, (head: Head | null) => string | null> = {
 };
 export const MODE_REQUIRED_TEXT = "Pull fetched. Choose Rebase or Merge for this pull.";
 
+const PULL_REFUSED = "Git refused the pull. Its message is below.";
+const FAILED_STATES: readonly string[] = ["failed", "failed-with-effects"];
+const isPull = (sync: StatusOperation["sync"]) => sync?.action === "pull" || sync?.action === "integrate";
+
+/** A failed "fetch", pull, or push whose failed step gave Git output. The output of an earlier step that succeeded does not count. */
+function failedWithOutput(sync: StatusOperation["sync"], response: BridgeResponse, outcome: Outcome): boolean {
+  if (sync === undefined || !FAILED_STATES.includes(response.state)) return false;
+  if (!isPull(sync) && sync.action !== "fetch" && sync.action !== "push" && sync.action !== "force-push") return false;
+  return outcome.outputTail !== undefined || outcome.remotes?.some((r) => (r.state === "failed" || r.state === "deadline") && r.outputTail !== "") === true;
+}
+
+/** The sentence of the `user.*` keys that a `readCommitIdentity` result names in `keys`. Null: no such key, or the read gives no answer. Another key, such as a variable, is no matter of the Git settings. A key in `unusable` has a value. */
+export function identityText(response: BridgeResponse): string | null {
+  const roles = response.state === "succeeded" && isObject(response.result) ? [response.result.author, response.result.committer] : [];
+  const absent = (key: string) => roles.some((r) => isObject(r) && Array.isArray(r.keys) && r.keys.includes(key) && !(Array.isArray(r.unusable) && r.unusable.includes(key)));
+  const lacks = [...(absent("user.name") ? ["no user name"] : []), ...(absent("user.email") ? ["no user email"] : [])];
+  return lacks.length === 0 ? null : `Git settings have ${lacks.join(" and ")}. Set ${lacks.length === 1 ? "it" : "them"} in Git settings.`;
+}
+
 /** Feature 003: the outcome lines that differ from the 001 texts. */
-function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, head: Head | null, names: SyncNames | undefined): Line | null {
+function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, head: Head | null, sync: StatusOperation["sync"]): Line | null {
+  const names = sync?.names;
   const key = puttyKeyText(response);
   if (key !== null) return { lead: key.lead, code: key.path, tail: key.tail };
   if (names !== undefined) return deleteOutcome(name, response, outcome, names);
@@ -490,11 +527,20 @@ function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, h
   if (response.state === "succeeded" && outcome.integration === "mode-required") return { lead: MODE_REQUIRED_TEXT, tail: "" };
   const source = response.state === "succeeded" && typeof outcome.modeSource === "string" ? MODE_SOURCE[outcome.modeSource]?.(head) : null;
   if (source) return { lead: `${name} completed. ${source} selected the mode.`, tail: "" };
-  if (response.code === "SYNC_UNAVAILABLE" && outcome.reason === "remote-helper" && name === SYNC_NAMES["force-push"]) return { lead: HELPER_FORCE_PUSH, tail: "" };
-  const refusal = response.code === "SYNC_UNAVAILABLE" && outcome.reason !== undefined ? REFUSAL_TEXT.get(outcome.reason) : undefined;
+  const forceRefusal = name === SYNC_NAMES["force-push"] && outcome.reason !== undefined ? FORCE_PUSH_REFUSALS.get(outcome.reason) : undefined;
+  const refusal = response.code === "SYNC_UNAVAILABLE" && outcome.reason !== undefined ? (forceRefusal ?? REFUSAL_TEXT.get(outcome.reason)) : undefined;
   if (refusal !== undefined) return { lead: refusal, tail: "" };
   if (response.state === "canceled" && (name === SYNC_NAMES.push || name === SYNC_NAMES["force-push"])) return { lead: `${name} canceled. ${PUSH_CANCELED}`, tail: "" };
+  const failed = FAILED_STATES.includes(response.state);
+  if (failed && isPull(sync) && outcome.integration === "refused" && outcome.outputTail !== undefined) return { lead: PULL_REFUSED, tail: "" };
+  // An Abort that Git did not finish leaves the same facts, and it is no stop on conflicts.
+  const conflicts = response.state === "failed-with-effects" && sync?.action !== "abort" ? stoppedConflicts(outcome.stopped?.operation, outcome.stopped?.unmerged) : null;
+  if (conflicts !== null) return { lead: conflicts, tail: "" };
   const push = outcome.push;
+  if (response.state === "succeeded" && sync?.destination !== undefined) {
+    if (push?.status === "pushed" || push?.status === "created") return { lead: `Pushed to ${sync.destination}.`, tail: "" };
+    if (push?.status === "up-to-date") return { lead: `${sync.destination} already has every commit.`, tail: "" };
+  }
   if (response.code === "PUSH_REJECTED" && push?.status === "remote-rejected") return { lead: REMOTE_REJECTED, tail: push.reasonText === null ? "" : `: ${push.reasonText}` };
   if (response.code === "PUSH_REJECTED" && push !== undefined) return pushRejected(name, outcome, push);
   return null;
@@ -518,7 +564,7 @@ type Stall = { requestId: string; remedy: StallRemedy | null; ending: boolean };
 /** A Cancel press of one operation. `sent` is true after the one `cancel` request. */
 type CancelGuard = { requestId: string; sent: boolean };
 
-export function OperationStatus({ bridge, operation: op, worktreeRoot, head, trusted, panel, commitPanel, modalOpen, refusal, onFocusMessageField, onClearMessage, onRefresh, declinedFocus, areaMaxHeight, notice: workbenchNotice, background, backgroundTime, children, ref }: OperationStatusProps) {
+export function OperationStatus({ bridge, operation: op, worktreeRoot, head, trusted, panel, commitPanel, modalOpen, refusal, onFocusMessageField, onClearMessage, onRefresh, onOpenGitSettings, declinedFocus, areaMaxHeight, notice: workbenchNotice, background, backgroundTime, children, ref }: OperationStatusProps) {
   const backgroundResult = backgroundLine(background ?? null, backgroundTime);
   // Orchestrator default 2026-12-14: open Details keep the line that they opened for. A new event changes only the status line.
   const [backgroundOpen, setBackgroundOpen] = useState<BackgroundLine | null>(null);
@@ -559,7 +605,8 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
   const liveText = line === null ? "" : plain(line);
   const running = op !== null && response === null;
   const stalled = running && op.progress?.stalled === true;
-  const fullText = stalled ? `${liveText} ${STALL_SENTENCE}` : liveText;
+  const added = stalled ? ` ${STALL_SENTENCE}` : op?.identity === undefined ? "" : `. ${op.identity}`;
+  const fullText = liveText + added;
   const percent = running && (op.kind === "updateSubmodules" || op.kind === "sync") ? op.progress?.counters.percent : undefined;
   const current = area !== null && area.requestId === requestId ? area : null;
   const notice = stall !== null && stall.requestId === requestId ? stall : null;
@@ -572,6 +619,7 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
   // Contract §12 "Deadlines and Cancel": `DEADLINE` or `FAILED_WITH_EFFECTS` keeps the deadline reason.
   const inactivity = submodules && response !== null && outcome.reason === "inactivity";
   const details =
+    op?.identity !== undefined ||
     notice !== null ||
     sentences.length > 0 ||
     outcome.outputTail !== undefined ||
@@ -643,7 +691,7 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
     const target = commit ? outcomeFocus(panel, modalOpen, focusFrom.current) : op.kind === "updateSubmodules" ? submoduleFocus() : "stay";
     const count = outcome.lingeringDescendants ?? 0;
     // plan.md "Status area", Opening: every commit outcome opens the area while the commit details are docked.
-    const opens = (commit && (panel === "details" || OPENING_COMMIT_STATES.includes(response.state))) || count > 0 || op.kind === "updateSubmodules" || op.sync?.action === "fetch-all" || op.opens === true;
+    const opens = (commit && (panel === "details" || OPENING_COMMIT_STATES.includes(response.state))) || count > 0 || op.kind === "updateSubmodules" || op.sync?.action === "fetch-all" || failedWithOutput(op.sync, response, outcome) || op.opens === true;
     if (heading !== undefined && opens) openArea(false);
     if (target === "message-field") onFocusMessageField();
     else if (target === "area-heading" && heading !== undefined) focusHeading.current = true;
@@ -762,6 +810,7 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
           </h2>
           <div tabIndex={0} aria-labelledby={headingId} className="min-h-0 overflow-auto select-text" style={{ gridArea: "content" }}>
             {line === null || liveText === "" ? null : <p>{lineNode(line)}</p>}
+            {op?.identity === undefined ? null : <p>{op.identity}</p>}
             {notice === null ? null : (
               <div ref={noticeRef} data-slot="stall-notice" className="flex gap-2">
                 <WarningIcon />
@@ -832,6 +881,11 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
                 </CopyButton>
               ),
             )}
+            {op?.identity === undefined ? null : (
+              <Button variant="outline" size="sm" onClick={onOpenGitSettings}>
+                Open Git settings
+              </Button>
+            )}
             {suggested ? (
               <Button variant="outline" size="sm" onClick={onClearMessage}>
                 Clear message
@@ -863,7 +917,7 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
           <span ref={textRef} role="status" tabIndex={-1} aria-label={truncated ? fullText : undefined} className={cn("min-w-0 flex-1 truncate select-text", refusal !== null && !running && "sr-only")}>
             {/* A line with a code is one added element, so the outcome stays one live-node change. */}
             <span>{line === null ? null : line.code === undefined ? plain(line) : <span>{lineNode(line)}</span>}</span>
-            {stalled ? <span> {STALL_SENTENCE}</span> : null}
+            {added === "" ? null : <span>{added}</span>}
           </span>
         </TextTooltip>
         {percent === undefined ? null : <span className="shrink-0 tabular-nums">{percent}%</span>}

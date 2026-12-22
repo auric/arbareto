@@ -95,6 +95,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - Filter mode with a running search and target `unknown`: the notice "The filter search is still running. Try again when it ends.".
 - Notice actions apply the named change only when the user selects them. After the change, the renderer runs Go to again with the same commit ID.
 - User decision 2026-12-14: approved. "Clear filter" also clears the feature 014 path filter. Without it, the path search can still hide the commit (FR-014).
+- User decision 2026-12-22 (T060): a click on a branch, tag, parent, child, stash commit, or blame line uses `goToOid` too. It loads the commit or gives the FR-014 notice.
 
 ### D4 Navigation list (FR-020 to FR-026)
 

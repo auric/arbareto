@@ -73,6 +73,7 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   chooseSyncPath: (b) => b.chooseSyncPath({ target: "remoteKey", worktreeKey: "a".repeat(64), remote: "origin" }),
   clearSyncPath: (b) => b.clearSyncPath({ target: "plink" }),
   launchPuttygen: (b) => b.launchPuttygen(),
+  chooseCloneParent: (b) => b.chooseCloneParent(),
   // Feature 004 contract Δ1.
   readBranches: (b) => b.readBranches(gen()),
   readWorktrees: (b) => b.readWorktrees(gen()),
@@ -123,6 +124,10 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   readCommandLog: (b) => b.readCommandLog({ after: 0 }),
   clearCommandLog: (b) => b.clearCommandLog(),
   saveTextFile: (b) => b.saveTextFile({ text: "git status", suggestedName: "git-command-log.txt" }),
+  openTerminal: (b) => b.openTerminal(repo()),
+  openRepositoryFolder: (b) => b.openRepositoryFolder(repo()),
+  readToolSettings: (b) => b.readToolSettings(),
+  setTerminal: (b) => b.setTerminal({ terminal: "pwsh" }),
   // Feature 020 contract Δ4 to Δ7.
   readCommitIdentity: (b) => b.readCommitIdentity(gen()),
   readEarlierMessages: (b) => b.readEarlierMessages(gen()),

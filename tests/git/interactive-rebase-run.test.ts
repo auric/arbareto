@@ -3,8 +3,9 @@
 
 // T016: the `interactive-rebase` run against Git's own `git rebase -i` (plan.md D4, D5, D7, D8 Start table, D15).
 
-import { describe, expect } from "bun:test";
+import { describe, expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as fsp from "node:fs/promises";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
@@ -96,6 +97,33 @@ describe("interactive-rebase run (plan.md D8 Start table)", () => {
       writeFileSync(service.runner.rebasePlans, "in the way");
       const before = repoState(t.app);
       expect(refusal(await service.response(sendRun(service, repositoryId, review)))).toEqual({ state: "failed", code: "GIT_FAILED", result: { action: "interactive-rebase", outcome: "not-started" } });
+      expect(service.runner.calls.filter((call) => call.arguments.includes("rebase"))).toEqual([]);
+      expect(repoState(t.app)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // `meta.json` is the last file of a plan, so its failed write leaves a partly written plan.
+  caseTest("T063", "a plan write that fails part way removes the partly written plan", SHELL, () =>
+    withService({ name: "f023-plan-partial" }, async (service) => {
+      const t = twin("plan-partial", FIVE.slice(0, 2));
+      const [a, b] = t.ids as [string, string];
+      const { repositoryId, review } = await reviewRebase(service, t.app, t.base, [{ oid: b, action: "pick" }, { oid: a, action: "pick" }]);
+      const before = repoState(t.app);
+      const real = fsp.writeFile;
+      let written: string[] = [];
+      const spy = spyOn(fsp, "writeFile").mockImplementation(((path: string, ...rest: unknown[]) => {
+        if (!String(path).endsWith("meta.json")) return (real as (...args: unknown[]) => Promise<void>)(path, ...rest);
+        written = readdirSync(join(path, "..")).sort();
+        return Promise.reject(Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }));
+      }) as never);
+      try {
+        expect(refusal(await service.response(sendRun(service, repositoryId, review)))).toEqual({ state: "failed", code: "GIT_FAILED", result: { action: "interactive-rebase", outcome: "not-started" } });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(written).toEqual(["commands", "expect", "id", "messages", "rebase-dir", "todo"]);
+      expect(readdirSync(service.runner.rebasePlans)).toEqual([]);
       expect(service.runner.calls.filter((call) => call.arguments.includes("rebase"))).toEqual([]);
       expect(repoState(t.app)).toEqual(before);
     }),

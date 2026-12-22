@@ -9,7 +9,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { b64, contextMenu, entry, expectChromiumFocus, item, menuItem, openCommitView, pressKey, statusBar, typeInto } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, hoverTooltip, REGISTRATION, settle, succeeded, text, unmountAll, type Call } from "./sync-fake";
+import { answer, button, click, createWorld, hoverTooltip, REGISTRATION, settle, succeeded, text, unmountAll, warmWorkbench, type Call } from "./sync-fake";
 
 // tasks.md T049 (feature 005, WP7). Story US5. Spec FR-034 to FR-046, FR-067, FR-068. Plan D8, D9, D10, D15 ("Ignore editor", "Ignore editor keys", "Ignore editor texts").
 
@@ -23,6 +23,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 const { PREVIEW_PAUSE_MS } = await import("../../src/frontend/state/workbench");
 
 let restoreLayout: () => void = () => {};
@@ -318,6 +319,21 @@ describe("save, close, and keys (FR-042, FR-044, FR-046, plan D15)", () => {
     await click(button("Close", editor()!));
     expect(dialog()).toBeNull();
     expect(editor()).toBeNull();
+  });
+
+  test("a save review that ends after another repository opened writes nothing and shows nothing there", async () => {
+    const { double } = await opened();
+    await click(button("Save", editor()!));
+    const review = double.pending("reviewWorkbench");
+    await openMenubar("Repository");
+    await click(menuItem("Open folder…"));
+    await click(button("Discard", dialog()!));
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    const before = statusBar();
+    await answer(review, saveReviewed);
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(statusBar()).toBe(before);
   });
 
   test("Ctrl+S in the editor saves; Ctrl+S outside the editor panel does not", async () => {

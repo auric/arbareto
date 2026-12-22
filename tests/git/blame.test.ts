@@ -20,7 +20,7 @@ import type { ReadInstallation } from "../../src/git-service/snapshot";
 import type { Trust } from "../../src/git-service/trust";
 import { blameLarge, buildBlame, buildHistory, buildPartialClone, buildPatchBounds, buildPathNames, buildShallowHistory, copyRepo, gitExit, runGit, type Built } from "./history-diff-fixtures";
 import { fits, gitPath, load, waitFor } from "./history-view-harness";
-import { caseTest, openService, siblingDeadline, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, openService, RESPONSE_WAIT_MS, siblingDeadline, type Service, type ServiceResponse } from "./service-harness";
 import { canary } from "./workbench-fixtures";
 
 printOrigin("../../src/git-service/blame.ts", import.meta.dir);
@@ -639,7 +639,7 @@ describe("shallow, progress, the read gate, and Cancel", () => {
           const at = performance.now();
           await service.cancel(await service.operationId(request));
           const response = await service.response(request);
-          await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+          await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
           const took = performance.now() - at;
           console.log(`OBSERVATION ${TASK}: Cancel of a 10,000-line blame with ignore list ${list} ended Git in ${Math.round(took)} ms`);
           expect({ list, state: response.state, within: took <= 1000 }).toEqual({ list, state: "canceled", within: true });

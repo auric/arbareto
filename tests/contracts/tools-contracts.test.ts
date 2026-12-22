@@ -16,7 +16,7 @@ import { OPERATIONS, SHELL_ONLY } from "../../src/contracts/operations";
 import { createCommandLog, type CommandLog } from "../../src/git-service/command-log";
 import { createSession, type SessionOptions } from "../../src/git-service/session";
 import { encodeFrame, type Frame } from "../../src/git-service/transport";
-import { PIPE_FRAME_BYTES } from "../../src/contracts/limits";
+import { PIPE_FRAME_BYTES, READ_DEADLINE_MS } from "../../src/contracts/limits";
 import type { UpdateFetch } from "../../src/git-service/update-check";
 import { WORKBENCH_UNAVAILABLE_REASONS } from "../../src/contracts/errors";
 import * as update from "../../src/contracts/update-check";
@@ -186,7 +186,7 @@ describe("Δ3 and Δ4 update operations", () => {
     const ask = async (payload: unknown) => {
       const requestId = crypto.randomUUID();
       send({ kind: "public", request: { version: 1, sessionId, requestId, operation: "checkForUpdate", payload } });
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + READ_DEADLINE_MS;
       for (;;) {
         const found = responses.find((r) => r.requestId === requestId && r.state !== "running");
         if (found !== undefined) return found;
@@ -258,7 +258,7 @@ describe("Δ1 and Δ3 command log operations", () => {
     return async (operation: string, payload: unknown): Promise<Answer> => {
       const requestId = crypto.randomUUID();
       send({ kind: "public", request: { version: 1, sessionId, requestId, operation, payload } });
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + READ_DEADLINE_MS;
       for (;;) {
         const found = responses.find((r) => r.requestId === requestId && r.state !== "running" && r.state !== "accepted");
         if (found !== undefined) return found;

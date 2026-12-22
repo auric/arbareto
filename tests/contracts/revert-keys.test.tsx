@@ -3,6 +3,8 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { act, useState, type ReactNode } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
+import { caseLimit } from "../case-limit";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -158,7 +160,7 @@ describe("R in the staged diff (US4)", () => {
       await unmountAll();
     }
     // The case runs 2 staged reverts in happy-dom and takes 1.7 to 2.6 s in parallel runs, against the 5 s Bun default.
-  }, 30_000);
+  }, caseLimit());
 
   test("the index part stays and the write failed: the FR-017 partial result names the reason", async () => {
     const { file, runCall } = await runStaged();
@@ -195,7 +197,7 @@ describe("R in the History commit diff (FR-006)", () => {
     await act(async () => calls.find((c) => c.operation === "readCommitFile")!.resolve(succeeded({ changesId, fileId: 0, patchId: fixtureId(0x8a1), facts: {}, binary: false, patch: Buffer.from("diff --git a/login.ts b/login.ts\n--- a/login.ts\n+++ b/login.ts\n@@ -1 +1 @@\n-a\n+b\n").toString("base64"), completeness: { state: "complete" } }) as BridgeResponse));
     await settle();
     // The diff body waits for the lazy worker pool. R acts on the patch, also before the lazy diff view shows.
-    for (let i = 0; i < 40 && host.querySelector('[data-slot="history-diff"] [data-slot="diff-body"]') === null; i++) await settle();
+    for (const end = performance.now() + READ_DEADLINE_MS; host.querySelector('[data-slot="history-diff"] [data-slot="diff-body"]') === null && performance.now() < end; ) await settle();
     const body = host.querySelector<HTMLElement>('[data-slot="history-diff"] [data-slot="diff-body"]')!;
     expect(body).not.toBeNull();
     await act(async () => body.focus());

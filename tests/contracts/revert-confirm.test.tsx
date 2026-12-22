@@ -4,6 +4,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { registerDom } from "../dom";
+import { caseLimit } from "../case-limit";
 import { printOrigin } from "../origin";
 import { describedBy, entry, expectChromiumFocus, item, pressKey, typeInto } from "./commit-fake";
 import { stubLayout } from "./history-fake";
@@ -113,7 +114,7 @@ describe("revert confirmation (FR-008, FR-047)", () => {
       await unmountAll();
     }
     // The case mounts the diff 3 times in happy-dom and takes 1.7 to 2.6 s in parallel runs, against the 5 s Bun default.
-  }, 30_000);
+  }, caseLimit());
 
   test("the focus returns to the opener: the diff after R, the More actions button after its menu", async () => {
     const { dialog } = await linesModal();

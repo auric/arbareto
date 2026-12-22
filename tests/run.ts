@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { caseLimit } from "./case-limit";
 import { checkGroups, inFast, REPO, slash } from "./groups";
 
 const mode = process.argv[2];
@@ -39,7 +40,7 @@ for (const step of steps) {
   const report = join(out, `${step.name}.xml`);
   // A leading `./` makes Bun read each argument as a path, not as a name filter (Bun 1.5.0 docs/test/discovery.mdx).
   // The default case limit of Bun is 5 s, and a correct window case can take longer on a loaded PC. A case with its own limit keeps it.
-  const args = ["test", "--timeout=30000", ...step.flags, "--reporter=junit", `--reporter-outfile=${report}`, ...step.files.map((f) => `./${f}`)];
+  const args = ["test", `--timeout=${caseLimit()}`, ...step.flags, "--reporter=junit", `--reporter-outfile=${report}`, ...step.files.map((f) => `./${f}`)];
   console.log(`STEP ${step.name}: ${step.files.length} files, start ${new Date().toISOString()}`);
   const started = performance.now();
   const proc = Bun.spawnSync([process.execPath, ...args], { cwd: REPO, stdin: "ignore", stdout: "inherit", stderr: "inherit" });

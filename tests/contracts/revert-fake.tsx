@@ -4,6 +4,7 @@
 // Feature 008 T027: the Commit view diff helpers of the revert tests. The caller mocks PatchView with `PatchDouble`, mocks PatchPool, registers the DOM, and passes the Workbench module.
 
 import { act, type ReactNode } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import type { ChangeEntry, Comparison } from "../../src/contracts/envelope";
 import { fixtureId } from "./bridge-contract";
 import { b64, entry, openCommitView, pressKey } from "./commit-fake";
@@ -62,7 +63,7 @@ export async function shownDiff(module: WorkbenchModule, { category = "unstaged"
 /** Selects lines through the Pierre callback. */
 export async function selectLines(range: unknown) {
   // The diff view loads lazily.
-  for (let i = 0; i < 40 && pierre.onLines === null; i++) await settle();
+  for (const end = performance.now() + READ_DEADLINE_MS; pierre.onLines === null && performance.now() < end; ) await settle();
   await act(async () => pierre.onLines!(range));
   await settle();
 }

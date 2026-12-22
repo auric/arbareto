@@ -363,6 +363,57 @@ describe("a click during a refresh", () => {
     expect(view.getState().notice).not.toBeNull();
   });
 
+  test("the notice of a commit that the filter hides ends with the filter mode", async () => {
+    for (const end of [(v: ReturnType<typeof createHistoryView>) => v.editText(""), (v: ReturnType<typeof createHistoryView>) => v.setMode("highlight")]) {
+      const { view } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+      await view.search("Commit", "filter");
+      await view.goToOid(oid(50));
+      await view.goToOid(oid(5));
+      expect(view.getState().notice).toMatchObject({ kind: "missing", causes: ["filter"] });
+      await end(view);
+      expect(view.getState().notice).toBeNull();
+    }
+  });
+
+  test("Enter or a path filter during the read of a click: the end of the search leaves a selected row", async () => {
+    for (const start of [(v: ReturnType<typeof createHistoryView>) => v.search("Commit", "filter"), (v: ReturnType<typeof createHistoryView>) => v.setPaths(["a.txt"])]) {
+      const { view } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+      const search = start(view);
+      // The click finds its row before the filter list shows.
+      view.select(oid(5), 5, "full");
+      await search;
+      await settle();
+      expect(view.filterMode()).toBe(true);
+      expect(view.selectedIndex()).toBe(1);
+      expect(selected(view)).toBe(oid(10));
+    }
+  });
+
+  test("a click during a highlight search ends with its commit after the search ends or is canceled", async () => {
+    for (const cancel of [true, false]) {
+      const { fake, view } = await held({ total: 100, loaded: 10, matches: () => true, hold: { search: true } });
+      void view.search("Commit", "highlight");
+      await settle();
+      expect(await view.goToOid(oid(50))).toBe("unknown");
+      expect(view.getState().notice).toEqual({ kind: "running" });
+      if (cancel) view.cancelSearch();
+      else fake.release();
+      for (let i = 0; i < 5; i++) await settle();
+      expect(selected(view)).toBe(oid(50));
+      expect(view.getState().notice).toBeNull();
+    }
+  });
+
+  test("a path filter that ends before its search starts leaves the selected row in the full list", async () => {
+    const { view } = await held({ total: 100, loaded: 100, matches: (i) => i % 10 === 0 });
+    await view.setPaths(["a.txt"]);
+    expect(await view.goToOid(oid(20))).toBe("found");
+    void view.setPaths(["b.txt"]);
+    void view.clearPaths();
+    for (let i = 0; i < 5; i++) await settle();
+    expect([view.filterMode(), view.selectedIndex()]).toEqual([false, 20]);
+  });
+
   test("a repository switch and a close drop the target", async () => {
     const { view, release, stop } = await held({ total: 10, loaded: 10 });
     void view.refresh();

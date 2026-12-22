@@ -274,14 +274,20 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return mine;
   };
   let cancelWanted = false;
+  // The Cancel presses of the load row.
+  let userStops = 0;
   // Feature 017: the list that `state.picked` belongs to, and the row index where its range starts.
   let pickedList = "";
+  let noticeList = "";
   let anchor = 0;
 
   const set = (next: Partial<HistoryState>) => {
     state = { ...state, ...next };
     // Feature 017: a row index is valid in one list only, so a list change ends the multi-selection.
     if (state.picked.length > 0 && pickedList !== listNow()) state = { ...state, picked: NONE_PICKED };
+    // The FR-014 notice speaks of the list that showed at its start.
+    if (next.notice != null) noticeList = listNow();
+    if (state.notice?.kind === "missing" && noticeList !== listNow()) state = { ...state, notice: null };
     for (const listener of listeners) listener();
     releaseWaits();
   };
@@ -441,6 +447,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (view === null) return null;
     const live = liveSearch();
     const list = listOf(mode);
+    // The search ended before the read, so its list is gone. The contract refuses the read.
+    if (live === null && (mode === "filter" || "match" in at)) return null;
     // `at: {match}` needs the search. Highlight rows carry `match`.
     const withSearch = live !== null && (mode === "filter" || live.mode === "highlight" || "match" in at);
     const response = await bridge.readHistoryRows(repository(), { viewId: view.viewId, mode, ...(withSearch ? { searchId: live.searchId! } : {}), at, count, text });
@@ -615,6 +623,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** The load Cancel of the user. It also stops a search that waits for this load (T069). Internal paths call `cancelLoad`. */
   function stopLoad() {
+    userStops++;
     stopSearch();
     cancelLoad();
   }
@@ -759,6 +768,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   /** `kept` is the selection when the caller read `keepOid`. An empty `text` sends no text (feature 019 FR-036). */
   async function runSearch(text: string, mode: HistoryMode, fields: SearchFields, keepOid: string | null, kept: Selection | null) {
     requested = { text, mode, fields };
+    for (const listener of listeners) listener();
     const view = state.view;
     // The next open runs it.
     if (view === null || state.stale !== null) return;
@@ -826,8 +836,13 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (found?.target === "found" && state.selection?.id === selection.id) selectFound(found, "store");
   }
 
-  /** Spec FR-042: keep the selected commit. In filter mode, a commit that does not match moves to the next match, else to the last match. A select() after the caller read `kept` wins. */
-  async function keepSelection(oid: string | null, kept: Selection | null) {
+  /** Spec FR-042: keep the selected commit. In filter mode, a commit that does not match moves to the next match, else to the last match. A select() after the caller read `kept` wins, and its commit is the kept one when another list shows. */
+  async function keepSelection(oid: string | null, kept: Selection | null): Promise<void> {
+    // After a search, the first row read also gives the row count. A newer selection does not skip it.
+    const newer = () => {
+      const now = state.selection;
+      return now === null || now.index === null || selectedIndex() !== null ? undefined : keepSelection(now.id, now);
+    };
     if (oid === null || state.search === null) return;
     if (state.search.mode === "highlight") {
       const found = await readAt({ oid }, "full", "none");
@@ -835,14 +850,15 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       return;
     }
     const match = await readAt({ oid }, "filter", "none");
-    if (state.selection !== kept) return;
+    if (state.selection !== kept) return newer();
     if (match?.target === "found") return void selectFound(match, "store");
     const full = await readAt({ oid }, "full", "none");
     const from = full?.target === "found" ? full.rows[0]!.index + 1 : 0;
     const next = await readAt({ match: "next", from }, "full", "none");
     const targetOid = next?.target === "found" ? next.rows[0]!.oid : null;
     const found = targetOid === null ? await readAt({ end: true }, "filter", "none") : await readAt({ oid: targetOid }, "filter", "none");
-    if (found?.target !== "found" || state.selection !== kept) return;
+    if (state.selection !== kept) return newer();
+    if (found?.target !== "found") return;
     if (!selectFound(found, "store")) return;
     // Feature 014 spec FR-018 and FR-019: a path filter states the move.
     if (state.filterPaths.length > 0) set({ moved: { oid, to: targetOid === null ? "last" : "next", several: state.filterPaths.length > 1 } });
@@ -906,7 +922,9 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   function stopSearch() {
     cancelSearch();
     searchSeq++;
+    if (requested === null) return;
     requested = null;
+    for (const listener of listeners) listener();
     releaseWaits();
   }
 
@@ -920,7 +938,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       return search("", had?.mode ?? "filter");
     }
     stopSearch();
-    if (had === null) return;
+    // A filter that did not start yet can leave the selection on a row of the list before it.
+    if (had === null) return toFull();
     set({ search: null, ended: reason(), matchEnd: null, waiting: false, version: state.version + 1 });
     pump();
     await toFull();
@@ -1111,16 +1130,22 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
         await until(() => !unsettled());
       }
       list = listNow();
+      const seq = searchSeq;
+      const searched = searching();
+      const stops = userStops;
       if (mine !== turn || state.view === null || state.stale !== null) return null;
       target = await revealOid(oid, source, mine);
       if (target === "found" || mine !== turn) break;
       if (moved && target === "unknown" && searching()) await until(() => !searching());
-      else if (listNow() === list) break;
+      // A search that ended or gave up during the reads blocked or canceled the load. A Cancel of the user ends the click.
+      else if (listNow() === list && !(target === "unknown" && !searching() && stops === userStops && (searched || seq !== searchSeq))) break;
     }
     if (target === "found") set({ arrivals: state.arrivals + 1 });
     if (target === "found" || target === null || mine !== turn) return target;
     const notice = noticeFor(oid, target);
     if (notice !== null) set({ notice });
+    // The search blocks the load of the target, so its end finishes the click.
+    if (notice?.kind === "running") void until(() => mine !== turn || !searching()).then(() => (mine === turn ? goToOid(oid, source) : null));
     return target;
   }
 

@@ -516,6 +516,7 @@
     "tests/contracts/history-navigation-model.test.ts",
     "tests/contracts/history-nav-state.test.tsx",
     "tests/contracts/history-goto.test.tsx",
+    "tests/contracts/history-sequences.test.ts",
     "tests/contracts/history-nav-keys.test.tsx",
     "tests/contracts/history-filter-options.test.tsx",
     "tests/contracts/rebase-editor-autosquash.test.tsx",

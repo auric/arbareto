@@ -480,6 +480,18 @@ describe("UX10: the box says what the list shows, or holds the text that the use
     expect([m.input.value, m.view.getState().search]).toEqual(["", null]);
   });
 
+  test("Escape and deleted text during a refresh empty the box at once", async () => {
+    for (const empty of [(m: { input: HTMLInputElement }) => key(m.input, "Escape"), (m: { input: HTMLInputElement }) => type(m.input, "")]) {
+      const m = await refreshing(async () => {});
+      await type(m.input, "Commit");
+      await key(m.input, "Enter");
+      await empty(m);
+      expect(m.input.value).toBe("");
+      await m.open();
+      expect([m.input.value, m.view.getState().search]).toEqual(["", null]);
+    }
+  });
+
   test("Back during a refresh does not empty the box of an applied filter", async () => {
     const m = await refreshing(async ({ input }) => {
       await type(input, "Commit");

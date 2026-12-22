@@ -318,7 +318,8 @@ export function createFake(options: FakeOptions) {
       if (options.hold?.cancel) return later(ok({}));
       const at = held.findIndex((h) => h.operationId === payload.operationId);
       if (at >= 0) held.splice(at, 1)[0]!.resolve({ requestId: "r", state: "canceled", result: { rows: loaded, complete: complete() } });
-      if (payload.operationId === liveSearch) liveSearch = null;
+      // A cancel after the end of the search does nothing.
+      if (payload.operationId === liveSearch && !searchDone) liveSearch = null;
       setTimeout(wake, 0);
       return later(ok({}));
     },

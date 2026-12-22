@@ -12,7 +12,8 @@ import { createBunRunner, createTrustStore, gitForm, HOST_SCRIPT, mapFacts, type
 import { parseFactRecords } from "../wsl/wsl-host";
 import { fixtureDir, fixtureGit, fixturePath, serviceEnv, useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
-import { RESPONSE_WAIT_MS } from "./service-harness";
+import { caseLimit, RESPONSE_WAIT_MS } from "../case-limit";
+import { bounded } from "./service-harness";
 
 printOrigin("../../src/contracts/limits.ts", import.meta.dir);
 printOrigin("../../src/git-service/git-runner.ts", import.meta.dir);
@@ -23,7 +24,7 @@ useFixtureRoot();
 const { closePipe, createInboundPipe, ownTree, processCreationTime } = require(HOST_SCRIPT) as typeof import("./win32");
 
 const MIB = 1024 * 1024;
-const TEST_TIMEOUT_MS = 30_000;
+const TEST_TIMEOUT_MS = caseLimit();
 const LINGER_MS = 6000;
 const until = async (check: () => boolean, what: string) => {
   for (const end = performance.now() + RESPONSE_WAIT_MS; !check(); await Bun.sleep(10)) if (performance.now() > end) throw new Error(`${what}: not within ${RESPONSE_WAIT_MS} ms`);
@@ -296,7 +297,7 @@ describeGit("bun runner", (git) => {
           if (state === "stalled") writeFileSync(existsSync(write) ? end : write, "");
         };
         const tracked = call({ arguments: ["--no-lazy-fetch", "-c", alias, "act"], environmentPolicy: "mutation", limits: PROCESS_LIMITS.commit, onActivity });
-        expect(await runner.run(tracked)).toEqual({ exitCode: 0, activeDescendants: 0 });
+        expect(await bounded(runner.run(tracked), RESPONSE_WAIT_MS, "the end of the tracked call")).toEqual({ exitCode: 0, activeDescendants: 0 });
         expect(states).toEqual(["stalled", "active", "stalled"]);
       } finally {
         runner.inject.limits = {};

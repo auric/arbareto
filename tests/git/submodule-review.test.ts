@@ -4,7 +4,7 @@
 // T222: `reviewSubmodules` and the `submoduleNotice` of `readWorkspace` (contract §12 "Discovery notice", "Review reads", "Plan", "Refusals", "Trust").
 // `src/git-service/submodule-review.ts` and the notice of `src/git-service/status.ts` come with T229. T229 registers `reviewSubmodules`, and T230 registers `updateSubmodules`.
 
-import { describe, expect, spyOn } from "bun:test";
+import { afterEach, describe, expect, spyOn } from "bun:test";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { APPROVAL_LIFETIME_MS, SUBMODULE_REVIEW_SUBMODULES, SUBMODULE_WORK_PARALLEL, TRUST_INPUT_BYTES, UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION, WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
@@ -25,7 +25,7 @@ import { countPath, countWorld, deepWorld, flatName, flatWorld, folderWorld } fr
 import { buildF27, buildF28, buildF29, F27_TOKEN_URL, put, type Built, type F27Variant, type F28Variant } from "./fixtures";
 import { fileSha256, rawIndexDigest, refState, workingFileDigests } from "./git-oracle";
 import { gitPath, outcome, readOk, SUCCEEDED, TIMEOUT_MS, until, valuesOf, withService, workPages } from "./hunk-harness";
-import { caseTest, heldTimers, NO_TOTAL_DEADLINE_WAIT_MS, once, RESPONSE_WAIT_MS, withFsCalls, type Capability, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, heldTimers, restoreHeldTimers, NO_TOTAL_DEADLINE_WAIT_MS, once, withFsCalls, type Capability, type Service, type ServiceResponse } from "./service-harness";
 import {
   actionsOf,
   callsSince,
@@ -74,6 +74,7 @@ const SHELL: Capability[] = ["shell-double"];
 const reviewCase = (name: string, fn: () => Promise<void>) => caseTest(TASK, name, SHELL, fn, TIMEOUT_MS);
 
 useFixtureRoot();
+afterEach(restoreHeldTimers);
 
 const review = () => underTestSubmodule("submodule-review");
 
@@ -1746,7 +1747,7 @@ describe("branch marks (004 FR-109, FR-110, contract Δ12 \"Branch marks\", data
           await until(() => runner.calls.some((c) => at(w, "l")(c) && firstRead(c)), "the read of row l", 60_000);
           releaseTarget();
           await until(() => runner.calls.some((c) => at(w, "f")(c) && isConfigList(c) && c.exit !== undefined), "the deadline of row f", 30_000);
-          for (const end = performance.now() + RESPONSE_WAIT_MS; !service.responseAt.has(requestId) && performance.now() < end; ) await Bun.sleep(20);
+          for (const end = performance.now() + 3_000; !service.responseAt.has(requestId) && performance.now() < end; ) await Bun.sleep(20);
           releaseLate();
           response = await service.response(requestId, NO_TOTAL_DEADLINE_WAIT_MS);
         } finally {

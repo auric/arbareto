@@ -307,7 +307,7 @@ describeGit("clone (T052)", () => {
         await service.cancel(operationId);
         const response = await service.response<Cloned>(requestId);
         expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
-        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!, 0)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         const { outputTail: _tail, ...state } = response.result!;
         expect(state).toEqual({ ...onDisk(destination), remedy: { text: REMEDY_TEXT, command: `& ${psQuote(gitExe())} clone -- ${psQuote(url)} ${psQuote(destination)}` } });
         const step = callsOf(service, operationId).find((c) => c.contextKind === "clone")!;
@@ -333,7 +333,7 @@ describeGit("clone (T052)", () => {
         const step = callsOf(service, operationId).find((c) => c.contextKind === "clone")!;
         expect(outcome(response)).toEqual({ state: "failed", code: "DEADLINE" });
         expect(step.exit?.deadline).toBe("inactivity");
-        expect(ownMs(service, step.at + step.durationMs!, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, step.at + step.durationMs!, service.responseAt.get(requestId)!, 1)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         const { outputTail: _tail, ...state } = response.result!;
         expect(state).toEqual({ ...onDisk(destination), remedy: { text: REMEDY_TEXT, command } });
         service.runner.inject.limits = {};

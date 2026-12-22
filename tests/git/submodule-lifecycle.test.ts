@@ -126,7 +126,7 @@ describe("Cancel and deadlines (contract §12 \"Deadlines and Cancel\", research
       const canceledAt = performance.now();
       await service.cancel(operationId);
       const response = await service.response(requestId);
-      expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+      expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!, 8)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
       expect(canceledRun(service, operationId)).toEqual({ cancel: true, later: [] });
       const row = resultOf(response, "big");
       expect({ state: row.state, folder: relative(join(sup, "big"), join(sup, row.folderPath ?? "")) === "", text: row.text, command: row.remedy?.command ?? null, connected: row.connected }).toEqual({
@@ -185,7 +185,8 @@ describe("Cancel and deadlines (contract §12 \"Deadlines and Cancel\", research
         const expired = calls.findIndex((c) => c.exit?.deadline === limit);
         expect(expired).toBeGreaterThanOrEqual(0);
         const firedAt = calls[expired]!.at + calls[expired]!.durationMs!;
-        expect(ownMs(service, firedAt, service.responseAt.get(requestId)!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        // The limit can end the update before or after it creates `mid/leaf`, and the re-read covers only the submodules that exist.
+        expect(ownMs(service, firedAt, service.responseAt.get(requestId)!, "distinct")).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         expect(updateSteps(service, from + expired + 1).map((c) => c.arguments)).toEqual([]);
       });
     }, LONG_TIMEOUT_MS);

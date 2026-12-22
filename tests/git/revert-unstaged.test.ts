@@ -363,7 +363,7 @@ describe("revert all unstaged changes: Cancel and the per-file outcomes (plan.md
         await service.cancel(await service.operationId(requestId));
         const done = await service.response<RevertRun>(requestId);
         expect(RunWorkbenchResult.safeParse(done.result).success).toBe(true);
-        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!)).toBeLessThan(CANCEL_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!, 1)).toBeLessThan(CANCEL_MS);
         // Plan.md D10: the first file reverted, the held write stopped before it wrote, and the third file got no request.
         expect({ state: done.state, code: done.code, counts: done.result?.counts, files: done.result?.files }).toEqual({
           state: "failed-with-effects",

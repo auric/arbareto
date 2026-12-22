@@ -744,7 +744,7 @@ describe("lingering jobs (contract §6 \"Lingering Jobs\", \"Completion signal\"
       expect(outcome(response)).toEqual(SUCCEEDED);
       const [call] = commitCalls(service);
       const exitAt = call!.at + call!.durationMs!;
-      expect(ownMs(service, exitAt, service.responseAt.get(response.requestId!)!)).toBeLessThan(2000);
+      expect(ownMs(service, exitAt, service.responseAt.get(response.requestId!)!, 5)).toBeLessThan(2000);
       await Bun.sleep(4000);
       expect(JSON.stringify({ responses: service.responses, progress: service.progress, log: service.log() }).includes(LATE)).toBe(false);
     }),

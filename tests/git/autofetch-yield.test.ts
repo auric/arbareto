@@ -252,11 +252,13 @@ caseTest(TASK, "a user Fetch during a background fetch starts within 5 s, gets n
       await until(() => results.some((x) => x.outcome === "stopped"), "background stop");
       const accepted = service.progress.find((p) => (p as { requestId?: string; phase?: string }).requestId === requestId && (p as { phase?: string }).phase === "preflight");
       await until(() => service.progress.some((p) => (p as { requestId?: string; phase?: string }).requestId === requestId && (p as { phase?: string }).phase === "preflight"), "user mutation start");
-      const startedAt = performance.now() - asked;
-      expect(ownMs(service, asked, asked + startedAt)).toBeLessThan(5_000);
-      console.log(`OBSERVATION T029 yield start ${Math.round(startedAt)} ms, preflight seen at first poll ${accepted !== undefined}`);
-      // The user fetch itself waits for the slow transport, so the test cancels it after the start.
+      // The user fetch starts at its first Git call. Before it, only the three re-reads of the stopped background fetch run.
       const operationId = await service.operationId(requestId);
+      await until(() => service.runner.calls.some((c) => c.operationId === operationId && c.at > asked), "first call of the user fetch");
+      const startedAt = service.runner.calls.find((c) => c.operationId === operationId && c.at > asked)!.at;
+      expect(ownMs(service, asked, startedAt, 3)).toBeLessThan(5_000);
+      console.log(`OBSERVATION T029 yield start ${Math.round(startedAt - asked)} ms, preflight seen at first poll ${accepted !== undefined}`);
+      // The user fetch itself waits for the slow transport, so the test cancels it after the start.
       await service.cancel(operationId);
       const response = await service.response(requestId);
       expect(response.code).not.toBe("BUSY");

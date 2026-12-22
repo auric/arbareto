@@ -4,7 +4,7 @@
 // T021: feature 014 contract Δ3 `readTree`, `readTreeFile`, and `readBlame` `BlameTreeFile` through the in-process service (plan.md D5, D8).
 // Data-model §4 to §7. Spec FR-022 to FR-030, FR-037. The oracles are Git's own `ls-tree -z`, `cat-file --batch-check`, and `cat-file blob`.
 
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReadBlameResult, ReadTreeFileResult, ReadTreeResult } from "../../src/contracts/envelope";
@@ -19,7 +19,7 @@ import { sha256 } from "./git-oracle";
 import { buildHistory, buildPartialClone, buildPatchBounds, EMPTY_TREE, gitExit, gitVersion, runGit } from "./history-diff-fixtures";
 import { fits, gitPath, load, waitFor } from "./history-view-harness";
 import { shortDeadline } from "./hunk-harness";
-import { caseTest, heldTimers, once, openService, RESPONSE_WAIT_MS, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, heldTimers, once, restoreHeldTimers, openService, RESPONSE_WAIT_MS, type Service, type ServiceResponse } from "./service-harness";
 import { canary } from "./workbench-fixtures";
 
 printOrigin("../../src/git-service/commit-tree.ts", import.meta.dir);
@@ -29,6 +29,7 @@ printOrigin("../../src/git-service/commands.ts", import.meta.dir);
 printOrigin("../../src/contracts/repo-path.ts", import.meta.dir);
 
 useFixtureRoot();
+afterEach(restoreHeldTimers);
 
 const TASK = "T021";
 const SHELL = ["shell-double"] as const;
@@ -750,8 +751,8 @@ describe("Cancel, deadline, and logs", () => {
   caseTest(TASK, "the 30 s request deadline of readTree and readTreeFile ends a held read with DEADLINE and no live process", SHELL, async () => {
     // The test runs the timer of the request deadline (`readDeadlineMs` seam), so only the request deadline can end the read, and each step before it takes any time.
     const REQUEST_DEADLINE_MS = 2_000;
-    const timers = heldTimers(REQUEST_DEADLINE_MS);
     const service = await openService({ git: gitPath(), name: "t021-request-deadline", watchHints: false, readDeadlineMs: REQUEST_DEADLINE_MS, environment: serviceEnv({ GIT_CONFIG_NOSYSTEM: "1" }) });
+    const timers = heldTimers(REQUEST_DEADLINE_MS);
     try {
       const built = importSteps("t021-request-deadline", [{ label: "tip", files: { "a.txt": file("a\n") } }]);
       const v = await viewOf(service, built.repo);

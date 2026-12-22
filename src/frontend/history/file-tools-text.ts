@@ -7,6 +7,7 @@
 import { DIFFTOOL_FILES_PER_ACTION } from "../../contracts/limits";
 import { NO_HISTORY } from "../changes/file-actions";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
+import { staleText } from "../integrate/texts";
 import { textOf } from "../state/history-view";
 
 const count = new Intl.NumberFormat("en-US");
@@ -172,7 +173,7 @@ const RENAME_REASONS = (to: string): Record<string, string> => ({
 export function reviewRefusal(r: Response, label: string, to = ""): string {
   const reason = resultOf(r).reason;
   const text = r.code === "WORKBENCH_UNAVAILABLE" && typeof reason === "string" ? RENAME_REASONS(to)[reason] : undefined;
-  return text ?? fallback(label, r);
+  return text ?? staleText(r) ?? fallback(label, r);
 }
 
 /** Plan D12 and data-model §9: the result of a `rename-file` run. */
@@ -189,7 +190,7 @@ export function renameText(r: Response, label: string, from: string, to: string)
   }
   if (r.state === "succeeded" && result.outcome === "unchanged") return fallback(label, { state: "unchanged" });
   if (r.code === "GIT_FAILED" && typeof result.outputTail === "string") return gitStopped(result.outputTail);
-  return fallback(label, r);
+  return staleText(r) ?? fallback(label, r);
 }
 
 /** Plan D12 and data-model §9: the result of a `stop-tracking` run. */
@@ -197,5 +198,5 @@ export function stopText(r: Response, label: string, path: string): string {
   const result = resultOf(r);
   if (r.state === "succeeded" && result.outcome === "untracked") return untracked(path);
   if (r.code === "GIT_FAILED" && typeof result.outputTail === "string") return gitStopped(result.outputTail);
-  return fallback(label, r);
+  return staleText(r) ?? fallback(label, r);
 }

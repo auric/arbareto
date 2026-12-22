@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, Profiler, useEffect, type ReactNode } from "react";
+import { act, Profiler, useEffect, type ComponentProps, type ReactNode } from "react";
 import type { ChangeEntry, Environment, WorkspaceSnapshot } from "../../src/contracts/envelope";
 import type { OnProgress } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
@@ -94,7 +94,7 @@ const text = () => (document.body.textContent ?? "").replace(/\s+/g, " ");
 // The change poll never fires, so a test that counts reads sees only the reads it starts.
 const NO_POLL = { setInterval: () => 0, clearInterval: () => {}, setTimeout: (run: () => void, ms: number) => setTimeout(run, ms), clearTimeout: (id: unknown) => clearTimeout(id as number) };
 
-async function mount(restore: unknown, environment: Environment | null = null) {
+async function mount(restore: unknown, environment: Environment | null = null, props: Partial<ComponentProps<typeof Workbench>> = {}) {
   const double = bridgeDouble();
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -108,6 +108,7 @@ async function mount(restore: unknown, environment: Environment | null = null) {
         ComparisonView={ComparisonViewMount}
         HistoryView={HistoryViewMount}
         clock={NO_POLL}
+        {...props}
       />,
     ),
   );
@@ -118,6 +119,15 @@ async function mount(restore: unknown, environment: Environment | null = null) {
   await settle();
   return double;
 }
+async function repositoryMenu(label: string) {
+  const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Repository")!;
+  await act(async () => trigger.focus());
+  await act(async () => trigger.click());
+  await settle();
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === label)!.click());
+  await settle();
+}
+const selectGit = () => repositoryMenu("Select Git");
 async function resolve(call: Call, response: unknown) {
   await act(async () => call.resolve(response));
   await settle();
@@ -1398,14 +1408,7 @@ describe("Select Git result", () => {
     });
     await settle();
     const status = () => [...document.querySelectorAll('footer [role="status"]')].map((s) => s.textContent).join(" | ");
-    const choose = async () => {
-      const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Repository")!;
-      await act(async () => trigger.focus());
-      await act(async () => trigger.click());
-      await settle();
-      await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === "Select Git")!.click());
-      await settle();
-    };
+    const choose = selectGit;
     await choose();
     expect(status()).not.toContain("Select Git did not complete");
     await choose();
@@ -1415,6 +1418,30 @@ describe("Select Git result", () => {
     // 001 T443: the Git menu names both versions, as the boot view does.
     await choose();
     expect(status()).toContain("This Git is version 2.47.1.windows.2. Arbareto needs 2.55.0.windows.3 or later. Update Git, then select it again.");
+  });
+});
+
+describe("a Git choice that the shell could not save (track 41)", () => {
+  const UNSAVED = "Arbareto uses this Git now, but could not save the choice.";
+  const shown = () => document.body.textContent!.includes(UNSAVED);
+  test("a registration with gitSaveFailed shows the notice, and the next registration ends it", async () => {
+    const double = await mount(succeeded({ ...REGISTRATION, gitSaveFailed: true }));
+    expect([...document.querySelectorAll('[role="status"]')].map((s) => s.textContent)).toContain(UNSAVED);
+    await repositoryMenu("Open folder…Ctrl+O");
+    await resolve(latest(double, "chooseRepository"), succeeded({ ...REGISTRATION, repositoryId: crypto.randomUUID() }));
+    expect(shown()).toBe(false);
+  });
+  test("a Git that the start view chose keeps its notice after the first repository opens", async () => {
+    await mount(succeeded(REGISTRATION), null, { gitSaveFailed: true });
+    expect(shown()).toBe(true);
+  });
+  test("Select Git shows the notice after a failed save and ends it after a stored choice", async () => {
+    const responses = [succeeded({ gitSaveFailed: true }), succeeded({})];
+    await mount(succeeded(REGISTRATION), null, { onSelectGit: async () => responses.shift() as never });
+    await selectGit();
+    expect(shown()).toBe(true);
+    await selectGit();
+    expect(shown()).toBe(false);
   });
 });
 

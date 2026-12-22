@@ -5,7 +5,7 @@ import { Suspense, use, useEffect, useLayoutEffect, useState, useSyncExternalSto
 import { createRoot } from "react-dom/client";
 import { ChangesPaneMount, ComparisonViewMount, HistoryViewMount, Workbench } from "./app/Workbench";
 import { createBridge, type BridgeResponse, type OnProgress, type ProgressEvent } from "./bridge";
-import { BootView, bootActions, markBootView, type Environment } from "./boot/BootView";
+import { BootView, bootActions, gitSaveFailed, markBootView, type Environment } from "./boot/BootView";
 import { createTextScale } from "./layout/text-scale";
 import "./index.css";
 
@@ -61,7 +61,11 @@ function App() {
   const [session, setSession] = useState(0);
   const scale = useSyncExternalStore(textScale.subscribe, textScale.current);
   const backgroundFetch = useSyncExternalStore(subscribeBackground, () => background);
-  const reload = () => setView(load());
+  const [gitUnsaved, setGitUnsaved] = useState(false);
+  const reload = (chosen?: BridgeResponse) => {
+    if (chosen !== undefined) setGitUnsaved(gitSaveFailed(chosen));
+    setView(load());
+  };
   useEffect(() => {
     sessionChanged = ready === null ? reload : () => setSession((n) => n + 1);
   }, [ready]);
@@ -92,6 +96,7 @@ function App() {
         restored={ready.restored}
         restoreProgress={ready.restoreProgress}
         session={session}
+        gitSaveFailed={gitUnsaved}
         onSelectGit={selectGit}
         onEnvironment={onEnvironment}
         ChangesPane={ChangesPaneMount}
@@ -109,7 +114,7 @@ function App() {
   );
 }
 
-function Boot({ view, reload, onPass }: { view: { environment: Promise<BridgeResponse>; hasSession: Promise<boolean> }; reload: () => void; onPass: (environment: Environment) => void }) {
+function Boot({ view, reload, onPass }: { view: { environment: Promise<BridgeResponse>; hasSession: Promise<boolean> }; reload: (chosen?: BridgeResponse) => void; onPass: (environment: Environment) => void }) {
   const result = use(view.environment);
   const session = use(view.hasSession);
   const pass = passed(result);

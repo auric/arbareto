@@ -144,8 +144,8 @@ pub type WslSaved = Box<dyn Fn() -> Vec<SavedWslGit> + Send + Sync>;
 /// True only for Use this Git.
 pub type WslConfirmation = Box<dyn Fn(&str, &str, &str) -> bool + Send + Sync>;
 
-/// Saves the WSL Git that Use this Git approved, for its distro GUID.
-pub type WslStore = Box<dyn Fn(SavedWslGit) + Send + Sync>;
+/// Saves the WSL Git that Use this Git approved, for its distro GUID. False for a failed save.
+pub type WslStore = Box<dyn Fn(SavedWslGit) -> bool + Send + Sync>;
 
 /// The settings record of the bound facts. The identity has the form `<file-system ID>:<inode>:<size>:<modification time>`.
 fn saved_wsl_git(bound: &wsl::Bound) -> SavedWslGit {
@@ -413,6 +413,8 @@ struct State {
     issued: HashSet<String>,
     /// Each Git that the user approved with Use this Git, by `gitInstallationId`.
     confirmed: HashMap<String, ConfirmedGit>,
+    /// The contexts whose approved WSL Git the store did not save.
+    wsl_unsaved: HashSet<String>,
     calls: HashMap<String, Call>,
     /// `run` calls and walks share one `callId` namespace.
     walks: HashMap<String, Walk>,
@@ -940,6 +942,21 @@ impl ProcessRequests {
     /// The Git that Use this Git approved for `git_id`. Each approval is taken once.
     pub fn take_confirmed_git(&self, git_id: &str) -> Option<ConfirmedGit> {
         self.state().confirmed.remove(git_id)
+    }
+
+    /// True once for a context whose approved WSL Git the store did not save.
+    pub fn take_wsl_unsaved(&self, bootstrap_id: &str) -> bool {
+        self.state().wsl_unsaved.remove(bootstrap_id)
+    }
+
+    #[cfg(test)]
+    pub fn mark_wsl_unsaved(&self, bootstrap_id: &str) {
+        self.state().wsl_unsaved.insert(bootstrap_id.to_string());
+    }
+
+    #[cfg(test)]
+    pub fn insert_confirmed(&self, git_id: &str, git: ConfirmedGit) {
+        self.state().confirmed.insert(git_id.to_string(), git);
     }
 
     #[cfg(test)]
@@ -4841,6 +4858,7 @@ impl ProcessRequests {
         drop(state);
         let me = self.me.upgrade().ok_or(OWNERSHIP)?;
         let (git_id, call_id) = (git_id.to_string(), call_id.to_string());
+        let bootstrap_id = bootstrap_id.to_string();
         // The confirmation runs on its own thread, so the frame reader keeps running.
         std::thread::spawn(move || {
             let installation = &bound.installation;
@@ -4856,8 +4874,10 @@ impl ProcessRequests {
                     result = RegisterResultResult::Approved;
                 }
             }
-            if let (Some(store), RegisterResultResult::Approved) = (me.wsl_store.get(), result) {
-                store(saved_wsl_git(&bound));
+            if let (Some(store), RegisterResultResult::Approved) = (me.wsl_store.get(), result)
+                && !store(saved_wsl_git(&bound))
+            {
+                me.state().wsl_unsaved.insert(bootstrap_id);
             }
             me.send(generation, reply::register(&call_id, result));
         });
@@ -9658,6 +9678,8 @@ pub(crate) mod tests {
         harness: Harness,
         host: ScriptHost,
         saved: Arc<Mutex<Vec<SavedWslGit>>>,
+        /// The answer of the store: false for a failed save.
+        stores: Arc<AtomicBool>,
         confirmations: Arc<Mutex<Vec<String>>>,
     }
 
@@ -9675,9 +9697,12 @@ pub(crate) mod tests {
         }));
         let saved = Arc::new(Mutex::new(Vec::new()));
         let store = Arc::clone(&saved);
-        harness
-            .requests
-            .set_wsl_store(Box::new(move |git| store.lock().expect("saved").push(git)));
+        let stores = Arc::new(AtomicBool::new(true));
+        let stored = Arc::clone(&stores);
+        harness.requests.set_wsl_store(Box::new(move |git| {
+            store.lock().expect("saved").push(git);
+            stored.load(Ordering::SeqCst)
+        }));
         let confirmations = Arc::new(Mutex::new(Vec::new()));
         let shown = Arc::clone(&confirmations);
         harness
@@ -9693,6 +9718,7 @@ pub(crate) mod tests {
             harness,
             host,
             saved,
+            stores,
             confirmations,
         }
     }
@@ -10620,6 +10646,21 @@ pub(crate) mod tests {
             "INVALID_REQUEST"
         );
         assert!(wsl.confirmations.lock().expect("shown").is_empty());
+    }
+
+    #[test]
+    fn a_wsl_git_that_the_store_did_not_save_is_approved_and_marks_its_context() {
+        let wsl = wsl_harness(true);
+        wsl.stores.store(false, Ordering::SeqCst);
+        let (operation, bootstrap_id) = (uuid(), wsl.context());
+        wsl.host.push(0, wsl_probe_output(&[]).as_bytes());
+        wsl.probe(&operation, &bootstrap_id);
+        assert_eq!(
+            wsl.register_git(&operation, &bootstrap_id, &uuid())["result"],
+            "approved"
+        );
+        assert!(wsl.harness.requests.take_wsl_unsaved(&bootstrap_id));
+        assert!(!wsl.harness.requests.take_wsl_unsaved(&bootstrap_id));
     }
 
     #[test]

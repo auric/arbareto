@@ -255,11 +255,14 @@ impl Service {
             }));
         let me = Arc::downgrade(&service);
         service.requests.set_wsl_store(Box::new(move |git| {
-            if let Some(stores) = me.upgrade().as_ref().and_then(|me| me.stores.get()) {
-                let mut saved = lock(&stores.settings);
-                settings::remember_wsl_git(&mut saved, git);
-                let _ = settings::save(&stores.settings_path, &saved);
-            }
+            me.upgrade()
+                .as_ref()
+                .and_then(|me| me.stores.get())
+                .is_some_and(|stores| {
+                    let mut saved = lock(&stores.settings);
+                    settings::remember_wsl_git(&mut saved, git);
+                    settings::save(&stores.settings_path, &saved).is_ok()
+                })
         }));
         let me = Arc::downgrade(&service);
         service.requests.set_wsl_saved(Box::new(move || {
@@ -997,7 +1000,15 @@ fn push_background(signal: Value, sent: &mut Option<Value>, write: &dyn Fn(Value
 
 /// Stores `change` in the settings file, then in memory. A failed save changes neither.
 fn save_changed(stores: &Stores, change: impl FnOnce(&mut Settings)) -> Result<(), &'static str> {
-    let mut settings = lock(&stores.settings);
+    save_locked(stores, &mut lock(&stores.settings), change)
+}
+
+/// `save_changed` for a caller that holds the settings lock.
+fn save_locked(
+    stores: &Stores,
+    settings: &mut Settings,
+    change: impl FnOnce(&mut Settings),
+) -> Result<(), &'static str> {
     let mut next = settings.clone();
     change(&mut next);
     settings::save(&stores.settings_path, &next).map_err(|_| "SETTINGS_NOT_SAVED")?;
@@ -1025,8 +1036,7 @@ fn answer(
             _ => return Err(INVALID.into()),
         };
         let mut settings = lock(&stores.settings);
-        settings.switch_choice = choice;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| next.switch_choice = choice)?;
         return Ok(Some(settings_result(&settings)));
     }
     // Feature 018 contract Δ3 and data-model §2. The font entries join with their settings (T031 to T034).
@@ -1055,8 +1065,7 @@ fn answer(
         let enabled = payload["enabled"].as_bool().ok_or(INVALID)?;
         let fetch = BackgroundFetch::new(enabled, minutes, remotes)?;
         let mut settings = lock(&stores.settings);
-        settings.background_fetch = fetch;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| next.background_fetch = fetch)?;
         return Ok(Some(settings_result(&settings)));
     }
     // Feature 006 contract Δ3 `setSpelling`: data-model §8 with IDs of `en` and the embedded catalog only.
@@ -1070,8 +1079,7 @@ fn answer(
             })
             .ok_or(INVALID)?;
         let mut settings = lock(&stores.settings);
-        settings.spelling = spelling;
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| next.spelling = spelling)?;
         return Ok(Some(settings_result(&settings)));
     }
     // Feature 003 contract Δ3 `chooseCloneParent`. The picker shows without the settings lock.
@@ -1102,18 +1110,21 @@ fn answer(
             return Err("UNKNOWN_TARGET".into());
         }
         if after != before {
-            merge(&mut settings.sync, &before, after);
-            let _ = settings::save(&stores.settings_path, &settings);
+            save_locked(stores, &mut settings, |next| {
+                merge(&mut next.sync, &before, after)
+            })?;
         }
         return Ok(Some(settings_result(&settings)));
     }
     let mut settings = lock(&stores.settings);
     if operation == "removeRecentRepository" {
         let entry_id = payload["entryId"].as_str().ok_or(INVALID)?;
-        if !settings::forget_recent(&mut settings, entry_id) {
+        if settings::recent_root(&settings, entry_id).is_none() {
             return Err("UNKNOWN_TARGET".into());
         }
-        let _ = settings::save(&stores.settings_path, &settings);
+        save_locked(stores, &mut settings, |next| {
+            settings::forget_recent(next, entry_id);
+        })?;
     }
     Ok(Some(settings::recent_list(
         &settings,
@@ -1455,13 +1466,26 @@ fn finish(
                 .is_some_and(is_identifier);
         contexts.bind_review(bootstrap_id, token, Instant::now());
     }
+    let wsl_unsaved = prepared.payload["bootstrapId"]
+        .as_str()
+        .is_some_and(|id| requests.take_wsl_unsaved(id));
     if response["state"] != "succeeded" {
         return response;
     }
     remember(stores, operation, &response);
+    let mut response = response;
+    // The memory holds the WSL Git, so a later save can store it.
+    if wsl_unsaved
+        && registered_root(operation, &response).is_some()
+        && settings::save(&stores.settings_path, &lock(&stores.settings)).is_err()
+    {
+        response["result"]["gitSaveFailed"] = json!(true);
+    }
     match operation {
         "chooseGit" => {
-            save_git(stores, requests, &response["result"]);
+            if !save_git(stores, requests, &response["result"]) {
+                response["result"]["gitSaveFailed"] = json!(true);
+            }
             response
         }
         // Feature 003 contract Δ3 `clone` shell finish: the parent of the destination that the user confirmed.
@@ -1538,14 +1562,12 @@ fn remember(stores: &Stores, operation: &str, response: &Value) {
     let _ = settings::save(&stores.settings_path, &settings);
 }
 
-/// Persists the Git selection after the service success and Use this Git (data-model §1).
-fn save_git(stores: &Stores, requests: &ProcessRequests, result: &Value) {
-    let Some(git_id) = result["gitInstallationId"].as_str() else {
-        return;
-    };
-    if let Some(confirmed) = requests.take_confirmed_git(git_id) {
-        store_git(stores, confirmed);
-    }
+/// Persists the Git selection after the service success and Use this Git (data-model §1). False for a failed save.
+fn save_git(stores: &Stores, requests: &ProcessRequests, result: &Value) -> bool {
+    result["gitInstallationId"]
+        .as_str()
+        .and_then(|git_id| requests.take_confirmed_git(git_id))
+        .is_none_or(|confirmed| store_git(stores, confirmed))
 }
 
 /// Persists the Git that a startup context registered (contract §6 "Startup contexts").
@@ -1565,7 +1587,8 @@ fn save_startup_git(stores: &Stores, git: ConfirmedGit) {
     }
 }
 
-fn store_git(stores: &Stores, git: ConfirmedGit) {
+/// The memory takes the Git also after a failed save, because the service already uses it. False for a failed save.
+fn store_git(stores: &Stores, git: ConfirmedGit) -> bool {
     let mut settings = lock(&stores.settings);
     settings.git = Some(SavedGit {
         selected_path: git.selected_path,
@@ -1573,7 +1596,7 @@ fn store_git(stores: &Stores, git: ConfirmedGit) {
         version: git.version,
         digest: git.digest,
     });
-    let _ = settings::save(&stores.settings_path, &settings);
+    settings::save(&stores.settings_path, &settings).is_ok()
 }
 
 /// The `mutation` frames of contract §6 "Channel frames". Returns the reply. `ended` and `resolved` get none.
@@ -3715,6 +3738,123 @@ mod tests {
                 json!({ "terminal": "windowsTerminal", "updateCheck": false })
             ))
         );
+    }
+
+    /// A failed save answers the failure, sends no signal, and keeps the old values in memory.
+    #[test]
+    fn a_failed_save_refuses_each_app_setting_and_keeps_the_old_ones() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let shell = Shell::new();
+        settings::remember_recent(
+            &mut lock(&shell.stores.settings),
+            PathBuf::from("C:\\repo"),
+            "a".repeat(64),
+            settings::utc_now().expect("clock"),
+        );
+        let before = lock(&shell.stores.settings).clone();
+        // A folder at the file path makes the save fail.
+        let _ = std::fs::remove_file(&shell.stores.settings_path);
+        std::fs::create_dir_all(&shell.stores.settings_path).expect("folder");
+        let sent = Mutex::new(Some(background_signal(&before, NETWORK_FACTS)));
+        let (frames, write) = recorder();
+        let send = |operation: &str, payload: Value| {
+            native_answer(
+                &shell.stores,
+                &Fake::default(),
+                &[],
+                &sent,
+                &write,
+                operation,
+                &payload,
+            )
+        };
+        let recent = send("listRecentRepositories", json!({}))
+            .expect("answer")
+            .expect("list");
+        for (operation, payload) in [
+            ("setSwitchChoice", json!({ "choice": "stash" })),
+            (
+                "setBackgroundFetch",
+                json!({ "enabled": true, "minutes": 30, "remotes": "all" }),
+            ),
+            ("setSpelling", json!({ "enabled": false, "languages": [] })),
+            ("setDefaultPullAction", json!({ "action": "pull-rebase" })),
+            (
+                "removeRecentRepository",
+                json!({ "entryId": recent["entries"][0]["entryId"] }),
+            ),
+        ] {
+            assert_eq!(
+                send(operation, payload),
+                Err(Ended::Rejected("SETTINGS_NOT_SAVED")),
+                "{operation}"
+            );
+            assert_eq!(*lock(&shell.stores.settings), before, "{operation}");
+        }
+        assert!(frames.lock().expect("signals").is_empty());
+    }
+
+    /// A folder at the file path makes each save fail.
+    fn block_settings(shell: &Shell) {
+        let _ = std::fs::remove_file(&shell.stores.settings_path);
+        std::fs::create_dir_all(&shell.stores.settings_path).expect("folder");
+    }
+
+    /// 001 contract §3 `chooseGit`: the Git stays in use, and the result names the failed save.
+    #[test]
+    fn a_chosen_git_that_is_not_saved_stays_in_use_and_the_result_says_so() {
+        let shell = Shell::new();
+        let prepared = Prepared {
+            payload: json!({ "bootstrapId": CALL }),
+            path: None,
+        };
+        let response = json!({ "requestId": CALL, "state": "succeeded", "result": { "gitInstallationId": FIRST } });
+        let choose = |path: &str| {
+            shell.requests.insert_confirmed(
+                FIRST,
+                ConfirmedGit {
+                    selected_path: path.into(),
+                    executable_path: path.into(),
+                    version: "2.55.0.windows.3".to_string(),
+                    digest: "a".repeat(64),
+                },
+            );
+            shell.finish(&Fake::default(), "chooseGit", &prepared, response.clone())
+        };
+        assert_eq!(choose(r"C:\a\git.exe"), response);
+        block_settings(&shell);
+        assert_eq!(
+            choose(r"C:\b\git.exe")["result"],
+            json!({ "gitInstallationId": FIRST, "gitSaveFailed": true })
+        );
+        let git = lock(&shell.stores.settings).git.clone().expect("in use");
+        assert_eq!(git.selected_path, PathBuf::from(r"C:\b\git.exe"));
+    }
+
+    /// 001 contract §3 `chooseRepository`: only the registration that asked for the WSL Git names the failed save.
+    #[test]
+    fn a_wsl_git_that_is_not_saved_marks_the_registration_of_its_context_once() {
+        let shell = Shell::new();
+        let prepared = Prepared {
+            payload: json!({ "bootstrapId": CALL }),
+            path: None,
+        };
+        let finish = || {
+            shell.finish(
+                &Fake::default(),
+                "openRecentRepository",
+                &prepared,
+                registered(r"\\wsl.localhost\Ubuntu\src", KEY),
+            )["result"]["gitSaveFailed"]
+                .clone()
+        };
+        shell.requests.mark_wsl_unsaved(CALL);
+        assert_eq!(finish(), Value::Null, "a later save stored the choice");
+        block_settings(&shell);
+        assert_eq!(finish(), Value::Null, "no Git choice");
+        shell.requests.mark_wsl_unsaved(CALL);
+        assert_eq!(finish(), true);
+        assert_eq!(finish(), Value::Null, "once");
     }
 
     // ---- Feature 027 native steps (contract Δ2, data-model §1) ----

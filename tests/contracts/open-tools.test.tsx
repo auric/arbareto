@@ -115,7 +115,7 @@ describe("Settings page Tools (board B3)", () => {
     await click(radios()[1]!);
     await answer(double.pending("setTerminal"), { requestId: fixtureId(0x183), state: "rejected", code: "SETTINGS_NOT_SAVED" });
     expect(checked()).toEqual(["Git Bash"]);
-    expect(text(document.querySelector('[data-section="pageContent"] [role="alert"]')!)).toBe("The setting did not change: SETTINGS_NOT_SAVED.");
+    expect(text(document.querySelector('[data-section="pageContent"] [role="alert"]')!)).toBe("Arbareto could not save the setting. The setting did not change.");
   });
 
   test.each([

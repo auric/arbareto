@@ -1190,9 +1190,10 @@ export const EnvironmentResult = z.strictObject({
 export type Environment = z.infer<typeof EnvironmentResult>;
 
 // Contract §3 `chooseGit`. A failed probe reports the versions that it found.
+// The shell adds `gitSaveFailed: true` here and to `Registered` when it uses a Git but could not save the choice.
 export const ChooseGitResult = z.union([
   z
-    .strictObject({ gitInstallationId: Identifier, selectedPath: ChannelPath, executablePath: ChannelPath, version: z.string(), digest: Fingerprint })
+    .strictObject({ gitInstallationId: Identifier, selectedPath: ChannelPath, executablePath: ChannelPath, version: z.string(), digest: Fingerprint, gitSaveFailed: z.boolean().optional() })
     .meta({ title: "ChooseGitSelected" }),
   z
     .strictObject({ detectedVersion: z.string().optional(), reason: GitReason.optional(), path: z.string().optional(), minimumVersion: z.string() })
@@ -1203,7 +1204,7 @@ export const ChooseGitResult = z.union([
 // `path`, `remedy`, and `outputTail` follow contract §6 "Registration bootstrap". `limit` follows contract §9 `WORKSPACE_LIMIT`.
 export const RegistrationResult = z.union([
   // `worktreeRoot` is the Git-resolved worktree root, and for WSL its UNC identity path.
-  z.strictObject({ repositoryId: Identifier, generation: Generation, worktreeKey: Fingerprint, worktreeRoot: ChannelPath }).meta({ title: "Registered" }),
+  z.strictObject({ repositoryId: Identifier, generation: Generation, worktreeKey: Fingerprint, worktreeRoot: ChannelPath, gitSaveFailed: z.boolean().optional() }).meta({ title: "Registered" }),
   z
     .strictObject({
       path: z.string().optional(),

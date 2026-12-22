@@ -157,12 +157,12 @@ describe("boot view", () => {
         chooseGit: async () => (calls.push("chooseGit"), done),
         dismissRecoveryMarker: async (payload: { markerId: string }) => (calls.push(payload), done),
       }),
-      () => calls.push("reload"),
+      (chosen) => calls.push(chosen === undefined ? "reload" : ["reload", chosen]),
     );
     actions.onSelectGit();
     actions.onDismissMarker(fixtureId(0x501));
     await Bun.sleep(0);
-    expect(calls).toEqual(["chooseGit", { markerId: fixtureId(0x501) }, "reload", "reload"]);
+    expect(calls).toEqual(["chooseGit", { markerId: fixtureId(0x501) }, ["reload", done], "reload"]);
   });
 
   test("the boot-view mark happens once", () => {

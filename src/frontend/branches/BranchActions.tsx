@@ -35,7 +35,9 @@ type Target = { repositoryId: string; repositoryGeneration: number };
 type Choice = "keep" | "stash" | "discard";
 type SwitchTarget = { ref: string } | { track: { ref: string; name: string } } | { detach: string };
 /** Data-model §3: the plan fields that the confirmation reads. */
-type SwitchPlan = { trackedChanges: number; unreachable: string | null; choice: Choice };
+type SwitchPlan = { trackedChanges: number; unreachable: string | null; choice: Choice; ignoredReplaced?: number };
+/** Spec FR-009 and FR-011: the plan holds nothing that the user must confirm. */
+const runsAtOnce = (plan: SwitchPlan) => plan.trackedChanges === 0 && plan.unreachable === null && plan.ignoredReplaced === undefined;
 /** Data-model §4. */
 type DeletePlan = { oid: string; onlyHere: number; reflogKeeps: boolean };
 /** Feature 011 data-model §3: the plan of a combined delete has `local`. */
@@ -218,7 +220,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       return;
     }
     const plan = reviewed.plan as SwitchPlan;
-    if (!confirm && plan.trackedChanges === 0 && plan.unreachable === null) return run(reviewed.token, "switch", display);
+    if (!confirm && runsAtOnce(plan)) return run(reviewed.token, "switch", display);
     const shown: Overlay = { kind: "switch", anchor, display, target: switchTarget, heldBy: null, preset: known ? choice : null, choice, plan, token: reviewed.token, error: null };
     // A confirmation that the user closed during the review stays closed.
     setOverlay((o) => (!confirm || (o?.kind === "switch" && o.display === display) ? { ...shown, ...(o?.kind === "switch" && o.commit ? { commit: true as const } : {}) } : o));
@@ -239,7 +241,7 @@ export function useBranchActions(options: BranchActionsOptions) {
         if (isRefused(response) || reviewed === null) return setOverlay({ ...o, error: refusalText(response, o.display) });
         // The run needs the facts that the confirmation showed. Other facts show first, and the next confirm runs that plan.
         const plan = reviewed.plan as SwitchPlan;
-        if (o.plan === null || plan.trackedChanges !== o.plan.trackedChanges || plan.unreachable !== o.plan.unreachable) return setOverlay({ ...o, plan, token: reviewed.token, error: null });
+        if (o.plan === null || plan.trackedChanges !== o.plan.trackedChanges || plan.unreachable !== o.plan.unreachable || (plan.ignoredReplaced !== undefined && plan.ignoredReplaced !== o.plan.ignoredReplaced)) return setOverlay({ ...o, plan, token: reviewed.token, error: null });
         token = reviewed.token;
       }
       setOverlay(null);
@@ -262,9 +264,9 @@ export function useBranchActions(options: BranchActionsOptions) {
         return setOverlay({ ...o, error: refusalText(response, display), existing });
       }
       setOverlay(null);
-      // The plan decides: with tracked changes or an unreachable commit, the confirmation follows.
+      // The plan decides: with tracked changes, an unreachable commit, or replaced ignored files, the confirmation follows.
       const plan = reviewed.plan as SwitchPlan;
-      if (plan.trackedChanges === 0 && plan.unreachable === null) return run(reviewed.token, "switch", display);
+      if (runsAtOnce(plan)) return run(reviewed.token, "switch", display);
       setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? plan.choice : null, choice: plan.choice, plan, token: reviewed.token, error: null });
     });
   }
@@ -738,6 +740,7 @@ function SwitchConfirm({ overlay: o, unborn, onChange, onConfirm, onCancel }: { 
       {o.error !== null ? <p role="alert">{o.error}</p> : null}
       {o.error === null && o.heldBy === null && plan === null ? <p className="text-muted-text">Loading…</p> : null}
       {plan?.unreachable ? <p>{T.unreachable(plan.unreachable)}</p> : null}
+      {plan?.ignoredReplaced !== undefined && o.choice !== "keep" ? <p>{T.ignoredReplaced(plan.ignoredReplaced, o.display)}</p> : null}
       {plan !== null && plan.trackedChanges > 0 ? (
         <>
           <fieldset className="flex flex-col gap-2">

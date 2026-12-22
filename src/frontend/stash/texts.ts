@@ -86,10 +86,12 @@ export const APPLY = {
   restoreIndexHint: "Git also restores the staged state of the entry.",
   popNote: "Pop drops the entry only after an apply without conflicts.",
   localChanges: "The working tree has local changes. Git stops and changes nothing when the entry touches a changed file.",
+  // FR-038: also Create branch.
+  ignoredReplaced: (count: number) => (count === 1 ? "Git replaces 1 ignored file with the file of the entry." : `Git replaces ${n(count)} ignored files with the files of the entry.`),
   apply: "Apply",
   pop: "Pop",
   inTheWaySummary: "Untracked files are in the way.",
-  inTheWayBody: "The entry holds untracked files with these names, and these files exist:",
+  inTheWayBody: "The entry writes files at or above these paths, and other files exist there:",
   inTheWayRemedy: "Move or delete these files, then try again.",
   conflicted: INTEGRATE.conflicted,
   absent: "This entry is no longer in the stash list. Nothing changed.",

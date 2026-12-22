@@ -105,6 +105,11 @@
                 },
                 "inTheWay": {
                   "type": "null"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -3250,6 +3255,11 @@
                 },
                 "localChanges": {
                   "type": "boolean"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -3293,6 +3303,11 @@
                 },
                 "localChanges": {
                   "type": "boolean"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -3376,6 +3391,11 @@
                 "start": {
                   "type": "string",
                   "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [

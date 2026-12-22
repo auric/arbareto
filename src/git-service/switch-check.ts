@@ -154,21 +154,6 @@ export function assumedOf(stdout: Uint8Array, marks = "h"): string[] | "malforme
   return out;
 }
 
-// `ls-files -z --others --ignored` below `folders`: one NUL-ended path per file. Each path must lie below one of `folders`.
-// Git prints a nested repository as its folder with a trailing `/`, also at a folder itself (feature 010 research.md R2 P18). `nested` holds these folders.
-export function ignoredFilesOf(folders: readonly string[], stdout: Uint8Array): { files: number; nested: string[] } | "malformed" {
-  const records = fields(stdout);
-  if (records === null) return "malformed";
-  const nested: string[] = [];
-  for (const record of records) {
-    const dir = record.endsWith("/");
-    const path = dir ? record.slice(0, -1) : record;
-    if (path.split("/").includes("") || !folders.some((folder) => (path === folder ? dir : path.startsWith(`${folder}/`)))) return "malformed";
-    if (dir) nested.push(path);
-  }
-  return { files: records.length - nested.length, nested };
-}
-
 // `facts` holds one `fileFacts` reply for `<folder>/.git` per nested folder. A file or a folder there marks a repository (gitrepository-layout(5)).
 // Another reply kind contradicts the `/` record. An error fact leaves the check without a verdict.
 export function nestedVerdict(nested: readonly string[], facts: readonly FileFact[]): { paths: string[]; more: number } | "malformed" | "unknown" {

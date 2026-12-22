@@ -371,6 +371,30 @@ describe("switch confirmation (FR-009 to FR-011)", () => {
     expect(double.count("runWorkbench")).toBe(1);
   });
 
+  test("ignored files that Git replaces show their count before the switch runs, also on a clean tree", async () => {
+    const world = branchWorld((p) => reviewed("switch", switchPlan({ choice: p.choice, ignoredReplaced: 2 })));
+    world.answers.readSyncSettings = () => succeeded({ ...settings("pull"), switchChoice: "stash" });
+    const double = await mountWorkbench(workbench, world);
+    await openList();
+    await click(options().find((row) => text(row).includes("login-form"))!);
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(text(popup()!)).toContain("Git replaces 2 ignored files with the files of login-form.");
+    await click(button("Switch"));
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
+  test("a Discard switch whose new review finds a first replaced ignored file shows it and does not run; Keep shows no count", async () => {
+    const double = await mountWorkbench(workbench, branchWorld((p) => reviewed("switch", switchPlan({ trackedChanges: 1, choice: p.choice, ...(p.choice === "keep" ? {} : { ignoredReplaced: 1 }) }))));
+    await doubleClick(await sidebarRow("login-form"));
+    expect(text(popup()!)).not.toContain("ignored file");
+    await click(radio("Discard changes")!);
+    await click(button("Discard and switch"));
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(text(popup()!)).toContain("Git replaces 1 ignored file with the file of login-form.");
+    await click(button("Discard and switch"));
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
   test("tracked changes show the count and three choices, the stored switchChoice preselects, and Discard changes the button and states FR-011", async () => {
     const world = branchWorld((p) => reviewed("switch", switchPlan({ trackedChanges: 4, choice: p.choice })));
     world.answers.readSyncSettings = () => succeeded({ ...settings("pull"), switchChoice: "stash" });

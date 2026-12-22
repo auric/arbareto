@@ -244,6 +244,21 @@ describe("Apply and Pop: the staged-changes refusal (T096, plan.md D6 step 8)", 
   });
 });
 
+describe("Apply and Pop: replaced ignored files (FR-038)", () => {
+  test("the popover states the count of the plan, and nothing without one", async () => {
+    const a = actions();
+    await render(<a.Harness repositoryId="A" />);
+    for (const [item, count, line] of [["Apply", 1, "Git replaces 1 ignored file with the file of the entry."], ["Pop", 1200, "Git replaces 1,200 ignored files with the files of the entry."]] as const) {
+      await select(a.state.api!, item);
+      expect(text()).not.toContain("ignored file");
+      await answer(a.reviews.at(-1)!, reviewed({ selector: "stash@{0}", message: "m", localChanges: false, ignoredReplaced: count }));
+      expect(text()).toContain(line);
+      await click(buttonNamed("Cancel"));
+    }
+    expect(a.runs.length).toBe(0);
+  });
+});
+
 // ---- StashPanel ----
 
 function panel() {
@@ -626,6 +641,19 @@ describe("Create branch popover (T118, plan.md D7 and D10 0.1.8 flow, contract Î
     await a.held[0]!.resolve(stale("stash-branch"));
     await answer(a.reviews[1], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "local-changes" } });
     expect([a.runs.length, branchPopover() !== null, text().includes("Create branch from stash needs a working tree without local changes.")]).toEqual([1, true, true]);
+  });
+
+  // Control: skip the count comparison in the fallback.
+  test("a fallback review with a new count of replaced ignored files shows it and runs nothing", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "one");
+    await click(buttonNamed("Create branch ("));
+    await a.held[0]!.resolve(expired);
+    await answer(a.reviews[1], tokenOf("fresh", { ...BRANCH_PLAN, ignoredReplaced: 1 }));
+    expect([a.runs.length, text().includes("Git replaces 1 ignored file with the file of the entry.")]).toEqual([1, true]);
+    await click(buttonNamed("Create branch ("));
+    expect([a.runs.length, pushed(a.runs[1])]).toEqual([2, { token: "fresh", message: undefined, name: "one" }]);
   });
 
   test("a second APPROVAL_EXPIRED in one confirm shows the existing text and keeps the popover", async () => {

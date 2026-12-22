@@ -166,9 +166,9 @@ export function stagesArgs(list: readonly string[]): string[] {
   return read("ls-files", "-z", "--stage", "--", ...paths(list));
 }
 
-// git-ls-files(1) `--others --ignored --exclude-standard`: each ignored untracked file below the folders. The caller splits long lists under the contract §6 command-line limit.
-export function ignoredFilesArgs(list: readonly string[]): string[] {
-  return read("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...paths(list));
+// gitglossary(7) pathspec: `icase` with `literal`, so `read` with its global literal option does not fit.
+export function anyCaseArgs(list: readonly string[], ...options: string[]): string[] {
+  return [L, "--no-optional-locks", "ls-files", "-z", ...options, "--", ...paths(list).map((path) => `:(icase,literal)${path}`)];
 }
 
 // Research.md R21 F1: Git exits 128 for this read with `--literal-pathspecs`. The paths go on stdin.

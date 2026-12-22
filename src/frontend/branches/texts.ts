@@ -42,6 +42,7 @@ export const T = {
   settingsNote: "Change the default in Settings.",
   switch: "Switch",
   discardSwitch: "Discard and switch",
+  ignoredReplaced: (count: number, name: string) => (count === 1 ? `Git replaces 1 ignored file with the file of ${name}.` : `Git replaces ${count.toLocaleString("en-US")} ignored files with the files of ${name}.`),
   unreachable: (oid: string) => `Commit ${shortId(oid)} is on no branch. After the switch, only the reflog keeps it.`,
   createLocal: "Create local branch",
   branchName: "Branch name",

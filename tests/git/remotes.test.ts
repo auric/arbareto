@@ -98,6 +98,10 @@ describe("refspec and URL rules (research.md R1, R2, R5)", () => {
     expect(urlRefusal("https://example.invalid/a:b@c")).toBeNull();
   });
 
+  test("an empty URL and a URL with NUL, CR, or LF give invalid-url (spec FR-011)", () => {
+    expect(["", "a\0b", "a\rb", "a\nb", "a b"].map(urlRefusal)).toEqual(["invalid-url", "invalid-url", "invalid-url", "invalid-url", null]);
+  });
+
   // Controls: read the user information only up to a raw `@`; drop `%3A` from the password check; count `%3A` for every scheme; keep the slashes after `https://`.
   test("an escaped `@` or `:` hides no password, and a valid host or IPv6 zone passes", () => {
     for (const url of [
@@ -409,6 +413,47 @@ describeGit("remote-change: external changes (T010)", () => {
       expect(refusal(response)).toEqual({ state: "failed", code: "STALE_REVIEW", reason: "remote-missing" });
       expect(response.result!.view!.rows).toEqual([]);
       expect(state(f)).toEqual(before);
+    });
+  }, TIMEOUT_MS);
+
+  // The contract schema refuses these URLs, so the review starts no Git process.
+  caseTest("T009", "data-model §5: an Add with an invalid URL refuses before Git and changes nothing", SHELL, async () => {
+    const f = fixture("t009-invalid-url");
+    await withSync("t009-invalid-url", async (service) => {
+      const r = await register(service, f.repo);
+      const before = state(f);
+      const repositoryGeneration = await generation(service, r);
+      const calls = service.runner.calls.length;
+      for (const url of ["", "https://example.invalid/a\nb", "https://example.invalid/a\rb", "https://example.invalid/a\0b"]) {
+        const response = await service.request("reviewWorkbench", { action: "remote-change", change: { kind: "add", name: "x", url } }, { repositoryId: r.repositoryId, repositoryGeneration });
+        expect({ url, state: response.state, code: response.code }).toEqual({ url, state: "rejected", code: "INVALID_REQUEST" });
+      }
+      expect(service.runner.calls.length).toBe(calls);
+      expect(state(f)).toEqual(before);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest("T010", "spec FR-013: a second mutation during a change gives BUSY, and the first change succeeds", SHELL, async () => {
+    const f = fixture("t010-busy");
+    git(f, ["remote", "add", "--", "origin", "https://example.invalid/o.git"]);
+    await withSync("t010-busy", async (service) => {
+      const r = await register(service, f.repo);
+      const token = rowOf(await list(service, r), "origin").token;
+      const [first, second] = [
+        await review(service, r, { action: "remote-change", remote: "origin", token, change: { kind: "set-url", url: "https://example.invalid/first.git" } }),
+        await review(service, r, { action: "remote-change", change: { kind: "add", name: "other", url: "https://example.invalid/second.git" } }),
+      ];
+      const release = service.runner.holdStart(isRemote("set-url"));
+      const requestId = sendRun(service, r, first.result!.workbenchToken);
+      await until(() => service.runner.calls.some(isRemote("set-url")), "held set-url");
+      const before = state(f);
+      const busy = await run(service, r, second.result!.workbenchToken);
+      expect({ state: busy.state, code: busy.code }).toEqual({ state: "rejected", code: "BUSY" });
+      expect(state(f)).toEqual(before);
+      release();
+      expect((await service.response(requestId)).state).toBe("succeeded");
+      expect(gitOut(f.h, f.repo, ["remote", "get-url", "origin"]).trim()).toBe("https://example.invalid/first.git");
+      expect(gitOut(f.h, f.repo, ["remote"]).trim()).toBe("origin");
     });
   }, TIMEOUT_MS);
 
@@ -784,6 +829,62 @@ describeGit("remote-change: key file entries (T012, T013)", () => {
       });
     }
   }, TIMEOUT_MS);
+
+  // Another program ends the Rename process and its hook. The process is a child of this test process.
+  function killRename(): void {
+    const query = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid} AND Name='git.exe' AND CommandLine LIKE '% remote rename %'" | ForEach-Object ProcessId`;
+    const listed = Bun.spawnSync(["powershell.exe", "-NoProfile", "-Command", query], { timeout: 30_000 });
+    const pids = listed.stdout.toString().split(/\s+/).filter((pid) => pid !== "");
+    expect(pids).toHaveLength(1);
+    expect(Bun.spawnSync(["taskkill.exe", "/F", "/T", "/PID", pids[0]!], { timeout: 30_000 }).exitCode).toBe(0);
+  }
+
+  // git-remote(1) Rename writes the configuration first. Then the hook holds the ref transaction, so Git ends between the two writes.
+  for (const end of ["Cancel", "a process kill"] as const)
+    caseTest("T014", `spec FR-010 and FR-017: ${end} during Rename of a remote with 10,000 branches reports the re-read state, and the key file entries stay`, WINDOWS_SHELL, async () => {
+      const name = end === "Cancel" ? "t014-cancel" : "t014-kill";
+      const { f } = linked(name);
+      const oid = head(f);
+      // refs/packed-backend.c format. Git needs minutes to create this many loose refs on Windows.
+      const branches = Array.from({ length: 10_000 }, (_, i) => `${oid} refs/remotes/fork/b${10_000 + i}\n`);
+      f.h.write(`${f.repo}/.git/packed-refs`, `# pack-refs with: peeled fully-peeled sorted \n${branches.join("")}`);
+      const reached = `${f.h.root}/reached`;
+      const hook = `${f.repo}/.git/hooks/reference-transaction`;
+      f.h.write(hook, `#!/bin/sh\necho $PPID >> '${reached}'\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 1; done\nexit 1\n`);
+      chmodSync(hook, 0o755);
+      await withSync(name, async (service) => {
+        const r = await register(service, f.repo);
+        expect((await service.approveTrust(r.repositoryId, "branch")).state).toBe("succeeded");
+        const seeded = [entry(r.worktreeKey, "fork"), entry(r.worktreeKey, "keep")];
+        service.runner.inject.keyFiles = structuredClone(seeded);
+        const token = rowOf(await list(service, r), "fork").token;
+        const reviewed = await review(service, r, { action: "remote-change", remote: "fork", token, change: { kind: "rename", name: "upstream" } });
+        expect(reviewed.state).toBe("succeeded");
+        const requestId = sendRun(service, r, reviewed.result!.workbenchToken);
+        await until(() => f.h.read(reached) !== null, "the held ref transaction", 60_000);
+        const operationId = await service.operationId(requestId);
+        if (end === "Cancel") await service.cancel(operationId);
+        else killRename();
+        const response = await service.response<{ view?: View }>(requestId, 60_000);
+        // Windows gives a process that another process ended an exit code. A canceled call has none.
+        const { exitCode } = service.runner.calls.find(isRemote("rename"))!.exit!;
+        expect(end === "Cancel" ? exitCode === null : exitCode !== null && exitCode !== 0).toBe(true);
+        expect({ state: response.state, view: response.result?.view !== undefined }).toEqual({ state: "failed-with-effects", view: true });
+        const { view } = response.result!;
+        rmSync(hook);
+        // The view is the state on disk, not the reviewed target: Git changed the configuration and no ref.
+        const names = gitOut(f.h, f.repo, ["remote"]).trim().split("\n");
+        expect(names).toEqual(["keep", "upstream"]);
+        const refsAt = (prefix: string) => gitOut(f.h, f.repo, ["for-each-ref", "--format=%(refname)", prefix]).split("\n").filter((l) => l !== "").length;
+        expect([refsAt("refs/remotes/fork/"), refsAt("refs/remotes/upstream/")]).toEqual([10_000, 0]);
+        const fetch = gitOut(f.h, f.repo, ["config", "--get-all", "remote.upstream.fetch"]).trim();
+        const tracking = refsAt(fetch.slice(fetch.indexOf(":") + 1, -1));
+        expect({ names: view!.rows.map((row) => row.name), tracking: rowOf(view!, "upstream").trackingCount }).toEqual({ names, tracking });
+        expect(view).toEqual(await list(service, r));
+        expect(keyFrames(service)).toEqual([]);
+        expect(service.runner.inject.keyFiles).toEqual(seeded);
+      });
+    }, TIMEOUT_MS);
 
   caseTest("T013", "spec FR-024: Git renamed the remote but the settings write failed: completed-with-effects with keyFiles save-failed, and the entries stay", WINDOWS_SHELL, async () => {
     const { f } = linked("t013-write");

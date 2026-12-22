@@ -4,7 +4,7 @@
 // T015: feature 026 plan.md D1 `grepArgs`, the hostile configuration fixture of plan.md D9 item 3, and the repository program canaries (spec FR-004 to FR-006).
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { grepArgs, grepProbeArgs } from "../../src/git-service/commands";
 import { printOrigin } from "../origin";
 import { fixturePath, useFixtureRoot } from "./fixture-root";
@@ -93,6 +93,24 @@ describe("repository programs (spec FR-005, FR-006)", () => {
       expect({ state: work.state, rows: rows(work.result!).length }).toEqual({ state: "succeeded", rows: 1 });
       // After approval, only the approved fsmonitor program may run.
       expect(ran().filter((k) => k !== "fsmonitor")).toEqual([]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // git-config(1) core.fsmonitor: the working-tree search runs the approved program, so the program sees the environment of the search process.
+  caseTest(TASK, "the search process has LC_ALL=C.UTF-8 (plan.md D1)", SHELL, () =>
+    withService("t015-locale", async (service) => {
+      const built = makeRepo("t015-locale", { "a.txt": "needle\n" });
+      const locale = canary(fixturePath("t015-locale"), "locale", 'echo "LC_ALL=$LC_ALL" >> "$0.env"\n');
+      const seen = `${locale.command.slice(1, -1)}.env`;
+      git(built.repo, ["config", "core.fsmonitor", locale.command]);
+      const v = await viewOf(service, built.repo);
+      expect((await service.approveTrust(v.repositoryId, "read")).state).toBe("succeeded");
+      rmSync(seen, { force: true });
+      const from = service.runner.calls.length;
+      expect((await search(service, v, null, "needle")).state).toBe("succeeded");
+      expect(service.runner.calls.slice(from).filter(isGrep)).toHaveLength(1);
+      expect(new Set(readFileSync(seen, "utf8").trim().split("\n"))).toEqual(new Set(["LC_ALL=C.UTF-8"]));
     }),
     TIMEOUT_MS,
   );

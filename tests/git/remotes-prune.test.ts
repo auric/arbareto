@@ -6,6 +6,7 @@
 // Control mutations: T015 accepts a candidate outside `refs/remotes/` in `prunePlan`; T017 omits the old object ID in `pruneInput`. Fix round 1: `prune-stale` without the view; no `releasePlans` call on release.
 
 import { describe, expect, test } from "bun:test";
+import { chmodSync } from "node:fs";
 import { printOrigin } from "../origin";
 import { heldPlans, pruneInput, prunePlan } from "../../src/git-service/remotes-prune";
 import { HOST_SCRIPT } from "./bun-runner";
@@ -13,7 +14,7 @@ import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
 import { gitOut, gitRun, type GitHost } from "./remote-fixtures";
 import { caseTest, type RegistrationResult, type Service } from "./service-harness";
-import { hostFor, register, reviewed, sync, TIMEOUT_MS, until, withSync } from "./sync-harness";
+import { hostFor, register, reviewed, reviewSync, sendSync, sync, TIMEOUT_MS, until, withSync } from "./sync-harness";
 
 const { holdFile } = require(HOST_SCRIPT) as typeof import("./win32");
 printOrigin("../../src/git-service/remotes-prune.ts", import.meta.dir);
@@ -130,7 +131,76 @@ describeGit("prune check (T015)", () => {
   }, TIMEOUT_MS);
 });
 
+describeGit("prune check: interruption and trust (T015)", () => {
+  const isFetch = (call: { arguments: readonly string[] }) => call.arguments.includes("fetch");
+
+  caseTest("T015", "003 FR-003: a stalled check gives the stall notice and then its result; Cancel ends the check, changes no ref, and holds no plan", SHELL, async () => {
+    const f = fixture("t015-cancel");
+    const before = refs(f);
+    await withSync("t015-cancel", async (service) => {
+      const r = await register(service, f.repo);
+      await approve(service, r);
+      const held = async () => {
+        const token = (await reviewed(service, r, { action: "prune-check", remote: "origin" })).syncReviewToken;
+        const from = service.runner.calls.length;
+        const release = service.runner.holdStart(isFetch);
+        const requestId = sendSync(service, r, token);
+        await until(() => service.runner.calls.slice(from).some(isFetch), "held fetch");
+        return { release, requestId };
+      };
+      service.runner.inject.stall = isFetch;
+      const stalled = await held();
+      await until(() => (service.progress as { requestId?: string; stalled?: boolean }[]).some((e) => e.requestId === stalled.requestId && e.stalled === true), "stalled event");
+      expect((await service.getOperation(await service.operationId(stalled.requestId))).result).toHaveProperty("stallRemedy.text");
+      service.runner.inject.stall = null;
+      stalled.release();
+      const done = await service.response<{ prune?: Prune }>(stalled.requestId);
+      expect({ state: done.state, count: done.result?.prune?.count, plans: heldPlans(r.repositoryId) }).toEqual({ state: "succeeded", count: 2, plans: 1 });
+
+      const canceled = await held();
+      await service.cancel(await service.operationId(canceled.requestId));
+      canceled.release();
+      const response = await service.response<{ prune?: Prune }>(canceled.requestId);
+      expect({ state: response.state, code: response.code, prune: response.result?.prune }).toEqual({ state: "canceled", code: "CANCELED", prune: undefined });
+      expect(refs(f)).toBe(before);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest("T015", "spec FR-018: a repository with a reference-transaction hook needs sync trust before the check; no fetch and no hook runs", SHELL, async () => {
+    const f = fixture("t015-trust");
+    const log = `${f.h.root}/hook.log`;
+    const hook = `${f.repo}/.git/hooks/reference-transaction`;
+    f.h.write(hook, `#!/bin/sh\necho "$1" >> '${log}'\n`);
+    chmodSync(hook, 0o755);
+    await withSync("t015-trust", async (service) => {
+      const r = await register(service, f.repo);
+      const refused = await reviewSync(service, r, { action: "prune-check", remote: "origin" });
+      expect({ state: refused.state, code: refused.code }).toEqual({ state: "failed", code: "TRUST_REQUIRED" });
+      expect(service.runner.calls.filter(isFetch)).toEqual([]);
+      expect(f.h.read(log)).toBeNull();
+      await approve(service, r);
+      expect((await check(service, r)).prune).toMatchObject({ state: "ready", count: 2 });
+    });
+  }, TIMEOUT_MS);
+});
+
 describeGit("prune apply (T017)", () => {
+  caseTest("T017", "git-update-ref(1) no-deref: a symbolic candidate loses only itself, and its target stays", SHELL, async () => {
+    const f = fixture("t017-symref");
+    await withSync("t017-symref", async (service) => {
+      const r = await register(service, f.repo);
+      await approve(service, r);
+      const line = (name: string) => `refs/remotes/origin/${name}`;
+      const oldObjectId = gitOut(f.h, f.repo, ["rev-parse", line("main")]).trim();
+      expect(gitOut(f.h, f.repo, ["symbolic-ref", line("HEAD")]).trim()).toBe(line("main"));
+      const plan = prunePlan({ repositoryId: r.repositoryId }, "origin", [{ flag: "-", oldObjectId, ref: line("HEAD") }]);
+      if (plan.state !== "ready") throw new Error(`plan ${plan.state}`);
+      const wanted = refs(f).split("\n").filter((l) => !l.startsWith(`${line("HEAD")} `));
+      const done = await apply(service, r, plan.planId, 1);
+      expect({ state: done.state, deleted: done.result?.deleted, refs: refs(f).split("\n") }).toEqual({ state: "succeeded", deleted: 1, refs: wanted });
+    });
+  }, TIMEOUT_MS);
+
   caseTest("T017", "SC-005 oracle: the apply equals Git's own update-ref transaction on a copy, refs and reflogs; a plan works once", SHELL, async () => {
     const f = fixture("t017-apply");
     const c = copyOf(f);

@@ -15,7 +15,8 @@ import { latin1 } from "./read-steps";
 import { revCount, subjectsOf, unavailable, type Refused } from "./ref-facts";
 import type { Workspace } from "./registration";
 import type { Head } from "./snapshot";
-import { detachCommit, detachCommits, inTheWayCheck, replacedCheck, trackedStatus } from "./switch";
+import { inTheWayCheck, NONE_IGNORED, replacedCheck, type Ignored } from "./in-the-way";
+import { detachCommit, detachCommits, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
 import { copyRefs, indexMatches, indexState, readOut, refKey, stepTree, trackedChanges } from "./sync-review";
@@ -56,9 +57,10 @@ type ResetPlan = {
   trackedChanges: number;
   ignoredReplaced: number;
 };
-// Data-model §2 `reset`: the plan fields and the tracked status digest.
+// Data-model §2 `reset`: the plan fields, the paths of the ignored files, and the tracked status digest.
 interface ResetBound {
   plan: ResetPlan;
+  ignored: Ignored;
   tracked: string;
 }
 
@@ -80,14 +82,14 @@ registerWorkbenchAction<"reset", ResetBound>("reset", {
     if (!("value" in leave) || !("value" in gain) || !("value" in reflogOnly) || !("value" in tracking) || (kept !== null && !("value" in kept)) || !("value" in status)) return fault([leave, gain, reflogOnly, tracking, kept, status])!;
     const forceNote = kept !== null && kept.value < leave.value ? { trackingRef: tracking.value! } : null;
     // Research.md R2 P4, P15, and P17: Git overwrites an untracked file in the way. The listing names a path that `git rm --cached` removed and a changed working file.
-    let ignoredReplaced = 0;
+    let ignored = NONE_IGNORED;
     if (p.mode === "hard") {
       const way = await inTheWayCheck(ctx, [resetCandidatesArgs(t, of)], true);
       if (!("value" in way)) return way;
-      ignoredReplaced = way.value.ignored;
+      ignored = way.value;
     }
-    const plan: ResetPlan = { target: t, mode: p.mode, branch: branch.target, from: branch.oid, leave: leave.value, gain: gain.value, reflogOnly: reflogOnly.value, forceNote, trackedChanges: status.value.count, ignoredReplaced };
-    return { bound: { plan, tracked: status.value.digest }, plan };
+    const plan: ResetPlan = { target: t, mode: p.mode, branch: branch.target, from: branch.oid, leave: leave.value, gain: gain.value, reflogOnly: reflogOnly.value, forceNote, trackedChanges: status.value.count, ignoredReplaced: ignored.ignored };
+    return { bound: { plan, ignored, tracked: status.value.digest }, plan };
   },
   started: () => "reset",
   async run(r, p, { plan, tracked }) {
@@ -210,6 +212,7 @@ type PickPlan = {
   mainline: number | null;
   branch: string;
   ignoredReplaced?: number;
+  laterUnchecked?: true;
 };
 // Data-model §2: the plan and the clean tracked tree.
 interface PickBound {
@@ -219,7 +222,11 @@ interface PickBound {
 
 const commitsOf = (p: PickPayload): string[] => (p.action === "cherry-pick" ? p.commits : [p.commit]);
 // Feature 017 research.md D-2: the 010 plan of `revert-commit` keeps its one `commit`.
-const shown = (p: PickPayload, plan: PickPlan) => (p.action === "cherry-pick" ? plan : { commit: plan.commits[0]!, parents: plan.parents, mainline: plan.mainline, branch: plan.branch, ...(plan.ignoredReplaced === undefined ? {} : { ignoredReplaced: plan.ignoredReplaced }) });
+const shown = (p: PickPayload, plan: PickPlan) => {
+  if (p.action === "cherry-pick") return plan;
+  const { commits, ...rest } = plan;
+  return { commit: commits[0]!, ...rest };
+};
 
 // git-rev-list(1) `--parents`: one line with the commit and its parents. The bound holds the line of HISTORY_PARENTS_PER_COMMIT parents, so more bytes mean more parents.
 async function parentsRead(ctx: ObserveContext, commit: string): Promise<Fact<string[]> | Refused> {
@@ -296,7 +303,7 @@ async function pickGraph(ctx: ObserveContext, commits: string[]): Promise<Fact<{
 // Git refuses the first commit over an untracked file, and it replaces an ignored file. The computed step names the exact paths, also when HEAD renamed a file or a folder.
 // At a later commit, Git stops and keeps an untracked file, but it deletes a submodule or a nested repository with no stop.
 // shortcut: the plan has no field for `unsure`, so the count includes it; add one when a user meets a wrong count.
-async function pickWay(ctx: ObserveContext, head: string, base: string, theirs: string, later: readonly string[]): Promise<Fact<Pick<PickPlan, "ignoredReplaced">> | Refused> {
+async function pickWay(ctx: ObserveContext, head: string, base: string, theirs: string, later: readonly string[]): Promise<Fact<Pick<PickPlan, "ignoredReplaced" | "laterUnchecked">> | Refused> {
   const step = await stepTree(ctx, base, theirs);
   if (!("value" in step)) return step;
   if (step.value === null) return { code: "GIT_FAILED" };
@@ -309,7 +316,7 @@ async function pickWay(ctx: ObserveContext, head: string, base: string, theirs: 
   const repositories = sure.repositories ?? unsure.repositories;
   if (repositories !== null) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...repositories } };
   const ignored = sure.ignored + unsure.ignored;
-  return { value: ignored === 0 ? {} : { ignoredReplaced: ignored } };
+  return { value: { ...(ignored === 0 ? {} : { ignoredReplaced: ignored }), ...(sure.undecided || unsure.undecided ? { laterUnchecked: true } : {}) } };
 }
 
 async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Promise<Observation<PickBound>> {

@@ -3378,7 +3378,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                 }
                 pullModeRow={sync.modeChoice ? <PullModeChoice onChoose={sync.chooseMode} onCancel={sync.cancelMode} reason={syncBlock} running={waiting} reconciling={reconciling} bindControl={bindBandControl} /> : undefined}
                 conflictRow={
-                  IN_APP_STATES.includes(workspace.operationState) ? (
+                  IN_APP_STATES.includes(workspace.operationState) || workspace.operationState === "sequencer-active" ? (
                     // A new operation state or HEAD is a new stop, so the row forgets the refusals of the last stop.
                     <ConflictRow
                       key={`${workspace.operationState}:${workspace.head.state === "unborn" ? "" : workspace.head.oid}`}

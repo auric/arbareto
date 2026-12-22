@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Alert02Icon, ArrowRight02Icon, GitMergeIcon, NextIcon, UndoIcon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowRight02Icon, GitMergeIcon, NextIcon, StopCircleIcon, UndoIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import { blockingText, FINISH_OUTSIDE, WarningIcon } from "../app/NoticeBand";
@@ -11,8 +11,10 @@ import { BLOCKED_TEXT } from "../changes/HunkControls";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
+import { visiblePath } from "../lib/path";
 import { isObject } from "../lib/utils";
 import { REFUSAL_TEXT, shortId, SYNC_NAMES } from "../status/OperationStatus";
+import { DISCARDS, IGNORED, MORE, QUIT } from "./conflict-texts";
 import { quietReason } from "./SyncToolbar";
 
 // Feature 003 spec FR-030, FR-042 to FR-045, plan.md D7 and D12, contract Δ3 `reviewSync` abort, continue, and skip.
@@ -57,7 +59,8 @@ const KINDS: Record<Kind, { abort: string; button: string; title: string; body: 
 };
 
 export type ConflictRowProps = {
-  operationState: Kind;
+  /** Feature 017 FR-062: `sequencer-active` offers only the end of the sequence. */
+  operationState: Kind | "sequencer-active";
   /** Feature 017 contract Δ4: `sequence` of the latest `readWorkspace`. Only a cherry-pick of several commits has it. */
   sequence?: boolean;
   /** The Conflicted entry count of the latest complete `readWorkspace`. */
@@ -71,7 +74,7 @@ export type ConflictRowProps = {
   /** True while entry pages of the status read are missing, so the unmerged count is not known yet. */
   loading?: boolean;
   /** Runs the review of the action. Resolves with the refused review response, or null. */
-  onAction(action: ConflictAction): Promise<BridgeResponse | null>;
+  onAction(action: ConflictAction | "quit"): Promise<BridgeResponse | null>;
   /** Feature 004 FR-106: opens the Commit view on the first Conflicted row. */
   onResolve(): void;
   bindControl?: (element: HTMLButtonElement) => () => void;
@@ -90,6 +93,7 @@ function refusalOf(response: BridgeResponse | null): Refusal | null {
  * A Skip of a sequence can stop again at the same HEAD, so it clears the refusals here.
  */
 export function ConflictRow({ operationState, sequence = false, conflicted, reason: given, running = false, reconciling = false, loading = false, onAction, onResolve, bindControl }: ConflictRowProps) {
+  const kind = operationState === "sequencer-active" ? null : KINDS[operationState];
   const quiet = quietReason(running, reconciling);
   const reason = quiet ?? given;
   const reasonId = useId();
@@ -101,13 +105,14 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
   const hidden = (action: ConflictAction) =>
     unknown || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing" && !sequence);
 
-  async function activate(action: ConflictAction) {
+  async function activate(action: ConflictAction | "quit") {
+    if (action === "quit") return void (await onAction(action));
     const refusal = refusalOf(await onAction(action));
     setRefusals(({ [action]: _, ...r }) => (refusal !== null ? { ...r, [action]: refusal } : sequence && action === "skip" ? {} : r));
   }
 
   // FR-102: the count is known only when every entry page arrived. Resolve conflicts opens a view, so no reason blocks it.
-  const resolving = !loading && conflicted > 0;
+  const resolving = kind !== null && !loading && conflicted > 0;
   // Feature 010 mockup board 7: the last Mark resolved removes its row button, so the focus falls to the page. Continue then takes it.
   const rowRef = useRef<HTMLDivElement>(null);
   const wasResolving = useRef(resolving);
@@ -117,7 +122,7 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
     wasResolving.current = resolving;
   }, [resolving]);
   const continueReason = reason ?? (loading ? BLOCKED_TEXT.loading : null);
-  const action = (name: ConflictAction, label: string, icon: IconSvgElement, own: string | null, describedBy: string, danger = false) => (
+  const action = (name: ConflictAction | "quit", label: string, icon: IconSvgElement, own: string | null, describedBy: string, danger = false) => (
     <Button
       key={name}
       ref={bindControl}
@@ -136,7 +141,7 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
   );
   const runningLine = quiet !== null ? <span className="block">{quiet}</span> : null;
   // A stable trigger keeps the focus of a control when the quiet reason ends.
-  const tip = (key: ConflictAction, control: ReactElement, text: string | null) => (
+  const tip = (key: ConflictAction | "quit", control: ReactElement, text: string | null) => (
     <Tooltip key={key} disabled={text === null && runningLine === null}>
       <TooltipTrigger render={control} />
       <TooltipContent>
@@ -167,8 +172,8 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
               <TooltipContent>{RESOLVE_TOOLTIP}</TooltipContent>
             </Tooltip>
           ) : null}
-          {hidden("abort") ? null : tip("abort", action("abort", KINDS[operationState].abort, UndoIcon, reason, reasonId, true), null)}
-          {resolving || hidden("continue") ? null : tip("continue", action("continue", "Continue", ArrowRight02Icon, continueReason, reason === null ? continueId : reasonId), null)}
+          {kind === null ? tip("quit", action("quit", QUIT.button, StopCircleIcon, reason, reasonId), QUIT.tooltip) : hidden("abort") ? null : tip("abort", action("abort", kind.abort, UndoIcon, reason, reasonId, true), null)}
+          {kind === null || resolving || hidden("continue") ? null : tip("continue", action("continue", "Continue", ArrowRight02Icon, continueReason, reason === null ? continueId : reasonId), null)}
           {hidden("skip") ? null : skip}
         </div>
       )}
@@ -177,7 +182,7 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
           {reason}
         </span>
       )}
-      {reason !== null || continueReason === null || resolving || hidden("continue") ? null : (
+      {reason !== null || continueReason === null || kind === null || resolving || hidden("continue") ? null : (
         <span id={continueId} className="text-muted-text">
           {continueReason}
         </span>
@@ -185,8 +190,8 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
       {lines.map(([name, r]) =>
         name === "skip" && r.reason === "no-skip-commit" ? (
           <span key={name}>{sequence ? SEQUENCE_NO_SKIP : NO_SKIP_TEXT}</span>
-        ) : REFUSAL_TEXT.has(r.reason) || (r.reason === "nothing-to-commit" && KINDS[operationState].nothing !== undefined) ? (
-          <span key={name}>{REFUSAL_TEXT.get(r.reason) ?? (sequence ? SEQUENCE_NOTHING : KINDS[operationState].nothing)}</span>
+        ) : REFUSAL_TEXT.has(r.reason) || (r.reason === "nothing-to-commit" && kind?.nothing !== undefined) ? (
+          <span key={name}>{REFUSAL_TEXT.get(r.reason) ?? (sequence ? SEQUENCE_NOTHING : kind?.nothing)}</span>
         ) : (
           <span key={name}>
             {`${SYNC_NAMES[name]} is unavailable: `}
@@ -211,7 +216,15 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
 }
 
 /** Contract Δ3 `SyncPlan`: the fields of the abort and skip confirmations. */
-export type ConflictPlan = { operationState?: Kind; sequence?: true; skippedCommit?: { objectId: string; subject: string | null } };
+export type ConflictPlan = {
+  operationState?: Kind;
+  sequence?: true;
+  skippedCommit?: { objectId: string; subject: string | null };
+  /** Feature 017 contract Δ4: the files whose changes Git discards. `paths` holds the first of them. */
+  discards?: { count: number; paths: string[] };
+  ignoredReplaced?: number;
+  quit?: true;
+};
 
 export type ConflictConfirmProps = {
   action: "abort" | "skip";
@@ -221,11 +234,18 @@ export type ConflictConfirmProps = {
   finalFocus?: () => HTMLElement | null;
 };
 
-/** The modal confirmation of Abort (FR-042) and Skip (FR-044). Cancel has the initial focus. Skip of a sequence asks only after a stale review (feature 017 FR-061). */
+/** The modal confirmation of Abort (FR-042) and Skip (FR-044). Cancel has the initial focus. Skip of a sequence asks only when Git discards or replaces files, and after a stale review (feature 017 FR-061). */
 export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus }: ConflictConfirmProps) {
   const cancel = useRef<HTMLButtonElement>(null);
   const kind = KINDS[plan.operationState];
   const commit = plan.skippedCommit;
+  const discards = plan.discards;
+  const warning = (line: string) => (
+    <p className="flex items-center gap-2">
+      <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 text-warning" />
+      {line}
+    </p>
+  );
   return (
     <Dialog open onOpenChange={(next) => void (next || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={cancel} finalFocus={finalFocus ?? true} className="flex flex-col gap-2 sm:max-w-lg">
@@ -237,7 +257,7 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
           </>
         ) : (
           <>
-            <DialogTitle>Skip this commit?</DialogTitle>
+            <DialogTitle>{discards === undefined ? "Skip this commit?" : "Skip this commit and discard your changes?"}</DialogTitle>
             <p>{plan.sequence ? SEQUENCE_SKIP : `Skip leaves commit ${shortId(commit!.objectId)} out of the rebased branch.`}</p>
             <ul>
               <li className="flex gap-2">
@@ -245,12 +265,23 @@ export function ConflictConfirm({ action, plan, onConfirm, onCancel, finalFocus 
                 {commit!.subject === null ? null : <span className="min-w-0 break-words">{commit!.subject}</span>}
               </li>
             </ul>
-            <p className="flex items-center gap-2">
-              <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 text-warning" />
-              Git discards the index and working-file changes of this step.
-            </p>
+            {warning("Git discards the index and working-file changes of this step.")}
           </>
         )}
+        {discards === undefined ? null : (
+          <>
+            {warning(DISCARDS)}
+            <ul tabIndex={0} aria-label={DISCARDS} className="max-h-[240px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+              {discards.paths.map((path, index) => (
+                <li key={index} className="break-all">
+                  {visiblePath(path)}
+                </li>
+              ))}
+            </ul>
+            {discards.count > discards.paths.length ? <p>{MORE(discards.count - discards.paths.length)}</p> : null}
+          </>
+        )}
+        {plan.ignoredReplaced === undefined ? null : warning(IGNORED(plan.ignoredReplaced))}
         <div className="flex justify-end gap-2">
           <Button ref={cancel} variant="outline" onClick={onCancel}>
             Cancel

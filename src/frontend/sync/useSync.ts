@@ -9,6 +9,8 @@ import { branchName } from "../history/HistoryView";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { isObject } from "../lib/utils";
 import { SYNC_NAMES, type StatusOperation, type SyncNames } from "../status/OperationStatus";
+import { TEXTS } from "../integrate/texts";
+import { conflictOutcome, QUIT } from "./conflict-texts";
 import type { ConflictPlan } from "./ConflictActions";
 import type { ForcePlan } from "./ForcePushConfirm";
 import type { ReviewPayload } from "./PullSplitButton";
@@ -49,6 +51,8 @@ const isReviewed = (value: unknown): value is Reviewed => isObject(value) && isO
 const PUSHING: readonly SyncAction[] = ["push", "force-push"];
 type Confirmed = "abort" | "skip";
 type Stopped = NonNullable<ConflictPlan["operationState"]>;
+/** Contract Δ4 `discards` and `ignoredReplaced`. A field in another form gives no fact, so the review is incomplete. */
+const losesFit = ({ discards: d, ignoredReplaced: n }: Plan) => (d === undefined || (isObject(d) && typeof d.count === "number" && Array.isArray(d.paths))) && (n === undefined || typeof n === "number");
 const CLEARS_MODE: readonly SyncAction[] = ["pull", "integrate", "abort", "continue", "skip"];
 
 export type UseSyncOptions = {
@@ -120,7 +124,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   async function start(action: SyncAction, plan: Plan, token: string): Promise<boolean> {
     const t = target();
     if (t === null) return false;
-    let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan) }, progress: null, response: null };
+    let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan) }, ...(plan.quit === true ? { texts: QUIT.texts } : {}), progress: null, response: null };
     // The branch and the repository can change outside the app while the action runs.
     const branch = head.current;
     const resumes = notice?.stopped !== undefined && notice.stopped === operationState && (action === "continue" || action === "skip");
@@ -131,7 +135,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       kept.current.set(worktreeKey, op);
       if (!leftRepository(target(), t)) onOperation(op);
     });
-    op = { ...op, response };
+    op = { ...op, response, ...conflictOutcome(action, plan, response) };
     const left = leftRepository(target(), t);
     if (left && response.state !== "succeeded") kept.current.set(worktreeKey, op);
     else kept.current.delete(worktreeKey);
@@ -165,6 +169,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     const t = target();
     if (t === null || busy.current.has(t.repositoryId)) return null;
     busy.current.add(t.repositoryId);
+    const quit = payload.action === "abort" && payload.quit === true;
     // A new pull, integrate, or conflict action replaces the question of the last pull.
     if (CLEARS_MODE.includes(payload.action)) setModeChoice(null);
     try {
@@ -173,7 +178,9 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       const result = review.result;
       if (review.state !== "succeeded" || !isReviewed(result)) {
         // A refused review starts nothing. The status bar shows its code and reason.
-        onOperation({ requestId: crypto.randomUUID(), kind: "sync", sync: { action: payload.action, remotes: [] }, progress: null, response: review });
+        // `no-operation` for the end of a sequence: the shown state is over.
+        const ended = quit && isObject(result) && result.reason === "no-operation" ? { outcome: TEXTS.stale } : {};
+        onOperation({ requestId: crypto.randomUUID(), kind: "sync", sync: { action: payload.action, remotes: [] }, ...(quit ? { texts: QUIT.texts } : {}), ...ended, progress: null, response: review });
         return review;
       }
       if (result.plan.needsDestination !== undefined) {
@@ -184,14 +191,16 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       // FR-024: a force push starts only from the confirmation, and the confirmation needs the destination and the lease.
       const force = payload.action === "force-push";
       // FR-042, FR-044: the confirmations need the operation kind, and Skip also the skipped commit.
-      const confirmed = payload.action === "abort" || payload.action === "skip" ? payload.action : null;
+      const confirmed = !quit && (payload.action === "abort" || payload.action === "skip") ? payload.action : null;
       const plan = result.plan;
       const incomplete =
         typeof token !== "string" ||
+        quit !== (plan.quit === true) ||
+        !losesFit(plan) ||
         (force && (plan.destination === undefined || plan.lease === undefined)) ||
         (confirmed !== null && (plan.operationState === undefined || (confirmed === "skip" && plan.skippedCommit === undefined)));
       if (incomplete) {
-        onRefused(`${SYNC_NAMES[payload.action]} did not start: the review is incomplete.`);
+        onRefused(`${quit ? QUIT.button : SYNC_NAMES[payload.action]} did not start: the review is incomplete.`);
         return null;
       }
       if (force && plan.lease!.count === 0) {
@@ -204,8 +213,9 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         setConfirm({ plan: plan as Plan & ForcePlan, token });
         return null;
       }
-      // Feature 017 FR-061: Skip of a sequence runs at once. After a stale review it asks, because the commit can be another one.
-      if (confirmed !== null && (ask || confirmed === "abort" || plan.sequence !== true)) {
+      // Feature 017 FR-061: Skip of a sequence runs at once only when Git discards and replaces no file. After a stale review it asks, because the commit can be another one.
+      const loses = plan.discards !== undefined || plan.ignoredReplaced !== undefined;
+      if (confirmed !== null && (ask || loses || confirmed === "abort" || plan.sequence !== true)) {
         setConflictConfirm({ action: confirmed, plan: plan as Plan & { operationState: Stopped }, token });
         return null;
       }
@@ -239,7 +249,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       return op;
     },
     /** Contract Δ3 abort, continue, and skip. Resolves with a refused review response, else null. */
-    conflictAction: (action: "abort" | "continue" | "skip") => run({ action }),
+    conflictAction: (action: "abort" | "continue" | "skip" | "quit") => run(action === "quit" ? { action: "abort", quit: true } : { action }),
     modeChoice: modeChoice !== null,
     chooseMode: (mode: "rebase" | "merge") => void run({ action: "integrate", mode }),
     cancelMode: () => setModeChoice(null),

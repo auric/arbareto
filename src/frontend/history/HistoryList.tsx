@@ -540,13 +540,18 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
 
   // plan.md D6 "Count growth": the window keeps `virtualTop` and sets `scrollTop` by the inverse rule. No visible row moves.
   const shownTotal = useRef(total);
+  // A Refresh empties the list first. This is the offset before it, with the selected row, until the new view holds that place.
+  const resume = useRef<{ top: number; row: { id: string; item: number } | null } | null>(null);
+  const lastRow = useRef<{ id: string; item: number } | null>(null);
   useLayoutEffect(() => {
+    if (state.view === null && !state.refreshed) resume.current = null;
     if (shownTotal.current === total) return;
     shownTotal.current = total;
+    if (state.view === null && state.refreshed) resume.current ??= { top: box.top, row: lastRow.current };
     const element = list.current;
     if (element === null) return;
     scrollTo(Math.max(0, Math.min(box.top, total * rowHeight - element.clientHeight)));
-  }, [total]);
+  }, [total, state.view, state.refreshed]);
 
   // A row change from the store (End, a match move, Refresh) scrolls the row into view.
   const revealed = useRef<number | null>(null);
@@ -555,8 +560,26 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     if (reveal === null || reveal.seq === revealed.current) return;
     revealed.current = reveal.seq;
     setActive(reveal.item);
-    if (!reveal.still) scrollTo(revealTop(reveal.item, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
+    if (!reveal.still && resume.current === null) scrollTo(revealTop(reveal.item, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
   }, [state.reveal, total]);
+
+  const selectedId = state.selection?.id ?? null;
+  const selectedAt = view.selectedIndex();
+  useLayoutEffect(() => {
+    if (state.view === null) return;
+    const [kept, client] = [resume.current, list.current?.clientHeight ?? 0];
+    const item = selectedAt === null ? null : SPECIAL_ROWS + selectedAt;
+    if (kept === null) return void (lastRow.current = item === null ? null : { id: selectedId!, item });
+    // A hidden list has no height. The place waits for the kept selection and for the rows.
+    if (client === 0 || state.search?.state === "running" || (kept.row !== null && state.selectedIn !== state.view.viewId)) return;
+    // The offset 0 stays, so new commits show at the top. Another offset moves with the selected row.
+    const top =
+      item === null || (kept.row !== null && kept.row.id === selectedId) ? (item === null || kept.top === 0 ? kept.top : kept.top + (item - kept.row!.item) * rowHeight)
+      : revealTop(item, kept.top, rowHeight, client, total);
+    if (more && !state.halted && total * rowHeight - client < top) return;
+    resume.current = null;
+    scrollTo(Math.max(0, Math.min(top, total * rowHeight - client)));
+  });
 
   // A viewport height change keeps a fully visible active row in view (012 T090: the constrained list shrinks to one row on a commit selection).
   // A row that a wheel or pointer scroll moved out of view stays out.
@@ -571,8 +594,6 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   }, [box.height]);
 
   // The parent docks the panel of each new selection.
-  const selectedId = state.selection?.id ?? null;
-  const selectedAt = view.selectedIndex();
   const notified = useRef<string | null>(null);
   useEffect(() => {
     if (selectedId === null || selectedId === notified.current) return;
@@ -602,7 +623,8 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     // No layout yet: the first window is not known.
     if (height === 0) return;
     // The store clamps the window to the list length, so a load end reads the new rows without another render.
-    view.demand(Math.max(0, first - SPECIAL_ROWS), last - SPECIAL_ROWS, moreShown, need);
+    const resumeNeed = resume.current === null ? 0 : Math.floor((resume.current.top + height) / rowHeight) - SPECIAL_ROWS;
+    view.demand(Math.max(0, first - SPECIAL_ROWS), last - SPECIAL_ROWS, moreShown, Math.max(need, resumeNeed));
   }, [view, height, first, last, need, moreShown, rows, state.view, state.load, state.search?.state, state.search?.searchId, state.search?.mode]);
 
   // A keyboard move to a row that is not loaded yet selects it when its page arrives. `pending` keeps the source of that move (feature 019 plan.md D4), its turn, so a later End or Back wins, and the list of its row number.
@@ -616,6 +638,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   /** Feature 019 plan.md D4: `step` for Up, Down, Page Up, Page Down, and Home; `user` for a pointer selection and Enter. */
   function go(item: number, source: "step" | "user") {
     const to = Math.max(0, Math.min(lastItem, item));
+    resume.current = null;
     setActive(to);
     setLabelAt(null);
     scrollTo(revealTop(to, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
@@ -634,6 +657,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   /** Feature 017 FR-050: Ctrl and Shift change the multi-selection. Only a loaded commit row joins it. */
   function mark(item: number, how: "toggle" | "range", step?: -1 | 1) {
     if (item < SPECIAL_ROWS || item > lastItem) return;
+    resume.current = null;
     setLabelAt(null);
     void view.pick(item - SPECIAL_ROWS, how, step);
     onActivate?.();
@@ -786,6 +810,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       return;
     }
     written.current = null;
+    resume.current = null;
     setBox({ scrollTop, top: virtualTopOf(scrollTop, total, rowHeight, element.clientHeight, element.scrollHeight), height: element.clientHeight });
   }
 

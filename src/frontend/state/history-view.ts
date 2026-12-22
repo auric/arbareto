@@ -82,6 +82,8 @@ export type HistoryState = {
   /** The `nextRequestSeq()` value when the `openHistory` response arrived. Only reads sent later can be newer than the view (contract Δ8). */
   openedSeq: number;
   opening: boolean;
+  /** The view came from a Refresh of the same scope, so the list keeps its place (spec FR-005). */
+  refreshed: boolean;
   /** `code` null: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
   openFailure: { code: string | null; reason?: string; remedy?: Remedy } | null;
   /** The rows that the view holds (contract Δ3 `rowCount`). */
@@ -135,6 +137,7 @@ const INITIAL: Omit<HistoryState, "scope" | "refs" | "firstParent" | "navigation
   view: null,
   openedSeq: 0,
   opening: false,
+  refreshed: false,
   openFailure: null,
   viewRows: 0,
   complete: false,
@@ -731,7 +734,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     loading = null;
     // Spec FR-034: a repository open shows no selected row.
     const options = scope === "selected" ? { scope, refs: [...refs], ...(firstParent ? { firstParent } : {}) } : { scope, ...(firstParent ? { firstParent } : {}) };
-    set({ ...INITIAL, scope, refs: scope === "selected" ? refs : [], firstParent, filterPaths, navigation: keep ? state.navigation : nav.EMPTY_NAVIGATION, opening: true, ended: reason(), selection: keep ? state.selection : null, selectedList: null, version: state.version + 1 });
+    set({ ...INITIAL, scope, refs: scope === "selected" ? refs : [], firstParent, filterPaths, navigation: keep ? state.navigation : nav.EMPTY_NAVIGATION, opening: true, refreshed: keep && scope === state.scope && refs === state.refs && firstParent === state.firstParent, ended: reason(), selection: keep ? state.selection : null, selectedList: null, version: state.version + 1 });
     // A select() during the open replaces this object. The newer selection of the user then stays.
     const kept = state.selection;
     let response = await bridge.openHistory(target(), options);

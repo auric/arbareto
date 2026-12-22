@@ -108,6 +108,47 @@ describe("contract Δ8: References changed", () => {
     expect(view.getState().selection?.id).toBe(oid(2));
   });
 
+  test("Refresh keeps the scroll offset without a selected row, and when the selected row is out of view", async () => {
+    const { view, list } = await mount({ total: 20_000 });
+    const scroll = async (top: number) => {
+      await act(async () => {
+        list.scrollTop = top;
+        list.dispatchEvent(new Event("scroll"));
+      });
+      await settle();
+    };
+    // The second offset is after the first load.
+    for (const top of [1_000 * 22, 6_000 * 22]) {
+      await scroll(top);
+      if (list.scrollTop !== top) await scroll(top);
+      if (list.scrollTop !== top) await scroll(top);
+      expect(list.scrollTop).toBe(top);
+      await run(() => view.refresh());
+      expect(list.scrollTop).toBe(top);
+    }
+    await run(() => view.select(oid(3), 3));
+    await scroll(1_000 * 22);
+    await run(() => view.refresh());
+    expect(view.getState().selection?.id).toBe(oid(3));
+    expect(list.scrollTop).toBe(1_000 * 22);
+  });
+
+  test("a Refresh of a hidden list keeps the scroll offset for the time when it shows", async () => {
+    const { view, list } = await mount({ total: 1_000 });
+    await act(async () => {
+      list.scrollTop = 100 * 22;
+      list.dispatchEvent(new Event("scroll"));
+    });
+    await run(() => view.select(oid(105), 105));
+    expect(list.scrollTop).toBe(100 * 22);
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 0 });
+    await run(() => view.refresh());
+    delete (list as unknown as Record<string, unknown>).clientHeight;
+    // happy-dom reports no resize, so a store selection of the same row renders the list.
+    await run(() => view.select(oid(105), 105, "full", false, "store"));
+    expect(list.scrollTop).toBe(100 * 22);
+  });
+
   test("Refresh without the selected commit selects the checkout commit", async () => {
     const { view, fake } = await mount({ total: 50, loaded: 50 });
     await run(() => view.select(oid(40), 40));

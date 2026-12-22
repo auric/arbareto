@@ -1435,6 +1435,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     setOperation(op);
     const result = op.response?.result as { outputTail?: unknown; remedy?: unknown } | undefined;
     const target = leftRepository() ? null : requests.target();
+    // 002 FR-005: an own commit opens a new view, as a sync does. Contract §9: the other states state no effect. A review refusal reports no operation.
+    if (target !== null && op.response !== null && ["succeeded", "completed-with-effects", "failed-with-effects", "unknown"].includes(op.response.state)) void historyView.refresh();
     if (op.response?.state !== "failed" || op.response.code !== "GIT_FAILED" || result?.outputTail === undefined || result.remedy !== undefined || target === null) return;
     void requests.review(target, (t) => bridge.readCommitIdentity(t)).then((response) => {
       const identity = identityText(response);

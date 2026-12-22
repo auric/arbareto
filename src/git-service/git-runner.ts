@@ -82,7 +82,7 @@ export type EnvironmentPolicy = z.infer<typeof EnvironmentPolicySchema>;
 
 // Feature 003 contract Δ6: these policies take the network limits, and each process counts its own diagnostic bytes.
 // Feature 027 contract Δ5: `background` is a `remote` policy.
-const NETWORK_POLICIES: ReadonlySet<string> = new Set(["network", "remote", "integrate", "background"]);
+const NETWORK_POLICIES: ReadonlySet<string> = new Set(["network", "remote", "integrate", "background", "rebase"]);
 
 // Contract §6 "Byte caps": only a `run` with one of these policies gets `stop` at a full stdout collector. A run of another policy can still run hooks.
 export const stopsAtBound = (policy: EnvironmentPolicy): boolean => policy === "probe" || policy === "read" || policy === "search";
@@ -144,9 +144,8 @@ export interface GitCall {
   environmentPolicy: EnvironmentPolicy;
   // Contract §6: only the `mutation` policy. `indexFile` is a candidate index in the registered Git directory.
   transaction?: { transactionId: string; indexFile: string };
-  // Feature 023 plan.md D13: the plan ID of a `rebase` policy run. The call names `integrate`, and the plan ID selects `rebase`.
-  // The channel has no `rebase` policy yet, so the native runner refuses this field (open integration task).
-  rebasePlan?: string;
+  // Feature 023 plan.md D13: the plan ID of a `rebase` policy run. No other policy takes it.
+  planId?: string;
   // Feature 002 contract Δ6, feature 005 contract Δ6: the shell runs its fixed WSL script, and `arguments` are the script arguments.
   script?: "matchingProbe" | "submoduleWork";
   limits: ProcessLimits;
@@ -465,7 +464,7 @@ export function workScriptUnits(ctx: { operationId: string; workspace: Pick<Work
 const CONTEXT_POLICIES: Record<ProcessContext["contextKind"], readonly EnvironmentPolicy[]> = {
   gitProbe: ["probe"],
   repositoryDiscovery: ["probe"],
-  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background"],
+  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background", "rebase"],
   clone: ["remote"],
   globalConfig: ["read", "integrate"],
   worktreeAdd: ["integrate"],
@@ -556,7 +555,7 @@ export function checkCall(call: GitCall): void {
   const tool = policy === "mergetool" || policy === "difftool";
   if (tool && input !== undefined) refuse("input");
   if (transaction !== undefined && !(policy === "mutation" && fits(Transaction, transaction))) refuse("transaction");
-  if (call.rebasePlan !== undefined && !(policy === "integrate" && kind === "registeredOperation" && PLAN_ID.test(call.rebasePlan))) refuse("rebase plan");
+  if ((policy === "rebase") !== (call.planId !== undefined) || (call.planId !== undefined && !PLAN_ID.test(call.planId))) refuse("rebase plan");
   // Contract §6 "Channel frames" `limits`. The WSL distro start cap waits for §11.
   const limits = NETWORK_POLICIES.has(policy) ? NetworkLimits : tool ? CeilingLimits : bootstrap ? BootstrapLimits : RegisteredLimits;
   if (!fits(limits, call.limits)) refuse("limits");
@@ -629,11 +628,13 @@ const MODE_KINDS: Record<WslFilesCall["mode"], readonly string[]> = {
   publish: ["published", "mismatch", "notOwned", "error"],
   remove: ["removed", "notOwned", "error"],
   tool: ["toolFile", "error"],
+  rebasePlan: ["written", "error"],
+  rebasePlanRemove: ["removed", "absent", "error"],
 };
 
 // The rules between a request and its results that the reply schema cannot state.
 export function wslResultsFit(request: WslFilesCall, results: readonly WslFileResult[]): boolean {
-  const entries = "files" in request ? request.files : [];
+  const entries = "files" in request && request.mode !== "rebasePlan" ? request.files : [];
   if (results.length !== (request.mode === "digest" ? entries.length : 1)) return false;
   return results.every((result, i) => {
     if (!MODE_KINDS[request.mode].includes(result.kind)) return false;

@@ -165,13 +165,22 @@ describe("Amend last commit box (FR-098)", () => {
     expect(t.host.textContent).not.toContain("Commit replaces commit");
   });
 
-  test("a refused amend review leaves the box clear and shows the code", async () => {
-    const t = await mount();
-    await t.click(t.box);
-    await t.answer("reviewCommit", { requestId: fixtureId(0x102), state: "failed", code: "COMMIT_ENCODING_UNSUPPORTED" } as BridgeResponse);
-    expect(t.box.checked).toBe(false);
-    expect(t.host.textContent).toContain("Amend last commit did not start: COMMIT_ENCODING_UNSUPPORTED");
-  });
+  for (const [code, shown] of [
+    ["REPOSITORY_CHANGED", "The repository changed before the action started. Arbareto changed nothing. Try again."],
+    ["STALE_REVIEW", "The repository changed before the action started. Arbareto changed nothing. Try again."],
+    ["BUSY", "Amend last commit did not start. Git is busy or too slow. Try again."],
+    ["GIT_FAILED", "Amend last commit did not start. Git could not check the commit."],
+    ["COMMIT_ENCODING_UNSUPPORTED", "Amend last commit did not start. Arbareto supports only commit messages in UTF-8."],
+    ["INVALID_REQUEST", "Amend last commit did not start: INVALID_REQUEST"],
+  ] as const) {
+    test(`an amend review refused with ${code} leaves the box clear and shows its text`, async () => {
+      const t = await mount();
+      await t.click(t.box);
+      await t.answer("reviewCommit", { requestId: fixtureId(0x102), state: "failed", code } as BridgeResponse);
+      expect(t.box.checked).toBe(false);
+      expect(t.host.querySelector('[role="status"]')!.textContent).toBe(shown);
+    });
+  }
 
   for (const [name, result] of [
     ["without the amend part", { ...review(), amend: undefined }],

@@ -15,6 +15,8 @@ struct Policy {
     remove_prefixes: Vec<String>,
     set: Vec<(String, String)>,
     index_file_variable: Option<String>,
+    /// Feature 023 plan.md D13: only `rebase` has one.
+    plan_variable: Option<String>,
 }
 
 fn policies() -> &'static HashMap<String, Policy> {
@@ -49,6 +51,7 @@ fn policies() -> &'static HashMap<String, Policy> {
                     remove_prefixes: strings(&policy["removePrefixes"]),
                     set,
                     index_file_variable: policy["indexFileVariable"].as_str().map(str::to_string),
+                    plan_variable: policy["planVariable"].as_str().map(str::to_string),
                 };
                 (id.clone(), policy)
             })
@@ -58,16 +61,23 @@ fn policies() -> &'static HashMap<String, Policy> {
 
 /// Builds a Git child environment from `base` and one fixed policy of `src/contracts/git-environment.json` (contract §7).
 /// `index_file` comes only from a service-owned `transactionId`. A policy without an index file variable refuses it with `INVALID_REQUEST`.
+/// `plan` is the folder that `rebase_plan::folder` derives. A policy with a plan variable needs it, and each other policy refuses it.
 pub fn child_environment(
     policy: &str,
     base: &[(OsString, OsString)],
     index_file: Option<&Path>,
+    plan: Option<&str>,
 ) -> Result<Vec<(OsString, OsString)>, &'static str> {
     let policy = policies().get(policy).ok_or("INVALID_REQUEST")?;
     let index_file = match (&policy.index_file_variable, index_file) {
         (None, Some(_)) => return Err("INVALID_REQUEST"),
         (Some(name), Some(path)) => Some((OsString::from(name), path.as_os_str().to_owned())),
         _ => None,
+    };
+    let plan = match (&policy.plan_variable, plan) {
+        (None, None) => None,
+        (Some(name), Some(folder)) => Some((OsString::from(name), OsString::from(folder))),
+        _ => return Err("INVALID_REQUEST"),
     };
     let mut environment: Vec<(OsString, OsString)> = base
         .iter()
@@ -88,6 +98,7 @@ pub fn child_environment(
             .map(|(name, value)| (OsString::from(name), OsString::from(value))),
     );
     environment.extend(index_file);
+    environment.extend(plan);
     Ok(environment)
 }
 
@@ -145,7 +156,9 @@ mod tests {
         ("GCM_CREDENTIAL_STORE", "wincredman"),
     ];
 
-    const FIXED: [&str; 10] = [
+    const PLAN: &str = "C:/owned/rebase-plans/0f0f0f0f-0000-4000-8000-0000000000aa";
+
+    const FIXED: [&str; 11] = [
         "probe",
         "read",
         "mutation",
@@ -156,6 +169,7 @@ mod tests {
         "mergetool",
         "difftool",
         "background",
+        "rebase",
     ];
 
     fn policy_ids() -> Vec<String> {
@@ -196,7 +210,9 @@ mod tests {
     }
 
     fn build(policy: &str, base: &[(OsString, OsString)]) -> Vec<(OsString, OsString)> {
-        child_environment(policy, base, None).unwrap_or_else(|code| panic!("{policy}: {code}"))
+        let plan = (policy == "rebase").then_some(PLAN);
+        child_environment(policy, base, None, plan)
+            .unwrap_or_else(|code| panic!("{policy}: {code}"))
     }
 
     #[test]
@@ -213,7 +229,7 @@ mod tests {
         }
         for unknown in ["custom", "", "Probe", "MUTATION"] {
             assert_eq!(
-                child_environment(unknown, &base(&[]), None),
+                child_environment(unknown, &base(&[]), None, None),
                 Err("INVALID_REQUEST"),
                 "{unknown:?} is not a fixed identifier"
             );
@@ -239,7 +255,7 @@ mod tests {
         }
         let owned = PathBuf::from(r"C:\repo\.git\arbareto-candidate-0123");
         let output =
-            child_environment("mutation", &base(&hostile), Some(&owned)).expect("mutation");
+            child_environment("mutation", &base(&hostile), Some(&owned), None).expect("mutation");
         assert_eq!(
             values(&output, "GIT_INDEX_FILE"),
             vec![owned.to_string_lossy().into_owned()],
@@ -427,7 +443,7 @@ mod tests {
             assert_eq!(values(&held, "GIT_PROTOCOL_FROM_USER"), vec!["1"], "{id}");
             let owned = PathBuf::from(r"C:\repo\.git\arbareto-candidate-4567");
             assert_eq!(
-                child_environment(id, &base(&[]), Some(&owned)),
+                child_environment(id, &base(&[]), Some(&owned), None),
                 Err("INVALID_REQUEST"),
                 "{id} refuses an index file"
             );
@@ -457,7 +473,7 @@ mod tests {
         }
         let owned = PathBuf::from(r"C:\repo\.git\arbareto-candidate-4567");
         assert_eq!(
-            child_environment("mergetool", &base(&[]), Some(&owned)),
+            child_environment("mergetool", &base(&[]), Some(&owned), None),
             Err("INVALID_REQUEST")
         );
     }
@@ -505,7 +521,69 @@ mod tests {
         assert_eq!(sorted(difftool), sorted(mergetool));
         let owned = PathBuf::from(r"C:\repo\.git\arbareto-candidate-4567");
         assert_eq!(
-            child_environment("difftool", &base(&[]), Some(&owned)),
+            child_environment("difftool", &base(&[]), Some(&owned), None),
+            Err("INVALID_REQUEST")
+        );
+    }
+
+    /// Feature 023 plan.md D13: `rebase` is `integrate` without `GIT_SEQUENCE_EDITOR`, plus the two editor values and the plan folder.
+    #[test]
+    fn rebase_is_the_integrate_environment_with_the_editor_program_of_the_plan() {
+        let sorted = |mut environment: Vec<(OsString, OsString)>| {
+            environment.sort();
+            environment
+        };
+        let editor = |mode: &str| format!(r#"sh "$ARBARETO_REBASE_PLAN/editor.sh" {mode}"#);
+        for input in [
+            base(&[]),
+            base(&[
+                ("GIT_DIR", r"C:\x"),
+                ("GIT_EDITOR", "code --wait"),
+                ("Git_Sequence_Editor", "vim"),
+                ("arbareto_rebase_plan", r"C:\attacker"),
+                ("GIT_TERMINAL_PROMPT", "1"),
+            ]),
+        ] {
+            let rebase = build("rebase", &input);
+            assert_eq!(values(&rebase, "GIT_EDITOR"), vec![editor("message")]);
+            assert_eq!(values(&rebase, "GIT_SEQUENCE_EDITOR"), vec![editor("todo")]);
+            assert_eq!(values(&rebase, "ARBARETO_REBASE_PLAN"), vec![PLAN]);
+            let own = ["GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "ARBARETO_REBASE_PLAN"];
+            let without = |environment: Vec<(OsString, OsString)>| {
+                sorted(
+                    environment
+                        .into_iter()
+                        .filter(|(name, _)| !own.iter().any(|own| name.eq_ignore_ascii_case(own)))
+                        .collect(),
+                )
+            };
+            assert_eq!(without(rebase), without(build("integrate", &input)));
+        }
+        let owned = PathBuf::from(r"C:\repo\.git\arbareto-candidate-4567");
+        assert_eq!(
+            child_environment("rebase", &base(&[]), Some(&owned), Some(PLAN)),
+            Err("INVALID_REQUEST")
+        );
+    }
+
+    /// Feature 023 plan.md D13: a plan comes only with `rebase`, `rebase` needs one, and no other child sees an inherited value.
+    #[test]
+    fn only_rebase_takes_a_plan_and_every_other_policy_removes_the_variable() {
+        let hostile = base(&[
+            ("ARBARETO_REBASE_PLAN", r"C:\attacker\plan"),
+            ("Arbareto_Rebase_Plan", r"C:\attacker\lower"),
+        ]);
+        for id in policy_ids().into_iter().filter(|id| id != "rebase") {
+            let output = child_environment(&id, &hostile, None, None).expect("no plan");
+            assert!(values(&output, "ARBARETO_REBASE_PLAN").is_empty(), "{id}");
+            assert_eq!(
+                child_environment(&id, &hostile, None, Some(PLAN)),
+                Err("INVALID_REQUEST"),
+                "{id} refuses a plan"
+            );
+        }
+        assert_eq!(
+            child_environment("rebase", &hostile, None, None),
             Err("INVALID_REQUEST")
         );
     }
@@ -525,21 +603,21 @@ mod tests {
     fn only_mutation_sets_the_index_file_from_a_transaction() {
         let owned = PathBuf::from(r"C:\repo\.git\arbareto-candidate-4567");
         let hostile = base(&[("GIT_INDEX_FILE", r"C:\attacker\index")]);
-        let with = child_environment("mutation", &hostile, Some(&owned))
+        let with = child_environment("mutation", &hostile, Some(&owned), None)
             .expect("mutation with an index file");
         assert_eq!(
             values(&with, "GIT_INDEX_FILE"),
             vec![owned.to_string_lossy().into_owned()]
         );
-        let without =
-            child_environment("mutation", &hostile, None).expect("mutation without an index file");
+        let without = child_environment("mutation", &hostile, None, None)
+            .expect("mutation without an index file");
         assert!(
             values(&without, "GIT_INDEX_FILE").is_empty(),
             "no transaction gives no index file"
         );
         for id in ["probe", "read"] {
             assert_eq!(
-                child_environment(id, &hostile, Some(&owned)),
+                child_environment(id, &hostile, Some(&owned), None),
                 Err("INVALID_REQUEST"),
                 "{id} refuses an index file"
             );

@@ -8,7 +8,7 @@ import { open, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { z } from "zod";
 import type { RebaseFacts as RebaseFactsSchema } from "../contracts/envelope";
-import { REBASE_STATE_LINE_BYTES, SYNC_REBASE_TODO_BYTES } from "../contracts/limits";
+import { REBASE_PLAN_BYTES, REBASE_STATE_LINE_BYTES, SYNC_REBASE_TODO_BYTES } from "../contracts/limits";
 import { isObjectId, isRefName, type ObjectFormat } from "./commands";
 import { PLAN_ID } from "./git-runner";
 import type { Fact, ObserveContext } from "./hunk-publish";
@@ -60,7 +60,7 @@ export type PlanMeta = { branch: string; oldTip: string };
 // Data-model §4: `meta.json` of a plan names the worktree Git directory of its rebase, the branch, and the old tip (plan.md D8). Null: no such plan.
 export async function planFor(plans: string | undefined, planId: string, w: { gitDirectory: string; objectFormat: ObjectFormat }, read = readBounded): Promise<PlanMeta | null> {
   if (plans === undefined || !PLAN_ID.test(planId)) return null;
-  const meta = await read(join(plans, planId, "meta.json"), REBASE_STATE_LINE_BYTES * 64);
+  const meta = await read(join(plans, planId, "meta.json"), REBASE_PLAN_BYTES);
   if (!(meta instanceof Uint8Array)) return null;
   try {
     const value = JSON.parse(Buffer.from(meta).toString("utf8")) as { planId?: unknown; gitDirectory?: unknown; branch?: unknown; oldTip?: unknown };
@@ -173,7 +173,20 @@ export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind
   return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(kept === undefined ? {} : { kept }), ...(branch === undefined ? {} : { branch }) }, partial };
 }
 
+// Signal 0 only tests the process. Each error except ESRCH leaves its existence open, so the process counts as live.
+// shortcut: another process with a reused ID keeps a dead plan until a later start, store the process start time when plans pile up.
+function live(pid: unknown): boolean {
+  if (!Number.isSafeInteger(pid) || (pid as number) <= 0) return false;
+  try {
+    process.kill(pid as number, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
 // Plan.md D5 "Removal" at service start: a plan stays only while its worktree holds a marker with its ID. Only UUID-named children of `plans` go.
+// Each application process shares `plans`. A plan has no marker before the sequence editor runs, so the plan of a live service process stays.
 export async function sweepPlans(plans: string): Promise<void> {
   let names: string[];
   try {
@@ -183,11 +196,13 @@ export async function sweepPlans(plans: string): Promise<void> {
   }
   for (const name of names) {
     if (!PLAN_ID.test(name)) continue;
-    const meta = await readBounded(join(plans, name, "meta.json"), REBASE_STATE_LINE_BYTES * 64);
+    const meta = await readBounded(join(plans, name, "meta.json"), REBASE_PLAN_BYTES);
     let gitDirectory: unknown = null;
+    let servicePid: unknown = null;
     try {
-      gitDirectory = meta instanceof Uint8Array ? (JSON.parse(Buffer.from(meta).toString("utf8")) as { gitDirectory?: unknown }).gitDirectory : null;
+      if (meta instanceof Uint8Array) ({ gitDirectory, servicePid } = JSON.parse(Buffer.from(meta).toString("utf8")) as { gitDirectory?: unknown; servicePid?: unknown });
     } catch {}
+    if (live(servicePid)) continue;
     const marker = typeof gitDirectory === "string" ? markerPlan(await readBounded(join(gitDirectory, "rebase-merge", "arbareto-plan"), REBASE_STATE_LINE_BYTES)) : { value: null };
     // An unreadable `meta.json` or marker gives no fact, so the plan stays.
     if (meta !== "unreadable" && "value" in marker && marker.value !== name) await removePlan(plans, name);

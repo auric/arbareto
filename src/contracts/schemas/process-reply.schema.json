@@ -1339,6 +1339,20 @@
                     ],
                     "additionalProperties": false,
                     "title": "WslFileToolFile"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "written"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false,
+                    "title": "WslFileWritten"
                   }
                 ]
               }

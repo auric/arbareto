@@ -162,6 +162,8 @@ pub enum Mutation {
     DeleteMergedBranches,
     SetUpstream,
     UnsetUpstream,
+    // Feature 023 T058.
+    InteractiveRebase,
 }
 
 impl Mutation {
@@ -256,6 +258,7 @@ impl Mutation {
                 A::DeleteMergedBranches => Mutation::DeleteMergedBranches,
                 A::SetUpstream => Mutation::SetUpstream,
                 A::UnsetUpstream => Mutation::UnsetUpstream,
+                A::InteractiveRebase => Mutation::InteractiveRebase,
                 _ => return None,
             },
             _ => return None,
@@ -327,7 +330,8 @@ impl Mutation {
             | M::DeleteTag
             | M::DeleteMergedBranches
             | M::SetUpstream
-            | M::UnsetUpstream => StartedKind::Workbench,
+            | M::UnsetUpstream
+            | M::InteractiveRebase => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -406,6 +410,7 @@ impl Mutation {
             Mutation::DeleteMergedBranches => "Delete branches",
             Mutation::SetUpstream => "Set upstream",
             Mutation::UnsetUpstream => "Remove upstream",
+            Mutation::InteractiveRebase => "Interactive rebase",
         }
     }
 }
@@ -976,6 +981,7 @@ mod tests {
             (A::ChooseOurs, "Choose ours"),
             (A::ChooseTheirs, "Choose theirs"),
             (A::Mergetool, "Merge tool"),
+            (A::InteractiveRebase, "Interactive rebase"),
             (A::WorktreeAdd, "Add worktree"),
             (A::WorktreeRemove, "Remove worktree"),
             (A::WorktreePrune, "Prune worktrees"),

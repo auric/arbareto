@@ -158,7 +158,8 @@
         "integrate",
         "mergetool",
         "difftool",
-        "background"
+        "background",
+        "rebase"
       ]
     }
   }

@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Type-only imports keep zod out of the renderer bundle.
+import type { ReactNode } from "react";
 import type { z } from "zod";
-import type { IgnoreFile, PreviewIgnoreResult, ReadBranchesResult } from "../../contracts/envelope";
+import type { IgnoreFile, PreviewIgnoreResult, ReadBranchesResult, WorkspaceSnapshot } from "../../contracts/envelope";
 import type { BridgeResponse, createBridge } from "../bridge";
 import type { Layout } from "../changes/file-tree";
 import type { HistoryAction } from "../history/history-revert-text";
@@ -29,9 +30,14 @@ export type Amend = { headOid: string; message: string; text: string };
 export type AuthorState = { applied: { name: string; email: string } | null; field: string | null; edited?: true };
 /** Feature 020 data-model §4 `loadedText`: the template text that went into the editor last, with its path and scope. */
 export type LoadedTemplate = { text: string; path: string; scope: string };
-/** Data-model §14: the Commit view state of one worktree for the window session. The Commit view unmounts the tray, so the feature 020 `author` and `loaded` live here. */
-export type CommitViewState = { layout: Layout; untrackedOpen: boolean; amend: Amend | null; author: AuthorState; loaded: LoadedTemplate | null };
-const COMMIT_VIEW: CommitViewState = { layout: "tree", untrackedOpen: false, amend: null, author: { applied: null, field: null }, loaded: null };
+/** Feature 020 data-model §1 `fixup`. `branch` is the `branchState` of HEAD at the choice: the target holds only for that branch state. */
+export type FixupTarget = { kind: "fixup" | "squash"; oid: string; shortId: string; subject: string; branch: string };
+/** The full ref that HEAD names, or the commit of a detached HEAD. Null for an unborn branch, which contains no commit. */
+export const branchState = (head: WorkspaceSnapshot["head"]): string | null => (head.state === "unborn" ? null : head.state === "detached" ? head.oid : head.target);
+/** Data-model §14: the Commit view state of one worktree for the window session. The Commit view unmounts the tray, so the feature 020 `author`, `loaded`, and `fixup` live here. `amend` and `fixup` exclude each other. */
+/** `notice`: a text of a commit that ended after its tray unmounted or showed another worktree. The next tray of the worktree shows it. `checking`: the `choose` result of the Amend check that loads. A later choice makes it false. */
+export type CommitViewState = { layout: Layout; untrackedOpen: boolean; amend: Amend | null; author: AuthorState; loaded: LoadedTemplate | null; fixup: FixupTarget | null; notice: ReactNode; checking: (() => boolean) | null };
+const COMMIT_VIEW: CommitViewState = { layout: "tree", untrackedOpen: false, amend: null, author: { applied: null, field: null }, loaded: null, fixup: null, notice: null, checking: null };
 // Feature 012 spec FR-042, plan D10: these runs change no ref and no commit, so History keeps its view, listing, marks, and diff.
 const KEEPS_HISTORY: ReadonlySet<string> = new Set<HistoryAction>(["history-revert-files", "history-reset-files", "history-cherry-pick-files", "history-reset-to-commit-files", "history-revert-lines", "history-cherry-pick-lines"]);
 /** Feature 005 data-model §9: one parent of the open submodule. `entryId` is the recent entry that was current before the open, or null. */
@@ -59,6 +65,8 @@ export type WorkbenchDeps = {
 /** One store per window. It holds the renderer state of feature 004 by the 001 latest-wins and generation rules. */
 export function createWorkbench({ bridge, target, mutationEnded, refreshHistory }: WorkbenchDeps) {
   let state: WorkbenchState = { views: {}, branches: null, remotes: null, commit: {}, parents: [] };
+  // The number of the last mode choice of each worktree.
+  const choices = new Map<string, number>();
   const listeners = new Set<() => void>();
   const set = (next: Partial<WorkbenchState>) => {
     state = { ...state, ...next };
@@ -160,9 +168,18 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     branchesPending: () => branchAnswered !== branchSeq,
     /** Feature 005 data-model §9 "Transitions": Open submodule pushes, Open parent repository pops, and every other open clears. */
     setParents: (parents: readonly Parent[]) => set({ parents }),
+    /** Feature 020 data-model §1: a new user choice of the commit mode (Amend or Commit). The result is true until a later choice, also after the tray unmounts. */
+    choose(key: string): () => boolean {
+      const mine = (choices.get(key) ?? 0) + 1;
+      choices.set(key, mine);
+      return () => choices.get(key) === mine;
+    },
     commitView: (key: string): CommitViewState => state.commit[key] ?? COMMIT_VIEW,
     setCommitView(key: string, patch: Partial<CommitViewState>) {
-      set({ commit: { ...state.commit, [key]: { ...(state.commit[key] ?? COMMIT_VIEW), ...patch } } });
+      const before = state.commit[key] ?? COMMIT_VIEW;
+      // A cleared target is no choice, because the end of a commit also clears it. Remove calls `choose`.
+      if (patch.fixup != null || (patch.amend !== undefined && patch.amend !== before.amend)) choices.set(key, (choices.get(key) ?? 0) + 1);
+      set({ commit: { ...state.commit, [key]: { ...before, ...patch } } });
     },
     /** Contract Δ8: the reads after a `runWorkbench` or `applyFiles` outcome. The new view shows no refs-changed notice (002 FR-005 change). `action` is the reviewed workbench action, when the caller knows it. Resolves with the snapshot ID of the reconcile read, or null. */
     ended(operation: "runWorkbench" | "applyFiles", response: BridgeResponse, action?: string): Promise<string | null> {

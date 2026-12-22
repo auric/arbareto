@@ -21,6 +21,15 @@ export const ITEM_UNDO = "Undo last commit…";
 // True for a first commit and for the boundary of a shallow clone.
 export const NO_PARENT = "This repository holds no parent of this commit.";
 export const ITEM_COPY = "Copy commit ID";
+// Feature 020 plan.md "Texts": T-fixup-item, T-squash-item, T-fixup-notcontained, T-fixup-unborn, and T-fixup-busy. `amendEdited` and `failed` are drafts.
+export const FIXUP = {
+  item: { fixup: "Create fixup commit", squash: "Create squash commit" },
+  notContained: "The current branch does not contain this commit.",
+  unborn: "The branch has no commits yet.",
+  busy: "Finish or abort the merge or rebase first.",
+  amendEdited: "The commit message for Amend last commit has your changes. Commit it or clear Amend last commit first.",
+  failed: "Arbareto cannot check whether the current branch contains this commit. Open the menu again.",
+};
 // Feature 026 plan.md D7 "Menu item". The key shows in the key column.
 export const ITEM_FIND = "Find in files…";
 // Feature 016 plan.md D9: the commit menu group and the branch menu item of a comparison.

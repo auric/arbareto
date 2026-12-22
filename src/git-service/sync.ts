@@ -292,7 +292,7 @@ export function createSyncer(o: SyncerOptions) {
       let exit: GitExit | null = null;
       let refused: ErrorCode | null = null;
       try {
-        exit = await o.runner.run({ operationId, context: contextOf(w), arguments: args, environmentPolicy: policy, ...(rebasePlan === undefined ? {} : { rebasePlan }), limits: PROCESS_LIMITS.network, stdout, stderr, signal, ...(stall === null ? {} : { onActivity: stall.onActivity }) });
+        exit = await o.runner.run({ operationId, context: contextOf(w), arguments: args, ...(rebasePlan === undefined ? { environmentPolicy: policy } : { environmentPolicy: "rebase", planId: rebasePlan }), limits: PROCESS_LIMITS.network, stdout, stderr, signal, ...(stall === null ? {} : { onActivity: stall.onActivity }) });
         lastDescendants = exit.activeDescendants ?? 0;
       } catch (error) {
         if (!signal.aborted && !(error instanceof RunnerRefusal)) throw error;

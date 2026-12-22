@@ -4,6 +4,8 @@
 // Feature 020 plan.md "Texts". The comment names the text ID. `T-earlier-loading` and `T-template-fixup` reuse existing texts (plan.md "Texts").
 
 import type { AuthorRefusal } from "../../contracts/author";
+import type { BridgeResponse } from "../bridge";
+import { staleText, TEXTS } from "../integrate/texts";
 
 export const EARLIER_BUTTON = "Earlier messages"; // T-earlier-button
 export const EARLIER_HEADING = "Your recent messages"; // T-earlier-heading
@@ -32,6 +34,38 @@ export const AUTHOR_REFUSAL: Record<AuthorRefusal, string> = {
 };
 export const authorChip = (value: string) => `Author: ${value}`; // T-author-chip
 export const AUTHOR_REMOVE = "Remove author"; // T-author-remove
+
+// T-fixup-chip, T-squash-chip. Git gives no subject for a commit with an empty message.
+export const targetChip = (kind: "fixup" | "squash", shortId: string, subject: string) => `${kind === "fixup" ? "Fixup for" : "Squash into"} ${shortId}${subject === "" ? "" : ` ${subject}`}`;
+export const TARGET_REMOVE = { fixup: "Remove fixup target", squash: "Remove squash target" }; // T-fixup-remove, T-squash-remove
+export const fixupEditor = (shortId: string) => `A fixup commit takes its message from commit ${shortId}.`; // T-fixup-editor
+export const squashHint = (subject: string) => `Optional. Git adds this text after "squash! ${subject}".`; // T-squash-hint
+export const fixupStale = (shortId: string) => `The current branch no longer contains commit ${shortId}. Arbareto created no commit.`; // T-fixup-stale
+export const targetBranchChanged = (kind: "fixup" | "squash") => `The current branch changed, so Arbareto removed the ${kind} target.`; // Draft
+
+export const targetEnded = (kind: "fixup" | "squash") => `Arbareto removed the ${kind} target, because the commit can exist. Check History before you commit again.`;
+export const AMEND_UNCONFIRMED = "Amend last commit needs your confirmation. Select Commit again.";
+const REFUSED: Partial<Record<string, string>> = {
+  UNKNOWN_TARGET: TEXTS.stale,
+  BUSY: "Git is busy or too slow. Try again.",
+  DEADLINE: "Git is busy or too slow. Try again.",
+  OPERATION_IN_PROGRESS: "Finish or abort the current operation first.",
+  TRUST_REQUIRED: "Review trust first.",
+  TRUST_CHANGED: "Review trust first.",
+  GIT_UNAVAILABLE: "Check Git in Settings.",
+  GIT_UNSUPPORTED: "Check Git in Settings.",
+  REPOSITORY_UNAVAILABLE: "Arbareto cannot read the repository.",
+  OUTPUT_LIMIT: "The staged list is too large.",
+  GIT_FAILED: "Git could not check the commit.",
+  MALFORMED_GIT_OUTPUT: "Git could not check the commit.",
+  PROCESS_OWNERSHIP_FAILED: "Git could not check the commit.",
+  COMMIT_ENCODING_UNSUPPORTED: "Arbareto supports only commit messages in UTF-8.",
+};
+/** The text of a refused `reviewCommit` or a `rejected` commit, for the tray and the status bar. `name` is the refused action. Null for a code that shows as a code. */
+export function refusalText(name: string, response: BridgeResponse): string | null {
+  const refused = REFUSED[response.code ?? ""];
+  return staleText(response) ?? (refused === undefined ? null : `${name} did not start. ${refused}`);
+}
 
 export const TEMPLATE_ITEM = "Start from template"; // T-template-item
 export const templateNote = (path: string, scope: string) => `The message starts from the template ${path} (${scope} settings).`; // T-template-note

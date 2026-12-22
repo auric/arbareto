@@ -269,7 +269,7 @@ describe("contract Δ7 and Δ11 process texts", () => {
 
   test("a run frame takes the environment policy search", () => {
     // Feature 003 contract Δ6 adds `remote` and `integrate`. Feature 004 contract Δ7 adds `mergetool`. Feature 013 contract Δ2 adds `difftool`. Feature 027 contract Δ5 adds `background`.
-    expect(EnvironmentPolicy.options).toEqual(["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background"]);
+    expect(EnvironmentPolicy.options).toEqual(["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background", "rebase"]);
   });
 
   test("the WSL wrapper mode search exports LC_ALL=C.UTF-8 and ends its scope like read", () => {

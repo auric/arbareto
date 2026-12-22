@@ -14,6 +14,7 @@ import { puttyKeyText } from "../settings/ConnectTerminal";
 import { TextTooltip } from "../components/text-tooltip";
 import { folderName } from "../app/RepositorySwitcher";
 import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
+import { refusalText } from "../commit/texts";
 import { Button } from "../components/ui/button";
 import { EXPIRED } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
@@ -407,6 +408,8 @@ function operationText(op: StatusOperation, worktreeRoot: string, head: Head | n
     else if (op.kind === "sync" || op.kind === "runWorkbench") line.lead = `${name} completed`;
     else if (op.kind === "applyFiles") line.lead = op.direction === "unstage" ? "Files unstaged" : "Files staged";
   }
+  const refused = op.kind === "commit" && response.state === "rejected" ? refusalText(name, response) : null;
+  if (refused !== null) return { lead: refused, tail: "" };
   const count = outcome.lingeringDescendants ?? 0;
   if (count === 0) return line;
   // plan.md "Required visible states", Succeeded: "<outcome>. <lingering sentence>".

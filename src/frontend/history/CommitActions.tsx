@@ -27,6 +27,7 @@ import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { CompareRequest } from "../state/history-view";
 import { AT_COMMIT, CLOSE_NAMES, CMP, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_FIND, ITEM_PICK, ITEM_REBASE, ITEM_RESET, ITEM_REVERT, ITEM_TAG, ITEM_UNDO, MENU_NAME, NO_PARENT, PICK, PICK_IGNORED, PICK_ORIGIN, RESET, REVIEW_PENDING, RUNNING, SEVERAL, TAG, TAG_REASON } from "./commit-texts";
 import { BUTTON, ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
+import { useFixupItems, type FixupOptions } from "./fixup-items";
 import { branchName } from "./HistoryView";
 
 // Feature 010 spec FR-010 to FR-015, FR-020 to FR-022, FR-030, FR-040, FR-044, FR-050. Plan D1 to D5, D11, D13 "Actions hook" and "Hard dialog". Data-model §1, §3, §4.
@@ -83,6 +84,8 @@ export type CommitActionsOptions = {
   branches: { checkout(oid: string, anchor: Element | null): void; create(start: string | null, anchor: Element | null, commit: boolean): void };
   /** Feature 015 plan.md D10 and M3: the stash group of the row, or null. `done` closes the menu; `starts` hands the focus to the overlay. */
   stashGroup?(oid: string, anchor: Element, done: (starts: boolean) => void): ActionGroup | null;
+  /** Feature 020 spec FR-013: Create fixup commit and Create squash commit show only with these facts. */
+  fixup?: FixupOptions;
   /** Feature 024: the Bisect group shows only with these facts. */
   bisect?: BisectFacts;
   askTrust?: AskTrust;
@@ -107,7 +110,7 @@ const MARK_ITEM = { bad: ITEM_BAD, good: ITEM_GOOD, skip: ITEM_SKIP } as const;
 const MARK_ICON = { bad: ThumbsDownIcon, good: ThumbsUpIcon, skip: NextIcon } as const;
 
 /** The menu, the popovers, and the Hard dialog of a History commit row. */
-export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, bisect, askTrust, findInFiles, picked, compare, rebaseOnto }: CommitActionsOptions) {
+export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, fixup, bisect, askTrust, findInFiles, picked, compare, rebaseOnto }: CommitActionsOptions) {
   const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; parents: readonly string[]; pointerX: number | null; picked: readonly string[] } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
@@ -123,6 +126,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     setOverlay(null);
   }
 
+  const fixupItems = useFixupItems(fixup, menu, head, blockedReason, blockedRunning);
   const current = head === null || head.state === "detached" ? null : branchName(head.target);
   const listOf = (anchor: Element | null) => (anchor?.closest<HTMLElement>('[role="listbox"]') ?? null) as HTMLElement | null;
 
@@ -224,7 +228,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
         item(ITEM_BRANCH, GitBranchIcon, r.branch, () => branches.create(m.oid, m.anchor, true), { aria: KEYS.createBranch.aria, text: KEYS.createBranch.text }),
         item(ITEM_TAG, Tag01Icon, r.tag, () => startTag(m.oid, m.anchor)),
       ],
-      [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", [m.oid], m.anchor, m.parents.length >= 2)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", [m.oid], m.anchor, m.parents.length >= 2))],
+      [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", [m.oid], m.anchor, m.parents.length >= 2)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", [m.oid], m.anchor, m.parents.length >= 2)), ...fixupItems(item)],
       [...undoItem(m, item, r.reset), item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor)), ...(rebaseOnto === undefined ? [] : [item(ITEM_REBASE(head?.state === "detached" ? null : current), ArrangeIcon, r.rebase, () => rebaseOnto(m.oid, listOf(m.anchor)))])],
       // Feature 024 spec FR-011 (tasks.md T092): no Bisect group on a stash row.
       ...(bisect === undefined || bisect.fact === null || stashRow ? [] : [bisectGroup(m, item, { ...bisect, fact: bisect.fact })]),

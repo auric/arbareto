@@ -561,7 +561,8 @@ describe("live-node counts", () => {
       const failed = read("failed", "GIT_FAILED");
       expect(text(failed)).toBe(`${name} did not complete: GIT_FAILED`);
       expect(text(failed.querySelector("code"))).toBe("GIT_FAILED");
-      expect(text(read("rejected", "BUSY"))).toBe(`${name} did not start: BUSY`);
+      expect(text(read("rejected", "BUSY"))).toBe(kind === "commit" ? "Commit did not start. Git is busy or too slow. Try again." : `${name} did not start: BUSY`);
+      expect(text(read("rejected", "INVALID_REQUEST"))).toBe(`${name} did not start: INVALID_REQUEST`);
       const effects = read("failed-with-effects", "GIT_FAILED", { effects: { head: false, index: true, workingFiles: false, operationState: false } });
       expect(text(effects)).toBe(`${name} did not complete and left effects: GIT_FAILED`);
       expect(text(effects.querySelector("code"))).toBe("GIT_FAILED");

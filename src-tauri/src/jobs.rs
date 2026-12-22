@@ -312,6 +312,13 @@ impl Tracker {
         }
     }
 
+    /// The sample at `track`. It is only the base and calls no sink: a sink can need the supervisor lock, which `track` holds.
+    fn base(&self, sum: Option<u64>) {
+        let mut activity = self.activity();
+        activity.sum = sum;
+        activity.unknown = sum.is_none();
+    }
+
     fn sample(&self, sum: Option<u64>) {
         let mut activity = self.activity();
         if let Some(event) = activity.sample(Instant::now(), sum) {
@@ -622,6 +629,7 @@ impl Supervisor {
     }
 
     /// Tracks the activity of a process in a running operation Job (contract §6 "Activity and stall notice").
+    /// The first sample is only the base, so it comes at once. A later I/O then restarts the idle time.
     /// A WSL Job takes the sum only from its anchor, and one thread exchanges one anchor line each second.
     /// It never reads the `IO_COUNTERS` of a WSL Job, because the anchor exchange changes them.
     pub fn track(&self, operation_id: &str, tracker: &Arc<Tracker>) -> bool {
@@ -630,17 +638,15 @@ impl Supervisor {
             return false;
         };
         if !entry.wsl.has_anchor() {
+            tracker.base(entry.job.io_sum());
             entry.tracked.push(Arc::clone(tracker));
             return true;
         }
         let (wsl, tracker) = (entry.wsl.clone(), Arc::clone(tracker));
         std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(SAMPLE_PERIOD);
-                if tracker.finished() {
-                    break;
-                }
+            while !tracker.finished() {
                 tracker.sample(wsl.activity_sum());
+                std::thread::sleep(SAMPLE_PERIOD);
             }
         });
         true
@@ -2079,6 +2085,36 @@ pub(crate) mod tests {
 
     const STALL: Duration = Duration::from_secs(15);
 
+    /// The last change of the Job I/O sum, which the port thread reads too. A read of it is no I/O of the Job.
+    /// The change is between `before`, the start of the last read of the old sum, and `after`, the end of the first read of the new one.
+    pub(crate) struct LastIo {
+        sum: Option<u64>,
+        read: Instant,
+        pub(crate) before: Instant,
+        pub(crate) after: Instant,
+    }
+
+    impl LastIo {
+        pub(crate) fn new(start: Instant) -> LastIo {
+            LastIo {
+                sum: None,
+                read: start,
+                before: start,
+                after: start,
+            }
+        }
+
+        /// A closed Job has no sum, so it is no change.
+        pub(crate) fn read(&mut self, supervisor: &Supervisor, operation: &str) {
+            let start = Instant::now();
+            let sum = supervisor.io_sum(operation);
+            if sum.is_some() && sum != self.sum {
+                (self.sum, self.before, self.after) = (sum, self.read, Instant::now());
+            }
+            self.read = start;
+        }
+    }
+
     #[test]
     fn a_changed_sum_or_an_output_byte_is_activity_and_each_state_change_sends_one_event() {
         let t0 = Instant::now();
@@ -2198,7 +2234,7 @@ pub(crate) mod tests {
         let supervisor = Supervisor::start().expect("supervisor");
         supervisor.open("op-activity").expect("open");
         let file = fixture.path("io");
-        let mut child = start_child(&["io", &file.to_string_lossy(), "4500", "100", "20"]);
+        let mut child = start_child(&["io", &file.to_string_lossy(), "6500", "100", "20"]);
         supervisor
             .assign("op-activity", child.handle())
             .expect("assign");
@@ -2207,6 +2243,11 @@ pub(crate) mod tests {
         let start = Instant::now();
         let tracker = Tracker::new(Duration::from_millis(1500), None, sink);
         assert!(supervisor.track("op-activity", &tracker));
+        let mut io = LastIo::new(start);
+        assert!(eventually(WAIT, || {
+            io.read(&supervisor, "op-activity");
+            !kinds(&events).is_empty()
+        }));
         assert!(
             eventually(Duration::from_secs(10), || kinds(&events).len() >= 2),
             "{:?}",
@@ -2214,13 +2255,13 @@ pub(crate) mod tests {
         );
         let recorded = events.lock().expect("events").clone();
         assert_eq!(kinds(&events), [Event::Stalled, Event::Active]);
-        let stalled = recorded[0].0 - start;
-        // The port thread reads the sum once per second.
+        let (most, least) = (recorded[0].0 - io.before, recorded[0].0 - io.after);
+        // The port thread reads the sum once per second, so it sees the last I/O and the expiry up to 1 second late.
         assert!(
-            stalled >= Duration::from_millis(1500) && stalled < Duration::from_millis(3000),
-            "{stalled:?}"
+            most >= Duration::from_millis(1500) && least < Duration::from_millis(3500),
+            "{least:?} to {most:?}"
         );
-        assert!(recorded[1].0 - start >= Duration::from_millis(4500));
+        assert!(recorded[1].0 - start >= Duration::from_millis(6000));
         supervisor.untrack("op-activity", &tracker);
         let _ = child.child.wait();
         // Only the port thread clones a tracked `Arc`. So no sample can reach the sink when the test holds the last one.
@@ -2231,6 +2272,46 @@ pub(crate) mod tests {
         assert_eq!(kinds(&events).len(), 2, "no event after untrack");
         assert!(!tracker.expired());
         supervisor.shutdown();
+    }
+
+    /// Contract §6: idle time counts from the last activity, also when that activity comes before the first sample of the port thread.
+    #[test]
+    fn io_before_the_first_sample_restarts_the_idle_time() {
+        let fixture = Fixture::new();
+        let supervisor = Supervisor::start().expect("supervisor");
+        supervisor.open("op-base").expect("open");
+        let file = fixture.path("io");
+        let child = start_child(&["io", &file.to_string_lossy(), "0", "100", "300"]);
+        supervisor
+            .assign("op-base", child.handle())
+            .expect("assign");
+        child.lines.wait("PID", WAIT);
+        let tracker = Tracker::new(STALL, None, recorder().1);
+        assert!(supervisor.track("op-base", &tracker));
+        let base = supervisor.io_sum("op-base");
+        assert!(eventually(WAIT, || supervisor.io_sum("op-base") != base));
+        let changed = Instant::now();
+        supervisor.shared.sample();
+        let last = tracker.activity.lock().expect("activity").last;
+        assert!(
+            last >= changed,
+            "idle time starts {:?} before the I/O",
+            changed - last
+        );
+        supervisor.close("op-base");
+        supervisor.shutdown();
+    }
+
+    #[test]
+    fn the_base_sample_sends_no_event_also_after_the_limits() {
+        for sum in [Some(1), None] {
+            let (events, sink) = recorder();
+            let tracker = Tracker::new(Duration::ZERO, Some(Duration::ZERO), sink);
+            tracker.base(sum);
+            assert!(kinds(&events).is_empty(), "{sum:?}");
+            tracker.sample(Some(1));
+            assert_eq!(kinds(&events).len(), usize::from(sum.is_some()), "{sum:?}");
+        }
     }
 
     #[test]
@@ -2246,11 +2327,16 @@ pub(crate) mod tests {
         let start = Instant::now();
         let tracker = Tracker::new(STALL, Some(Duration::from_millis(1500)), sink);
         assert!(supervisor.track("op-idle", &tracker));
-        assert!(eventually(Duration::from_secs(10), || !kinds(&events).is_empty()));
-        let elapsed = events.lock().expect("events")[0].0 - start;
+        let mut io = LastIo::new(start);
+        assert!(eventually(Duration::from_secs(10), || {
+            io.read(&supervisor, "op-idle");
+            !kinds(&events).is_empty()
+        }));
+        let at = events.lock().expect("events")[0].0;
+        let (most, least) = (at - io.before, at - io.after);
         assert!(
-            elapsed >= Duration::from_millis(1500) && elapsed < Duration::from_millis(3000),
-            "{elapsed:?}"
+            most >= Duration::from_millis(1500) && least < Duration::from_millis(3500),
+            "{least:?} to {most:?}"
         );
         // One more sample pass of the port thread code, after the expiry.
         supervisor.shared.sample();

@@ -6239,7 +6239,7 @@ pub(crate) mod tests {
     use crate::bootstrap::tests::Hold;
     use crate::bootstrap::{ContextKind, read_identity};
     use crate::jobs::tests::{
-        CHILD_PREFIX, CLOSE_BOUND, Fixture, Proc, TEST_END, WAIT, ends_by_test, eventually,
+        CHILD_PREFIX, CLOSE_BOUND, Fixture, LastIo, Proc, TEST_END, WAIT, ends_by_test, eventually,
         test_exe, wait_file,
     };
 
@@ -6459,13 +6459,13 @@ pub(crate) mod tests {
                 .1
         }
 
-        /// The arrival of the last output frame of `call` until `until`.
-        fn last_output(&self, call: &str, until: Instant) -> Option<Instant> {
+        /// The last I/O or the last output frame of `call` until `until`. The shell can forward a byte after the write that changed the sum.
+        fn last_activity(&self, call: &str, until: Instant, io: &LastIo) -> Instant {
             self.replies_for(call)
                 .iter()
                 .filter(|(at, v)| v["type"] == "output" && *at <= until)
                 .map(|(at, _)| *at)
-                .max()
+                .fold(io.after, Instant::max)
         }
 
         fn replies_for(&self, call_id: &str) -> Vec<(Instant, Value)> {
@@ -7267,13 +7267,18 @@ pub(crate) mod tests {
                 "network",
                 limits,
             ));
+            let mut io = LastIo::new(sent);
+            assert!(eventually(WAIT, || {
+                io.read(&harness.jobs, &operation);
+                harness.exit(&call, Duration::ZERO).is_some()
+            }));
             let (at, exit) = harness.exit(&call, WAIT).expect("exit");
             assert_eq!(exit["deadline"], reason);
             assert_eq!(exit["exitCode"], Value::Null, "{reason}");
             let elapsed = at - sent;
-            // The inactivity limit counts from the `PID` line, so a slow process start is no part of it.
+            // The inactivity limit counts from the last activity, so a slow process start is no part of it.
             let last = match reason {
-                "inactivity" => harness.last_output(&call, at).unwrap_or(sent),
+                "inactivity" => harness.last_activity(&call, at, &io),
                 _ => sent,
             };
             assert!(
@@ -7317,17 +7322,32 @@ pub(crate) mod tests {
             ),
             (uuid(), &read, "read", json!({ "deadlineMs": 60_000 })),
         ];
+        let sent = Instant::now();
         for (call, operation, policy, limits) in &calls {
             harness.send(run_body(
                 call,
                 operation,
                 &workspace,
-                &["late", "17000"],
+                &["late", "19000"],
                 policy,
                 limits.clone(),
             ));
         }
-        for (call, _, policy, _) in &calls {
+        let mut ios = [LastIo::new(sent), LastIo::new(sent)];
+        assert!(eventually(Duration::from_secs(30), || {
+            let mut stalled = 0;
+            for ((call, operation, ..), io) in calls.iter().zip(&mut ios) {
+                io.read(&harness.jobs, operation);
+                stalled += usize::from(
+                    harness
+                        .replies_for(call)
+                        .iter()
+                        .any(|(_, v)| v["type"] == "activity"),
+                );
+            }
+            stalled == ios.len()
+        }));
+        for (index, (call, _, policy, _)) in calls.iter().enumerate() {
             let (at, exit) = harness
                 .exit(call, Duration::from_secs(30))
                 .unwrap_or_else(|| panic!("{policy}: no exit"));
@@ -7348,15 +7368,12 @@ pub(crate) mod tests {
                 activity[0].1,
                 json!({ "type": "activity", "callId": call, "state": "stalled" })
             );
-            let first_output = replies
-                .iter()
-                .find(|(_, v)| v["type"] == "output")
-                .expect("PID line")
-                .0;
-            let stalled = activity[0].0 - first_output;
+            let (at_stall, io) = (activity[0].0, &ios[index]);
+            let most = at_stall - io.before;
+            let least = at_stall - harness.last_activity(call, at_stall, io);
             assert!(
-                stalled >= Duration::from_secs(15) && stalled < Duration::from_secs(17),
-                "{policy}: {stalled:?}"
+                most >= Duration::from_secs(15) && least < Duration::from_secs(17),
+                "{policy}: {least:?} to {most:?}"
             );
             assert!(
                 activity[1].0 <= at,
@@ -13076,23 +13093,7 @@ pub(crate) mod tests {
         found
     }
 
-    /// The creation time of the newest process in the Job.
-    fn newest_process(harness: &Harness, operation: &str) -> Instant {
-        /// The `FILETIME` of 1970-01-01, in units of 100 ns.
-        const UNIX_EPOCH_FILETIME: u64 = 116_444_736_000_000_000;
-        let created = harness
-            .jobs
-            .process_ids(operation)
-            .into_iter()
-            .filter_map(|pid| shadow::process_created(pid).ok().flatten())
-            .max()
-            .expect("the Job holds a process");
-        let created = UNIX_EPOCH + Duration::from_micros((created - UNIX_EPOCH_FILETIME) / 10);
-        Instant::now() - created.elapsed().expect("a time in the past")
-    }
-
-    /// An idle Git sends one `stalled` event 15 to 17 seconds after its last output. Cancel then closes the Job with every process.
-    /// The reference is the last output frame or the creation of the newest process: the I/O of each process start is activity.
+    /// An idle Git sends one `stalled` event 15 to 17 seconds after its last activity. Cancel then closes the Job with every process.
     fn assert_stall_then_close(
         fixture: &GitFixture,
         variant: &str,
@@ -13101,28 +13102,36 @@ pub(crate) mod tests {
         sent: Instant,
     ) {
         let harness = &fixture.harness;
-        let (stalled_at, stalled) = harness
-            .wait_reply(Duration::from_secs(30), |v| {
+        let mut io = LastIo::new(sent);
+        let (stalled_at, stalled) = loop {
+            io.read(&harness.jobs, operation);
+            let ended = harness.wait_reply(Duration::from_millis(50), |v| {
                 v["callId"] == call && (v["type"] == "activity" || v["type"] == "exit")
-            })
-            .unwrap_or_else(|| panic!("{variant}: no activity event within 30 s"));
+            });
+            if let Some(ended) = ended {
+                break ended;
+            }
+            assert!(
+                sent.elapsed() < Duration::from_secs(30),
+                "{variant}: no activity event within 30 s"
+            );
+        };
         assert_eq!(
             stalled,
             json!({ "type": "activity", "callId": call, "state": "stalled" }),
             "{variant}"
         );
-        let last = harness.last_output(call, stalled_at).unwrap_or(sent);
-        let quiet = stalled_at - last;
-        let idle = stalled_at - last.max(newest_process(harness, operation));
+        let most = stalled_at - io.before;
+        let least = stalled_at - harness.last_activity(call, stalled_at, &io);
         println!(
-            "OBSERVATION T225: {variant} sent stalled {} ms after its newest process or frame, {} ms after its last frame, {} ms after the send",
-            idle.as_millis(),
-            quiet.as_millis(),
+            "OBSERVATION T225: {variant} sent stalled {} to {} ms after its last activity, {} ms after the send",
+            least.as_millis(),
+            most.as_millis(),
             (stalled_at - sent).as_millis()
         );
         assert!(
-            idle >= Duration::from_secs(15) && idle < Duration::from_secs(17),
-            "{variant}: {quiet:?} after the last frame, {idle:?} after the newest process"
+            most >= Duration::from_secs(15) && least < Duration::from_secs(17),
+            "{variant}: {least:?} to {most:?} after the last activity"
         );
         let processes: Vec<Proc> = harness
             .jobs
@@ -13179,7 +13188,7 @@ pub(crate) mod tests {
         assert!(
             String::from_utf8_lossy(&fixture.harness.output(&call, "stderr"))
                 .contains("HOOK ssh-keygen"),
-            "the stall reference is the hook line"
+            "the hook ran"
         );
         assert!(fixture.no_commit_exists());
     }

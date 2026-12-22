@@ -109,7 +109,7 @@ contracts/operations.md lists each new operation and process request with its fi
 
 - Renderer → service `openTerminal { repositoryId }` or `openRepositoryFolder { repositoryId }`. The service checks the registration and sends the process request `openTerminal` or `openFolder` with the top-level folder, the kind (`windows` or `wsl`), the distro and Linux path for WSL, and the selected Git installation root for Windows.
 - `src-tauri/src/terminal.rs` resolves the program by research R2, checks that the folder is a directory by a stat fact, and starts it with `CREATE_NEW_CONSOLE` and the working folder. It returns `started`, `programMissing { program, searched }`, `folderMissing`, or `startFailed { code }`. A test-injected `Start` records each call, as `TerminalStart` does in `process_requests.rs:166`.
-- `src-tauri/src/folder_open.rs` calls `ShellExecuteExW` with the verb `explore` on the STA thread pattern of `links.rs`. A return value of 32 or less gives `startFailed { code }`.
+- `src-tauri/src/folder_open.rs` calls `ShellExecuteExW` with the verb `explore` on the STA thread pattern of `links.rs`. A false result of `ShellExecuteExW` gives `startFailed` with its `GetLastError` code.
 - The terminal gets the shell's own start environment (research R2).
 
 ### D6 Create pull request (FR-024 to FR-029)

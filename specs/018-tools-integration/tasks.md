@@ -66,8 +66,8 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Done 2026-12-22: Windows 11 26300, Windows Terminal 1.25.2611.9001: 5 folder names pass.
 - [x] T007 [P] Probe P2 (research R2): `<root>\git-bash.exe --cd=<folder>` opens in the same folders. Record the Git for Windows version. `Local: Windows`.
   - Done 2026-12-22: Git 2.56.0.windows.2: 5 folder names pass.
-- [x] T008 [P] Probe P3 (research R2): `wt.exe wsl.exe --distribution Ubuntu-26.04 --cd <path>` with `\;` escapes, for a Linux path with a space and a `;`. `Local: WSL`.
-  - Done 2026-12-22: WSL 3.0.5.0: 5 folder names pass. The shell now refuses `;` and `%` for `wt.exe` (research R2).
+- [x] T008 [P] Probe P3 (research R2): `wt.exe wsl.exe --distribution Ubuntu-26.04 --cd <path>`, for a Linux path with a space and a `;`. `Local: WSL`.
+  - Done 2026-12-22: WSL 3.0.5.0: 5 folder names pass, with `\;` for each `;`. The shell now refuses `;` and `%` for `wt.exe` (research R2).
 - [x] T009 [P] Probe P4 (research R3): `ShellExecuteExW` with the verb `explore` opens a local folder, a UNC folder, and a `\\wsl.localhost\` folder itself, not its parent. `Local: Windows`.
   - Done 2026-12-22: 5 local names, 1 UNC folder, and 3 WSL folders pass, with a separator at the end of the path (research R3).
 - [ ] T010 [P] Probe P5 (research R5): `for-each-ref` fields `push:remotename`, `push:remoteref`, and `push`, and `remote get-url --push --all`, on the 001 minimum Git version and on Git 2.55 in the distro. Cover `remote.pushDefault`, `branch.<name>.pushRemote`, `push.default` values, and `pushInsteadOf`.
@@ -131,9 +131,9 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 
 ### Tests (write first)
 
-- [ ] T023 [P] [US2] Failing Rust tests for `src-tauri/src/terminal.rs` with an injected search and start: program per choice, `wt.exe -d .` with the working folder, no folder in a command string, `CREATE_NEW_CONSOLE`, `PROGRAM_MISSING` with the searched path and no fallback start, `FOLDER_MISSING`, Git Bash from the installation root, WSL with and without Windows Terminal and the `\;` escape (FR-011 to FR-014). Control mutation: drop `-d .`. Depends on T006, T007, T008. `Local: Rust`.
+- [ ] T023 [P] [US2] Failing Rust tests for `src-tauri/src/terminal.rs` with an injected search and start: program per choice, `wt.exe -d .` with the working folder, no folder in a command string, `CREATE_NEW_CONSOLE`, `PROGRAM_MISSING` with the searched path and no fallback start, `FOLDER_MISSING`, Git Bash from the installation root, WSL with and without Windows Terminal, and `FOLDER_REFUSED` for a path with `;` or `%` through `wt.exe` (FR-011 to FR-014). Control mutation: drop `-d .`. Depends on T006, T007, T008. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
-- [ ] T024 [P] [US2] Failing Rust tests for `src-tauri/src/folder_open.rs` with an injected launcher: verb `explore`, literal path, return value 32 or less gives `startFailed` (FR-015). Depends on T009. `Local: Rust`.
+- [ ] T024 [P] [US2] Failing Rust tests for `src-tauri/src/folder_open.rs` with an injected launcher: verb `explore`, literal path, a false result of `ShellExecuteExW` gives `startFailed` with its `GetLastError` code (FR-015). Depends on T009. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
 - [ ] T025 [P] [US2] Failing service tests for `openTerminal` and `openRepositoryFolder`: unregistered ID refused, top level from the registration, WSL fields, process request shape, no trust request, no command record (FR-010, FR-016).
   - Open 2026-12-11: the service tests for `openTerminal` and `openRepositoryFolder` do not exist.

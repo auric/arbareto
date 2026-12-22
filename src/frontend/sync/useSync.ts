@@ -172,6 +172,10 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
         onRefused(`${SYNC_NAMES[payload.action]} did not start: the review is incomplete.`);
         return null;
       }
+      if (force && plan.lease!.count === 0) {
+        onRefused(`${shortRef(plan.lease!.trackingRef)} has no commits that a force push would remove. Use Push.`);
+        return null;
+      }
       if (force) {
         setConfirm({ plan: plan as Plan & ForcePlan, token });
         return null;

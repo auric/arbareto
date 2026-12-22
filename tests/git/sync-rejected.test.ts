@@ -188,6 +188,45 @@ describeGit("rejected push and force push with lease (T035)", () => {
     });
   }, TIMEOUT_MS);
 
+  caseTest("T104", "D5: the push sends the reviewed lease value after the remote moved, and the remote keeps its commits", SHELL, async () => {
+    const a = diverged(true);
+    const reviewedOid = revParse(a.h, a.repo, "refs/remotes/origin/topic");
+    await withSync("t104-lease", async (service) => {
+      const r = await register(service, a.repo);
+      const review = await reviewed(service, r, { action: "force-push" });
+      expect(review.plan.lease!.expect).toBe(reviewedOid);
+      gitRun(a.h, a.remotes.origin!, ["update-ref", "refs/heads/topic", `${reviewedOid}~1`]);
+      const moved = revParse(a.h, a.remotes.origin!, "refs/heads/topic");
+      const from = service.runner.calls.length;
+      const response = await sync(service, r, review.syncReviewToken);
+      expect({ ...outcome(response), reason: response.result!.reason }).toEqual({ state: "failed", code: "PUSH_REJECTED", reason: "stale-lease" });
+      const pushes = remoteCalls(service, from).filter((c) => subcommandOf(c.arguments) === "push");
+      expect(pushes.map((c) => c.arguments.filter((arg) => arg.includes("force") || arg.startsWith("+")))).toEqual([[`--force-with-lease=refs/heads/topic:${reviewedOid}`]]);
+      expect(revParse(a.h, a.remotes.origin!, "refs/heads/topic")).toBe(moved);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest("T104", "D5: a remote branch without other commits gives a lease of 0 commits", SHELL, async () => {
+    const a = diverged(true);
+    gitRun(a.h, a.repo, ["reset", "-q", "--hard", "refs/remotes/origin/topic"]);
+    await withSync("t104-none", async (service) => {
+      const review = await reviewed(service, await register(service, a.repo), { action: "force-push" });
+      expect(review.plan.lease).toEqual({ trackingRef: "refs/remotes/origin/topic", expect: revParse(a.h, a.repo, "HEAD"), count: 0, commits: [] });
+    });
+  }, TIMEOUT_MS);
+
+  caseTest("T104", "D5: a branch that moves between review and sync gives STALE_REVIEW and starts no process", SHELL, async () => {
+    const a = diverged(true);
+    await withSync("t104-moved", async (service) => {
+      const r = await register(service, a.repo);
+      const review = await reviewed(service, r, { action: "force-push" });
+      gitRun(a.h, a.repo, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "moved"]);
+      const from = service.runner.calls.length;
+      expect(outcome(await sync(service, r, review.syncReviewToken))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+      expect(remoteCalls(service, from)).toEqual([]);
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "D5: a tracking OID that changes between review and sync gives STALE_REVIEW and starts no process", SHELL, async () => {
     const a = diverged(true);
     const base = revParse(a.h, a.repo, "refs/remotes/origin/topic~1");

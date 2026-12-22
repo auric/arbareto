@@ -147,6 +147,8 @@ export const REASONS: Record<string, (r: Record<string, unknown>, branch: string
   "head-unresolved": (r) => `Git cannot read the HEAD of the worktree ${String(r.worktree)}, so Arbareto cannot tell which branch it holds. Fix or remove that worktree first.`,
   detached: () => T.detachedReason,
   unreadable: (_, __, [step, action] = SWITCH) => `Arbareto cannot read a path that the ${step} writes, so ${action} is unavailable.`,
+  // `limit` of `inTheWayCheck`: DISCARD_CHECK_PATHS counts files and their folders.
+  limit: (_, __, [step, action] = SWITCH) => `The ${step} has too many paths for the check of untracked files, so ${action} is unavailable.`,
   path: (_, __, [step, action] = SWITCH) => `A path that the ${step} writes starts with a colon, so ${action} is unavailable.`,
 };
 

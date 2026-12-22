@@ -836,6 +836,7 @@ describe("refusal texts (contract Δ9, plan D3, D4, D15)", () => {
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "no-tracking-refspec" })).toBe("No refspec of a remote maps this branch, so Git cannot set up tracking. Check out the commit only.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "several-tracking-remotes", remotes: ["origin", "fork"] })).toBe("The refspecs of origin, fork map this branch, so Git cannot set up tracking. Check out the commit only.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "unreadable" })).toBe("Arbareto cannot read a path that the switch writes, so Discard is unavailable.");
+    expect(refused("WORKBENCH_UNAVAILABLE", { reason: "limit" })).toBe("The switch has too many paths for the check of untracked files, so Discard is unavailable.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "path" })).toBe("A path that the switch writes starts with a colon, so Discard is unavailable.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "same-branch" })).toBe("login-form is the current branch.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "unborn" })).toBe("The current branch has no commit yet. Git can stash only after the first commit.");

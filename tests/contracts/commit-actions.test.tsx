@@ -478,6 +478,7 @@ describe("Reset (FR-040 to FR-044, plan D4)", () => {
   test("a path that the check refuses names Hard reset, and no switch and no Discard", async () => {
     for (const [reason, line] of [
       ["unreadable", "Arbareto cannot read a path that the reset writes, so Hard reset is unavailable."],
+      ["limit", "The reset has too many paths for the check of untracked files, so Hard reset is unavailable."],
       ["path", "A path that the reset writes starts with a colon, so Hard reset is unavailable."],
     ] as const) {
       const double = await mountWorkbench(workbench, menuWorld());

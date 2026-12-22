@@ -297,7 +297,7 @@ describe("a path that the in-the-way check refuses names the stash action, and n
   const unreadable = (name: string) => `Arbareto cannot read a path that the stash writes, so ${name} is unavailable.`;
 
   test("the panel", async () => {
-    for (const [reason, line] of [["unreadable", unreadable("Stash changes")], ["path", "A path that the stash writes starts with a colon, so Stash changes is unavailable."]] as const) {
+    for (const [reason, line] of [["unreadable", unreadable("Stash changes")], ["limit", "The stash has too many paths for the check of untracked files, so Stash changes is unavailable."], ["path", "A path that the stash writes starts with a colon, so Stash changes is unavailable."]] as const) {
       const p = panel();
       await render(<p.Harness />);
       await answer(p.reviews[0], no(reason));

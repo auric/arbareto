@@ -2186,6 +2186,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // A running mutation or a state-unknown read comes first, so the reconcile reason then is no quiet reason.
   const reconciling = !waiting && (stateReconciling || (state.reconciling && stateSyncBlock === null));
   const quietSync = quietReason(waiting, reconciling);
+  // FR-026: the notice offers Push only when the newest counts prove that the branch has every commit of the push destination.
+  const pushReady = currentEntry !== null && currentLabel !== null && currentEntry.upstream === sync.notice?.trackingRef && currentEntry.track.state === "counts" && currentEntry.track.behind === 0;
+  const pushNotice = sync.notice?.kind === "pulled" && !pushReady ? { ...sync.notice, kind: "rejected" as const } : sync.notice;
   const upstreamState = currentEntry === null ? null : currentEntry.upstream === null ? "none" : "set";
   const reasons = syncReasons(currentHead, workspace?.operationState ?? null, upstreamState, syncBlock);
   // Commit and push waits for its own reconcile read before the push review, so the read does not block it.
@@ -3270,8 +3273,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 conflicted={conflicted}
                 recovery={recovery !== null && recovery.repositoryId === state.repository?.repositoryId ? recovery.statement : undefined}
                 pushRow={
-                  sync.notice !== null ? (
-                    <PushNoticeRow notice={sync.notice} {...sync.noticeActions} reason={reasons.pullReason} fetchReason={reasons.fetchReason} running={waiting} reconciling={reconciling} bindControl={bindBandControl} />
+                  pushNotice !== null ? (
+                    <PushNoticeRow notice={pushNotice} {...sync.noticeActions} reason={reasons.pullReason} fetchReason={reasons.fetchReason} running={waiting} reconciling={reconciling} bindControl={bindBandControl} />
                   ) : undefined
                 }
                 pullModeRow={sync.modeChoice ? <PullModeChoice onChoose={sync.chooseMode} onCancel={sync.cancelMode} reason={syncBlock} running={waiting} reconciling={reconciling} bindControl={bindBandControl} /> : undefined}

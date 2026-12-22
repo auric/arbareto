@@ -92,10 +92,12 @@ describe("push-rejected notice (FR-023)", () => {
   });
 
   test("after a successful pull from the notice, it offers Push (FR-026)", async () => {
-    const { double } = await rejected();
+    const { world, double } = await rejected();
+    world.branches[0]!.track = { state: "counts", ahead: 2, behind: 0 };
     await click(button("Pull with rebase", band()));
     await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode: "rebase", upstream: { ref: "refs/remotes/origin/main", objectId: oid(9) } }, syncReviewToken: fixtureId(0x107) }));
     await answer(double.pending("sync"), { requestId: "r", operationId: fixtureId(0x203), state: "succeeded", result: { action: "pull", integration: { state: "done" } } });
+    await settle();
     expect(bandButtons().filter((b) => b !== "Dismiss notice")).toEqual(["Push"]);
     await click(button("Push", band()));
     expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push" });
@@ -115,7 +117,8 @@ describe("push-rejected notice across a pull that stops", () => {
     merging: { operationState: "merging", head: { state: "branch", target: "refs/heads/main", oid: oid(1) } },
   } as const;
   // `branch`: the `rebase` fact of the workspace read. Null leaves the fact out.
-  const workspace = (world: Bed["world"], state: keyof typeof STOPS | "normal", branch: string | null = "refs/heads/main") => {
+  const workspace = (world: Bed["world"], state: keyof typeof STOPS | "normal", branch: string | null = "refs/heads/main", behind = 0) => {
+    if (state === "normal") Object.assign(world.branches[0]!, { objectId: oid(4), track: { state: "counts", ahead: 2, behind } });
     Object.assign(world, state === "normal" ? { operationState: "normal", head: { state: "branch", target: "refs/heads/main", oid: oid(4) } } : STOPS[state]);
     const rebase = { kind: "stopped", stopped: null, step: null, own: false, planPresent: false, ...(branch === null ? {} : { branch }) };
     world.answers.readWorkspace = () => succeeded({ ...snapshot(world), ...(state === "rebasing" ? { rebase } : {}) });
@@ -165,6 +168,7 @@ describe("push-rejected notice across a pull that stops", () => {
     const { world, double } = await rejected();
     await click(button("Pull"));
     await review(double, "pull");
+    workspace(world, "normal");
     await reply(double, "pull", { state: "done" });
     await settle();
     expect(actions()).toEqual(["Push"]);
@@ -184,21 +188,71 @@ describe("push-rejected notice across a pull that stops", () => {
     expect(text(band())).toContain(REJECTED);
   });
 
-  test("a stop that ends outside the app keeps the rejected form after the Continue of another merge", async () => {
-    const { world, double } = await stopped("notice", "merging");
-    workspace(world, "normal");
-    await press(document.body, "F5");
-    await settle();
-    expect(actions()).toEqual(REJECTED_ACTIONS);
-    workspace(world, "merging");
-    await press(document.body, "F5");
-    await settle();
+  test("Continue of another rebase that replaced the stop outside the app keeps the rejected form while the branch is behind", async () => {
+    const { world, double } = await stopped("notice", "rebasing");
     await click(button("Continue", band()));
     await review(double, "continue");
-    workspace(world, "normal");
+    workspace(world, "normal", undefined, 3);
     await reply(double, "continue", { state: "done" });
     await settle();
     expect(actions()).toEqual(REJECTED_ACTIONS);
+  });
+
+  test("an up-to-date pull keeps the rejected form when the push destination is not the upstream or the count is unknown", async () => {
+    for (const fields of [{ upstream: "refs/remotes/backup/main" }, { track: { state: "gone" } }, { objectId: oid(6) }] as const) {
+      const { world, double } = await rejected();
+      Object.assign(world.branches[0]!, { track: { state: "counts", ahead: 2, behind: 0 }, ...fields });
+      world.remotes.push({ name: "backup/main", objectId: oid(9) });
+      await click(button("Pull"));
+      await review(double, "pull");
+      await reply(double, "pull", { state: "up-to-date" });
+      await settle();
+      expect(actions()).toEqual(REJECTED_ACTIONS);
+      await unmountAll();
+    }
+  });
+
+  test("a pull that asks for its mode changes the notice after the chosen mode integrated", async () => {
+    const { world, double } = await rejected();
+    await click(button("Pull"));
+    await review(double, "pull");
+    await reply(double, "pull", { state: "mode-required" });
+    await settle();
+    await click(button("Rebase", band()));
+    await review(double, "integrate");
+    workspace(world, "normal");
+    await reply(double, "integrate", { state: "done" });
+    await settle();
+    expect(actions()).toEqual(["Push"]);
+  });
+
+  test("a rejection of one repository shows no notice in the next repository", async () => {
+    const { act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { useSync } = await import("../../src/frontend/sync/useSync");
+    let answerSync!: (response: unknown) => void;
+    const bridge = {
+      reviewSync: async () => succeeded({ action: "push", plan: { remotes: ["origin"], destination: DESTINATION }, syncReviewToken: fixtureId(0x101) }),
+      sync: () => new Promise((resolve) => void (answerSync = resolve)),
+    };
+    let sync!: ReturnType<typeof useSync>;
+    // The app reads the target from a store, so an older render sees the new repository too.
+    let open = fixtureId(1);
+    const Live = ({ id }: { id: string }) => {
+      sync = useSync({ bridge: bridge as never, target: () => ({ repositoryId: open, repositoryGeneration: 1 }), repositoryId: id, headTarget: "refs/heads/main", headOid: oid(1), onOperation() {}, onRefused() {}, onEnded() {} });
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    for (const next of [fixtureId(1), fixtureId(2)]) {
+      open = fixtureId(1);
+      await act(async () => root.render(<Live id={open} />));
+      await act(async () => sync.run({ action: "push" }));
+      open = next;
+      await act(async () => root.render(<Live id={open} />));
+      await act(async () => answerSync({ requestId: "r", state: "failed", code: "PUSH_REJECTED", result: { action: "push", push: pushResult("rejected") } }));
+      expect(sync.notice?.target ?? null).toBe(next === fixtureId(1) ? "refs/heads/main" : null);
+    }
+    await act(async () => root.unmount());
   });
 
   test("a rebase of another branch removes the notice", async () => {

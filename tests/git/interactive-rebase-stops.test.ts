@@ -401,6 +401,8 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
       const file = join(rebaseDir(t.own), "head-name");
       rmSync(file);
       expect(await rebaseOf(service, t.own)).toEqual(others);
+      writeFileSync(file, "refs/heads/тема/ü\n");
+      expect(await rebaseOf(service, t.own)).toEqual({ ...others, branch: "refs/heads/тема/ü" });
       const invalid = ["", "detached HEAD\n", "refs/heads/main", "refs/heads/\n", "refs/remotes/origin/main\n", "refs/heads/a..b\n", "refs/heads/a\nb\n", Buffer.from("refs/heads/\xff\n", "latin1"), `refs/heads/${"a".repeat(1024)}\n`];
       for (const content of invalid) {
         writeFileSync(file, content);

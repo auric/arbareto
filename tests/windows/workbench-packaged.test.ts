@@ -21,7 +21,7 @@ import { GIT } from "../git/git-binary";
 import { processCreationTime, terminateRecorded } from "../git/win32";
 import { buildWorkbench, repoOf, wb, type WbFixture, type WbFixtureName } from "../git/workbench-fixtures";
 import { CaptureError, DISPLAY_OFF, displayState, encodePng, keepDisplayOn, openDuplication, releaseDisplay } from "./capture";
-import { connectPage, freePort, keyEvents, showReferences, type Cdp } from "./cdp";
+import { connectPage, freePort, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD, type Image } from "./contrast";
 import { encodeInputs, INPUT_BYTES, keystroke } from "./inject";
 import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, localRow, PROBE_TIMEOUT_MS, processRecords, SETTLED, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
@@ -721,8 +721,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     if (!done(value)) throw new Error(`${what} did not happen within ${MAX_WAIT_MS} ms: ${js(value)}`);
     return value;
   }
-  // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the `readBranches` entries are loaded. A current row has it also without them.
-  // Without the entries, a row menu request shows "The branches are still loading." and opens no menu (BranchActions.tsx `onRef`).
+  // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the newest `readBranches` entries hold its branch. A current row has it also without them.
+  // Without its entry, a row menu request shows a status text and opens no menu (BranchActions.tsx `onRef`).
   const rowActions = (branch: string) => `(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.getAttribute('aria-label') === ${js(localRow(branch))}); return r === undefined ? 'no row' : r.getAttribute('aria-haspopup'); })()`;
   const rowReady = (c: Cdp, branch: string) => until<string | null>(c, `the branch actions of the ${branch} row`, rowActions(branch), (v) => v === "menu");
   // Workbench.tsx `mutationReason` refuses each branch action while an operation runs or the state is blocked. Git shows a new ref before the operation ends.
@@ -1026,6 +1026,76 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     caseTimeout(18),
   );
 
+  const SWITCHER = `document.querySelector('button[aria-keyshortcuts="Control+R"]')`;
+  const onSwitcher = (c: Cdp, what: string) => until<string | null>(c, what, `document.activeElement === ${SWITCHER} ? null : (document.activeElement?.outerHTML.slice(0, 200) ?? 'none')`, (v) => v === null);
+
+  test.skipIf(reason !== null)(
+    "Focus: after a clone the repository switcher shows the clone and has the focus; Escape in Settings gives the focus back to the control before the menu",
+    async () => {
+      const f = fixture("amend-no-upstream", "clone-focus-repo");
+      const target = join(fixtureDir("clone-focus-parent"), "copy");
+      const { app, c } = await cdpStart(f, "clone-focus");
+      try {
+        await found(app.pid, REPOSITORY, ControlType.MenuItem, expand);
+        await found(app.pid, "Clone…", ControlType.MenuItem, invoke);
+        await found(app.pid, "Remote URL", ControlType.Edit, (field) => setValue(field, f.repo));
+        await found(app.pid, "Destination folder", ControlType.Edit, (field) => setValue(field, target));
+        await invokeEnabled(app.pid, "Clone");
+        await waitGit("the clone", () => existsSync(join(target, "m.txt")));
+        await until<string | null>(c, "the clone in the switcher", `${SWITCHER}?.getAttribute('aria-label') ?? null`, (v) => v?.startsWith("copy, ") === true);
+        await onSwitcher(c, "the focus on the switcher after the clone");
+        expect(git({ ...f, repo: target }, ["rev-parse", "--verify", "HEAD"])).toBe(head(f));
+        const heading = "document.activeElement?.tagName === 'H2'";
+        await found(app.pid, REPOSITORY, ControlType.MenuItem, expand);
+        await found(app.pid, "Settings…", ControlType.MenuItem, invoke);
+        await until<boolean>(c, "the focus on the Settings heading", heading, (v) => v);
+        await press(c, "Escape");
+        await onSwitcher(c, "the focus on the switcher after Settings");
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+    },
+    caseTimeout(20),
+  );
+
+  test.skipIf(reason !== null)(
+    "A held Ctrl+Enter in the Commit box makes one commit and sends one commit request",
+    async () => {
+      const f = fixture("amend-no-upstream", "held-enter-repo");
+      writeFileSync(join(f.repo, "m.txt"), "held\n");
+      git(f, ["add", "--", "m.txt"]);
+      const [before, tree] = [head(f), git(f, ["write-tree"])];
+      const { app, c } = await cdpStart(f, "held-enter");
+      try {
+        const ipc = await watchIpc(c);
+        await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        const field = `document.querySelector('[data-view="commit"] textarea[aria-label="${MESSAGE}"]')`;
+        await until<boolean>(c, "the message field", `!!${field}`, (v) => v);
+        await c.evaluate(`${field}.focus(); true`);
+        await c.send("Input.insertText", { text: "held key" });
+        await actUntil(app.pid, COMMIT, ControlType.Button, isEnabled, () => {});
+        expect(await c.evaluate<boolean>(`document.activeElement === ${field}`)).toBe(true);
+        // Windows repeats only the last key that is down, so Ctrl gives one event.
+        const [ctrlDown, enterDown, ...ups] = keyEvents("Enter", MOD.Ctrl);
+        for (const params of [ctrlDown!, enterDown!, ...Array.from({ length: 8 }, () => ({ ...enterDown!, autoRepeat: true }))]) await c.send("Input.dispatchKeyEvent", params);
+        await waitGit("the commit", () => head(f) !== before);
+        // The key stays down until the page shows the end of the commit.
+        await until<string | null>(c, "the empty message field", `${field}?.value ?? null`, (v) => v === "");
+        await found(app.pid, STAGED_EMPTY);
+        for (const params of [{ ...enterDown!, autoRepeat: true }, ...ups]) await c.send("Input.dispatchKeyEvent", params);
+        expect({ added: git(f, ["log", "--format=%P %T %s", `${before}..HEAD`]), status: git(f, ["status", "--porcelain"]) }).toEqual({ added: `${before} ${tree} held key`, status: "" });
+        expect(ipc.calls().filter((call) => call.command === "commit")).toHaveLength(1);
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+    },
+    caseTimeout(14),
+  );
+
   // ---- Live input ----
 
   test.skipIf(liveReason !== null)(
@@ -1190,6 +1260,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         keys(app.pid, "Ctrl+A", "text:t082-renamed", "Enter");
         await waitGit("the rename", () => branchOid(f, "merged") === "" && branchOid(f, "t082-renamed") === f.oids.second);
         // Delete opens the confirmation with Cancel focused. Tab moves to Delete.
+        await until<(string | null)[]>(c, "the renamed branch in the new branch list", `[${rowActions("merged")}, ${rowActions("t082-renamed")}]`, ([old, renamed]) => old === "no row" && renamed === "menu");
         await actionsReady(c, "t082-renamed");
         await pageFocus(app.pid, c, localRow("t082-renamed"));
         keys(app.pid, "Delete");

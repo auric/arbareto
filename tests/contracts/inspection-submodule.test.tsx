@@ -203,6 +203,47 @@ describe("the list after an Add run and after Refresh (025 FR-006, 004 plan.md D
     expect(groupRow("vendor/ui")).not.toBeNull();
   });
 
+  // FR-017: Add leaves the nested submodules uninitialized. No workspace read sees them, so the listed rows give the 001 FR-053 count.
+  test("an Add with nested submodules shows the notice until an Update initializes them, also when the read keeps the snapshot ID", async () => {
+    const kept = snapshot(createWorld());
+    const { world, double } = await setup([{ path: "lib" }, { path: "lib/old", depth: 1, parent: "lib", action: "clone" }], { answers: { readWorkspace: () => succeeded(kept) } });
+    const notice = () => document.querySelector<HTMLElement>('[data-slot="submodule-notice"]');
+    world.answers.reviewWorkbench = () => succeeded({ action: "submodule-add", plan: { path: "vendor/ui", relativeUrl: false, storedRepository: ".git/modules/vendor/ui", recordedAbsent: [] }, workbenchToken: fixtureId(0x9e3) });
+    world.answers.runWorkbench = () => succeeded({ action: "submodule-add", added: true, parts: { storedRepository: true, folder: true, modulesSection: true, indexEntry: true, settingsSection: true }, nested: true });
+    const after = (action: string) => listed([{ path: "lib" }, { path: "lib/old", depth: 1, parent: "lib", action: "clone" }, { path: "vendor/ui" }, { path: "vendor/ui/a", depth: 1, parent: "vendor/ui", action }, { path: "vendor/ui/b", depth: 1, parent: "vendor/ui", action: "skip" }]);
+    world.answers.reviewSubmodules = after("clone");
+    expect(notice()).toBeNull();
+    await click(button("Add submodule", group()));
+    await typeInto(field("URL"), "https://example.invalid/ui.git");
+    await typeInto(field("Path"), "vendor/ui");
+    await click(button("Add (Ctrl+Enter)"));
+    await settle();
+    expect(text(notice()!)).toContain("Some submodules are not initialized or not at their recorded commit. Count: 1.");
+    await click(button("Update submodules", notice()!));
+    await settle();
+    world.answers.reviewSubmodules = after("none");
+    await answer(double.pending("updateSubmodules"), succeeded({ rows: [] }));
+    await settle();
+    expect(notice()).toBeNull();
+  });
+
+  // 025 T049: an Update that only clones a nested submodule changes no fact of the superproject, so the read keeps the snapshot ID.
+  for (const equal of [true, false]) {
+    test(`an update run lists the rows once when its read ${equal ? "keeps the" : "gives a new"} snapshot ID`, async () => {
+      const kept = snapshot(createWorld());
+      const { world, double } = await setup([{ path: "lib" }], { answers: { readWorkspace: () => succeeded(kept) } });
+      await click(button("Update submodules", group()));
+      await settle();
+      world.answers.reviewSubmodules = listed(ADDED);
+      if (!equal) world.answers.readWorkspace = () => succeeded(snapshot(world));
+      const lists = double.count("reviewSubmodules");
+      await answer(double.pending("updateSubmodules"), succeeded({ rows: [] }));
+      await settle();
+      expect(double.count("reviewSubmodules")).toBe(lists + 1);
+      expect(groupRow("vendor/ui")).not.toBeNull();
+    });
+  }
+
   test("Refresh lists the rows again when its read keeps the snapshot ID", async () => {
     const kept = snapshot(createWorld());
     const { world, double } = await setup([{ path: "lib" }], { answers: { readWorkspace: () => succeeded(kept) } });
@@ -315,6 +356,24 @@ describe("the list after an Add run and after Refresh (025 FR-006, 004 plan.md D
     for (const read of double.calls.filter((c) => c.operation === "readWorkspace" && !c.done)) await answer(read, succeeded(shown));
     expect(double.count("reviewSubmodules")).toBe(lists);
     for (const read of double.calls.filter((c) => c.operation === "readStashes" && !c.done)) await answer(read, stashes([STASH])());
+    expect(double.count("reviewSubmodules")).toBe(lists + 1);
+  });
+
+  // The reconcile read of the run can end before the stash reply of the Refresh, also with the shown snapshot ID.
+  test("an update run whose read keeps the snapshot ID during a Refresh sends reviewSubmodules once, after the readStashes reply", async () => {
+    const kept = snapshot(createWorld());
+    const { world, double } = await setup([{ path: "lib", action: "move" }], { answers: { readWorkspace: () => succeeded(kept), readStashes: stashes([STASH]) } });
+    await click(button("Update submodules", group()));
+    await settle();
+    world.answers.readStashes = undefined;
+    await click(button("Refresh"));
+    await settle();
+    const lists = double.count("reviewSubmodules");
+    await answer(double.pending("updateSubmodules"), succeeded({ rows: [] }));
+    await settle();
+    expect(double.count("reviewSubmodules")).toBe(lists);
+    for (const read of double.calls.filter((c) => c.operation === "readStashes" && !c.done)) await answer(read, stashes([STASH])());
+    await settle();
     expect(double.count("reviewSubmodules")).toBe(lists + 1);
   });
 

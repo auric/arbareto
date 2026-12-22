@@ -7,8 +7,10 @@
 import { describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
+import { until } from "./hunk-harness";
 import { caseTest, type Capability } from "./service-harness";
 import {
   bytesBelow,
@@ -97,6 +99,25 @@ describe("T023 Remove success", () => {
     expect(records(w)).toEqual(["1 D. libs/core", "1 M. .gitmodules"]);
   }, TIMEOUT_MS);
 
+  caseTest(TASK, "FR-003: a second mutation during the run refuses BUSY, and the run succeeds", SHELL, async () => {
+    const w = world("f025-remove-busy");
+    await withWorld(w, "f025-remove-busy", async (service, r) => {
+      const [first, second] = [await reviewed(service, r, REMOVE), await reviewed(service, r, { action: "submodule-sync", path: null })];
+      const isDeinit = (call: { arguments: readonly string[] }) => call.arguments[2] === "deinit";
+      const from = service.runner.calls.length;
+      const release = service.runner.holdExit(isDeinit);
+      const requestId = service.send("runWorkbench", { workbenchToken: first.workbenchToken, start: true }, { repositoryId: r.repositoryId });
+      try {
+        await until(() => service.runner.calls.slice(from).some((call) => isDeinit(call) && call.exit !== undefined), "the held deinit exit", 60_000);
+        expect(outcome(await service.request("runWorkbench", { workbenchToken: second.workbenchToken, start: true }, { repositoryId: r.repositoryId }))).toEqual({ state: "rejected", code: "BUSY" });
+      } finally {
+        release();
+      }
+      expect(outcome(await service.response(requestId))).toEqual(SUCCEEDED);
+      expect(stepsOf(service, from).map((a) => a.slice(1, 3))).toEqual([["submodule", "deinit"], ["rm", "-q"]]);
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "the ignored list holds the count and the first 20 paths in tree order", SHELL, async () => {
     const w = world("f025-remove-ignored");
     writeFileSync(join(stored(w), "info", "exclude"), "*.log\n");
@@ -120,6 +141,33 @@ describe("T023 Remove refusals keep every byte", () => {
     writeFileSync(join(subDir(w), "new.txt"), "user work\n");
     await expectRefused(w, "f025-remove-untracked", refused("local-changes"));
   }, TIMEOUT_MS);
+
+  caseTest(TASK, "a file in the folder of a row that is not checked out refuses folder-not-empty (FR-025)", SHELL, async () => {
+    const w = world("f025-remove-not-empty", { checkout: false });
+    mkdirSync(subDir(w), { recursive: true });
+    writeFileSync(join(subDir(w), "user.txt"), "user work\n");
+    await expectRefused(w, "f025-remove-not-empty", refused("folder-not-empty"));
+  }, TIMEOUT_MS);
+
+  // 001 contract §5 "Status or index listing". Each record is one path, so the record bound comes first.
+  for (const [label, isRead, record] of [
+    ["a status read", (args: readonly string[]) => args.includes("status") && args.includes("--ignore-submodules=none"), "? a\0"],
+    ["an ignored-file read", (args: readonly string[]) => args.includes("ls-files") && args.includes("--ignored"), "a\0"],
+  ] as const) {
+    caseTest(TASK, `${label} above the output bound refuses limit`, SHELL, async () => {
+      const w = world(`f025-remove-limit-${label.split(" ")[1]}`);
+      const before = bytesBelow(w.root);
+      await withWorld(w, `f025-remove-limit-${label.split(" ")[1]}`, async (service, r) => {
+        const listing = Buffer.from(record.repeat(STATUS_LISTING_RECORDS + 1));
+        let reads = 0;
+        service.runner.inject.stdout = (call) => (isRead(call.arguments) ? (reads++, listing) : undefined);
+        const from = service.runner.calls.length;
+        expect<unknown>(refusalOf(await review(service, r, REMOVE))).toEqual(refused("limit"));
+        expect({ reads, steps: stepsOf(service, from) }).toEqual({ reads: 1, steps: [] });
+      });
+      expect(bytesBelow(w.root)).toEqual(before);
+    }, TIMEOUT_MS);
+  }
 
   // git-update-index(1): the status does not check a file with either bit, so it shows no edit.
   caseTest(TASK, "an edited file with the assume-unchanged bit refuses local-changes", SHELL, async () => {

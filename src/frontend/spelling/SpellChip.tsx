@@ -50,7 +50,7 @@ export function SpellChip({ status, linesId }: { status: SpellStatus; linesId: s
   return (
     <>
       <Tooltip>
-        <TooltipTrigger render={<span className={`inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[4px] border px-1 whitespace-nowrap forced-colors:border-[CanvasText] ${TONES[status.tone]}`} />}>
+        <TooltipTrigger render={<span className={`inline-flex h-[calc(18px+var(--grow))] shrink-0 items-center gap-1 rounded-[4px] border px-1 whitespace-nowrap forced-colors:border-[CanvasText] ${TONES[status.tone]}`} />}>
           {icon === null ? null : <HugeiconsIcon icon={icon} size={12} strokeWidth={2} aria-hidden="true" className="shrink-0" />}
           <span data-slot="spell-chip">{status.text}</span>
         </TooltipTrigger>

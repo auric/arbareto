@@ -12,6 +12,7 @@ import {
   appEnv,
   descendants,
   findInstalledApp,
+  HOOK_LIMIT_MS,
   InstalledAppRefusal,
   printSystemConfig,
   processRecords,
@@ -195,6 +196,8 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     TEST_TIMEOUT_MS,
   );
 
+  // The child waits at most 60 s for its process tree (`READY_MS` in early-hook-fixture.ts).
+  const EARLY_HOOK_MS = 60_000 + HOOK_LIMIT_MS + 10_000;
   test(
     "a test timeout runs the hooks early, and the owned Job still ends before the fixture root removal",
     () => {
@@ -208,7 +211,7 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
-        timeout: TEST_TIMEOUT_MS - 5_000,
+        timeout: EARLY_HOOK_MS,
       });
       const output = `${child.stdout.toString()}${child.stderr.toString()}`;
       console.log(output.replace(/^/gm, "child> "));
@@ -229,7 +232,7 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
         if (childRoot !== undefined && existsSync(childRoot)) removeTree(childRoot);
       }
     },
-    TEST_TIMEOUT_MS,
+    EARLY_HOOK_MS + 5_000,
   );
 
   test(

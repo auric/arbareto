@@ -370,6 +370,8 @@ describe("a range over rows that left the cache", () => {
     m.control.hold = false;
     await m.run(() => m.view.refresh());
     expect((await press(m.list, "Escape")).defaultPrevented).toBe(false);
+    // Refresh keeps the scroll offset (spec FR-005), so row 118 needs a scroll.
+    await m.wheel(110);
     // The waiting read of the old view has no answer yet.
     await m.click(118, CTRL);
     expect([m.picked(), m.focus()]).toEqual([[118, 120], 118]);

@@ -3,6 +3,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { act, type ReactNode } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -412,7 +413,7 @@ describe("Commit and push (FR-038)", () => {
     await settle();
     expect(text(document.querySelector('[data-slot="notice-band"]')!)).toContain("Push rejected.");
     expect(double.names().filter((n) => n === "commit")).toHaveLength(1);
-    expect(double.names().filter((n) => !["readWorkspace", "readRefs", "readStashes", "readTracking", "readBranches", "readWorktrees", "readSyncSettings", "openHistory", "loadHistory", "readHistoryRows", "closeHistory", "readTrust", "listRecentRepositories", "setBackgroundTarget", "readComparison", "reviewSubmodules", "readSubmoduleWork", "readCommitIdentity", "readCommitTemplate", "readEarlierMessages", "listRemotes"].includes(n))).toEqual(["reviewCommit", "commit", "reviewSync", "sync"]);
+    expect(double.names().filter((n) => !["readWorkspace", "readRefs", "readStashes", "readTracking", "readBranches", "readWorktrees", "readSyncSettings", "openHistory", "loadHistory", "readHistoryRows", "closeHistory", "readTrust", "listRecentRepositories", "setBackgroundTarget", "readComparison", "reviewSubmodules", "readSubmoduleWork", "readCommitIdentity", "readCommitTemplate", "readEarlierMessages", "listRemotes", "checkForUpdate"].includes(n))).toEqual(["reviewCommit", "commit", "reviewSync", "sync"]);
   });
 });
 
@@ -460,7 +461,7 @@ describe("a failed commit without a usable identity", () => {
     expect(text(document.querySelector('section[data-slot="status-area"]')!)).toContain(GIT);
     await click(button("Open Git settings"));
     // The Settings view loads its module on the first use.
-    for (let i = 0; i < 50 && document.querySelector('[data-view="settings"]') === null; i++) await settle();
+    for (const end = performance.now() + READ_DEADLINE_MS; document.querySelector('[data-view="settings"]') === null && performance.now() < end; ) await settle();
     const settings = document.querySelector('[data-view="settings"]')!;
     expect(text(settings.querySelector('[role="tab"][aria-selected="true"]')!)).toBe("User");
     // An entry of the repository wins over a global one (git-config(1)), so Git takes the value from this scope.

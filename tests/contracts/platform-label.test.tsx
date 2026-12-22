@@ -22,7 +22,7 @@ const SCOPES: Environment["platformScope"][] = ["other", "qualification-target"]
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const BUILD: Environment["buildIdentity"] = { version: "0.1.0", commit: "c950776a2b4e0c2f6f7e6b1d9a1f3c5e7d9b0a12", channel: "local" };
 // A `local` build shows no release button, so these cases never call the bridge.
-const BRIDGE = { openReleaseLink: () => Promise.reject(new Error("unused")) };
+const BRIDGE = { openReleaseLink: () => Promise.reject(new Error("unused")), readUpdateStatus: () => new Promise<never>(() => {}) };
 
 describe("Unqualified platform label", () => {
   for (const scope of SCOPES) {

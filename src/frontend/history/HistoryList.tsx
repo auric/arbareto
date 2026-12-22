@@ -10,6 +10,7 @@ import { WarningIcon } from "../app/NoticeBand";
 import { Button } from "../components/ui/button";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
+import { useFontChanges } from "../layout/fonts";
 import { metrics, type Density } from "../layout/profiles";
 import type { TrackLabel } from "../state/tracking";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
@@ -101,8 +102,9 @@ function staleText({ code, reason }: { code: string; reason?: string }): string 
   if (code === "GIT_FAILED") return "Git failed while it read the history.";
   if (code === "REPOSITORY_UNAVAILABLE") return "Git cannot read the object store of this repository.";
   if (code === "UNKNOWN_TARGET" || code === "STATE_UNKNOWN" || code === "SERVICE_UNAVAILABLE") return "The Git service restarted, so this history list ended.";
-  return `Arbareto cannot continue this history list: ${code}.`;
+  return cannotContinue(code);
 }
+const cannotContinue = (code: string) => `Arbareto cannot continue this history list: ${code}.`;
 
 /** Contract Δ3 `OUTPUT_LIMIT` reasons. */
 function limitText(reason: string): string {
@@ -227,6 +229,16 @@ function failureNotes(state: HistoryState, view: HistoryView, bindButton: BindBu
         </Button>
       </p>,
     );
+  if (state.place?.state === "failed")
+    notes.push(
+      <p key="place" className="flex items-center gap-2">
+        <WarningIcon />
+        <span>{cannotContinue(state.place.code)}</span>
+        <Button ref={bindButton} variant="outline" size="sm" onClick={() => void view.refresh()}>
+          Refresh
+        </Button>
+      </p>,
+    );
   if (state.loadFailure !== null)
     notes.push(
       <p key="load-failure" className="flex items-center gap-2">
@@ -258,7 +270,7 @@ export function HiddenListNotes({ view, bindButton }: { view: HistoryView; bindB
   const state = useSyncExternalStore(view.subscribe, view.getState);
   const notes = failureNotes(state, view, bindButton, false);
   const progress = state.load === null ? null : loadProgress(state.load, view);
-  const announce = [state.stale === null ? null : staleText(state.stale), state.loadFailure === null ? null : loadFailureText(state.loadFailure), progress?.text ?? null];
+  const announce = [state.stale === null ? null : staleText(state.stale), state.place?.state === "failed" ? cannotContinue(state.place.code) : null, state.loadFailure === null ? null : loadFailureText(state.loadFailure), progress?.text ?? null];
   return (
     <>
       <NavNoticeNote view={view} bindButton={bindButton} live />
@@ -320,7 +332,7 @@ type LabelMenu = (label: Label, anchor: HTMLElement, byKey?: boolean) => void;
 /** Feature 004 plan.md D15 "History labels": the labels that have a branch menu. */
 const hasMenu = (label: Label) => label.kind === "branch" || label.kind === "remote";
 
-function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean }) {
+function LabelChip({ label, tracking, onMenu, active = false, lead = false }: { label: Label; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean; lead?: boolean }) {
   const count = countOf(label, tracking);
   const icon = iconOf(label.kind);
   const menu =
@@ -332,7 +344,7 @@ function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; 
         }
       : undefined;
   return (
-    <span data-kind={label.kind} data-label-active={active ? "" : undefined} className="chip flex shrink-0 items-center gap-1" onContextMenu={menu}>
+    <span data-kind={label.kind} data-label-active={active ? "" : undefined} className={`chip flex items-center gap-1 ${lead ? "min-w-0" : "shrink-0"}`} onContextMenu={menu}>
       {icon === undefined ? null : <HugeiconsIcon icon={icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />}
       <span data-chip-name className="max-w-[160px] truncate">
         {chipText(label)}
@@ -342,10 +354,12 @@ function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; 
   );
 }
 
-/** The labels of one row. A hidden copy measures each label, so the shown labels take at most half of the subject cell. */
-function RowLabels({ labels, tracking, onMenu, active = null }: { labels: ViewRow["labels"]; tracking?: Tracking; onMenu?: LabelMenu; active?: Label | null }) {
+/** The labels of one row. A hidden copy measures each label, so the shown labels take at most half of the subject cell. The branch label of HEAD always shows, and only it shrinks. With a larger text, the region of HEAD can take more than half for it. */
+function RowLabels({ labels, tracking, onMenu, active = null, head = null }: { labels: ViewRow["labels"]; head?: string | null; tracking?: Tracking; onMenu?: LabelMenu; active?: Label | null }) {
   const measure = useRef<HTMLSpanElement>(null);
   const [count, setCount] = useState(labels.length);
+  const [leads, setLeads] = useState(false);
+  const at = head === null ? -1 : labels.findIndex((l) => l.kind === "branch" && l.name === head);
   useLayoutEffect(() => {
     const copy = measure.current;
     // The label region sits in the subject cell. The HEAD badge takes its part of the half first.
@@ -357,19 +371,24 @@ function RowLabels({ labels, tracking, onMenu, active = null }: { labels: ViewRo
       const plus = parts.pop() ?? 0;
       const gap = parseFloat(getComputedStyle(region).columnGap) || 0;
       const badges = [...region.querySelectorAll(":scope > .badge")].reduce((sum, b) => sum + b.getBoundingClientRect().width + gap, 0);
-      setCount(fitChips(parts, Math.max(0, cell.clientWidth / 2 - badges), plus, gap));
+      const room = Math.max(0, cell.clientWidth / 2 - badges);
+      const next = fitChips(parts, room, plus, gap);
+      const cut = at >= next;
+      if (cut) parts.unshift(...parts.splice(at, 1));
+      setLeads(cut);
+      setCount(cut ? Math.max(1, fitChips(parts, room, plus, gap)) : next);
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(cell);
     return () => observer.disconnect();
-  }, [labels, tracking]);
+  }, [labels, tracking, at]);
   const hidden = labels.length - count;
-  const shown = labels.slice(0, count);
+  const shown = (leads && at >= 0 ? [labels[at]!, ...labels.filter((_, i) => i !== at)] : labels).slice(0, count);
   return (
     <>
       {shown.map((l) => (
-        <LabelChip key={`${l.kind}:${l.name}`} label={l} tracking={tracking} onMenu={onMenu} active={active !== null && l.kind === active.kind && l.name === active.name} />
+        <LabelChip key={`${l.kind}:${l.name}`} label={l} tracking={tracking} onMenu={onMenu} lead={l === labels[at]} active={active !== null && l.kind === active.kind && l.name === active.name} />
       ))}
       {hidden > 0 ? (
         <span data-label-active={active !== null && !shown.some((l) => l.kind === active.kind && l.name === active.name) ? "" : undefined} className="chip shrink-0">
@@ -493,6 +512,8 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     focusLost.current = false;
     list.current?.focus();
   });
+  // Workbench keeps this component in `memo`.
+  useFontChanges();
   const rowHeight = metrics(density, textScale).row;
   const spacing = LANE_SPACING[density];
   const filter = view.filterMode();
@@ -540,13 +561,23 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
 
   // plan.md D6 "Count growth": the window keeps `virtualTop` and sets `scrollTop` by the inverse rule. No visible row moves.
   const shownTotal = useRef(total);
+  // A new view empties the list first. This is the offset before it, with the list and its selected row, until the new view holds that place.
+  type Place = { list: string; row: { id: string; item: number } | null };
+  const resume = useRef<({ top: number } & Place) | null>(null);
+  const lastPlace = useRef<Place>({ list: "", row: null });
+  // Spec FR-008: the same list has the same scope with its resolved branch, refs, parent rule, and filter. A detached HEAD names no branch, so its commit counts.
+  const viewHead = state.view?.head;
+  const listAt = (line: string | null) => JSON.stringify([state.scope, state.scope === "current" ? line : null, state.refs, state.firstParent, filter ? [state.search!.text, state.search!.fields] : null, state.filterPaths]);
+  const listKey = listAt(viewHead === undefined ? null : viewHead.state === "detached" ? viewHead.oid : viewHead.target);
   useLayoutEffect(() => {
+    if (state.view === null && !state.refreshed) resume.current = null;
     if (shownTotal.current === total) return;
     shownTotal.current = total;
+    if (state.view === null && state.refreshed) resume.current ??= { top: box.top, ...lastPlace.current };
     const element = list.current;
     if (element === null) return;
     scrollTo(Math.max(0, Math.min(box.top, total * rowHeight - element.clientHeight)));
-  }, [total]);
+  }, [total, state.view, state.refreshed]);
 
   // A row change from the store (End, a match move, Refresh) scrolls the row into view.
   const revealed = useRef<number | null>(null);
@@ -555,8 +586,44 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     if (reveal === null || reveal.seq === revealed.current) return;
     revealed.current = reveal.seq;
     setActive(reveal.item);
-    if (!reveal.still) scrollTo(revealTop(reveal.item, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
+    const client = list.current?.clientHeight ?? 0;
+    if (reveal.still || resume.current !== null) return;
+    // A hidden list cannot scroll, so the row waits for the time when it shows.
+    if (client === 0) resume.current = { top: box.top, list: listKey, row: null };
+    else scrollTo(revealTop(reveal.item, box.top, rowHeight, client, total));
   }, [state.reveal, total]);
+
+  const selectedId = state.selection?.id ?? null;
+  const selectedAt = view.selectedIndex();
+  useLayoutEffect(() => {
+    if (state.view === null) return;
+    const [kept, client] = [resume.current, list.current?.clientHeight ?? 0];
+    const item = selectedAt === null ? null : SPECIAL_ROWS + selectedAt;
+    if (kept === null) return void (lastPlace.current = { list: listKey, row: item === null ? null : { id: selectedId!, item } });
+    if (client === 0) return;
+    // A selection action or a reveal request ends the wait: its row shows.
+    if (!state.refreshed) {
+      if (state.reveal === null) return;
+      resume.current = null;
+      return scrollTo(revealTop(state.reveal.item, kept.top, rowHeight, client, total));
+    }
+    // The place waits for the kept selection and for the rows.
+    if (state.search?.state === "running" || (kept.row !== null && state.selectedIn !== state.view.viewId)) return;
+    // Another list starts at the top. The offset 0 stays, so new commits show at the top. Another offset moves with the selected row.
+    // An own commit on a detached HEAD adds to its list, and an own Amend replaces the row of its commit.
+    const own = state.own;
+    const same = kept.list === listKey || (own !== null && viewHead?.state === "detached" && viewHead.oid === own.to && kept.list === listAt(own.from));
+    const sameRow = kept.row !== null && (kept.row.id === selectedId || (own?.amend === true && kept.row.id === own.from && selectedId === own.to));
+    const from = same ? kept.top : 0;
+    const top =
+      item === null ? from
+      : !sameRow || !same ? revealTop(item, from, rowHeight, client, total)
+      : from === 0 ? 0
+      : from + (item - kept.row!.item) * rowHeight;
+    if (more && !state.halted && total * rowHeight - client < top) return;
+    resume.current = null;
+    scrollTo(Math.max(0, Math.min(top, total * rowHeight - client)));
+  });
 
   // A viewport height change keeps a fully visible active row in view (012 T090: the constrained list shrinks to one row on a commit selection).
   // A row that a wheel or pointer scroll moved out of view stays out.
@@ -571,8 +638,6 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   }, [box.height]);
 
   // The parent docks the panel of each new selection.
-  const selectedId = state.selection?.id ?? null;
-  const selectedAt = view.selectedIndex();
   const notified = useRef<string | null>(null);
   useEffect(() => {
     if (selectedId === null || selectedId === notified.current) return;
@@ -602,7 +667,8 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     // No layout yet: the first window is not known.
     if (height === 0) return;
     // The store clamps the window to the list length, so a load end reads the new rows without another render.
-    view.demand(Math.max(0, first - SPECIAL_ROWS), last - SPECIAL_ROWS, moreShown, need);
+    const resumeNeed = resume.current === null ? 0 : Math.floor((resume.current.top + height) / rowHeight) - SPECIAL_ROWS;
+    view.demand(Math.max(0, first - SPECIAL_ROWS), last - SPECIAL_ROWS, moreShown, Math.max(need, resumeNeed));
   }, [view, height, first, last, need, moreShown, rows, state.view, state.load, state.search?.state, state.search?.searchId, state.search?.mode]);
 
   // A keyboard move to a row that is not loaded yet selects it when its page arrives. `pending` keeps the source of that move (feature 019 plan.md D4), its turn, so a later End or Back wins, and the list of its row number.
@@ -616,6 +682,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   /** Feature 019 plan.md D4: `step` for Up, Down, Page Up, Page Down, and Home; `user` for a pointer selection and Enter. */
   function go(item: number, source: "step" | "user") {
     const to = Math.max(0, Math.min(lastItem, item));
+    resume.current = null;
     setActive(to);
     setLabelAt(null);
     scrollTo(revealTop(to, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
@@ -634,6 +701,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   /** Feature 017 FR-050: Ctrl and Shift change the multi-selection. Only a loaded commit row joins it. */
   function mark(item: number, how: "toggle" | "range", step?: -1 | 1) {
     if (item < SPECIAL_ROWS || item > lastItem) return;
+    resume.current = null;
     setLabelAt(null);
     void view.pick(item - SPECIAL_ROWS, how, step);
     onActivate?.();
@@ -744,12 +812,8 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     }
     if (event.key === "Escape" && view.clearPicked()) return event.preventDefault();
     if (event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      return mark(active + step, "range", step);
-    }
-    if (event.shiftKey) return;
+    const range = event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
+    if (event.shiftKey && !range) return;
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && onLabelMenu !== undefined && selectedRow !== undefined && menuLabels.length > 0) {
       event.preventDefault();
       // Left on the first label makes no label active (index -1). Right from no label goes to the first label.
@@ -758,21 +822,29 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       return setLabelAt({ oid: selectedRow.oid, index });
     }
     const page = Math.max(1, Math.floor(height / rowHeight));
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    // While the row of the kept commit in this list is not known, `active` names an old row.
+    const unplaced = state.view !== null && selection !== null && selection.index !== null && selectedAt === null;
+    const gone = unplaced && state.notice?.kind === "missing" && state.notice.oid === selection.id;
+    // A list without the kept commit starts at the top, as a list without a selection does.
+    const from = gone ? 0 : active;
     const moves: Record<string, () => void> = {
-      ArrowDown: () => go(active + 1, "step"),
-      ArrowUp: () => go(active - 1, "step"),
+      ArrowDown: () => go(from + 1, "step"),
+      ArrowUp: () => go(from - 1, "step"),
       Home: () => go(0, "step"),
-      PageDown: () => go(active + page, "step"),
-      PageUp: () => go(active - page, "step"),
+      PageDown: () => go(from + page, "step"),
+      PageUp: () => go(from - page, "step"),
       End: () => {
         void view.end();
         onActivate?.();
       },
-      Enter: () => go(active, "user"),
+      Enter: () => go(from, "user"),
     };
-    const move = moves[event.key];
+    const move = range ? () => mark(from + step, "range", step) : moves[event.key];
     if (move === undefined) return;
     event.preventDefault();
+    // 019 T051: Home and End name their row themselves. Another key only shows the kept commit until its row is known.
+    if (event.key !== "Home" && event.key !== "End" && (state.opening || (unplaced && !gone))) return void view.placeAgain();
     move();
   }
 
@@ -786,6 +858,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       return;
     }
     written.current = null;
+    resume.current = null;
     setBox({ scrollTop, top: virtualTopOf(scrollTop, total, rowHeight, element.clientHeight, element.scrollHeight), height: element.clientHeight });
   }
 
@@ -894,9 +967,9 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
           {row.checkout || row.labels.length > 0 ? (
             // The list keeps one Tab stop, so the label tooltip opens on hover. The option name holds the same label parts.
             <TextTooltip text={row.checkout && head ? [checkoutText(head), ...labelParts(row.labels, tracking)] : labelParts(row.labels, tracking)}>
-              <span data-slot="row-labels" className="relative flex min-w-0 max-w-[50%] shrink-0 items-center gap-1 overflow-hidden">
+              <span data-slot="row-labels" className={`relative flex min-w-0 shrink-0 items-center gap-1 overflow-hidden ${row.checkout ? "max-w-[max(50%,min(80%,16em,var(--larger)))]" : "max-w-[50%]"}`}>
                 {row.checkout ? <span className="badge shrink-0">{head?.state === "detached" ? "HEAD, detached" : "HEAD"}</span> : null}
-                <RowLabels labels={row.labels} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} />
+                <RowLabels labels={row.labels} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} head={row.checkout && head?.state === "branch" ? branchName(head.target) : null} />
               </span>
             </TextTooltip>
           ) : null}
@@ -938,7 +1011,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
         </span>
         {wide && row.author !== undefined ? (
           <>
-            <span aria-hidden="true" className="max-w-[calc(192px*var(--text-scale))] shrink truncate text-muted-text">
+            <span aria-hidden="true" className="max-w-[max(calc(192px*var(--text-scale)),14em)] shrink truncate text-muted-text">
               {row.author.name}
             </span>
             <span aria-hidden="true" className="num shrink-0 text-muted-text">
@@ -1081,6 +1154,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   // The live region holds short texts that change only with a state. Counts and buttons stay outside it.
   const announce = [
     state.stale === null ? null : staleText(state.stale),
+    state.place?.state === "failed" ? cannotContinue(state.place.code) : null,
     state.loadFailure === null ? null : loadFailureText(state.loadFailure),
     progress?.text ?? null,
     refused === null ? null : refusedText(refused),

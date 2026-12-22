@@ -216,4 +216,66 @@ describeGit("readBisect (T031)", () => {
     const s = await stateOf("t031-none", f.repo);
     expect({ state: s.state, head: s.head }).toEqual({ state: "none", head: f.tip });
   }, TIMEOUT_MS);
+
+  // Tasks.md T031: the states of data-model §3 other than `result` and `testing`, on L64 and on MG. The oracle is `for-each-ref`, `rev-list`, and HEAD of the same repository.
+  caseTest(TASK, "data-model §3: none, waiting, only-skipped, inconsistent, unsupported, and unknown on L64 and on MG", SHELL, async () => {
+    const h = hostFor("t031-states");
+    for (const [name, f, file] of [["l64", linear(h, "l64"), "f.txt"], ["mg", merges(h, "mg"), "g.txt"]] as const) {
+      let step = 0;
+      const check = async (expected: object) => {
+        const s = await stateOf(`t031-states-${name}-${++step}`, f.repo);
+        const facts = Object.fromEntries(Object.keys(expected).map((k) => [k, s[k as keyof typeof s]]));
+        expect<unknown>({ name, step, ...facts, head: s.head }).toEqual({ name, step, ...expected, head: headOid(h, f.repo) });
+      };
+      const bisect = (...args: string[]) => gitRun(h, f.repo, ["bisect", ...args], { allowExit: ANY });
+      const path = (file: string) => gitOut(h, f.repo, ["rev-parse", "--path-format=absolute", "--git-path", file]).trim();
+      const marks = () => marksOf(h, f.repo);
+
+      await check({ state: "none", bad: null, good: [], skip: [] });
+      bisect("start");
+      await check({ state: "waiting-both", ...marks() });
+      bisect("bad", f.tip);
+      await check({ state: "waiting-good", ...marks(), bad: f.tip });
+      bisect("reset");
+      bisect("start");
+      bisect("good", f.root);
+      await check({ state: "waiting-bad", ...marks(), good: [f.root] });
+
+      // Every commit between the two marks is a skip, so only the range stays.
+      bisect("bad", f.tip);
+      bisect("skip", `${f.root}..${f.tip}~1`);
+      const range = gitOut(h, f.repo, ["rev-list", f.tip, "--not", f.root]).trim().split("\n").toSorted();
+      expect(marks().skip.length).toBe(range.length - 1);
+      await check({ state: "only-skipped", ...marks(), possible: range, rangeCount: range.length });
+      bisect("reset");
+
+      bisect("start");
+      bisect("good", f.tip);
+      bisect("bad", f.root);
+      await check({ state: "inconsistent", ...marks(), rangeCount: 0 });
+      bisect("reset");
+
+      const shapes: [string, string[]][] = [
+        ["custom-terms", ["--term-old=old", "--term-new=new", f.tip, f.root]],
+        ["path-filter", [f.tip, f.root, "--", file]],
+        ["first-parent", ["--first-parent", f.tip, f.root]],
+        ["no-checkout", ["--no-checkout", f.tip, f.root]],
+      ];
+      for (const [reason, args] of shapes) {
+        bisect("start", ...args);
+        await check({ state: "unsupported", reason });
+        bisect("reset");
+      }
+      bisect("start", f.tip, f.root);
+      h.write(path("BISECT_RESET_WHEN_FOUND"), "original\n");
+      await check({ state: "unsupported", reason: "reset-when-found" });
+      rmSync(path("BISECT_RESET_WHEN_FOUND"));
+
+      gitRun(h, f.repo, ["update-ref", "refs/bisect/other", f.root]);
+      await check({ state: "unknown" });
+      gitRun(h, f.repo, ["update-ref", "-d", "refs/bisect/other"]);
+      rmSync(path("BISECT_TERMS"));
+      await check({ state: "unknown" });
+    }
+  }, TIMEOUT_MS * 2);
 });

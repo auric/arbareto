@@ -6324,6 +6324,7 @@
             },
             "version": {
               "type": "string",
+              "maxLength": 32,
               "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
             },
             "preview": {

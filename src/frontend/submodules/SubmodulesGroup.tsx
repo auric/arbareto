@@ -69,8 +69,8 @@ export type SubmoduleUpdateOptions = {
   snapshotId: string | null;
   /** The target and the snapshot ID of the shown read, or null without one. */
   current(): { target: Target; snapshotId: string } | null;
-  /** Each `trackOperation` report of an `updateSubmodules` request. */
-  onOperation(op: StatusOperation): void;
+  /** Each `trackOperation` report of an `updateSubmodules` request. The last one can give the snapshot ID of the reconcile read. */
+  onOperation(op: StatusOperation): Promise<string | null> | void;
   /** The code of a review from a user action that did not succeed. */
   onReviewFailed(code: string): void;
   /** A host line or a refusal waits for the user. */
@@ -107,6 +107,13 @@ function scopeSet(rows: readonly SubmodulePlanRow[], scope: string | null): Read
     return false;
   };
   return new Set(rows.filter(inside).map((row) => row.path));
+}
+
+/** Spec 025 FR-017: the uninitialized nested rows below `paths`. The workspace read does not see them (001 FR-053). */
+export function nestedUninitialized(rows: readonly SubmodulePlanRow[] | null, paths: readonly string[]): number {
+  if (rows === null) return 0;
+  const below = new Set(paths.flatMap((path) => [...scopeSet(rows, path)]));
+  return rows.filter((row) => row.depth > 0 && below.has(row.path) && (row.action === "clone" || row.action === "reuse")).length;
 }
 
 function resultRows(result: unknown): SubmoduleRowResult[] {
@@ -210,12 +217,13 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
   async function start(value: SubmoduleReviewValue, target: Target, scope: string | null, confirmHosts: boolean, retried: boolean): Promise<void> {
     const inScope = scopeSet(value.rows, scope);
     const payload = { submoduleReviewToken: value.submoduleReviewToken, start: true as const, ...(confirmHosts ? { confirmHosts: true as const } : {}) };
+    let read = undefined as Promise<string | null> | void;
     const response = await trackOperation(
       "updateSubmodules",
       undefined,
       (onProgress) => latest.current.bridge.updateSubmodules(target, payload, onProgress),
       (op) => {
-        latest.current.onOperation(op);
+        read = latest.current.onOperation(op);
         if (op.response !== null) return;
         const event = op.progress;
         const counted = event?.path !== undefined && (event.phase === "fetch" || event.phase === "update");
@@ -235,8 +243,14 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
       }
       return;
     }
-    // The read after the run gives a new snapshot ID. That read lists the rows again.
+    // A read with a new snapshot ID lists the rows again.
     listAfter.current = latest.current.current()?.snapshotId ?? null;
+    // An equal full read keeps the snapshot ID (contract §8), so the end of the read starts the list. A Refresh in progress lists the rows itself.
+    void read?.then((id) => {
+      if (id === null || !same(target) || refreshing.current !== null || listAfter.current !== id) return;
+      listAfter.current = undefined;
+      list();
+    });
     // Contract Δ12: rows above the scope row keep their state. A found row has no plan row.
     const planned = new Set(value.rows.map((row) => row.rowId));
     const kept = resultRows(response.result).filter((row) => inScope.has(row.path) || !planned.has(row.rowId));

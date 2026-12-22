@@ -144,6 +144,9 @@ export interface TrustStore {
 // Pass one store to a second runner to simulate a new service session.
 export const createTrustStore = (): TrustStore => ({ records: [] });
 
+// Feature 023: the state folder of a test in the owned distro folder. Its name proves that a space and a non-ASCII letter work.
+export const WSL_STATE_HOME = (folder: string) => `${folder}/home/state ї`;
+
 export interface BunRunnerOptions {
   git: string;
   // An owned directory for the `gitProbe` launch directory, the process records, and the recovery folder.
@@ -1293,10 +1296,10 @@ export function createBunRunner(options: BunRunnerOptions) {
   function wslEnvironment(): Record<string, string> {
     const env: Record<string, string> = {};
     for (const [name, value] of Object.entries(options.environment)) {
-      if (!["WSL_UTF8", "WSLENV", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "XDG_CONFIG_HOME", "LOCPATH"].includes(name.toUpperCase())) env[name] = value;
+      if (!["WSL_UTF8", "WSLENV", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "LOCPATH"].includes(name.toUpperCase())) env[name] = value;
     }
     const forwarded: Record<string, string> = {
-      ...(options.wslGlobalConfig ? { GIT_CONFIG_GLOBAL: options.wslGlobalConfig, GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: `${options.wslGlobalConfig.slice(0, -"/.gitconfig".length)}/.config` } : {}),
+      ...(options.wslGlobalConfig ? { GIT_CONFIG_GLOBAL: options.wslGlobalConfig, GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: `${options.wslGlobalConfig.slice(0, -"/.gitconfig".length)}/.config`, XDG_STATE_HOME: WSL_STATE_HOME(options.wslGlobalConfig.slice(0, -"/home/.gitconfig".length)) } : {}),
       ...(options.wslLocalePath ? { LOCPATH: options.wslLocalePath } : {}),
     };
     return { ...env, ...forwarded, WSL_UTF8: "1", WSLENV: Object.keys(forwarded).join(":") };
@@ -1569,9 +1572,9 @@ export function createBunRunner(options: BunRunnerOptions) {
     return env;
   }
 
-  // Mirrors `src-tauri/src/rebase_plan.rs` `hold`: the folder `<launch>/rebase-plans/<planId>` must exist with no link in it, and its `meta.json` must name
+  // Mirrors `src-tauri/src/rebase_plan.rs` `hold` and, without the program, `check`: the folder `<launch>/rebase-plans/<planId>` must exist with no link in it, and its `meta.json` must name
   // the plan and the Git directory of the registered repository. The shell replaces `editor.sh` from its embedded copy.
-  function rebasePlanFolder(call: GitCall): string {
+  function rebasePlanFolder(call: GitCall, program = true): string {
     const planId = call.planId!;
     const folder = join(rebasePlans, planId);
     for (const part of [rebasePlans, folder]) {
@@ -1584,7 +1587,7 @@ export function createBunRunner(options: BunRunnerOptions) {
     const decoded = existsSync(file) ? decodeStrictJson(readFileSync(file)) : null;
     const meta = decoded?.ok && isObject(decoded.value) ? decoded.value : {};
     if (meta.planId !== planId || meta.gitDirectory !== repositories.get(context.repositoryId)?.gitDirectory) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan repository");
-    writeFileSync(join(folder, "editor.sh"), REBASE_PROGRAM);
+    if (program) writeFileSync(join(folder, "editor.sh"), REBASE_PROGRAM);
     return folder.replaceAll("\\", "/");
   }
 
@@ -1946,8 +1949,8 @@ export function createBunRunner(options: BunRunnerOptions) {
       if (call.context.contextKind === "worktreeAdd") contexts.delete(call.context.bootstrapId);
       return execute(call, [target.program, ...call.arguments], target.cwd, env, recorded);
     }
-    // Feature 023 T056: the shell refuses a plan for a WSL route.
-    if (call.planId !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan needs a Windows Git");
+    // Feature 023 plan.md D11: the Windows record must name the repository. The wrapper derives the folder of the program in the distro.
+    if (call.planId !== undefined) rebasePlanFolder(call, false);
     // Contract §11 "Process launch": `--no-lazy-fetch` stays first, and `-C` takes the Linux directory.
     // Feature 002 contract Δ6: a script run gets `/bin/sh`, the script text, and the approved Git from the shell. `checkCall` checked its arguments.
     const run = inject.wslRun?.(call);
@@ -1961,7 +1964,9 @@ export function createBunRunner(options: BunRunnerOptions) {
       ? wslWrapped(inst, call.operationId, SCRIPT_MODES[call.script], "", "/bin/sh", ["-c", WSL_TEXTS[call.script], "sh", inst.git, ...call.arguments])
       : shadowIndex !== null
         ? wslWrapped(inst, call.operationId, "read", shadowIndex, inst.git, ["--no-lazy-fetch", "-C", dir, "--git-dir=.git", ...call.arguments.slice(1)])
-        : wslWrapped(inst, call.operationId, call.environmentPolicy, index, inst.git, ["--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)]);
+        : call.planId !== undefined
+          ? wslWrapped(inst, call.operationId, "rebase", "", call.planId, [inst.git, "--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)])
+          : wslWrapped(inst, call.operationId, call.environmentPolicy, index, inst.git, ["--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)]);
     if (commandLineUnits(WSL_EXE, args) > WINDOWS_COMMAND_LINE_UNITS) throw new RunnerRefusal("INVALID_REQUEST", "command line");
     if (call.context.contextKind === "worktreeAdd") contexts.delete(call.context.bootstrapId);
     const anchor = call.environmentPolicy === "mutation" || call.environmentPolicy === "network" ? wslAnchor(call.operationId, inst) : null;

@@ -15,6 +15,8 @@ const INVALID: &str = "INVALID_REQUEST";
 const GITHUB: &str = "https://github.com/";
 /// Contract Δ4: the `owner` and `repository` bound.
 const NAME_BYTES: usize = 100;
+/// Contract Δ4 `VERSION_CHARS`.
+const VERSION_BYTES: usize = 32;
 
 /// What `checkForUpdate` does.
 #[derive(Debug, PartialEq)]
@@ -84,23 +86,35 @@ impl Status {
         } else if !enabled {
             "off"
         } else {
-            return request(repository, version).map(Step::Forward);
+            let forward = request(repository, version);
+            state.status = match forward {
+                Ok(_) => json!({ "result": "checking" }),
+                Err(_) => no_result(),
+            };
+            return forward.map(Step::Forward);
         };
         state.status = json!({ "result": "skipped", "reason": reason });
         Ok(Step::Answer(state.status.clone()))
     }
 
-    /// Keeps the result of a `succeeded` service response for About (spec FR-035). Any other response keeps `notChecked`.
+    /// Keeps the result of a `succeeded` service response for About (spec FR-035). Any other response is `NO_RESULT`.
     pub fn finish(&self, response: &Value) {
         let result = &response["result"];
         let known = matches!(
             result["result"].as_str(),
             Some("upToDate" | "available" | "failed")
         );
-        if response["state"] == "succeeded" && known {
-            self.state().status = result.clone();
-        }
+        self.state().status = if response["state"] == "succeeded" && known {
+            result.clone()
+        } else {
+            no_result()
+        };
     }
+}
+
+/// Data-model §4, user decision 2026-12-11: the check ended without a service result.
+fn no_result() -> Value {
+    json!({ "result": "failed", "code": "NO_RESULT" })
 }
 
 /// Contract Δ4: the service payload from the build facts. The renderer payload never reaches it.
@@ -129,10 +143,11 @@ fn is_name(text: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
-/// Spec FR-033: three decimal parts without leading zeros.
+/// Spec FR-033: three decimal parts without leading zeros, within the contract length.
 pub fn is_version(text: &str) -> bool {
     let parts: Vec<&str> = text.split('.').collect();
-    parts.len() == 3
+    text.len() <= VERSION_BYTES
+        && parts.len() == 3
         && parts.iter().all(|part| {
             !part.is_empty()
                 && part.bytes().all(|b| b.is_ascii_digit())
@@ -201,7 +216,7 @@ mod tests {
                 "preview": true,
             })))
         );
-        assert_eq!(status.read(), json!({ "result": "notChecked" }));
+        assert_eq!(status.read(), json!({ "result": "checking" }));
     }
 
     #[test]
@@ -214,7 +229,7 @@ mod tests {
         // A second call before the response answers the kept value and forwards nothing.
         assert_eq!(
             status.begin("preview", true, REPOSITORY, "0.1.7"),
-            Ok(Step::Answer(json!({ "result": "notChecked" })))
+            Ok(Step::Answer(json!({ "result": "checking" })))
         );
         let available = json!({ "result": "available", "version": "0.1.8" });
         status.finish(&json!({ "requestId": "r", "state": "succeeded", "result": available }));
@@ -249,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_succeeded_service_result_is_kept() {
+    fn a_check_without_a_service_result_is_a_failed_check() {
         for response in [
             json!({ "state": "rejected", "code": "INVALID_REQUEST" }),
             json!({ "state": "unknown", "code": "STATE_UNKNOWN" }),
@@ -260,7 +275,7 @@ mod tests {
             status.finish(&response);
             assert_eq!(
                 status.read(),
-                json!({ "result": "notChecked" }),
+                json!({ "result": "failed", "code": "NO_RESULT" }),
                 "{response}"
             );
         }
@@ -287,10 +302,15 @@ mod tests {
             (REPOSITORY, "01.1.7"),
             (REPOSITORY, "0.1"),
         ] {
+            let status = Status::default();
             assert_eq!(
-                Status::default().begin("preview", true, repository, version),
+                status.begin("preview", true, repository, version),
                 Err(INVALID),
                 "{repository} {version}"
+            );
+            assert_eq!(
+                status.read(),
+                json!({ "result": "failed", "code": "NO_RESULT" })
             );
         }
     }
@@ -318,5 +338,7 @@ mod tests {
         ] {
             assert!(!is_version(bad), "{bad}");
         }
+        assert!(is_version(&format!("0.0.{}", "1".repeat(28))));
+        assert!(!is_version(&format!("0.0.{}", "1".repeat(29))));
     }
 }

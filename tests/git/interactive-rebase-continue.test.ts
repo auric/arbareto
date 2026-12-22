@@ -973,18 +973,18 @@ describe("Plan removal keeps the plan without a fact (plan.md D5)", () => {
   });
 
   // Two application processes share the launch directory, and a plan has no marker until Git runs the sequence editor.
-  caseTest("T059", "the start sweep keeps a plan of a live service process and removes a plan of an ended one", SHELL, async () => {
+  caseTest("T059", "the start sweep keeps a plan of a live service process and removes a plan of an ended one; a WSL plan stays, because a read of its worktree starts the distro", SHELL, async () => {
     const root = fixtureDir("f023-sweep-live");
     const plans = join(root, "plans");
-    const ids = { live: crypto.randomUUID(), ended: crypto.randomUUID() };
+    const ids = { live: crypto.randomUUID(), ended: crypto.randomUUID(), wsl: crypto.randomUUID() };
     mkdirSync(join(root, "git"));
     const ended = Bun.spawnSync([process.execPath, "--version"], { timeout: 60_000 }).pid;
-    for (const [name, servicePid] of [["live", process.pid], ["ended", ended]] as const) {
+    for (const [name, servicePid] of [["live", process.pid], ["ended", ended], ["wsl", ended]] as const) {
       mkdirSync(join(plans, ids[name]), { recursive: true });
-      writeFileSync(join(plans, ids[name], "meta.json"), JSON.stringify({ planId: ids[name], gitDirectory: join(root, "git"), servicePid }));
+      writeFileSync(join(plans, ids[name], "meta.json"), JSON.stringify({ planId: ids[name], gitDirectory: join(root, "git"), wsl: name === "wsl" ? "Ubuntu" : null, servicePid }));
     }
     await sweepPlans(plans);
-    expect(readdirSync(plans)).toEqual([ids.live]);
+    expect(readdirSync(plans).sort()).toEqual([ids.live, ids.wsl].sort());
   });
 
   caseTest("T059", "a plan of 1,000 SHA-256 commits is present at a stop, and the sweep removes it after the rebase", SHELL, async () => {

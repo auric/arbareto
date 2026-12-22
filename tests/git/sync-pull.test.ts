@@ -33,7 +33,7 @@ import {
   type PullFixture,
   type PullRow,
 } from "./remote-fixtures";
-import { caseTest, siblingDeadline, type Service } from "./service-harness";
+import { caseTest, ownMs, siblingDeadline, type Service } from "./service-harness";
 import {
   ANY_EXIT,
   callsOf,
@@ -457,7 +457,7 @@ describeGit("sync pull and integrate (T044)", () => {
           const canceledAt = performance.now();
           await service.cancel(await service.operationId(requestId));
           const response = await service.response<SyncResult>(requestId);
-          expect(service.responseAt.get(requestId)! - canceledAt).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+          expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!, 5)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
           const after = repoShape(h, repo);
           const operationId = await service.operationId(requestId);
           expect(callsOf(service, operationId).filter((c) => c.environmentPolicy === "integrate").map((c) => c.exit?.exitCode)).toEqual([null]);

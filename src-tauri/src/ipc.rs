@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 100] = [
+pub const OPERATIONS: [&str; 101] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -118,6 +118,7 @@ pub const OPERATIONS: [&str; 100] = [
     "openRepositoryFolder",
     "readToolSettings",
     "setTerminal",
+    "setFonts",
     // Feature 020 contract Δ4 to Δ7.
     "readCommitIdentity",
     "readEarlierMessages",
@@ -147,7 +148,7 @@ pub const OPERATIONS: [&str; 100] = [
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 33] = [
+const NATIVE_FIRST: [&str; 34] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -186,6 +187,7 @@ const NATIVE_FIRST: [&str; 33] = [
     "saveTextFile",
     "readToolSettings",
     "setTerminal",
+    "setFonts",
     // Feature 027 contract Δ2.
     "setBackgroundFetch",
     // Feature 018 contract Δ3.
@@ -193,7 +195,7 @@ const NATIVE_FIRST: [&str; 33] = [
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
-const NATIVE_ANSWERS: [&str; 20] = [
+const NATIVE_ANSWERS: [&str; 21] = [
     "listRecentRepositories",
     "removeRecentRepository",
     "readSyncSettings",
@@ -215,6 +217,7 @@ const NATIVE_ANSWERS: [&str; 20] = [
     "saveTextFile",
     "readToolSettings",
     "setTerminal",
+    "setFonts",
     // Feature 027 contract Δ2.
     "setBackgroundFetch",
 ];
@@ -583,7 +586,14 @@ impl Ipc {
             return rejected("FRAME_LIMIT");
         };
         if !(self.forward)(body) {
-            return rejected("SERVICE_UNAVAILABLE");
+            let refused = json!({ "requestId": request_id, "state": "rejected", "code": "SERVICE_UNAVAILABLE" });
+            // Feature 018 data-model §4: About shows a check that did not reach the service as failed.
+            if operation == "checkForUpdate"
+                && let (Some(native), Some(prepared)) = (self.native(), &prepared)
+            {
+                native.finish(operation, prepared, refused.clone());
+            }
+            return answer(refused);
         }
         Submitted::Waiting(response, prepared)
     }
@@ -1639,6 +1649,15 @@ pub async fn set_terminal(
 }
 
 #[tauri::command]
+pub async fn set_fonts(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setFonts", request.body().clone()).await
+}
+
+#[tauri::command]
 pub async fn set_background_target(
     webview: Webview,
     ipc: State<'_, Arc<Ipc>>,
@@ -2587,6 +2606,10 @@ mod tests {
             ("readUpdateStatus", json!({})),
             ("readToolSettings", json!({})),
             ("setTerminal", json!({ "terminal": "gitBash" })),
+            (
+                "setFonts",
+                json!({ "uiSize": null, "codeSize": 14, "codeFont": "Iosevka" }),
+            ),
             ("setUpdateCheck", json!({ "enabled": true })),
             (
                 "saveTextFile",
@@ -2609,7 +2632,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(*native.prepares.lock().expect("prepares"), 18);
+        assert_eq!(*native.prepares.lock().expect("prepares"), 20);
         assert!(
             native.prepared.lock().expect("prepared").is_empty(),
             "no prepare step"

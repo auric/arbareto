@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { DiffHunksRenderer } from "@pierre/diffs";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import { singularPatch } from "../../src/frontend/changes/hunk-mapping";
 import { DIFF_THEME } from "../../src/frontend/highlight/set";
 import { registerDom } from "../dom";
@@ -93,7 +94,7 @@ describe("the start of the Pierre worker pool", () => {
     const root = createRoot(document.createElement("div"));
     try {
       await act(async () => root.render(createElement(PatchPool)));
-      for (let i = 0; i < 200 && !timer.mock.calls.some((c) => c[1] === 10_000); i++) await Bun.sleep(10);
+      for (const end = performance.now() + READ_DEADLINE_MS; !timer.mock.calls.some((c) => c[1] === 10_000) && performance.now() < end; ) await Bun.sleep(10);
       expect(workers).toHaveLength(2);
       expect(timer.mock.calls.filter((c) => c[1] === 10_000)).toHaveLength(1);
     } finally {

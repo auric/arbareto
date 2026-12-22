@@ -1277,6 +1277,32 @@ describe("branch row inputs before the readBranches answer (T176, plan D15 Branc
     expect(openMenuItems().map(itemLabel)).toContain("Delete…");
   });
 
+  test("a row outside the newest entries: Delete and a right-click state it and read once; a press during that read states the load", async () => {
+    const world = branchWorld(() => reviewed("delete-branch", { ref: "refs/heads/login-form", oid: oid(4), onlyHere: 0, reflogKeeps: false, heldBy: null, current: false }));
+    world.answers.readBranches = () => succeeded({ entries: ENTRIES.filter((e) => e !== LOGIN) });
+    const double = await mountWorkbench(workbench, world);
+    expect((await sidebarRow("login-form")).getAttribute("aria-haspopup")).toBeNull();
+    expect((await sidebarRow("signup")).getAttribute("aria-haspopup")).toBe("menu");
+    const gone = "login-form is not in the branch list. Arbareto reads the list again.";
+    const reads = double.count("readBranches");
+    await contextMenu(await sidebarRow("login-form"));
+    expect(openMenuItems()).toEqual([]);
+    expect(footerText()).toContain(gone);
+    expect(double.count("readBranches")).toBe(reads + 1);
+    world.answers.readBranches = undefined;
+    await pressDelete("login-form");
+    expect(footerText()).toContain(gone);
+    expect(double.count("readBranches")).toBe(reads + 2);
+    await pressDelete("login-form");
+    expect(footerText()).toContain("The branches are still loading.");
+    expect(footerText()).not.toContain(gone);
+    expect(double.count("readBranches")).toBe(reads + 2);
+    expect(reviews(double)).toEqual([]);
+    await answer(double.pending("readBranches"), succeeded({ entries: ENTRIES }));
+    await pressDelete("login-form");
+    expect(reviews(double)).toEqual([{ action: "delete-branch", ref: "refs/heads/login-form" }]);
+  });
+
   test("after a failed readBranches, Delete states the failure text", async () => {
     const world = branchWorld();
     world.answers.readBranches = () => ({ requestId: fixtureId(0x531), state: "failed", code: "GIT_FAILED" });

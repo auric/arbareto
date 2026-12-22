@@ -9,7 +9,7 @@
 // Control: let `AlertConfirm` focus the danger button first; the Hard Cancel focus case must fail.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
@@ -18,11 +18,11 @@ import { printOrigin } from "../origin";
 import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
-import { close, ControlType, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, waitFocus, type Element } from "./uia";
+import { close, ControlType, expand, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `ORIGIN` line of `findInstalledApp` names the installed binary and its SHA-256.
-for (const source of ["../../src/frontend/history/CommitActions.tsx", "../../src/frontend/history/commit-texts.ts", "../../src/frontend/history/HistoryList.tsx", "../../src/frontend/changes/RevertConfirm.tsx", "../../src/frontend/branches/BranchActions.tsx"]) printOrigin(source, import.meta.dir);
+for (const source of ["../../src/frontend/history/CommitActions.tsx", "../../src/frontend/history/commit-texts.ts", "../../src/frontend/history/HistoryList.tsx", "../../src/frontend/changes/RevertConfirm.tsx", "../../src/frontend/branches/BranchActions.tsx", "../../src/frontend/rebase/RebaseEditor.tsx", "../../src/frontend/rebase/texts.ts", "../../src/frontend/sync/ConflictActions.tsx", "../../src/frontend/sync/conflict-texts.ts"]) printOrigin(source, import.meta.dir);
 
 const TASK = "T017";
 const STEP_MS = MAX_WAIT_MS + MAX_CALL_MS;
@@ -59,7 +59,8 @@ const ITEM_FIND = "Find in files…";
 const ITEM_MARK = "Mark for comparison";
 const ITEM_CMP_MARKED = "Compare with marked commit";
 const ITEM_CMP_WORKTREE = "Compare with working tree";
-const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT, "Create fixup commit", "Create squash commit"], [ITEM_RESET, ITEM_REBASE], [ITEM_START_BAD, ITEM_START_GOOD], [ITEM_MARK, ITEM_CMP_MARKED, ITEM_CMP_WORKTREE], [ITEM_FIND], [ITEM_COPY]];
+const ITEM_FIXUP = "Create fixup commit";
+const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT, ITEM_FIXUP, "Create squash commit"], [ITEM_RESET, ITEM_REBASE], [ITEM_START_BAD, ITEM_START_GOOD], [ITEM_MARK, ITEM_CMP_MARKED, ITEM_CMP_WORKTREE], [ITEM_FIND], [ITEM_COPY]];
 const CHECKOUT_TITLE = (oid: string) => `Check out commit ${short(oid)}?`;
 const CHECKOUT_BUTTON = "Check out";
 const CHECKOUT_DONE = (oid: string) => `Checked out ${short(oid)}. HEAD is detached.`;
@@ -75,6 +76,27 @@ const RESET_DONE = (oid: string) => `Reset main to ${short(oid)}.`;
 const PICK_TITLE = (oid: string) => `Cherry-pick ${short(oid)} to main?`;
 const PICK_BUTTON = "Cherry-pick";
 const PICK_DONE = (oid: string) => `Cherry-picked ${short(oid)} to main.`;
+// Feature 017 FR-051: commit-texts.ts `SEVERAL`.
+const SEVERAL_MENU = (count: number) => `Actions for ${count} commits`;
+const SEVERAL_ITEM = (count: number) => `Cherry-pick ${count} commits…`;
+const SEVERAL_COPY = "Copy commit IDs";
+const SELECT_ONE = "Select one commit.";
+const SEVERAL_TITLE = (count: number) => `Cherry-pick ${count} commits to main?`;
+const SEVERAL_ORDER = (oids: string[]) => `Git applies the commits oldest first: ${oids.map(short).join(", ")}.`;
+const PICK_CONFLICT = "The cherry-pick stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band.";
+const ABORT_PICK = "Abort cherry-pick";
+// src/frontend/sync/conflict-texts.ts `IGNORED`. The question gives the count, not the name.
+const ABORT_IGNORED = "Git replaces 1 ignored file with a tracked file.";
+// Feature 023: src/frontend/rebase/texts.ts.
+const REBASE_DONE = (from: string, to: string) => `Rebased main. It moved from ${short(from)} to ${short(to)}. The reflog keeps the old commits.`;
+const DISCARD_TITLE = "Discard your changes to the list?";
+const MISSING = (oid: string) => `The new message of ${short(oid)} may be missing.`;
+// src-tauri/src/dialogs.rs `TRUST_INSTRUCTION` and its approve button.
+const TRUST_MAIN = "Do you trust this repository?";
+const TRUST = "Trust";
+const COMMIT_BUTTON = "Commit (Ctrl+Enter)";
+// Feature 018 FR-024.
+const NO_DEFAULT_BRANCH = "Arbareto does not know the default branch of origin. Run this command: git remote set-head origin --auto";
 // src/frontend/changes/revert-text.ts `NO_UNDO`.
 const NO_UNDO = "You cannot undo this.";
 
@@ -113,6 +135,29 @@ const GROUP_LABELS = `[...((${MENU})?.querySelectorAll('[data-slot=dropdown-menu
 // Every item has its icon (plan.md D1).
 const ICONS = `[...((${MENU})?.querySelectorAll('[role=menuitem]') ?? [])].map((i) => !!i.querySelector('[data-slot=menu-icon] svg'))`;
 
+// The Notices band row of a stopped operation (ConflictActions.tsx).
+const BAND_ROW = `document.querySelector('[data-slot=notice-band] [data-slot=conflict-row]')`;
+const bandButtons = `[...(${BAND_ROW}?.querySelectorAll('button') ?? [])].map((b) => b.textContent.trim())`;
+const TODO = `document.querySelector('[data-slot=todo-list]')`;
+const todoRows = `[...(${TODO}?.querySelectorAll('[data-oid]') ?? [])].map((r) => [r.dataset.oid, r.dataset.action])`;
+// The History list is virtual and can be one row high. The page scrolls until it draws the row, and null means that the list does not hold it.
+const drawnRow = (oid: string) => `(async () => {
+  const list = ${list};
+  const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  for (let top = 0; ; top += list.clientHeight / 2) {
+    list.scrollTop = top;
+    await frame();
+    const row = ${rowById(oid)};
+    if (row !== null) {
+      row.scrollIntoView({ block: 'nearest' });
+      await frame();
+      const b = row.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      return { x, y, hit: row.contains(document.elementFromPoint(x, y)), selected: row.getAttribute('aria-selected') === 'true' };
+    }
+    if (top + list.clientHeight >= list.scrollHeight) return null;
+  }
+})()`;
+
 const FACTS = `(() => {
   const text = (e) => (e?.textContent ?? '').trim().slice(0, 300);
   const a = document.activeElement;
@@ -124,6 +169,8 @@ const FACTS = `(() => {
     dialogs: [...document.querySelectorAll('[role=alertdialog],[role=dialog]')].map(text),
     selected: ${selectedRow},
     head: ${headRow},
+    band: text(${BAND_ROW}),
+    todo: ${todoRows},
   };
 })()`;
 
@@ -258,18 +305,7 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
   let builds = 0;
   // main: c1 (a.txt, b.txt) → c2 (a.txt) → c3 (b.txt). topic: t1 (t.txt) on c1. One untracked u.txt. Each commit has its own date.
   function build(name: string): World {
-    const repo = join(fixtureDir(`${name}-${++builds}`), "repo");
-    mkdirSync(repo, { recursive: true });
-    g(repo, ["init", "-q", "-b", "main"]);
-    for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) g(repo, ["config", key, value]);
-    let day = 0;
-    const commit = (files: Record<string, string>, message: string) => {
-      for (const [path, text] of Object.entries(files)) writeFileSync(join(repo, path), text);
-      g(repo, ["add", "--", ...Object.keys(files)]);
-      const date = `2026-01-0${++day}T00:00:00+0000`;
-      g(repo, ["commit", "-q", "--no-verify", "-m", message], [0], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
-      return rev(repo, "HEAD");
-    };
+    const { repo, commit } = empty(name);
     const c1 = commit({ "a.txt": "a1\n", "b.txt": "b1\n" }, "c1");
     const c2 = commit({ "a.txt": "a2\n" }, "c2");
     const c3 = commit({ "b.txt": "b3\n" }, "c3");
@@ -279,8 +315,54 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
     writeFileSync(join(repo, "u.txt"), "untracked\n");
     return { repo, c1, c2, c3, t1 };
   }
+  // A new repository on main. `commit` writes each file, or removes it for null, and gives each commit its own date.
+  function empty(name: string) {
+    const repo = join(fixtureDir(`${name}-${++builds}`), "repo");
+    mkdirSync(repo, { recursive: true });
+    g(repo, ["init", "-q", "-b", "main"]);
+    for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) g(repo, ["config", key, value]);
+    let day = 0;
+    const commit = (files: Record<string, string | null>, message: string) => {
+      for (const [path, text] of Object.entries(files)) text === null ? rmSync(join(repo, path)) : writeFileSync(join(repo, path), text);
+      g(repo, ["add", "-A", "--", ...Object.keys(files)]);
+      const date = `2026-01-0${++day}T00:00:00+0000`;
+      g(repo, ["commit", "-q", "--no-verify", "-m", message], [0], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+      return rev(repo, "HEAD");
+    };
+    return { repo, commit };
+  }
+  // main: base (f.txt, u.txt) → m1 (f.txt). topic: four commits on base. With `conflict`, p1 deletes u.txt and p2 conflicts with m1.
+  function buildPicks(name: string, conflict: boolean) {
+    const { repo, commit } = empty(name);
+    const base = commit({ "f.txt": "base\n", "u.txt": "tracked\n" }, "base");
+    g(repo, ["switch", "-q", "-c", "topic"]);
+    const p1 = commit(conflict ? { "u.txt": null } : { "p1.txt": "1\n" }, "p1");
+    const p2 = commit(conflict ? { "f.txt": "topic\n" } : { "p2.txt": "2\n" }, "p2");
+    const p3 = commit({ "p3.txt": "3\n" }, "p3");
+    const p4 = commit({ "p4.txt": "4\n" }, "p4");
+    g(repo, ["switch", "-q", "main"]);
+    const m1 = commit({ "f.txt": "main\n" }, "m1");
+    return { repo, base, p1, p2, p3, p4, m1 };
+  }
+  // main: base, then one commit with its own file for each name.
+  function buildLine(name: string, names: string[]) {
+    const { repo, commit } = empty(name);
+    return { repo, base: commit({ "base.txt": "base\n" }, "base"), oids: names.map((n) => commit({ [`${n}.txt`]: `${n}\n` }, n)) };
+  }
+  // The committer date and the commit IDs differ between two runs, so the trees, authors, and messages count.
+  const line = (repo: string, base: string) => ({
+    log: g(repo, ["log", "--format=%T %an <%ae> %ad%n%B", `${base}..HEAD`]),
+    symbolic: g(repo, ["symbolic-ref", "-q", "HEAD"], [0, 1]).trim(),
+    index: g(repo, ["ls-files", "-s", "-z"]),
+    status: g(repo, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored"]),
+  });
+  const messages = (repo: string, base: string) => g(repo, ["log", "--format=%B%x00", `${base}..HEAD`]).split("\0").map((m) => m.trim()).filter((m) => m !== "");
+  const gitFile = (repo: string, name: string) => existsSync(join(repo, ".git", name));
+  async function waitRepo(what: string, probe: () => boolean): Promise<void> {
+    for (const end = performance.now() + ACTION_WAIT_MS; !probe(); await Bun.sleep(50)) if (performance.now() >= end) throw new Error(`${what} did not happen within ${ACTION_WAIT_MS} ms`);
+  }
   // An oracle copy of `w`. A copy gets new stat data, so the refresh restores the stat data of a fresh checkout.
-  function oracle(w: World): string {
+  function oracle(w: { repo: string }): string {
     const copy = join(fixtureDir(`oracle-${++builds}`), "repo");
     cpSync(w.repo, copy, { recursive: true });
     g(copy, ["update-index", "-q", "--refresh"], [0, 1]);
@@ -297,9 +379,9 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
   }
   const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T) => use(find(pid, name, MAX_WAIT_MS, type), body);
 
-  type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog; w: World };
+  type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog; w: { repo: string } };
   let starts = 0;
-  async function session(label: string, w: World): Promise<Session> {
+  async function session(label: string, w: { repo: string }): Promise<Session> {
     if (!isAbsolute(w.repo) || relative(FIXTURE_ROOT, w.repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${js(w.repo)}`);
     const top = g(w.repo, ["rev-parse", "--show-toplevel"]).trim();
     const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);
@@ -349,9 +431,65 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
   }
   async function toItem(s: Session, oid: string, label: string): Promise<void> {
     await menuByKey(s, oid);
+    await menuTo(s, label);
+  }
+  async function menuTo(s: Session, label: string): Promise<void> {
     for (let i = 0; i < 12 && !(await s.c.evaluate<boolean>(`document.activeElement === (${menuItem(label)})`)); i++) await press(s.c, "ArrowDown");
     await until<boolean>(s.c, `the focus on ${label}`, `document.activeElement === (${menuItem(label)})`, (v) => v);
+    // Some items wait for a read of the commit. An unavailable item ignores Enter.
+    await until<boolean>(s.c, `the available item ${label}`, `(${menuItem(label)})?.getAttribute('aria-disabled') !== 'true'`, (v) => v, ACTION_WAIT_MS);
     await press(s.c, "Enter");
+  }
+  // A real click with the given modifiers. Then the row has the state `selected`.
+  async function clickRow(s: Session, oid: string, modifiers: number, selected: boolean): Promise<void> {
+    await settle(s.c);
+    const at = await s.c.evaluate<{ x: number; y: number; hit: boolean } | null>(drawnRow(oid));
+    if (at?.hit !== true) throw new Error(`the row ${short(oid)} is not in the shown list: ${js(at)}`);
+    for (const type of ["mousePressed", "mouseReleased"]) await s.c.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1, modifiers });
+    await until<{ selected: boolean } | null>(s.c, `the state of the row ${short(oid)}`, drawnRow(oid), (v) => v?.selected === selected);
+  }
+  // Shift+F10 on the selected rows.
+  async function severalMenu(s: Session, count: number): Promise<void> {
+    await until<boolean>(s.c, "the focus on the History list", `document.activeElement === ${list}`, (v) => v);
+    await press(s.c, "F10", MOD.Shift);
+    await until<string | null>(s.c, "the menu of the selection", `(${MENU})?.getAttribute('aria-label') ?? null`, (v) => v === SEVERAL_MENU(count));
+  }
+  // The confirmation of `oids`, oldest first. Cancel has the first focus.
+  async function pickSeveral(s: Session, oids: string[]): Promise<void> {
+    await menuTo(s, SEVERAL_ITEM(oids.length));
+    const title = SEVERAL_TITLE(oids.length);
+    await until<boolean>(s.c, "the review of the commits", reviewed(title, PICK_BUTTON), (v) => v, ACTION_WAIT_MS);
+    expect(await s.c.evaluate<boolean>(`(${popover(title)}).textContent.includes(${js(SEVERAL_ORDER(oids))})`)).toBe(true);
+    await until<string | null>(s.c, "the DOM focus on Cancel", `(document.activeElement?.closest('[data-slot=popover-content]') ? document.activeElement.textContent.trim() : null)`, (v) => v === "Cancel");
+    await focusButton(s, popover(title), PICK_BUTTON);
+    await press(s.c, "Enter");
+  }
+  // Selects p1 to p3 with Shift, picks them, and stops at the conflict of p2.
+  async function stopAtConflict(s: Session, w: ReturnType<typeof buildPicks>): Promise<void> {
+    await clickRow(s, w.p3, 0, true);
+    await clickRow(s, w.p1, MOD.Shift, true);
+    await severalMenu(s, 3);
+    await pickSeveral(s, [w.p1, w.p2, w.p3]);
+    await outcome(s, PICK_CONFLICT);
+    await until<string[]>(s.c, "the actions of the stop", bandButtons, (v) => js(v) === js(["Resolve conflicts", `${ABORT_PICK}…`, "Skip commit"]), ACTION_WAIT_MS);
+    expect(g(w.repo, ["rev-parse", "--verify", "CHERRY_PICK_HEAD"]).trim()).toBe(w.p2);
+  }
+  const bandGone = (s: Session) => until<boolean>(s.c, "the end of the band row", `${BAND_ROW} === null`, (v) => v, ACTION_WAIT_MS);
+  // The interactive rebase editor on `base`. The focus goes to its list.
+  async function openEditor(s: Session, base: string, rows: [string, string][]): Promise<void> {
+    await toItem(s, base, ITEM_REBASE);
+    await todoIs(s, rows);
+    await until<boolean>(s.c, "the focus on the todo list", `document.activeElement === ${TODO}`, (v) => v);
+  }
+  const todoIs = (s: Session, rows: [string, string][]) => until<[string, string][]>(s.c, "the todo rows", todoRows, (v) => js(v) === js(rows), ACTION_WAIT_MS);
+  // Enter on a Reword row moves the focus to its message field. The text replaces the shown message.
+  async function reword(s: Session, oid: string, text: string): Promise<void> {
+    await press(s.c, "Enter");
+    const field = `([...document.querySelectorAll('textarea')].find((e) => e.labels[0]?.textContent === ${js(`Message of ${short(oid)}`)}) ?? null)`;
+    await until<boolean>(s.c, "the focus on the message field", `${field} !== null && document.activeElement === ${field}`, (v) => v);
+    await s.c.evaluate(`${field}.select(); true`);
+    await s.c.send("Input.insertText", { text });
+    await until<string>(s.c, "the typed message", `${field}.value`, (v) => v === text);
   }
   async function focusButton(s: Session, scope: string, text: string): Promise<void> {
     const button = buttonIn(scope, text);
@@ -390,11 +528,12 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
       try {
         const place = async (path: string) => {
           await settle(s.c);
-          const geometry = await s.c.evaluate<{ menu: { left: number; right: number; top: number; bottom: number }; window: { width: number; height: number }; inside: boolean; items: { label: string | null; inside: boolean }[] }>(
-            `(() => { ${INSIDE_WINDOW} const within = (a, b) => a.top >= b.top && a.bottom <= b.bottom; const m = ${MENU}; const b = m.getBoundingClientRect(); return { menu: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, window: { width: innerWidth, height: innerHeight }, inside: inside(b), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => (i.scrollIntoView({ block: 'center' }), { label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) && within(i.getBoundingClientRect(), m.getBoundingClientRect()) })) }; })()`,
+          const geometry = await s.c.evaluate<{ overflowY: string; menu: { left: number; right: number; top: number; bottom: number }; window: { width: number; height: number }; inside: boolean; items: { label: string | null; inside: boolean }[] }>(
+            `(() => { ${INSIDE_WINDOW} const within = (a, b) => a.top >= b.top && a.bottom <= b.bottom; const m = ${MENU}; const b = m.getBoundingClientRect(); return { overflowY: getComputedStyle(m).overflowY, menu: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, window: { width: innerWidth, height: innerHeight }, inside: inside(b), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => (i.scrollIntoView({ block: 'center' }), { label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) && within(i.getBoundingClientRect(), m.getBoundingClientRect()) })) }; })()`,
           );
           console.log(`GEOMETRY ${TASK}: ${path} ${js(geometry)}`);
-          expect({ path, inside: geometry.inside, outside: geometry.items.filter((i) => !i.inside).map((i) => i.label) }).toEqual({ path, inside: true, outside: [] });
+          // `scrollIntoView` also scrolls a menu that the user cannot scroll.
+          expect({ path, overflowY: geometry.overflowY, inside: geometry.inside, outside: geometry.items.filter((i) => !i.inside).map((i) => i.label) }).toEqual({ path, overflowY: "auto", inside: true, outside: [] });
         };
         const names = async (oid: string, path: string) => {
           await uia(s.app.pid, MENU_NAME(oid), undefined, () => {});
@@ -482,7 +621,7 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
         const label = (item: string) => `(${menuItem(item)})?.querySelector('[data-slot=menu-label]')`;
         for (const scheme of ["dark", "light", "forced"] as const) {
           await emulate(s.c, scheme);
-          expect({ scheme, unnamed: await unnamed(s.c, MENU) }).toEqual({ scheme, unnamed: [] });
+          expect({ scheme, overflowY: await s.c.evaluate<string>(`getComputedStyle(${MENU}).overflowY`), unnamed: await unnamed(s.c, MENU) }).toEqual({ scheme, overflowY: "auto", unnamed: [] });
           expect({ scheme, focus: focusVisible(await s.c.poll(FOCUS_STYLE, focusVisible, KEY_WAIT_MS)) }).toEqual({ scheme, focus: true });
           // The menu scrolls in a small window, and the capture holds only the shown items.
           // `nearest` can stop a part of a pixel before the edge at 125 % scaling, so both cases use `center`.
@@ -618,6 +757,265 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
       }
     },
     caseTimeout(80),
+  );
+
+  // ---- Feature 017 FR-051: several commits ----
+
+  test.skipIf(reason !== null)(
+    "017 FR-051: a click, Shift+click, and Ctrl+click select three commits; their menu keeps only Cherry-pick and Copy available; the pick gives the commits of Git's own command, oldest first",
+    async () => {
+      const w = buildPicks("t38-several", false);
+      const copy = oracle(w);
+      g(copy, ["cherry-pick", w.p1, w.p3, w.p4]);
+      const s = await session("several", w);
+      try {
+        await clickRow(s, w.p3, 0, true);
+        await clickRow(s, w.p1, MOD.Shift, true);
+        await clickRow(s, w.p2, MOD.Ctrl, false);
+        await clickRow(s, w.p4, MOD.Ctrl, true);
+        await severalMenu(s, 3);
+        const renamed: Record<string, string> = { [ITEM_PICK]: SEVERAL_ITEM(3), [ITEM_COPY]: SEVERAL_COPY };
+        expect(await s.c.evaluate<string[][]>(GROUP_LABELS)).toEqual(GROUPS.map((group) => group.map((label) => renamed[label] ?? label)));
+        const facts = await s.c.evaluate<{ label: string; reason: string | null; off: boolean }[]>(`[...(${MENU}).querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]').textContent, reason: i.querySelector('[data-slot=menu-reason]')?.textContent ?? null, off: i.getAttribute('aria-disabled') === 'true' }))`);
+        expect(facts).toEqual(GROUPS.flat().map((label) => (label in renamed ? { label: renamed[label]!, reason: null, off: false } : { label, reason: SELECT_ONE, off: true })));
+        await pickSeveral(s, [w.p1, w.p3, w.p4]);
+        await outcome(s, "Cherry-picked 3 commits.");
+        expect(line(w.repo, w.m1)).toEqual(line(copy, w.m1));
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(40),
+  );
+
+  test.skipIf(reason !== null)(
+    "017: a pick of three commits stops at a conflict, and Skip commit gives the result of git cherry-pick --skip",
+    async () => {
+      const w = buildPicks("t38-skip", true);
+      const copy = oracle(w);
+      g(copy, ["cherry-pick", w.p1, w.p2, w.p3], [1]);
+      g(copy, ["cherry-pick", "--skip"]);
+      const s = await session("skip", w);
+      try {
+        await stopAtConflict(s, w);
+        await focusButton(s, BAND_ROW, "Skip commit");
+        await press(s.c, "Enter");
+        await waitRepo("the end of the cherry-pick", () => !gitFile(w.repo, "CHERRY_PICK_HEAD") && !gitFile(w.repo, "sequencer"));
+        await bandGone(s);
+        expect(messages(w.repo, w.m1)).toEqual(["p3", "p1"]);
+        expect(line(w.repo, w.m1)).toEqual(line(copy, w.m1));
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(40),
+  );
+
+  test.skipIf(reason !== null)(
+    "017: Abort of a stopped pick with an own ignored file in the way asks with Cancel focused; Cancel keeps the file; Abort gives the result of git cherry-pick --abort",
+    async () => {
+      const w = buildPicks("t38-abort", true);
+      const s = await session("abort", w);
+      try {
+        await stopAtConflict(s, w);
+        // p1 removed the tracked u.txt, so this file is the user's own. The abort restores the tracked one.
+        appendFileSync(join(w.repo, ".git", "info", "exclude"), "\nu.txt\n");
+        writeFileSync(join(w.repo, "u.txt"), "mine\n");
+        const stopped = line(w.repo, w.m1);
+        const copy = oracle(w);
+        g(copy, ["cherry-pick", "--abort"]);
+        const dialog = dialogWith("Abort the cherry-pick");
+        const ask = async () => {
+          await focusButton(s, BAND_ROW, `${ABORT_PICK}…`);
+          await press(s.c, "Enter");
+          await until<boolean>(s.c, "the abort question with the ignored file", `(${dialog})?.textContent.includes(${js(ABORT_IGNORED)}) === true`, (v) => v, ACTION_WAIT_MS);
+          await until<boolean>(s.c, "the DOM focus on Cancel", `document.activeElement === ${buttonIn(dialog, "Cancel")}`, (v) => v);
+        };
+        await ask();
+        await uiaFocusOnCancel(s.app.pid, "Abort question", ABORT_PICK);
+        await press(s.c, "Enter");
+        await until<boolean>(s.c, "the closed question", nothingOpen, (v) => v);
+        expect({ line: line(w.repo, w.m1), own: readFileSync(join(w.repo, "u.txt"), "utf8"), at: g(w.repo, ["rev-parse", "CHERRY_PICK_HEAD"]).trim() }).toEqual({ line: stopped, own: "mine\n", at: w.p2 });
+        await ask();
+        await focusButton(s, dialog, ABORT_PICK);
+        await press(s.c, "Enter");
+        await waitRepo("the abort", () => !gitFile(w.repo, "CHERRY_PICK_HEAD") && !gitFile(w.repo, "sequencer") && rev(w.repo, "HEAD") === w.m1);
+        await bandGone(s);
+        expect({ line: line(w.repo, w.base), u: readFileSync(join(w.repo, "u.txt"), "utf8") }).toEqual({ line: line(copy, w.base), u: readFileSync(join(copy, "u.txt"), "utf8") });
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(50),
+  );
+
+  // ---- Feature 023: interactive rebase, and feature 021 Autosquash ----
+
+  test.skipIf(reason !== null)(
+    "023 by keyboard: a changed list asks before it closes; reorder, squash, reword, and edit; the stop; Continue; the log and the tree in Git",
+    async () => {
+      const w = buildLine("t38-rebase", ["A", "B", "C", "D"]);
+      const [a, b, c, d] = w.oids as [string, string, string, string];
+      const picks = w.oids.map((oid): [string, string] => [oid, "pick"]);
+      const before = line(w.repo, w.base);
+      const s = await session("rebase", w);
+      try {
+        await openEditor(s, w.base, picks);
+        await press(s.c, "Home");
+        await press(s.c, "ArrowDown", MOD.Alt);
+        const moved: [string, string][] = [[b, "pick"], [a, "pick"], [c, "pick"], [d, "pick"]];
+        await todoIs(s, moved);
+        const question = dialogWith(DISCARD_TITLE);
+        const ask = async () => {
+          await press(s.c, "Escape");
+          await until<boolean>(s.c, "the question with the focus on Cancel", `!!(${question}) && document.activeElement === ${buttonIn(question, "Cancel")}`, (v) => v);
+        };
+        await ask();
+        await press(s.c, "Enter");
+        await until<boolean>(s.c, "the focus back on the todo list", `${nothingOpen} && document.activeElement === ${TODO}`, (v) => v);
+        await todoIs(s, moved);
+        await ask();
+        await focusButton(s, question, "Discard");
+        await press(s.c, "Enter");
+        await until<boolean>(s.c, "the closed editor and the focus on the History list", `${TODO} === null && ${nothingOpen} && document.activeElement === ${list}`, (v) => v);
+        expect({ line: line(w.repo, w.base), tip: rev(w.repo, "HEAD") }).toEqual({ line: before, tip: d });
+
+        // A, B squash, D reword, C edit.
+        await openEditor(s, w.base, picks);
+        await press(s.c, "Home");
+        await press(s.c, "ArrowDown");
+        await press(s.c, "s");
+        await press(s.c, "ArrowDown");
+        await press(s.c, "e");
+        await press(s.c, "ArrowDown");
+        await press(s.c, "ArrowUp", MOD.Alt);
+        await press(s.c, "r");
+        await todoIs(s, [[a, "pick"], [b, "squash"], [d, "reword"], [c, "edit"]]);
+        await reword(s, d, "D reworded");
+        await press(s.c, "Enter", MOD.Ctrl);
+        await until<string>(s.c, "the stop at C", `${BAND_ROW}?.textContent ?? ''`, (v) => v.includes("Stopped to edit ") && v.includes(" C."), ACTION_WAIT_MS);
+        expect({ running: gitFile(w.repo, "rebase-merge"), messages: messages(w.repo, w.base) }).toEqual({ running: true, messages: ["C", "D reworded", "A\n\nB"] });
+        await focusButton(s, BAND_ROW, "Continue");
+        await press(s.c, "Enter");
+        await waitRepo("the end of the rebase", () => !gitFile(w.repo, "rebase-merge"));
+        await outcome(s, REBASE_DONE(d, rev(w.repo, "HEAD")));
+        await bandGone(s);
+        const after = line(w.repo, w.base);
+        expect(messages(w.repo, w.base)).toEqual(["C", "D reworded", "A\n\nB"]);
+        // No commit left the list, so the files and the index stay the same.
+        expect({ symbolic: after.symbolic, index: after.index, status: after.status, tree: g(w.repo, ["rev-parse", "HEAD^{tree}"]) }).toEqual({ symbolic: before.symbolic, index: before.index, status: before.status, tree: g(w.repo, ["rev-parse", `${d}^{tree}`]) });
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(60),
+  );
+
+  test.skipIf(reason !== null)(
+    "Create fixup commit from History makes fixup! of the commit, and Autosquash in the rebase editor folds it into that commit",
+    async () => {
+      const w = buildLine("t38-fixup", ["A", "B"]);
+      const [a, b] = w.oids as [string, string];
+      writeFileSync(join(w.repo, "A.txt"), "A fixed\n");
+      g(w.repo, ["add", "--", "A.txt"]);
+      const s = await session("fixup", w);
+      try {
+        await toItem(s, a, ITEM_FIXUP);
+        await until<string>(s.c, "the target of the fixup", `document.querySelector('[data-view="commit"] [data-slot=target-chip]')?.textContent ?? ''`, (v) => v.includes(`Fixup for ${short(a)} A`), ACTION_WAIT_MS);
+        const commit = `[...document.querySelectorAll('[data-view="commit"] button')].find((e) => (e.getAttribute('aria-label') ?? e.textContent.trim()) === ${js(COMMIT_BUTTON)})`;
+        await until<boolean>(s.c, "the available Commit button", `!!(${commit}) && !(${commit}).disabled && (${commit}).getAttribute('aria-disabled') !== 'true'`, (v) => v, ACTION_WAIT_MS);
+        await focusOn(s.c, commit, "Commit");
+        await press(s.c, "Enter");
+        await waitRepo("the fixup commit", () => rev(w.repo, "HEAD") !== b);
+        const fixup = rev(w.repo, "HEAD");
+        expect(g(w.repo, ["log", "-1", "--format=%s %P"]).trim()).toBe(`fixup! A ${b}`);
+        await uia(s.app.pid, HISTORY_VIEW, ControlType.Button, invoke);
+        await until<string | null>(s.c, "the HEAD row of the fixup", headRow, (v) => v === fixup, ACTION_WAIT_MS);
+        await openEditor(s, w.base, [[a, "pick"], [b, "pick"], [fixup, "pick"]]);
+        // The fixture sets no `rebase.autoSquash`, so the switch starts off.
+        const autosquash = `document.querySelector('[data-slot=rebase-options] [role=switch]')`;
+        expect(await s.c.evaluate<string | null>(`${autosquash}?.getAttribute('aria-checked') ?? null`)).toBe("false");
+        await focusOn(s.c, autosquash, "Autosquash");
+        await press(s.c, "Enter");
+        await todoIs(s, [[a, "pick"], [fixup, "fixup"], [b, "pick"]]);
+        await press(s.c, "Enter", MOD.Ctrl);
+        await waitRepo("the rebased branch", () => !gitFile(w.repo, "rebase-merge") && rev(w.repo, "HEAD") !== fixup);
+        await outcome(s, REBASE_DONE(fixup, rev(w.repo, "HEAD")));
+        expect({ messages: messages(w.repo, w.base), a: g(w.repo, ["show", "HEAD~1:A.txt"]), tree: g(w.repo, ["rev-parse", "HEAD^{tree}"]), status: g(w.repo, ["status", "--porcelain"]) }).toEqual({ messages: ["B", "A"], a: "A fixed\n", tree: g(w.repo, ["rev-parse", `${fixup}^{tree}`]), status: "" });
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(50),
+  );
+
+  test.skipIf(reason !== null)(
+    "023: a hook that refuses a reword shows its output in the band; after a commit outside Arbareto the band shows its three lines without a scroll",
+    async () => {
+      const w = buildLine("t38-missing", ["A", "B"]);
+      const [a, b] = w.oids as [string, string];
+      const block = join(w.repo, ".git", "block");
+      writeFileSync(join(w.repo, ".git", "hooks", "pre-commit"), "#!/bin/sh\nif [ -f .git/block ]; then echo 'refused by the hook' >&2; exit 1; fi\n");
+      writeFileSync(block, "");
+      const s = await session("missing", w);
+      try {
+        await openEditor(s, w.base, [[a, "pick"], [b, "pick"]]);
+        await press(s.c, "Home");
+        await press(s.c, "r");
+        await todoIs(s, [[a, "reword"], [b, "pick"]]);
+        await reword(s, a, "A reworded");
+        await press(s.c, "Enter", MOD.Ctrl);
+        await uia(s.app.pid, TRUST_MAIN, undefined, () => {});
+        await uia(s.app.pid, TRUST, ControlType.Button, invoke);
+        await until<string>(s.c, "the hook output in the band", `${BAND_ROW}?.querySelector('pre[aria-label="Git output"]')?.textContent ?? ''`, (v) => v.includes("refused by the hook"), ACTION_WAIT_MS);
+        expect(gitFile(w.repo, "rebase-merge")).toBe(true);
+        rmSync(block);
+        g(w.repo, ["commit", "-q", "--allow-empty", "-m", "mine"]);
+        await press(s.c, "F5");
+        await until<boolean>(s.c, "the missing-message line", `[...(${BAND_ROW}?.children ?? [])].some((e) => e.textContent === ${js(MISSING(a))})`, (v) => v, ACTION_WAIT_MS);
+        await settle(s.c);
+        // The sentence, the actions, and the missing-message line lie in the shown part of the band.
+        const band = await s.c.evaluate<{ profile: string | null; scrollTop: number; lines: { text: string; shown: boolean }[] }>(`(() => {
+          const box = document.querySelector('[data-slot=notice-band]');
+          const area = box.getBoundingClientRect();
+          const row = ${BAND_ROW};
+          const at = [...row.children].findIndex((e) => e.textContent === ${js(MISSING(a))});
+          return { profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, scrollTop: box.scrollTop, lines: [...row.children].slice(at - 2, at + 1).map((e) => { const b = e.getBoundingClientRect(); return { text: e.textContent, shown: b.height > 0 && b.top >= area.top - 1 && b.bottom <= area.bottom + 1 && b.bottom <= innerHeight + 1 }; }) };
+        })()`);
+        console.log(`GEOMETRY ${TASK}: band ${js(band)}`);
+        expect({ scrollTop: band.scrollTop, shown: band.lines.map((l) => l.shown), actions: band.lines[1]?.text.includes("Continue"), last: band.lines[2]?.text }).toEqual({ scrollTop: 0, shown: [true, true, true], actions: true, last: MISSING(a) });
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(50),
+  );
+
+  // ---- Feature 018: Create pull request ----
+
+  // The case never chooses the item: with a known default branch it opens the browser.
+  test.skipIf(reason !== null)(
+    "018: Create pull request is in the Repository menu; without a known default branch it is unavailable and names the push remote and the command",
+    async () => {
+      const w = buildLine("t38-pull-request", ["A"]);
+      g(w.repo, ["remote", "add", "origin", "https://github.com/o/r.git"]);
+      g(w.repo, ["update-ref", "refs/remotes/origin/main", "main"]);
+      g(w.repo, ["switch", "-q", "-c", "topic"]);
+      g(w.repo, ["update-ref", "refs/remotes/origin/topic", "topic"]);
+      g(w.repo, ["config", "branch.topic.remote", "origin"]);
+      g(w.repo, ["config", "branch.topic.merge", "refs/heads/topic"]);
+      const s = await session("pull-request", w);
+      try {
+        await uia(s.app.pid, "Repository", ControlType.MenuItem, expand);
+        const item = `[...document.querySelectorAll('[role=menuitem]')].find((i) => i.textContent.trim() === 'Create pull request')`;
+        await until<string | null>(s.c, "the refusal of Create pull request", `document.getElementById((${item})?.getAttribute('aria-describedby') ?? '')?.textContent ?? null`, (v) => v === NO_DEFAULT_BRANCH, ACTION_WAIT_MS);
+        expect(await s.c.evaluate<string | null>(`(${item}).getAttribute('aria-disabled')`)).toBe("true");
+        await uia(s.app.pid, "Create pull request", ControlType.MenuItem, (e) => expect(isEnabled(e)).toBe(false));
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(12),
   );
 });
 

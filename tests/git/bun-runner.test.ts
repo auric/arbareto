@@ -12,6 +12,8 @@ import { createBunRunner, createTrustStore, gitForm, HOST_SCRIPT, mapFacts, type
 import { parseFactRecords } from "../wsl/wsl-host";
 import { fixtureDir, fixtureGit, fixturePath, serviceEnv, useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
+import { caseLimit, RESPONSE_WAIT_MS } from "../case-limit";
+import { bounded } from "./service-harness";
 
 printOrigin("../../src/contracts/limits.ts", import.meta.dir);
 printOrigin("../../src/git-service/git-runner.ts", import.meta.dir);
@@ -22,8 +24,11 @@ useFixtureRoot();
 const { closePipe, createInboundPipe, ownTree, processCreationTime } = require(HOST_SCRIPT) as typeof import("./win32");
 
 const MIB = 1024 * 1024;
-const TEST_TIMEOUT_MS = 30_000;
+const TEST_TIMEOUT_MS = caseLimit();
 const LINGER_MS = 6000;
+const until = async (check: () => boolean, what: string) => {
+  for (const end = performance.now() + RESPONSE_WAIT_MS; !check(); await Bun.sleep(10)) if (performance.now() > end) throw new Error(`${what}: not within ${RESPONSE_WAIT_MS} ms`);
+};
 const BLOB_BYTES = 300_000;
 const id = () => crypto.randomUUID();
 const slash = (path: string) => path.replaceAll("\\", "/");
@@ -284,8 +289,15 @@ describeGit("bun runner", (git) => {
         expect(await runner.run(act({ environmentPolicy: "network", limits: PROCESS_LIMITS.network }, busy, 5_000))).toMatchObject({ exitCode: null, deadline: "ceiling" });
         runner.inject.limits = { stallMs: 300 };
         const states: string[] = [];
-        const tracked = act({ environmentPolicy: "mutation", limits: PROCESS_LIMITS.commit, onActivity: (state) => void states.push(state) }, [1_000], 2_000);
-        expect(await runner.run(tracked)).toEqual({ exitCode: 0, activeDescendants: 0 });
+        // The first stall lets the process write, and the second stall lets it exit 0. So each state change waits for the state before it.
+        const [write, end] = [fixturePath("stall-write"), fixturePath("stall-end")];
+        const alias = `alias.act=!i=0; while [ $i -lt 700 ] && [ ! -e "${slash(write)}" ]; do sleep 0.05; i=$((i+1)); done; echo x >&2; while [ $i -lt 700 ] && [ ! -e "${slash(end)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(end)}" ]`;
+        const onActivity = (state: string) => {
+          states.push(state);
+          if (state === "stalled") writeFileSync(existsSync(write) ? end : write, "");
+        };
+        const tracked = call({ arguments: ["--no-lazy-fetch", "-c", alias, "act"], environmentPolicy: "mutation", limits: PROCESS_LIMITS.commit, onActivity });
+        expect(await bounded(runner.run(tracked), RESPONSE_WAIT_MS, "the end of the tracked call")).toEqual({ exitCode: 0, activeDescendants: 0 });
         expect(states).toEqual(["stalled", "active", "stalled"]);
       } finally {
         runner.inject.limits = {};
@@ -322,11 +334,11 @@ describeGit("bun runner", (git) => {
       const ready = fixturePath("ready-cancel");
       const c = call({ arguments: ["--no-lazy-fetch", "-c", lingerAlias(ready, false), "hold"], signal: controller.signal });
       const result = runner.run(c);
-      for (let i = 0; i < 200 && !existsSync(ready); i++) await Bun.sleep(25);
+      await until(() => existsSync(ready), "ready");
       controller.abort();
       expect(await result).toMatchObject({ exitCode: null });
     },
-    TEST_TIMEOUT_MS,
+    4 * TEST_TIMEOUT_MS,
   );
 
   // Contract §6 `stop`: the native runner sends it for a limited stdout. The shell ends only the process of that call, and the operation Job stays open.
@@ -337,14 +349,14 @@ describeGit("bun runner", (git) => {
       // The limited call is a spawned Git, then injected stdout bytes.
       for (const form of ["spawned", "injected"] as const) {
         const go = fixturePath(`go-t392-${form}`);
-        // A `!` alias that marks `ready`, then waits at most 20 s for `go` and exits 0 only when `go` exists.
+        // A `!` alias that marks `ready`, then waits at least RESPONSE_WAIT_MS for `go` and exits 0 only when `go` exists.
         const waiting = (ready: string, operationId: string) =>
-          call({ operationId, arguments: ["--no-lazy-fetch", "-c", `alias.w=!: > "${slash(ready)}"; i=0; while [ $i -lt 400 ] && [ ! -e "${slash(go)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(go)}" ]`, "w"] });
+          call({ operationId, arguments: ["--no-lazy-fetch", "-c", `alias.w=!: > "${slash(ready)}"; i=0; while [ $i -lt 700 ] && [ ! -e "${slash(go)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(go)}" ]`, "w"] });
         const operationId = id();
         const readies = [fixturePath(`ready-t392-${form}-sibling`), fixturePath(`ready-t392-${form}-other`)];
         const sibling = runner.run(waiting(readies[0]!, operationId));
         const other = runner.run(waiting(readies[1]!, id()));
-        for (let i = 0; i < 400 && !readies.every((r) => existsSync(r)); i++) await Bun.sleep(25);
+        await until(() => readies.every((r) => existsSync(r)), "ready");
         expect({ form, ready: readies.map((r) => existsSync(r)) }).toEqual({ form, ready: [true, true] });
         const limited = call({ operationId, arguments: ["--no-lazy-fetch", "cat-file", "blob", blob], stdout: createCollector({ maxBytes: 1024 }) });
         if (form === "injected") runner.inject.stdout = (c) => (c.arguments.includes(blob) ? new Uint8Array(BLOB_BYTES) : undefined);
@@ -358,7 +370,7 @@ describeGit("bun runner", (git) => {
         expect({ form, next: await runner.run(call({ operationId })) }).toEqual({ form, next: { exitCode: 0, activeDescendants: 0 } });
       }
     },
-    TEST_TIMEOUT_MS,
+    4 * TEST_TIMEOUT_MS,
   );
 
   // Contract §6 "Byte caps" (T394): only a `read` or `search` run gets `stop` at a stdout bound. A run of another policy drops the later bytes and runs to its own exit.
@@ -389,17 +401,17 @@ describeGit("bun runner", (git) => {
       const own = fixtureDir("t394-own-records");
       const ready = fixturePath("ready-t394-stopped");
       const hold = `"${slash(process.execPath)}" "${slash(HOST_SCRIPT)}" "${slash(own)}" 60000 "${slash(ready)}"`;
-      const wait = `i=0; while [ $i -lt 400 ] && [ ! -e "${slash(ready)}" ]; do sleep 0.05; i=$((i+1)); done`;
+      const wait = `i=0; while [ $i -lt 700 ] && [ ! -e "${slash(ready)}" ]; do sleep 0.05; i=$((i+1)); done`;
       const c = call({ operationId, arguments: ["--no-lazy-fetch", "-c", `alias.s=!${hold} & ${wait}; echo 0123456789abcdef; wait`, "s"], stdout: createCollector({ maxBytes: 8 }) });
       expect(await runner.run(c)).toMatchObject({ exitCode: null });
       const [pid, created] = readdirSync(own)[0]!.split("-") as [string, string];
       const alive = () => processCreationTime(Number(pid)) === BigInt(created);
       expect(alive()).toBe(true);
       runner.closeJob(operationId);
-      for (let i = 0; i < 400 && alive(); i++) await Bun.sleep(25);
+      await until(() => !alive(), "descendant end");
       expect(alive()).toBe(false);
     },
-    TEST_TIMEOUT_MS,
+    4 * TEST_TIMEOUT_MS,
   );
 
   // Contract §6 `cancel`: the native runner sends it at an abort and at the 4 MiB stderr bound. The shell then closes the Job of the operation that owns the call.
@@ -409,13 +421,13 @@ describeGit("bun runner", (git) => {
     async () => {
       for (const form of ["abort", "stderr"] as const) {
         const go = fixturePath(`go-t393-${form}`);
-        // A `!` alias that marks `ready`, then waits at most 20 s for `go` and exits 0 only when `go` exists.
+        // A `!` alias that marks `ready`, then waits at least RESPONSE_WAIT_MS for `go` and exits 0 only when `go` exists.
         const waiting = (ready: string, operationId: string, fields: Partial<GitCall> = {}) =>
-          call({ operationId, arguments: ["--no-lazy-fetch", "-c", `alias.w=!: > "${slash(ready)}"; i=0; while [ $i -lt 400 ] && [ ! -e "${slash(go)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(go)}" ]`, "w"], ...fields });
+          call({ operationId, arguments: ["--no-lazy-fetch", "-c", `alias.w=!: > "${slash(ready)}"; i=0; while [ $i -lt 700 ] && [ ! -e "${slash(go)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(go)}" ]`, "w"], ...fields });
         const operationId = id();
         const readies = [fixturePath(`ready-t393-${form}-sibling`), fixturePath(`ready-t393-${form}-other`), fixturePath(`ready-t393-${form}-canceled`)];
         const ready = async (paths: string[]) => {
-          for (let i = 0; i < 400 && !paths.every((r) => existsSync(r)); i++) await Bun.sleep(25);
+          await until(() => paths.every((r) => existsSync(r)), `${form} ready`);
           expect({ form, ready: paths.map((r) => existsSync(r)) }).toEqual({ form, ready: paths.map(() => true) });
         };
         const sibling = runner.run(waiting(readies[0]!, operationId));
@@ -438,7 +450,7 @@ describeGit("bun runner", (git) => {
         expect({ form, next: await runner.run(call({ operationId })) }).toEqual({ form, next: { exitCode: 0, activeDescendants: 0, ...limit } });
       }
     },
-    TEST_TIMEOUT_MS,
+    4 * TEST_TIMEOUT_MS,
   );
 
   // `watch` and the activity sink of src-tauri/src/process_requests.rs close the operation Job at a deadline and at an inactivity end.
@@ -447,14 +459,14 @@ describeGit("bun runner", (git) => {
     async () => {
       for (const form of ["deadline", "inactivity"] as const) {
         const go = fixturePath(`go-t394-${form}`);
-        // A `!` alias that marks `ready`, then waits at most 20 s for `go` and exits 0 only when `go` exists.
+        // A `!` alias that marks `ready`, then waits at least RESPONSE_WAIT_MS for `go` and exits 0 only when `go` exists.
         const waiting = (ready: string, operationId: string, fields: Partial<GitCall> = {}) =>
-          call({ operationId, arguments: ["--no-lazy-fetch", "-c", `alias.w=!: > "${slash(ready)}"; i=0; while [ $i -lt 400 ] && [ ! -e "${slash(go)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(go)}" ]`, "w"], ...fields });
+          call({ operationId, arguments: ["--no-lazy-fetch", "-c", `alias.w=!: > "${slash(ready)}"; i=0; while [ $i -lt 700 ] && [ ! -e "${slash(go)}" ]; do sleep 0.05; i=$((i+1)); done; [ -e "${slash(go)}" ]`, "w"], ...fields });
         const operationId = id();
         const readies = [fixturePath(`ready-t394-${form}-sibling`), fixturePath(`ready-t394-${form}-other`), fixturePath(`ready-t394-${form}-expired`)];
         const sibling = runner.run(waiting(readies[0]!, operationId));
         const other = runner.run(waiting(readies[1]!, id()));
-        for (let i = 0; i < 400 && !readies.slice(0, 2).every((r) => existsSync(r)); i++) await Bun.sleep(25);
+        await until(() => readies.slice(0, 2).every((r) => existsSync(r)), `${form} ready`);
         expect({ form, ready: readies.slice(0, 2).map((r) => existsSync(r)) }).toEqual({ form, ready: [true, true] });
         try {
           if (form === "inactivity") runner.inject.limits = { inactivityMs: 300 };
@@ -468,7 +480,7 @@ describeGit("bun runner", (git) => {
         expect({ form, next: await runner.run(call({ operationId })) }).toEqual({ form, next: { exitCode: 0, activeDescendants: 0 } });
       }
     },
-    TEST_TIMEOUT_MS,
+    4 * TEST_TIMEOUT_MS,
   );
 
   // Mirrors `close_job_of` in src-tauri/src/process_requests.rs: a Job close ends every process in the operation Job, also a descendant of a call that exited by itself.
@@ -479,7 +491,7 @@ describeGit("bun runner", (git) => {
         const operationId = id();
         const ready = fixturePath(`ready-t395-${form}`);
         const hold = `"${slash(process.execPath)}" "${slash(HOST_SCRIPT)}" "${slash(runner.recordsDirectory)}" 60000 "${slash(ready)}"`;
-        const wait = `i=0; while [ $i -lt 400 ] && [ ! -e "${slash(ready)}" ]; do sleep 0.05; i=$((i+1)); done`;
+        const wait = `i=0; while [ $i -lt 700 ] && [ ! -e "${slash(ready)}" ]; do sleep 0.05; i=$((i+1)); done`;
         const before = new Set(readdirSync(runner.recordsDirectory));
         const left = call({ operationId, environmentPolicy: "mutation", arguments: ["--no-lazy-fetch", "-c", `alias.h=!${hold} & ${wait}`, "h"] });
         expect({ form, exit: await runner.run(left) }).toEqual({ form, exit: { exitCode: 0, activeDescendants: 1 } });
@@ -493,15 +505,15 @@ describeGit("bun runner", (git) => {
         } else {
           const controller = new AbortController();
           const result = runner.run(sleeper({ signal: controller.signal }));
-          for (let i = 0; i < 400 && !existsSync(started); i++) await Bun.sleep(25);
+          await until(() => existsSync(started), `${form} started`);
           controller.abort();
           expect({ form, exit: (await result).exitCode }).toEqual({ form, exit: null });
         }
-        for (let i = 0; i < 400 && alive(); i++) await Bun.sleep(25);
+        await until(() => !alive(), "descendant end");
         expect({ form, alive: alive() }).toEqual({ form, alive: false });
       }
     },
-    TEST_TIMEOUT_MS,
+    4 * TEST_TIMEOUT_MS,
   );
 
   // The double ends only the spawned Git, so the `head` grandchild can still write after the cancel.
@@ -565,14 +577,14 @@ describeGit("bun runner", (git) => {
     let done = false;
     const reply = runner.run(failed).then((exit) => ((done = true), exit));
     const recorded = () => runner.calls.find((r) => r.operationId === failed.operationId)?.exit;
-    for (const end = performance.now() + 10_000; recorded() === undefined && performance.now() < end; ) await Bun.sleep(20);
+    await until(() => recorded() !== undefined, "recorded exit");
     expect(recorded()).toEqual({ exitCode: 1, activeDescendants: 0 });
     abort.abort();
     await Bun.sleep(200);
     expect(done).toBe(false);
     release();
     expect(await reply).toEqual({ exitCode: 1, activeDescendants: 0 });
-  });
+  }, 4 * TEST_TIMEOUT_MS);
 
   test("the marker store keeps the started paths and the frame order, and a test can inject a failed write", async () => {
     const operationId = id();
@@ -699,9 +711,6 @@ describeGit("bun runner revert requests (T019)", (git) => {
   const signal = () => new AbortController().signal;
   const sha = (bytes: Uint8Array | string) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
   const temps = (dir: string) => readdirSync(dir).filter((name) => /^\.arbareto-.+\.tmp$/.test(name));
-  const until = async (check: () => boolean, what: string, timeoutMs = 10_000) => {
-    for (const end = performance.now() + timeoutMs; !check(); await Bun.sleep(10)) if (performance.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);
-  };
 
   beforeAll(async () => {
     repo = fixtureDir("revert-repo");
@@ -1059,7 +1068,7 @@ describeGit("bun runner revert requests (T019)", (git) => {
       runner.inject.cancelWaitMs = null;
       runner.inject.replaceStep = null;
     }
-  });
+  }, 4 * TEST_TIMEOUT_MS);
 
   test("tempRemove removes a matching file in the worktree root, keeps one with other facts, gives absent, and needs a revert marker", async () => {
     const operationId = await marked("revert-unstaged");

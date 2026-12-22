@@ -12,7 +12,8 @@ use serde_json::Value;
 use crate::close::Mutation;
 use crate::process_requests::{Code, path};
 use crate::settings::{
-    BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, TRUST_RECORD_BYTES, utc_time,
+    BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, FontRefusal, Fonts, TRUST_RECORD_BYTES,
+    utc_time,
 };
 use crate::wsl::WslIdentity;
 
@@ -161,6 +162,8 @@ pub fn native_first(
                 (u64::from(BACKGROUND_MINUTES_MIN)..=u64::from(BACKGROUND_MINUTES_MAX))
                     .contains(&minutes)
             }),
+        // Feature 018 contract Δ3: typify drops the integer range of both sizes. `setFonts` answers a refused name with its reason.
+        Some("setFonts") => Fonts::parse(payload) != Err(FontRefusal::Form),
         // Feature 006 data-model §8: typify drops the item bound and the repeat rule of `languages`.
         Some("setSpelling") => payload["languages"].as_array().is_some_and(|ids| {
             ids.len() <= SPELLING_LANGUAGES
@@ -878,6 +881,13 @@ pub mod reply {
             sha256: target.map(|bytes| field(&hex(&sha256(bytes)))),
             target_bytes: target.map(|bytes| field(&encode_base64(bytes))),
         }
+    }
+
+    /// Feature 023 contract Δ6: the written plan with its Linux folder. `None`: the schema refuses the text.
+    pub fn wsl_written(folder: &str) -> Option<p::WslFilesResultsResultsItem> {
+        Some(p::WslFilesResultsResultsItem::Written {
+            folder: folder.parse().ok()?,
+        })
     }
 
     /// A `digest` file: its SHA-256, or the bound name above the bound.
@@ -2139,9 +2149,10 @@ mod tests {
         // A `skipped` entry with a helper `value` and a refused `value: null` add 2 `event` vectors (orchestrator default 2026-12-14).
         // Feature 018 T011 adds 3 vectors of the terminal and the tool settings (contract Δ2, Δ3).
         // Feature 003 T102 adds 2 `native-first-envelope` vectors for `chooseCloneParent` (contract Δ3).
+        // Feature 018 T031 adds 2 `native-first-envelope` vectors for `setFonts` (contract Δ3).
         assert_eq!(
             checked,
-            if cfg!(windows) { 336 } else { 331 },
+            if cfg!(windows) { 338 } else { 333 },
             "shell-read vectors"
         );
     }

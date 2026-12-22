@@ -678,7 +678,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     openMenu,
     /** Reads the branches again, such as when the list opens. */
     refresh: () => workbench.readBranches(),
-    /** A sidebar row or a history label by its 002 kind and short name. Without entries, it states why it does nothing. After a failed read with no newer read pending, it also reads the branches again. A ref outside the newest `readBranches` result does nothing. */
+    /** A sidebar row or a history label by its 002 kind and short name. Without entries, it states why it does nothing. After a failed read with no newer read pending, it also reads the branches again. The same holds for a ref outside the newest entries, such as a row of an older ref list. */
     onRef(kind: "branch" | "remote", name: string, action: "menu" | "confirm" | ScopedAction, anchor: HTMLElement, byKey = false) {
       if (entries === null) {
         if (failure === null || workbench.branchesPending()) return onNotice(T.branchesLoading);
@@ -686,7 +686,11 @@ export function useBranchActions(options: BranchActionsOptions) {
         return onNotice(failure);
       }
       const entry = entryOf(`${kind === "branch" ? "refs/heads/" : "refs/remotes/"}${name}`);
-      if (entry === null) return;
+      if (entry === null) {
+        if (workbench.branchesPending()) return onNotice(T.branchesLoading);
+        workbench.readBranches();
+        return onNotice(T.notListed(name));
+      }
       if (action === "menu") openMenu(entry, anchor, byKey);
       else if (action === "confirm") startSwitch(entry, anchor, true);
       else act(entry, action, anchor);

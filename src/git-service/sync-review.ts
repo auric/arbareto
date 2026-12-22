@@ -15,7 +15,7 @@ import { redactUrlUserInfo } from "../contracts/submodules";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import type { Approvals } from "./approvals";
 import { batchCommandArgs, indexEntryArgs, isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
-import { createCollector, firstEnd, isChannelPath, isDeadlineStop, settleSteps } from "./git-runner";
+import { createCollector, firstEnd, isChannelPath, isDeadlineStop, settleSteps, type GitRunner, type WslRunner } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
@@ -36,7 +36,7 @@ import { parseTrackedStatus, statusRecords, unstagedRecords } from "./workbench-
 
 // Feature 010 plan.md D6: the sync reads also take the marker facts of the reader, for the `sequence` refusal.
 // Feature 023 plan.md D5: `rebasePlans` is `<launch directory>/rebase-plans`.
-export type SyncContext = ObserveContext & { reader: Pick<WorkspaceReader, "operationState" | "markers">; rebasePlans?: string };
+export type SyncContext = ObserveContext & { runner: GitRunner & Pick<WslRunner, "wslFiles">; reader: Pick<WorkspaceReader, "operationState" | "markers">; rebasePlans?: string };
 
 export type ReviewPayload = Extract<ServiceRequest, { operation: "reviewSync" }>["payload"];
 export type SyncAction = ReviewPayload["action"];
@@ -993,7 +993,7 @@ export type ReviewOutcome =
   | { result: "deadline" };
 
 export interface SyncReviewerOptions extends Pick<HistoryReaderOptions, "listingTuple"> {
-  runner: ObserveContext["runner"];
+  runner: SyncContext["runner"];
   trust: ObserveContext["trust"];
   reader: SyncContext["reader"];
   approvals: Approvals;

@@ -13,6 +13,7 @@ import { isObjectId, isRefName, type ObjectFormat } from "./commands";
 import { PLAN_ID } from "./git-runner";
 import type { Fact, ObserveContext } from "./hunk-publish";
 import { gitPathExists, gitPathOf, rebaseHead } from "./sync-review";
+import { wslRemovePlan, type WslContext } from "./wsl-files";
 
 export type RebaseFacts = z.infer<typeof RebaseFactsSchema>;
 
@@ -68,10 +69,13 @@ function stepOf(msgnum: Uint8Array | null | "unreadable", end: Uint8Array | null
 }
 
 export type StopKind = RebaseFacts["kind"];
-export type PlanMeta = { branch: string; oldTip: string };
+// `distroFolder`: the UNC form of the plan folder in the distro (plan.md D11). Only a WSL plan has it.
+export type PlanMeta = { branch: string; oldTip: string; distroFolder?: string };
+// The Windows record of a WSL plan names the folder in the distro in this file.
+export const WSL_FOLDER = "wsl-folder";
 
 // Data-model §4: `meta.json` of a plan names the worktree Git directory of its rebase, the branch, and the old tip (plan.md D8). Null: no such plan.
-export async function planFor(plans: string | undefined, planId: string, w: { gitDirectory: string; objectFormat: ObjectFormat }, read = readBounded): Promise<PlanMeta | null> {
+export async function planFor(plans: string | undefined, planId: string, w: { gitDirectory: string; objectFormat: ObjectFormat; wsl?: unknown }, read = readBounded): Promise<PlanMeta | null> {
   if (plans === undefined || !PLAN_ID.test(planId)) return null;
   const meta = await read(join(plans, planId, "meta.json"), REBASE_PLAN_BYTES);
   if (!(meta instanceof Uint8Array)) return null;
@@ -79,7 +83,14 @@ export async function planFor(plans: string | undefined, planId: string, w: { gi
     const value = JSON.parse(Buffer.from(meta).toString("utf8")) as { planId?: unknown; gitDirectory?: unknown; branch?: unknown; oldTip?: unknown };
     const { branch, oldTip } = value;
     if (value.planId !== planId || value.gitDirectory !== w.gitDirectory || typeof branch !== "string" || typeof oldTip !== "string") return null;
-    return branch.startsWith("refs/heads/") && isRefName(branch) && isObjectId(oldTip, w.objectFormat) ? { branch, oldTip } : null;
+    if (!branch.startsWith("refs/heads/") || !isRefName(branch) || !isObjectId(oldTip, w.objectFormat)) return null;
+    if (w.wsl === undefined) return { branch, oldTip };
+    // The folder in the distro can be gone while the Windows record stays.
+    const folder = await read(join(plans, planId, WSL_FOLDER), REBASE_PLAN_BYTES);
+    if (!(folder instanceof Uint8Array)) return null;
+    const distroFolder = Buffer.from(folder).toString("utf8");
+    const id = await read(join(distroFolder, "id"), REBASE_STATE_LINE_BYTES);
+    return id instanceof Uint8Array && Buffer.from(id).toString("latin1") === `${planId}\n` ? { branch, oldTip, distroFolder } : null;
   } catch {
     return null;
   }
@@ -235,15 +246,19 @@ async function notedAt(dir: string, plans: string, planId: string, head: string 
   return { value: Buffer.from(noted).toString("latin1") === `${head} ${oid.value}\n` ? oid.value : null };
 }
 
-// The plans whose Git run this service process holds.
-export const runningPlans = new Set<string>();
+// The plans whose Git run this service process holds. For a WSL plan, `log` is the `offered` file of the program in the distro.
+// The service writes no file there, so `seen` counts the lines from before the run.
+export const runningPlans = new Map<string, { log: string; seen: number } | null>();
 
 // Before each own run. The program adds the row of each message that it writes for Git to `offered`. A line of an earlier run proves nothing.
 // `dropped`: the row without a commit that a Skip drops. When the run goes past it, its message has no commit to miss.
-export async function openOffers(plans: string, planId: string, dropped: string | null = null): Promise<Fact<null>> {
+export async function openOffers(plans: string, planId: string, dropped: string | null = null, distroFolder?: string): Promise<Fact<null>> {
+  const log = distroFolder === undefined ? null : join(distroFolder, "offered");
+  const before = log === null ? null : await readBounded(log, SYNC_REBASE_TODO_BYTES);
+  if (before === "unreadable") return { code: "GIT_FAILED" };
   try {
     await writeFile(join(plans, planId, "offered"), dropped === null ? "" : `${dropped}\n`);
-    runningPlans.add(planId);
+    runningPlans.set(planId, log === null ? null : { log, seen: before === null ? 0 : linesOf(before).length });
     return { value: null };
   } catch {
     return { code: "GIT_FAILED" };
@@ -254,11 +269,13 @@ export async function openOffers(plans: string, planId: string, dropped: string 
 // `dir`: the `rebase-merge` path, or null when the rebase or its last commit is complete. A failed step leaves the message without proof.
 export async function settleOffers(plans: string, planId: string, dir: string | null): Promise<void> {
   const file = (name: string) => join(plans, planId, name);
-  const [offered, done] = await Promise.all([readBounded(file("offered"), SYNC_REBASE_TODO_BYTES), dir === null ? null : readBounded(join(dir, "done"), SYNC_REBASE_TODO_BYTES)]);
+  const run = runningPlans.get(planId) ?? null;
+  const [offered, shared, done] = await Promise.all([readBounded(file("offered"), SYNC_REBASE_TODO_BYTES), run === null ? null : readBounded(run.log, SYNC_REBASE_TODO_BYTES), dir === null ? null : readBounded(join(dir, "done"), SYNC_REBASE_TODO_BYTES)]);
   try {
-    if (offered instanceof Uint8Array && done !== "unreadable") {
+    if (offered instanceof Uint8Array && shared !== "unreadable" && done !== "unreadable") {
+      const rows = [...linesOf(offered), ...(shared === null ? [] : linesOf(shared).slice(run!.seen))];
       const last = done === null ? undefined : rowOf(linesOf(done).at(-1) ?? "");
-      await appendFile(file("delivered"), linesOf(offered).filter((row) => row !== last).map((row) => `${row}\n`).join(""));
+      await appendFile(file("delivered"), rows.filter((row) => row !== last).map((row) => `${row}\n`).join(""));
     }
     await rm(file("offered"), { force: true });
   } catch {}
@@ -309,7 +326,8 @@ function live(pid: unknown): boolean {
 // An absent drive, or a plan without a readable `meta.json`, proves nothing, so the plan stays.
 // shortcut: no limit on the plans of deleted repositories, add a user action when they take much space.
 // Each application process shares `plans`. A plan has no marker before the sequence editor runs, so the plan of a live service process stays.
-export async function sweepPlans(plans: string): Promise<void> {
+// The service start leaves each WSL plan, because a read of its worktree starts the distro. Plan.md D11: a Start in a WSL worktree gives `ctx`, holds the repository, and removes the ended plans of that worktree.
+export async function sweepPlans(plans: string, ctx?: WslContext): Promise<void> {
   let names: string[];
   try {
     names = await readdir(plans);
@@ -321,16 +339,26 @@ export async function sweepPlans(plans: string): Promise<void> {
     const meta = await readBounded(join(plans, name, "meta.json"), REBASE_PLAN_BYTES);
     let gitDirectory: unknown = null;
     let servicePid: unknown = null;
+    let wsl: unknown = null;
     try {
-      if (meta instanceof Uint8Array) ({ gitDirectory, servicePid } = JSON.parse(Buffer.from(meta).toString("utf8")) as { gitDirectory?: unknown; servicePid?: unknown });
+      if (meta instanceof Uint8Array) ({ gitDirectory, servicePid, wsl } = JSON.parse(Buffer.from(meta).toString("utf8")) as { gitDirectory?: unknown; servicePid?: unknown; wsl?: unknown });
     } catch {}
-    if (live(servicePid)) continue;
+    if (ctx === undefined ? typeof wsl === "string" : gitDirectory !== ctx.workspace.gitDirectory) continue;
+    if (live(servicePid) && (ctx === undefined || servicePid !== process.pid)) continue;
     if (typeof gitDirectory !== "string" || !(await stat(gitDirectory).then((s) => s.isDirectory(), () => false))) continue;
     const marker = markerPlan(await readBounded(join(gitDirectory, "rebase-merge", "arbareto-plan"), REBASE_STATE_LINE_BYTES));
-    if ("value" in marker && marker.value !== name) await removePlan(plans, name);
+    if ("value" in marker && marker.value !== name) await removePlan(plans, name, ctx);
   }
 }
 
-export async function removePlan(plans: string, planId: string): Promise<void> {
-  if (PLAN_ID.test(planId)) await rm(join(plans, planId), { recursive: true, force: true }).catch(() => {});
+// The Windows record of a WSL plan goes last, and only when the recorded folder is gone too. So a later Start finds a folder that stayed in the distro.
+export async function removePlan(plans: string, planId: string, ctx?: WslContext): Promise<void> {
+  if (!PLAN_ID.test(planId)) return;
+  if (ctx?.workspace.wsl !== undefined) {
+    if (!(await wslRemovePlan(ctx, planId))) return;
+    const folder = await readBounded(join(plans, planId, WSL_FOLDER), REBASE_PLAN_BYTES);
+    if (folder === "unreadable") return;
+    if (folder !== null && (await readBounded(join(Buffer.from(folder).toString("utf8"), "id"), REBASE_STATE_LINE_BYTES)) !== null) return;
+  }
+  await rm(join(plans, planId), { recursive: true, force: true }).catch(() => {});
 }

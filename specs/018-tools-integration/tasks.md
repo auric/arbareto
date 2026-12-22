@@ -76,13 +76,15 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 
 ## Phase 3: Contracts (contracts/operations.md)
 
-- [ ] T011 Write failing tests in `tests/contracts/tools-contracts.test.ts` for each schema of Δ1 to Δ4 and Δ6: valid and invalid requests, closed code enums, the `version`, `owner`, and `repository` patterns, and the 8 MiB `saveTextFile` bound. Control mutation: widen the `version` pattern to allow a leading zero.
+- [x] T011 Write failing tests in `tests/contracts/tools-contracts.test.ts` for each schema of Δ1 to Δ4 and Δ6: valid and invalid requests, closed code enums, the `version`, `owner`, and `repository` patterns, and the 8 MiB `saveTextFile` bound. Control mutation: widen the `version` pattern to allow a leading zero.
   - Open 2026-12-11: the Δ1, Δ4, and Δ6 tests of `tools-contracts.test.ts` passed in run r1, and control c6 (leading zero) turned red. Gap: no Δ2 or Δ3 schema test and no 8 MiB `saveTextFile` case.
   - Note 2026-12-11 (result bound, contract Δ1): new tests for the required `cut` field, and a session case with 1,000 records of 4 × 1,024 U+0001 (`succeeded`, `cut: true`, inside the pipe frame). Control: return the whole result; the session case turns red. Open: no run yet. (closed 2026-12-20: the T017 run of 2026-12-15, 30 pass, 0 fail, covers the bound tests.)
   - Status 2026-12-20: the 8 MiB `saveTextFile` case is still missing. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T012 Implement the schemas in `src/contracts/command-log.ts`, `src/contracts/pull-request.ts`, `src/contracts/update-check.ts`, and `src/contracts/schemas/`, and regenerate the envelopes. Depends on T011.
+  - Done 2026-12-22: `tools-contracts.test.ts` and `open-tools-contract.test.ts` are green. The Δ2 cases are in the second file. Control: a leading zero in the first part turns the `01.1.6` and `00.0.0` cases red. Each file came back by SHA-256.
+- [x] T012 Implement the schemas in `src/contracts/command-log.ts`, `src/contracts/pull-request.ts`, `src/contracts/update-check.ts`, and `src/contracts/schemas/`, and regenerate the envelopes. Depends on T011.
   - Open 2026-12-15: `src/contracts/command-log.ts` and `src/contracts/update-check.ts` exist, and `bun run export:schemas --check` passes. `src/contracts/pull-request.ts` does not exist.
   - Note 2026-12-11 (result bound): `ReadCommandLogResult` has the field `cut`, and `COMMAND_LOG_RESULT_BYTES` (8 MiB) is in `src/contracts/command-log.ts`. The schemas and the result vectors are regenerated. `export:schemas --check` passes.
+  - Done 2026-12-22: the T011 cases are green, and `bun run export:schemas --check` is green. Control: no byte bound on the saved text turns the 8 MiB case of both files red. Each file came back by SHA-256.
 
 ## Phase 4: User Story 1 — Git command log (P1)
 
@@ -109,14 +111,16 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Cross-reference 2026-12-20 (user decision 2026-12-20): the approved fix text for the search text is "(search text)". The command log line reads `git grep … -e (search text)`. 026 T047 holds the fix.
 - [x] T018 [US1] Hook `begin` and `end` into `src/git-service/git-runner.ts`, and add the `readCommandLog` and `clearCommandLog` operations. Depends on T015, T017.
   - Evidence 2026-12-15: `recordCalls` in `src/git-service/command-log.ts` wraps the runner, and `src/git-service/session.ts` applies it. `git-runner.ts` does not change. `session.ts` registers `readCommandLog` and `clearCommandLog`. `tests/contracts/tools-contracts.test.ts` and `tests/git/command-log.test.ts` passed. The ORIGIN lines name the worktree under test.
-- [ ] T019 [P] [US1] Failing Rust tests for `saveTextFile` with an injected dialog: saved, canceled, failed, and the size bound. `Local: Rust`.
+- [x] T019 [P] [US1] Failing Rust tests for `saveTextFile` with an injected dialog: saved, canceled, failed, and the size bound. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Status 2026-12-20: the line above is stale. Commit fd5daf66 built `saveTextFile`, and 0.1.8 ships it (CHANGELOG.md 0.1.8: "You can save the log to a file"). The Rust tests exist: `src-tauri/src/dialogs.rs:2983`, `:3026` and `src-tauri/src/ipc.rs:1764`, `:1793`. Not ticked: no recorded `cargo test --locked` run with a control names this task. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Note 2026-12-11 (save request bound): add a case for a `saveTextFile` body above 2 MiB and at most `SAVE_TEXT_REQUEST_BYTES` (50 MiB) that reaches the dialog, and a body of 50 MiB plus 1 byte that gives `FRAME_LIMIT` (contract Δ3).
-- [ ] T020 [US1] Implement `saveTextFile` in `src-tauri/src/` with the native save dialog of `dialogs.rs`. Depends on T019. `Local: Rust`.
+  - Done 2026-12-22: the `save_text_file` cases of `dialogs.rs` and `ipc.rs` are green. Controls: no 8 MiB check, and the 2 MiB request bound for `saveTextFile`, each turn their bound case red. The filtered Rust run is green (55 pass, 0 fail). Each file came back by SHA-256.
+- [x] T020 [US1] Implement `saveTextFile` in `src-tauri/src/` with the native save dialog of `dialogs.rs`. Depends on T019. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Status 2026-12-20: the line above is stale. Commit fd5daf66 built it, and 0.1.8 ships it. Not ticked: its test task T019 is open. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Note 2026-12-11 (save request bound): the shell checks a `saveTextFile` body against `SAVE_TEXT_REQUEST_BYTES`, not `PUBLIC_REQUEST_BYTES` (contract Δ3). Done 2026-12-12 in commit fd5daf66.
+  - Done 2026-12-22: the T019 cases are green, and both T019 controls are red.
 - [x] T021 [P] [US1] Failing DOM tests for the panel: View menu item, rows and display rule of plan.md D3, empty text, 1 s poll only while open, focus and selection stay on new records, Copy, Copy all, Save as…, Clear, Close, one Tab stop with roving focus (FR-004 to FR-007).
   - Evidence 2026-12-15: `tests/contracts/command-log-panel.test.tsx` has 24 cases for each item above and for T1 and T2. `bun test --isolate` of this file and `tools-contracts.test.ts`: 81 pass, 0 fail. The ORIGIN lines name the worktree under test.
   - Note 2026-12-11 (main session): `tests/contracts/command-log-panel.test.tsx` now exists and is in the `parallel` group of `tests/groups.json`. The group check needs each test file in one group.
@@ -132,36 +136,47 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 
 ### Tests (write first)
 
-- [ ] T023 [P] [US2] Failing Rust tests for `src-tauri/src/terminal.rs` with an injected search and start: program per choice, `wt.exe -d .` with the working folder, no folder in a command string, `CREATE_NEW_CONSOLE`, `PROGRAM_MISSING` with the searched path and no fallback start, `FOLDER_MISSING`, Git Bash from the installation root, WSL with and without Windows Terminal, and `FOLDER_REFUSED` for a path with `;` or `%` through `wt.exe` (FR-011 to FR-014). Control mutation: drop `-d .`. Depends on T006, T007, T008. `Local: Rust`.
+- [x] T023 [P] [US2] Failing Rust tests for `src-tauri/src/terminal.rs` with an injected search and start: program per choice, `wt.exe -d .` with the working folder, no folder in a command string, `CREATE_NEW_CONSOLE`, `PROGRAM_MISSING` with the searched path and no fallback start, `FOLDER_MISSING`, Git Bash from the installation root, WSL with and without Windows Terminal, and `FOLDER_REFUSED` for a path with `;` or `%` through `wt.exe` (FR-011 to FR-014). Control mutation: drop `-d .`. Depends on T006, T007, T008. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
-- [ ] T024 [P] [US2] Failing Rust tests for `src-tauri/src/folder_open.rs` with an injected launcher: verb `explore`, literal path, a false result of `ShellExecuteExW` gives `startFailed` with its `GetLastError` code (FR-015). Depends on T009. `Local: Rust`.
+  - Done 2026-12-22: the `terminal.rs` cases with an injected search and start are green. Control: `wt.exe` without `-d .` turns `each_choice_starts_its_program_in_the_folder` red. The filtered Rust run is green (55 pass, 0 fail). Each file came back by SHA-256.
+- [x] T024 [P] [US2] Failing Rust tests for `src-tauri/src/folder_open.rs` with an injected launcher: verb `explore`, literal path, a false result of `ShellExecuteExW` gives `startFailed` with its `GetLastError` code (FR-015). Depends on T009. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
-- [ ] T025 [P] [US2] Failing service tests for `openTerminal` and `openRepositoryFolder`: unregistered ID refused, top level from the registration, WSL fields, process request shape, no trust request, no command record (FR-010, FR-016).
+  - Done 2026-12-22: the `folder_open.rs` cases with an injected launcher are green. Control: the verb `open` turns `explorer_gets_the_explore_verb_and_the_literal_folder` red. The filtered Rust run is green (55 pass, 0 fail). Each file came back by SHA-256.
+- [x] T025 [P] [US2] Failing service tests for `openTerminal` and `openRepositoryFolder`: unregistered ID refused, top level from the registration, WSL fields, process request shape, no trust request, no command record (FR-010, FR-016).
   - Open 2026-12-11: the service tests for `openTerminal` and `openRepositoryFolder` do not exist.
-- [ ] T026 [P] [US2] Failing DOM tests: Repository menu items, refusals with the Terminal settings action, Settings > Tools Terminal choice and the WSL note.
+  - Done 2026-12-22: `open-tools.test.ts` is green. Control: the raw worktree root as the folder and the Linux path turns the request case and the WSL case red. Each file came back by SHA-256.
+- [x] T026 [P] [US2] Failing DOM tests: Repository menu items, refusals with the Terminal settings action, Settings > Tools Terminal choice and the WSL note.
   - Open 2026-12-11: the DOM test file does not exist.
+  - Done 2026-12-22: `open-tools.test.tsx` is green. Control: no `PROGRAM_MISSING` text turns both missing-program cases red. Each file came back by SHA-256.
 
 ### Implementation
 
-- [ ] T027 [US2] Implement `src-tauri/src/terminal.rs` and the `openTerminal` process request. Depends on T023. `Local: Rust`.
+- [x] T027 [US2] Implement `src-tauri/src/terminal.rs` and the `openTerminal` process request. Depends on T023. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
-- [ ] T028 [US2] Implement `src-tauri/src/folder_open.rs` and the `openFolder` process request. Depends on T024. `Local: Rust`.
+  - Done 2026-12-22: the T023 cases and the `openTerminal` request cases of `process_requests.rs` are green, and the T023 control is red.
+- [x] T028 [US2] Implement `src-tauri/src/folder_open.rs` and the `openFolder` process request. Depends on T024. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
-- [ ] T029 [US2] Implement the service operations and the `terminal` settings entry with `setTerminal`. Depends on T012, T025, T027, T028.
+  - Done 2026-12-22: the T024 cases and the `openFolder` request case of `process_requests.rs` are green, and the T024 control is red.
+- [x] T029 [US2] Implement the service operations and the `terminal` settings entry with `setTerminal`. Depends on T012, T025, T027, T028.
   - Open 2026-12-11: not built. It needs T025, T027, and T028.
+  - Done 2026-12-22: the T025 cases and `set_terminal_stores_the_choice_that_read_tool_settings_answers` are green. Control: a missing folder that counts as started turns "each shell refusal gives its code" red. Each file came back by SHA-256.
 - [ ] T030 [US2] Implement the menu items, the refusals, and Settings > Tools. Depends on T005, T026, T029.
   - Open 2026-12-11: frontend work is not built.
 
 ## Phase 6: User Story 3 — Font settings (P2)
 
-- [ ] T031 [P] [US3] Failing Rust tests for the `fonts` settings entry: defaults, sizes 10 to 20, each forbidden character, length 1 to 64, leading and trailing space, invalid stored value reads as default (FR-017, FR-018). `Local: Rust`.
+- [x] T031 [P] [US3] Failing Rust tests for the `fonts` settings entry: defaults, sizes 10 to 20, each forbidden character, length 1 to 64, leading and trailing space, invalid stored value reads as default (FR-017, FR-018). `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
-- [ ] T032 [US3] Implement the `fonts` entry and `setFonts` in `src-tauri/src/settings.rs` and `ipc.rs`. Depends on T031. `Local: Rust`.
+  - Done 2026-12-22: the `fonts` cases of `settings.rs` and the shared vectors are green. Controls: a smallest size of 9 turns the round-trip case red. An accepted trailing space turns the vector case red. The filtered Rust run is green (55 pass, 0 fail). Each file came back by SHA-256.
+- [x] T032 [US3] Implement the `fonts` entry and `setFonts` in `src-tauri/src/settings.rs` and `ipc.rs`. Depends on T031. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
-- [ ] T033 [P] [US3] Failing DOM tests: Appearance controls, preview, refusals, the root custom properties `--font-ui`, `--font-code`, and `--font-mono`, the default list as fallback, Reset, and the commit message box on the code font (FR-019, FR-020). Control mutation: skip the message box.
+  - Done 2026-12-22: the T031 cases and `set_fonts_stores_the_fonts_and_a_refusal_or_a_failed_save_keeps_the_old_ones` are green, and both T031 controls are red.
+- [x] T033 [P] [US3] Failing DOM tests: Appearance controls, preview, refusals, the root custom properties `--font-ui`, `--font-code`, and `--font-mono`, the default list as fallback, Reset, and the commit message box on the code font (FR-019, FR-020). Control mutation: skip the message box.
   - Open 2026-12-11: the DOM test file does not exist.
-- [ ] T034 [US3] Implement `src/frontend/settings/AppearancePage.tsx` and the root property update. Depends on T005, T032, T033.
+  - Done 2026-12-22: `appearance-page`, `main-fonts`, and `static-frame` tests are green. Controls: a message box without the code font turns the message box case red. No `--font-code` property turns the Apply case red. Each file came back by SHA-256.
+- [x] T034 [US3] Implement `src/frontend/settings/AppearancePage.tsx` and the root property update. Depends on T005, T032, T033.
   - Open 2026-12-11: frontend work is not built.
+  - Done 2026-12-22: the T033 cases are green. Control: a save that does not apply the fonts turns the Apply case and the Reset case red. Each file came back by SHA-256.
 
 ## Phase 7: User Story 4 — Proxy key (P3)
 
@@ -178,17 +193,20 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [x] T038 [P] [US5] Failing vector tests in `tests/contracts/pull-request-vectors.test.ts` for every URL vector of research R5 and the encoding rule of contracts Δ5 (SC-007). Control mutation: accept `gitlab.com`.
   - Open 2026-12-11: `tests/contracts/pull-request-vectors.test.ts` does not exist. (closed 2026-12-22)
   - Evidence 2026-12-22: all vector tests pass on Windows. ORIGIN lines name files in the worktree under test. The control mutation (accept `gitlab.com`) turned red.
-- [ ] T039 [P] [US5] Failing service tests in `tests/git/pull-request.test.ts` on real disposable repositories, no network: each refusal code, `pushRemote` and `pushDefault`, `pushInsteadOf`, several push URLs, `refs/remotes/<remote>/HEAD` present and absent, same branch, detached HEAD (FR-024 to FR-027). Depends on T010.
+- [x] T039 [P] [US5] Failing service tests in `tests/git/pull-request.test.ts` on real disposable repositories, no network: each refusal code, `pushRemote` and `pushDefault`, `pushInsteadOf`, several push URLs, `refs/remotes/<remote>/HEAD` present and absent, same branch, detached HEAD (FR-024 to FR-027). Depends on T010.
   - Open 2026-12-11: `tests/git/pull-request.test.ts` does not exist. (closed 2026-12-22)
   - Status 2026-12-22: the tests pass on Git 2.56.0.windows.2 and cover each service refusal code, forks, and a detached HEAD. `DETACHED` itself is a menu code (contract Δ1), so T043 tests it. The control mutation (restore the `%(push)` rule) turned red. Not ticked: T010 is open.
-- [ ] T040 [US5] Implement the URL parse (reuse `urlHost`) and the `reviewPullRequest` service steps of plan.md D6 in `src/git-service/pull-request.ts`. Depends on T012, T038, T039.
+  - Done 2026-12-22: `pull-request.test.ts` is green on Git 2.56.0.windows.2 without a network. Control: no panel proposal turns "a branch without an upstream" red. T010 lacks only its runs on other Git versions. Each file came back by SHA-256.
+- [x] T040 [US5] Implement the URL parse (reuse `urlHost`) and the `reviewPullRequest` service steps of plan.md D6 in `src/git-service/pull-request.ts`. Depends on T012, T038, T039.
   - Open 2026-12-11: `src/git-service/pull-request.ts` does not exist. (closed 2026-12-22)
   - Status 2026-12-22: `reviewPullRequest` and the URL parse are implemented, and the T038 and T039 tests pass. The operation is not registered. Not ticked: T012 (schema export) and T039 are open.
+  - Done 2026-12-22: the T038 and T039 cases are green. Control: no same-branch check turns "each refusal code" red. Each file came back by SHA-256.
 - [x] T041 [P] [US5] Failing Rust tests for `openPullRequest`: the URL comes only from the service, the prefix and character check, refusals pass through, the launcher gets the exact URL (FR-028, FR-029). `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Done 2026-12-22: the Rust tests on 7e3fbc15 are green (916 pass, 0 fail). `links.rs` tests the host prefix and the characters, and `service.rs` and `ipc.rs` test the refusals and the exact URL. A control mutation turned two of the tests red.
-- [ ] T042 [US5] Implement `openPullRequest` in `src-tauri/src/ipc.rs` and `links.rs`. Depends on T040, T041. `Local: Rust`.
+- [x] T042 [US5] Implement `openPullRequest` in `src-tauri/src/ipc.rs` and `links.rs`. Depends on T040, T041. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+  - Done 2026-12-22: the `openPullRequest` cases of `ipc.rs` and `service.rs` and the URL case of `links.rs` are green. Control: no segment check turns the `links.rs` case red. The filtered Rust run is green (55 pass, 0 fail). Each file came back by SHA-256.
 - [x] T043 [P] [US5] Failing DOM tests: Repository menu and References sidebar items, unavailable reasons from `reviewPullRequest`, the Opened status text, the several-URLs note.
   - Open 2026-12-11: the DOM test file does not exist.
   - Done 2026-12-22: `pull-request-menu.test.tsx` is green. Controls: no reason for a refusal, no check for the newest request, and no several-URLs note each turn one case red. The unchanged DOM files are green on c653c7b0 (19 files, 522 pass, 0 fail). Each file came back by SHA-256.
@@ -199,15 +217,18 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 
 - [x] T045 [P] [US6] Failing tests in `tests/git/update-check.test.ts` with an injected `fetch`: request URL and the three headers only, newer, same, older, draft, malformed tag, leading zero, pre-release with and without `preview`, 3xx, 403, 429, time-out, body above 1 MiB, non-array JSON (FR-032, FR-033, SC-008). Control mutation: follow redirects.
   - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r1: exit 0, 152 pass, 0 fail. All `update-check.test.ts` tests passed. ORIGIN lines name files in the worktree under test. Control c4 (follow redirects) turned red (5 fail).
-- [ ] T046 [US6] Implement `src/git-service/update-check.ts` and the `checkUpdate` operation. Depends on T012, T045.
+- [x] T046 [US6] Implement `src/git-service/update-check.ts` and the `checkUpdate` operation. Depends on T012, T045.
   - Open 2026-12-11: `update-check.ts` passed the T045 tests in run r1. Gap: no `checkUpdate` operation is registered in the service.
   - Status 2026-12-20: the gap line is stale. Commits 1f4479a6 and 4860887f register `checkUpdate` in `src/git-service/session.ts`, and 0.1.8 ships it with no caller. The task stays in the 0.1.9 list for the UI (T049, T050) and the records. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T047 [P] [US6] Failing Rust tests: `updateCheck` setting default false, `skipped off` and `skipped local` without a service call, one check per start, the stored result for About, the `tag` release link with the version check (FR-030, FR-031, FR-034). `Local: Rust`.
+  - Done 2026-12-22: `update-check.test.ts` and the `checkForUpdate` case of `tools-contracts.test.ts` are green. Control: a followed redirect turns the request case red. Each file came back by SHA-256.
+- [x] T047 [P] [US6] Failing Rust tests: `updateCheck` setting default false, `skipped off` and `skipped local` without a service call, one check per start, the stored result for About, the `tag` release link with the version check (FR-030, FR-031, FR-034). `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Status 2026-12-20: the line above is stale. Commits 1f4479a6 and 4860887f added the `updateCheck` setting (default off) and its tests in `src-tauri/src/settings.rs`. 0.1.8 ships them. Not ticked: no recorded Rust test run with a control names this task. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T048 [US6] Implement `updateCheck`, `checkForUpdate`, `readUpdateStatus`, `setUpdateCheck`, and the `tag` target in `src-tauri/src/`. Depends on T046, T047. `Local: Rust`.
+  - Done 2026-12-22: the update cases of `settings.rs`, `update_check.rs`, `service.rs`, and `release_link.rs` are green. Controls: a second check in one start turns `one_check_per_start` red. A tag that the check did not find turns the `release_link.rs` refusal case red. The filtered Rust run is green (55 pass, 0 fail). Each file came back by SHA-256.
+- [x] T048 [US6] Implement `updateCheck`, `checkForUpdate`, `readUpdateStatus`, `setUpdateCheck`, and the `tag` target in `src-tauri/src/`. Depends on T046, T047. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Status 2026-12-20: the line above is stale. Commits 1f4479a6 and 4860887f built `src-tauri/src/update_check.rs`, `release_link.rs`, and `ipc::set_update_check`. 0.1.8 ships them with no screen and sends no request (`service.rs:1105-1123`). Not ticked: T047 is open. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-22: the T047 cases are green, and both T047 controls are red.
 - [ ] T049 [P] [US6] Failing DOM tests: Settings > Updates with its note and the local-build reason, the status line notice with Release page and Dismiss, no notice on failure, the About row values (FR-035).
   - Open 2026-12-11: the DOM test file does not exist.
   - Text requirement 2026-12-11: the Settings > Updates note must say that a change takes effect at the next start. The text needs user approval (plan.md "Texts").
@@ -268,9 +289,11 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read `src/git-service/update-check.ts`, `src/contracts/update-check.ts`, and `src/frontend/components/docked-panel.tsx` in full, with the `DockedPanel` focus return (research.md R11). Still not read for a tick: the test bodies. T062 stays open. Target: 0.1.9.
 - [ ] T063 Run `/speckit-converge`. Depends on T062.
   - Open 2026-12-11: needs T062.
-- [ ] T064 [US1] Nit from the post-release review (local scratch review-0118/018-027.md, nit 4, `web-design-guidelines`): `src/frontend/tools/CommandLogPanel.tsx:63-67` builds the HH:MM:SS Time column by hand, but the background fetch line uses `Intl` (`BackgroundFetchStatus.tsx:23`). Smallest fix: `new Intl.DateTimeFormat(undefined, { timeStyle: "medium" })`, if plan.md D3 allows a locale format; else record the reason to keep it. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T065 [US6] Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md), nit 5: the releases request in `src/git-service/update-check.ts:71` has no `per_page`, so GitHub returns 30 releases. With 30 newer pre-releases or non-matching tags on a stable build, the check does not see the newest stable release and gives `upToDate`. No 0.1.8 caller exists. Smallest fix: add `?per_page=100`, with one test. Spec: FR-032, FR-033. Target: 0.1.9.
+- [x] T064 [US1] Nit from the post-release review (local scratch review-0118/018-027.md, nit 4, `web-design-guidelines`): `src/frontend/tools/CommandLogPanel.tsx:63-67` builds the HH:MM:SS Time column by hand, but the background fetch line uses `Intl` (`BackgroundFetchStatus.tsx:23`). Smallest fix: `new Intl.DateTimeFormat(undefined, { timeStyle: "medium" })`, if plan.md D3 allows a locale format; else record the reason to keep it. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-22: plan.md D3 names no time format, so the locale format is allowed. `command-log-panel.test.tsx` is green. Control: a short fixed format turns the T064 case red. Each file came back by SHA-256.
+- [x] T065 [US6] Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md), nit 5: the releases request in `src/git-service/update-check.ts:71` has no `per_page`, so GitHub returns 30 releases. With 30 newer pre-releases or non-matching tags on a stable build, the check does not see the newest stable release and gives `upToDate`. No 0.1.8 caller exists. Smallest fix: add `?per_page=100`, with one test. Spec: FR-032, FR-033. Target: 0.1.9.
   - Correction (2026-12-20, orchestrator default 2026-12-20; local scratch analyze-0118b/018-tools-integration.md, N1): the fix above is not enough. Rule: the releases request reads every page of the list (GitHub `Link` header `rel="next"`, with a page bound), or the check ends with a typed unknown result when the list is incomplete. The check never gives `upToDate` without proof that it saw every release (CLAUDE.md "No heuristics"). A plain `?per_page=100` keeps the same defect at 100 releases. Add the full-page case to the test.
+  - Done 2026-12-22: a list with an unread page and no newer release gives `TOO_LARGE`, never `upToDate`. `update-check.test.ts` is green. Control: no next-page check turns the full-page case red. Each file came back by SHA-256.
 
 ## Dependencies and parallel work
 

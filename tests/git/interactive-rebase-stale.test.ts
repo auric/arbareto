@@ -65,6 +65,19 @@ describe("interactive-rebase stale facts", () => {
     TIMEOUT_MS,
   );
 
+  caseTest(TASK, "a result file that the service cannot read gives an unknown outcome and keeps the plan", SHELL, () =>
+    withService({ name: "f023-result" }, async (service) => {
+      const t = twin("result", THREE);
+      const tip = gitText(t.app, ["rev-parse", "HEAD"]).trim();
+      putHook(t.app, "post-rewrite", 'rm -f "$ARBARETO_REBASE_PLAN/result"; mkdir "$ARBARETO_REBASE_PLAN/result"');
+      const { run } = await startRebase(service, t.app, t.base, REORDER(t.ids));
+      expect(run as unknown).toEqual({ state: "unknown", code: "STATE_UNKNOWN", result: { action: "interactive-rebase" } });
+      expect(gitText(t.app, ["rev-parse", "HEAD"]).trim()).not.toBe(tip);
+      expect(readdirSync(service.runner.rebasePlans).length).toBe(1);
+    }),
+    TIMEOUT_MS,
+  );
+
   const name = "f023-sweep";
   const leftover = crypto.randomUUID();
   caseTest(TASK, "service start removes a plan without its marker and keeps other names", SHELL, async () => {

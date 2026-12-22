@@ -4,7 +4,7 @@
 // T021: feature 014 contract Δ3 `readTree`, `readTreeFile`, and `readBlame` `BlameTreeFile` through the in-process service (plan.md D5, D8).
 // Data-model §4 to §7. Spec FR-022 to FR-030, FR-037. The oracles are Git's own `ls-tree -z`, `cat-file --batch-check`, and `cat-file blob`.
 
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReadBlameResult, ReadTreeFileResult, ReadTreeResult } from "../../src/contracts/envelope";
@@ -19,7 +19,7 @@ import { sha256 } from "./git-oracle";
 import { buildHistory, buildPartialClone, buildPatchBounds, EMPTY_TREE, gitExit, gitVersion, runGit } from "./history-diff-fixtures";
 import { fits, gitPath, load, waitFor } from "./history-view-harness";
 import { shortDeadline } from "./hunk-harness";
-import { caseTest, once, openService, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, heldTimers, once, restoreHeldTimers, openService, RESPONSE_WAIT_MS, type Service, type ServiceResponse } from "./service-harness";
 import { canary } from "./workbench-fixtures";
 
 printOrigin("../../src/git-service/commit-tree.ts", import.meta.dir);
@@ -29,6 +29,7 @@ printOrigin("../../src/git-service/commands.ts", import.meta.dir);
 printOrigin("../../src/contracts/repo-path.ts", import.meta.dir);
 
 useFixtureRoot();
+afterEach(restoreHeldTimers);
 
 const TASK = "T021";
 const SHELL = ["shell-double"] as const;
@@ -706,7 +707,7 @@ describe("Cancel, deadline, and logs", () => {
         // The tree read before the content read runs no `cat-file blob`, so the armed deadline waits for the content step.
         shortDeadline(service, match as (c: Call) => boolean).arm();
         const r = await (send as () => Promise<ServiceResponse<unknown>>)();
-        await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+        await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
         expect({ what, state: r.state, code: r.code }).toEqual({ what, state: "failed", code: "DEADLINE" });
       }
       // Cancel: the paused stdout keeps the content read alive.
@@ -717,7 +718,7 @@ describe("Cancel, deadline, and logs", () => {
         await waitFor("content process", () => (service.runner.calls as (Call & { exit?: unknown })[]).some((c) => isBlob(c) && c.exit === undefined), 60_000);
         await service.cancel(await service.operationId(request));
         const response = await service.response(request);
-        await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+        await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
         expect(response.state).toBe("canceled");
       } finally {
         resume();
@@ -739,7 +740,7 @@ describe("Cancel, deadline, and logs", () => {
         await waitFor("listing process", () => (service.runner.calls as (Call & { exit?: unknown })[]).some((c) => isLsTree(c) && c.exit === undefined), 60_000);
         await service.cancel(await service.operationId(request));
         const response = await service.response(request);
-        await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+        await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
         expect(response.state).toBe("canceled");
       } finally {
         resumeList();
@@ -748,8 +749,10 @@ describe("Cancel, deadline, and logs", () => {
   LARGE_TIMEOUT_MS);
 
   caseTest(TASK, "the 30 s request deadline of readTree and readTreeFile ends a held read with DEADLINE and no live process", SHELL, async () => {
-    // A short request deadline (`readDeadlineMs` seam) below the per-process deadline, so only the request deadline can end the read.
-    const service = await openService({ git: gitPath(), name: "t021-request-deadline", watchHints: false, readDeadlineMs: 2_000, environment: serviceEnv({ GIT_CONFIG_NOSYSTEM: "1" }) });
+    // The test runs the timer of the request deadline (`readDeadlineMs` seam), so only the request deadline can end the read, and each step before it takes any time.
+    const REQUEST_DEADLINE_MS = 2_000;
+    const service = await openService({ git: gitPath(), name: "t021-request-deadline", watchHints: false, readDeadlineMs: REQUEST_DEADLINE_MS, environment: serviceEnv({ GIT_CONFIG_NOSYSTEM: "1" }) });
+    const timers = heldTimers(REQUEST_DEADLINE_MS);
     try {
       const built = importSteps("t021-request-deadline", [{ label: "tip", files: { "a.txt": file("a\n") } }]);
       const v = await viewOf(service, built.repo);
@@ -761,14 +764,19 @@ describe("Cancel, deadline, and logs", () => {
       ] as const) {
         const resume = service.runner.pauseStdout(once(match as (c: Call) => boolean));
         try {
-          const r = await (send as () => Promise<ServiceResponse<unknown>>)();
-          await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+          const from = service.runner.calls.length;
+          const reply = (send as () => Promise<ServiceResponse<unknown>>)();
+          await waitFor("held process", () => service.runner.calls.slice(from).some((c) => match(c as unknown as Call) && c.exit === undefined), RESPONSE_WAIT_MS);
+          expect(timers.fire()).toBeGreaterThan(0);
+          const r = await reply;
+          await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
           expect({ what, state: r.state, code: r.code }).toEqual({ what, state: "failed", code: "DEADLINE" });
         } finally {
           resume();
         }
       }
     } finally {
+      timers.restore();
       await service.dispose();
     }
   }, TIMEOUT_MS);

@@ -6,6 +6,7 @@
 // The one exception is `terminateOrderDistro`: T252 ends the two dedicated distros that `ARBARETO_WSL_ORDER_DISTROS` names, and no other distro.
 
 import { afterAll, beforeAll, test } from "bun:test";
+import { isUtf8 } from "node:buffer";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import rebaseEditor from "../../src/contracts/rebase-editor.json";
@@ -402,8 +403,12 @@ function modeRecord(r: Records, request: WslFilesCall, i: number): WslFileResult
       const regular = r.flag();
       return kind === "toolFile" && regular !== null ? { kind, regular } : null;
     }
-    case "rebasePlan":
-      return kind === "written" ? { kind } : kind === "error" ? errorRecord(r, 0) : null;
+    case "rebasePlan": {
+      if (kind === "error") return errorRecord(r, 0);
+      const length = count(r.number());
+      const folder = kind === "written" && length !== null && length >= 1 && length <= LINK_BYTES ? r.raw(BigInt(length)) : null;
+      return folder === null || !isUtf8(folder) ? null : { kind: "written", folder: Buffer.from(folder).toString("utf8") };
+    }
     case "rebasePlanRemove":
       return kind === "removed" || kind === "absent" ? { kind } : kind === "error" ? errorRecord(r, 0) : null;
   }

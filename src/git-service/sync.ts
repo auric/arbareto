@@ -58,7 +58,7 @@ export interface ConnectTarget {
 }
 
 export interface SyncerOptions {
-  runner: GitRunner & SyncRunner;
+  runner: SyncContext["runner"] & SyncRunner;
   trust: Trust;
   reader: SyncContext["reader"];
   approvals: Approvals;

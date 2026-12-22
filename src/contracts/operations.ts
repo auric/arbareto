@@ -103,6 +103,7 @@ export const OPERATION_NAMES = [
   "openRepositoryFolder",
   "readToolSettings",
   "setTerminal",
+  "setFonts",
   // Feature 020 contract Δ4 to Δ7.
   "readCommitIdentity",
   "readEarlierMessages",
@@ -175,6 +176,7 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "saveTextFile",
   "readToolSettings",
   "setTerminal",
+  "setFonts",
   // Feature 027 contract Δ2.
   "setBackgroundFetch",
   // Feature 018 contract Δ3.

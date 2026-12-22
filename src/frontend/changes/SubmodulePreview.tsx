@@ -6,6 +6,7 @@ import type { ChangeEntry, RequestOf, SubmoduleChange, SubmoduleWork } from "../
 import type { BridgeResponse, OnProgress } from "../bridge";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
+import { labelColumns } from "../layout/fonts";
 import { notInitializedText } from "../submodules/SubmodulesGroup";
 import { NOT_LOCATED_TEXT } from "./limitation-text";
 
@@ -279,7 +280,6 @@ export function SubmodulePreview({ path, pathBytes, change, work, reader, reason
           <Button
             variant="outline"
             size="sm"
-            style={{ height: 24 }}
             disabled={reason !== null || reader === undefined}
             focusableWhenDisabled
             aria-describedby={reason === null ? undefined : reasonId}
@@ -295,7 +295,7 @@ export function SubmodulePreview({ path, pathBytes, change, work, reader, reason
         </p>
       )}
       {reasonLine === undefined ? null : <div className="flex shrink-0 px-2 pt-1">{reasonLine}</div>}
-      <dl className="grid shrink-0 gap-x-4 gap-y-1 p-2" style={{ gridTemplateColumns: "96px minmax(0, 1fr)" }}>
+      <dl className="grid shrink-0 gap-x-4 gap-y-1 p-2" style={{ gridTemplateColumns: labelColumns(96) }}>
         {change === null ? null : (
           <>
             <dt className="text-muted-text">Commit</dt>
@@ -348,7 +348,7 @@ function CommitList({ heading, total, list }: { heading: string; total: number; 
       <h3 className="font-semibold">{heading}</h3>
       <ul>
         {list.map((c) => (
-          <li key={c.oid} className="flex items-center gap-4" style={{ height: 20 }}>
+          <li key={c.oid} className="flex items-center gap-4" style={{ height: "calc(20px + var(--grow))" }}>
             <code className="shrink-0">{shortId(c.oid)}</code>{" "}
             <TextTooltip text={c.subject}>
               <span className="min-w-0 truncate">{c.subject}</span>
@@ -356,7 +356,7 @@ function CommitList({ heading, total, list }: { heading: string; total: number; 
           </li>
         ))}
         {more > 0 ? (
-          <li className="text-muted-text" style={{ height: 20 }}>
+          <li className="text-muted-text" style={{ height: "calc(20px + var(--grow))" }}>
             {`and ${count.format(more)} more`}
           </li>
         ) : null}

@@ -704,7 +704,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
           onCancel={() => setPrune(null)}
           finalFocus={() => list.current ?? true}
         >
-          <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+          <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
             {prune.candidates.map((name) => (
               <li key={name} className="break-all">
                 {name}

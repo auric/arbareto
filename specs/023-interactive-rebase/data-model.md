@@ -44,7 +44,8 @@ Windows store: `<launch directory>/rebase-plans/<plan ID>/`. WSL: the same names
 
 | File | Content | Writer |
 |---|---|---|
-| `meta.json` | plan ID, worktree Git directory, branch, base, old tip, rows, rebaseMerges, WSL folder or null, service process ID, created time. The service writes this file first. | service |
+| `meta.json` | plan ID, worktree Git directory, branch, base, old tip, rows, rebaseMerges, WSL distro name or null, service process ID, created time. The service writes this file first. | service |
+| `wsl-folder` | only in the Windows record of a WSL plan: the UNC form of the plan folder in the distro. The record holds empty `messages/<ID>` files (plan.md D11). | service |
 | `editor.sh` | the program text (`src/contracts/rebase-editor.json`) | shell, from its embedded copy (plan.md D13) |
 | `id` | plan ID, LF | service |
 | `expect` | `refs/heads/<branch>` LF, base ID LF, HEAD ID LF | service |

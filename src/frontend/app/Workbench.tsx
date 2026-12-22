@@ -71,6 +71,7 @@ import type { RemoteAction } from "../settings/remote-texts";
 import { createHistoryView, createInspection, refsChanged, type CompareRequest, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
 import { bytesOf, createCommitTree, sameBytes } from "../state/commit-tree";
 import { browserClock, createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
+import { setFontDensity, useFontChanges } from "../layout/fonts";
 import { metrics as densityMetrics } from "../layout/profiles";
 import { appliedView, darkPaletteAttribute, DEFAULT_PREFERENCES, readHistoryOrder, readPreferences, storePanes, writeHistoryOrder, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
 import { createDrafts } from "../state/drafts";
@@ -80,7 +81,7 @@ import { createDraftStore } from "../state/draft-store";
 import { identityText, OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
 import { SubmoduleNotice, submoduleNoticeCount } from "../submodules/SubmoduleNotice";
 import { useSubmoduleManage } from "../submodules/manage";
-import { notInitializedText, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
+import { nestedUninitialized, notInitializedText, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
 import { DiscardConfirm, IgnoreEditor } from "../ignore/IgnoreEditor";
 import { ParentButton } from "./ParentButton";
 import { FILE_TOOL_TRUST, needsTrust, reviewWithTrust, type AskTrust } from "../trust/ask";
@@ -89,6 +90,7 @@ import type { TrustAction } from "../../contracts/channel";
 import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
 import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
 import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
+import { UpdateNotice } from "./UpdateNotice";
 import { headPullRequest, usePullRequests } from "../tools/pull-request";
 import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, SETTING_NOT_SAVED_TEXT, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
 import { folderName, RepositorySwitcher } from "./RepositorySwitcher";
@@ -221,6 +223,10 @@ export type WorkbenchBridge = RequestBridge &
     | "openPullRequest"
     | "readToolSettings"
     | "setTerminal"
+    | "setFonts"
+    | "setUpdateCheck"
+    | "checkForUpdate"
+    | "readUpdateStatus"
     | "setBackgroundTarget"
     | "setBackgroundFetch"
   >;
@@ -1055,7 +1061,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       refreshHistory: () => void view!.refresh(),
     });
     // Feature 005 plan.md D15 "State": the commit changes, the selected file, the parent index, and the blame.
-    const newInspection = () =>
+    const newInspection = (ended?: (viewId: string) => boolean, listAgain?: () => void) =>
       createInspection(
         {
           readCommitChanges: (target, payload, onProgress) => bridge.readCommitChanges(target, payload, onProgress),
@@ -1066,8 +1072,13 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         },
         () => requests.target()!,
         requests.readsSettled,
+        ended,
+        listAgain,
       );
-    const inspection = newInspection();
+    const inspection = newInspection((viewId) => {
+      const now = view.getState();
+      return now.openFailure === null && now.view?.viewId !== viewId;
+    }, () => void view.placeAgain());
     // Feature 015 data-model §10: one inspection per stash view.
     const stashInspections = { working: newInspection(), staged: newInspection(), untracked: newInspection() };
     // Feature 005 plan.md D15 "State": the ignore editor of the Commit view.
@@ -1247,6 +1258,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const client = useClientSize();
   const profile: Profile = chooseProfile(client, textScale, preferences.density);
   const m = metrics(preferences.density, textScale);
+  useFontChanges();
   // A drag shows its live sizes here and stores them once, at its end. plan.md "Dock region": one remembered height for each panel.
   const [dragPanes, setDragPanes] = useState<Partial<Panes>>({});
   const panes = { ...preferences.panes, ...dragPanes };
@@ -1432,10 +1444,21 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   shownOperation.current = operation;
   // Git documents no exit status for a missing identity (contract §9), so a second read names what Git lacks.
   // Only the identity check gives a GIT_FAILED with `outputTail` and without `remedy`. After the handoff, a GIT_FAILED carries a remedy.
+  // The HEAD commit at the start of the running commit. The service refuses a commit after a HEAD move, so a created commit has this one as its parent, and an own Amend replaces it.
+  const commitFrom = useRef<string | null>(null);
   const onCommitOperation = (op: StatusOperation) => {
     setOperation(op);
+    if (op.response === null && op.progress === null) {
+      const head = requests.state().workspace?.head;
+      commitFrom.current = head === undefined || head.state === "unborn" ? null : head.oid;
+    }
     const result = op.response?.result as { outputTail?: unknown; remedy?: unknown } | undefined;
     const target = leftRepository() ? null : requests.target();
+    // 002 FR-005: an own commit opens a new view, as a sync does. Contract §9: the other states state no effect. A review refusal reports no operation.
+    if (target !== null && op.response !== null && ["succeeded", "completed-with-effects", "failed-with-effects", "unknown"].includes(op.response.state)) {
+      const created = (op.response.result as { commitOid?: unknown } | undefined)?.commitOid;
+      void historyView.refresh(commitFrom.current !== null && typeof created === "string" ? { from: commitFrom.current, to: created, amend: commitState.amend !== null } : undefined);
+    }
     if (op.response?.state !== "failed" || op.response.code !== "GIT_FAILED" || result?.outputTail === undefined || result.remedy !== undefined || target === null) return;
     void requests.review(target, (t) => bridge.readCommitIdentity(t)).then((response) => {
       const identity = identityText(response);
@@ -1734,6 +1757,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     else root.setAttribute("data-theme", preferences.theme);
     if (preferences.density === "compact") root.removeAttribute("data-density");
     else root.setAttribute("data-density", preferences.density);
+    setFontDensity(preferences.density);
     const palette = darkPaletteAttribute(preferences.darkPalette);
     if (palette === null) root.removeAttribute("data-dark-palette");
     else root.setAttribute("data-dark-palette", palette);
@@ -2157,7 +2181,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     },
     onOperation: (op) => {
       setOperation(op);
-      if (op.response !== null) onEnded("updateSubmodules", op.response);
+      if (op.response !== null) return onEnded("updateSubmodules", op.response);
     },
     snapshotId: workspace?.snapshotId ?? null,
     onReviewFailed: (code) => setNotice(codeText("Submodule review did not complete: ", code)),
@@ -2239,7 +2263,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     else working++;
   }
   const blockingRow = workspace !== null && blockingText(workspace.operationState, conflicted) !== null;
-  const submodules = workspace === null ? 0 : submoduleNoticeCount(workspace, state.entries, submoduleWork);
+  const [nestedAdds, setNestedAdds] = useState<readonly { repositoryId: string; path: string }[]>([]);
+  const submodules = workspace === null ? 0 : submoduleNoticeCount(workspace, state.entries, submoduleWork) + nestedUninitialized(submoduleUpdate.rows, nestedAdds.flatMap((a) => (a.repositoryId === repositoryId ? [a.path] : [])));
   // Feature 002 contract Δ8: a newer `readRefs.refsDigest` or `readWorkspace.head` than the view.
   // A read sent before the view opened can be older than the view, so it never shows the notice.
   const refsNotice = refsChanged(historyOpened, state.refsSeq > openedSeq ? (state.refs?.refsDigest ?? null) : null, state.headRead !== null && state.headRead.seq > openedSeq ? state.headRead.head : null);
@@ -2534,6 +2559,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     onOperation: setOperation,
     // Feature 025 spec FR-006: the reconcile read after each run lists the submodule rows again.
     onEnded: (response) => submoduleUpdate.refreshed(store.ended("runWorkbench", response)),
+    onNested: (added) => setNestedAdds((list) => [...list, added]),
     onDock: () => {
       setIntegrate(null);
       setStash(null);
@@ -3574,6 +3600,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             <Suspense fallback={null}>
               <SettingsView
                 bridge={actionBridge}
+                channel={environment?.buildIdentity.channel}
                 target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
                 wslDistro={workspace?.location.kind === "wsl" ? workspace.location.distro : null}
                 spelling={spelling.store}
@@ -3655,6 +3682,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             notice={statusText}
             background={background}
           >
+            <UpdateNotice bridge={bridge} />
             {paneStatus === null || paneStatus.text !== programMissing ? null : (
               <Button
                 variant="outline"

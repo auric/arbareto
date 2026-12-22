@@ -206,14 +206,16 @@ describe("native runner wslFiles", () => {
     const planId = id();
     const write = { mode: "rebasePlan", planId, files: [{ name: "id", bytes: "" }, { name: "todo", bytes: "" }] };
     const remove = { mode: "rebasePlanRemove", planId };
-    for (const [fields, kind, other] of [[write, "written", "removed"], [remove, "removed", "written"], [remove, "absent", "written"]] as const) {
+    const written = { kind: "written", folder: "/home/u/state/arbareto/rebase-plans/x" } as const;
+    const removed = { kind: "removed" } as const;
+    for (const [fields, own, other] of [[write, written, removed], [write, written, { kind: "written" }], [remove, removed, written], [remove, { kind: "absent" }, written]] as const) {
       const c = channel();
       const result = c.runner.wslFiles(call(fields), SIGNAL);
       expect(c.last("wslFiles")).toMatchObject(fields);
-      expect(c.reply({ type: "wslFiles", callId: c.last("wslFiles").callId, results: [{ kind }] })).toBe(true);
-      expect(await result).toEqual([{ kind }]);
+      expect(c.reply({ type: "wslFiles", callId: c.last("wslFiles").callId, results: [own] })).toBe(true);
+      expect(await result).toEqual([own]);
       const wrong = c.runner.wslFiles(call(fields), SIGNAL);
-      expect(c.reply({ type: "wslFiles", callId: c.last("wslFiles").callId, results: [{ kind: other }] })).toBe(false);
+      expect(c.reply({ type: "wslFiles", callId: c.last("wslFiles").callId, results: [other] })).toBe(false);
       await expect(wrong).rejects.toMatchObject({ code: "PROCESS_OWNERSHIP_FAILED" });
     }
   });

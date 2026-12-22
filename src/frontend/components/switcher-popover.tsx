@@ -5,6 +5,7 @@ import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Fragment, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { useRemeasure } from "../layout/fonts";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { TextTooltip } from "./text-tooltip";
 
@@ -139,6 +140,7 @@ function SwitcherList<T>({ rowHeight, itemHeight, headingHeight, filterLabel, li
       return at < 0 || indexes.includes(at) ? indexes : [...indexes, at].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, `${rowHeight} ${itemHeight} ${headingHeight}`);
 
   function pick(index: number) {
     if (index < shown.length) onPick(shown[index]!);

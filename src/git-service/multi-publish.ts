@@ -401,25 +401,9 @@ export function createMultiPublisher(o: MultiPublisherOptions) {
     const facts: WorkingFacts[] = parts.map((p) => (p.parts === null ? { type: "absent" } : { type: "unreadable" }));
     const read = entries.map((_, i) => i).filter((i) => parts[i]!.parts !== null && !parts[i]!.unreadable);
     if (w.wsl === undefined) {
-      // `localFacts` checks only the other stage-0 paths with the same component count and lengths, so this map keeps only those.
-      const shape = (text: string) => text.split("/").map((p) => p.length).join(",");
-      const byShape = new Map<string, Uint8Array[]>();
-      for (const x of s.indexEntries) {
-        if (x.stage !== 0) continue;
-        let text: string;
-        try {
-          text = utf8.decode(x.path);
-        } catch {
-          continue;
-        }
-        byShape.set(shape(text), [...(byShape.get(shape(text)) ?? []), x.path]);
-      }
-      for (const i of read) {
-        const e = entries[i]!;
-        const path = pathOf(e);
-        const others = e.category === "untracked" ? [] : (byShape.get(shape(parts[i]!.parts!.join("/"))) ?? []).filter((x) => Buffer.compare(x, path) !== 0);
-        facts[i] = await localFacts(w.worktreeRoot, parts[i]!.parts!, others);
-      }
+      const files = read.map((i) => ({ parts: parts[i]!.parts!, tracked: entries[i]!.category !== "untracked" }));
+      const local = await localFacts(w.worktreeRoot, files, s.indexEntries.filter((x) => x.stage === 0).map((x) => x.path));
+      for (const [k, i] of read.entries()) facts[i] = local[k]!;
       return facts;
     }
     // Contract §11 "Paths and file access": `wslFiles` mode `digest` holds 1 to 64 entries. `changed` reads once more, as `readComparison` does.

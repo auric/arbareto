@@ -249,13 +249,13 @@ describe("commit flow", () => {
     expect(t.ops()).toEqual(["readTrust", "reviewCommit"]);
   });
 
-  test("STALE_REVIEW shows the Stale selection text and requests a refresh, and the draft stays", async () => {
+  test("a STALE_REVIEW commit shows the stale text of the status bar and requests a refresh, and the draft stays", async () => {
     const t = await ready();
     await act(async () => t.commit.click());
     await runToCommit(t);
     const stale = { requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "failed", code: "STALE_REVIEW" } as BridgeResponse;
     await t.answer("commit", stale);
-    expect(t.host.textContent).toContain(STALE_TEXT);
+    expect(t.host.querySelector('[role="status"]')?.textContent).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");
     expect(t.ended).toEqual([stale]);
     expect(t.field.value).toBe("Fix the parser");
   });

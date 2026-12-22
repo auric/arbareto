@@ -277,15 +277,16 @@ export function CommitTray(props: CommitTrayProps) {
   const confirming = useRef<((confirmed: boolean) => void) | null>(null);
   useLayoutEffect(() => {
     mounted.current = true;
-    return () => {
-      mounted.current = false;
-      confirming.current?.(false);
-    };
+    return () => void (mounted.current = false);
   }, []);
+  /** True while this tray shows the worktree of the calling render. */
+  const here = () => mounted.current && live.current.worktreeKey === worktreeKey;
+  // The confirmation belongs to one worktree, so an unmount or a worktree switch answers it with Cancel.
+  useLayoutEffect(() => () => confirming.current?.(false), [worktreeKey]);
   const setNotice = (text: ReactNode) => {
-    const here = mounted.current && live.current.worktreeKey === worktreeKey;
-    if (here) setOwnNotice({ key: worktreeKey, text });
-    if (worktreeKey !== null && (!here || props.session.read(worktreeKey).notice !== null)) props.session.onChange(worktreeKey, { notice: here ? null : text });
+    const shows = here();
+    if (shows) setOwnNotice({ key: worktreeKey, text });
+    if (worktreeKey !== null && (!shows || props.session.read(worktreeKey).notice !== null)) props.session.onChange(worktreeKey, { notice: shows ? null : text });
   };
   const draft = useSyncExternalStore(drafts.subscribe, () => (worktreeKey === null ? null : drafts.draft(worktreeKey)));
   const failure = useSyncExternalStore(drafts.subscribe, () => (worktreeKey === null ? null : drafts.failure(worktreeKey)));
@@ -467,7 +468,7 @@ export function CommitTray(props: CommitTrayProps) {
       const before = props.session.value.amend;
       const sameMode = () => {
         const now = props.session.read(worktreeKey);
-        return now.fixup === fixup && now.amend === before && !now.checking?.() && (!mounted.current || live.current.worktreeKey !== worktreeKey || targetOf(live.current) === fixup);
+        return now.fixup === fixup && now.amend === before && !now.checking?.() && (!here() || targetOf(live.current) === fixup);
       };
       /** True when a later choice or a branch switch replaced the reviewed mode. Nothing ran, and the notice says so. A second Commit of the next tray replaces this one with no text. */
       const replaced = () => {
@@ -527,20 +528,21 @@ export function CommitTray(props: CommitTrayProps) {
         }
         // FR-100: `true` and `unknown` need the destructive confirmation first. Only `false` skips it. Cancel has the first focus.
         const confirm = reviewedAmend.rewritesUpstream !== false;
-        // An unmounted tray shows no confirmation, and its open confirmation counts as Cancel.
+        // A tray that left the worktree shows no confirmation, and its open confirmation counts as Cancel.
         const ask = () =>
           new Promise<boolean>((resolve) => {
             confirming.current = resolve;
             setRewrite({ text: rewriteText(reviewedAmend), resolve });
           });
-        if (confirm && !(mounted.current && (await ask()))) {
-          if (!mounted.current) setNotice(AMEND_UNCONFIRMED);
+        if (confirm && !(here() && (await ask()))) {
+          setRewrite(null);
+          if (!here()) setNotice(AMEND_UNCONFIRMED);
           return focusField();
         }
         if (replaced()) return focusField();
         const payload = { reviewToken: token, message: amend.text, confirmFullScope: true as const, amend: true as const, ...(confirm ? { confirmRewrite: true as const } : {}), ...options };
         response = await trackOperation("commit", undefined, (onProgress) => bridge.commit(reviewed, payload, onProgress), props.onOperation);
-        if (response.code === "STALE_REVIEW") setNotice(STALE_TEXT);
+        if (response.code === "STALE_REVIEW") setNotice(TEXTS.stale);
         // An amend text that changed during the run stays. It then belongs to the new commit, so the next Commit can amend with it.
         const later = props.session.read(worktreeKey).amend;
         const created = isObject(response.result) ? response.result.commitOid : undefined;
@@ -552,7 +554,7 @@ export function CommitTray(props: CommitTrayProps) {
         const typed = submission?.text ?? "";
         const message = fixup !== null && BLANK.test(typed) ? "" : typed;
         response = await trackOperation("commit", undefined, (onProgress) => bridge.commit(reviewed, { reviewToken: token, message, confirmFullScope: true, ...options }, onProgress), props.onOperation);
-        if (response.code === "STALE_REVIEW") setNotice(fixup === null ? STALE_TEXT : TEXTS.stale);
+        if (response.code === "STALE_REVIEW") setNotice(TEXTS.stale);
         if (submission !== null) void drafts.complete(submission, response.state as TerminalState);
       }
       // Data-model §1 and §4: a started commit resets the author override, the target, and the loaded template text.

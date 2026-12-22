@@ -3,7 +3,8 @@
 
 // T105: contract §3 `readComparison`, contract §4 "Snapshot and hunk rules" and "File staging", contract §5 bounds, and data-model §5.
 
-import { lstat, opendir } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
 import type { ChangeEntry } from "../contracts/envelope";
 import type { ErrorCode } from "../contracts/errors";
 import { decideFileAction, decideResolve, movedGitlink, stagedGitlink, type FileActionDecision, type GitlinkFact, type ResolveDecision, type WorkingFacts } from "../contracts/file-action";
@@ -162,17 +163,28 @@ export function rawRecord(e: ChangeEntry, path: Uint8Array): Uint8Array {
 // The file identity that `lstat` reports. A bigint keeps the full 64-bit value.
 const sameFile = (a: { dev: bigint; ino: bigint }, b: { dev: bigint; ino: bigint }) => a.dev === b.dev && a.ino === b.ino;
 
+const statOf = (path: string) => lstat(path, { bigint: true });
+const namesOf = async (dir: string): Promise<ReadonlySet<string>> => new Set(await readdir(dir));
+
+// One read for each key. Every later call gets the same result or the same failure.
+function once<T>(read: (key: string) => Promise<T>): (key: string) => Promise<T> {
+  const seen = new Map<string, Promise<T>>();
+  return (key) => {
+    let result = seen.get(key);
+    if (result === undefined) seen.set(key, (result = read(key)));
+    return result;
+  };
+}
+
 // The on-disk name of `name` in `dir`: the exact name, or the entry with the identity of `target`. Null: no entry matches, or a sentinel ID proves nothing.
 // Exported for tests only.
-export async function diskName(dir: string, name: string, target: { dev: bigint; ino: bigint }): Promise<string | null> {
-  // NTFS `$UpCase` maps each UTF-16 unit to one unit, so a name that the volume matches has the same unit count.
-  const candidates: string[] = [];
-  for await (const d of await opendir(dir)) {
-    if (d.name === name) return name;
-    if (d.name.length === name.length) candidates.push(d.name);
-  }
-  for (const candidate of candidates) {
-    const st = await lstat(NATIVE.path.join(dir, candidate), { bigint: true });
+export async function diskName(dir: string, name: string, target: { dev: bigint; ino: bigint }, names = namesOf, stat = statOf): Promise<string | null> {
+  const listed = await names(dir);
+  if (listed.has(name)) return name;
+  for (const candidate of listed) {
+    // NTFS `$UpCase` maps each UTF-16 unit to one unit, so a name that the volume matches has the same unit count.
+    if (candidate.length !== name.length) continue;
+    const st = await stat(NATIVE.path.join(dir, candidate));
     if (noFileId(st.ino, target.ino)) return null;
     if (sameFile(st, target)) return candidate;
   }
@@ -180,41 +192,109 @@ export async function diskName(dir: string, name: string, target: { dev: bigint;
 }
 
 // Data-model §5 path rule on a Windows or POSIX worktree. The service reads the working tree directly.
-// `others`: the other stage-0 index paths. One that names the same file refuses the entry with reason `path`.
-export async function localFacts(root: string, parts: string[], others: readonly Uint8Array[]): Promise<WorkingFacts> {
-  const disk: string[] = [];
-  let dir = root;
-  let st;
-  try {
-    for (const [i, part] of parts.entries()) {
-      const at = NATIVE.path.join(dir, part);
-      st = await lstat(at, { bigint: true });
-      const name = await diskName(dir, part, st);
-      if (name === null) return { type: "unreadable" };
-      disk.push(name);
-      // diff-lib.c `check_removed`: a path behind a symbolic link or a non-directory counts as removed.
-      if (i < parts.length - 1 && !st.isDirectory()) return { type: "absent" };
-      dir = at;
-    }
-    for (const other of others) {
-      const text = decode(other);
-      const split = text?.split("/");
-      if (split === undefined || split.length !== parts.length || split.some((p, i) => p.length !== parts[i]!.length)) continue;
-      // Contract Δ4 "Windows path names": such a name gets no file call.
-      if (isWindows && windowsPathspecRefusal(text!)) continue;
-      try {
-        const other = await lstat(NATIVE.path.join(root, ...split), { bigint: true });
-        if (noFileId(other.ino, st!.ino) || sameFile(other, st!)) return { type: "unreadable" };
-      } catch (error) {
-        if (!isMissing(error)) return { type: "unreadable" };
+// `stageZero`: the stage-0 index paths. If another one names the file of a `tracked` entry, the entry refuses with reason `path`.
+// Read order for the whole set: the `lstat` of each entry, then each folder, then the other index paths. A change after an `lstat` of an entry stays visible to the later reads.
+// Null: `signal` ended the reads. The memory grows with the set and its folders, not with the index.
+export async function localFacts(root: string, files: readonly { parts: string[]; tracked: boolean }[], stageZero: readonly Uint8Array[], signal: AbortSignal): Promise<WorkingFacts[] | null> {
+  const failed = (error: unknown): WorkingFacts => ({ type: isMissing(error) ? "absent" : "unreadable" });
+  const own = once(statOf);
+  const walks: { stats: BigIntStats[]; end: WorkingFacts | null }[] = [];
+  for (const { parts } of files) {
+    if (signal.aborted) return null;
+    const stats: BigIntStats[] = [];
+    let end: WorkingFacts | null = null;
+    let at = root;
+    try {
+      for (const part of parts) {
+        at = NATIVE.path.join(at, part);
+        const st = await own(at);
+        stats.push(st);
+        // diff-lib.c `check_removed`: a path behind a symbolic link or a non-directory counts as removed.
+        if (stats.length < parts.length && !st.isDirectory()) {
+          end = { type: "absent" };
+          break;
+        }
       }
+    } catch (error) {
+      end = failed(error);
     }
-  } catch (error) {
-    return isMissing(error) ? { type: "absent" } : { type: "unreadable" };
+    walks.push({ stats, end });
   }
-  const diskPath = new TextEncoder().encode(disk.join("/"));
-  if (st!.isFile()) return { type: "file", size: Number(st!.size), diskPath };
-  return { type: st!.isSymbolicLink() ? "symlink" : st!.isDirectory() ? "directory" : "other", diskPath };
+
+  const names = once(namesOf);
+  const later = once(async (path) => {
+    signal.throwIfAborted();
+    return statOf(path);
+  });
+  const factsOf = async (parts: string[], { stats, end }: (typeof walks)[number]): Promise<WorkingFacts> => {
+    const disk: string[] = [];
+    try {
+      for (const [i, st] of stats.entries()) {
+        const name = await diskName(NATIVE.path.join(root, ...parts.slice(0, i)), parts[i]!, st, names, later);
+        if (name === null) return { type: "unreadable" };
+        disk.push(name);
+      }
+    } catch (error) {
+      return failed(error);
+    }
+    if (end !== null) return end;
+    const st = stats.at(-1)!;
+    const diskPath = new TextEncoder().encode(disk.join("/"));
+    if (st.isFile()) return { type: "file", size: Number(st.size), diskPath };
+    return { type: st.isSymbolicLink() ? "symlink" : st.isDirectory() ? "directory" : "other", diskPath };
+  };
+  const facts: WorkingFacts[] = [];
+  for (const [k, file] of files.entries()) {
+    if (signal.aborted) return null;
+    facts.push(await factsOf(file.parts, walks[k]!));
+  }
+
+  // Only the index paths with the component count and lengths of an entry count.
+  const shapeOf = (parts: readonly string[]) => parts.map((p) => p.length).join(",");
+  const idOf = (st: { dev: bigint; ino: bigint }) => `${st.dev}:${st.ino}`;
+  // The tracked entries of one shape that no other index path refused yet: all of them, by file identity, and those with a sentinel ID.
+  type Open = { text: string; k: number }[];
+  const shapes = new Map<string, { all: Open; byId: Map<string, Open>; noId: Open }>();
+  for (const [k, { parts, tracked }] of files.entries()) {
+    if (!tracked || facts[k]!.type === "absent" || facts[k]!.type === "unreadable") continue;
+    const shape = shapeOf(parts);
+    const group = shapes.get(shape) ?? { all: [], byId: new Map<string, Open>(), noId: [] };
+    shapes.set(shape, group);
+    const st = walks[k]!.stats.at(-1)!;
+    const entry = { text: parts.join("/"), k };
+    group.all.push(entry);
+    const same = group.byId.get(idOf(st));
+    if (same === undefined) group.byId.set(idOf(st), [entry]);
+    else same.push(entry);
+    if (noFileId(st.ino)) group.noId.push(entry);
+  }
+  // Refuses each entry that is not `path` itself, and returns the rest.
+  const refuse = (open: Open, path: string): Open =>
+    open.filter(({ text, k }) => {
+      if (text === path) return true;
+      facts[k] = { type: "unreadable" };
+      return false;
+    });
+  for (const path of shapes.size === 0 ? [] : stageZero) {
+    if (signal.aborted) return null;
+    const text = decode(path);
+    if (text === null) continue;
+    const parts = text.split("/");
+    const group = shapes.get(shapeOf(parts));
+    if (group === undefined || group.all.every((entry) => entry.text === text)) continue;
+    // Contract Δ4 "Windows path names": such a name gets no file call.
+    if (isWindows && windowsPathspecRefusal(text)) continue;
+    try {
+      const st = await statOf(NATIVE.path.join(root, ...parts));
+      if (noFileId(st.ino)) group.all = refuse(group.all, text);
+      const same = group.byId.get(idOf(st));
+      if (same !== undefined) group.byId.set(idOf(st), refuse(same, text));
+      group.noId = refuse(group.noId, text);
+    } catch (error) {
+      if (!isMissing(error)) group.all = refuse(group.all, text);
+    }
+  }
+  return signal.aborted ? null : facts;
 }
 
 // The name components of an entry path, or null for invalid UTF-8 or a nested repository record. `unreadable`: the data-model §5 path rule refuses the path before any file call.
@@ -423,8 +503,9 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
           if (unreadable) working = { type: "unreadable" };
           else if (w.wsl !== undefined) ({ facts: working, sha256: wslDigest } = await wslFacts(t, parts, path));
           else {
-            const others = scope === "empty-to-untracked" ? [] : t.snapshot.indexEntries.filter((x) => x.stage === 0 && !Buffer.from(x.path).equals(path)).map((x) => x.path);
-            working = await localFacts(w.worktreeRoot, parts, others);
+            const local = await localFacts(w.worktreeRoot, [{ parts, tracked: scope !== "empty-to-untracked" }], t.snapshot.indexEntries.filter((x) => x.stage === 0).map((x) => x.path), t.signal);
+            if (local === null) throw new Stop({ result: "canceled" });
+            working = local[0]!;
             if (scope !== "head-to-index") firstVersion = await readWorkingVersion(w.worktreeRoot, path, "COMPARED_RAW_VERSION_BYTES", null);
             if (firstVersion !== null && !firstVersion.ok && noIdentity(firstVersion.completeness)) throw fail("UNSUPPORTED_HUNK_PROFILE");
           }

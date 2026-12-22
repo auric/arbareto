@@ -251,8 +251,8 @@ export function stopStatusArgs(): string[] {
 
 // git-merge-tree(1): the merge of `theirs` into HEAD without the index and the files, with the merge base of a cherry-pick or a revert.
 // It prints the tree and the stages of each conflicted path. It writes unreferenced objects, as the review of feature 012, and `git gc` removes them. A custom merge driver runs as in the real step, and the sync trust covers it.
-export function stepAgainArgs(base: string | null, theirs: string): string[] {
-  return read("merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), "HEAD", item(theirs));
+export function stepAgainArgs(base: string | null, theirs: string, noReplace = false): string[] {
+  return read(...(noReplace ? ["--no-replace-objects"] : []), "merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), "HEAD", item(theirs));
 }
 
 // The paths whose index entry differs from `tree`.

@@ -413,6 +413,7 @@
     "tests/git/hunk-unstage.test.ts",
     "tests/git/identity.test.ts",
     "tests/git/ignore-editor.test.ts",
+    "tests/git/ignored-loss.test.ts",
     "tests/git/index-lock.test.ts",
     "tests/git/interactive-rebase-range.test.ts",
     "tests/git/interactive-rebase-merges.test.ts",

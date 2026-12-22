@@ -42,6 +42,7 @@ export const T = {
   settingsNote: "Change the default in Settings.",
   switch: "Switch",
   discardSwitch: "Discard and switch",
+  ignoredReplaced: (count: number, name: string) => (count === 1 ? `Git replaces 1 ignored file with the file of ${name}.` : `Git replaces ${count.toLocaleString("en-US")} ignored files with the files of ${name}.`),
   unreachable: (oid: string) => `Commit ${shortId(oid)} is on no branch. After the switch, only the reflog keeps it.`,
   createLocal: "Create local branch",
   branchName: "Branch name",
@@ -158,7 +159,7 @@ export function refusalText(response: BridgeResponse, branch: string, writer?: P
   const code = response.code ?? response.state;
   const stale = staleText(response);
   if (stale !== null) return stale;
-  const inTheWay = inTheWayText(response, "Discard");
+  const inTheWay = inTheWayText(response, "switch");
   if (inTheWay !== null) return inTheWay;
   if (code === "CONFLICTED" && typeof r.unmerged === "number") return TEXTS.conflicted(r.unmerged);
   const reason = typeof r.reason === "string" ? r.reason : null;

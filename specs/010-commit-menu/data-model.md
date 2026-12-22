@@ -20,7 +20,7 @@ The dispatcher binds HEAD, the operation state, and the trust listing (`workbenc
 
 | Action | Bound facts |
 | --- | --- |
-| `reset` | `target`, `mode`, the tracked digest, `leave`, `gain`, `reflogOnly`, `forceNote`, `ignoredReplaced` |
+| `reset` | `target`, `mode`, the tracked digest, `leave`, `gain`, `reflogOnly`, `forceNote`, `ignoredReplaced`, a digest of the paths of the ignored files |
 | `create-tag` | `absent: true` (no `refs/tags/<name>`), the `signs` value of the selected kind |
 | `cherry-pick` | `parents`, `mainline`, `clean: true` |
 | `revert-commit` | `parents`, `mainline`, `clean: true` |

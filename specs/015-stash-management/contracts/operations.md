@@ -70,6 +70,7 @@ Run input (0.1.8, T110, user decision 2026-12-11; option A for Stash, option B f
 - The plan D6 step 3 listings L1 to L4 (`diff-tree` and `diff-index` with `--raw -z`), the parent-3 `ls-tree` listing (L5), and the `rev-list --objects --missing=print` read: `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS`, else `WORKBENCH_UNAVAILABLE` `limit`. The record bound counts NUL-ended fields, and a `--raw` record has two. So a listing of 50,001 changed paths refuses with `limit` (review measurement 2026-12-05; 40,000 paths pass in 2.6 s).
 - The blob-check `cat-file --batch-command -Z` answers: `STATUS_LISTING_BYTES`, else `limit`.
 - The step 5 `ls-files -z -v` read of the index tags: `STATUS_LISTING_BYTES` only, else `limit`. It lists every index entry, as the 004 `inTheWayCheck` read of the same argv.
+- The step 9 reads of a folder rename (`git merge-tree`, the `ls-tree` listing of W, and the `diff-tree` of HEAD against the merged tree): `STATUS_LISTING_BYTES`, and `STATUS_LISTING_RECORDS` for the two listings.
 - Path lists in refusals and results: the first 100 paths (`IN_THE_WAY_PATHS`).
 
 ## Δ7 Startup, trust, and environment (001 §7)
@@ -90,6 +91,7 @@ Run input (0.1.8, T110, user decision 2026-12-11; option A for Stash, option B f
 
 - `WORKBENCH_UNAVAILABLE` reasons gain `nothing-to-stash`, `nothing-staged`, `not-stash-like`, `stash-duplicate`, `local-changes`, and `staged-changes`.
 - `staged-changes` refuses `stash-apply` and `stash-pop` with `restoreIndex` true when plan.md D6 step 8 holds (FR-015, user decision 2026-12-08). Git would reset the index and lose the staged state.
+- `dirty-tree` (added 2026-12-22) refuses `stash-apply` and `stash-pop` with a staged change when one side renamed a folder and the other side added a file in it (plan.md D6 step 9, FR-038).
 - `STALE_REVIEW` reasons gain `stash-changed`.
 - `UNKNOWN_TARGET` reasons gain `missing-object` for a missing object of the entry (FR-032; O-10 option A, 2026-12-04). `absent` stays for an entry that left the list.
 - `not-stash-like` also refuses `stash-drop` (U-7 option (a), 2026-12-04). Git refuses `stash drop` for such an entry (R7).

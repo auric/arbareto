@@ -8,7 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
-import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, settle, snapshot, succeeded, text, tooltipText, unmountAll, type Call } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, press, settle, snapshot, succeeded, text, tooltipText, unmountAll, type Call } from "./sync-fake";
 import type { ResolveViewProps } from "../../src/frontend/resolve/ResolveView";
 import type { StatusOperation } from "../../src/frontend/status/OperationStatus";
 
@@ -568,6 +568,44 @@ describe("Resolve view mount (FR-089, plan D15 P2 regions)", () => {
     expect(region).not.toBeNull();
     for (const label of [TEXTS.kind, KIND_TEXTS.UU!, TEXTS.ours, TEXTS.theirs, TEXTS.openTool, TEXTS.markResolved]) expect(text(region)).toContain(label);
     expect(buttons("Mark resolved app.ts", row)).toHaveLength(1);
+  });
+
+  // UX20b (user decision 2026-12-22).
+  async function chosenOurs() {
+    const file = conflicted();
+    const world = createWorld({ operationState: "merging", entries: [file] });
+    world.answers.readComparison = (args) => {
+      const payload = args[1] as { snapshotId: string; entryId: string };
+      return { ...succeeded({ ...COMPARISON, comparisonId: crypto.randomUUID(), snapshotId: payload.snapshotId, entryId: payload.entryId }), entryId: payload.entryId };
+    };
+    const d = await mountWorkbench(workbench, world);
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    await click(document.querySelector<HTMLElement>(`[role="treeitem"][data-entry-id="${file.entryId}"]`)!);
+    await settle();
+    for (const r of [chosen("ours"), chosen("theirs"), tooled()]) await answer(d.pending("reviewWorkbench"), r);
+    const region = () => document.querySelector('[data-section="comparison"]')!;
+    await click(button("Choose ours (main)", region()));
+    await answer(d.pending("reviewWorkbench"), chosen("ours"));
+    await click(buttons("Choose ours").at(-1)!);
+    await answer(d.pending("runWorkbench"), ran("choose-side", false));
+    expect(text(document.querySelector("footer")!)).toContain(STAYS);
+    return { d, file, region };
+  }
+  const STAYS = "The file stays conflicted until you select Mark resolved.";
+
+  test.each([["succeeded", false], ["succeeded", true], ["rejected", false]] as const)("the stays-conflicted text leaves the status bar only after a succeeded Mark resolved: %s, row button %p", async (state, row) => {
+    const { d, region } = await chosenOurs();
+    for (let call = d.pending("reviewWorkbench"); call !== undefined; call = d.pending("reviewWorkbench")) await answer(call, chosen("ours"));
+    await click(row ? button("Mark resolved app.ts", document.querySelector('[role="tree"][aria-label="Conflicted"]')!) : button("Mark resolved", region()));
+    await answer(d.pending("applyFile"), state === "succeeded" ? succeeded({}) : { requestId: "r", state, code: "STALE_SELECTION" });
+    expect(text(document.querySelector("footer")!).includes(STAYS)).toBe(state === "rejected");
+  });
+
+  test("the stays-conflicted text leaves the status bar when another repository opens", async () => {
+    const { d } = await chosenOurs();
+    await press(window, "o", { ctrlKey: true });
+    await answer(d.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    expect(text(document.querySelector("footer")!)).not.toContain(STAYS);
   });
 
   test("Open Editor and tools opens Settings on that page and focuses the view heading", async () => {

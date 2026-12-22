@@ -13,7 +13,7 @@ import { fixtureId } from "./bridge-contract";
 import { TOKEN } from "./commit-menu-fake";
 import { statusBar } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, mountWorkbench, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, mountWorkbench, press, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 printOrigin("../../src/frontend/state/requests.ts", import.meta.dir);
 printOrigin("../../src/frontend/stash/StashPanel.tsx", import.meta.dir);
@@ -296,5 +296,43 @@ describe("plan.md O-5", () => {
     expect(double.count("openHistory")).toBe(opens + 1);
     expect(double.count("readRefs")).toBeGreaterThan(1);
     expect(text()).not.toContain("References changed.");
+  });
+});
+
+// UX20c (user decision 2026-12-22): the panel returns to the view from which it was opened.
+describe("the view after the Stash panel closes", () => {
+  const nav = () => document.querySelector('header nav[aria-label="Views"]')!;
+  const shown = () => [...document.querySelectorAll<HTMLElement>("[data-view]")].filter((v) => !v.closest("[hidden]")).map((v) => v.dataset.view);
+  const open = async (view: "Commit" | "History") => {
+    const world = createWorld();
+    world.answers.readStashes = () => succeeded(list());
+    const double = await mountWorkbench(workbench, world);
+    if (view === "Commit") await click(button("Commit", nav()));
+    const before = shown();
+    await click(button("Stash changes"));
+    return { double, before };
+  };
+
+  test.each([["Commit", "Close"], ["Commit", "Escape"], ["History", "Close"], ["History", "Escape"]] as const)("from %s, %s returns to that view and focuses the opener", async (view, close) => {
+    const { before } = await open(view);
+    if (close === "Close") await click(button("Close stash panel"));
+    else await press(button("Close stash panel"), "Escape");
+    expect(shown()).toEqual(before);
+    expect(document.activeElement === button("Stash changes")).toBe(true);
+  });
+
+  test("a second Stash press keeps the first view", async () => {
+    const { before } = await open("Commit");
+    await click(button("Stash changes"));
+    await click(button("Close stash panel"));
+    expect(shown()).toEqual(before);
+  });
+
+  test("a finished stash returns to the Commit view", async () => {
+    const { double, before } = await open("Commit");
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "stash-push", plan: { submodules: false, ignoredReplaced: 0 }, workbenchToken: TOKEN }));
+    await click(button("Stash (Ctrl+Enter)"));
+    await answer(double.pending("runWorkbench"), runResult());
+    expect(shown()).toEqual(before);
   });
 });

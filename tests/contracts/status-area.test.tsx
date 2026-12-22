@@ -1007,3 +1007,135 @@ describe("Cancel", () => {
     expect(statusText()).toBe(before);
   });
 });
+
+// UX3, UX4, UX16, UX17 (user decisions 2026-12-22). Only typed result fields decide. The Git output is never parsed.
+describe("sync outcomes from the typed result", () => {
+  const REFUSED = "Git refused the pull. Its message is below.";
+  const STDERR = "error: <b>local changes</b> would be overwritten\n";
+  const sync = (action: string, more: object = {}) => running({ kind: "sync", sync: { action, remotes: ["origin"], ...more } } as Partial<Operation>);
+  const remote = (state: string, outputTail: string) => ({ remotes: [{ name: "origin", state, outputTail }], observed: [] });
+  const push = (status: string, outputTail = "") => ({ push: { status, lease: false, reasonText: null, outputTail } });
+  const show = async (op: Operation, state: string, result: Record<string, unknown>, code?: string) => {
+    const view = await mount({ operation: op });
+    await view.update({ operation: respond(op, state, result, code) });
+    return view;
+  };
+  const line = () => text(live()[0]);
+
+  test.each([
+    ["a pull that Git refused", "pull", "failed", { fetch: remote("succeeded", ""), integration: { state: "refused", outputTail: STDERR } }, REFUSED],
+    ["a refused pull after a fetch with effects", "pull", "failed-with-effects", { fetch: remote("succeeded", ""), integration: { state: "refused", outputTail: STDERR } }, REFUSED],
+    ["a refused integrate", "integrate", "failed", { integration: { state: "refused", outputTail: STDERR } }, REFUSED],
+    ["a pull with a failed fetch", "pull", "failed", { fetch: remote("failed", STDERR), integration: { state: "none" } }, "Pull did not complete: GIT_FAILED"],
+    ["a failed fetch", "fetch", "failed", { fetch: remote("failed", STDERR) }, "Fetch did not complete: GIT_FAILED"],
+    ["a failed push", "push", "failed", push("none", STDERR), "Push did not complete: GIT_FAILED"],
+    ["a failed force push", "force-push", "failed", push("none", STDERR), "Force push with lease did not complete: GIT_FAILED"],
+  ] as [string, string, string, Record<string, unknown>, string][])("%s opens the details with the output and moves no focus", async (_, action, state, result, expected) => {
+    const op = sync(action);
+    const view = await mount({ operation: op });
+    await focus(double("history-row"));
+    await view.update({ operation: respond(op, state, result, "GIT_FAILED") });
+    expect(line()).toBe(expected);
+    expect(area()?.querySelector("pre")?.textContent).toBe(STDERR);
+    expect(document.activeElement === double("history-row")).toBe(true);
+  });
+
+  test("a push that the remote rejected opens the details with the output", async () => {
+    await show(sync("push"), "failed", push("rejected", STDERR), "PUSH_REJECTED");
+    expect(area()?.querySelector("pre")?.textContent).toBe(STDERR);
+  });
+
+  test("details that the user closed stay closed after a refresh with a new response object", async () => {
+    const op = sync("pull");
+    const result = { integration: { state: "refused", outputTail: STDERR } };
+    const view = await show(op, "failed", result, "GIT_FAILED");
+    expect(area() === null).toBe(false);
+    await click(toggle()[0]!);
+    await view.update({ operation: respond(op, "failed", { ...result }, "GIT_FAILED") });
+    expect(area() === null).toBe(true);
+    // The next result opens them again.
+    const next = sync("pull");
+    await view.update({ operation: next });
+    await view.update({ operation: respond(next, "failed", result, "GIT_FAILED") });
+    expect(area() === null).toBe(false);
+  });
+
+  test.each([
+    ["a failed pull without output", "pull", "failed", { integration: { state: "refused", outputTail: "" } }, "Pull did not complete: GIT_FAILED"],
+    ["a canceled pull", "pull", "canceled", { integration: { state: "refused", outputTail: STDERR } }, "Pull canceled"],
+    ["a successful push with output", "push", "succeeded", push("pushed", STDERR), "Push completed"],
+    ["a conflict stop after a fetch with output", "pull", "failed-with-effects", { fetch: remote("succeeded", STDERR), integration: { state: "stopped", operation: "merging", unmerged: 1 } }, "The merge stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band."],
+    ["a refused Continue", "continue", "failed", { integration: { state: "refused", outputTail: STDERR } }, "Continue did not complete: GIT_FAILED"],
+  ] as [string, string, string, Record<string, unknown>, string][])("%s keeps the details closed", async (_, action, state, result, expected) => {
+    await show(sync(action), state, result, state === "succeeded" ? undefined : "GIT_FAILED");
+    expect(line()).toBe(expected);
+    expect(area() === null).toBe(true);
+  });
+
+  const stop = (operation: string, unmerged: number) => ({ integration: { state: "stopped", operation, unmerged } });
+  const MANY = (kind: string) => `The ${kind} stopped with 2 conflicted files. Resolve them, then select Continue in the Notices band.`;
+  const CODED = (name: string) => `${name} did not complete and left effects: FAILED_WITH_EFFECTS`;
+  test.each([
+    ["pull", stop("merging", 2), MANY("merge")],
+    ["pull", stop("rebasing", 2), MANY("rebase")],
+    ["integrate", stop("rebasing", 2), MANY("rebase")],
+    ["continue", stop("rebasing", 1), "The rebase stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band."],
+    ["continue", stop("cherry-picking", 2), MANY("cherry-pick")],
+    ["continue", stop("reverting", 2), MANY("revert")],
+    ["skip", stop("rebasing", 2), MANY("rebase")],
+    // No conflict: an edit stop, a failed hook, or an empty commit.
+    ["continue", stop("rebasing", 0), CODED("Continue")],
+    ["pull", stop("merging", 0), CODED("Pull")],
+    // An Abort that Git did not finish is no stop on conflicts.
+    ["abort", stop("merging", 2), CODED("Abort")],
+    // An own rebase gives no conflict count.
+    ["continue", { outcome: "stopped", rebase: { kind: "conflict" } }, CODED("Continue")],
+  ] as [string, Record<string, unknown>, string][])("%s with %j", async (action, result, expected) => {
+    await show(sync(action), "failed-with-effects", result, "FAILED_WITH_EFFECTS");
+    expect(line()).toBe(expected);
+  });
+
+  const TO = { destination: "origin/main" };
+  test.each([
+    ["push", TO, "succeeded", "pushed", "Pushed to origin/main."],
+    ["push", TO, "succeeded", "created", "Pushed to origin/main."],
+    ["push", TO, "succeeded", "up-to-date", "origin/main already has every commit."],
+    ["push", { destination: "main on backup" }, "succeeded", "pushed", "Pushed to main on backup."],
+    ["force-push", TO, "succeeded", "pushed", "Pushed to origin/main."],
+    ["force-push", TO, "succeeded", "up-to-date", "origin/main already has every commit."],
+    ["force-push", TO, "succeeded", "forced", "Force push with lease completed"],
+    ["push", {}, "succeeded", "pushed", "Push completed"],
+    ["push", {}, "succeeded", "up-to-date", "Push completed"],
+    ["push", TO, "completed-with-effects", "pushed", "Push completed with effects"],
+    ["push", TO, "failed-with-effects", "pushed", "Push did not complete and left effects: failed-with-effects"],
+  ])("%s %j %s %s", async (action, more, state, status, expected) => {
+    await show(sync(action, more), state, push(status));
+    expect(line()).toBe(expected);
+  });
+  test.each([
+    ["fetch", { fetch: remote("succeeded", "") }, "Fetch completed"],
+    ["pull", { integration: { state: "done" }, modeSource: null }, "Pull completed"],
+    ["pull", { integration: { state: "up-to-date" }, modeSource: null }, "Pull completed"],
+  ] as [string, Record<string, unknown>, string][])("%s with %j keeps the present text", async (action, result, expected) => {
+    await show(sync(action), "succeeded", result);
+    expect(line()).toBe(expected);
+  });
+
+  test("an absent identity adds one sentence to the live text, keeps the Git output, and offers the settings", async () => {
+    const op = running();
+    const view = await show(op, "failed", { outputTail: STDERR }, "GIT_FAILED");
+    const changes: string[] = [];
+    const observer = new MutationObserver((records) => void changes.push(...records.flatMap((r) => [...r.addedNodes]).map((n) => n.textContent ?? "")));
+    observer.observe(live()[0]!, { childList: true, subtree: true });
+    let opened = 0;
+    await view.update({ operation: { ...respond(op, "failed", { outputTail: STDERR }, "GIT_FAILED"), identity: "Git settings have no user email. Set it in Git settings." } as Operation, onOpenGitSettings: () => void opened++ } as Partial<Fields>);
+    await settle();
+    observer.disconnect();
+    expect(changes).toEqual([". Git settings have no user email. Set it in Git settings."]);
+    expect(line()).toBe("Commit did not complete: GIT_FAILED. Git settings have no user email. Set it in Git settings.");
+    expect(area()?.querySelector("pre")?.textContent).toBe(STDERR);
+    expect(text(area())).toContain("Git settings have no user email. Set it in Git settings.");
+    await click(button("Open Git settings"));
+    expect(opened).toBe(1);
+  });
+});

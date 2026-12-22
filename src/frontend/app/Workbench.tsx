@@ -77,7 +77,7 @@ import { createDrafts } from "../state/drafts";
 import { createSpellEngine, type Spelling } from "../spelling/engine";
 import { createSpellingStore } from "../spelling/store";
 import { createDraftStore } from "../state/draft-store";
-import { OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
+import { identityText, OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
 import { SubmoduleNotice } from "../submodules/SubmoduleNotice";
 import { useSubmoduleManage } from "../submodules/manage";
 import { notInitializedText, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
@@ -1247,15 +1247,20 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     setIntegrate({ key: viewKey, request, opener });
   };
   // Feature 015 plan.md D10 and M4: the Stash panel of one worktree. `opened` remounts the panel, so each open starts cleared (FR-011).
-  const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number } | null>(null);
+  const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number; from: View } | null>(null);
   const openStash = (opener: Element | null) => {
     worktrees.closeAdd();
     submoduleManage.closeAdd();
     branches.closePanel();
     setIntegrate(null);
     setCommandLog(null);
+    const from = stash?.key === viewKey && view === "history" ? stash.from : view;
     store.setView(viewKey, "history");
-    setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1 }));
+    setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1, from }));
+  };
+  const closeStash = () => {
+    setStash(null);
+    if (stash !== null && store.view(stash.key) === "history") store.setView(stash.key, stash.from);
   };
   // Feature 018 plan.md D4: the session-wide Git command log takes the dock. It reads only while it is mounted.
   const [commandLog, setCommandLog] = useState<{ opener: Element | null } | null>(null);
@@ -1339,6 +1344,16 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // A progress callback reads the shown operation here, not from the render that started the request.
   const shownOperation = useRef(operation);
   shownOperation.current = operation;
+  // Git documents no exit status for a missing identity (contract §9), so a failed commit reads the exact configuration values.
+  // A GIT_FAILED with `remedy` came after the handoff, and Git had accepted the identity before it (contract §9).
+  const onCommitOperation = (op: StatusOperation) => {
+    setOperation(op);
+    if (op.response?.state !== "failed" || op.response.code !== "GIT_FAILED" || (op.response.result as { remedy?: unknown } | undefined)?.remedy !== undefined || state.repository === null) return;
+    void bridge.readGitSettings({ repositoryId: state.repository.repositoryId }).then((response) => {
+      const identity = identityText(response);
+      if (identity !== null) setOperation((shown) => (shown?.requestId === op.requestId ? { ...shown, identity } : shown));
+    });
+  };
   // Feature 003 data-model §1: the newest `readTracking` entries of the open repository.
   // `code` is the response code or state of a failed read, null after a success.
   const [tracking, setTracking] = useState<{ repositoryId: string; entries: TrackingEntry[] | null; failure: string | null } | null>(null);
@@ -1514,6 +1529,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   useEffect(() => {
     setTrust(null);
     setNotice(null);
+    setPaneStatus(null);
     // A service session also passes here: `requests.serviceSession` clears the repository first (requests.ts `serviceSession`).
     setDeclined(null);
     inspection.reset();
@@ -2363,6 +2379,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onOperation: (op) => {
       // A new file action replaces the output of the last failed one.
       if (op.kind === "applyFile" && op.response === null && op.progress === null) setFileFailure(null);
+      // The status text of the resolve view asks for this action.
+      if (op.direction === "resolve" && op.response?.state === "succeeded") setPaneStatus(null);
       setOperation(op);
     },
     onEnded,
@@ -2697,7 +2715,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
               return askTrust("commit");
             }}
             trustReason={declined !== null && trust !== null && trustBeforeReview(trust.report) ? COMMIT_TRUST_TEXT : null}
-            onOperation={setOperation}
+            onOperation={onCommitOperation}
             onEnded={(response) => onEnded("commit", response)}
             fieldRef={messageField}
             onPush={() => sync.run({ action: "push" })}
@@ -2782,7 +2800,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onOperation={setOperation}
             onEnded={(response) => store.ended("runWorkbench", response)}
             opener={stash.opener}
-            onClose={() => setStash(null)}
+            onClose={closeStash}
           />
         ) : !integrateDocked ? (
           (worktrees.addPanel ?? submoduleManage.addPanel ?? (!commandLogShown ? null : <CommandLogPanel bridge={bridge} clock={clock ?? browserClock} opener={commandLog.opener} onClose={() => setCommandLog(null)} />))
@@ -3396,6 +3414,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onFocusMessageField={() => messageField.current?.focus()}
             onClearMessage={() => worktreeKey !== null && void drafts.clear(worktreeKey)}
             onRefresh={refresh}
+            onOpenGitSettings={() => {
+              setMainPanel(null);
+              store.setView(viewKey, "settings", { page: "User" });
+            }}
             declinedFocus={submoduleOpener}
             areaMaxHeight={statusAreaMax}
             notice={statusText}

@@ -340,6 +340,25 @@ describe("Run, conflicts, and keys (FR-023, FR-027, plan D15)", () => {
     expect([...document.querySelectorAll("button")].some((b) => ["Abort…", "Abort merge…", "Abort rebase…", "Continue", "Skip"].includes(text(b)))).toBe(false);
   });
 
+  // UX4 (user decision 2026-12-22).
+  test.each([
+    ["merge", "failed-with-effects", "merging", 2, "The merge stopped with 2 conflicted files. Resolve them, then select Continue in the Notices band."],
+    ["rebase", "failed-with-effects", "rebasing", 1, "The rebase stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band."],
+    // An edit stop, a failed hook, or an empty commit.
+    ["rebase", "failed-with-effects", "rebasing", 0, undefined],
+    // Squash and a failed autostash reapply leave conflicts without an operation, so no Continue exists.
+    ["merge", "failed-with-effects", "conflicted", 2, undefined],
+    ["rebase", "completed-with-effects", "conflicted", 2, undefined],
+  ] as const)("a %s run that ends %s in state %s with %i unmerged files", async (action, state, operationState, unmerged, expected) => {
+    const { double, ops } = await mount(action);
+    const plan = () => reviewed(action, action === "merge" ? mergePlan() : rebasePlan({ autostash: { value: false, source: "default" } }));
+    await answer(double.pending("reviewWorkbench"), plan());
+    await press(primary(action === "merge" ? "Merge" : "Rebase"), "Enter", { ctrlKey: true });
+    await answer(double.pending("reviewWorkbench"), plan());
+    await answer(double.pending("runWorkbench"), { ...ran(state, state === "failed-with-effects" ? "FAILED_WITH_EFFECTS" : undefined, operationState, unmerged), ...(action === "rebase" ? { result: { action, head: { state: "detached", oid: "1".repeat(40) }, refs: { listed: [], count: 0 }, operationState, unmerged, stash: null } } : {}) });
+    expect(ops.at(-1)!.outcome).toBe(expected);
+  });
+
   for (const action of ["merge", "rebase"] as const) {
     test(`a ${action} run reports its start, progress, and outcome as one runWorkbench status operation, so the status bar shows progress and Cancel`, async () => {
       const names: [string, string, string] = action === "merge" ? ["Merge", "Merging", "Merge details"] : ["Rebase", "Rebasing", "Rebase details"];

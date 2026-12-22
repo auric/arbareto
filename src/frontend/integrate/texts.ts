@@ -77,6 +77,19 @@ export const TEXTS = {
   failed: (action: "Merge" | "Rebase") => `${action} did not complete: `,
 };
 
+const STOPPED_KINDS = new Map([
+  ["merging", "merge"],
+  ["rebasing", "rebase"],
+  ["cherry-picking", "cherry-pick"],
+  ["reverting", "revert"],
+]);
+/** The text of a stop on conflicts, in the form of `PICK.stoppedConflicts`. Null: no conflicted file, or no operation that Continue can end. */
+export function stoppedConflicts(operationState: unknown, unmerged: unknown): string | null {
+  const kind = STOPPED_KINDS.get(operationState as string);
+  if (kind === undefined || typeof unmerged !== "number" || unmerged === 0) return null;
+  return unmerged === 1 ? `The ${kind} stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band.` : `The ${kind} stopped with ${unmerged.toLocaleString("en-US")} conflicted files. Resolve them, then select Continue in the Notices band.`;
+}
+
 /** The shared text of a stale review and of a second REPOSITORY_CHANGED (010 T025, 017 T054). Only `rejected` and `failed` state that nothing changed, so another state gives null. */
 export function staleText(response: BridgeResponse): string | null {
   return (response.state === "rejected" || response.state === "failed") && (response.code === "STALE_REVIEW" || response.code === "REPOSITORY_CHANGED") ? TEXTS.stale : null;

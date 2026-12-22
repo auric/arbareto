@@ -166,3 +166,27 @@ describe("push flow (FR-014 to FR-016)", () => {
     expect(text(document.querySelector('[data-slot="tracking-count"]')!)).toContain("0 ahead, 0 behind");
   });
 });
+
+// UX16 (user decision 2026-12-22): the plan of the push that ended names the destination.
+describe("the destination in the push outcome", () => {
+  const line = () => text(document.querySelector("footer")!);
+  const to = (fields: Record<string, unknown> = {}) => ({ remote: "origin", ref: "refs/heads/main", trackingRef: "refs/remotes/origin/main", url: "https://host.invalid/a", setUpstream: false, source: "push-default-branch", ...fields });
+  test.each([
+    ["the remote branch", to(), "pushed", "Pushed to origin/main."],
+    ["a remote branch with another name", to({ ref: "refs/heads/trunk", trackingRef: "refs/remotes/origin/trunk" }), "pushed", "Pushed to origin/trunk."],
+    ["a new branch without a tracking ref", to({ trackingRef: null, source: "panel" }), "created", "Pushed to main on origin."],
+    ["an equal remote branch", to(), "up-to-date", "origin/main already has every commit."],
+    ["no destination in the plan", undefined, "pushed", "Push completed"],
+    ["a URL as the remote", to({ remote: "https://host.invalid/a", trackingRef: null }), "pushed", "Push completed"],
+    ["a URL with user information as the remote", to({ remote: "https://user:key@host.invalid/a", trackingRef: null }), "pushed", "Push completed"],
+    ["a local path as the remote", to({ remote: "/srv/a", url: "/srv/a", trackingRef: null }), "up-to-date", "Push completed"],
+  ] as [string, Record<string, unknown> | undefined, string, string][])("%s", async (_, destination, status, expected) => {
+    const double = await mountWorkbench(workbench, createWorld());
+    await click(button("Push"));
+    await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin"], ...(destination === undefined ? {} : { destination }) }, syncReviewToken: fixtureId(0x101) }));
+    await answer(double.pending("sync"), { requestId: "r", operationId: fixtureId(0x201), state: "succeeded", result: { action: "push", push: { status, oldObjectId: oid(9), newObjectId: oid(1), reasonText: null, lease: false, upstreamWritten: false, upstreamNotSet: false, outputTail: "" } } });
+    expect(line()).toContain(expected);
+    expect(line()).not.toContain("host.invalid");
+    expect(line()).not.toContain("/srv");
+  });
+});

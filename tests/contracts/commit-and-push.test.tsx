@@ -381,3 +381,61 @@ describe("Commit and push (FR-038)", () => {
     expect(double.names().filter((n) => !["readWorkspace", "readRefs", "readStashes", "readTracking", "readBranches", "readWorktrees", "readSyncSettings", "openHistory", "loadHistory", "readHistoryRows", "closeHistory", "readTrust", "listRecentRepositories", "setBackgroundTarget", "readComparison", "reviewSubmodules", "readSubmoduleWork", "readCommitIdentity", "readCommitTemplate", "readEarlierMessages", "listRemotes"].includes(n))).toEqual(["reviewCommit", "commit", "reviewSync", "sync"]);
   });
 });
+
+// UX17 (user decision 2026-12-22): the read runs only after a failed commit, and only its values decide.
+describe("a failed commit without an identity in the Git settings", () => {
+  const value = (key: string, set: string | null) => {
+    const entry = set === null ? null : { scope: "global", origin: "file:.gitconfig", value: set, reading: set };
+    const own = entry === null ? [] : [entry];
+    return { key, type: { kind: "text" }, entries: own, effective: entry, scopes: { system: [], global: own, local: [], worktree: [], command: [] }, readOnly: { local: null, global: null } };
+  };
+  const read = (name: string | null, email: string | null) => ok({ values: [value("user.name", name), value("user.email", email)], files: { local: null, global: null, system: null } });
+  const footer = () => text(document.querySelector("footer")!);
+  const GIT = "fatal: unable to auto-detect email address";
+
+  async function failedCommit(state = "failed", code: string | undefined = "GIT_FAILED", more: object = {}) {
+    const world = createWorld({ entries: [{ entryId: "e1", category: "staged", path: "a.ts", pathBytes: "YS50cw==" }] as never });
+    const double = await mountWorkbench(workbench, world);
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    await typeInto(document.querySelector("textarea")!, "First");
+    await click(button("Commit (Ctrl+Enter)"));
+    await answer(double.pending("readTrust"), ok(REPORT));
+    await answer(double.pending("reviewCommit"), ok(commitReviewed(fixtureId(0x106))));
+    expect(double.count("readGitSettings")).toBe(0);
+    await answer(double.pending("commit"), { requestId: "r", operationId: fixtureId(0x201), state, ...(code === undefined ? {} : { code }), result: { outputTail: GIT, ...more } });
+    return double;
+  }
+
+  test.each([
+    [null, "a@example.invalid", "Git settings have no user name. Set it in Git settings."],
+    ["A", null, "Git settings have no user email. Set it in Git settings."],
+    [null, null, "Git settings have no user name and no user email. Set them in Git settings."],
+  ])("user.name %p and user.email %p name what is missing, keep the output, and open the page User", async (name, email, expected) => {
+    const double = await failedCommit();
+    await answer(double.pending("readGitSettings"), read(name, email));
+    expect(footer()).toContain(`Commit did not complete: GIT_FAILED. ${expected}`);
+    expect(text(document.querySelector('section[data-slot="status-area"]')!)).toContain(GIT);
+    await click(button("Open Git settings"));
+    expect(text(document.querySelector('[data-view="settings"] [role="tab"][aria-selected="true"]')!)).toBe("User");
+  });
+
+  test.each([
+    ["both values", read("A", "a@example.invalid")],
+    ["an empty value", read("A", "")],
+    ["a failed read", { requestId: "r", state: "failed", code: "GIT_FAILED" }],
+  ])("%s keeps the present text", async (_, response) => {
+    const double = await failedCommit();
+    await answer(double.pending("readGitSettings"), response);
+    expect(footer()).toContain("Commit did not complete: GIT_FAILED");
+    expect(footer()).not.toContain("Git settings have");
+    expect(document.querySelectorAll('section[data-slot="status-area"] pre')).toHaveLength(1);
+  });
+
+  test("a failure after the handoff carries a remedy, and reads no settings", async () => {
+    expect((await failedCommit("failed", "GIT_FAILED", { remedy: { text: "Run the hook." } })).count("readGitSettings")).toBe(0);
+  });
+
+  test.each([["succeeded", undefined], ["failed", "HOOK_FAILED"], ["failed", "SIGNING_FAILED"], ["canceled", "CANCELED"], ["unknown", "STATE_UNKNOWN"]])("a %s commit with %p reads no settings", async (state, code) => {
+    expect((await failedCommit(state, code)).count("readGitSettings")).toBe(0);
+  });
+});

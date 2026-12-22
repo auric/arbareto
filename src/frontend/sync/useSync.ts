@@ -24,7 +24,7 @@ type Target = { repositoryId: string; repositoryGeneration: number };
 /** Contract Δ3 `SyncPlan`: the fields that the renderer reads. */
 type Plan = {
   remotes: string[];
-  destination?: { remote: string; ref: string; trackingRef: string | null };
+  destination?: { remote: string; ref: string; trackingRef: string | null; url?: string };
   lease?: ForcePlan["lease"];
   needsDestination?: NeedsDestination;
   /** Feature 011 data-model §3: the local branch of the combined remote branch delete. */
@@ -34,11 +34,18 @@ type Reviewed = { action: SyncAction; plan: Plan; syncReviewToken?: unknown };
 /** Data-model §5 and §7: the result fields that decide the notice. */
 type Result = { push?: { status: string; lease: boolean }; reason?: string; integration?: { state: string } };
 
+/** The name of a push destination, in the form of the rejected-push notice. git-check-ref-format(1) forbids a colon, so a name with one is a URL or a path. */
+function destinationOf(d: NonNullable<Plan["destination"]>): { destination?: string } {
+  if (d.trackingRef !== null) return { destination: shortRef(d.trackingRef) };
+  return d.remote.includes(":") || d.remote === d.url ? {} : { destination: `${shortRef(d.ref)} on ${d.remote}` };
+}
+
 /** Feature 011 plan.md D13: the names of the status texts of a remote branch delete. */
-function namesOf(action: SyncAction, plan: Plan): { names?: SyncNames; tag?: string } {
+function namesOf(action: SyncAction, plan: Plan): { names?: SyncNames; tag?: string; destination?: string } {
   const d = plan.destination;
   // Feature 017 plan.md D3 and D4: the tag name of the status texts G14 to G27.
   if ((action === "push-tag" || action === "delete-remote-tag") && d !== undefined && d.ref.startsWith("refs/tags/")) return { tag: d.ref.slice("refs/tags/".length) };
+  if (PUSHING.includes(action) && d !== undefined) return destinationOf(d);
   if (action !== "delete-remote-branch" || d === undefined || d.trackingRef === null) return {};
   return { names: { tracking: shortRef(d.trackingRef), remote: d.remote, name: branchName(d.ref), branch: plan.local === undefined ? null : branchName(plan.local.ref) } };
 }

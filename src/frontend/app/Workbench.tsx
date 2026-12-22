@@ -2861,6 +2861,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         ) : stashDocked && !integrateDocked ? (
           <StashPanel
             key={stash.opened}
+            liveTarget={requests.target}
             askTrust={askTrust}
             bridge={actionBridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}

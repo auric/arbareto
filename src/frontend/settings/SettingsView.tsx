@@ -169,7 +169,8 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
     if (name === "Remotes")
       return (
         <RemotesPage
-          key={remoteRound}
+          // Another repository starts a new page, so it shows no form and no result of the last one.
+          key={`${repository?.worktreeKey ?? ""}:${remoteRound ?? ""}`}
           bridge={bridge}
           target={target}
           keyFiles={wslDistro === null && read.state === "loaded" ? read.value.remoteKeyFiles : null}

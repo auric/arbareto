@@ -6,7 +6,7 @@ import type { SubmoduleManageReason, SubmoduleSyncRow } from "../../contracts/su
 import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
 import { isObject } from "../lib/utils";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { AddSubmodulePanel, type AddPhase, type AddRefusal, type AddRequest } from "./AddSubmodulePanel";
 import { addOutcome, initOutcome, refusalLine, removeOutcome, syncOutcome, type ManageLine } from "./lines";
 import { InitConfirm, RemoveConfirm, SyncConfirm, type InitPlan, type RemovePlan } from "./SubmoduleConfirm";
@@ -69,11 +69,10 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
 
   // Latest wins: a newer review or another repository drops the pending response.
   async function review(payload: Payload): Promise<BridgeResponse | null> {
-    const t = target();
-    if (t === null) return null;
+    if (target() === null) return null;
     const mine = ++seq.current;
-    const response = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
-    return mine === seq.current && target()?.repositoryId === t.repositoryId ? response : null;
+    const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    return mine === seq.current && target() !== null ? response : null;
   }
 
   async function run(token: string, action: RunAction, runningText: (event: ProgressEvent | null) => string | undefined, conclude: (response: BridgeResponse) => ManageLine, onProgress?: (event: ProgressEvent) => void) {

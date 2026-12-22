@@ -458,7 +458,8 @@ export function useBranchActions(options: BranchActionsOptions) {
           onOperation,
           onEnded: (response: BridgeResponse) => workbench.ended("runWorkbench", response),
           opener: panel.opener,
-          onClose: () => setPanel(null),
+          // A run can end after another panel opened, also in another repository.
+          onClose: () => setPanel((open) => (open === panel ? null : open)),
         };
   const panelNode =
     panelProps === null ? null : panel?.kind === "upstream" ? (

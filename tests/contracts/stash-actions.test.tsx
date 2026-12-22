@@ -255,6 +255,7 @@ function panel() {
       <StashPanel
         bridge={d.bridge as never}
         target={{ repositoryId: "A", repositoryGeneration: generation }}
+        liveTarget={() => ({ repositoryId: "A", repositoryGeneration: generation })}
         blockedReason={null}
         operationRunning={false}
         onOperation={(op) => {

@@ -106,18 +106,35 @@ export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: 
 // The files of `rebase-merge` that decide a stop fact.
 export const REBASE_FACT_FILES = ["amend", "done", "msgnum", "end", "arbareto-plan"] as const;
 
-// The stop facts of a known kind. `dir` is the absolute `rebase-merge` path.
-export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind, plans: string | undefined): Promise<Fact<RebaseFacts & { planId: string | null }>> {
+type Stopped = NonNullable<RebaseFacts["stopped"]>;
+export type StoppedCache = { last: Stopped | null };
+
+// The commit of `REBASE_HEAD`. Null: no such ref. The `files` format stores the ref as its object ID, then LF.
+// So equal file bytes name the commit of the last Git answer, and no Git process starts.
+async function stoppedOf(ctx: ObserveContext, cache: StoppedCache): Promise<Fact<Stopped | null>> {
+  const { gitDirectory, refFormat } = ctx.workspace;
+  if (cache.last !== null && refFormat === "files") {
+    const bytes = await readBounded(join(gitDirectory, "REBASE_HEAD"), REBASE_STATE_LINE_BYTES);
+    if (bytes instanceof Uint8Array && Buffer.from(bytes).toString("latin1") === `${cache.last.oid}\n`) return { value: cache.last };
+  }
+  const head = await rebaseHead(ctx);
+  if ("refused" in head) return { value: null };
+  if (!("value" in head)) return head;
+  cache.last = { oid: head.value.objectId, title: head.value.subject ?? "" };
+  return { value: cache.last };
+}
+
+// The stop facts of a known kind. `dir` is the absolute `rebase-merge` path. `cache` holds the last stopped commit of the workspace.
+export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind, plans: string | undefined, cache: StoppedCache = { last: null }): Promise<Fact<RebaseFacts & { planId: string | null }>> {
   const read = (name: (typeof REBASE_FACT_FILES)[number]) => readBounded(join(dir, name), REBASE_STATE_LINE_BYTES);
   const [msgnum, end, marker] = await Promise.all([read("msgnum"), read("end"), read("arbareto-plan")]);
-  const head = await rebaseHead(ctx);
-  if (!("value" in head) && !("refused" in head)) return head;
-  const stopped = "value" in head ? { oid: head.value.objectId, title: head.value.subject ?? "" } : null;
+  const stopped = await stoppedOf(ctx, cache);
+  if (!("value" in stopped)) return stopped;
   const own = markerPlan(marker);
   if (!("value" in own)) return own;
   const planId = own.value;
   const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace)) !== null;
-  return { value: { kind, stopped, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId } };
+  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId } };
 }
 
 // Plan.md D5 "Removal" at service start: a plan stays only while its worktree holds a marker with its ID. Only UUID-named children of `plans` go.

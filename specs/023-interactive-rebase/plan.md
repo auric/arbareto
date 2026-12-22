@@ -228,7 +228,7 @@ Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 
 ### D10 Edit-stop staging (FR-043)
 
-- The staging refusals at `file-publish.ts:261` and `hunk-publish.ts:348` and `:1050` allow the state `rebasing` when the D8 kind is `edit`. The kind is part of the staging bound, so a change of kind gives a stale result.
+- The staging refusals of `file-publish.ts`, `hunk-publish.ts`, and `multi-publish.ts` allow the state `rebasing` when the D8 kind is `edit`. The kind is part of the staging bound, so a change of kind gives a stale result.
 - `commit.ts:137` keeps `OPERATION_IN_PROGRESS`. The Commit view shows the FR-043 reason on Commit and Amend last commit.
 - Discard (008) and the History file actions (012) stay refused during every rebase.
 

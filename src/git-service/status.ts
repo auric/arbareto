@@ -47,7 +47,7 @@ import { commandLineUnits, createCollector, isChannelPath, RunnerRefusal, type C
 import { HEADER_BYTES, parseCommitObjects } from "./history-parser";
 import { sameIdentity } from "./identity";
 import { contextOf, encodedBytes, isMissing, latin1, objectCheckInput, objectCheckOutcome, readBounded, runRead } from "./read-steps";
-import { REBASE_FACT_FILES, stopFacts, stopKind, type RebaseFacts } from "./rebase-state";
+import { REBASE_FACT_FILES, stopFacts, stopKind, type RebaseFacts, type StoppedCache } from "./rebase-state";
 import type { Workspace } from "./registration";
 import {
   createSnapshotStore,
@@ -172,6 +172,8 @@ interface WorkspaceState {
   markers: Promise<Record<MarkerName, string> | null> | null;
   // The settled value of `markers`. It names the state files of the stat tuple.
   markerPaths: Record<MarkerName, string> | null;
+  // The last commit that `REBASE_HEAD` named (feature 023 plan.md D8).
+  stopped: StoppedCache;
   // The start number of the read whose observation the snapshot store holds.
   recorded: number;
   // Contract §11 "Change polling": the raw-index part of the last index that a WSL read parsed.
@@ -339,15 +341,15 @@ export async function readRawIndex(path: string): Promise<Uint8Array | null | "o
 const branchRef = (w: Workspace, head: Head) => (w.refFormat === "files" && head.state !== "detached" ? head.target : null);
 
 // Contract §8 "Change check": the index, the `files` ref files of `head` or the two `reftable/tables.list` files, and the configuration files of a listing.
-// The state files give the facts that a command can change without a change of HEAD or the index: `bisect` (feature 024 T094) and `rebase` (feature 023 data-model §7).
+// The state files give the facts that a command can change without a change of HEAD or the index: `operationState`, `bisect` (feature 024 T094), and `rebase` (feature 023 data-model §7).
 // Null: Git has not resolved the marker paths or the branch ref file of `head` yet.
 function tupleFiles(w: Workspace, st: WorkspaceState, head: Head, paths: readonly string[]): TupleFile[] | null {
   const file = (path: string, content = false): TupleFile => ({ path, content });
   if (st.markerPaths === null) return null;
-  const { BISECT_START, BISECT_LOG, "rebase-merge": rebaseDir } = st.markerPaths;
-  const candidates = [BISECT_START, BISECT_LOG, ...REBASE_FACT_FILES.map((name) => NATIVE.path.join(rebaseDir, name)), ...paths].map((path) => file(path));
+  const rebaseDir = st.markerPaths["rebase-merge"];
+  const candidates = [...Object.values(st.markerPaths), ...REBASE_FACT_FILES.map((name) => NATIVE.path.join(rebaseDir, name)), ...paths].map((path) => file(path));
   if (w.refFormat === "reftable") return [file(w.indexPath), ...[...new Set([w.gitDirectory, w.commonDirectory])].map((dir) => file(NATIVE.path.join(dir, "reftable", "tables.list"), true)), ...candidates];
-  const files = [file(w.indexPath), file(NATIVE.path.join(w.gitDirectory, "HEAD")), file(NATIVE.path.join(w.commonDirectory, "packed-refs"))];
+  const files = [file(w.indexPath), ...["HEAD", "REBASE_HEAD"].map((name) => file(NATIVE.path.join(w.gitDirectory, name))), file(NATIVE.path.join(w.commonDirectory, "packed-refs"))];
   const ref = branchRef(w, head);
   if (ref === null) return [...files, ...candidates];
   const refFile = st.refFiles.get(ref);
@@ -460,7 +462,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
   const stateOfWorkspace = (repositoryId: string): WorkspaceState => {
     let found = states.get(repositoryId);
     if (found === undefined) {
-      found = { hints: 0, hinted: { base: 0, paths: new Set() }, unwatched: false, head: null, refFiles: new Map(), kept: null, refreshing: 0, unavailable: false, changeFiles: null, markers: null, markerPaths: null, recorded: 0, parsed: null, bound: new Map() };
+      found = { hints: 0, hinted: { base: 0, paths: new Set() }, unwatched: false, head: null, refFiles: new Map(), kept: null, refreshing: 0, unavailable: false, changeFiles: null, markers: null, markerPaths: null, stopped: { last: null }, recorded: 0, parsed: null, bound: new Map() };
       states.set(repositoryId, found);
     }
     return found;
@@ -1015,7 +1017,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     // Feature 023 data-model §7. A failed fact leaves the object out.
     let rebase: RebaseFacts | undefined;
     if (rebaseDir !== null && rebaseKind !== undefined) {
-      const facts = await stopFacts({ ...t, runner, trust, reader: { operationState: stateNow } }, rebaseDir, rebaseKind, rebasePlans);
+      const facts = await stopFacts({ ...t, runner, trust, reader: { operationState: stateNow } }, rebaseDir, rebaseKind, rebasePlans, st.stopped);
       if ("stop" in facts) return end({ result: facts.stop });
       if ("value" in facts) {
         const { planId: _, ...value } = facts.value;
@@ -1115,9 +1117,11 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     };
     if (recorded) {
       // Contract §8 "Change check": a complete read and a read limited with OUTPUT_LIMIT keep a tuple. A HEAD with another branch ref file than the tuple keeps none.
+      // A `rebasing` read without the `rebase` object keeps none, so the next poll reads the failed fact again.
       const sameRef = branchRef(w, assumed) === branchRef(w, head);
       const keeps = value.completeness.state === "complete" || (value.completeness.state === "limited" && value.completeness.code === "OUTPUT_LIMIT");
-      st.kept = keeps && tuple !== null && sameRef ? { ...tuple, hints, listing: lst, policy, value } : null;
+      const factless = operationState === "rebasing" && rebase === undefined;
+      st.kept = keeps && !factless && tuple !== null && sameRef ? { ...tuple, hints, listing: lst, policy, value } : null;
       st.head = head;
     }
     return { kind: "done", outcome: outcomeOf(value) };

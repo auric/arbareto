@@ -625,6 +625,19 @@ describe("the diff header and body (spec FR-014)", () => {
       expect(await blameLine(m)).toBe(21);
     });
 
+    test("without a selection, the selected hunk gives its first line, also when the diff shows another hunk; a selection wins over it", async () => {
+      const m = await shown({ path: "a.txt" });
+      const next = diff(m.host).querySelector<HTMLElement>('[aria-label="Next hunk"]')!;
+      await click(next);
+      await click(next);
+      expect(await blameLine(m)).toBe(50);
+      scrolled.rows = 8;
+      await click(diff(m.host).querySelector<HTMLElement>('[aria-label="Previous hunk"]')!);
+      expect(await blameLine(m)).toBe(20);
+      await select({ start: 22, side: "additions", end: 22, endSide: "additions" });
+      expect(await blameLine(m)).toBe(22);
+    });
+
     test("a renamed file takes the new line; a deleted file blames the parent, so it takes the old line", async () => {
       const renamed = await shown({ status: "renamed", path: "a.txt", old: "b.txt" });
       scrolled.rows = 5;

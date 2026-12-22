@@ -14,7 +14,7 @@ import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import type { FileSearch, FileSearchState, MatchRef, SearchScope, WorkingRead } from "../state/file-search";
 import { contentText, textOf, type HistoryView } from "../state/history-view";
 import { shortId } from "./CommitDetails";
-import { NavNoticeNote, refusedText } from "./HistoryList";
+import { HiddenListNotes, refusedText } from "./HistoryList";
 import { CONTENT_TEXT, Lines } from "./TreeFileView";
 
 // Feature 026 plan.md D7 texts, D7a keys, D8 states. Spec FR-001 to FR-019. The view takes the place of the History list, as the 005 blame view does.
@@ -236,7 +236,7 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
         </label>
       </div>
       <Status s={s} id={statusId} />
-      {history === undefined ? null : <NavNoticeNote view={history} bindButton={toResults} live />}
+      {history === undefined ? null : <HiddenListNotes view={history} bindButton={toResults} />}
       {s.run.state === "done" && s.run.result.groups.length > 0 ? <Results key={s.run.result.searchId} search={search} result={s.run.result} selected={s.selected} onOpen={onOpen} diffReason={diffReason} onStatus={onStatus} /> : <div className="min-h-0 flex-1" />}
     </section>
   );

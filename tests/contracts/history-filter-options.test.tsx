@@ -54,7 +54,7 @@ describe("FR-030 to FR-033: the Filter options popover", () => {
     expect(popup()).toBeNull();
   });
 
-  test("UX10: Apply and a removed chip send the text of the box, so the box says what the list shows", async () => {
+  test("UX10: Apply sends the text of the box; a removed chip starts no search with typed text and keeps that text", async () => {
     const { fake, view, host } = await mountNav(BASE);
     await type(filterBox(host), "Com");
     await click(button(host, "Filter options")!);
@@ -62,8 +62,24 @@ describe("FR-030 to FR-033: the Filter options popover", () => {
     await click(button(popup()!, "Apply")!);
     expect(fake.of("searchHistory").at(-1)).toMatchObject({ text: "Com", author: "Ann" });
     await type(filterBox(host), "Commit");
+    const sent = fake.of("searchHistory").length;
     await click(chip(host, "author-chip")!.querySelector("button")!);
-    expect([filterBox(host).value, view.getState().search?.text]).toEqual(["Commit", "Commit"]);
+    expect(chip(host, "author-chip")).toBeNull();
+    expect([filterBox(host).value, view.getState().search]).toEqual(["Commit", null]);
+    expect(fake.of("searchHistory")).toHaveLength(sent);
+  });
+
+  test("a removed chip keeps the other chips and the applied text", async () => {
+    const { fake, view, host } = await mountNav(BASE);
+    await act(async () => void (await view.search("Com", "filter", { author: "Ann", committer: "Bo" })));
+    await settle();
+    await click(chip(host, "author-chip")!.querySelector("button")!);
+    expect(fake.of("searchHistory").at(-1)).toMatchObject({ text: "Com", committer: "Bo" });
+    expect(fake.of("searchHistory").at(-1)).not.toHaveProperty("author");
+    await type(filterBox(host), "Comm");
+    const sent = fake.of("searchHistory").length;
+    await click(chip(host, "committer-chip")!.querySelector("button")!);
+    expect([filterBox(host).value, view.getState().search, fake.of("searchHistory").length]).toEqual(["Comm", null, sent]);
   });
 
   test("UX20f: the tooltip of a text field opens beside the popover, not over the label above the field", async () => {

@@ -14,7 +14,7 @@ import { metrics, type Density } from "../layout/profiles";
 import type { TrackLabel } from "../state/tracking";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import { shortRef } from "../refs/ReferencesSidebar";
-import { SPECIAL_ROWS, type FindOutcome, type Head, type HistoryView, type NavNotice, type Scope, type SearchState, type ViewRow } from "../state/history-view";
+import { SPECIAL_ROWS, type FindOutcome, type Head, type HistoryState, type HistoryView, type NavNotice, type Scope, type SearchState, type ViewRow } from "../state/history-view";
 import { canBack, canForward } from "../state/navigation";
 import { FilterOptions } from "./FilterOptions";
 import { GoToCommit } from "./GoToCommit";
@@ -179,6 +179,96 @@ export function NavNoticeNote({ view, bindButton, live = false }: { view: Histor
       {note === null ? null : <div className="shrink-0 px-2 py-1">{note}</div>}
       <p role="status" className="sr-only">
         {text}
+      </p>
+    </>
+  );
+}
+
+type Progress = { text: string; count: string | null; cancel(): void };
+type BindButton = (element: HTMLElement | null) => () => void;
+const loadProgress = (load: NonNullable<HistoryState["load"]>, view: HistoryView): Progress => ({ text: load.kind === "end" ? "Loading all commits…" : load.kind === "oid" ? "Loading commits up to the selected commit…" : "Loading more commits…", count: `${fmt.format(load.rows)} loaded`, cancel: view.stopLoad });
+const loadFailureText = (failure: NonNullable<HistoryState["loadFailure"]>) => `Loading more commits stopped: ${failure.code}.`;
+
+function ProgressRow({ progress, bindButton }: { progress: Progress; bindButton: BindButton }) {
+  return (
+    <p className="flex items-center gap-2">
+      <span>{progress.text}</span>
+      {progress.count === null ? null : <span className="num text-muted-text">{progress.count}</span>}
+      <Button ref={bindButton} variant="outline" size="sm" onClick={progress.cancel}>
+        Cancel
+      </Button>
+    </p>
+  );
+}
+
+/** The notes of a failed open, an ended view, and a stopped load. */
+function failureNotes(state: HistoryState, view: HistoryView, bindButton: BindButton): ReactNode[] {
+  const notes: ReactNode[] = [];
+  if (state.openFailure !== null)
+    notes.push(
+      <p key="open" className="flex items-center gap-2">
+        <WarningIcon />
+        <span>{state.openFailure.code === "OUTPUT_LIMIT" && state.openFailure.reason !== undefined ? limitText(state.openFailure.reason) : state.openFailure.code === null ? unknownReadText("The history") : `Arbareto cannot open the history: ${state.openFailure.code}.`}</span>
+        <Button ref={bindButton} variant="outline" size="sm" onClick={() => void view.refresh()}>
+          Refresh
+        </Button>
+      </p>,
+    );
+  if (state.stale !== null)
+    notes.push(
+      <p key="stale" className="flex items-center gap-2">
+        <WarningIcon />
+        <span>
+          {staleText(state.stale)} {RESTART}
+        </span>
+        <Button ref={bindButton} variant="outline" size="sm" onClick={() => void view.refresh()}>
+          Refresh
+        </Button>
+      </p>,
+    );
+  if (state.loadFailure !== null)
+    notes.push(
+      <p key="load-failure" className="flex items-center gap-2">
+        <WarningIcon />
+        <span>{`Loading more commits stopped: ${state.loadFailure.code}${state.loadFailure.reason === undefined ? "" : ` ${state.loadFailure.reason}`}. Scroll to the end of the loaded rows to try again.`}</span>
+        <Button ref={bindButton} variant="outline" size="sm" onClick={view.retry}>
+          Retry
+        </Button>
+      </p>,
+    );
+  if (state.deadline !== null)
+    notes.push(
+      <div key="deadline" className="flex flex-wrap items-center gap-2">
+        <WarningIcon />
+        <span>Loading more commits stopped after 120 seconds. Scroll to the end of the loaded rows to try again. {state.deadline.text}</span>
+        {state.deadline.command === null ? null : (
+          <>
+            <code className="break-all">{state.deadline.command}</code>
+            <CopyButton text={state.deadline.command}>Copy command</CopyButton>
+          </>
+        )}
+      </div>,
+    );
+  return notes;
+}
+
+/** The FR-014 notice, the load row, and the failure notes for a view that hides the History list. */
+export function HiddenListNotes({ view, bindButton }: { view: HistoryView; bindButton: BindButton }) {
+  const state = useSyncExternalStore(view.subscribe, view.getState);
+  const notes = failureNotes(state, view, bindButton);
+  const progress = state.load === null ? null : loadProgress(state.load, view);
+  const announce = [state.stale === null ? null : staleText(state.stale), state.loadFailure === null ? null : loadFailureText(state.loadFailure), progress?.text ?? null];
+  return (
+    <>
+      <NavNoticeNote view={view} bindButton={bindButton} live />
+      {notes.length === 0 && progress === null ? null : (
+        <div className="flex shrink-0 flex-col gap-1 px-2 py-1">
+          {notes}
+          {progress === null ? null : <ProgressRow progress={progress} bindButton={bindButton} />}
+        </div>
+      )}
+      <p role="status" className="sr-only">
+        {announce.filter((t) => t !== null).join(" ")}
       </p>
     </>
   );
@@ -723,7 +813,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     : null;
   const isPicked = (item: number) => state.picked.some((p) => p.index === item - SPECIAL_ROWS);
   const isSelected = (item: number) =>
-    isPicked(item) || (!stashShown && (item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : state.selection?.index === item - SPECIAL_ROWS && state.selection.mode === listMode));
+    !stashShown && (isPicked(item) || (item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : state.selection?.index === item - SPECIAL_ROWS && state.selection.mode === listMode));
 
   const paths = state.filterPaths;
   // Feature 014 spec FR-012: until Git ends a path walk, the bar shows no count.
@@ -924,7 +1014,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   }
 
   const progress =
-    state.load !== null ? { text: state.load.kind === "end" ? "Loading all commits…" : state.load.kind === "oid" ? "Loading commits up to the selected commit…" : "Loading more commits…", count: `${fmt.format(state.load.rows)} loaded`, cancel: view.stopLoad }
+    state.load !== null ? loadProgress(state.load, view)
     : pathWalk ? { text: PATH_SEARCHING, count: null, cancel: view.cancelPaths }
     : search?.state === "running" ? { text: "Searching commit messages…", count: `${countText(search)!.replace(", more can follow", "")}, ${fmt.format(search.settled)} with final graph lines`, cancel: view.cancelSearch }
     : null;
@@ -944,57 +1034,13 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       </p>,
     );
   if (state.notice !== null) notes.push(<NavNoticeNote key="nav-notice" view={view} bindButton={bindLeaving} />);
-  if (state.openFailure !== null)
-    notes.push(
-      <p key="open" className="flex items-center gap-2">
-        <WarningIcon />
-        <span>{state.openFailure.code === "OUTPUT_LIMIT" && state.openFailure.reason !== undefined ? limitText(state.openFailure.reason) : state.openFailure.code === null ? unknownReadText("The history") : `Arbareto cannot open the history: ${state.openFailure.code}.`}</span>
-        <Button variant="outline" size="sm" onClick={() => void view.refresh()}>
-          Refresh
-        </Button>
-      </p>,
-    );
-  if (state.stale !== null)
-    notes.push(
-      <p key="stale" className="flex items-center gap-2">
-        <WarningIcon />
-        <span>
-          {staleText(state.stale)} {RESTART}
-        </span>
-        <Button ref={bindLeaving} variant="outline" size="sm" onClick={() => void view.refresh()}>
-          Refresh
-        </Button>
-      </p>,
-    );
-  if (state.loadFailure !== null)
-    notes.push(
-      <p key="load-failure" className="flex items-center gap-2">
-        <WarningIcon />
-        <span>{`Loading more commits stopped: ${state.loadFailure.code}${state.loadFailure.reason === undefined ? "" : ` ${state.loadFailure.reason}`}. Scroll to the end of the loaded rows to try again.`}</span>
-        <Button ref={bindLeaving} variant="outline" size="sm" onClick={view.retry}>
-          Retry
-        </Button>
-      </p>,
-    );
+  notes.push(...failureNotes(state, view, bindLeaving));
   if (state.limit !== null)
     notes.push(
       <p key="limit" className="flex items-center gap-2">
         <WarningIcon />
         <span>{limitText(state.limit.reason)}</span>
       </p>,
-    );
-  if (state.deadline !== null)
-    notes.push(
-      <div key="deadline" className="flex flex-wrap items-center gap-2">
-        <WarningIcon />
-        <span>Loading more commits stopped after 120 seconds. Scroll to the end of the loaded rows to try again. {state.deadline.text}</span>
-        {state.deadline.command === null ? null : (
-          <>
-            <code className="break-all">{state.deadline.command}</code>
-            <CopyButton text={state.deadline.command}>Copy command</CopyButton>
-          </>
-        )}
-      </div>,
     );
   if (search !== null) {
     if (search.state === "refused" || search.state === "failed")
@@ -1032,7 +1078,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   // The live region holds short texts that change only with a state. Counts and buttons stay outside it.
   const announce = [
     state.stale === null ? null : staleText(state.stale),
-    state.loadFailure === null ? null : `Loading more commits stopped: ${state.loadFailure.code}.`,
+    state.loadFailure === null ? null : loadFailureText(state.loadFailure),
     progress?.text ?? null,
     search !== null && (search.state === "refused" || search.state === "failed") ? refusedText(search) : null,
     noMatch,
@@ -1061,12 +1107,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   );
   const fields = search?.fields ?? {};
   // FR-037: ✕ clears its field and runs the search again. The store ends a search without text and fields.
-  const drop = (...keys: (keyof typeof fields)[]) => () => {
-    if (search === null) return;
-    const next = { ...search.fields };
-    for (const k of keys) delete next[k];
-    void view.search(view.filterText(), search.mode, next);
-  };
+  const drop = (...keys: (keyof typeof fields)[]) => () => void view.dropFields(keys);
   const chips: ReactNode[] = [];
   if (state.scope === "current") chips.push(chip("scope", GitBranchIcon, CHIP_TEXT, { label: NAV.showAllBranches, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, run: () => onScope("all") }));
   if (state.scope === "selected" && state.refs.length > 0)
@@ -1160,15 +1201,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       <div id={ids.notes} className="flex shrink-0 flex-col gap-1 px-2 empty:hidden">
         {empty && !noneSelected ? <p>{FILTER_UNAVAILABLE}</p> : null}
         {notes}
-        {progress === null ? null : (
-          <p className="flex items-center gap-2">
-            <span>{progress.text}</span>
-            {progress.count === null ? null : <span className="num text-muted-text">{progress.count}</span>}
-            <Button ref={bindLeaving} variant="outline" size="sm" onClick={progress.cancel}>
-              Cancel
-            </Button>
-          </p>
-        )}
+        {progress === null ? null : <ProgressRow progress={progress} bindButton={bindLeaving} />}
       </div>
       <div
         ref={list}

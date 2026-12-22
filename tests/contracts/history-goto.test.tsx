@@ -9,13 +9,16 @@ import { act } from "react";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { oid, stubLayout } from "./history-fake";
+import { createFake, oid, stubLayout, TARGET } from "./history-fake";
 import { keyboardFocus, tooltipText } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/GoToCommit.tsx", import.meta.dir);
 printOrigin("../../src/frontend/views/HistoryView.tsx", import.meta.dir);
 registerDom();
 const { button, click, mountNav, press, selected, settle, text, type, unmountAll } = await import("./history-nav-fake");
+const { createHistoryView, createInspection } = await import("../../src/frontend/state/history-view");
+const { createRoot } = await import("react-dom/client");
+const { BlameView } = await import("../../src/frontend/blame/BlameView");
 
 let restore: () => void = () => {};
 beforeAll(() => void (restore = stubLayout(800)));
@@ -252,5 +255,130 @@ describe("UX8: a named commit that the list cannot select gives a notice", () =>
     });
     expect(selected(view)).toBeNull();
     expect(view.getState().notice).toEqual({ kind: "noCommit", name: "docs-tree" });
+  });
+});
+
+// The view opens again on a refresh, so a click can come when no view is open.
+describe("a click during a refresh", () => {
+  /** A view whose next opens wait. `release` ends the oldest one. */
+  async function held(options: Parameters<typeof createFake>[0]) {
+    const fake = createFake(options);
+    const waits: (() => void)[] = [];
+    let hold = false;
+    const open: typeof fake.bridge.openHistory = async (...args) => {
+      if (hold) await new Promise<void>((resolve) => waits.push(resolve));
+      return fake.bridge.openHistory(...args);
+    };
+    const view = createHistoryView({ ...fake.bridge, openHistory: open }, TARGET);
+    await view.open("all", false);
+    view.select(oid(2), 2);
+    hold = true;
+    return { fake, view, release: () => waits.shift()!(), stop: () => void (hold = false) };
+  }
+
+  test("runs when the view is open, and the newest click wins", async () => {
+    const { view, release } = await held({ total: 40, loaded: 10 });
+    void view.refresh();
+    const older = view.goToOid(oid(5));
+    const newer = view.goToOid(oid(35));
+    release();
+    expect(await Promise.all([older, newer])).toEqual([null, "found"]);
+    await settle();
+    expect(selected(view)).toBe(oid(35));
+  });
+
+  test("a refresh that starts during the load of the click keeps the target", async () => {
+    const { fake, view, release } = await held({ total: 40, loaded: 10, hold: { load: true } });
+    const click = view.goToOid(oid(35));
+    await settle();
+    expect(fake.of("loadHistory")).toHaveLength(1);
+    void view.refresh();
+    fake.release();
+    release();
+    for (let i = 0; i < 10 && view.getState().arrivals === 0; i++) {
+      await settle();
+      fake.release();
+    }
+    expect(await click).toBe("found");
+    expect(selected(view)).toBe(oid(35));
+  });
+
+  test("a target that the new view does not hold gives the notice", async () => {
+    const { view, release } = await held({ total: 10, loaded: 10 });
+    void view.refresh();
+    const click = view.goToOid("f".repeat(40));
+    release();
+    expect(await click).toBe("none");
+    expect(view.getState().notice).toMatchObject({ kind: "missing", oid: "f".repeat(40) });
+  });
+
+  test("a repository switch and a close drop the target", async () => {
+    const { view, release, stop } = await held({ total: 10, loaded: 10 });
+    void view.refresh();
+    const click = view.goToOid(oid(5));
+    stop();
+    await view.open("all", false);
+    release();
+    expect(await click).toBeNull();
+    expect(selected(view)).not.toBe(oid(5));
+    const second = await held({ total: 10, loaded: 10 });
+    void second.view.refresh();
+    const dropped = second.view.goToOid(oid(5));
+    second.view.close();
+    expect(await dropped).toBeNull();
+  });
+
+  test("a failed refresh keeps the target for the next open", async () => {
+    let fail = false;
+    const fake = createFake({ total: 10, loaded: 10 });
+    const view = createHistoryView({ ...fake.bridge, openHistory: async (...args) => (fail ? rejected("BUSY") : fake.bridge.openHistory(...args)) }, TARGET);
+    await view.open("all", false);
+    fail = true;
+    const refresh = view.refresh();
+    const click = view.goToOid(oid(5));
+    await refresh;
+    expect(view.getState().openFailure).not.toBeNull();
+    fail = false;
+    await view.refresh();
+    expect(await click).toBe("found");
+    expect(selected(view)).toBe(oid(5));
+  });
+});
+
+// Blame and the search pane hide the list and its rows above it.
+describe("a view that hides the list shows the load of a click", () => {
+  async function shown(options: Parameters<typeof createFake>[0]) {
+    const fake = createFake(options);
+    const view = createHistoryView(fake.bridge, TARGET);
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    await act(async () => void (await view.open("all", false)));
+    const inspection = createInspection({ readBlame: () => new Promise(() => {}), cancel: async () => ({}) } as never, TARGET);
+    void inspection.openBlame({ source: { changesId: oid(1), fileId: 0 } as never, path: "a.txt", oid: oid(1) });
+    await act(async () => root.render(<BlameView inspection={inspection} history={view} onBack={() => {}} onSelectCommit={(o) => void view.goToOid(o)} />));
+    return { fake, view, host, done: async () => (await act(async () => root.unmount()), host.remove()) };
+  }
+
+  test("progress with Cancel, then nothing after the load", async () => {
+    const { fake, view, host, done } = await shown({ total: 40, loaded: 10, hold: { load: true } });
+    await act(async () => void view.goToOid(oid(35)));
+    await settle();
+    expect(text(host)).toContain("Loading commits up to the selected commit…");
+    expect([...host.querySelectorAll('p[role="status"]')].map(text).join(" ")).toContain("Loading commits up to the selected commit…");
+    // The first Cancel stops the blame that still runs.
+    await click([...host.querySelectorAll("p")].find((p) => text(p).startsWith("Loading commits"))!.querySelector("button")!);
+    expect(fake.of("cancel")).toHaveLength(1);
+    await settle();
+    expect(text(host)).not.toContain("Loading commits");
+    await done();
+  });
+
+  test("a failed load gives its text with Retry", async () => {
+    const { view, host, done } = await shown({ total: 40, loaded: 10, loadResponse: () => rejected("BUSY") });
+    await act(async () => void (await view.goToOid(oid(35))));
+    await settle();
+    expect(text(host)).toContain("Loading more commits stopped: BUSY.");
+    expect(button(host, "Retry")).not.toBeNull();
+    await done();
   });
 });

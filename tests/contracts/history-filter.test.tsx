@@ -45,12 +45,13 @@ const text = (element: Element | null) => (element?.textContent ?? "").replace(/
 
 async function mount(options: FakeOptions) {
   const fake = createFake(options);
-  const view = createHistoryView(fake.bridge, TARGET);
+  let openHistory = fake.bridge.openHistory;
+  const view = createHistoryView({ ...fake.bridge, openHistory: (...args) => openHistory(...args) }, TARGET);
   const host = await show(<HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={() => {}} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   const input = host.querySelector<HTMLInputElement>('input[aria-label="Filter commit messages"]')!;
-  return { fake, view, host, input };
+  return { fake, view, host, input, gate: (next: typeof openHistory) => void (openHistory = next) };
 }
 async function type(input: HTMLInputElement, value: string) {
   await act(async () => {
@@ -432,16 +433,74 @@ describe("UX10: the box says what the list shows, or holds the text that the use
     expect([input.value, view.getState().search]).toEqual(["", null]);
   });
 
-  test("Back and Forward give the text of the shown list", async () => {
+  test("Back and Forward keep typed text that is not applied; without such text the box shows the applied filter", async () => {
     const { view, input } = await mount(BASE);
     await act(async () => (view.select(oid(10), 10), view.select(oid(20), 20)));
     await type(input, "Com");
     await run(() => view.back());
-    expect([input.value, view.getState().search]).toEqual(["", null]);
+    expect([input.value, view.getState().search]).toEqual(["Com", null]);
+    // Back from Blame and from the search pane calls this.
+    await run(() => view.showApplied());
+    expect(input.value).toBe("Com");
     await type(input, "Commit");
     await key(input, "Enter");
     await run(() => view.forward());
     expect([input.value, view.getState().search?.text]).toEqual(["Commit", "Commit"]);
+  });
+
+  // The open of the new view waits until `open()`.
+  const refreshing = async (first: (m: Awaited<ReturnType<typeof mount>>) => Promise<void>) => {
+    const m = await mount(BASE);
+    await first(m);
+    const now = m.fake.bridge.openHistory;
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    m.gate(async (...args) => (await gate, now(...args)));
+    await act(async () => void m.view.refresh());
+    await settle();
+    expect(m.view.getState().opening).toBe(true);
+    return { ...m, open: () => run(open) };
+  };
+
+  test("Enter during a refresh runs the search when the view is open", async () => {
+    const m = await refreshing(async () => {});
+    await type(m.input, "Commit");
+    await key(m.input, "Enter");
+    await m.open();
+    expect(m.view.getState().search).toMatchObject({ text: "Commit", state: "finished" });
+    expect(m.input.value).toBe("Commit");
+  });
+
+  test("the newest filter action during a refresh wins over the older one and over the filter before the refresh", async () => {
+    const m = await refreshing(async ({ input }) => {
+      await type(input, "Commit");
+      await key(input, "Enter");
+    });
+    await type(m.input, "Commit 1");
+    await key(m.input, "Enter");
+    await key(m.input, "Escape");
+    await m.open();
+    expect([m.input.value, m.view.getState().search]).toEqual(["", null]);
+  });
+
+  test("Back during a refresh does not empty the box of an applied filter", async () => {
+    const m = await refreshing(async ({ input }) => {
+      await type(input, "Commit");
+      await key(input, "Enter");
+    });
+    m.view.showApplied();
+    await m.open();
+    expect([m.input.value, m.view.getState().search?.text]).toEqual(["Commit", "Commit"]);
+  });
+
+  test("a repository switch drops an Enter that waits", async () => {
+    const m = await refreshing(async () => {});
+    await type(m.input, "Commit");
+    await key(m.input, "Enter");
+    await act(async () => void m.view.open("all", false));
+    await settle();
+    await m.open();
+    expect([m.input.value, m.view.getState().search, m.view.getState().opening]).toEqual(["", null, false]);
   });
 
   test("a refused text stays in the box", async () => {

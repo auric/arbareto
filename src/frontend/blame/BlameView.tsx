@@ -13,7 +13,7 @@ import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { LOCAL_DATE } from "../history/CommitDetails";
-import { NavNoticeNote } from "../history/HistoryList";
+import { HiddenListNotes } from "../history/HistoryList";
 import { contentText, groupAt, textOf, type BlameState, type HistoryView, type Inspection } from "../state/history-view";
 import { ageSteps, relativeDate } from "./blame-time";
 
@@ -45,6 +45,9 @@ const TOGGLES = [
   ["detectMoves", "Detect moved lines"],
   ["detectCopies", "Detect lines from other files"],
 ] as const;
+// The bound of the 018 command log for a long untrusted text, and its text for the rest.
+const TITLE_UNITS = 1_024;
+const boundTitle = (title: string) => (title.length <= TITLE_UNITS ? title : `${title.slice(0, TITLE_UNITS)}… ${count.format(title.length - TITLE_UNITS)} more characters`);
 const linesText = (n: number) => `${count.format(n)} ${n === 1 ? "line" : "lines"}`;
 
 /** The gutter facts of one commit of the result, computed once per result. */
@@ -166,7 +169,7 @@ export function BlameView({ inspection, onBack, onSelectCommit, now = Date.now, 
         ) : null}
         {result === null ? null : <span className="num ml-auto text-muted-text">{linesText(result.lines)}</span>}
       </div>
-      {history === undefined ? null : <NavNoticeNote view={history} bindButton={toLine} live />}
+      {history === undefined ? null : <HiddenListNotes view={history} bindButton={toLine} />}
       <Body blame={blame} inspection={inspection} headingId={headingId} now={now} onSelectCommit={onSelectCommit} cancel={cancel} focusLost={focusLost} />
       <TextTooltip text={LEGEND}>
         <div role="group" aria-label="Commit age, older to newer" aria-description={LEGEND} className="flex shrink-0 items-center gap-2 border-t border-divider px-2" style={{ minHeight: 28 }}>
@@ -335,7 +338,7 @@ const Line = memo(function Line({ n, group, facts, content, selected, top, event
   const mark = group.ignored ? "?" : group.unblamable ? "*" : null;
   const markTip = mark === "?" ? IGNORED : mark === "*" ? UNBLAMABLE : null;
   // The tooltip facts follow the line text, so a keyboard user hears them. The option name holds the author.
-  const description = [content, ...(first && facts.title !== "" ? [facts.title] : []), ...(first ? facts.tip.slice(1) : []), ...(first && facts.shallow ? [SHALLOW] : []), ...(markTip === null ? [] : [markTip])].join("\n");
+  const description = [content, ...(first && facts.title !== "" ? [boundTitle(facts.title)] : []), ...(first ? facts.tip.slice(1) : []), ...(first && facts.shallow ? [SHALLOW] : []), ...(markTip === null ? [] : [markTip])].join("\n");
   const gutter = (
     <span aria-hidden="true" data-slot="blame-gutter" className="flex min-w-0 gap-2 truncate px-2 font-sans">
       {first ? (

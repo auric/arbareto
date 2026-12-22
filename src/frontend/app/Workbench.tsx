@@ -1424,6 +1424,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   });
   // Spec FR-033: the comparison opens in the History details pane. The branch menu of the Commit view toolbar opens it too.
   const openComparison = (request: CompareRequest) => {
+    historyView.takeTurn();
     setStashShown(null);
     inspection.closeBlame();
     if (fileSearch.getState().working !== null) void fileSearch.select(null);
@@ -2952,7 +2953,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           <>
             <WorktreesGroup actions={worktrees} rowHeight={m.row} />
             {constrained ? submodulesGroup : null}
-            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => (setComparison(null), setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position }))} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
+            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => (historyView.takeTurn(), setComparison(null), setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position }))} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
           </>
         )
       }

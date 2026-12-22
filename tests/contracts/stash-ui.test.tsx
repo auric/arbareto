@@ -712,6 +712,30 @@ describe("a commit click and the highlight while stash details show (track 27 UX
     }
   });
 
+  test("a stash click wins over an older branch click that still reads", async () => {
+    const world = stashWorld();
+    await mount(world);
+    const rows = world.answers.readHistoryRows!;
+    let release = () => {};
+    world.answers.readHistoryRows = (args) => ("oid" in (args[1] as { at: object }).at ? new Promise((resolve) => (release = () => resolve(rows(args)))) : rows(args));
+    await click(branchRow("main"));
+    world.answers.readHistoryRows = rows;
+    await click(stashRow("stash@{0}"));
+    await act(async () => release());
+    for (let i = 0; i < 3; i++) await settle();
+    expect(details()).not.toBeNull();
+  });
+
+  test("the rows of a multi-selection are not selected while the details show", async () => {
+    await mount();
+    await click(historyRows()[3]!);
+    await act(async () => void historyRows()[4]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })));
+    await settle();
+    expect(selectedHistory()).toHaveLength(2);
+    await click(stashRow("stash@{0}"));
+    expect(selectedHistory()).toEqual([]);
+  });
+
   test("a branch whose commit the list does not hold gives the notice and keeps the details", async () => {
     const world = stashWorld();
     world.branches.push({ name: "zzz", objectId: "9".repeat(40), upstream: null, upstreamObjectId: null, track: { state: "none" }, current: false });

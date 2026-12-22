@@ -297,7 +297,8 @@ describe("gutter and age (spec FR-055)", () => {
     const gutter = (n: number) => line(m.host, n).querySelector<HTMLElement>('[data-slot="blame-gutter"]')!;
     expect(await hoverTooltip(gutter(1))).toEqual([title, "Ann Lee", date(NOW_S - 2 * DAY)]);
     expect(await hoverTooltip(gutter(3))).toEqual(["Bo Chen", date(NOW_S - 400 * DAY), "Path in this commit: src/auth.ts"]);
-    expect(line(m.host, 1).getAttribute("aria-description")).toBe(`line 1\n${title}\n${date(NOW_S - 2 * DAY)}`);
+    // The 018 rule for a long untrusted text: 1,024 characters and the count of the rest.
+    expect(line(m.host, 1).getAttribute("aria-description")).toBe(`line 1\n${title.slice(0, 1024)}… ${(title.length - 1024).toLocaleString("en-US")} more characters\n${date(NOW_S - 2 * DAY)}`);
     expect(line(m.host, 3).getAttribute("aria-description")).toBe(`line 3\n${date(NOW_S - 400 * DAY)}\nPath in this commit: src/auth.ts`);
   });
 

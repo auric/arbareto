@@ -220,8 +220,32 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     boxText = text;
     for (const listener of listeners) listener();
   };
-  /** The box shows the text of the shown list. A text without a search ends here. */
-  const showApplied = () => setBox(state.search?.text ?? "");
+  // True while the box holds text that the user typed and did not apply.
+  let typed = false;
+  const applyBox = (text: string) => {
+    typed = false;
+    setBox(text);
+  };
+  /** The box shows the text of the shown list, but typed text stays until Enter (002 FR-029). During an open, `state.search` is not the kept search yet. */
+  const showApplied = () => {
+    if (!typed && state.view !== null) setBox(state.search?.text ?? "");
+  };
+  // The actions that wait for an open view. A refresh and its failure hold them. A close releases them.
+  let openWaits: (() => void)[] = [];
+  const opening = () => state.opening || state.openFailure !== null;
+  const opened = () => (opening() ? new Promise<void>((resolve) => openWaits.push(resolve)) : Promise.resolve());
+  const releaseWaits = () => {
+    const waits = openWaits;
+    openWaits = [];
+    for (const wait of waits) wait();
+  };
+  let filterTurn = 0;
+  /** Runs a filter action of the user, during a refresh after the open. The newest one wins, and another repository drops it. */
+  async function whenOpen(run: () => Promise<void>): Promise<void> {
+    const mine = ++filterTurn;
+    if (opening()) await opened();
+    if (mine === filterTurn) await run();
+  }
   // LRU order: Map insertion order, oldest first.
   const pages = new Map<number, Page>();
   let cacheBytes = 0;
@@ -661,7 +685,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (!keep) {
       [scope, refs] = ["all", []];
       takeTurn();
-      setBox("");
+      filterTurn++;
+      applyBox("");
     }
     const oid = keep && state.selection !== null && state.selection.index !== null ? state.selection.id : null;
     const search = keep ? state.search : null;
@@ -698,6 +723,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const mode = search?.mode ?? "filter";
     const fields = search !== null && (search.state === "running" || search.state === "finished") ? search.fields : {};
     set({ view: result, openedSeq: nextRequestSeq(), opening: false, complete: result.startCount === 0, ...(again ? { search: { text, fields, mode, state: "running", searchId: null, matches: 0, settled: 0, shallow: false } } : {}) });
+    releaseWaits();
     if (again) {
       await runSearch(text, mode, fields, oid, kept);
       // Plan.md D3 "Selection": the panes read only after a select() in this view. A search end without one keeps the commit by the FR-008 rule.
@@ -1048,12 +1074,18 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** FR-013, FR-014, FR-024, FR-025: selects a resolved commit or a navigation target, else shows the notice and keeps the selection. A stale view selects nothing. */
   async function goToOid(oid: string, source: "user" | "back" | "forward" = "user"): Promise<"found" | "none" | "unknown" | null> {
-    if (state.view === null || state.stale !== null) return null;
-    const view = state.view;
-    const target = await revealOid(oid, source);
-    if (state.view !== view) return null;
+    const mine = takeTurn();
+    let view: HistoryState["view"];
+    let target: "found" | "none" | "unknown" | null;
+    // A refresh can start before or during the reads. The target then goes to the new view.
+    do {
+      if (opening()) await opened();
+      view = state.view;
+      if (mine !== turn || view === null || state.stale !== null) return null;
+      target = await revealOid(oid, source, mine);
+    } while (target !== "found" && mine === turn && state.view !== view);
     if (target === "found") set({ arrivals: state.arrivals + 1 });
-    if (target === "found" || target === null) return target;
+    if (target === "found" || target === null || mine !== turn) return target;
     const notice = noticeFor(oid, target);
     if (notice !== null) set({ notice });
     return target;
@@ -1067,7 +1099,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** FR-021, FR-024: Back and Forward move the position and add no entry, also when the list does not hold the target. */
   async function move(direction: "back" | "forward"): Promise<"found" | "none" | "unknown" | null> {
-    if (state.view === null || state.stale !== null) return null;
+    if (state.stale !== null) return null;
     const navigation = direction === "back" ? nav.back(state.navigation) : nav.forward(state.navigation);
     if (navigation === state.navigation) return null;
     set({ navigation });
@@ -1085,7 +1117,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     else {
       // Default chosen 2026-12-14 at the merge of 014 and 019: Clear filter also clears the feature 014 path filter.
       set({ filterPaths: [], moved: null });
-      setBox("");
+      applyBox("");
       await clearSearch();
     }
     return mine === turn ? goToOid(notice.oid) : null;
@@ -1173,7 +1205,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   function close() {
     const view = state.view;
     takeTurn();
-    setBox("");
+    filterTurn++;
+    applyBox("");
     stopSearch();
     cancelFind();
     epoch++;
@@ -1184,6 +1217,16 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     cacheBytes = 0;
     // Feature 019 FR-026: a repository close clears the navigation list. Decision 2026-12-11: it also selects all branches. `firstParent` stays for the window session (data-model §1).
     set({ ...INITIAL, scope: "all", refs: [], firstParent: state.firstParent, navigation: nav.EMPTY_NAVIGATION });
+    releaseWaits();
+  }
+
+  /** Removes fields of the search. Typed text stays in the box and starts no search (002 FR-029). A stopped search stays stopped. */
+  async function dropFields(keys: readonly (keyof SearchFields)[]) {
+    const had = state.search;
+    if (had === null) return;
+    const fields = Object.fromEntries(Object.entries(had.fields).filter(([key]) => !keys.includes(key as keyof SearchFields))) as SearchFields;
+    if (had.state !== "stopped" || (had.text === "" && Object.keys(fields).length === 0)) return search(had.text, had.mode, fields);
+    set({ search: { ...had, fields }, version: state.version + 1 });
   }
 
   return {
@@ -1220,18 +1263,20 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     filterText: () => boxText,
     showApplied,
     search: (text: string, mode: HistoryMode, fields?: SearchFields) => {
-      setBox(text);
-      return search(text, mode, fields);
+      applyBox(text);
+      return whenOpen(() => search(text, mode, fields));
     },
     clearSearch: () => {
-      setBox("");
-      return clearSearch();
+      applyBox("");
+      return whenOpen(clearSearch);
     },
+    dropFields,
     setPaths,
     clearPaths,
     editText: (text: string) => {
       setBox(text);
-      return editText();
+      typed = text !== "";
+      return whenOpen(editText);
     },
     setMode,
     match,

@@ -1329,7 +1329,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   const range = lineSel.patch === patch ? lineSel.range : null;
   const onLines = (next: LineRange | null) => setLineSel({ patch, range: next });
   const region = useRef<HTMLElement>(null);
-  /** The topmost selected line, else the first visible row of a hunk, as a line of the version that Blame shows. */
+  /** The topmost selected line, else the first line of the selected hunk, else the first visible row of a hunk, as a line of the version that Blame shows. */
   function blameAt(): number {
     // Contract Δ3 `readBlame`: a deleted file blames the parent. Every other file, also a renamed one, blames the commit.
     const parent = entry?.status === "deleted";
@@ -1345,6 +1345,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
     const all = patchRows(patch).rows;
     let index: number;
     if (range !== null) index = Math.min(rowOf(all, range.start, range.side), rowOf(all, range.end, range.endSide ?? range.side));
+    else if (at !== null) index = all.findIndex((r) => r.hunk === at);
     else {
       // Pierre 1.5.1 renders the rows in a shadow root. `data-line` is the old number only on a `change-deletion` row.
       const root = [...body.querySelectorAll("*")].find((e) => e.shadowRoot !== null)?.shadowRoot;

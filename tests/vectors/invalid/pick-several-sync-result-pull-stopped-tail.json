@@ -1,0 +1,8 @@
+{
+  "schema": "sync-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"pull\",\"integration\":{\"state\":\"stopped\",\"operation\":\"merging\",\"unmerged\":1,\"outputTail\":\"error\\n\"}}",
+  "repair": {
+    "integration.outputTail": null
+  }
+}

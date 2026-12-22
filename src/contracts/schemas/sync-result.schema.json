@@ -475,6 +475,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "outputTail": {
+              "type": "string",
+              "pattern": "^[^\\u0000]*$"
             }
           },
           "required": [

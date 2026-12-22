@@ -14,8 +14,8 @@ import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import type { Approvals } from "./approvals";
-import { batchCommandArgs, isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
-import { createCollector, isChannelPath, isDeadlineStop, settleSteps } from "./git-runner";
+import { batchCommandArgs, indexEntryArgs, isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
+import { createCollector, firstEnd, isChannelPath, isDeadlineStop, settleSteps } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
@@ -24,13 +24,13 @@ import { markerPlan, planFor, readBounded, type PlanMeta } from "./rebase-state"
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
 import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
-import { fetchUrlArgs, gitPathArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, syncRefsArgs, worktreeChangesArgs, type StopHead } from "./sync-commands";
+import { autoMergeChangesArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, resolvedPathsArgs, restoredPathsArgs, stoppedPathsArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
 import { autoSetupRemote, decidePull, defaultRemote, decidePushDestination, hasNoUpstream, holdsExec, invalidRemoteValue, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, upstreamRebase, type PushDestination } from "./sync-parsers";
-import type { WorkspaceReader } from "./status";
-import { pathFacts } from "./switch-check";
+import { parseIndexListing, type WorkspaceReader } from "./status";
+import { GITLINK, IN_THE_WAY_PATHS, pathFacts } from "./switch-check";
 import { parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
 import { indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
-import { parseTrackedStatus, unstagedRecords } from "./workbench-parsers";
+import { parseTrackedStatus, statusRecords, unstagedRecords } from "./workbench-parsers";
 
 // Feature 010 plan.md D6: the sync reads also take the marker facts of the reader, for the `sequence` refusal.
 // Feature 023 plan.md D5: `rebasePlans` is `<launch directory>/rebase-plans`.
@@ -82,7 +82,13 @@ export interface SyncBinding {
   skippedCommit?: { objectId: string; subject: string | null };
   // Feature 017 T041: `cherry-picking` with the `sequencer` marker. Absent otherwise.
   sequence?: true;
-  // Feature 017 research.md D-6, `skip` and `abort` while cherry-picking: each path of `diff-files --name-only -z` with its file facts and digest.
+  // Feature 017 contract Δ4: `abort` with `quit` in state `sequencer-active`.
+  quit?: true;
+  // Feature 017 contract Δ4, `skip` and `abort`: the byte paths of `discardedPaths`.
+  discards?: string[];
+  // Feature 010 FR-044 and feature 017 contract Δ4, `skip` and `abort`: the ignored files that the reset replaces.
+  ignoredReplaced?: number;
+  // Feature 017 research.md D-6, `skip` and `abort`: each path of `diff-files --name-only -z` with its file facts and digest.
   files?: { path: string; fact: FileFact }[];
   // `continue` and `skip` while rebasing: the SHA-256 of `rebase-merge/git-rebase-todo`, or null without that file.
   todo?: string | null;
@@ -116,11 +122,11 @@ export type Observation =
   | { choice: { tag: TagFacts; remotes: string[]; preselected: string | null } }
   // Feature 011 data-model §6: a combined delete refuses with a local branch reason, and `worktree` names the worktree of `other-worktree` and `head-unresolved`.
   // `remote` names the resolved remote of `default-branch` and `default-unknown`.
-  | { refused: ErrorCode; reason?: SyncUnavailableReason | WorkbenchUnavailableReason | "SYNC_REMOTES"; unmerged?: number; remedy?: { text: string; command: string | null }; worktree?: string; remote?: string }
+  | { refused: ErrorCode; reason?: SyncUnavailableReason | WorkbenchUnavailableReason | "SYNC_REMOTES"; unmerged?: number; remedy?: { text: string; command: string | null }; worktree?: string; remote?: string; way?: { paths: string[]; more: number } }
   | Stop
   | Failure;
 
-export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "files" | "todo" | "plan" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
+export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "discards" | "ignoredReplaced" | "quit" | "files" | "todo" | "plan" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
 
 const HEADS = "refs/heads/";
 const LF = 0x0a;
@@ -382,14 +388,19 @@ function terminalRemedy(ctx: ObserveContext, action: "continue" | "skip", text: 
   return { text, command: built.command };
 }
 
+// git-show-ref(1) `--exists`: status 2 for a missing reference.
+async function refPresent(ctx: ObserveContext, ref: StopHead | "AUTO_MERGE"): Promise<Fact<boolean>> {
+  const exists = await stepOf(ctx, rebaseHeadExistsArgs(ref), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
+  if (!("exit" in exists)) return exists;
+  return exists.exit.exitCode === 0 ? { value: true } : exists.exit.exitCode === 2 ? { value: false } : { code: "GIT_FAILED" };
+}
+
 // Contract Δ3 read 8: REBASE_HEAD names the commit at which the rebase stopped (gitrevisions(7)). The subject comes from the read 6 reader.
 export async function rebaseHead(ctx: ObserveContext, head: StopHead = "REBASE_HEAD"): Promise<Fact<{ objectId: string; subject: string | null }> | { refused: ErrorCode; reason: SyncUnavailableReason }> {
   const objectFormat = ctx.workspace.objectFormat;
-  const exists = await stepOf(ctx, rebaseHeadExistsArgs(head), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
-  if (!("exit" in exists)) return exists;
-  // git-show-ref(1) `--exists`: status 2 for a missing reference.
-  if (exists.exit.exitCode === 2) return { refused: "SYNC_UNAVAILABLE", reason: "no-skip-commit" };
-  if (exists.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+  const exists = await refPresent(ctx, head);
+  if (!("value" in exists)) return exists;
+  if (!exists.value) return { refused: "SYNC_UNAVAILABLE", reason: "no-skip-commit" };
   const verified = await readOut(ctx, rebaseHeadArgs(head), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
   if ("limited" in verified) return { code: "MALFORMED_GIT_OUTPUT" };
   if (!("value" in verified)) return verified;
@@ -410,19 +421,132 @@ export async function rebaseHead(ctx: ObserveContext, head: StopHead = "REBASE_H
 // Feature 017 plan.md D8: Skip also acts on a cherry-pick sequence.
 
 // Feature 017 research.md D-6: Skip and Abort reset files, so the review binds the index and each changed working file.
-async function localFiles(ctx: SyncContext): Promise<Fact<{ index: IndexState; files: { path: string; fact: FileFact }[] }>> {
-  const [index, out] = await Promise.all([indexState(ctx), readOut(ctx, worktreeChangesArgs(), STATUS_LISTING_BYTES)]);
+// `hidden`: the changed assume-unchanged paths, which `diff-files` does not list.
+async function localFiles(ctx: SyncContext, hidden: readonly string[]): Promise<Fact<{ index: IndexState; files: { path: string; fact: FileFact }[] }>> {
+  const [index, listed] = await Promise.all([indexState(ctx), pathList(ctx, worktreeChangesArgs())]);
   if (!("value" in index)) return index;
-  if ("limited" in out) return { code: "OUTPUT_LIMIT" };
-  if (!("value" in out)) return out;
-  const text = latin1(out.value);
-  if (text !== "" && !text.endsWith("\0")) return { code: "MALFORMED_GIT_OUTPUT" };
-  const paths = [...new Set(text === "" ? [] : text.slice(0, -1).split("\0"))];
+  if (!("value" in listed)) return listed;
+  const paths = [...new Set([...listed.value, ...hidden])];
   const facts = await pathFacts(ctx, paths, [], true);
   // Contract §6: the file facts channel carries no such path, so no fact can guard it.
   if ("refused" in facts) return { code: "UNSUPPORTED_REPOSITORY" };
   if (!("value" in facts)) return facts;
   return { value: { index: index.value, files: paths.map((path, i) => ({ path, fact: facts.value.facts[i]! })) } };
+}
+
+// NUL-ended paths of a `--name-only -z` listing.
+async function pathList(ctx: ObserveContext, args: string[]): Promise<Fact<Set<string>>> {
+  const out = await readOut(ctx, args, STATUS_LISTING_BYTES);
+  if ("limited" in out) return { code: "OUTPUT_LIMIT" };
+  if (!("value" in out)) return out;
+  const text = latin1(out.value);
+  if (text !== "" && !text.endsWith("\0")) return { code: "MALFORMED_GIT_OUTPUT" };
+  return { value: new Set(text === "" ? [] : text.slice(0, -1).split("\0")) };
+}
+
+// The paths of the resolve-undo records. Git keeps a record after `git commit` and at a `break` stop, so a record alone does not name a conflict of this stop.
+async function resolvedPaths(ctx: ObserveContext): Promise<Fact<Set<string>>> {
+  const listed = await pathList(ctx, resolvedPathsArgs());
+  if (!("value" in listed)) return listed;
+  const paths = new Set<string>();
+  for (const record of listed.value) {
+    const m = STAGE_RECORD.exec(record);
+    if (m === null) return { code: "MALFORMED_GIT_OUTPUT" };
+    paths.add(m[2]!);
+  }
+  return { value: paths };
+}
+
+// The assume-unchanged entries whose working file differs from the index. `status` and `diff-files` hide them, and a rebase rewrites them. It keeps a skip-worktree entry.
+// Only a regular file has a content that `hash-object` can compare, so each other entry counts as changed.
+async function hiddenChanges(ctx: ObserveContext): Promise<Fact<string[]>> {
+  const out = await readOut(ctx, indexEntryArgs(), STATUS_LISTING_BYTES);
+  if ("limited" in out) return { code: "OUTPUT_LIMIT" };
+  if (!("value" in out)) return out;
+  const listed = parseIndexListing(out.value, ctx.workspace.objectFormat);
+  if (listed === null) return { code: "MALFORMED_GIT_OUTPUT" };
+  const entries = listed.filter((e) => e.stage === 0 && e.assumeUnchanged && !e.skipWorktree && e.mode !== GITLINK).map((e) => ({ ...e, path: latin1(e.path) }));
+  if (entries.length === 0) return { value: [] };
+  const known = await pathFacts(ctx, entries.map((e) => e.path));
+  if ("refused" in known) return { code: "UNSUPPORTED_REPOSITORY" };
+  if (!("value" in known)) return known;
+  const { facts } = known.value;
+  if (facts.some((fact) => fact.kind === "error")) return { code: "GIT_FAILED" };
+  // git-hash-object(1) reads one path in each line and unquotes a line that starts with a double quote.
+  const comparable = entries.filter((e, i) => facts[i]!.kind === "file" && e.mode.startsWith("100") && !/^"|[\r\n]/.test(e.path));
+  const same = new Set<string>();
+  if (comparable.length > 0) {
+    const hashed = await readOut(ctx, fileHashesArgs(), STATUS_LISTING_BYTES, Buffer.from(comparable.map((e) => `${e.path}\n`).join(""), "latin1"));
+    if ("limited" in hashed) return { code: "OUTPUT_LIMIT" };
+    if (!("value" in hashed)) return hashed;
+    const oids = latin1(hashed.value).split("\n");
+    if (oids.pop() !== "" || oids.length !== comparable.length || !oids.every((oid) => isObjectId(oid, ctx.workspace.objectFormat))) return { code: "MALFORMED_GIT_OUTPUT" };
+    for (const [i, e] of comparable.entries()) if (oids[i] === e.oid) same.add(e.path);
+  }
+  return { value: entries.map((e) => e.path).filter((path) => !same.has(path)) };
+}
+
+// The commit whose tree Abort restores. Null: HEAD. `builtin/rebase.c` reads `orig-head` of both backends, and `sequencer.c` `sequencer_rollback` reads `sequencer/head`.
+async function abortTarget(ctx: ObserveContext, state: OperationState, sequence: boolean): Promise<Fact<string | null>> {
+  for (const name of state === "rebasing" ? ["rebase-merge/orig-head", "rebase-apply/orig-head"] : sequence ? ["sequencer/head"] : []) {
+    const path = await gitPathOf(ctx, name);
+    if (!("value" in path)) return path;
+    const line = await readBounded(path.value, REBASE_STATE_LINE_BYTES);
+    if (line === "unreadable") return { code: "GIT_FAILED" };
+    if (line === null) continue;
+    const oid = latin1(line).replace(/\n$/, "");
+    return isObjectId(oid, ctx.workspace.objectFormat) ? { value: oid } : { code: "GIT_FAILED" };
+  }
+  // Without `sequencer/head`, Git resets to HEAD (`rollback_single_pick`). Without `orig-head`, no fact names the target of a rebase.
+  return state === "rebasing" ? { code: "GIT_FAILED" } : { value: null };
+}
+
+// Feature 010 FR-044: the reset replaces an ignored file at a path that it restores, and it deletes a nested repository in an ignored folder. Git refuses an untracked file.
+async function replacedFiles(ctx: ObserveContext, target: string | null): Promise<Fact<number> | Observation> {
+  // `switch.ts` registers its actions in a module that loads this one first, so a static import fails.
+  const { inTheWayCheck } = await import("./switch");
+  // Tracked entries are never in the way here, so the empty input omits the read of the assume-unchanged entries.
+  const way = await inTheWayCheck(ctx, [restoredPathsArgs(target, ctx.workspace.objectFormat)], true, new Uint8Array());
+  if ("value" in way) return { value: way.value.ignored };
+  if (!("refused" in way)) return way;
+  if (way.refused === "UNTRACKED_IN_WAY") return { refused: way.refused, way: way.result as unknown as { paths: string[]; more: number } };
+  return { code: way.result?.reason === "limit" ? "OUTPUT_LIMIT" : "UNSUPPORTED_REPOSITORY" };
+}
+
+// Feature 017 contract Δ4: the tracked paths with local changes that Skip or Abort discards. Git's own work of the stop and the resolutions of its conflicts do not count.
+// `reset --merge` of a merge, a cherry-pick, or a revert discards the staged changes (git-merge(1) `--abort`). It keeps an unstaged change, or Git refuses (git-reset(1)). A rebase discards both.
+async function discardedPaths(ctx: ObserveContext, state: IntegrationKind): Promise<Fact<string[]>> {
+  const out = await readOut(ctx, stopStatusArgs(), STATUS_LISTING_BYTES);
+  if ("limited" in out) return { code: "OUTPUT_LIMIT" };
+  if (!("value" in out)) return out;
+  const records = statusRecords(out.value, ctx.workspace.objectFormat, false);
+  if (records === null) return { code: "MALFORMED_GIT_OUTPUT" };
+  // Git leaves the working file equal to the index, so an unstaged change is always local work.
+  const unstaged = new Set<string>();
+  const paths: string[] = [];
+  let conflicts = false;
+  for (const { kind, path, record } of records) {
+    if (kind === "u") {
+      conflicts = true;
+      continue;
+    }
+    const [, xy, , , mI, mW] = record.split(" ", 6) as [string, string, string, string, string, string];
+    // A hard reset does not change the commit that a submodule folder has checked out.
+    if (state === "rebasing" && xy[1] !== "." && !(mI === GITLINK && (mW === GITLINK || mW === "000000"))) unstaged.add(path);
+    if (xy[0] !== "." || unstaged.has(path)) paths.push(path);
+  }
+  if (paths.every((path) => unstaged.has(path))) return { value: paths };
+  // AUTO_MERGE names the tree that Git wrote at a stop with conflicts (gitrevisions(7)), so an equal entry is Git's work. Without it, no fact names Git's work, and each path counts.
+  const tree = await refPresent(ctx, "AUTO_MERGE");
+  if (!("value" in tree)) return tree;
+  if (!tree.value) return { value: paths };
+  const [differs, resolved, step] = await Promise.all([pathList(ctx, autoMergeChangesArgs()), resolvedPaths(ctx), pathList(ctx, stoppedPathsArgs(state))]);
+  // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
+  const stopped = "code" in step && step.code === "GIT_FAILED" ? { value: new Set<string>() } : step;
+  if (!("value" in differs) || !("value" in resolved) || !("value" in stopped)) return firstEnd([differs, resolved, stopped].map((f) => ("value" in f ? null : f)), isDeadlineStop)!;
+  // A stash apply or a pick without a commit at the stop also writes AUTO_MERGE. So the tree proves only a path that the stopped step changes, while a conflict or its resolution exists.
+  if (!conflicts && resolved.value.size === 0) return { value: paths };
+  return { value: paths.filter((path) => unstaged.has(path) || !(resolved.value.has(path) || (stopped.value.has(path) && !differs.value.has(path)))) };
 }
 
 // The 001 `sequencer` marker. Null: the marker gives no fact.
@@ -438,9 +562,11 @@ const PICKS: readonly OperationState[] = ["cherry-picking", "reverting"];
 
 // Plan.md D7. The kind comes from the 001 markers. `unknown` (`rebase-apply/applying`, or a marker without a fact) gets no action.
 // Every rebase stop offers Continue and Skip: builtin/rebase.c `init_basic_state` writes `rebase-merge/interactive` for every merge-backend rebase, so that file decides nothing.
-async function observeConflictAction(ctx: SyncContext, action: "abort" | "continue" | "skip", state: OperationState, bound: (b: Bound) => Observation): Promise<Observation> {
+async function observeConflictAction(ctx: SyncContext, action: "abort" | "continue" | "skip", quit: boolean, state: OperationState, bound: (b: Bound) => Observation): Promise<Observation> {
   let none: { remotes: never[]; destination: null; lease: null; sequence?: true } = { remotes: [], destination: null, lease: null };
   if (state === "unknown") return unavailable("unknown-operation");
+  // Feature 017 research.md G3: without CHERRY_PICK_HEAD and REVERT_HEAD, no documented fact names the kind of the sequence. Only `--quit` serves both kinds.
+  if (quit) return state === "sequencer-active" ? bound({ ...none, quit: true }) : unavailable("no-operation");
   if (!STOPPED.includes(state)) return unavailable("no-operation");
   if (action === "skip" && state !== "rebasing" && state !== "cherry-picking") return unavailable("not-rebasing");
   // Feature 010 plan.md D6: another tool started a sequence. Its Abort moves HEAD back, which the confirmation does not state.
@@ -453,11 +579,19 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     if (!sequencer.value && action === "skip") return unavailable("not-rebasing");
     if (sequencer.value) none = { ...none, sequence: true };
   }
-  let guard: { index: IndexState; files: { path: string; fact: FileFact }[] } | Record<string, never> = {};
-  if (state === "cherry-picking" && action !== "continue") {
-    const read = await localFiles(ctx);
-    if (!("value" in read)) return read;
-    guard = read.value;
+  let guard: Pick<SyncBinding, "index" | "files" | "discards" | "ignoredReplaced"> = {};
+  if (action !== "continue") {
+    const hidden = state === "rebasing" ? await hiddenChanges(ctx) : { value: [] };
+    if (!("value" in hidden)) return hidden;
+    const [read, discards] = await Promise.all([localFiles(ctx, hidden.value), discardedPaths(ctx, state as IntegrationKind)]);
+    // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
+    if (!("value" in read) || !("value" in discards)) return firstEnd([read, discards].map((f) => ("value" in f ? null : f)), isDeadlineStop)!;
+    const target = action === "abort" ? await abortTarget(ctx, state, none.sequence === true) : { value: null };
+    if (!("value" in target)) return target;
+    const replaced = await replacedFiles(ctx, target.value);
+    if (!("value" in replaced)) return replaced;
+    const lost = [...new Set([...discards.value, ...hidden.value])].sort();
+    guard = { ...read.value, ...(lost.length === 0 ? {} : { discards: lost }), ...(replaced.value === 0 ? {} : { ignoredReplaced: replaced.value }) };
   }
   // Feature 023 plan.md D9: an own rebase binds its plan. Without the plan, Continue and Skip refuse, and Abort works.
   let plan: Pick<SyncBinding, "plan"> = {};
@@ -593,7 +727,7 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
     if (remotes.value.length === 0) return unavailable("no-remotes");
     return bound({ remotes: remotes.value.filter((remote) => !skipped(entries, remote)), destination: null, lease: null });
   }
-  if (payload.action === "abort" || payload.action === "continue" || payload.action === "skip") return observeConflictAction(ctx, payload.action, state, bound);
+  if (payload.action === "abort" || payload.action === "continue" || payload.action === "skip") return observeConflictAction(ctx, payload.action, payload.action === "abort" && payload.quit === true, state, bound);
   if (payload.action === "pull" || payload.action === "integrate") return observePull(ctx, payload, { head, state, remotes: remotes.value, entries, branch }, bound);
   if (payload.action === "delete-remote-branch") return observeRemoteDelete(ctx, payload, { head, state, remotes: remotes.value, entries }, bound);
   // Feature 022 contract Δ3 `prune-check`: a remote that `git remote` names. The check runs in any operation state, as a fetch does.
@@ -692,6 +826,9 @@ export function planOf(b: SyncBinding) {
     ...operationStateOf(b.operationState),
     ...(b.skippedCommit === undefined ? {} : { skippedCommit: b.skippedCommit }),
     ...(b.sequence === undefined ? {} : { sequence: b.sequence }),
+    ...(b.discards === undefined ? {} : { discards: { count: b.discards.length, paths: b.discards.slice(0, IN_THE_WAY_PATHS).map((path) => Buffer.from(path, "latin1").toString("utf8")) } }),
+    ...(b.ignoredReplaced === undefined ? {} : { ignoredReplaced: b.ignoredReplaced }),
+    ...(b.quit === undefined ? {} : { quit: b.quit }),
     ...(b.local === undefined ? {} : { local: { ref: b.local.ref, oid: b.local.oid, reflogKeeps: b.local.reflogKeeps } }),
     ...(b.tag === undefined ? {} : { tag: b.tag }),
   };
@@ -729,6 +866,7 @@ export function createSyncReviewer(o: SyncReviewerOptions) {
           ...(observed.remedy === undefined ? {} : { remedy: observed.remedy }),
           ...(observed.worktree === undefined ? {} : { worktree: observed.worktree }),
           ...(observed.remote === undefined ? {} : { remote: observed.remote }),
+          ...(observed.way === undefined ? {} : { reason: "untracked-in-way", paths: observed.way.paths, more: observed.way.more }),
         };
         return { result: "failed", code: observed.refused, ...(Object.keys(value).length === 0 ? {} : { value }) };
       }

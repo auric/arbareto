@@ -200,6 +200,16 @@ export function mergeCountsArgs(source: string, objectFormat: ObjectFormat): str
   return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`);
 }
 
+// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. `-R` gives the changes of a revert.
+// A path that the commit deletes has no write.
+export function pickedPathsArgs(revert: boolean): string[] {
+  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=d", "--ignore-submodules=dirty", ...(revert ? ["-R"] : []));
+}
+
+export function ancestorArgs(commit: string, of: string, objectFormat: ObjectFormat): string[] {
+  return read("merge-base", "--is-ancestor", oid(commit, objectFormat), oid(of, objectFormat));
+}
+
 // git-merge-base(1) `--is-ancestor`: exit 0 true, exit 1 false.
 export function headIsAncestorArgs(target: string, objectFormat: ObjectFormat): string[] {
   return read("merge-base", "--is-ancestor", "HEAD", rev(target, objectFormat));
@@ -303,13 +313,25 @@ export function commitIsAncestorArgs(commit: string, objectFormat: ObjectFormat)
 
 // git-merge-base(1) `--independent`: the listed commits that no other listed commit reaches.
 export function independentArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
-  if (commits.length < 2 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");
+  if (commits.length < 2 || commits.length > PICK_COMMITS + 1) throw new TypeError("commits refused");
   return read("merge-base", "--independent", ...commits.map((c) => oid(c, objectFormat)));
 }
 
 // Plan.md D5 read 4: grafts, replace refs, and the shallow boundary apply, as in the sequencer.
 export function parentsArgs(commit: string, objectFormat: ObjectFormat): string[] {
   return read("rev-list", "--parents", "-n", "1", oid(commit, objectFormat), "--");
+}
+
+// git-rev-list(1) `--topo-order`: no parent comes before one of its children. One line for each commit that the list reaches and HEAD does not.
+export function pickGraphArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 1 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");
+  return read("rev-list", "--topo-order", "--parents", ...commits.map((c) => oid(c, objectFormat)), "--not", "HEAD", "--");
+}
+
+// `parentsArgs` of several commits: one line for each, in the order of the arguments (git-rev-list(1) `--no-walk=unsorted`).
+export function severalParentsArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 1 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");
+  return read("rev-list", "--no-walk=unsorted", "--parents", ...commits.map((c) => oid(c, objectFormat)), "--");
 }
 
 // ---- Feature 017 reads (contract Δ1) ----

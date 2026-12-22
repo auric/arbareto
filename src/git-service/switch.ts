@@ -173,6 +173,23 @@ export async function detachCommit(ctx: ObserveContext, oid: string): Promise<Fa
   return !out.limited && m !== null && isObjectId(m[1]!, ctx.workspace.objectFormat) ? { value: m[1]! } : MALFORMED;
 }
 
+// `detachCommit` of several objects in one process. The first object without a commit decides.
+export async function detachCommits(ctx: ObserveContext, oids: readonly string[]): Promise<Fact<string[]> | Refused> {
+  const out = await readOut(ctx, batchCommandArgs(), oids.length * DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, new TextEncoder().encode(oids.map((oid) => `info ${oid}^{commit}\0`).join("")));
+  if ("limited" in out) return MALFORMED;
+  if (!("value" in out)) return out;
+  const records = latin1(out.value).split("\0");
+  if (records.length !== oids.length + 1 || records.at(-1) !== "") return MALFORMED;
+  const commits: string[] = [];
+  for (const [i, oid] of oids.entries()) {
+    if (records[i] === `${oid}^{commit} missing`) return { refused: "UNKNOWN_TARGET" };
+    const m = /^([0-9a-f]+) commit (?:0|[1-9][0-9]*)$/.exec(records[i]!);
+    if (m === null || !isObjectId(m[1]!, ctx.workspace.objectFormat)) return MALFORMED;
+    commits.push(m[1]!);
+  }
+  return { value: commits };
+}
+
 // Contract §6 command-line bound: each `ls-files` batch fits WINDOWS_COMMAND_LINE_UNITS under the measure of its route.
 function batches(paths: readonly string[], ctx: ObserveContext, args: (list: string[]) => string[] = stagesArgs): string[][] {
   const out: string[][] = [];
@@ -186,15 +203,16 @@ function batches(paths: readonly string[], ctx: ObserveContext, args: (list: str
 
 // Plan.md D3 and research.md R4: the untracked-in-the-way check of Discard and Stash. Paths stay byte strings (`latin1`) until an argv or a `fileFacts` entry needs text.
 // Each of `listings` reads candidates in the `--raw -z` form, and the check takes all of them (plan.md D3 notes of 2026-11-06 and 2026-12-05).
+// With `input`, each listing takes commits on stdin and names every path that the step writes. So the check reads no assume-unchanged entry.
 // `ignored` counts the ignored files in the way, which Git replaces (feature 010 research.md R2 P4c). Without `countFolders`, an ignored folder counts as one.
-export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false): Promise<Fact<{ ignored: number }> | Refused> {
+export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false, input?: Uint8Array): Promise<Fact<{ ignored: number }> | Refused> {
   const w = ctx.workspace;
   // 001 contract §5 "Deadline outcomes": the reads run at once, so a deadline decides first. The last read gives the assume-unchanged entries (P19).
-  const reads = await Promise.all([...listings, assumedArgs()].map((args) => readOut(ctx, args, STATUS_LISTING_BYTES)));
+  const reads = await Promise.all([...listings, ...(input === undefined ? [assumedArgs()] : [])].map((args) => readOut(ctx, args, STATUS_LISTING_BYTES, input)));
   const end = firstEnd(reads.map((r) => ("limited" in r ? LISTING_LIMIT : "value" in r ? null : r)), isDeadlineStop);
   if (end !== null) return end;
   const outputs = reads.map((r) => ("value" in r ? r.value : new Uint8Array()));
-  const assumed = assumedOf(outputs.pop()!);
+  const assumed = input === undefined ? assumedOf(outputs.pop()!) : [];
   if (assumed === "malformed") return MALFORMED;
   const c = discardCandidates(Buffer.concat(outputs), w.objectFormat, assumed);
   if (c === "malformed") return MALFORMED;

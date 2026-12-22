@@ -4,7 +4,7 @@
 // Feature 010 contract Δ3 `reviewWorkbench` and `runWorkbench` for `reset`, `create-tag`, `cherry-pick`, and `revert-commit`, data-model §2 to §6, and plan.md D3 to D5.
 // Git documents no exit status for these steps (research.md R3), so each outcome comes from a fresh `observe`.
 
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_PARENTS_PER_COMMIT, PICK_COMMITS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_PARENTS_PER_COMMIT, PICK_COMMITS, STATUS_LISTING_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { tagNameRefusal } from "../contracts/tag-name";
 import { refExists } from "./branch-ops";
 import { isObjectId, isRefName } from "./commands";
@@ -15,12 +15,12 @@ import { latin1 } from "./read-steps";
 import { revCount, subjectsOf, unavailable, type Refused } from "./ref-facts";
 import type { Workspace } from "./registration";
 import type { Head } from "./snapshot";
-import { detachCommit, inTheWayCheck, trackedStatus } from "./switch";
+import { detachCommit, detachCommits, inTheWayCheck, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
 import { copyRefs, indexMatches, indexState, readOut, refKey, trackedChanges } from "./sync-review";
 import { lastBool, type ConfigEntry } from "./trust";
-import { cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, independentArgs, parentsArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
+import { cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, independentArgs, parentsArgs, pickedPathsArgs, pickGraphArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
 
 type Branch = Extract<Head, { state: "branch" }>;
@@ -209,6 +209,7 @@ type PickPlan = {
   parents: Parent[];
   mainline: number | null;
   branch: string;
+  ignoredReplaced?: number;
 };
 // Data-model §2: the plan and the clean tracked tree.
 interface PickBound {
@@ -218,7 +219,7 @@ interface PickBound {
 
 const commitsOf = (p: PickPayload): string[] => (p.action === "cherry-pick" ? p.commits : [p.commit]);
 // Feature 017 research.md D-2: the 010 plan of `revert-commit` keeps its one `commit`.
-const shown = (p: PickPayload, plan: PickPlan) => (p.action === "cherry-pick" ? plan : { commit: plan.commits[0]!, parents: plan.parents, mainline: plan.mainline, branch: plan.branch });
+const shown = (p: PickPayload, plan: PickPlan) => (p.action === "cherry-pick" ? plan : { commit: plan.commits[0]!, parents: plan.parents, mainline: plan.mainline, branch: plan.branch, ...(plan.ignoredReplaced === undefined ? {} : { ignoredReplaced: plan.ignoredReplaced }) });
 
 // git-rev-list(1) `--parents`: one line with the commit and its parents. The bound holds the line of HISTORY_PARENTS_PER_COMMIT parents, so more bytes mean more parents.
 async function parentsRead(ctx: ObserveContext, commit: string): Promise<Fact<string[]> | Refused> {
@@ -239,8 +240,21 @@ async function onBranchRead(ctx: ObserveContext, commit: string): Promise<Fact<b
   return step.exit.exitCode === 0 ? { value: true } : step.exit.exitCode === 1 ? { value: false } : { code: "GIT_FAILED" };
 }
 
-// Git's ancestry decides the order. True: an earlier commit of the list reaches the last one, so Git would apply a commit after its descendant.
-async function afterDescendant(ctx: ObserveContext, commits: string[]): Promise<Fact<boolean>> {
+// The parents of each commit, in the order of `commits`.
+async function severalParents(ctx: ObserveContext, commits: string[]): Promise<Fact<string[][]> | Refused> {
+  const of = ctx.workspace.objectFormat;
+  const out = await readOut(ctx, severalParentsArgs(commits, of), commits.length * (HISTORY_PARENTS_PER_COMMIT + 1) * (commits[0]!.length + 1));
+  if ("limited" in out) return unavailable("limit");
+  if (!("value" in out)) return out;
+  const text = latin1(out.value);
+  const lines = text.endsWith("\n") ? text.slice(0, -1).split("\n").map((line) => line.split(" ")) : [];
+  if (lines.length !== commits.length || !lines.every((ids, i) => ids[0] === commits[i] && ids.every((id) => isObjectId(id, of)))) return { code: "MALFORMED_GIT_OUTPUT" };
+  if (lines.some((ids) => ids.length > HISTORY_PARENTS_PER_COMMIT + 1)) return unavailable("limit");
+  return { value: lines.map((ids) => ids.slice(1)) };
+}
+
+// The commits that no other commit of the list reaches.
+async function independent(ctx: ObserveContext, commits: string[]): Promise<Fact<Set<string>>> {
   const of = ctx.workspace.objectFormat;
   const out = await readOut(ctx, independentArgs(commits, of), commits.length * (commits[0]!.length + 1));
   if ("limited" in out) return { code: "MALFORMED_GIT_OUTPUT" };
@@ -248,14 +262,42 @@ async function afterDescendant(ctx: ObserveContext, commits: string[]): Promise<
   const text = latin1(out.value);
   const ids = text.endsWith("\n") ? text.slice(0, -1).split("\n") : null;
   if (ids === null || !ids.every((id) => isObjectId(id, of))) return { code: "MALFORMED_GIT_OUTPUT" };
-  return { value: !ids.includes(commits.at(-1)!) };
+  return { value: new Set(ids) };
 }
 
-// SC-010b: at most 4 review reads run at once, so the reads of several commits run in groups.
-async function inGroups<T, R>(items: readonly T[], size: number, read: (item: T) => Promise<R>[]): Promise<R[][]> {
-  const out: R[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(await Promise.all(items.slice(i, i + size).flatMap(read)));
-  return out;
+// One read decides the order of all commits. `later`: a commit comes after its descendant in the list. `bases`: the commits that reach no other commit of the list.
+// `held`: HEAD reaches a commit. Null: more history than one listing holds.
+// shortcut: STATUS_LISTING_BYTES holds about 390,000 commits outside HEAD; stream the lines when a user needs more.
+async function pickGraph(ctx: ObserveContext, commits: string[]): Promise<Fact<{ held: boolean; later: boolean; bases: string[] } | null>> {
+  const of = ctx.workspace.objectFormat;
+  const out = await readOut(ctx, pickGraphArgs(commits, of), STATUS_LISTING_BYTES);
+  if ("limited" in out) return { value: null };
+  if (!("value" in out)) return out;
+  const text = latin1(out.value);
+  if (text !== "" && !text.endsWith("\n")) return { code: "MALFORMED_GIT_OUTPUT" };
+  const lines = text === "" ? [] : text.slice(0, -1).split("\n").map((line) => line.split(" "));
+  if (!lines.every((ids) => ids.every((id) => isObjectId(id, of)))) return { code: "MALFORMED_GIT_OUTPUT" };
+  const at = new Map(commits.map((c, i) => [c, i]));
+  const listed = new Set(lines.map((ids) => ids[0]!));
+  // Children come first, so each commit already has the lowest list position of its descendants.
+  const first = new Map<string, number>();
+  let later = false;
+  for (const [id, ...parents] of lines as [string, ...string[]][]) {
+    const own = at.get(id) ?? Infinity;
+    const child = first.get(id) ?? Infinity;
+    if (own !== Infinity && child < own) later = true;
+    for (const parent of parents) first.set(parent, Math.min(own, child, first.get(parent) ?? Infinity));
+  }
+  const reaches = new Set<string>();
+  for (const [id, ...parents] of lines.reverse() as [string, ...string[]][]) if (parents.some((p) => at.has(p) || reaches.has(p))) reaches.add(id);
+  return { value: { held: commits.some((c) => !listed.has(c)), later, bases: commits.filter((c) => !reaches.has(c)) } };
+}
+
+// Git refuses a pick over an untracked file, but only when it comes to that commit. It replaces an ignored file. So the review checks the paths that each commit writes, as Reset Hard does.
+// `lines` holds the `diff-tree --stdin` lines.
+async function pickWay(ctx: ObserveContext, action: PickPayload["action"], lines: readonly string[]): Promise<Fact<Pick<PickPlan, "ignoredReplaced">> | Refused> {
+  const way = await inTheWayCheck(ctx, [pickedPathsArgs(action === "revert-commit")], true, new TextEncoder().encode(lines.map((line) => `${line}\n`).join("")));
+  return "value" in way ? { value: way.value.ignored === 0 ? {} : { ignoredReplaced: way.value.ignored } } : way;
 }
 
 async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Promise<Observation<PickBound>> {
@@ -284,9 +326,11 @@ async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Pro
   const dirty = early ?? (await trackedChanges(ctx));
   if (!("value" in dirty)) return dirty;
   if (dirty.value) return unavailable("dirty-tree");
+  const way = await pickWay(ctx, p.action, [p.mainline === null ? commit : `${commit} ${ids[p.mainline - 1]!}`]);
+  if (!("value" in way)) return way;
   const subjects = named ?? (await subjectsOf(ctx, ids));
   if (!("value" in subjects)) return subjects;
-  const plan: PickPlan = { commits: [commit], parents: listed(subjects.value), mainline: p.mainline, branch: branch.target };
+  const plan: PickPlan = { commits: [commit], parents: listed(subjects.value), mainline: p.mainline, branch: branch.target, ...way.value };
   return { bound: { plan, clean: true }, plan: shown(p, plan) };
 }
 
@@ -294,38 +338,41 @@ async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Pro
 async function observeSeveral(ctx: ObserveContext, picked: string[], branch: Branch): Promise<Observation<PickBound>> {
   const index = await conflicted(ctx);
   if (!("value" in index)) return index;
-  const commits: string[] = [];
-  for (const group of await inGroups(picked, 4, (c) => [detachCommit(ctx, c)])) {
-    const end = fault(group);
-    if (end !== null) return end;
-    for (const f of group) commits.push((f as { value: string }).value);
-  }
+  const detached = await detachCommits(ctx, picked);
+  if (!("value" in detached)) return detached;
+  const commits = detached.value;
   // Two IDs of one commit, for example a tag object and its commit.
   if (new Set(commits).size !== commits.length) return { refused: "INVALID_REQUEST" };
-  const parents: string[][] = [];
-  let held: string | null = null;
-  const groups = await inGroups<string, Fact<unknown> | Refused>(commits, 2, (c) => [parentsRead(ctx, c), onBranchRead(ctx, c)]);
-  for (const [g, group] of groups.entries()) {
-    const end = fault(group);
-    if (end !== null) return end;
-    for (let k = 0; k < group.length; k += 2) {
-      parents.push((group[k] as { value: string[] }).value);
-      if (held === null && (group[k + 1] as { value: boolean }).value) held = commits[g * 2 + k / 2]!;
+  const parents = await severalParents(ctx, commits);
+  if (!("value" in parents)) return parents;
+  if (parents.value.some((ids) => ids.length >= 2)) return unavailable("merge-in-selection");
+  const graph = await pickGraph(ctx, commits);
+  if (!("value" in graph)) return graph;
+  if (graph.value === null) return unavailable("limit");
+  const { held, later, bases } = graph.value;
+  // With skewed commit dates, `rev-list` can also list a commit that HEAD reaches (revision.c `SLOP`). HEAD then also reaches a base, and `merge-base` is exact.
+  const tips = held ? null : await independent(ctx, [branch.oid, ...bases]);
+  if (tips !== null && !("value" in tips)) return tips;
+  if (tips === null || bases.some((c) => !tips.value.has(c))) {
+    // SC-010b: at most 4 review reads run at once. The refusal names the first commit of the list that HEAD holds.
+    for (let i = 0; i < commits.length; i += 4) {
+      const reads = await Promise.all(commits.slice(i, i + 4).map((c) => onBranchRead(ctx, c)));
+      const end = fault(reads);
+      if (end !== null) return end;
+      const on = reads.findIndex((f) => (f as { value: boolean }).value);
+      if (on >= 0) return unavailable("already-on-branch", { commit: commits[i + on]! });
     }
+    // HEAD moved between the reads.
+    return { refused: "STALE_REVIEW" };
   }
-  if (parents.some((ids) => ids.length >= 2)) return unavailable("merge-in-selection");
-  if (held !== null) return unavailable("already-on-branch", { commit: held });
-  // A child of the commit before it needs no read: an earlier commit that reaches the child also reaches that parent, and the check of the parent finds it.
-  const unproved = commits.flatMap((_, i) => (i === 0 || parents[i]![0] === commits[i - 1] ? [] : [commits.slice(0, i + 1)]));
-  for (const group of await inGroups(unproved, 4, (c) => [afterDescendant(ctx, c)])) {
-    const end = fault(group);
-    if (end !== null) return end;
-    if (group.some((f) => (f as { value: boolean }).value)) return { refused: "INVALID_REQUEST" };
-  }
+  // Git would apply a commit after its descendant.
+  if (later) return { refused: "INVALID_REQUEST" };
   const dirty = await trackedChanges(ctx);
   if (!("value" in dirty)) return dirty;
   if (dirty.value) return unavailable("dirty-tree");
-  const plan: PickPlan = { commits, parents: [], mainline: null, branch: branch.target };
+  const way = await pickWay(ctx, "cherry-pick", commits);
+  if (!("value" in way)) return way;
+  const plan: PickPlan = { commits, parents: [], mainline: null, branch: branch.target, ...way.value };
   return { bound: { plan, clean: true }, plan };
 }
 

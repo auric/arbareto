@@ -108,6 +108,10 @@ An invalid value gives refusal `invalid-config`. The `sync` result names the sou
 | `stopped` | A merge or rebase is in progress. `operation` and `unmerged` count follow. |
 | `refused` | Git exited non-zero, and the state is normal. `outputTail` follows. |
 
+Amended (2026-12-22, 017 T035 to T038): a stopped cherry-pick or revert also gives `stopped` for `abort`, `continue`, and `skip`. `outputTail` follows for a stopped `abort`, and for a stop with 0 unmerged paths.
+
+Amended (2026-12-22, 017 T035 to T038): an Abort that exits 0 and does not return HEAD gives `refused` with `outputTail`, and the outcome is `failed-with-effects` (017 contract Δ4).
+
 A killed integrate process has no exit status. When the reconciliation then finds no merge or rebase marker, no value applies, so `integration` is absent, and the outcome comes from the observed changes (§8).
 
 ## 8. Outcome per action

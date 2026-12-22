@@ -1,0 +1,14 @@
+{
+  "schema": "review-sync-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"abort\",\"plan\":{\"remotes\":[],\"operationState\":\"reverting\",\"discards\":{\"count\":0,\"paths\":[]}},\"syncReviewToken\":\"0f0f0f0f-0000-4000-8000-000000000301\"}",
+  "repair": {
+    "plan.discards": {
+      "count": 2,
+      "paths": [
+        "keep.txt",
+        "new.txt"
+      ]
+    }
+  }
+}

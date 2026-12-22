@@ -5,6 +5,7 @@ import { ArrowDown01Icon, ArrowRight01Icon, ArrowTurnBackwardIcon, ArrowUp01Icon
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { lazy, memo, Suspense, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { CommitChanges as Changes, CommitFile } from "../../contracts/envelope";
 import { MULTI_FILE_ACTION_FILES } from "../../contracts/limits";
 import type { BridgeResponse } from "../bridge";
@@ -997,11 +998,12 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
   // The Tab stop: the last focused row, else the selected file, else the first row.
   const activeIndex = indexOf(activeKey) >= 0 ? indexOf(activeKey) : selectedIndex >= 0 ? selectedIndex : rows.length > 0 ? 0 : -1;
   const virtual = rows.length > VIRTUAL_MIN;
+  const height = useTextRow(ROW_HEIGHT);
   const virtualizer = useVirtualizer({
     count: rows.length,
     enabled: virtual,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => height,
     getItemKey: (i) => rows[i]!.key,
     overscan: 8,
     // The focused row stays mounted.
@@ -1010,6 +1012,7 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       return activeIndex < 0 || shown.includes(activeIndex) ? shown : [...shown, activeIndex].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, height);
   function focusKey(key: string) {
     const i = indexOf(key);
     if (i < 0) return;
@@ -1073,7 +1076,7 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       for (let i = at - 1; i >= 0; i--) if (rows[i]!.depth < row.depth) return focusKey(rows[i]!.key);
       return;
     }
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT));
+    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / height));
     const to =
       event.key === "ArrowDown" ? at + 1
       : event.key === "ArrowUp" ? at - 1
@@ -1114,14 +1117,14 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       open(row, event.currentTarget, false);
     },
   }));
-  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * ROW_HEIGHT }));
+  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * height }));
   return (
     <div ref={scroller} role="tree" aria-label={label} aria-multiselectable={actions?.onMark === undefined ? undefined : true} className="relative min-h-(--h-row) flex-1 overflow-y-auto px-1" onKeyDown={onKeyDown}>
-      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * ROW_HEIGHT }}>
+      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * height }}>
         {items.map((item) => {
           const row = rows[item.index]!;
           const selected = row.kind === "file" && (marks !== null && marks.size > 0 ? marks.has(row.entry.fileId) : row.entry.fileId === selectedId);
-          return <Row key={row.key} row={row} selected={selected} tabStop={item.index === activeIndex} top={item.start} events={events} />;
+          return <Row key={row.key} row={row} selected={selected} tabStop={item.index === activeIndex} top={item.start} height={height} events={events} />;
         })}
       </div>
     </div>
@@ -1130,9 +1133,9 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
 
 type RowEvents = { ref(key: string, element: HTMLElement | null): void; focus(row: ChangeRow): void; click(row: ChangeRow, event: ReactMouseEvent<HTMLElement>): void; menu(row: ChangeRow, event: ReactMouseEvent<HTMLElement>): void };
 
-const Row = memo(function Row({ row, selected, tabStop, top, events }: { row: ChangeRow; selected: boolean; tabStop: boolean; top: number; events: RowEvents }) {
+const Row = memo(function Row({ row, selected, tabStop, top, height, events }: { row: ChangeRow; selected: boolean; tabStop: boolean; top: number; height: number; events: RowEvents }) {
   // Plan.md D15: 26 px rows, 8 px plus 16 px per level.
-  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${top}px)`, paddingLeft: 8 + 16 * row.depth };
+  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height, transform: `translateY(${top}px)`, paddingLeft: 8 + 16 * row.depth };
   const common = {
     ref: (element: HTMLElement | null) => events.ref(row.key, element),
     role: "treeitem",

@@ -10,6 +10,7 @@ import { WarningIcon } from "../app/NoticeBand";
 import { Button } from "../components/ui/button";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
+import { useFontChanges } from "../layout/fonts";
 import { metrics, type Density } from "../layout/profiles";
 import type { TrackLabel } from "../state/tracking";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
@@ -493,6 +494,8 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     focusLost.current = false;
     list.current?.focus();
   });
+  // Workbench keeps this component in `memo`.
+  useFontChanges();
   const rowHeight = metrics(density, textScale).row;
   const spacing = LANE_SPACING[density];
   const filter = view.filterMode();

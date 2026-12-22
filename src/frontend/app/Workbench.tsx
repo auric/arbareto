@@ -71,6 +71,7 @@ import type { RemoteAction } from "../settings/remote-texts";
 import { createHistoryView, createInspection, refsChanged, type CompareRequest, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
 import { bytesOf, createCommitTree, sameBytes } from "../state/commit-tree";
 import { browserClock, createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
+import { setFontDensity, useFontChanges } from "../layout/fonts";
 import { metrics as densityMetrics } from "../layout/profiles";
 import { appliedView, darkPaletteAttribute, DEFAULT_PREFERENCES, readHistoryOrder, readPreferences, storePanes, writeHistoryOrder, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
 import { createDrafts } from "../state/drafts";
@@ -1251,6 +1252,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const client = useClientSize();
   const profile: Profile = chooseProfile(client, textScale, preferences.density);
   const m = metrics(preferences.density, textScale);
+  useFontChanges();
   // A drag shows its live sizes here and stores them once, at its end. plan.md "Dock region": one remembered height for each panel.
   const [dragPanes, setDragPanes] = useState<Partial<Panes>>({});
   const panes = { ...preferences.panes, ...dragPanes };
@@ -1738,6 +1740,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     else root.setAttribute("data-theme", preferences.theme);
     if (preferences.density === "compact") root.removeAttribute("data-density");
     else root.setAttribute("data-density", preferences.density);
+    setFontDensity(preferences.density);
     const palette = darkPaletteAttribute(preferences.darkPalette);
     if (palette === null) root.removeAttribute("data-dark-palette");
     else root.setAttribute("data-dark-palette", palette);

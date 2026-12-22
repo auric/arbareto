@@ -33,6 +33,8 @@ function updateText(status: UpdateStatus): string | null {
     case "notChecked":
     case "skipped":
       return "Not checked";
+    case "checking":
+      return "Checking…";
     case "upToDate":
       return "Up to date";
     case "available":
@@ -44,15 +46,25 @@ function updateText(status: UpdateStatus): string | null {
   }
 }
 
-/** The result of the check of this application start. About never starts a check. */
+const REREAD_MS = 1000;
+
+/** The result of the check of this application start. About never starts a check. It reads again while the check runs: the shell sends no event at its end. */
 function UpdateRow({ bridge }: { bridge: AboutBridge }) {
   const [shown, setShown] = useState<ReactNode>(null);
   useEffect(() => {
     let current = true;
-    void bridge.readUpdateStatus().then((response) => {
-      if (current) setShown(response.state === "succeeded" ? (updateText(response.result as UpdateStatus) ?? unknownReadText("The update check")) : failureText("The update check", response));
-    });
-    return () => void (current = false);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      const response = await bridge.readUpdateStatus();
+      if (!current) return;
+      if (response.state === "succeeded" && (response.result as UpdateStatus)?.result === "checking") timer = setTimeout(read, REREAD_MS);
+      setShown(response.state === "succeeded" ? (updateText(response.result as UpdateStatus) ?? unknownReadText("The update check")) : failureText("The update check", response));
+    };
+    void read();
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [bridge]);
   return <p>Update check: {shown}</p>;
 }

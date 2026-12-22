@@ -13,6 +13,7 @@ import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout, TARGET } from "./history-fake";
 import { latinKeyCode } from "./key-codes";
 import { hoverTooltip } from "./sync-fake";
+import { expectTextRows, rowsOf } from "./text-heights";
 
 printOrigin("../../src/frontend/blame/BlameView.tsx", import.meta.dir);
 printOrigin("../../src/frontend/blame/blame-time.ts", import.meta.dir);
@@ -268,6 +269,11 @@ describe("forced colors (plan.md D16, T072)", () => {
 });
 
 describe("gutter and age (spec FR-055)", () => {
+  test("018 FR-017: the rows follow the font and the text size", async () => {
+    const m = await answered();
+    await expectTextRows(20, lines(m.host).length, () => rowsOf(view(m.host), '[role="option"]'));
+  });
+
   test("the first line of each run shows the short ID, the author, and the relative date; the tooltip gives the author, the date, and the other path (T071)", async () => {
     const m = await answered();
     const gutter = (n: number) => line(m.host, n).querySelector<HTMLElement>('[data-slot="blame-gutter"]')!;

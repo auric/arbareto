@@ -239,12 +239,12 @@
   --h-tray-min-base: 160px;
 }
 
-/* plan.md "Windows text size": a text-holding height grows by (factor - 1) x line height. */
+/* plan.md "Windows text size" and 018 FR-017: a text-holding height grows with the taller text line. `textGrowth` in layout/fonts.ts is the same rule. */
 :root {
   /* The density line height holds each density text size. Only a larger chosen size exceeds it. */
   --leading-ui: calc(max(var(--line-ui), var(--font-ui) * 1.25) * var(--text-scale));
   --leading-code: calc(max(var(--line-ui), var(--font-code) * 1.25) * var(--text-scale));
-  --grow: calc((var(--text-scale) - 1) * var(--line-ui));
+  --grow: calc(max(var(--leading-ui), var(--leading-code)) - var(--line-ui));
   --h-row: calc(var(--h-row-base) + var(--grow));
   --h-button: calc(var(--h-button-base) + var(--grow));
   --h-row-button: calc(var(--h-row-button-base) + var(--grow));

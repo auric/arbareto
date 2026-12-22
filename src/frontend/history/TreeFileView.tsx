@@ -3,6 +3,7 @@
 
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { TreeFile } from "../../contracts/envelope";
 import type { TreeFileReason } from "../../contracts/errors";
 import { REFUSAL } from "../blame/BlameView";
@@ -93,8 +94,10 @@ export function Lines({ result, mark, slot }: { result: Pick<TreeFile, "content"
   const text = useMemo(() => contentText(result.content!).split("\n"), [result]);
   const count = result.lines!;
   const virtual = count > VIRTUAL_MIN;
-  const virtualizer = useVirtualizer({ count, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => LINE_HEIGHT, overscan: 16 });
-  const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: count }, (_, index) => ({ index, start: index * LINE_HEIGHT }));
+  const height = useTextRow(LINE_HEIGHT);
+  const virtualizer = useVirtualizer({ count, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => height, overscan: 16 });
+  useRemeasure(virtualizer, height);
+  const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: count }, (_, index) => ({ index, start: index * height }));
   const digits = String(count).length;
   useLayoutEffect(() => {
     if (mark === null || mark > count) return;
@@ -104,7 +107,7 @@ export function Lines({ result, mark, slot }: { result: Pick<TreeFile, "content"
   return (
     // A scrolled region needs a Tab stop and a name, so a keyboard user can scroll it.
     <div ref={scroller} role="region" aria-label="File content" tabIndex={0} data-slot={slot} className="min-h-0 flex-1 overflow-auto pt-1 font-mono">
-      <div className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : count * LINE_HEIGHT }}>
+      <div className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : count * height }}>
         {items.map(({ index, start }) => (
           <div
             key={index}
@@ -112,7 +115,7 @@ export function Lines({ result, mark, slot }: { result: Pick<TreeFile, "content"
             data-marked={index + 1 === mark ? "" : undefined}
             aria-current={index + 1 === mark ? "true" : undefined}
             className="absolute left-0 flex min-w-full"
-            style={{ top: 0, height: LINE_HEIGHT, transform: `translateY(${start}px)`, background: index + 1 === mark ? "var(--selected-row)" : undefined }}
+            style={{ top: 0, height, transform: `translateY(${start}px)`, background: index + 1 === mark ? "var(--selected-row)" : undefined }}
           >
             <span aria-hidden="true" className="num shrink-0 pr-2 text-right text-muted-text select-none" style={{ width: `${digits + 2}ch` }}>
               {index + 1}

@@ -12,6 +12,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout, TARGET } from "./history-fake";
+import { expectTextRows, rowsOf } from "./text-heights";
 
 printOrigin("../../src/frontend/history/TreeBrowser.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/TreeFileView.tsx", import.meta.dir);
@@ -190,6 +191,11 @@ describe("tree order, focus, and keys (spec FR-023, FR-028)", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("docs");
     expect(stops(host).length).toBe(1);
     expect(reads("readTree").length).toBe(2);
+  });
+
+  test("018 FR-017: the rows follow the font and the text size", async () => {
+    const { host } = await opened();
+    await expectTextRows(26, items(host).length, () => rowsOf(host.querySelector('[role="tree"]')!, '[role="treeitem"]'));
   });
 
   test("lazy expansion: one readTree per folder, with the folder record; a second expansion sends none", async () => {

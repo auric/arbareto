@@ -5,6 +5,7 @@ import { ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, CubeIcon, Delete02Icon, 
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
+import { useRemeasure } from "../layout/fonts";
 import type { ChangeEntry, RevertFilesPlan, SubmoduleChange, SubmoduleWork } from "../../contracts/envelope";
 import { ignoreLine } from "../../contracts/ignore-line";
 import { useCopy } from "../app/RepositoryStates";
@@ -1054,6 +1055,7 @@ function TreeList({ list, label, describedBy, rows, layout, rowHeight, selectedI
       return activeIndex < 0 || shown.includes(activeIndex) ? shown : [...shown, activeIndex].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, rowHeight);
 
   function focusKey(key: string) {
     const i = index(key);

@@ -70,6 +70,14 @@ describe("code font", () => {
     expect(rule(':root[data-density="comfortable"]')).toMatchObject({ "--font-ui-base": "13px", "--font-code-base": "13px" });
   });
 
+  // Feature 018 FR-017. `textGrowth` in layout/fonts.ts holds the same rule for the virtual lists.
+  test("a larger chosen size grows the code line, the interface line, and each text-holding height", () => {
+    expect(rule("code", "kbd", "samp", "pre", ".font-mono")).toMatchObject({ "line-height": "var(--leading-code)" });
+    expect(css).toContain("--leading-ui: calc(max(var(--line-ui), var(--font-ui) * 1.25) * var(--text-scale));");
+    expect(css).toContain("--leading-code: calc(max(var(--line-ui), var(--font-code) * 1.25) * var(--text-scale));");
+    expect(css).toContain("--grow: calc(max(var(--leading-ui), var(--leading-code)) - var(--line-ui));");
+  });
+
   test("all code text uses the stack without ligatures", () => {
     expect(rule("code", "kbd", "samp", "pre", ".font-mono")).toMatchObject({ "font-family": "var(--font-mono)", "font-variant-ligatures": "none" });
   });

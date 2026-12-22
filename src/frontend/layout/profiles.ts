@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import type { Panel } from "../keyboard/shortcuts";
+import { diffLineHeight, textGrowth } from "./fonts";
 
 // All values are DIPs. Sources: plan.md "Chosen layout, sizes, and DPI", "Compact token system", and "Dialog sizes".
 
@@ -25,22 +26,23 @@ const ROUNDING = 1e-6;
 
 export type Metrics = ReturnType<typeof metrics>;
 
-/** The density table, with each text-holding height grown by (textScale - 1) x the 18/20 DIP line height. */
+/** The density table, with each text-holding height grown by `textGrowth`. The values change with the chosen font sizes (`useFontChanges`). */
 export function metrics(density: Density, textScale: number) {
   const c = density === "compact";
-  const g = (textScale - 1) * (c ? 18 : 20);
+  const g = textGrowth(density, textScale);
   const bar = (c ? 32 : 36) + g;
   const row = (c ? 26 : 34) + g;
   const subgroupHeading = (c ? 26 : 28) + g;
   const helpLine = (c ? 18 : 20) + g;
+  // plan.md "Section minima", the constrained tray: the composer border (1) and padding (16), the heading line, the row gap (4), the field border (2), and two message lines with the field padding (8).
+  const trayFieldMin = 31 + 3 * helpLine;
   const workingChangesMin = bar + subgroupHeading + helpLine + row;
   const stagedMin = bar + row;
   // One pane heading and one row: the smallest pane.
   const reducedPaneMin = bar + row;
   // The `h-8` tab list of src/frontend/components/ui/tabs.tsx. The root font size stays 16 px at every text scale.
   const dockTabRow = 32;
-  // The `--diffs-line-height` fallback of the @pierre/diffs style. The app does not set that variable.
-  const diffLine = 20;
+  const diffLine = diffLineHeight(textScale);
   return {
     header: (c ? 40 : 44) + g,
     stageBar: bar,
@@ -58,7 +60,7 @@ export function metrics(density: Density, textScale: number) {
     stagedMin,
     wideLaneMin: workingChangesMin + bar + stagedMin,
     statusAreaMin: bar + 2 * row,
-    trayMin: (c ? 144 : 160) + g,
+    trayMin: Math.max((c ? 144 : 160) + g, trayFieldMin),
     trayDefault: c ? 168 : 192,
     // The constrained file band: the Filter files row (its 8 px top padding and its field), one pane heading, and three file rows.
     commitBandMin: 8 + (c ? 28 : 36) + g + bar + 3 * row,
@@ -68,8 +70,7 @@ export function metrics(density: Density, textScale: number) {
     conflictedGroup: bar + 3 * row + 1,
     // The same group with one row.
     conflictedFloor: bar + row + 1,
-    // plan.md "Section minima", the constrained tray: the composer border (1) and padding (16), the heading line, the row gap (4), the field border (2), and two message lines with the field padding (8).
-    trayFieldMin: 31 + 3 * helpLine,
+    trayFieldMin,
     wideComparisonMin: 240 + 2 * g,
     narrowComparisonMin: 220 + 2 * g,
     // The constrained comparison region grows through its heading and toolbar, as the narrow minimum does.

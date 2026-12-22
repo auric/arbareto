@@ -6,7 +6,7 @@ import { act } from "react";
 import type { UpdateStatus } from "../../src/contracts/update-check";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { answer, click, createSyncBridge, createWorld, mountWorkbench, settle, succeeded, text, unmountAll, warmWorkbench } from "./sync-fake";
+import { answer, click, createSyncBridge, createWorld, menuItem, mountWorkbench, settle, succeeded, text, unmountAll, warmWorkbench } from "./sync-fake";
 
 // Feature 018 T049, plan.md D8 and "Update check", spec FR-030, FR-031, FR-034, FR-035. Boards B4 and B5.
 for (const source of ["../../src/frontend/settings/UpdatesPage.tsx", "../../src/frontend/app/UpdateNotice.tsx", "../../src/frontend/about/AboutDialog.tsx"]) printOrigin(source, import.meta.dir);
@@ -56,6 +56,20 @@ describe("Settings page Updates (board B4)", () => {
     expect(text(host)).toContain(NOTE);
     expect(text(host)).not.toContain(NO_CHANNEL);
     expect(document.getElementById(box.getAttribute("aria-describedby")!)?.textContent).toBe(NOTE);
+  });
+
+  test("Settings of a preview build offers the setting", async () => {
+    const environment = { buildIdentity: { version: "0.1.9", commit: "c".repeat(40), channel: "preview" as const }, platformScope: "qualification-target" as const, detectedVersion: "2.55.0.windows.3", minimumVersion: "2.55.0.windows.3", qualification: "passed" as const, markers: [], damagedMarkers: [] };
+    const double = await mountWorkbench(workbench, createWorld(), undefined, { environment });
+    const view = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === "View")!;
+    await act(async () => view.focus());
+    await click(view);
+    await click(menuItem("Settings…"));
+    await settle();
+    await click([...document.querySelectorAll('[data-section="pageList"] [role="tab"]')].find((e) => text(e) === "Updates")!);
+    await answer(double.pending("readToolSettings"), tools(false));
+    const box = document.querySelector<HTMLInputElement>('[data-section="pageContent"] input[type="checkbox"]')!;
+    expect(box.disabled).toBe(false);
   });
 
   test("a change saves at once, and a failed save stays off with one notice", async () => {
@@ -124,6 +138,19 @@ describe("the update notice of the status line (board B5)", () => {
 });
 
 describe("the About row (board B5)", () => {
+  test("a running check shows Checking… until its result arrives", async () => {
+    const double = createSyncBridge(createWorld());
+    const host = await render(<AboutOverview scope="qualification-target" build={{ version: "0.1.9", commit: "a".repeat(40), channel: "preview" }} repositoryUrl="https://github.com/auric/arbareto" bridge={double.bridge as never} />);
+    const row = () => [...host.querySelectorAll("p")].map((p) => p.textContent).find((t) => t?.startsWith("Update check: "));
+    await answer(double.pending("readUpdateStatus"), succeeded({ result: "checking" }));
+    expect(row()).toBe("Update check: Checking…");
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 1100))));
+    await answer(double.pending("readUpdateStatus"), succeeded({ result: "upToDate" }));
+    expect(row()).toBe("Update check: Up to date");
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 1100))));
+    expect(double.count("readUpdateStatus")).toBe(2);
+  });
+
   test.each([
     [{ result: "notChecked" }, "Not checked"],
     [{ result: "skipped", reason: "off" }, "Not checked"],

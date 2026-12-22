@@ -5,6 +5,7 @@ import { ArrowLeft01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { Blame } from "../../contracts/envelope";
 import type { BlameUnavailableReason } from "../../contracts/errors";
 import { OutputTail, unknownFormText } from "../app/RepositoryStates";
@@ -229,11 +230,12 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
   const facts = useMemo(() => commitFacts(result, now()), [result]);
   const text = useMemo(() => contentText(result.content).split("\n"), [result]);
   const virtual = result.lines > VIRTUAL_MIN;
+  const height = useTextRow(ROW_HEIGHT);
   const virtualizer = useVirtualizer({
     count: result.lines,
     enabled: virtual,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => height,
     overscan: 8,
     // The selected row stays mounted (plan.md D15 "Text selection").
     rangeExtractor: (range) => {
@@ -241,6 +243,7 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
       return line < 1 || line > result.lines || shown.includes(line - 1) ? shown : [...shown, line - 1].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, height);
 
   // A new result (Blame before this commit, an option) shows its selected line. Focus stays in the list when it was there, and comes back when a state change removed it (plan.md D15 "Blame focus").
   useLayoutEffect(() => {
@@ -283,7 +286,7 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
       if (oid !== null) onSelectCommit(oid);
       return;
     }
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT));
+    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / height));
     const to =
       event.key === "ArrowDown" ? line + 1
       : event.key === "ArrowUp" ? line - 1
@@ -313,14 +316,14 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
       if (oid !== null) latest.current.onSelectCommit(oid);
     },
   }));
-  const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: result.lines }, (_, index) => ({ index, start: index * ROW_HEIGHT }));
+  const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: result.lines }, (_, index) => ({ index, start: index * height }));
   return (
     <div ref={scroller} role="listbox" aria-labelledby={headingId} className="relative min-h-0 flex-1 overflow-auto font-mono" onKeyDown={onKeyDown}>
-      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : result.lines * ROW_HEIGHT }}>
+      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : result.lines * height }}>
         {items.map((item) => {
           const n = item.index + 1;
           const group = groupAt(result, n)!;
-          return <Line key={n} n={n} group={group} facts={facts[group.commit]!} content={text[item.index] ?? ""} selected={n === line} top={item.start} events={events} />;
+          return <Line key={n} n={n} group={group} facts={facts[group.commit]!} content={text[item.index] ?? ""} selected={n === line} top={item.start} height={height} events={events} />;
         })}
       </div>
     </div>
@@ -328,9 +331,9 @@ function Lines({ result, line, inspection, headingId, now, onSelectCommit, focus
 }
 
 type LineEvents = { ref(n: number, element: HTMLElement | null): void; click(n: number, row: HTMLElement): void };
-type LineProps = { n: number; group: Blame["groups"][number]; facts: CommitFacts; content: string; selected: boolean; top: number; events: LineEvents };
+type LineProps = { n: number; group: Blame["groups"][number]; facts: CommitFacts; content: string; selected: boolean; top: number; height: number; events: LineEvents };
 
-const Line = memo(function Line({ n, group, facts, content, selected, top, events }: LineProps) {
+const Line = memo(function Line({ n, group, facts, content, selected, top, height, events }: LineProps) {
   const first = n === group.finalStart;
   // Plan.md D15: the shallow text goes on the second line of the run, or into the tooltip of a run of one line.
   const shallowLine = facts.shallow && n === group.finalStart + 1;
@@ -357,7 +360,7 @@ const Line = memo(function Line({ n, group, facts, content, selected, top, event
       {mark}
     </span>
   );
-  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, minHeight: ROW_HEIGHT, transform: `translateY(${top}px)`, gridTemplateColumns: "4px 236px 16px 40px minmax(0, 1fr)" };
+  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height, minHeight: height, transform: `translateY(${top}px)`, gridTemplateColumns: "4px 236px 16px 40px minmax(0, 1fr)" };
   return (
     <div
       ref={(element) => events.ref(n, element)}

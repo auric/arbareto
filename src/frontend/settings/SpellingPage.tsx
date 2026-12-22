@@ -6,6 +6,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 // Type-only imports keep zod out of the renderer bundle.
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { Catalog } from "../../contracts/dictionaries";
 import { DICTIONARY_CHUNK_BYTES, PERSONAL_WORDS, SPELLING_LANGUAGES } from "../../contracts/limits";
 import { sizeText } from "../../contracts/spell-words";
@@ -304,7 +305,9 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
   const sorted = useMemo(() => (words === null ? [] : [...words].sort((a, b) => compareNames(encoder.encode(a), encoder.encode(b)))), [words]);
   const scroller = useRef<HTMLDivElement>(null);
   const virtual = sorted.length > VIRTUAL_MIN;
-  const virtualizer = useVirtualizer({ count: sorted.length, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => WORD_ROW, overscan: 8 });
+  const wordHeight = useTextRow(WORD_ROW);
+  const virtualizer = useVirtualizer({ count: sorted.length, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => wordHeight, overscan: 8 });
+  useRemeasure(virtualizer, wordHeight);
   const wordGrid = useGrid(sorted.length, (row) => virtualizer.scrollToIndex(row), scroller);
   const countLine = useRef<HTMLParagraphElement>(null);
   // Move up and Move down: focus follows the language once the new order shows.
@@ -712,7 +715,7 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
   );
 
   const wordRow = (word: string, index: number, style?: CSSProperties) => (
-    <li key={word} data-grid-row={index} aria-label={word} className="flex h-7 items-center gap-2 pr-1 pl-3" style={style}>
+    <li key={word} data-grid-row={index} aria-label={word} className="flex items-center gap-2 pr-1 pl-3" style={{ ...style, height: wordHeight }}>
       <span className="min-w-0 flex-1 truncate font-mono">{word}</span>
       <TipButton data-cell icon={Delete02Icon} label={SPELLING_PAGE.removeWord(word)} tip={SPELLING_PAGE.remove} className="text-removed" onClick={() => void removeWord(word, index)} />
     </li>

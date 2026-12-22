@@ -5,6 +5,7 @@ import { Alert02Icon, AlertCircleIcon, ArrowDown01Icon, ArrowShrink02Icon, Arrow
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useRemeasure } from "../layout/fonts";
 import type { RebaseRowAction } from "../../contracts/envelope";
 import { groupsOf, type RebaseRow } from "../../contracts/rebase-todo";
 import { IconButton } from "../components/icon-button";
@@ -81,12 +82,7 @@ export const TodoList = memo(function TodoList({ rows, byId, active, marks, rema
       return shown.includes(index) ? shown : [...shown, index].sort((a, b) => a - b);
     },
   });
-  // The virtualizer keeps its measured sizes when only the text size or the density changes.
-  const measured = useRef(height);
-  if (measured.current !== height) {
-    measured.current = height;
-    virtualizer.measure();
-  }
+  useRemeasure(virtualizer, height);
 
   const rowId = (oid: string) => `${base}-${oid}`;
   // The rows have one fixed height, so the target offset needs no mounted row.

@@ -15,6 +15,8 @@ const INVALID: &str = "INVALID_REQUEST";
 const GITHUB: &str = "https://github.com/";
 /// Contract Δ4: the `owner` and `repository` bound.
 const NAME_BYTES: usize = 100;
+/// Contract Δ4 `VERSION_CHARS`.
+const VERSION_BYTES: usize = 32;
 
 /// What `checkForUpdate` does.
 #[derive(Debug, PartialEq)]
@@ -85,9 +87,10 @@ impl Status {
             "off"
         } else {
             let forward = request(repository, version);
-            if forward.is_err() {
-                state.status = no_result();
-            }
+            state.status = match forward {
+                Ok(_) => json!({ "result": "checking" }),
+                Err(_) => no_result(),
+            };
             return forward.map(Step::Forward);
         };
         state.status = json!({ "result": "skipped", "reason": reason });
@@ -140,10 +143,11 @@ fn is_name(text: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
-/// Spec FR-033: three decimal parts without leading zeros.
+/// Spec FR-033: three decimal parts without leading zeros, within the contract length.
 pub fn is_version(text: &str) -> bool {
     let parts: Vec<&str> = text.split('.').collect();
-    parts.len() == 3
+    text.len() <= VERSION_BYTES
+        && parts.len() == 3
         && parts.iter().all(|part| {
             !part.is_empty()
                 && part.bytes().all(|b| b.is_ascii_digit())
@@ -212,7 +216,7 @@ mod tests {
                 "preview": true,
             })))
         );
-        assert_eq!(status.read(), json!({ "result": "notChecked" }));
+        assert_eq!(status.read(), json!({ "result": "checking" }));
     }
 
     #[test]
@@ -225,7 +229,7 @@ mod tests {
         // A second call before the response answers the kept value and forwards nothing.
         assert_eq!(
             status.begin("preview", true, REPOSITORY, "0.1.7"),
-            Ok(Step::Answer(json!({ "result": "notChecked" })))
+            Ok(Step::Answer(json!({ "result": "checking" })))
         );
         let available = json!({ "result": "available", "version": "0.1.8" });
         status.finish(&json!({ "requestId": "r", "state": "succeeded", "result": available }));
@@ -334,5 +338,7 @@ mod tests {
         ] {
             assert!(!is_version(bad), "{bad}");
         }
+        assert!(is_version(&format!("0.0.{}", "1".repeat(28))));
+        assert!(!is_version(&format!("0.0.{}", "1".repeat(29))));
     }
 }

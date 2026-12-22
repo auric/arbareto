@@ -11,6 +11,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
 import { button, click, press, settings, settle, text, tooltipText, type Call } from "./sync-fake";
+import { expectTextRows } from "./text-heights";
 import type { SettingsViewProps } from "../../src/frontend/settings/SettingsView";
 import type { WordList, WordListState } from "../../src/frontend/spelling/word-list";
 
@@ -623,6 +624,16 @@ describe("selection (FR-009, data-model §8)", () => {
 });
 
 describe("personal word list (FR-006, plan.md D10)", () => {
+  test("018 FR-017: the word rows follow the font and the text size", async () => {
+    await render({ words: { kind: "loaded", words: ["kubectl", "nspell"] } });
+    await expectTextRows(28, 2, () => ({ rows: [...panel("Personal word list").querySelectorAll<HTMLElement>("li")].map((e) => e.style.height) }));
+  });
+
+  test("018 FR-017: a long word list follows the font and the text size", async () => {
+    await render({ words: { kind: "loaded", words: Array.from({ length: 600 }, (_, i) => `w${String(i).padStart(3, "0")}`) } });
+    await expectTextRows(28, 600, () => ({ total: panel("Personal word list").querySelector<HTMLElement>("ul")!.style.height }));
+  });
+
   test("the panel lists the words in byte order with the count; Remove removes at once and reads the list again", async () => {
     const r = await render({ words: { kind: "loaded", words: ["nspell", "Tauri", "kubectl"] } });
     const words = panel("Personal word list");

@@ -4728,7 +4728,7 @@ mod tests {
         // The same route writes one frame when the option is on.
         assert_eq!(
             update_frames("preview", true, true),
-            (1, json!({ "result": "notChecked" }))
+            (1, json!({ "result": "checking" }))
         );
     }
 

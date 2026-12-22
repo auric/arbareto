@@ -7,6 +7,7 @@ import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 // Type-only imports keep zod out of the renderer bundle.
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { z } from "zod";
+import { useRemeasure } from "../layout/fonts";
 import type { ReadStashesResult } from "../../contracts/envelope";
 import { relativeDate } from "../blame/blame-time";
 import { TERMINAL_STATES } from "../../contracts/errors";
@@ -89,6 +90,7 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
       return shownRange.includes(at) ? shownRange : [...shownRange, at].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, rowHeight);
 
   function measure() {
     const element = scrollElement();

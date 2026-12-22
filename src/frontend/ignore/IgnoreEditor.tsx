@@ -5,6 +5,7 @@ import { Alert02Icon, ArrowDown01Icon, ArrowRight01Icon, FileEditIcon, Informati
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import { Loading } from "../app/RepositoryStates";
 import { formatCount } from "../changes/file-tree";
 import { pathText } from "../changes/file-actions";
@@ -183,6 +184,7 @@ function LineEndings({ editor, onChange }: { editor: IgnoreEditorState; onChange
 /** The editor: a 44 px line-number gutter that renders only the visible numbers, and the `textarea` without wrap. */
 function TextPane({ editor, label, onEdit }: { editor: IgnoreEditorState; label: string; onEdit(text: string): void }) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const lineHeight = useTextRow(LINE);
   const [view, setView] = useState({ top: 0, height: 0, caret: 0 });
   const { selection } = editor;
   // A programmatic selection (open, added line) moves the caret and the focus to the field.
@@ -201,8 +203,8 @@ function TextPane({ editor, label, onEdit }: { editor: IgnoreEditorState; label:
     return () => observer.disconnect();
   }, []);
   const lines = editor.text.split("\n").length;
-  const first = Math.min(lines - 1, Math.floor(view.top / LINE));
-  const count = Math.min(lines - first, Math.ceil(view.height / LINE) + 1);
+  const first = Math.min(lines - 1, Math.floor(view.top / lineHeight));
+  const count = Math.min(lines - first, Math.ceil(view.height / lineHeight) + 1);
   const caretLine = editor.text.slice(0, view.caret).split("\n").length - 1;
   const sync = () => {
     const element = field.current;
@@ -212,14 +214,14 @@ function TextPane({ editor, label, onEdit }: { editor: IgnoreEditorState; label:
     <div className="relative flex min-w-0 flex-1 bg-canvas">
       <div data-slot="line-numbers" aria-hidden="true" className="relative shrink-0 overflow-hidden border-r border-divider font-mono text-muted-text" style={{ width: 44 }}>
         {Array.from({ length: count }, (_, i) => first + i).map((line) => (
-          <span key={line} className={`absolute right-2 ${line === caretLine ? "text-text" : ""}`} style={{ top: PAD + line * LINE - view.top, lineHeight: `${LINE}px` }}>
+          <span key={line} className={`absolute right-2 ${line === caretLine ? "text-text" : ""}`} style={{ top: PAD + line * lineHeight - view.top, lineHeight: `${lineHeight}px` }}>
             {line + 1}
           </span>
         ))}
       </div>
       {/* Plan D15: the fill below the visible text must not extend the comparison region. */}
       <div className="relative min-w-0 flex-1 overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-selected-row" style={{ top: PAD + caretLine * LINE - view.top, height: LINE }} />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-selected-row" style={{ top: PAD + caretLine * lineHeight - view.top, height: lineHeight }} />
         <textarea
           ref={field}
           aria-label={label}
@@ -227,7 +229,7 @@ function TextPane({ editor, label, onEdit }: { editor: IgnoreEditorState; label:
           wrap="off"
           autoComplete="off"
           className="relative h-full w-full resize-none overflow-auto bg-transparent p-2 font-mono whitespace-pre outline-none"
-          style={{ lineHeight: `${LINE}px` }}
+          style={{ lineHeight: `${lineHeight}px` }}
           value={editor.text}
           onChange={(event) => {
             onEdit(event.target.value);
@@ -305,7 +307,9 @@ function Group({ title, group }: { title: string; group: { count: number; paths:
   const [open, setOpen] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
   const headingId = useId();
-  const virtualizer = useVirtualizer({ count: group.paths.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 8 });
+  const height = useTextRow(ROW);
+  const virtualizer = useVirtualizer({ count: group.paths.length, getScrollElement: () => scroller.current, estimateSize: () => height, overscan: 8 });
+  useRemeasure(virtualizer, height);
   const more = group.count - group.paths.length;
   return (
     <div className="flex min-h-0 flex-col border-t border-divider">
@@ -320,7 +324,7 @@ function Group({ title, group }: { title: string; group: { count: number; paths:
           <ul aria-labelledby={headingId} className="relative font-mono" style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map((item) => (
               <TextTooltip key={item.key} text={pathText(group.paths[item.index]!)}>
-                <li data-slot="preview-path" className="absolute inset-x-0 truncate pr-2 pl-7" style={{ top: item.start, height: ROW, lineHeight: `${ROW}px` }}>
+                <li data-slot="preview-path" className="absolute inset-x-0 truncate pr-2 pl-7" style={{ top: item.start, height, lineHeight: `${height}px` }}>
                   {pathText(group.paths[item.index]!)}
                 </li>
               </TextTooltip>

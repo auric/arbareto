@@ -51,6 +51,8 @@ describe("Δ4 checkUpdate result", () => {
     [{ result: "upToDate" }, true],
     [{ result: "available", version: "0.2.0" }, true],
     [{ result: "available", version: "0.02.0" }, false],
+    [{ result: "available", version: `0.0.${"1".repeat(28)}` }, true],
+    [{ result: "available", version: `0.0.${"1".repeat(29)}` }, false],
     [{ result: "failed", code: "TIMEOUT" }, true],
     [{ result: "failed", code: "HTTP_STATUS", status: 403 }, true],
     [{ result: "failed", code: "HTTP_STATUS" }, false],

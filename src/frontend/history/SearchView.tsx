@@ -4,6 +4,7 @@
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { SearchResult } from "../../contracts/envelope";
 import { codeText, failureText, OutputTail, useCopy } from "../app/RepositoryStates";
 import { ActionMenu, type ActionItem } from "../components/action-menu";
@@ -318,11 +319,12 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
     rows.findIndex((r) => r.group === active.group && r.match === active.match),
   );
   const virtual = rows.length > VIRTUAL_MIN;
+  const height = useTextRow(ROW_HEIGHT);
   const virtualizer = useVirtualizer({
     count: rows.length,
     enabled: virtual,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => height,
     overscan: 8,
     // The active row stays mounted, so the tree keeps its Tab stop.
     rangeExtractor: (range) => {
@@ -330,6 +332,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
       return shown.includes(index) ? shown : [...shown, index].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, height);
   useLayoutEffect(() => {
     if (!focusWanted.current) return;
     const element = elements.current.get(keyOf(rows[index]!));
@@ -416,7 +419,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
     }
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
     const open = !collapsed.has(row.group);
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT));
+    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / height));
     let to: number | null = null;
     if (event.key === "ArrowDown") to = index + 1;
     else if (event.key === "ArrowUp") to = index - 1;
@@ -440,16 +443,16 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
     if (to !== null) move(to);
   }
 
-  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, i) => ({ index: i, start: i * ROW_HEIGHT }));
+  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, i) => ({ index: i, start: i * height }));
   return (
     <>
       <div ref={scroller} role="tree" aria-label="Search results" data-slot="file-search-results" className="relative min-h-0 flex-1 overflow-auto" onKeyDown={onKeyDown}>
-        <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * ROW_HEIGHT }}>
+        <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * height }}>
           {items.map((item) => {
             const row = rows[item.index]!;
             const g = result.groups[row.group]!;
             const isActive = item.index === index;
-            const style = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${item.start}px)` } as const;
+            const style = { position: "absolute", top: 0, left: 0, right: 0, height, transform: `translateY(${item.start}px)` } as const;
             const ref = (element: HTMLElement | null) => void (element ? elements.current.set(keyOf(row), element) : elements.current.delete(keyOf(row)));
             if (row.match === -1) {
               const open = !collapsed.has(row.group);

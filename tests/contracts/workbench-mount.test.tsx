@@ -1348,6 +1348,7 @@ describe("Select Git result", () => {
     const responses = [
       { requestId: crypto.randomUUID(), state: "canceled" },
       { requestId: crypto.randomUUID(), state: "rejected", code: "GIT_UNAVAILABLE", result: { minimumVersion: "2.55.0.windows.3" } },
+      { requestId: crypto.randomUUID(), state: "failed", code: "GIT_UNSUPPORTED", result: { detectedVersion: "2.47.1.windows.2", minimumVersion: "2.55.0.windows.3" } },
     ];
     const double = bridgeDouble();
     const host = document.body.appendChild(document.createElement("div"));
@@ -1384,6 +1385,9 @@ describe("Select Git result", () => {
     expect(status()).toContain("Select Git did not complete: GIT_UNAVAILABLE");
     // B4-5: a text that ends in a code has no final period (plan.md "Status and fallback texts").
     expect(status()).not.toContain("GIT_UNAVAILABLE.");
+    // 001 T443: the Git menu names both versions, as the boot view does.
+    await choose();
+    expect(status()).toContain("This Git is version 2.47.1.windows.2. Arbareto needs 2.55.0.windows.3 or later. Update Git, then select it again.");
   });
 });
 

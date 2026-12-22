@@ -1259,7 +1259,7 @@ Workload list:
 4. The slow-commit and cancellation workload on L (Input acknowledgement row). Target: message.
 5. Large diff display on M-D. Target: message.
 6. Hunk staging, hunk unstaging, and file staging on M. Target: message.
-7. Commit panel and commit details display on M. Target: the history list.
+7. Commit panel and commit details display on M. Target: History while the History view shows, and message while the Commit view shows (corrected 2026-12-23: the Commit view hides the history list, 004 plan.md D15).
 8. External file, index, and ref changes on L. Target: message.
 9. The F30 submodule clone, with the 100 counted typing and navigation actions above (T167). Target: message.
 10. Cold open and warm reopen of W-M (T245). Target: History. This workload stays `unverified` until a WSL2 distro with Git 2.55.0 or later exists.
@@ -1370,7 +1370,7 @@ C7 reports one time for each application: the end frame time minus the start inp
 
 C12 region. Git Extensions selects the first unstaged file when its commit dialog opens, and it loads that diff. Arbareto selects no file when the commit panel first shows after an open (FR-034). So the C12 region holds only the list panes of each application. For Arbareto, these are the Working changes and Staged sections with their headings and counts. For Git Extensions, they are the Unstaged and Staged lists with their headings and counts. The diff viewer of each application lies outside the region, as if masked. T180 records the Git Extensions rectangle at the matched bounds, and T242 records the Arbareto rectangle. The First commit panel paint row keeps the full Commit-panel-ready frame.
 
-Commit panel pairing (C12). Git Extensions shows working changes only in its modal commit dialog, so opening that dialog pairs with opening the Commit view (corrected 2026-12-23, source: 004 plan.md D15 "Working directory and Index rows"). C11 pairs one Down in each history grid; both applications show the selected commit below the list. Both pairs end at the same content class: the change lists with counts, or the details of the selected commit. T181 records every `git.exe` that each step starts.
+Commit panel pairing (C12). Git Extensions shows working changes only in its modal commit dialog, so opening that dialog pairs with opening the Commit view (corrected 2026-12-23, source: 004 plan.md D15 "Working directory and Index rows"). C11 pairs one Down in each history grid; both applications show the selected commit below the list. Both pairs end at the same content class: the change lists with counts, or the details of the selected commit. T181 records every `git.exe` that each step starts. C12 and First commit panel paint numbers from before 2026-12-23 timed the summary of the Working directory row, so they cannot be compared with later numbers.
 
 Product differences. These belong to the products, and the matched conditions above still hold, so none of them is a confounder:
 

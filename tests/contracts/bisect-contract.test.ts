@@ -111,3 +111,12 @@ describe("contract Δ4 and Δ5: refusals and stale reasons", () => {
     for (const [reason, valid] of reasons) expect({ reason, valid: ok(envelope.BisectState, state({ state: "unsupported", reason: reason as never })) }).toEqual({ reason, valid });
   });
 });
+
+describe("contract Δ4: history row labels", () => {
+  test("a row takes the three bisect label kinds; another bisect kind refuses", () => {
+    const row = (kind: string) => ({ index: 0, oid: OID, parents: [], cell: null, labels: [{ kind, name: "refs/bisect/x", invalidUtf8: false }], checkout: false });
+    for (const [kind, valid] of [["bisect-bad", true], ["bisect-good", true], ["bisect-skip", true], ["bisect-new", false]] as const) {
+      expect({ kind, valid: ok(envelope.HistoryViewRow, row(kind)) }).toEqual({ kind, valid });
+    }
+  });
+});

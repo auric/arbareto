@@ -89,7 +89,7 @@ import type { TrustAction } from "../../contracts/channel";
 import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
 import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
 import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
-import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
+import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, SETTING_NOT_SAVED_TEXT, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
 import { folderName, RepositorySwitcher } from "./RepositorySwitcher";
 import { GIT_NOT_SAVED_TEXT, gitSaveFailed, hasMarkers, RecoveryMarkers, unsupportedGitText } from "../boot/BootView";
 import { COUNTS_TOOLTIP, isTrackingList, trackingLabels, type TrackingEntry, type TrackLabel } from "../state/tracking";
@@ -1697,7 +1697,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   async function setDefaultPullAction(action: DefaultPullAction) {
     const response = await bridge.setDefaultPullAction({ action });
     if (response.state === "succeeded") setSyncSettings(settingsOf(response));
-    else setNotice(codeText("Set default action did not complete: ", response.code ?? response.state));
+    else setNotice(response.code === "SETTINGS_NOT_SAVED" ? SETTING_NOT_SAVED_TEXT : codeText("Set default action did not complete: ", response.code ?? response.state));
   }
 
   // plan.md "Stored drafts": after each registration result, the page reads the stored draft of that worktree.

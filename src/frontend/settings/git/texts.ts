@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+import { SETTING_NOT_SAVED_TEXT } from "../../app/RepositoryStates";
+
 // Feature 004 plan.md D15 "Settings" texts, D11, spec FR-058 to FR-068, data-model §9.
 
 export type Scope = "effective" | "local" | "global" | "system";
@@ -132,4 +134,4 @@ export const TEXTS = {
   appFailed: "The setting did not change: ",
 };
 /** A failed write of an app setting. */
-export const appFailedText = (response: { state: string; code?: string }) => (response.code === "SETTINGS_NOT_SAVED" ? "Arbareto could not save the setting. The setting did not change." : `${TEXTS.appFailed}${response.code ?? response.state}.`);
+export const appFailedText = (response: { state: string; code?: string }) => (response.code === "SETTINGS_NOT_SAVED" ? SETTING_NOT_SAVED_TEXT : `${TEXTS.appFailed}${response.code ?? response.state}.`);

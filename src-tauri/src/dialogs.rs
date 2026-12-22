@@ -2474,6 +2474,7 @@ pub(crate) mod tests {
             spelling: Default::default(),
             update_check: false,
             terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(
@@ -2509,6 +2510,7 @@ pub(crate) mod tests {
             spelling: Default::default(),
             update_check: false,
             terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
@@ -2543,6 +2545,7 @@ pub(crate) mod tests {
             spelling: Default::default(),
             update_check: false,
             terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
@@ -2578,6 +2581,7 @@ pub(crate) mod tests {
             spelling: Default::default(),
             update_check: false,
             terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(
@@ -2603,6 +2607,7 @@ pub(crate) mod tests {
             spelling: Default::default(),
             update_check: false,
             terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(startup_context(&settings, &contexts, Instant::now()), None);
@@ -2624,6 +2629,7 @@ pub(crate) mod tests {
             spelling: Default::default(),
             update_check: false,
             terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         let chosen = restore_workspace(&settings, &contexts, Instant::now());

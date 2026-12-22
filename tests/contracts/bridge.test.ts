@@ -128,6 +128,7 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   openRepositoryFolder: (b) => b.openRepositoryFolder(repo()),
   readToolSettings: (b) => b.readToolSettings(),
   setTerminal: (b) => b.setTerminal({ terminal: "pwsh" }),
+  setFonts: (b) => b.setFonts({ uiSize: 12, codeSize: null, codeFont: "Iosevka" }),
   // Feature 020 contract Δ4 to Δ7.
   readCommitIdentity: (b) => b.readCommitIdentity(gen()),
   readEarlierMessages: (b) => b.readEarlierMessages(gen()),

@@ -5,6 +5,7 @@ import { ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, CubeIcon, Delete02Icon, 
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
+import { useRemeasure } from "../layout/fonts";
 import type { ChangeEntry, RevertFilesPlan, SubmoduleChange, SubmoduleWork } from "../../contracts/envelope";
 import { ignoreLine } from "../../contracts/ignore-line";
 import { useCopy } from "../app/RepositoryStates";
@@ -1054,6 +1055,7 @@ function TreeList({ list, label, describedBy, rows, layout, rowHeight, selectedI
       return activeIndex < 0 || shown.includes(activeIndex) ? shown : [...shown, activeIndex].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, rowHeight);
 
   function focusKey(key: string) {
     const i = index(key);
@@ -1352,7 +1354,7 @@ const Row = memo(function Row({ row, list, layout, sectionReason, sectionReasonI
   // Plan D15 "Conflict guidance": the name states the kind of the porcelain v2 `u` record.
   const kind = conflicted && entry.xy !== undefined ? KIND_TEXTS[entry.xy] : undefined;
   const letterMark = (
-    <span aria-hidden="true" data-slot="status-letter" className={`w-4 shrink-0 text-center ${LETTER_COLOR[mark] ?? "text-text"}`}>
+    <span aria-hidden="true" data-slot="status-letter" className={`w-[max(16px,1.2em)] shrink-0 text-center ${LETTER_COLOR[mark] ?? "text-text"}`}>
       {mark}
     </span>
   );

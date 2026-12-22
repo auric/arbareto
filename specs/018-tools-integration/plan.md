@@ -273,6 +273,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Notice actions: "Release page", "Dismiss"
 - About row label: "Update check"
 - About values: "Not checked", "Up to date", "Version {version} is available", "Check failed ({code})"
+- About value while the check runs, 2026-12-22: "Checking…". This text waits for the user approval.
 - User decision 2026-12-11: a check without a service result shows "Check failed (NO_RESULT)", never "Not checked".
 - Codes: `NETWORK`, `TIMEOUT`, `REDIRECT`, `HTTP_STATUS {n}`, `TOO_LARGE`, `BAD_RESPONSE`
 

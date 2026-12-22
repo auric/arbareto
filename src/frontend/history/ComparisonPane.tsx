@@ -116,7 +116,6 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
         <Button
           variant="outline"
           size="sm"
-          style={{ height: 24 }}
           onClick={() => {
             // Cancel unmounts with the read, so the focus goes to Close comparison first.
             closeRef.current?.focus();
@@ -189,12 +188,12 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
           </h2>
         </TextTooltip>
         {request.left.kind === "commit" && request.right.kind === "commit" ? (
-          <Button variant="outline" size="sm" style={{ height: 24 }} onClick={onSwap}>
+          <Button variant="outline" size="sm" onClick={onSwap}>
             <HugeiconsIcon icon={ArrowDataTransferHorizontalIcon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
             {CMP_SWAP}
           </Button>
         ) : null}
-        <Button ref={closeRef} variant="outline" size="sm" style={{ height: 24 }} onClick={onClose}>
+        <Button ref={closeRef} variant="outline" size="sm" onClick={onClose}>
           <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
           {CMP_CLOSE}
         </Button>

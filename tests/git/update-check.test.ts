@@ -57,6 +57,8 @@ describe("T045 the compare (FR-033)", () => {
     ["older", [release("v0.1.5"), release("v0.0.9")], { result: "upToDate" }],
     ["draft", [release("v0.2.0", { draft: true })], { result: "upToDate" }],
     ["malformed tag", [release("0.2.0"), release("v0.2"), release("v0.2.0-rc1"), release("v0.2.0 "), release("V0.2.0")], { result: "upToDate" }],
+    ["a tag above the version length", [release(`v0.0.${"9".repeat(29)}`), release(`v${"9".repeat(1_000_000)}.0.0`)], { result: "upToDate" }],
+    ["the longest version", [release(`v0.2.${"9".repeat(28)}`)], { result: "available", version: `0.2.${"9".repeat(28)}` }],
     ["leading zero", [release("v0.02.0"), release("v00.1.7")], { result: "upToDate" }],
     ["pre-release on a release build", [release("v0.2.0", { prerelease: true })], { result: "upToDate" }],
     ["entries without the typed fields", [{ tag_name: "v0.2.0", draft: "false", prerelease: false }, { tag_name: "v0.3.0" }, null, 7, "v0.4.0"], { result: "upToDate" }],

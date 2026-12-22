@@ -224,6 +224,7 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     openPullRequest: <T extends Target<"openPullRequest">>(target: Exact<"openPullRequest", T>, payload: Payload<"openPullRequest">, onProgress?: OnProgress) => call("openPullRequest", target, payload, onProgress),
     readToolSettings: (onProgress?: OnProgress) => call("readToolSettings", {}, {}, onProgress),
     setTerminal: (payload: Payload<"setTerminal">, onProgress?: OnProgress) => call("setTerminal", {}, payload, onProgress),
+    setFonts: (payload: Payload<"setFonts">, onProgress?: OnProgress) => call("setFonts", {}, payload, onProgress),
     // Feature 024 contract Δ2.
     readBisect: <T extends Target<"readBisect">>(target: Exact<"readBisect", T>, onProgress?: OnProgress) => call("readBisect", target, {}, onProgress),
     readRebaseRange: <T extends Target<"readRebaseRange">>(target: Exact<"readRebaseRange", T>, payload: Payload<"readRebaseRange">, onProgress?: OnProgress) =>

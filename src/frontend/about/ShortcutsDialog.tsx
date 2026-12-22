@@ -65,7 +65,7 @@ export default function ShortcutsDialog({ client, finalFocus, onClose }: { clien
               <table aria-labelledby={`${id}-${group}`} className="w-full table-fixed border-collapse">
                 <thead>
                   <tr>
-                    <th scope="col" className="w-[20ch] p-0">
+                    <th scope="col" className="w-[max(20ch,calc(10*var(--font-code)*var(--text-scale)))] p-0">
                       <span className="sr-only">Key</span>
                     </th>
                     <th scope="col" className="p-0">

@@ -14,6 +14,7 @@ import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout, TARGET } from "./history-fake";
 import { latinKeyCode } from "./key-codes";
 import { hoverTooltip } from "./sync-fake";
+import { expectTextRows, rowsOf } from "./text-heights";
 
 printOrigin("../../src/frontend/history/SearchView.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/file-search.ts", import.meta.dir);
@@ -244,6 +245,12 @@ describe("026 search view: run, Cancel, and results (plan.md D8 states 2, 3, 5)"
     const rows = [...m.host.querySelectorAll('[role="tree"][aria-label="Search results"] [role="treeitem"]')];
     expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual(["src/auth/login.ts (2)", "18:17 export function login(user) {", "120:10   return login(retryUser);", "docs/guide: login.md (1)", "3:8 - Call login( once."]);
     expect(rows.map((r) => r.getAttribute("aria-level"))).toEqual(["1", "2", "2", "1", "2"]);
+  });
+
+  test("018 FR-017: the rows follow the font and the text size", async () => {
+    const m = await mount();
+    await done(m, succeeded(result(COMMIT, THREE)));
+    await expectTextRows(20, 5, () => rowsOf(m.host.querySelector('[role="tree"][aria-label="Search results"]')!, '[role="treeitem"]'));
   });
 
   test("the singular form at 1, and the working tree in sentences", async () => {

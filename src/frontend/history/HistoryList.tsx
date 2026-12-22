@@ -10,6 +10,7 @@ import { WarningIcon } from "../app/NoticeBand";
 import { Button } from "../components/ui/button";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
+import { useFontChanges } from "../layout/fonts";
 import { metrics, type Density } from "../layout/profiles";
 import type { TrackLabel } from "../state/tracking";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
@@ -331,7 +332,7 @@ type LabelMenu = (label: Label, anchor: HTMLElement, byKey?: boolean) => void;
 /** Feature 004 plan.md D15 "History labels": the labels that have a branch menu. */
 const hasMenu = (label: Label) => label.kind === "branch" || label.kind === "remote";
 
-function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean }) {
+function LabelChip({ label, tracking, onMenu, active = false, lead = false }: { label: Label; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean; lead?: boolean }) {
   const count = countOf(label, tracking);
   const icon = iconOf(label.kind);
   const menu =
@@ -343,7 +344,7 @@ function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; 
         }
       : undefined;
   return (
-    <span data-kind={label.kind} data-label-active={active ? "" : undefined} className="chip flex shrink-0 items-center gap-1" onContextMenu={menu}>
+    <span data-kind={label.kind} data-label-active={active ? "" : undefined} className={`chip flex items-center gap-1 ${lead ? "min-w-0" : "shrink-0"}`} onContextMenu={menu}>
       {icon === undefined ? null : <HugeiconsIcon icon={icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />}
       <span data-chip-name className="max-w-[160px] truncate">
         {chipText(label)}
@@ -353,10 +354,12 @@ function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; 
   );
 }
 
-/** The labels of one row. A hidden copy measures each label, so the shown labels take at most half of the subject cell. */
-function RowLabels({ labels, tracking, onMenu, active = null }: { labels: ViewRow["labels"]; tracking?: Tracking; onMenu?: LabelMenu; active?: Label | null }) {
+/** The labels of one row. A hidden copy measures each label, so the shown labels take at most half of the subject cell. The branch label of HEAD always shows, and only it shrinks. With a larger text, the region of HEAD can take more than half for it. */
+function RowLabels({ labels, tracking, onMenu, active = null, head = null }: { labels: ViewRow["labels"]; head?: string | null; tracking?: Tracking; onMenu?: LabelMenu; active?: Label | null }) {
   const measure = useRef<HTMLSpanElement>(null);
   const [count, setCount] = useState(labels.length);
+  const [leads, setLeads] = useState(false);
+  const at = head === null ? -1 : labels.findIndex((l) => l.kind === "branch" && l.name === head);
   useLayoutEffect(() => {
     const copy = measure.current;
     // The label region sits in the subject cell. The HEAD badge takes its part of the half first.
@@ -368,19 +371,24 @@ function RowLabels({ labels, tracking, onMenu, active = null }: { labels: ViewRo
       const plus = parts.pop() ?? 0;
       const gap = parseFloat(getComputedStyle(region).columnGap) || 0;
       const badges = [...region.querySelectorAll(":scope > .badge")].reduce((sum, b) => sum + b.getBoundingClientRect().width + gap, 0);
-      setCount(fitChips(parts, Math.max(0, cell.clientWidth / 2 - badges), plus, gap));
+      const room = Math.max(0, cell.clientWidth / 2 - badges);
+      const next = fitChips(parts, room, plus, gap);
+      const cut = at >= next;
+      if (cut) parts.unshift(...parts.splice(at, 1));
+      setLeads(cut);
+      setCount(cut ? Math.max(1, fitChips(parts, room, plus, gap)) : next);
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(cell);
     return () => observer.disconnect();
-  }, [labels, tracking]);
+  }, [labels, tracking, at]);
   const hidden = labels.length - count;
-  const shown = labels.slice(0, count);
+  const shown = (leads && at >= 0 ? [labels[at]!, ...labels.filter((_, i) => i !== at)] : labels).slice(0, count);
   return (
     <>
       {shown.map((l) => (
-        <LabelChip key={`${l.kind}:${l.name}`} label={l} tracking={tracking} onMenu={onMenu} active={active !== null && l.kind === active.kind && l.name === active.name} />
+        <LabelChip key={`${l.kind}:${l.name}`} label={l} tracking={tracking} onMenu={onMenu} lead={l === labels[at]} active={active !== null && l.kind === active.kind && l.name === active.name} />
       ))}
       {hidden > 0 ? (
         <span data-label-active={active !== null && !shown.some((l) => l.kind === active.kind && l.name === active.name) ? "" : undefined} className="chip shrink-0">
@@ -504,6 +512,8 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     focusLost.current = false;
     list.current?.focus();
   });
+  // Workbench keeps this component in `memo`.
+  useFontChanges();
   const rowHeight = metrics(density, textScale).row;
   const spacing = LANE_SPACING[density];
   const filter = view.filterMode();
@@ -957,9 +967,9 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
           {row.checkout || row.labels.length > 0 ? (
             // The list keeps one Tab stop, so the label tooltip opens on hover. The option name holds the same label parts.
             <TextTooltip text={row.checkout && head ? [checkoutText(head), ...labelParts(row.labels, tracking)] : labelParts(row.labels, tracking)}>
-              <span data-slot="row-labels" className="relative flex min-w-0 max-w-[50%] shrink-0 items-center gap-1 overflow-hidden">
+              <span data-slot="row-labels" className={`relative flex min-w-0 shrink-0 items-center gap-1 overflow-hidden ${row.checkout ? "max-w-[max(50%,min(80%,16em,var(--larger)))]" : "max-w-[50%]"}`}>
                 {row.checkout ? <span className="badge shrink-0">{head?.state === "detached" ? "HEAD, detached" : "HEAD"}</span> : null}
-                <RowLabels labels={row.labels} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} />
+                <RowLabels labels={row.labels} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} head={row.checkout && head?.state === "branch" ? branchName(head.target) : null} />
               </span>
             </TextTooltip>
           ) : null}
@@ -1001,7 +1011,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
         </span>
         {wide && row.author !== undefined ? (
           <>
-            <span aria-hidden="true" className="max-w-[calc(192px*var(--text-scale))] shrink truncate text-muted-text">
+            <span aria-hidden="true" className="max-w-[max(calc(192px*var(--text-scale)),14em)] shrink truncate text-muted-text">
               {row.author.name}
             </span>
             <span aria-hidden="true" className="num shrink-0 text-muted-text">

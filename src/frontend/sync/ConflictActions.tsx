@@ -318,7 +318,7 @@ export function ConflictConfirm({ action, plan, rebase, onConfirm, onCancel, fin
         </DialogDescription>
         {discards === undefined ? null : (
           <>
-            <ul tabIndex={0} aria-label={DISCARDS} className="max-h-[240px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+            <ul tabIndex={0} aria-label={DISCARDS} className="max-h-[240px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
               {discards.paths.map((path, index) => (
                 <li key={index} className="break-all">
                   {visiblePath(path)}

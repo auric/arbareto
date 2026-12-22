@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { Environment } from "../../contracts/envelope";
-import { failureText, scopeLine } from "../app/RepositoryStates";
+import type { UpdateStatus } from "../../contracts/update-check";
+import { failureText, scopeLine, unknownReadText } from "../app/RepositoryStates";
 import type { createBridge } from "../bridge";
 import type { Notices } from "../../contracts/notices";
 import { Button } from "../components/ui/button";
@@ -20,11 +21,53 @@ const PERMISSION =
 const NO_WARRANTY =
   "Arbareto is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.";
 
-export type AboutBridge = Pick<ReturnType<typeof createBridge>, "openReleaseLink">;
+export type AboutBridge = Pick<ReturnType<typeof createBridge>, "openReleaseLink" | "readUpdateStatus">;
 // Feature 018 adds the `tag` target for the update notice. About sends only the two source targets.
 type ReleaseTarget = Exclude<Parameters<AboutBridge["openReleaseLink"]>[0]["target"], "tag">;
 
 type OverviewProps = { scope: Environment["platformScope"]; build: Environment["buildIdentity"]; /** notices.json `repositoryUrl`. */ repositoryUrl: string; bridge: AboutBridge };
+
+// Feature 018 plan.md "Update check", spec FR-035.
+function updateText(status: UpdateStatus): string | null {
+  switch (status?.result) {
+    case "notChecked":
+    case "skipped":
+      return "Not checked";
+    case "checking":
+      return "Checking…";
+    case "upToDate":
+      return "Up to date";
+    case "available":
+      return `Version ${status.version} is available`;
+    case "failed":
+      return `Check failed (${status.code}${"status" in status ? ` ${status.status}` : ""})`;
+    default:
+      return null;
+  }
+}
+
+const REREAD_MS = 1000;
+
+/** The result of the check of this application start. About never starts a check. It reads again while the check runs: the shell sends no event at its end. */
+function UpdateRow({ bridge }: { bridge: AboutBridge }) {
+  const [shown, setShown] = useState<ReactNode>(null);
+  useEffect(() => {
+    let current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      const response = await bridge.readUpdateStatus();
+      if (!current) return;
+      if (response.state === "succeeded" && (response.result as UpdateStatus)?.result === "checking") timer = setTimeout(read, REREAD_MS);
+      setShown(response.state === "succeeded" ? (updateText(response.result as UpdateStatus) ?? unknownReadText("The update check")) : failureText("The update check", response));
+    };
+    void read();
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [bridge]);
+  return <p>Update check: {shown}</p>;
+}
 
 /** The Overview panel. `build.commit` carries the `-dirty` suffix when it applies (contract `buildIdentity`). */
 export function AboutOverview({ scope, build, repositoryUrl, bridge }: OverviewProps) {
@@ -57,6 +100,7 @@ export function AboutOverview({ scope, build, repositoryUrl, bridge }: OverviewP
       <p>
         Build: {build.version} <span className="font-mono break-all">{build.commit}</span>
       </p>
+      <UpdateRow bridge={bridge} />
       {preview ? <p>Preview</p> : <p>Unsigned local test package</p>}
       {scope === "other" && <p>Unqualified platform</p>}
       <p>{scopeLine(build.channel)}</p>

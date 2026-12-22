@@ -5,6 +5,7 @@ import { ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Folder01Icon, Fold
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from "react";
+import { useRemeasure } from "../layout/fonts";
 import type { RefEntry, RefsResult } from "../../contracts/envelope";
 import { compareKeys, compareNames, treeKey } from "../../contracts/tree-order";
 import { unknownReadText } from "../app/RepositoryStates";
@@ -316,6 +317,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onNoCommit, o
       return shownRange.includes(activeIndex) ? shownRange : [...shownRange, activeIndex].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, rowHeight);
 
   useLayoutEffect(() => {
     const element = scrollElement?.() ?? scroller.current;

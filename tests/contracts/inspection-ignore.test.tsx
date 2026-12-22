@@ -10,6 +10,7 @@ import { fixtureId } from "./bridge-contract";
 import { b64, contextMenu, entry, expectChromiumFocus, item, menuItem, openCommitView, pressKey, statusBar, typeInto } from "./commit-fake";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, createWorld, hoverTooltip, REGISTRATION, settle, succeeded, text, unmountAll, warmWorkbench, type Call } from "./sync-fake";
+import { expectTextRows } from "./text-heights";
 
 // tasks.md T049 (feature 005, WP7). Story US5. Spec FR-034 to FR-046, FR-067, FR-068. Plan D8, D9, D10, D15 ("Ignore editor", "Ignore editor keys", "Ignore editor texts").
 
@@ -87,7 +88,7 @@ describe("entry points and layout (FR-034, FR-035, IgnoreEditor board)", () => {
     expect(field().getAttribute("spellcheck")).toBe("false");
     expect(field().getAttribute("wrap")).toBe("off");
     expect(field().getAttribute("aria-label")).toBe("Edit .gitignore");
-    expect(e.querySelector<HTMLElement>('[data-slot="line-numbers"]')!.style.width).toBe("44px");
+    expect(e.querySelector<HTMLElement>('[data-slot="line-numbers"]')!.style).toMatchObject({ minWidth: "44px", width: "calc(1ch + 13px)" });
     expect(preview().style.width).toBe("340px");
     expect([...e.querySelectorAll('[role="separator"]')].map((s) => s.getAttribute("aria-label"))).toContain("Resize editor and preview");
     expect([...e.querySelectorAll('[data-slot="ignore-actions"] button')].map((b) => text(b))).toEqual(["Close", "Save"]);
@@ -213,6 +214,13 @@ describe("preview (FR-038 to FR-041, plan D9)", () => {
     const rows = preview().querySelectorAll('[data-slot="preview-path"]');
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.length).toBeLessThan(200);
+    // 018 FR-017: the rows and the editor lines follow the font and the text size.
+    const list = preview().querySelector<HTMLElement>('[data-slot="preview-list"] > ul')!;
+    await expectTextRows(22, 1000, () => ({ rows: [...list.children].map((e) => (e as HTMLElement).style.height), total: list.style.height }));
+    const numbers = () => [...editor()!.querySelectorAll<HTMLElement>('[data-slot="line-numbers"] > span')];
+    expect(editor()!.querySelector<HTMLElement>('[data-slot="line-numbers"]')!.style.width).toBe(`calc(${String(field().value.split("\n").length).length}ch + 13px)`);
+    const caret = () => field().previousElementSibling as HTMLElement;
+    await expectTextRows(18, 1, () => ({ rows: [...numbers().map((e) => e.style.lineHeight), caret().style.height], total: field().style.lineHeight }));
   }
 
   test("No longer ignored stacks under the Newly ignored list and does not split the height (IgnoreEditor board, T074)", async () => {

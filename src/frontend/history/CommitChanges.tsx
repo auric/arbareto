@@ -5,6 +5,7 @@ import { ArrowDown01Icon, ArrowRight01Icon, ArrowTurnBackwardIcon, ArrowUp01Icon
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { lazy, memo, Suspense, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { CommitChanges as Changes, CommitFile } from "../../contracts/envelope";
 import { MULTI_FILE_ACTION_FILES } from "../../contracts/limits";
 import type { BridgeResponse } from "../bridge";
@@ -909,7 +910,7 @@ function HistoryConfirm({ texts, onConfirm, onCancel, finalFocus }: { texts: Con
         <div key={i} className="flex flex-col gap-2">
           {list.heading === null ? null : <p className="font-semibold">{list.heading}</p>}
           {/* A scrolled region needs a Tab stop and a name, so a keyboard user can scroll it. The first list has no heading: the title names its files. */}
-          <ul tabIndex={0} aria-label={list.heading ?? texts.title} className="max-h-[360px] overflow-y-auto overscroll-contain rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+          <ul tabIndex={0} aria-label={list.heading ?? texts.title} className="max-h-[360px] overflow-y-auto overscroll-contain rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
             {list.paths.map((path, j) => (
               <li key={j} className="break-all">
                 {path}
@@ -1000,11 +1001,12 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
   // The Tab stop: the last focused row, else the selected file, else the first row.
   const activeIndex = indexOf(activeKey) >= 0 ? indexOf(activeKey) : selectedIndex >= 0 ? selectedIndex : rows.length > 0 ? 0 : -1;
   const virtual = rows.length > VIRTUAL_MIN;
+  const height = useTextRow(ROW_HEIGHT);
   const virtualizer = useVirtualizer({
     count: rows.length,
     enabled: virtual,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => height,
     getItemKey: (i) => rows[i]!.key,
     overscan: 8,
     // The focused row stays mounted.
@@ -1013,6 +1015,7 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       return activeIndex < 0 || shown.includes(activeIndex) ? shown : [...shown, activeIndex].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, height);
   function focusKey(key: string) {
     const i = indexOf(key);
     if (i < 0) return;
@@ -1076,7 +1079,7 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       for (let i = at - 1; i >= 0; i--) if (rows[i]!.depth < row.depth) return focusKey(rows[i]!.key);
       return;
     }
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT));
+    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / height));
     const to =
       event.key === "ArrowDown" ? at + 1
       : event.key === "ArrowUp" ? at - 1
@@ -1117,14 +1120,14 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       open(row, event.currentTarget, false);
     },
   }));
-  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * ROW_HEIGHT }));
+  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * height }));
   return (
     <div ref={scroller} role="tree" aria-label={label} aria-multiselectable={actions?.onMark === undefined ? undefined : true} className="relative min-h-(--h-row) flex-1 overflow-y-auto px-1" onKeyDown={onKeyDown}>
-      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * ROW_HEIGHT }}>
+      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * height }}>
         {items.map((item) => {
           const row = rows[item.index]!;
           const selected = row.kind === "file" && (marks !== null && marks.size > 0 ? marks.has(row.entry.fileId) : row.entry.fileId === selectedId);
-          return <Row key={row.key} row={row} selected={selected} tabStop={item.index === activeIndex} top={item.start} events={events} />;
+          return <Row key={row.key} row={row} selected={selected} tabStop={item.index === activeIndex} top={item.start} height={height} events={events} />;
         })}
       </div>
     </div>
@@ -1133,9 +1136,9 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
 
 type RowEvents = { ref(key: string, element: HTMLElement | null): void; focus(row: ChangeRow): void; click(row: ChangeRow, event: ReactMouseEvent<HTMLElement>): void; menu(row: ChangeRow, event: ReactMouseEvent<HTMLElement>): void };
 
-const Row = memo(function Row({ row, selected, tabStop, top, events }: { row: ChangeRow; selected: boolean; tabStop: boolean; top: number; events: RowEvents }) {
+const Row = memo(function Row({ row, selected, tabStop, top, height, events }: { row: ChangeRow; selected: boolean; tabStop: boolean; top: number; height: number; events: RowEvents }) {
   // Plan.md D15: 26 px rows, 8 px plus 16 px per level.
-  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${top}px)`, paddingLeft: 8 + 16 * row.depth };
+  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height, transform: `translateY(${top}px)`, paddingLeft: 8 + 16 * row.depth };
   const common = {
     ref: (element: HTMLElement | null) => events.ref(row.key, element),
     role: "treeitem",
@@ -1173,7 +1176,7 @@ const Row = memo(function Row({ row, selected, tabStop, top, events }: { row: Ch
         {folder === "" ? null : <span className="min-w-0 shrink-[1000] truncate text-muted-text">{folder}</span>}
         <span className="min-w-0 truncate">{name}</span>
       </span>
-      <span aria-hidden="true" data-slot="status-letter" className={`w-4 shrink-0 text-center ${LETTER_COLOR[status]}`}>
+      <span aria-hidden="true" data-slot="status-letter" className={`w-[max(16px,1.2em)] shrink-0 text-center ${LETTER_COLOR[status]}`}>
         {STATUS_LETTER[status]}
       </span>
     </div>
@@ -1474,7 +1477,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
               </>
             ) : null}
             {onBlame === undefined ? null : (
-              <Button variant="outline" size="sm" style={{ height: 24 }} onClick={() => onBlame(blameAt())}>
+              <Button variant="outline" size="sm" onClick={() => onBlame(blameAt())}>
                 Blame
               </Button>
             )}

@@ -17,7 +17,7 @@ const { AboutDialog } = await import("../../src/frontend/about/AboutDialog");
 // Feature 007 contracts/release.md §5 and §6, plan.md D7.
 type Target = "hunspell-source" | "tag-source";
 // The `bridge` prop of `AboutDialog`. Feature 018 contract Δ3 adds the `tag` target, which About never sends.
-type ReleaseBridge = { openReleaseLink(payload: { target: Target } | { target: "tag"; version: string }): Promise<BridgeResponse> };
+type ReleaseBridge = { openReleaseLink(payload: { target: Target } | { target: "tag"; version: string }): Promise<BridgeResponse>; readUpdateStatus(): Promise<BridgeResponse> };
 
 const COMMIT = "c950776a2b4e0c2f6f7e6b1d9a1f3c5e7d9b0a12";
 const NOTICES = { repositoryUrl: "https://github.com/auric/arbareto", project: { license: "AGPL text", notice: "NOTICE text" }, texts: [], groups: [] };
@@ -40,6 +40,7 @@ async function renderAbout(channel: Environment["buildIdentity"]["channel"], rep
       calls.push(payload);
       return typeof reply === "function" ? reply() : reply;
     },
+    readUpdateStatus: async () => ({ requestId: null, state: "succeeded", result: { result: "notChecked" } }) as unknown as BridgeResponse,
   };
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);

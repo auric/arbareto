@@ -118,6 +118,23 @@ describe("rows and keys (FR-010 to FR-012)", () => {
     restore();
   });
 
+  test("018 FR-017: with a large chosen size the message pane moves under the list at a larger width", async () => {
+    const { applyFonts, DEFAULT_FONTS } = await import("../../src/frontend/layout/fonts");
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
+    try {
+      await mount(range(), { textScale: 1 });
+      const states = [slot("rebase-main")!.dataset.stacked];
+      await act(async () => applyFonts({ ...DEFAULT_FONTS, uiSize: 20 }));
+      states.push(slot("rebase-main")!.dataset.stacked);
+      expect(states).toEqual([undefined, "true"]);
+    } finally {
+      await act(async () => applyFonts(DEFAULT_FONTS));
+      if (own === undefined) delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      else Object.defineProperty(HTMLElement.prototype, "clientWidth", own);
+    }
+  });
+
   test("at 225% a row takes two lines and the message pane moves under the list", async () => {
     const m = await mount(range(), { textScale: 2.25, rowHeight: 48.5 });
     expect(slot("rebase-main")!.dataset.stacked).toBe("true");

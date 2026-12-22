@@ -71,6 +71,7 @@ import type { RemoteAction } from "../settings/remote-texts";
 import { createHistoryView, createInspection, refsChanged, type CompareRequest, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
 import { bytesOf, createCommitTree, sameBytes } from "../state/commit-tree";
 import { browserClock, createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
+import { setFontDensity, useFontChanges } from "../layout/fonts";
 import { metrics as densityMetrics } from "../layout/profiles";
 import { appliedView, darkPaletteAttribute, DEFAULT_PREFERENCES, readHistoryOrder, readPreferences, storePanes, writeHistoryOrder, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
 import { createDrafts } from "../state/drafts";
@@ -89,6 +90,7 @@ import type { TrustAction } from "../../contracts/channel";
 import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
 import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
 import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
+import { UpdateNotice } from "./UpdateNotice";
 import { headPullRequest, usePullRequests } from "../tools/pull-request";
 import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, SETTING_NOT_SAVED_TEXT, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
 import { folderName, RepositorySwitcher } from "./RepositorySwitcher";
@@ -220,6 +222,10 @@ export type WorkbenchBridge = RequestBridge &
     | "openPullRequest"
     | "readToolSettings"
     | "setTerminal"
+    | "setFonts"
+    | "setUpdateCheck"
+    | "checkForUpdate"
+    | "readUpdateStatus"
     | "setBackgroundTarget"
     | "setBackgroundFetch"
   >;
@@ -1251,6 +1257,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const client = useClientSize();
   const profile: Profile = chooseProfile(client, textScale, preferences.density);
   const m = metrics(preferences.density, textScale);
+  useFontChanges();
   // A drag shows its live sizes here and stores them once, at its end. plan.md "Dock region": one remembered height for each panel.
   const [dragPanes, setDragPanes] = useState<Partial<Panes>>({});
   const panes = { ...preferences.panes, ...dragPanes };
@@ -1749,6 +1756,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     else root.setAttribute("data-theme", preferences.theme);
     if (preferences.density === "compact") root.removeAttribute("data-density");
     else root.setAttribute("data-density", preferences.density);
+    setFontDensity(preferences.density);
     const palette = darkPaletteAttribute(preferences.darkPalette);
     if (palette === null) root.removeAttribute("data-dark-palette");
     else root.setAttribute("data-dark-palette", palette);
@@ -3589,6 +3597,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             <Suspense fallback={null}>
               <SettingsView
                 bridge={actionBridge}
+                channel={environment?.buildIdentity.channel}
                 target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
                 wslDistro={workspace?.location.kind === "wsl" ? workspace.location.distro : null}
                 spelling={spelling.store}
@@ -3670,6 +3679,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             notice={statusText}
             background={background}
           >
+            <UpdateNotice bridge={bridge} />
             {paneStatus === null || paneStatus.text !== programMissing ? null : (
               <Button
                 variant="outline"

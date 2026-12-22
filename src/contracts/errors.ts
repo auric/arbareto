@@ -54,6 +54,8 @@ export const ERROR_CODES_BY_CATEGORY = {
   update: ["UNAVAILABLE_LOCAL_BUILD"],
   // Feature 018 contract Δ1 `openTerminal` and `openRepositoryFolder`, and Δ3 `setTerminal`. The contract gives these codes no 001 category.
   tools: ["PROGRAM_MISSING", "FOLDER_MISSING", "FOLDER_REFUSED", "START_FAILED", "SETTINGS_NOT_SAVED"],
+  // Feature 018 contract Δ3 `setFonts`. The contract gives these codes no 001 category.
+  fonts: ["FONT_NAME_CHARACTER", "FONT_NAME_LENGTH", "FONT_NAME_SPACE"],
   // Feature 020 contract Δ8. The contract gives these codes no 001 category.
   commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED"],
   // Feature 019 and 026 contracts/operations.md: a WSL repository refuses an operation that has no WSL probe script yet.

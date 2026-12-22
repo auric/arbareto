@@ -90,7 +90,7 @@ import {
   SyncResult,
   SyncSettingsResult,
 } from "./envelope";
-import { OpenRepositoryFolderResult, OpenTerminalResult, ToolSettings } from "./tools";
+import { OpenRepositoryFolderResult, OpenTerminalResult, SetFontsRefusal, ToolSettings } from "./tools";
 import { OpenPullRequestResult, ReviewPullRequestResult } from "./pull-request";
 
 // Contract §1 "Schemas": `bun run export:schemas` writes these files, and `--check` refuses a stale one.
@@ -183,6 +183,7 @@ export const EXPORTED = {
   "open-terminal-result": OpenTerminalResult,
   "open-repository-folder-result": OpenRepositoryFolderResult,
   "tool-settings-result": ToolSettings,
+  "set-fonts-refusal": SetFontsRefusal,
   "review-pull-request-result": ReviewPullRequestResult,
   "open-pull-request-result": OpenPullRequestResult,
   // Feature 026 contract Δ1 and Δ2.

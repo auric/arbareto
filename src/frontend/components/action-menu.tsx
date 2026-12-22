@@ -107,7 +107,7 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
           <Fragment key={index}>
             {index === 0 ? null : <DropdownMenuSeparator />}
             <DropdownMenuGroup>
-              {"label" in group ? <DropdownMenuLabel className="flex h-6 items-center font-semibold text-muted-text">{group.label}</DropdownMenuLabel> : null}
+              {"label" in group ? <DropdownMenuLabel className="flex h-[calc(24px+var(--grow))] items-center font-semibold text-muted-text">{group.label}</DropdownMenuLabel> : null}
               {("items" in group ? group.items : group).map((item) => (
                 <Item key={item.label} item={item} below={width !== undefined} close={close} />
               ))}

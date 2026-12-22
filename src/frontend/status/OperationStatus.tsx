@@ -362,7 +362,7 @@ function operationText(op: StatusOperation, worktreeRoot: string, head: Head | n
   }
   if (op.outcome !== undefined) return { lead: op.outcome, tail: "" };
   const outcome = outcomeOf(response);
-  // Two stale responses do not fit the text: a pull that ran its fetch, and a submodule host that needs a confirmation (004 contract Δ12).
+  // Two stale responses do not fit the text: a pull that already fetched, and a submodule host that needs a confirmation (004 contract Δ12).
   const stale = outcome.remotes === undefined && outcome.reason !== "hosts" ? staleText(response) : null;
   if (stale !== null) return { lead: stale, tail: "" };
   const tag = op.sync?.tag;

@@ -90,7 +90,7 @@ describe("openTerminal and openRepositoryFolder (contract Δ1)", () => {
 // No test here starts a distro.
 test.if(process.platform === "win32")("a WSL workspace names its distro and its Linux folder (spec FR-014)", () => {
   const wsl = { distro: "Ubuntu-26.04", guid: "{11111111-1111-4111-8111-111111111111}" } as WslGit;
-  const folder = "\\\\wsl.localhost\\Ubuntu-26.04\\home\\me\\a b;c\\Київ";
-  expect(openTerminalRequest({ worktreeRoot: folder, wsl })).toEqual({ folder, kind: "wsl", distro: "Ubuntu-26.04", linuxPath: "/home/me/a b;c/Київ" });
+  const folder = "\\\\wsl.localhost\\Ubuntu-26.04\\home\\u\\a b;c\\Київ";
+  expect(openTerminalRequest({ worktreeRoot: folder, wsl })).toEqual({ folder, kind: "wsl", distro: "Ubuntu-26.04", linuxPath: "/home/u/a b;c/Київ" });
   expect(openTerminalRequest({ worktreeRoot: "C:\\repo", wsl })).toBeNull();
 });

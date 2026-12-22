@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -9,7 +9,7 @@ import { describedBy, pressKey, statusBar } from "./commit-fake";
 import { A, B, C, historyList, keyMenu, menuWorld, P2, pickPlan, popover, radio, refused, resetPlan, reviewed, reviews, short, tagPlan, TOKEN, TOKEN_2 } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
 import { alertDialog } from "./revert-fake";
-import { answer, button, buttons, click, menuItem, mountWorkbench, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, buttons, click, menuItem, mountWorkbench, NO_POLL, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 // tasks.md T013 (feature 010, WP5). Stories US2, US3, US4. Spec FR-003, FR-006, FR-007, FR-014, FR-020, FR-030, FR-032, FR-034, FR-040, FR-042 to FR-044, FR-050, FR-052, FR-053, SC-009.
 // Plan D2 to D5, D11, D13 "Actions hook" and "Hard dialog". Data-model §3, §4, §6.
@@ -359,6 +359,33 @@ describe("Reset (FR-040 to FR-044, plan D4)", () => {
     await answer(double.pending("reviewWorkbench"), reviewed("reset", resetPlan()));
     expect(text(popover()!)).not.toContain("Loading…");
     expect(unavailable(button("Reset", popover()!))).toBe(false);
+  });
+
+  test("001 contract §11: no change poll runs during a reset, one read follows its end, and the polls resume", async () => {
+    const focus = spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      const ticks: (() => void)[] = [];
+      const double = await mountWorkbench(workbench, menuWorld(), undefined, { clock: { ...NO_POLL, setInterval: (poll: () => void) => (ticks.push(poll), 0) } });
+      const tick = async () => {
+        await act(async () => ticks.forEach((poll) => poll()));
+        await settle();
+      };
+      const p = await openReset(double);
+      const before = double.count("readWorkspace");
+      await tick();
+      expect(double.count("readWorkspace")).toBe(before + 1);
+      await click(button("Reset", p));
+      expect(run(double)).toBeDefined();
+      for (let i = 0; i < 4; i++) await tick();
+      console.log("readWorkspace requests during a reset with 4 due polls:", double.count("readWorkspace") - before - 1);
+      expect(double.count("readWorkspace")).toBe(before + 1);
+      await answer(run(double), ran("reset", { mode: "mixed", trackedChanges: 0 }));
+      expect(double.count("readWorkspace")).toBe(before + 2);
+      await tick();
+      expect(double.count("readWorkspace")).toBe(before + 3);
+    } finally {
+      focus.mockRestore();
+    }
   });
 
   test("a running reset shows its running text in the status bar (plan D11)", async () => {

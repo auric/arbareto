@@ -71,7 +71,7 @@ function createDouble(git: unknown, app: unknown) {
         if (operation === "readSyncSettings") setTimeout(() => call.resolve(app), 0);
         if (operation === "readGitSettings") setTimeout(() => call.resolve(double.git), 0);
       });
-  const names = ["readSyncSettings", "setSshClient", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "setDefaultPullAction", "setSwitchChoice", "readGitSettings", "reviewWorkbench", "runWorkbench", "listDictionaries", "readDictionary", "downloadDictionary", "importDictionary", "removeDictionary", "setSpelling", "openLicenceLink", "cancel"];
+  const names = ["listRemotes", "readSyncSettings", "setSshClient", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "setDefaultPullAction", "setSwitchChoice", "readGitSettings", "reviewWorkbench", "runWorkbench", "listDictionaries", "readDictionary", "downloadDictionary", "importDictionary", "removeDictionary", "setSpelling", "openLicenceLink", "cancel"];
   const bridge = contractChecked(Object.fromEntries(names.map((n) => [n, make(n)]))) as unknown as SettingsViewProps["bridge"];
   const of = (operation: string) => calls.filter((c) => c.operation === operation);
   const double = { bridge, calls, git, of, pending: (operation: string) => of(operation).find((c) => !c.done), writes: () => calls.filter((c) => !c.operation.startsWith("read")).map((c) => c.operation) };
@@ -195,6 +195,31 @@ describe("scopes and sources (FR-058, FR-059)", () => {
     await scope("global");
     expect(text(section("scopeBar"))).toContain("Arbareto cannot name the global Git configuration file, so Global is read only.");
     expect((row("user.name").querySelector("input") as HTMLInputElement).readOnly).toBe(true);
+  });
+
+  test("the scope choice shows only on the Git pages and keeps its value", async () => {
+    await render();
+    const scopes = () => section("scopeBar").querySelectorAll('input[name="scope"]').length;
+    await scope("global");
+    for (const name of pageNames()) {
+      await page(name);
+      expect([name, scopes()]).toEqual([name, ["Remotes", "SSH", "Background fetch", "Clone", "Branch switch", "Spelling"].includes(name) ? 0 : 4]);
+    }
+    await page("User");
+    expect(section("scopeBar").querySelector<HTMLInputElement>('input[value="global"]')!.checked).toBe(true);
+  });
+
+  test("a pending draft and its Save row stay over a page without a scope", async () => {
+    const r = await render();
+    await type(row("user.name").querySelector("input")!, "Bob");
+    const save = () => text(document.querySelector('[data-slot="settings-save"]')!);
+    const waiting = save();
+    expect(waiting).toContain("Cancel");
+    await page("SSH");
+    expect(save()).toBe(waiting);
+    await page("User");
+    expect(row("user.name").querySelector("input")!.value).toBe("Bob");
+    expect(r.double.writes()).toEqual([]);
   });
 
   test("without a repository, Settings shows the app pages, and the Git pages need an open repository", async () => {

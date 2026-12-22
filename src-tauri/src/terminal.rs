@@ -329,17 +329,17 @@ mod tests {
         let terminal = TerminalChoice::WindowsTerminal;
         let direct = TerminalChoice::GitBash;
         let paths = [
-            ("/home/me/x%CommonProgramFiles%", true),
-            ("/home/me/100%", true),
-            ("/home/me/a;calc.exe", true),
-            ("/home/me/a b;c", true),
-            ("/home/me/a\tb", false),
-            ("/home/me/a\nb", false),
-            ("/home/me/a\u{7f}b", false),
-            ("/home/me/a\u{85}b", false),
-            ("/home/me/a\"b", false),
-            ("/home/me/a b\\", false),
-            ("/home/me/a\\;b", false),
+            ("/home/u/x%CommonProgramFiles%", true),
+            ("/home/u/100%", true),
+            ("/home/u/a;calc.exe", true),
+            ("/home/u/a b;c", true),
+            ("/home/u/a\tb", false),
+            ("/home/u/a\nb", false),
+            ("/home/u/a\u{7f}b", false),
+            ("/home/u/a\u{85}b", false),
+            ("/home/u/a\"b", false),
+            ("/home/u/a b\\", false),
+            ("/home/u/a\\;b", false),
         ];
         let distros = ["a b", "a%b", "a\"b", "a;b", "a\tb", "a\\", "[a,b]", "Ї", ""];
         let refused = |choice, distro: &str, path: &str, program| {
@@ -471,7 +471,7 @@ mod tests {
         let folder = pc.folder("unc");
         let target = Target::Wsl {
             distro: "Ubuntu-26.04".to_string(),
-            linux_path: "/home/me/a b;c/Київ".to_string(),
+            linux_path: "/home/u/a b;c/Київ".to_string(),
         };
         for choice in [
             TerminalChoice::Pwsh,
@@ -488,7 +488,7 @@ mod tests {
                     "--distribution",
                     "Ubuntu-26.04",
                     "--cd",
-                    "/home/me/a b;c/Київ"
+                    "/home/u/a b;c/Київ"
                 ]
             );
             assert_eq!(starts[0].current_dir, pc.system);
@@ -496,7 +496,7 @@ mod tests {
         }
         let target = Target::Wsl {
             distro: "Ubuntu-26.04".to_string(),
-            linux_path: "/home/me/a b/Київ".to_string(),
+            linux_path: "/home/u/a b/Київ".to_string(),
         };
         let system = Recorder::new();
         assert_eq!(
@@ -506,7 +506,7 @@ mod tests {
         assert_eq!(
             line(&system.starts.borrow()[0]),
             format!(
-                r#""C:\on path\wt.exe" {} --distribution Ubuntu-26.04 --cd "/home/me/a b/Київ""#,
+                r#""C:\on path\wt.exe" {} --distribution Ubuntu-26.04 --cd "/home/u/a b/Київ""#,
                 pc.system.join("wsl.exe").display()
             )
         );
@@ -524,7 +524,7 @@ mod tests {
         };
         let wsl = Target::Wsl {
             distro: "Ubuntu-26.04".to_string(),
-            linux_path: "/home/me/repo".to_string(),
+            linux_path: "/home/u/repo".to_string(),
         };
         // A folder with the program name is no program.
         std::fs::create_dir(empty.join("git-bash.exe")).expect("folder");

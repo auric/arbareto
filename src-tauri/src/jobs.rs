@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -36,6 +36,37 @@ use crate::wsl;
 const WAKE_KEY: usize = 0;
 /// Contract §6 "Activity and stall notice": the shell reads each activity sum once per second.
 const SAMPLE_PERIOD: Duration = Duration::from_secs(1);
+
+/// The longest gap between two reads of the idle clock that counts in full. The port thread reads it each `SAMPLE_PERIOD`.
+const OBSERVED_GAP: Duration = Duration::from_secs(2);
+
+/// The clock of the idle time. `Instant` also counts the time in which the PC sleeps or Windows suspends this process.
+/// Such a gap adds at most `OBSERVED_GAP`.
+struct Observed {
+    last: Instant,
+    total: Duration,
+}
+
+impl Observed {
+    fn read(&mut self, now: Instant) -> Duration {
+        self.total += now.saturating_duration_since(self.last).min(OBSERVED_GAP);
+        self.last = now;
+        self.total
+    }
+}
+
+fn observed() -> Duration {
+    static CLOCK: LazyLock<Mutex<Observed>> = LazyLock::new(|| {
+        Mutex::new(Observed {
+            last: Instant::now(),
+            total: Duration::ZERO,
+        })
+    });
+    let mut clock = CLOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    clock.read(Instant::now())
+}
 
 /// One Job object. It has kill-on-close and no breakaway, and its handle is not inheritable (contract §6).
 pub struct Job {
@@ -212,7 +243,8 @@ pub enum Event {
 pub struct Activity {
     stall: Duration,
     inactivity: Option<Duration>,
-    last: Instant,
+    /// `observed` time.
+    last: Duration,
     sum: Option<u64>,
     /// The last sample was unknown, so the next known sample is the new base (contract §6 "Unknown sample").
     unknown: bool,
@@ -223,7 +255,7 @@ pub struct Activity {
 }
 
 impl Activity {
-    pub fn new(now: Instant, stall: Duration, inactivity: Option<Duration>) -> Activity {
+    pub fn new(now: Duration, stall: Duration, inactivity: Option<Duration>) -> Activity {
         Activity {
             stall,
             inactivity,
@@ -237,12 +269,19 @@ impl Activity {
     }
 
     /// A forwarded output byte.
-    pub fn output(&mut self, now: Instant) -> Option<Event> {
+    pub fn output(&mut self, now: Duration) -> Option<Event> {
         self.active(now)
     }
 
+    /// The sample at `track`. It is only the base, so the idle time starts here, also after a slow anchor exchange.
+    fn base(&mut self, now: Duration, sum: Option<u64>) {
+        self.last = now;
+        self.sum = sum;
+        self.unknown = sum.is_none();
+    }
+
     /// One sample of the activity sum. `None` is an unknown sample: it is neither activity nor idle time (contract §6 "Unknown sample").
-    pub fn sample(&mut self, now: Instant, sum: Option<u64>) -> Option<Event> {
+    pub fn sample(&mut self, now: Duration, sum: Option<u64>) -> Option<Event> {
         let Some(new) = sum else {
             self.unknown = true;
             return None;
@@ -258,7 +297,7 @@ impl Activity {
         if self.ended {
             return None;
         }
-        let idle = now.saturating_duration_since(self.last);
+        let idle = now.saturating_sub(self.last);
         if self.inactivity.is_some_and(|limit| idle >= limit) {
             self.ended = true;
             self.expired = true;
@@ -271,7 +310,7 @@ impl Activity {
         }
     }
 
-    fn active(&mut self, now: Instant) -> Option<Event> {
+    fn active(&mut self, now: Duration) -> Option<Event> {
         if self.ended {
             return None;
         }
@@ -294,7 +333,7 @@ impl Tracker {
         sink: impl Fn(Event) + Send + Sync + 'static,
     ) -> Arc<Tracker> {
         Arc::new(Tracker {
-            activity: Mutex::new(Activity::new(Instant::now(), stall, inactivity)),
+            activity: Mutex::new(Activity::new(observed(), stall, inactivity)),
             sink: Box::new(sink),
         })
     }
@@ -307,21 +346,19 @@ impl Tracker {
 
     pub fn output(&self) {
         let mut activity = self.activity();
-        if let Some(event) = activity.output(Instant::now()) {
+        if let Some(event) = activity.output(observed()) {
             (self.sink)(event);
         }
     }
 
-    /// The sample at `track`. It is only the base and calls no sink: a sink can need the supervisor lock, which `track` holds.
+    /// It calls no sink: a sink can need the supervisor lock, which `track` holds.
     fn base(&self, sum: Option<u64>) {
-        let mut activity = self.activity();
-        activity.sum = sum;
-        activity.unknown = sum.is_none();
+        self.activity().base(observed(), sum);
     }
 
     fn sample(&self, sum: Option<u64>) {
         let mut activity = self.activity();
-        if let Some(event) = activity.sample(Instant::now(), sum) {
+        if let Some(event) = activity.sample(observed(), sum) {
             (self.sink)(event);
         }
     }
@@ -442,6 +479,8 @@ impl Shared {
         while !self.stop.load(Ordering::SeqCst) {
             if Instant::now() >= next {
                 next = Instant::now() + SAMPLE_PERIOD;
+                // A WSL sample can take longer than `OBSERVED_GAP`, so this thread keeps the clock running.
+                observed();
                 self.sample();
             }
             // Contract §6 "Lingering Jobs": each wait lasts at most 1 second. It ends at the next sample.
@@ -644,9 +683,13 @@ impl Supervisor {
         }
         let (wsl, tracker) = (entry.wsl.clone(), Arc::clone(tracker));
         std::thread::spawn(move || {
-            while !tracker.finished() {
-                tracker.sample(wsl.activity_sum());
+            tracker.base(wsl.activity_sum());
+            loop {
                 std::thread::sleep(SAMPLE_PERIOD);
+                if tracker.finished() {
+                    break;
+                }
+                tracker.sample(wsl.activity_sum());
             }
         });
         true
@@ -2117,7 +2160,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_changed_sum_or_an_output_byte_is_activity_and_each_state_change_sends_one_event() {
-        let t0 = Instant::now();
+        let t0 = Duration::from_secs(1000);
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut a = Activity::new(t0, STALL, Some(Duration::from_secs(300)));
         assert_eq!(
@@ -2152,7 +2195,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unknown_sample_is_no_idle_time_and_the_next_known_sample_is_the_new_base() {
-        let t0 = Instant::now();
+        let t0 = Duration::from_secs(1000);
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut a = Activity::new(t0, STALL, Some(Duration::from_secs(300)));
         assert_eq!(a.sample(at(1), Some(5)), None);
@@ -2186,7 +2229,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unchanged_sum_without_output_ends_at_the_inactivity_limit_and_a_commit_has_none() {
-        let t0 = Instant::now();
+        let t0 = Duration::from_secs(1000);
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut a = Activity::new(t0, STALL, Some(Duration::from_secs(300)));
         assert_eq!(a.sample(at(1), Some(5)), None);
@@ -2288,17 +2331,89 @@ pub(crate) mod tests {
         child.lines.wait("PID", WAIT);
         let tracker = Tracker::new(STALL, None, recorder().1);
         assert!(supervisor.track("op-base", &tracker));
+        // A tick of the port thread can sample the I/O before `sample`, so the reference comes before the read.
+        let start = observed();
         let base = supervisor.io_sum("op-base");
         assert!(eventually(WAIT, || supervisor.io_sum("op-base") != base));
-        let changed = Instant::now();
         supervisor.shared.sample();
         let last = tracker.activity.lock().expect("activity").last;
         assert!(
-            last >= changed,
+            last >= start,
             "idle time starts {:?} before the I/O",
-            changed - last
+            start - last
         );
         supervisor.close("op-base");
+        supervisor.shutdown();
+    }
+
+    /// The seconds of `Stalled` and of `Inactivity` for a Job without I/O. `gaps`: the seconds between the clock reads, repeated.
+    /// A sample follows each `reads` clock reads.
+    fn events_of(gaps: &[u64], reads: usize) -> Vec<(Event, u64)> {
+        let start = Instant::now();
+        let mut clock = Observed {
+            last: start,
+            total: Duration::ZERO,
+        };
+        let mut a = Activity::new(clock.total, STALL, Some(Duration::from_secs(300)));
+        a.base(clock.total, Some(1));
+        let (mut second, mut events) = (0, Vec::new());
+        for (index, gap) in gaps.iter().cycle().take(2_000).enumerate() {
+            second += gap;
+            let now = clock.read(start + Duration::from_secs(second));
+            if (index + 1) % reads == 0
+                && let Some(event) = a.sample(now, Some(1))
+            {
+                events.push((event, second));
+            }
+        }
+        events
+    }
+
+    /// Contract §6: a gap adds at most 2 seconds to the idle time, and each hang still ends.
+    #[test]
+    fn a_sleep_or_a_suspended_shell_is_no_idle_time_and_each_hang_ends() {
+        use Event::{Inactivity, Stalled};
+        assert_eq!(
+            events_of(&[1], 1),
+            [(Stalled, 15), (Inactivity, 300)],
+            "a hang"
+        );
+        assert_eq!(
+            events_of(&[1], 31),
+            [(Stalled, 31), (Inactivity, 310)],
+            "a hang with WSL samples of 30 s"
+        );
+        assert_eq!(
+            events_of(&[5], 1),
+            [(Stalled, 40), (Inactivity, 750)],
+            "a hang with a slow sampler: later, never earlier"
+        );
+        // 10 seconds awake, then 10 minutes asleep: each round adds 12 seconds.
+        let sleeps = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 600];
+        assert_eq!(
+            events_of(&sleeps, 1),
+            [(Stalled, 613), (Inactivity, 15_250)],
+            "a hang with sleeps"
+        );
+    }
+
+    #[test]
+    fn the_base_sample_restarts_the_idle_time() {
+        let at = Duration::from_secs;
+        let mut a = Activity::new(at(100), STALL, None);
+        // The first anchor exchange took 20 seconds.
+        a.base(at(120), Some(1));
+        assert_eq!(a.sample(at(121), Some(1)), None);
+        assert_eq!(a.sample(at(134), Some(1)), None);
+        assert_eq!(a.sample(at(135), Some(1)), Some(Event::Stalled));
+    }
+
+    #[test]
+    fn the_port_thread_keeps_the_idle_clock_running() {
+        let supervisor = Supervisor::start().expect("supervisor");
+        let start = observed();
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(observed() - start > OBSERVED_GAP);
         supervisor.shutdown();
     }
 

@@ -245,6 +245,8 @@
   --leading-ui: calc(max(var(--line-ui), var(--font-ui) * 1.25) * var(--text-scale));
   --leading-code: calc(max(var(--line-ui), var(--font-code) * 1.25) * var(--text-scale));
   --grow: calc(max(var(--leading-ui), var(--leading-code)) - var(--line-ui));
+  /* A switch for min(): at most 0 for the default text sizes at 100%, and very large for a larger text. */
+  --larger: calc(((var(--font-ui) + var(--font-code)) * var(--text-scale) - var(--font-ui-base) - var(--font-code-base)) * 999);
   --h-row: calc(var(--h-row-base) + var(--grow));
   --h-button: calc(var(--h-button-base) + var(--grow));
   --h-row-button: calc(var(--h-row-button-base) + var(--grow));

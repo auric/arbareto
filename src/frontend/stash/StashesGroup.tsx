@@ -178,9 +178,12 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
           }
         >
           <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 text-muted-text" />
-          <span className="shrink-0 font-mono">{entry.selector}</span>
-          <span className="min-w-0 flex-1 truncate">{entry.message}</span>
-          <span className="shrink-0 text-muted-text">{relativeDate(entry.time, now)}</span>
+          <span className="min-w-0 truncate font-mono">{entry.selector}</span>
+          {/* The message comes first. With a larger text, a date without room wraps to the clipped second line. The tooltip and the option name hold it. */}
+          <span className="flex h-(--leading-ui) min-w-[min(40%,var(--larger))] flex-1 flex-wrap content-start gap-x-1 overflow-hidden">
+            <span className="min-w-0 flex-1 basis-[min(8em,var(--larger))] truncate">{entry.message}</span>
+            <span className="shrink-0 text-muted-text">{relativeDate(entry.time, now)}</span>
+          </span>
         </TooltipTrigger>
         <TooltipContent>
           <span className="block">{entry.message}</span>

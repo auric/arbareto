@@ -6,6 +6,8 @@
 // The cases find controls by role and accessible name only, so they fix no component props of T055 to T058.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -191,6 +193,13 @@ async function answerReview(double: Double, action: string, plan: Record<string,
   const call = double.pending("reviewWorkbench");
   if (call !== undefined && (call.args[1] as { action?: string }).action === action) await answer(call, succeeded({ action, plan, workbenchToken: TOKEN }));
 }
+
+test("with a larger text, the message takes its room first and the date can leave the line", () => {
+  const source = readFileSync(join(import.meta.dir, "../../src/frontend/stash/StashesGroup.tsx"), "utf8");
+  // happy-dom has no layout. `--larger` is at most 0 at 100%, so both limits are 0 there.
+  expect(source).toContain("min-w-[min(40%,var(--larger))] flex-1 flex-wrap content-start gap-x-1 overflow-hidden");
+  expect(source).toContain("min-w-0 flex-1 basis-[min(8em,var(--larger))] truncate");
+});
 
 describe("Stashes group (spec FR-001, FR-002, FR-034; plan.md D10)", () => {
   test("the group follows the Worktrees group, shows its count, and lists every entry newest first", async () => {

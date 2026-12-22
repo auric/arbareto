@@ -102,12 +102,13 @@ export function stoppedText(operationState: unknown): string | null {
 /** A stop of a cherry-pick of several commits without a conflicted file. No result field tells an empty commit from another stop, and Continue refuses an empty commit. */
 export const SEQUENCE_STOPPED = "The cherry-pick stopped. Read the Git output, then select an action in the Notices band. If the commit makes no change, select Skip commit.";
 
-/** The UNTRACKED_IN_WAY text. "Git" names a cherry-pick, a revert, Skip, and Abort (feature 017 contract Δ3 and Δ4). Null for another response. */
-export function inTheWayText(response: BridgeResponse, actor: "Git" | "Discard" = "Git"): string | null {
+/** The UNTRACKED_IN_WAY text. "step" names a cherry-pick, a revert, Skip, and Abort (feature 017 contract Δ3 and Δ4). "switch" also refuses a submodule (feature 004 plan.md D15). Null for another response. */
+export function inTheWayText(response: BridgeResponse, action: "step" | "switch" = "step"): string | null {
   const r = isObject(response.result) ? response.result : {};
   if (response.code !== "UNTRACKED_IN_WAY" || !Array.isArray(r.paths)) return null;
   const more = typeof r.more === "number" && r.more > 0 ? `, and ${r.more.toLocaleString("en-US")} more` : "";
-  return `${actor} would overwrite these untracked files: ${r.paths.map((p) => visiblePath(String(p))).join(", ")}${more}.${actor === "Git" ? " Move or delete them first." : ""}`;
+  const paths = `${r.paths.map((p) => visiblePath(String(p))).join(", ")}${more}`;
+  return action === "step" ? `Git would overwrite these untracked files: ${paths}. Move or delete them first.` : `Git would overwrite or delete these paths: ${paths}.`;
 }
 
 /** The shared text of a stale review, a stale staging selection, and a second REPOSITORY_CHANGED (010 T025, 017 T054). Only `rejected` and `failed` state that nothing changed, so another state gives null. */

@@ -8,6 +8,8 @@ import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { HISTORY_REVISION_TEXT_BYTES } from "../../src/contracts/limits";
 import { peelCommitArgs, resolveRevisionArgs } from "../../src/git-service/commands";
+import type { GitCall } from "../../src/git-service/git-runner";
+import { createHistoryViews } from "../../src/git-service/history-view";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { ambiguousRepo, gotoRepo, RESOLVE } from "./history-nav-facts";
@@ -40,6 +42,30 @@ describe("contract Δ3 resolveRevision argv (plan.md D2)", () => {
   // The WSL route runs the same argv array through the 006 route; no WSL-only form exists (plan.md D2).
   test("the text reaches Git unchanged, without trimming (FR-012)", () => {
     expect(resolveRevisionArgs(" main ").at(-1)).toBe(" main ");
+  });
+
+  // The recording runner stands in for the shell, so no distro starts. A second run with a native workspace gives the reference.
+  test("a WSL workspace runs the same two argv arrays as a native workspace", async () => {
+    const oid = "a".repeat(40);
+    const sent = async (wsl: object | undefined) => {
+      const calls: { args: readonly string[]; policy: string }[] = [];
+      const runner = {
+        run: async (call: GitCall) => {
+          calls.push({ args: call.arguments, policy: call.environmentPolicy });
+          call.stdout.push(Buffer.from(`${oid}\n`));
+          return { exitCode: 0, activeDescendants: 0 };
+        },
+      };
+      const trust = { listTrust: async () => ({ ok: true, listing: {} }), gate: () => null, shared: { reuse: async () => null } };
+      const views = createHistoryViews({ runner, trust, listingTuple: async () => null } as never);
+      const workspace = { gitInstallationId: "i", repositoryId: "r", objectFormat: "sha1", ...(wsl === undefined ? {} : { wsl }) };
+      const answer = await views.resolveRevision({ operationId: "o", signal: new AbortController().signal, installation: {}, workspace, generation: 1 } as never, " -x ");
+      expect(answer).toEqual({ result: "succeeded", value: { oid } });
+      return calls;
+    };
+    const native = await sent(undefined);
+    expect(native.map((c) => c.args)).toEqual([resolveRevisionArgs(" -x "), peelCommitArgs(oid)]);
+    expect(await sent({ distro: "Ubuntu-26.04", path: "/usr/bin/git" })).toEqual(native);
   });
 });
 

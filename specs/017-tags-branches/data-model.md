@@ -71,7 +71,7 @@ A change of `upstream`, `rawRemote`, or `rawMerge` before the step gives `STALE_
 
 Refusals: `merge-in-selection`, `already-on-branch` (with the commit ID in `commit`), `limit`, `UNTRACKED_IN_WAY`, `INVALID_REQUEST` for a commit after its descendant, and the 010 refusals.
 
-Plan: `{ commits, parents, mainline, branch, ignoredReplaced? }`. `parents` names the parents of a single commit. It is empty for two or more commits.
+Plan: `{ commits, parents, mainline, branch, ignoredReplaced?, laterUnchecked? }`. `parents` names the parents of a single commit. It is empty for two or more commits.
 
 The plans of the conflict actions also hold `discards`, `ignoredReplaced`, `laterUnchecked`, and `quit`. Their results also hold `stopCommits` and `abortEnd` (contracts/operations.md Δ4, added 2026-12-22).
 

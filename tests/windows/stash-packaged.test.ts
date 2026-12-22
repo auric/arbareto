@@ -73,7 +73,7 @@ const T = {
   restoreIndex: "Restore staged changes",
   localChanges: "The working tree has local changes. Git stops and changes nothing when the entry touches a changed file.",
   inTheWaySummary: "Untracked files are in the way.",
-  inTheWayBody: "The entry holds untracked files with these names, and these files exist:",
+  inTheWayBody: "The entry writes files at or above these paths, and other files exist there:",
   inTheWayRemedy: "Move or delete these files, then try again.",
   stagedChanges: (selector: string) => `Git cannot restore the staged state of ${selector} while other changes are staged. Nothing changed.`,
   stagedChangesRemedy: 'Commit or unstage your staged changes first. Or clear "Restore staged changes".',

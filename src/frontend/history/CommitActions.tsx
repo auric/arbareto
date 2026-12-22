@@ -29,6 +29,7 @@ import { AT_COMMIT, CLOSE_NAMES, CMP, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_
 import { BUTTON, ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
 import { useFixupItems, type FixupOptions } from "./fixup-items";
 import { branchName } from "./HistoryView";
+import { UNCHECKED } from "../sync/conflict-texts";
 
 // Feature 010 spec FR-010 to FR-015, FR-020 to FR-022, FR-030, FR-040, FR-044, FR-050. Plan D1 to D5, D11, D13 "Actions hook" and "Hard dialog". Data-model §1, §3, §4.
 // Feature 024 spec FR-005, FR-006, FR-010 to FR-015, FR-030. Plan.md D7, D8, D11.
@@ -52,7 +53,7 @@ type Overlay =
   | { kind: "tag"; anchor: Element | null; oid: string; name: string; annotated: boolean; message: string; signs: Signs | null; error: string | null }
   | { kind: "reset"; anchor: Element | null; oid: string; undo: string | null; mode: Mode; plan: ResetPlan | null; token: string | null; error: string | null; inTheWay: { paths: string[]; more: number } | null }
   | { kind: "hard"; anchor: Element | null; oid: string; plan: ResetPlan; token: string }
-  | ({ kind: "pick"; anchor: Element | null; parents: Parent[]; branch: string | null; ignored: number; token: string | null; pending: boolean; error: string | null; note: string | null } & PickRequest)
+  | ({ kind: "pick"; anchor: Element | null; parents: Parent[]; branch: string | null; ignored: number; unchecked: boolean; token: string | null; pending: boolean; error: string | null; note: string | null } & PickRequest)
   | { kind: "bisect-start"; anchor: Element | null; oid: string; mark: "bad" | "good"; error: string | null }
   | { kind: "bisect-stop"; anchor: Element | null; stay: boolean; error: string | null };
 
@@ -378,13 +379,13 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   function reviewPick(p: PickRequest) {
     const { action, commits, mainline, recordOrigin } = p;
     const update = (change: (o: Extract<Overlay, { kind: "pick" }>) => Overlay) => setOverlay((o) => (o?.kind === "pick" && o.commits === commits ? change(o) : o));
-    update((o) => ({ ...o, mainline, recordOrigin, ignored: 0, token: null, pending: true, error: null }));
+    update((o) => ({ ...o, mainline, recordOrigin, ignored: 0, unchecked: false, token: null, pending: true, error: null }));
     void reviewLatest(action === "cherry-pick" ? { action, commits: [...commits], mainline, recordOrigin } : { action, commit: commits[0]!, mainline }, (response) => {
       const reviewed = reviewedOf(response);
       const reason = response.code === "WORKBENCH_UNAVAILABLE" ? reasonOf(response) : null;
       if (reviewed !== null && reviewed.token !== null) {
         const plan = reviewed.plan;
-        return update((o) => ({ ...o, parents: parentsOf(plan.parents), mainline: typeof plan.mainline === "number" ? plan.mainline : null, branch: typeof plan.branch === "string" ? branchName(plan.branch) : o.branch, ignored: typeof plan.ignoredReplaced === "number" ? plan.ignoredReplaced : 0, token: reviewed.token, pending: false }));
+        return update((o) => ({ ...o, parents: parentsOf(plan.parents), mainline: typeof plan.mainline === "number" ? plan.mainline : null, branch: typeof plan.branch === "string" ? branchName(plan.branch) : o.branch, ignored: typeof plan.ignoredReplaced === "number" ? plan.ignoredReplaced : 0, unchecked: plan.laterUnchecked === true, token: reviewed.token, pending: false }));
       }
       // Plan D5: the refusal names the parents. Parent 1 is preselected, and the popover reviews with it.
       if (reason === "mainline-needed") {
@@ -400,7 +401,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   function startPick(action: PickAction, commits: readonly string[], anchor: Element | null, merge: boolean) {
     // Plan D5: a row with two or more parents sends mainline 1. Feature 017 FR-055: the check box starts unchecked each time.
     const p: PickRequest = { action, commits, mainline: merge ? 1 : null, recordOrigin: false };
-    setOverlay({ kind: "pick", ...p, anchor, parents: [], branch: current, ignored: 0, token: null, pending: true, error: null, note: null });
+    setOverlay({ kind: "pick", ...p, anchor, parents: [], branch: current, ignored: 0, unchecked: false, token: null, pending: true, error: null, note: null });
     reviewPick(p);
   }
 
@@ -773,6 +774,7 @@ function PickPopover({ o, field, fieldRef, finalFocus, onParent, onOrigin, onCon
         </label>
       ) : null}
       {o.ignored > 0 ? <p>{PICK_IGNORED(pick, several, o.ignored)}</p> : null}
+      {o.unchecked ? <p>{UNCHECKED}</p> : null}
       {o.pending ? <p className="text-muted-text">{REVIEW_PENDING}</p> : null}
       {o.error === null ? null : <p role="alert" className="[overflow-wrap:anywhere]">{o.error}</p>}
     </ConfirmPopover>

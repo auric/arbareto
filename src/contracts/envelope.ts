@@ -2362,6 +2362,8 @@ const SwitchPlan = z
     heldBy: z.null(),
     choice: z.enum(["keep", "stash", "discard"]),
     inTheWay: z.null(),
+    // The ignored files that Git replaces. Absent: none.
+    ignoredReplaced: Count.min(1).optional(),
   })
   .meta({ title: "SwitchPlan" });
 const CreateBranchPlan = z.strictObject({ name: Text.min(1), start: ObjectId, switchTo: z.boolean() }).meta({ title: "CreateBranchPlan" });
@@ -2554,8 +2556,8 @@ const CreateTagPlan = z
   .meta({ title: "CreateTagPlan" });
 // The parents of `rev-list --parents -n 1` in Git's order. `subject` is null for a commit object above HISTORY_COMMIT_OBJECT_BYTES.
 const CommitParent = z.strictObject({ oid: ObjectId, subject: z.string().nullable() }).meta({ title: "CommitParent" });
-// Feature 017: the ignored files that the picks or the revert replace. Absent for none.
-const pickIgnored = { ignoredReplaced: Count.min(1).optional() };
+// Feature 017: the ignored files that the picks or the revert replace. Absent for none. `laterUnchecked`: as in the plan of Skip, for a commit after the first.
+const pickIgnored = { ignoredReplaced: Count.min(1).optional(), laterUnchecked: z.literal(true).optional() };
 // Data-model §6: a merge names a mainline up to its parent count. A commit with one or no parent names none.
 const pickPlan = (title: string) =>
   z
@@ -2605,9 +2607,10 @@ const RevertRefusedFile = z
   .meta({ title: "RevertRefusedFile" });
 // Feature 015 data-model §6. No plan holds a position. Pop takes the Apply plan form.
 const StashPushPlan = z.strictObject({ submodules: z.boolean(), ignoredReplaced: Count }).meta({ title: "StashPushPlan" });
-const StashApplyPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), localChanges: z.boolean() }).meta({ title: "StashApplyPlan" });
+// Apply, Pop, and Create branch: `ignoredReplaced` is absent when Git replaces no ignored file.
+const StashApplyPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), localChanges: z.boolean(), ignoredReplaced: Count.min(1).optional() }).meta({ title: "StashApplyPlan" });
 const StashDropPlan = z.strictObject({ selector: z.string().min(1), message: z.string() }).meta({ title: "StashDropPlan" });
-const StashBranchPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), start: ObjectId }).meta({ title: "StashBranchPlan" });
+const StashBranchPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), start: ObjectId, ignoredReplaced: Count.min(1).optional() }).meta({ title: "StashBranchPlan" });
 // Feature 023 contract Δ3: the summary counts of a reviewed interactive rebase.
 const InteractiveRebasePlan = z
   .strictObject({

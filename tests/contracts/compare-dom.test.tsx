@@ -8,7 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { describedBy } from "./commit-fake";
-import { A, B, C, groups, keyMenu, menu, menuWorld, option, rightClick, selectRow, short, stashRowWorld } from "./commit-menu-fake";
+import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, rightClick, selectRow, short, stashRowWorld } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
 import { answer, button, buttons, click, createWorld, expectChromiumFocus, history, hoverTooltip, itemLabel, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll, type Call, type World } from "./sync-fake";
 
@@ -180,6 +180,20 @@ describe("the Compare group of the commit menu (FR-030)", () => {
     expect(option(C).querySelector('[data-slot="compare-mark"]')).not.toBeNull();
   });
 
+  test("the Working directory and Commit index rows offer no Compare item", async () => {
+    await mountWorkbench(workbench, menuWorld());
+    for (const item of ["0", "1"]) {
+      const row = historyList().querySelector<HTMLElement>(`[role="option"][data-item="${item}"]`)!;
+      expect([A, B, C]).not.toContain(row.dataset.rowId!);
+      await rightClick(row);
+      expect(menu()).toBeNull();
+      await click(row);
+      await act(async () => historyList().focus());
+      await press(historyList(), "F10", { shiftKey: true });
+      expect(menu()).toBeNull();
+    }
+  });
+
   test("a stash row shows no Compare group (control mutation of T029)", async () => {
     const W0 = "e0e0e0e0e0e0".padEnd(40, "5");
     const world = stashRowWorld(W0, menuWorld());
@@ -284,6 +298,27 @@ describe("the comparison of two commits (FR-033, FR-034)", () => {
     for (const init of [{}, { altKey: true }, { altKey: true, shiftKey: true }]) await press(body, "F3", init);
     expect(double.calls.slice(before).map((c) => c.operation)).toEqual([]);
     expect(pane()).not.toBeNull();
+  });
+
+  test("an active path filter of the History list filters no file of the comparison", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    await click(option(C));
+    const read = double.pending("readCommitChanges")!;
+    const { viewId, oid: commit } = payloadOf(read);
+    const files = [{ fileId: 0, status: "modified", pathBytes: b64("src/a.txt"), kind: "file" }];
+    await answer(read, succeeded({ changesId: fixtureId(0x1800), viewId, oid: commit, parents: [A], base: { kind: "parent", index: 0, oid: A }, files, completeness: { state: "complete" } }));
+    const row = document.querySelector<HTMLElement>('[data-slot="changed-files"] [role="treeitem"][aria-label^="a.txt"]')!;
+    await act(async () => row.focus());
+    await press(row, "f");
+    expect(payloadOf(double.calls.findLast((c) => c.operation === "searchHistory")!).paths).toEqual(["src/a.txt"]);
+    expect(document.querySelector('[data-slot="path-chip"]')).not.toBeNull();
+    await commitItem(B, MARK);
+    await commitItem(C, CMP_MARKED(B));
+    const call = double.pending("readCompareChanges")!;
+    expect(payloadOf(call)).toEqual({ viewId: expect.any(String), left: { kind: "commit", oid: B }, right: { kind: "commit", oid: C } });
+    await showListing(double, call, compared(SB, SC, ["src/a.txt", "src/b.txt"]));
+    expect(document.querySelector('[data-slot="path-chip"]')).not.toBeNull();
+    expect(treeRows().filter((r) => r!.includes(".txt"))).toEqual(["a.txt, modified", "b.txt, modified"]);
   });
 
   test("the pane has no File tree tab, and H, F, and T do nothing (FR-036a)", async () => {
@@ -735,7 +770,11 @@ describe("the branch menu item (FR-031)", () => {
     expect(buttons(CMP_SWAP, pane()!)).toHaveLength(0);
     await press(document.body, "F5");
     await settle();
-    expect(payloadOf(compareCalls(double).at(-1)!)).toMatchObject({ left: { kind: "head" }, right: { kind: "branch", ref: "refs/heads/feature" } });
+    const again = compareCalls(double).at(-1)!;
+    expect(payloadOf(again)).toMatchObject({ left: { kind: "head" }, right: { kind: "branch", ref: "refs/heads/feature" } });
+    // Spec Edge Cases: the branch tip moved from commit 4 to commit 5 between the two reads.
+    await showListing(double, again, compared({ oid: oid(1), subject: "Head subject" }, { oid: oid(5), subject: "Moved subject" }, ["a.txt"]));
+    expect(heading()).toBe(CMP_HEADER(oid(1), "Head subject", oid(5), "Moved subject"));
   });
 });
 

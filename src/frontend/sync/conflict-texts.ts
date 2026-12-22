@@ -18,8 +18,8 @@ export const QUIT = {
 export const DISCARDS = "Git discards your changes in these files:";
 export const MORE = (n: number) => `and ${n.toLocaleString("en-US")} more`;
 export const IGNORED = (n: number) => (n === 1 ? "Git replaces 1 ignored file with a tracked file." : `Git replaces ${n.toLocaleString("en-US")} ignored files with tracked files.`);
-/** Contract Δ4 `laterUnchecked`. `counted`: the dialog also shows `IGNORED`. */
-export const UNCHECKED = (counted: boolean) => `Arbareto could not check if Git replaces ${counted ? "more " : ""}ignored files.`;
+/** Contract Δ4 `laterUnchecked`, plan.md D12 G60. It can stand below `IGNORED`, which counts only the files that the check found. */
+export const UNCHECKED = "Arbareto could not check all files. Git can delete files that it does not track. This includes nested repositories and submodules.";
 export const NO_SKIP = "Skip is unavailable: Git names no commit at this stop.";
 const SKIPPED = "The commit was skipped. Git stopped again at the next commit.";
 const SAME_STOP = "Git did not go on. It stopped at the same commit.";

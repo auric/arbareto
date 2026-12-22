@@ -108,7 +108,7 @@ import { suppressPageMenu } from "../components/action-menu";
 import { DockRegion } from "../components/docked-panel";
 import { RECONCILING_REASON } from "../components/running-tooltip";
 import { IntegratePanel, type IntegrateRequest } from "../integrate/IntegratePanel";
-import { endsStep, stopKey, stopOutput, type StopOutput } from "../rebase/texts";
+import { endsStep, missingText, stopKey, stopOutput, type StopOutput } from "../rebase/texts";
 import { useRebase } from "../rebase/useRebase";
 import { ResolveView } from "../resolve/ResolveView";
 import { Segmented } from "../components/segmented";
@@ -2233,7 +2233,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   if (shownOutput !== undefined && outputSeen !== rebaseOutput) setOutputSeen(rebaseOutput);
   if (rebaseOutput !== null && shownOutput === undefined && outputSeen === rebaseOutput && workspace !== null) setRebaseOutput(null);
   const noticeRows = [blockingRow, shownOutput !== undefined, submodules > 0, refsNotice, pushNoticeShown, sync.modeChoice, connectShown, recoveryShown].filter(Boolean).length;
-  const bandRows = workspace === null ? 0 : Math.min(noticeRows, 2);
+  // A message that may be missing needs a third row in the narrow layout.
+  const missingShown = workspace?.operationState === "rebasing" && missingText(workspace.rebase?.messagesMaybeMissing) !== null;
+  const bandRows = workspace === null ? 0 : missingShown ? 3 : Math.min(noticeRows, 2);
   // plan.md "Icons": the Commit tooltip holds both counts, and Commit has no key.
   const commitLabel = `Commit: ${plural(working, "working change", "working changes")}, ${staged} staged`;
 
@@ -3452,8 +3454,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         </header>
 
         <main className={`flex min-h-0 flex-1 flex-col ${scrolls ? "overflow-y-auto" : "overflow-clip"}`}>
-          {/* plan.md "Overflow": the band shows at most its two reserved rows and scrolls inside them. */}
-          <div ref={bandRef} data-slot="notice-band" data-section="noticeHeading" tabIndex={-1} className="shrink-0 overflow-y-auto" style={{ maxHeight: 2 * m.bandRow }}>
+          {/* plan.md "Overflow": the band shows at most its reserved rows, two or three, and scrolls inside them. */}
+          <div ref={bandRef} data-slot="notice-band" data-section="noticeHeading" tabIndex={-1} className="shrink-0 overflow-y-auto" style={{ maxHeight: (missingShown ? 3 : 2) * m.bandRow }}>
             {workspace === null ? null : (
               <NoticeBand
                 operationState={workspace.operationState}

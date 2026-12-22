@@ -4,6 +4,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import type { WorkspaceSnapshot } from "../../src/contracts/envelope";
+import { metrics } from "../../src/frontend/layout/profiles";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
@@ -80,6 +81,33 @@ describe("messages that may be missing (data-model §7 and §8)", () => {
     test(`${n} at a stop`, async () => {
       await mountWorkbench(workbench, stopped(facts({ messagesMaybeMissing: ids(n) })).w);
       expect([...row().querySelectorAll("span")].filter((s) => text(s) === sentence)).toHaveLength(1);
+    });
+  }
+
+  // The band scrolls inside its rows, so the line comes before every other line, and the band has one more row for it.
+  for (const [width, height, textScale] of [
+    [1280, 800, 1],
+    [720, 480, 1],
+    [720, 480, 2.25],
+  ] as const) {
+    test(`at ${width}x${height} and text scale ${textScale}, the line follows the buttons, and the band has three rows only with it`, async () => {
+      const happy = (window as unknown as { happyDOM: { setInnerWidth(n: number): void; setInnerHeight(n: number): void } }).happyDOM;
+      const before = [window.innerWidth, window.innerHeight] as const;
+      happy.setInnerWidth(width);
+      happy.setInnerHeight(height);
+      try {
+        const bandRow = metrics("compact", textScale).bandRow;
+        for (const [fact, rows] of [[{ messagesMaybeMissing: ids(5) }, 3], [{}, 2]] as const) {
+          // Without a named commit, the row also has the line about Skip.
+          await mountWorkbench(workbench, stopped(facts({ stopped: null, ...fact })).w, undefined, { textScale });
+          expect(text(row().querySelector('[role="group"]')!.nextElementSibling!) === MISSING[2]![1]).toBe(rows === 3);
+          expect(document.querySelector<HTMLElement>('[data-slot="notice-band"]')!.style.maxHeight).toBe(`${rows * bandRow}px`);
+          await unmountAll();
+        }
+      } finally {
+        happy.setInnerWidth(before[0]);
+        happy.setInnerHeight(before[1]);
+      }
     });
   }
 

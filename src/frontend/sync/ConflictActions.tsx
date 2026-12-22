@@ -202,6 +202,8 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
           {hidden("skip") ? null : skip}
         </div>
       )}
+      {/* The band scrolls inside its rows, so this line comes before the others. */}
+      {missing === null ? null : <span>{missing}</span>}
       {reason === null ? null : (
         <span id={reasonId} className={quiet !== null ? "sr-only" : "text-muted-text"}>
           {reason}
@@ -213,7 +215,6 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
         </span>
       )}
       {noCommit && operationState === "rebasing" && !planLost && !unknown && exec === undefined ? <span>{NO_SKIP_TEXT}</span> : null}
-      {missing === null ? null : <span>{missing}</span>}
       {planLost ? <span>{REFUSAL_TEXT.get("rebase-plan-missing")}</span> : null}
       {lines.map(([name, r]) =>
         name === "skip" && r.reason === "no-skip-commit" ? (
@@ -312,7 +313,7 @@ export function ConflictConfirm({ action, plan, rebase, onConfirm, onCancel, fin
             </>
           )}
           {plan.ignoredReplaced === undefined ? null : warning(IGNORED(plan.ignoredReplaced))}
-          {plan.laterUnchecked === undefined ? null : warning(UNCHECKED(plan.ignoredReplaced !== undefined))}
+          {plan.laterUnchecked === undefined ? null : warning(UNCHECKED)}
           {discards === undefined ? null : warning(DISCARDS)}
         </DialogDescription>
         {discards === undefined ? null : (

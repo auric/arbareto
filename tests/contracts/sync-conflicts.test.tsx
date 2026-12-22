@@ -993,41 +993,31 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
     expect(await outcome("abort", { operationState }, "failed-with-effects", { integration, abortEnd })).toBe(line);
   });
 
-  // Contract Δ4 `laterUnchecked` and `ignoredReplaced` of Continue. The plan schema of this branch does not have them yet, so the hook runs alone.
-  const UNCHECKED = "Arbareto could not check if Git replaces ignored files.";
+  // Contract Δ4 `laterUnchecked` and `ignoredReplaced`: a loss that the review could not rule out is never silent.
+  const UNCHECKED = "Arbareto could not check all files. Git can delete files that it does not track. This includes nested repositories and submodules.";
+  const COUNTED = "Git replaces 2 ignored files with tracked files.";
   test.each([
-    ["continue", "rebasing", { laterUnchecked: true }, "Continue the rebase?", [UNCHECKED]],
-    ["continue", "cherry-picking", { sequence: true, ignoredReplaced: 2 }, "Continue the cherry-pick?", ["Git replaces 2 ignored files with tracked files."]],
-    ["skip", "cherry-picking", { sequence: true, laterUnchecked: true }, "Skip this commit?", [UNCHECKED]],
-    ["skip", "cherry-picking", { sequence: true, laterUnchecked: true, ignoredReplaced: 2 }, "Skip this commit?", ["Git replaces 2 ignored files with tracked files.", "Arbareto could not check if Git replaces more ignored files."]],
-  ] as const)("%s of %s with %j asks first and starts only after the confirmation", async (action, operationState, fields, title, lines) => {
-    const { useSync } = await import("../../src/frontend/sync/useSync");
-    const { ConflictConfirm } = await import("../../src/frontend/sync/ConflictActions");
-    const { createRoot } = await import("react-dom/client");
-    const root = createRoot(document.body.appendChild(document.createElement("div")));
-    let started = 0;
-    let hook!: ReturnType<typeof useSync>;
-    const plan = { remotes: [], operationState, ...(action === "skip" ? { skippedCommit: { objectId: X, subject: null } } : {}), ...fields };
-    const bridge = { reviewSync: async () => succeeded({ action, plan, syncReviewToken: TOKEN }), sync: async () => (started++, succeeded({ action, integration: { state: "done" } })) };
-    const Probe = () => {
-      hook = useSync({ bridge: bridge as never, target: () => ({ repositoryId: "one", repositoryGeneration: 1 }), repositoryId: "one", worktreeKey: "one", headTarget: undefined, headOid: undefined, onOperation: () => {}, onRefused: () => {}, onEnded: () => {}, operationState });
-      const c = hook.conflictConfirm;
-      return c === null ? null : <ConflictConfirm action={c.action} plan={c.plan} onConfirm={hook.confirmConflict} onCancel={hook.cancelConflict} />;
-    };
-    await act(async () => root.render(<Probe />));
-    await act(async () => void (await hook.conflictAction(action)));
-    await settle();
-    expect(started).toBe(0);
-    expect(text(dialog()!)).toContain(title);
-    for (const line of lines) expect(described()).toContain(line);
-    expect(document.activeElement).toBe(button("Cancel", dialog()!));
-    await click(button("Cancel", dialog()!));
-    expect(started).toBe(0);
-    await act(async () => void (await hook.conflictAction(action)));
-    await settle();
-    await click(button(action === "skip" ? "Skip commit" : "Continue", dialog()!));
-    expect(started).toBe(1);
-    await act(async () => root.unmount());
+    ["continue", "rebasing", { laterUnchecked: true }, "Continue", "Continue the rebase?", "Continue", [UNCHECKED]],
+    ["continue", "cherry-picking", { sequence: true, ignoredReplaced: 2 }, "Continue", "Continue the cherry-pick?", "Continue", [COUNTED]],
+    ["skip", "cherry-picking", { sequence: true, laterUnchecked: true }, "Skip commit", "Skip this commit?", "Skip commit", [UNCHECKED]],
+    ["skip", "cherry-picking", { sequence: true, laterUnchecked: true, ignoredReplaced: 2 }, "Skip commit", "Skip this commit?", "Skip commit", [COUNTED, UNCHECKED]],
+    ["abort", "rebasing", { laterUnchecked: true }, "Abort rebase…", "Abort the rebase?", "Abort rebase", [UNCHECKED]],
+    ["abort", "merging", { laterUnchecked: true }, "Abort merge…", "Abort the merge?", "Abort merge", [UNCHECKED]],
+  ] as const)("%s of %s with %j asks first and starts only after the confirmation", async (action, state, fields, label, title, confirm, lines) => {
+    const { double } = "sequence" in fields ? await openSequence() : await open(state);
+    const plan = { remotes: [], operationState: state, ...(action === "skip" ? { skippedCommit: { objectId: X, subject: null } } : {}), ...fields };
+    for (const token of [TOKEN, TOKEN_2]) {
+      await click(button(label, row()!));
+      await answer(double.pending("reviewSync"), succeeded({ action, plan, syncReviewToken: token }));
+      expect(text(dialog()!)).toContain(title);
+      for (const line of [COUNTED, UNCHECKED]) expect(described().includes(line)).toBe((lines as readonly string[]).includes(line));
+      expect(document.activeElement).toBe(button("Cancel", dialog()!));
+      expect(double.count("sync")).toBe(0);
+      if (token === TOKEN) await click(button("Cancel", dialog()!));
+    }
+    expect(double.count("sync")).toBe(0);
+    await click(button(confirm, dialog()!));
+    expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN_2, start: true });
   });
 
   // No refusal of a review shows a code when a true sentence exists.

@@ -132,6 +132,14 @@ mod tests {
         open_with(win32, |_| Ok(ShellFSFolder), folder)
     }
 
+    /// The real Shell call. It opens no window.
+    fn real_class(file: PCWSTR) -> windows::core::Result<GUID> {
+        open_file::Shell.initialize()?;
+        let class = class(file);
+        open_file::Shell.uninitialize();
+        class
+    }
+
     /// Spec FR-015: the verb `explore`, the literal folder, and no parameters. `0x500`: `SEE_MASK_NOASYNC` and `SEE_MASK_FLAG_NO_UI`.
     #[test]
     fn explorer_gets_the_explore_verb_and_the_literal_folder() {
@@ -157,19 +165,13 @@ mod tests {
     }
 
     /// Explorer shows This PC or the Recycle Bin for `name.{CLSID}`, not the files of the folder. A program or a shortcut
-    /// beside the folder changes nothing. The class read is the real Shell call. It opens no window.
+    /// beside the folder changes nothing.
     #[test]
     fn a_folder_of_another_namespace_starts_nothing() {
         let fixture = Fixture::new();
         for file in ["tool.exe", "tool.lnk", "tool.cmd"] {
             std::fs::write(fixture.path(file), b"").expect("file");
         }
-        let real = |file: PCWSTR| {
-            open_file::Shell.initialize()?;
-            let class = class(file);
-            open_file::Shell.uninitialize();
-            class
-        };
         for (name, opened, calls) in [
             ("tool", Opened::Started, 3),
             ("Київ; 100%", Opened::Started, 3),
@@ -193,26 +195,8 @@ mod tests {
             let folder = fixture.path(name);
             std::fs::create_dir(&folder).expect("folder");
             let win32 = Recorder::new();
-            assert_eq!(open_with(&win32, real, &folder), opened, "{name}");
+            assert_eq!(open_with(&win32, real_class, &folder), opened, "{name}");
             assert_eq!(win32.steps().len(), calls, "{name}");
-        }
-        // Explorer reads `desktop.ini` only in a read-only or a system folder (Microsoft Learn, "Desktop.ini").
-        for (name, read_only, opened) in [
-            ("ini", true, Opened::FolderRefused),
-            ("ini, no attribute", false, Opened::Started),
-        ] {
-            let folder = fixture.path(name);
-            std::fs::create_dir(&folder).expect("folder");
-            let ini = "[.ShellClassInfo]\r\nCLSID={645FF040-5081-101B-9F08-00AA002F954E}\r\n";
-            std::fs::write(folder.join("desktop.ini"), ini).expect("desktop.ini");
-            let mut attributes = std::fs::metadata(&folder).expect("folder").permissions();
-            attributes.set_readonly(read_only);
-            std::fs::set_permissions(&folder, attributes.clone()).expect("attribute");
-            let win32 = Recorder::new();
-            let answer = open_with(&win32, real, &folder);
-            attributes.set_readonly(false);
-            std::fs::set_permissions(&folder, attributes).expect("attribute");
-            assert_eq!(answer, opened, "{name}");
         }
         let win32 = Recorder::new();
         let failed = open_with(
@@ -222,6 +206,26 @@ mod tests {
         );
         assert_eq!(failed, Opened::Failed(5));
         assert_eq!(win32.steps(), ["CoInitializeEx", "CoUninitialize"]);
+    }
+
+    /// Explorer reads `desktop.ini` only in a read-only or a system folder (Microsoft Learn, "Desktop.ini").
+    #[test]
+    fn a_desktop_ini_with_a_class_starts_nothing_only_in_a_read_only_folder() {
+        let fixture = Fixture::new();
+        let opened = [true, false].map(|read_only| {
+            let folder = fixture.path(&format!("read-only {read_only}"));
+            std::fs::create_dir(&folder).expect("folder");
+            let ini = "[.ShellClassInfo]\r\nCLSID={645FF040-5081-101B-9F08-00AA002F954E}\r\n";
+            std::fs::write(folder.join("desktop.ini"), ini).expect("desktop.ini");
+            let mut attributes = std::fs::metadata(&folder).expect("folder").permissions();
+            attributes.set_readonly(read_only);
+            std::fs::set_permissions(&folder, attributes.clone()).expect("attribute");
+            let opened = open_with(&Recorder::new(), real_class, &folder);
+            attributes.set_readonly(false);
+            std::fs::set_permissions(&folder, attributes).expect("attribute");
+            opened
+        });
+        assert_eq!(opened, [Opened::FolderRefused, Opened::Started]);
     }
 
     /// Contract Δ2 `openFolder`: a failed call gives its Win32 error, and COM closes.

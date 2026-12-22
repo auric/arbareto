@@ -402,7 +402,8 @@ export function createMultiPublisher(o: MultiPublisherOptions) {
     const read = entries.map((_, i) => i).filter((i) => parts[i]!.parts !== null && !parts[i]!.unreadable);
     if (w.wsl === undefined) {
       const files = read.map((i) => ({ parts: parts[i]!.parts!, tracked: entries[i]!.category !== "untracked" }));
-      const local = await localFacts(w.worktreeRoot, files, s.indexEntries.filter((x) => x.stage === 0).map((x) => x.path));
+      const local = await localFacts(w.worktreeRoot, files, s.indexEntries.filter((x) => x.stage === 0).map((x) => x.path), ctx.signal);
+      if (local === null) return CANCELED;
       for (const [k, i] of read.entries()) facts[i] = local[k]!;
       return facts;
     }

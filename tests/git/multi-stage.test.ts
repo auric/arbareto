@@ -5,10 +5,12 @@
 // Git's own `add` and `reset` in a disposable copy are the oracle (contract §4 "Tests compare each result with `git add` in a disposable copy").
 
 import { describe, expect, spyOn } from "bun:test";
-import { linkSync, mkdirSync, renameSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import * as fsp from "node:fs/promises";
 import { join, relative } from "node:path";
 import { MULTI_FILE_ACTION_FILES, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
+import { localFacts } from "../../src/git-service/comparison";
+import { fileIdSeam } from "../../src/git-service/index-lock";
 import { printOrigin } from "../origin";
 import { HOST_SCRIPT, type RecordedCall } from "./bun-runner";
 import { cachedF16Status } from "../windows/fixture-cache";
@@ -530,17 +532,17 @@ describe("working facts of a file set (001 data-model §5)", () => {
   }
 
   // Reports each asynchronous `lstat` and folder read of the service with its path in the repository. `seen` runs before the service gets the reply.
-  async function observed<T>(repo: string, seen: (call: "lstat" | "folder", path: string) => void, body: () => Promise<T>): Promise<T> {
+  async function observed<T>(repo: string, seen: (call: "lstat" | "folder", path: string) => unknown, body: () => Promise<T>): Promise<T> {
     const report = (call: "lstat" | "folder", path: unknown) => seen(call, relative(repo, String(path)).replaceAll("\\", "/"));
     const { lstat, opendir, readdir } = { ...fsp };
     const spies = [
       spyOn(fsp, "lstat").mockImplementation((async (path: string, options: never) => {
         const st = await lstat(path, options);
-        report("lstat", path);
+        await report("lstat", path);
         return st;
       }) as never),
-      spyOn(fsp, "opendir").mockImplementation((async (path: string) => (report("folder", path), opendir(path))) as never),
-      spyOn(fsp, "readdir").mockImplementation((async (path: string, options: never) => (report("folder", path), readdir(path, options))) as never),
+      spyOn(fsp, "opendir").mockImplementation((async (path: string) => (await report("folder", path), opendir(path))) as never),
+      spyOn(fsp, "readdir").mockImplementation((async (path: string, options: never) => (await report("folder", path), readdir(path, options))) as never),
     ];
     try {
       return await body();
@@ -550,7 +552,7 @@ describe("working facts of a file set (001 data-model §5)", () => {
   }
 
   // Sends `paths` as one set, in this order. `seen` observes the reads of the action only.
-  async function send(service: Service, repo: string, direction: Direction, paths: readonly string[], seen: (call: "lstat" | "folder", path: string) => void = () => {}) {
+  async function send(service: Service, repo: string, direction: Direction, paths: readonly string[], seen: (call: "lstat" | "folder", path: string) => unknown = () => {}) {
     const { repositoryId } = await service.register(repo);
     const read = await readOk(service, repositoryId);
     const chosen = pick(await allEntries(service, repositoryId, read), direction === "stage" ? "unstaged" : "staged", ...paths);
@@ -590,7 +592,7 @@ describe("working facts of a file set (001 data-model §5)", () => {
 
   const rest = named(12);
   const bad = "d/bad0.txt";
-  const refusals: { title: string; needs?: Capability[]; direction?: Direction; also?: string; prepare: (repo: string) => void }[] = [
+  const refusals: { title: string; needs?: Capability[]; direction?: Direction; file?: string; also?: string; prepare: (repo: string) => void }[] = [
     ...(["stage", "unstage"] as const).map((direction) => ({
       title: `${direction} of a hard link to another index path`,
       direction,
@@ -601,6 +603,15 @@ describe("working facts of a file set (001 data-model §5)", () => {
       },
     })),
     {
+      title: "a hard link whose name length differs from the first names of the set",
+      file: "d/longer0.txt",
+      also: "d/longer1.txt",
+      prepare: (repo) => {
+        rmSync(join(repo, "d/longer1.txt"));
+        linkSync(join(repo, "d/longer0.txt"), join(repo, "d/longer1.txt"));
+      },
+    },
+    {
       title: "an index path that differs from another one only in case",
       needs: ["windows-path-rules"],
       prepare: (repo) => {
@@ -610,14 +621,14 @@ describe("working facts of a file set (001 data-model §5)", () => {
     },
     { title: "a file name that differs from the index only in case", needs: ["windows-path-rules"], prepare: (repo) => renameSync(join(repo, bad), join(repo, "d/BAD0.txt")) },
   ];
-  for (const { title, needs = [], direction = "stage", also, prepare } of refusals) {
+  for (const { title, needs = [], direction = "stage", file = bad, also, prepare } of refusals) {
     caseTest(TASK, `one bad file among many refuses the set with path and names it: ${title}`, [...SHELL, ...needs], () =>
       withService({ name: "t024-facts-refusal" }, async (service) => {
-        const repo = changed([...rest, bad, ...(also === undefined ? [] : [also])]);
+        const repo = changed([...rest, file, ...(also === undefined ? [] : [also])]);
         prepare(repo);
         if (direction === "unstage") git(repo, ["add", "-A"]);
-        const { response, same, idOf } = await send(service, repo, direction, [...rest, bad]);
-        expect({ ...outcome(response), result: response.result, same }).toEqual({ state: "rejected", code: "UNSUPPORTED_COMPARISON", result: { reason: "path", entryId: idOf(bad) }, same: true });
+        const { response, same, idOf } = await send(service, repo, direction, [...rest, file]);
+        expect({ ...outcome(response), result: response.result, same }).toEqual({ state: "rejected", code: "UNSUPPORTED_COMPARISON", result: { reason: "path", entryId: idOf(file) }, same: true });
       }),
       TIMEOUT_MS,
     );
@@ -633,6 +644,98 @@ describe("working facts of a file set (001 data-model §5)", () => {
     }),
     TIMEOUT_MS,
   );
+
+  // `localFacts` of a set, with every path in the index. The value of each path: is the entry tracked?
+  async function factTypes(dir: string, set: Record<string, boolean>, index: readonly string[] = Object.keys(set)) {
+    const files = Object.entries(set).map(([path, tracked]) => ({ parts: path.split("/"), tracked }));
+    const facts = await localFacts(dir, files, index.map((path) => Buffer.from(path)), new AbortController().signal);
+    return Object.fromEntries(Object.keys(set).map((path, i) => [path, facts![i]!.type]));
+  }
+
+  caseTest(TASK, `an index path without a proved identity refuses each other entry of its shape, and a missing one refuses none`, SHELL, async () => {
+    const dir = fixtureDir("t024-facts-unproved");
+    for (const path of ["a.txt", "b.txt", "other.txt"]) put(dir, path, path);
+    const set = { "a.txt": true, "other.txt": true };
+    const index = ["a.txt", "b.txt", "c.txt", "other.txt"];
+    expect(await factTypes(dir, set, index)).toEqual({ "a.txt": "file", "other.txt": "file" });
+    const sentinel = async (path: string, paths: readonly string[]) => {
+      const { ino } = lstatSync(join(dir, path), { bigint: true });
+      fileIdSeam.ino = (x) => (x === ino ? -1n : x);
+      try {
+        return await factTypes(dir, set, paths);
+      } finally {
+        delete fileIdSeam.ino;
+      }
+    };
+    expect(await sentinel("b.txt", index)).toEqual({ "a.txt": "unreadable", "other.txt": "file" });
+    expect(await sentinel("a.txt", index)).toEqual({ "a.txt": "unreadable", "other.txt": "file" });
+    // No other path of its shape exists, so the missing ID hides no alias.
+    expect(await sentinel("a.txt", ["a.txt", "c.txt", "other.txt"])).toEqual({ "a.txt": "file", "other.txt": "file" });
+    const denied = await observed(dir, (call, path) => {
+      if (call === "lstat" && (path === "b.txt" || path === "other.txt")) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+    }, () => factTypes(dir, { ...set, "c.txt": true }, index));
+    expect(denied).toEqual({ "a.txt": "unreadable", "other.txt": "unreadable", "c.txt": "absent" });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, `the alias check covers tracked entries only, and an entry behind a link is absent`, [...SHELL, process.platform === "win32" ? "ntfs-junction" : "symlink"], async () => {
+    const dir = fixtureDir("t024-facts-links");
+    for (const path of ["a.txt", "target/x.txt"]) put(dir, path, path);
+    linkSync(join(dir, "a.txt"), join(dir, "b.txt"));
+    symlinkSync(join(dir, "target"), join(dir, "link"), "junction");
+    expect(await factTypes(dir, { "a.txt": true, "b.txt": false, "link/x.txt": true, "target/x.txt": true })).toEqual({ "a.txt": "unreadable", "b.txt": "file", "link/x.txt": "absent", "target/x.txt": "file" });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, `an on-disk name that no file ID proves is unreadable`, [...SHELL, "windows-path-rules"], async () => {
+    const dir = fixtureDir("t024-facts-name");
+    put(dir, "A.txt", "a");
+    fileIdSeam.ino = () => -1n;
+    try {
+      expect(await factTypes(dir, { "a.txt": true })).toEqual({ "a.txt": "unreadable" });
+    } finally {
+      delete fileIdSeam.ino;
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, `Cancel during the search for an on-disk name starts no later file read`, [...SHELL, "windows-path-rules"], async () => {
+    const dir = fixtureDir("t024-facts-name-cancel");
+    for (const path of ["a.txt", "b.txt", "c.txt", "D.txt"]) put(dir, path, path);
+    const stop = new AbortController();
+    const reads: string[] = [];
+    const facts = await observed(dir, (call, path) => {
+      if (call === "lstat" && path !== "d.txt") reads.push(path);
+      if (reads.length > 0) stop.abort();
+    }, () => localFacts(dir, [{ parts: ["d.txt"], tracked: true }], [Buffer.from("a.txt"), Buffer.from("d.txt")], stop.signal));
+    expect({ facts, reads: reads.length }).toEqual({ facts: null, reads: 1 });
+  }, TIMEOUT_MS);
+
+  // Constitution III. Each case cancels at one kind of read of the working facts.
+  for (const [title, call, at] of [
+    ["the lstat of the entries", "lstat", "d/f003.txt"],
+    ["the folder read", "folder", "d"],
+    ["the alias check", "lstat", "d/f020.txt"],
+  ] as const) {
+    caseTest(TASK, `Cancel during ${title} starts no later file read and writes nothing`, SHELL, () =>
+      withService({ name: "t024-facts-cancel" }, async (service) => {
+        const all = named(40);
+        const repo = changed([...all, "e/x.txt"]);
+        const files = workingFileDigests(repo);
+        const operationOf = () => (service.progress as { operationId?: string }[]).findLast((p) => p.operationId !== undefined)!.operationId!;
+        let operationId = "";
+        let cancel: ServiceResponse | undefined;
+        const after: string[] = [];
+        const { response, same } = await send(service, repo, "stage", [...all.slice(0, 20), "e/x.txt"], async (kind, path) => {
+          if (cancel !== undefined) return void after.push(`${kind} ${path}`);
+          if (operationId !== "" || kind !== call || path !== at) return;
+          operationId = operationOf();
+          cancel = await service.cancel(operationId);
+        });
+        expect(cancel?.state).toBe("succeeded");
+        expect({ operation: response.operationId, ...outcome(response), after, same, files: workingFileDigests(repo), candidates: candidateFiles(repo) }).toEqual({ operation: operationId, state: "rejected", code: "CANCELED", after: [], same: true, files, candidates: [] });
+        expect(callsOf(service, operationId).filter((c) => subcommand(c.arguments) === "update-index")).toEqual([]);
+      }),
+      TIMEOUT_MS,
+    );
+  }
 
   // The shared reads run after the `lstat` of every entry, so each entry sees a change that comes after its own `lstat`.
   const during: { title: string; needs?: Capability[]; first?: string[]; change: (repo: string) => void }[] = [

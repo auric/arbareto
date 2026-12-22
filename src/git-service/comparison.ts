@@ -194,11 +194,13 @@ export async function diskName(dir: string, name: string, target: { dev: bigint;
 // Data-model §5 path rule on a Windows or POSIX worktree. The service reads the working tree directly.
 // `stageZero`: the stage-0 index paths. If another one names the file of a `tracked` entry, the entry refuses with reason `path`.
 // Read order for the whole set: the `lstat` of each entry, then each folder, then the other index paths. A change after an `lstat` of an entry stays visible to the later reads.
-export async function localFacts(root: string, files: readonly { parts: string[]; tracked: boolean }[], stageZero: readonly Uint8Array[]): Promise<WorkingFacts[]> {
+// Null: `signal` ended the reads. The memory grows with the set and its folders, not with the index.
+export async function localFacts(root: string, files: readonly { parts: string[]; tracked: boolean }[], stageZero: readonly Uint8Array[], signal: AbortSignal): Promise<WorkingFacts[] | null> {
   const failed = (error: unknown): WorkingFacts => ({ type: isMissing(error) ? "absent" : "unreadable" });
   const own = once(statOf);
   const walks: { stats: BigIntStats[]; end: WorkingFacts | null }[] = [];
   for (const { parts } of files) {
+    if (signal.aborted) return null;
     const stats: BigIntStats[] = [];
     let end: WorkingFacts | null = null;
     let at = root;
@@ -220,7 +222,10 @@ export async function localFacts(root: string, files: readonly { parts: string[]
   }
 
   const names = once(namesOf);
-  const later = once(statOf);
+  const later = once(async (path) => {
+    signal.throwIfAborted();
+    return statOf(path);
+  });
   const factsOf = async (parts: string[], { stats, end }: (typeof walks)[number]): Promise<WorkingFacts> => {
     const disk: string[] = [];
     try {
@@ -239,47 +244,57 @@ export async function localFacts(root: string, files: readonly { parts: string[]
     return { type: st.isSymbolicLink() ? "symlink" : st.isDirectory() ? "directory" : "other", diskPath };
   };
   const facts: WorkingFacts[] = [];
-  for (const [k, file] of files.entries()) facts.push(await factsOf(file.parts, walks[k]!));
+  for (const [k, file] of files.entries()) {
+    if (signal.aborted) return null;
+    facts.push(await factsOf(file.parts, walks[k]!));
+  }
 
-  // Only an index path with the component count and lengths of an entry can name its file.
+  // Only the index paths with the component count and lengths of an entry count.
   const shapeOf = (parts: readonly string[]) => parts.map((p) => p.length).join(",");
-  const present = (k: number) => files[k]!.tracked && facts[k]!.type !== "absent" && facts[k]!.type !== "unreadable";
-  const shapes = new Map<string, Set<string>>();
-  for (const [k, { parts }] of files.entries()) if (present(k)) shapes.set(shapeOf(parts), (shapes.get(shapeOf(parts)) ?? new Set()).add(parts.join("/")));
-  // The index paths by `<shape> <mark>`. A mark is a file identity, `present`, or `unproved`.
-  const marked = new Map<string, string[]>();
   const idOf = (st: { dev: bigint; ino: bigint }) => `${st.dev}:${st.ino}`;
+  // The tracked entries of one shape that no other index path refused yet: all of them, by file identity, and those with a sentinel ID.
+  type Open = { text: string; k: number }[];
+  const shapes = new Map<string, { all: Open; byId: Map<string, Open>; noId: Open }>();
+  for (const [k, { parts, tracked }] of files.entries()) {
+    if (!tracked || facts[k]!.type === "absent" || facts[k]!.type === "unreadable") continue;
+    const shape = shapeOf(parts);
+    const group = shapes.get(shape) ?? { all: [], byId: new Map<string, Open>(), noId: [] };
+    shapes.set(shape, group);
+    const st = walks[k]!.stats.at(-1)!;
+    const entry = { text: parts.join("/"), k };
+    group.all.push(entry);
+    const same = group.byId.get(idOf(st));
+    if (same === undefined) group.byId.set(idOf(st), [entry]);
+    else same.push(entry);
+    if (noFileId(st.ino)) group.noId.push(entry);
+  }
+  // Refuses each entry that is not `path` itself, and returns the rest.
+  const refuse = (open: Open, path: string): Open =>
+    open.filter(({ text, k }) => {
+      if (text === path) return true;
+      facts[k] = { type: "unreadable" };
+      return false;
+    });
   for (const path of shapes.size === 0 ? [] : stageZero) {
+    if (signal.aborted) return null;
     const text = decode(path);
     if (text === null) continue;
     const parts = text.split("/");
-    const shape = shapeOf(parts);
-    const entries = shapes.get(shape);
-    if (entries === undefined || (entries.size === 1 && entries.has(text))) continue;
+    const group = shapes.get(shapeOf(parts));
+    if (group === undefined || group.all.every((entry) => entry.text === text)) continue;
     // Contract Δ4 "Windows path names": such a name gets no file call.
     if (isWindows && windowsPathspecRefusal(text)) continue;
-    let marks: string[];
     try {
-      const st = await later(NATIVE.path.join(root, ...parts));
-      marks = ["present", idOf(st), ...(noFileId(st.ino) ? ["unproved"] : [])];
+      const st = await statOf(NATIVE.path.join(root, ...parts));
+      if (noFileId(st.ino)) group.all = refuse(group.all, text);
+      const same = group.byId.get(idOf(st));
+      if (same !== undefined) group.byId.set(idOf(st), refuse(same, text));
+      group.noId = refuse(group.noId, text);
     } catch (error) {
-      marks = isMissing(error) ? [] : ["unproved"];
-    }
-    for (const mark of marks) {
-      const key = `${shape} ${mark}`;
-      const paths = marked.get(key);
-      if (paths === undefined) marked.set(key, [text]);
-      else paths.push(text);
+      if (!isMissing(error)) group.all = refuse(group.all, text);
     }
   }
-  return facts.map((f, k) => {
-    if (!present(k)) return f;
-    const { parts } = files[k]!;
-    const st = walks[k]!.stats.at(-1)!;
-    const self = parts.join("/");
-    const marks = ["unproved", idOf(st), ...(noFileId(st.ino) ? ["present"] : [])];
-    return marks.some((mark) => marked.get(`${shapeOf(parts)} ${mark}`)?.some((text) => text !== self)) ? { type: "unreadable" } : f;
-  });
+  return signal.aborted ? null : facts;
 }
 
 // The name components of an entry path, or null for invalid UTF-8 or a nested repository record. `unreadable`: the data-model §5 path rule refuses the path before any file call.
@@ -488,7 +503,9 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
           if (unreadable) working = { type: "unreadable" };
           else if (w.wsl !== undefined) ({ facts: working, sha256: wslDigest } = await wslFacts(t, parts, path));
           else {
-            working = (await localFacts(w.worktreeRoot, [{ parts, tracked: scope !== "empty-to-untracked" }], t.snapshot.indexEntries.filter((x) => x.stage === 0).map((x) => x.path)))[0]!;
+            const local = await localFacts(w.worktreeRoot, [{ parts, tracked: scope !== "empty-to-untracked" }], t.snapshot.indexEntries.filter((x) => x.stage === 0).map((x) => x.path), t.signal);
+            if (local === null) throw new Stop({ result: "canceled" });
+            working = local[0]!;
             if (scope !== "head-to-index") firstVersion = await readWorkingVersion(w.worktreeRoot, path, "COMPARED_RAW_VERSION_BYTES", null);
             if (firstVersion !== null && !firstVersion.ok && noIdentity(firstVersion.completeness)) throw fail("UNSUPPORTED_HUNK_PROFILE");
           }

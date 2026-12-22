@@ -5,7 +5,7 @@
 // The shell double moves each recycled item into its own folder, so no test touches the Windows Recycle Bin.
 
 import { describe, expect } from "bun:test";
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { ReviewWorkbenchResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
@@ -13,6 +13,7 @@ import { useFixtureRoot } from "./fixture-root";
 import { until } from "./hunk-harness";
 import { reviewSubmodules } from "./submodule-harness";
 import { caseTest, type Capability, type RegistrationResult, type Service } from "./service-harness";
+import { setFileTimes } from "./win32";
 import { bytesBelow, g, localConfig, outcome, review, reviewed, run, stepsOf, subDir, SUCCEEDED, withWorld, world } from "./submodule-manage-harness";
 
 printOrigin("../../src/git-service/submodule-manage.ts", import.meta.dir);
@@ -67,22 +68,30 @@ function userCommit(w: World): void {
 
 // A real failed Add: `.gitmodules.lock` stops Git after its clone and its `git add` of the folder.
 // So the folder, the stored repository, and the index entry stay.
-async function failedAdd(w: World, service: Service, r: RegistrationResult, dir = w.sup.dir, url = w.solo.url): Promise<{ token: string; add: AddRun }> {
-  const rv = await reviewed(service, r, { action: "submodule-add", url, path: NEW, branch: null });
+// `atEnd` runs after Git ended and before the service reads what the add left. `offer`: the add keeps a record.
+async function failedAdd(w: World, service: Service, r: RegistrationResult, dir = w.sup.dir, url = w.solo.url, o: { branch?: string; atEnd?: () => void; offer?: boolean } = {}): Promise<{ token: string; add: AddRun }> {
+  const rv = await reviewed(service, r, { action: "submodule-add", url, path: NEW, branch: o.branch ?? null });
   const from = service.runner.calls.length;
   const release = service.runner.holdStart((c) => isAdd(c.arguments));
+  const finish = service.runner.holdExit((c) => isAdd(c.arguments));
+  const step = () => service.runner.calls.slice(from).find((c) => isAdd(c.arguments));
   let requestId: string;
   try {
     requestId = service.send("runWorkbench", { workbenchToken: rv.workbenchToken, start: true }, { repositoryId: r.repositoryId });
-    await until(() => service.runner.calls.slice(from).some((c) => isAdd(c.arguments)), "clone step", TIMEOUT_MS);
+    await until(() => step() !== undefined, "clone step", TIMEOUT_MS);
     writeFileSync(join(dir, ".gitmodules.lock"), "");
+    release();
+    await until(() => step()!.exit !== undefined, "end of Git", TIMEOUT_MS);
+    o.atEnd?.();
   } finally {
     release();
+    finish();
   }
   const response = await service.response<AddRun>(requestId);
   rmSync(join(dir, ".gitmodules.lock"));
   expect(outcome(response).state).toBe("failed-with-effects");
-  expect(response.result!).toMatchObject({ added: false, leftovers: true, parts: { folder: true, storedRepository: true, indexEntry: true, modulesSection: false } });
+  expect("leftovers" in response.result!).toBe(o.offer ?? true);
+  expect(response.result!).toMatchObject({ added: false, parts: { folder: true, storedRepository: true, indexEntry: true, modulesSection: false } });
   return { token: rv.workbenchToken, add: response.result! };
 }
 
@@ -191,8 +200,10 @@ describe("T017 the leftovers of a failed add", () => {
 
   caseTest(TASK, "the reads of Arbareto between the add and the run change no recorded fact", SHELL, async () => {
     const w = world("f025-left-reads");
+    // The reads must also keep the change time of a file above 1 MiB.
+    const url = sourceWith(w, 1, 2 * 1024 * 1024);
     await withWorld(w, "f025-left-reads", async (service, r) => {
-      const { token } = await failedAdd(w, service, r);
+      const { token } = await failedAdd(w, service, r, w.sup.dir, url);
       for (const payload of [{ refresh: false, check: "full" }, { refresh: false, check: "changes" }, { refresh: true, check: "full" }] as const) {
         expect((await service.readWorkspace(r.repositoryId, payload)).state).toBe("succeeded");
         await reviewSubmodules(service, r.repositoryId);
@@ -348,6 +359,96 @@ describe("T017 a folder that the add did not leave never qualifies", () => {
       copyFileSync(join(w.root, "large.bin"), file);
       expect(lstatSync(file, { bigint: true }).mtimeNs).toBe(before.mtimeNs);
       expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "a large file that the user edits in place refuses, also with its write time restored", SHELL, async () => {
+    const w = world("f025-left-edit");
+    const url = sourceWith(w, 1, 2 * 1024 * 1024);
+    const file = join(folderOf(w.sup.dir), "large.bin");
+    const seconds = 1_700_000_000;
+    await withWorld(w, "f025-left-edit", async (service, r) => {
+      const { token } = await failedAdd(w, service, r, w.sup.dir, url, { atEnd: () => setFileTimes(file, seconds) });
+      await reviewed(service, r, leftoversOf(token));
+      const before = lstatSync(file, { bigint: true });
+      const fd = openSync(file, "r+");
+      writeSync(fd, "mine");
+      closeSync(fd);
+      setFileTimes(file, seconds);
+      const after = lstatSync(file, { bigint: true });
+      expect([after.mtimeNs, after.size, after.ino]).toEqual([before.mtimeNs, before.size, before.ino]);
+      expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(STALE);
+      expect(deletes(service)).toEqual([]);
+    });
+  }, TIMEOUT_MS);
+
+  // The user writes into the folder before the add ends, so the state at its end is not only from Git.
+  for (const [i, [name, write]] of ([
+    ["a file", (folder) => writeFileSync(join(folder, "mine.txt"), "mine\n")],
+    ["an ignored file", (folder) => writeFileSync(join(folder, "mine.log"), "mine\n")],
+    ["an empty folder", (folder) => mkdirSync(join(folder, "mine"))],
+    ["an ignored file without an index of the submodule", (folder, stored) => (writeFileSync(join(folder, "mine.log"), "mine\n"), rmSync(join(stored, "index")))],
+  ] as [string, (folder: string, stored: string) => void][]).entries()) {
+    caseTest(TASK, `${name} that the user adds before the add ends gives no offer`, SHELL, async () => {
+      const w = world(`f025-left-during${i}`);
+      const url = sourceWith(w, 1);
+      writeFileSync(join(w.root, "source", ".gitignore"), "*.log\n");
+      g(w, join(w.root, "source"), ["add", ".gitignore"]);
+      g(w, join(w.root, "source"), ["commit", "-qm", "ignore"]);
+      await withWorld(w, `f025-left-during${i}`, async (service, r) => {
+        const { token } = await failedAdd(w, service, r, w.sup.dir, url, { offer: false, atEnd: () => write(folderOf(w.sup.dir), storedOf(w)) });
+        expect(outcome(await review(service, r, leftoversOf(token)))).toEqual(UNKNOWN);
+        expect(deletes(service)).toEqual([]);
+      });
+    }, TIMEOUT_MS);
+  }
+
+  caseTest(TASK, "a file that the user puts into the folder during a clone that the user cancels gives no offer", SHELL, async () => {
+    const w = world("f025-left-cancel-mine");
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    const mine = join(folderOf(w.sup.dir), "mine.txt");
+    try {
+      await withWorld(w, "f025-left-cancel-mine", async (service, r) => {
+        const add = await reviewed(service, r, { action: "submodule-add", url: `http://127.0.0.1:${server.port}/new.git`, path: NEW, branch: null });
+        const requestId = service.send("runWorkbench", { workbenchToken: add.workbenchToken, start: true }, { repositoryId: r.repositoryId });
+        await until(() => existsSync(join(storedOf(w), "HEAD")), "stored repository of the clone", TIMEOUT_MS);
+        mkdirSync(folderOf(w.sup.dir), { recursive: true });
+        writeFileSync(mine, "mine\n");
+        await service.cancel(await service.operationId(requestId));
+        const response = await service.response<AddRun>(requestId);
+        expect(response.result!).toMatchObject({ added: false, canceled: true, parts: { folder: true, storedRepository: true } });
+        expect("leftovers" in response.result!).toBe(false);
+        expect(outcome(await review(service, r, leftoversOf(add.workbenchToken)))).toEqual(UNKNOWN);
+        expect(readFileSync(mine, "utf8")).toBe("mine\n");
+      });
+    } finally {
+      server.stop(true);
+    }
+  }, TIMEOUT_MS);
+
+  // The branch, not HEAD, has the folder, the submodule, and the file. No index exists, as when Git stops before the end of the checkout.
+  caseTest(TASK, "the names of the commit that Git checks out keep the offer", SHELL, async () => {
+    const w = world("f025-left-names");
+    const url = sourceWith(w, 1);
+    const source = join(w.root, "source");
+    g(w, source, ["checkout", "-q", "-b", "side"]);
+    mkdirSync(join(source, "dir", "sub"), { recursive: true });
+    writeFileSync(join(source, "dir", "sub", "\u0457.txt"), "x\n");
+    g(w, source, ["add", "."]);
+    g(w, source, ["update-index", "--add", "--cacheinfo", `160000,${g(w, source, ["rev-parse", "HEAD"]).trim()},nested`]);
+    g(w, source, ["commit", "-qm", "side"]);
+    g(w, source, ["checkout", "-qf", "-"]);
+    await withWorld(w, "f025-left-names", async (service, r) => {
+      const atEnd = () => {
+        expect(existsSync(join(folderOf(w.sup.dir), "dir", "sub", "\u0457.txt")) && existsSync(join(folderOf(w.sup.dir), "nested"))).toBe(true);
+        rmSync(join(storedOf(w), "index"));
+        // Git moves HEAD to the branch only after the checkout.
+        g(w, folderOf(w.sup.dir), ["symbolic-ref", "HEAD", "refs/remotes/origin/HEAD"]);
+      };
+      const { token } = await failedAdd(w, service, r, w.sup.dir, url, { branch: "side", atEnd });
+      const rv = await reviewed(service, r, leftoversOf(token));
+      expect(outcome(await run(service, r, rv.workbenchToken))).toEqual(SUCCEEDED);
+      expect(existsSync(folderOf(w.sup.dir)) || existsSync(storedOf(w))).toBe(false);
     });
   }, TIMEOUT_MS);
 

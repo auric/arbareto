@@ -15,9 +15,11 @@ import {
   gitmodulesListArgs,
   hintIgnoreArgs,
   indexEntryArgs,
+  isObjectId,
   manageStatusArgs,
   storedRepositoryArgs,
   submoduleAddArgs,
+  submoduleAddTargetArgs,
   submoduleDeinitArgs,
   submoduleGitDirArgs,
   submoduleGitmodulesFileArgs,
@@ -29,9 +31,11 @@ import {
   submoduleRmArgs,
   submoduleSettingsRemoveArgs,
   submoduleSyncArgs,
+  submoduleTreeArgs,
   submoduleUnpushedArgs,
   type SubmoduleLocation,
 } from "./commands";
+import { treeRecords } from "./blame";
 import { expectedOf, factsOf, fileOutcome, MAX_PATH, sendDelete, type DeleteOrder } from "./file-delete";
 import { identitiesOf } from "./file-move";
 import { createCollector } from "./git-runner";
@@ -750,8 +754,12 @@ registerWorkbenchAction<"submodule-add", AddBound>("submodule-add", {
     if (ended(fresh)) return r.unknown("stop" in fresh ? fresh : { code: "code" in fresh ? fresh.code : "GIT_FAILED" }, base);
     const added = end.exit?.exitCode === 0 && fresh.parts.modulesSection && fresh.parts.indexEntry && fresh.parts.settingsSection;
     // The run repeats the review reads, so both folders were absent right before the Git step. Without a started step, a folder at the path is not from this add.
-    const state = added || end.exit === null ? null : await caught(() => leftoversOf(r.q, p.path, forms, bound.stored));
-    // A state that the reads cannot hold in full gives no record, so the action does not exist.
+    const state = added || end.exit === null ? null : await caught(async () => {
+      const now = await leftoversOf(r.q, p.path, forms, bound.stored);
+      await onlyFromAdd(r.q, now, p.branch);
+      return now;
+    });
+    // A state that the reads cannot hold in full, or that holds a foreign name, gives no record, so the action does not exist.
     const leftovers = state !== null && !ended(state) && state.trees.length > 0;
     if (leftovers) r.keep(state satisfies Leftovers);
     const result = { ...base, added, ...(leftovers ? { leftovers: true as const } : {}), parts: fresh.parts, nested: fresh.nested, ...(end.exit === null ? {} : { exitCode: end.exit.exitCode }), ...(settled.canceled ? { canceled: true } : {}) };
@@ -774,8 +782,8 @@ interface LeftoverPart {
 }
 interface LeftoverTree extends LeftoverPart {
   identity: PhysicalIdentity;
-  // An entry above the digest limit carries its identity in place of the digest.
-  entries: (DeleteOrder["entries"][number] & { identity?: PhysicalIdentity })[];
+  // An entry above the digest limit carries its identity and its change time in place of the digest.
+  entries: (DeleteOrder["entries"][number] & { identity?: PhysicalIdentity; ctimeNs?: string })[];
   // Deepest first. The last one is the folder itself.
   folders: string[][];
 }
@@ -804,6 +812,29 @@ async function leftoversOf(ctx: WorkbenchContext, path: string, forms: PathForms
   }
   if (trees.reduce((n, t) => n + t.entries.length, 0) > MULTI_FILE_ACTION_FILES) throw noLeftovers();
   return { path, stored, records: await recordsOf(ctx, path), kept: await keptOf(ctx, path), trees };
+}
+
+// Every name in the folder must come from the commit that the add checks out. Another name can be work of the user, also an ignored file or an empty folder.
+// The commit also names the files of a checkout that stopped before Git wrote the index. No commit: no name qualifies.
+async function onlyFromAdd(ctx: WorkbenchContext, now: Leftovers, branch: string | null): Promise<void> {
+  const tree = now.trees.find((t) => t.kind === "folder");
+  if (tree === undefined) return;
+  const below = (names: string[]) => names.slice(tree.names.length).join("/");
+  // Git writes `.git` as a file. A `.git` folder is not from the add.
+  const files = tree.entries.filter((e) => !(e.expected.kind === "file" && below(e.names) === ".git")).map((e) => below(e.names));
+  const folders = tree.folders.slice(0, -1).map(below);
+  if (files.length + folders.length === 0) return;
+  const { objectFormat } = ctx.workspace;
+  const at = { gitDir: now.stored };
+  const commit = await git(ctx, branch === null ? submoduleHeadOidArgs(at) : submoduleAddTargetArgs(at, branch));
+  const oid = latin1(commit.out).replace(/\n$/, "");
+  if (commit.code !== 0 || !isObjectId(oid, objectFormat)) throw noLeftovers();
+  const known = treeRecords(await gitOk(ctx, submoduleTreeArgs(at, oid, objectFormat), { listing: true }), objectFormat);
+  if (known === null) throw new End({ code: "MALFORMED_GIT_OUTPUT" });
+  const parents = new Set<string>();
+  for (const path of known.keys()) for (let i = path.lastIndexOf("/"); i > 0; i = path.lastIndexOf("/", i - 1)) parents.add(path.slice(0, i));
+  const key = (path: string) => latin1(bytesOf(path));
+  if (!files.every((f) => known.get(key(f)) === "blob") || !folders.every((f) => parents.has(key(f)) || known.get(key(f)) === "commit")) throw noLeftovers();
 }
 
 // A state that no record can hold. After the add, it also shows a change.
@@ -863,6 +894,14 @@ async function treeOf(ctx: WorkbenchContext, part: LeftoverPart): Promise<Leftov
   for (let i = 0; i < large.length; i += IDENTITY_PATHS) {
     const batch = large.slice(i, i + IDENTITY_PATHS);
     for (const [at, id] of (await identities(batch.map((e) => e.names))).entries()) batch[at]!.identity = id;
+    // A program can restore the write time after an edit. The change time still shows the edit, also through the WSL share.
+    for (const e of batch) {
+      try {
+        e.ctimeNs = String((await lstat(native(e.names), { bigint: true })).ctimeNs);
+      } catch {
+        throw new End(unavailable("unreadable"));
+      }
+    }
   }
   return { ...part, identity, entries, folders: folders.reverse() };
 }

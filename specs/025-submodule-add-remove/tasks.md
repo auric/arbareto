@@ -113,7 +113,7 @@
 - [x] T017 [P] [US1] Write failing tests in `tests/git/submodule-leftovers.test.ts`: Remove leftovers offers only folders that the Add review recorded absent; a folder that existed before Add never qualifies; a changed identity refuses; the index entry, `.gitmodules` section, and settings section stay and are named; Windows uses the Recycle Bin mode. Register the file in `tests/groups.json`.
   - Open 2026-12-11: `tests/git/submodule-leftovers.test.ts` does not exist.
   - Status (2026-12-20): not in 0.1.8. FR-019 "Remove leftovers…" is not built, and the renderer hides it (plan.md D7). Target: 0.1.9 (orchestrator default 2026-12-20).
-  - Done (2026-12-22, commits 86b85a79 and 40f00396): `tests/git/submodule-leftovers.test.ts` has 21 pass, 0 fail, with a stand-in for the shell delete. Two cases reproduce the findings of the safety review with real Git: a submodule that the user finished after the failed Add stays, with its unpushed commit.
+  - Done (2026-12-22, commits 86b85a79 and 40f00396): `tests/git/submodule-leftovers.test.ts` has 21 pass, 0 fail, with a stand-in for the shell delete. Two cases reproduce the findings of the safety review with real Git: a submodule that the user finished after the failed Add stays, with its unpushed commit. Amended (2026-12-22): 28 pass, 0 fail, with cases for an edit in place of a large file and for files that the user adds before the add ends.
 - [ ] T018 [P] [US1] Write failing tests in `tests/git/submodule-add-trust.test.ts`: a parent-local clean filter of `.gitmodules` or a command-valued `core.fsmonitor` without trust refuses with the 001 trust refusal and starts no Git process; with trust, Add runs. Register the file in `tests/groups.json`.
   - Open 2026-12-11: "starts no Git process" has no assertion. `tests/git/submodule-add-trust.test.ts:43-46` checks only `stepsOf` and the program marker, not the call count. If FR-014 means "no Git step", reword T015, T016, and T018 instead.
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Control c13 (no trust class for `submodule-add`) turned red.
@@ -128,7 +128,7 @@
 - [x] T020 [US1] Implement the `submodule-leftovers` handler in `src/git-service/submodule-manage.ts` and the tree-mode use in `src/git-service/file-delete.ts` (plan.md D7). Make T017 green. Control mutation: drop the `recordedAbsent` filter; T017 turns red. Depends on T011, T019.
   - Open 2026-12-11: no test exists (T017), and the tree mode needs the Rust shell (T011).
   - Status (2026-12-20): not in 0.1.8 (FR-019, plan.md D7). Target: 0.1.9 (orchestrator default 2026-12-20).
-  - Done (2026-12-22, commits 86b85a79 and 40f00396): the handler compares the recorded state (plan.md D7). The code has no `recordedAbsent` filter to drop. These controls are red instead: no existing-folder check, no stored-repository check, no compare of the state, no compare of the folders, no identity of a large file, and no identity check before each folder.
+  - Done (2026-12-22, commits 86b85a79 and 40f00396): the handler compares the recorded state (plan.md D7). The code has no `recordedAbsent` filter to drop. These controls are red instead: no existing-folder check, no stored-repository check, no compare of the state, no compare of the folders, no identity of a large file, and no identity check before each folder. Amended (2026-12-22): also no change time, and no check of the names against the commit.
 
 ### Frontend (after the T003 gate)
 

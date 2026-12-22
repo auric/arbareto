@@ -39,6 +39,7 @@ export const S = {
   leftoversConfirm: "Remove leftovers",
   leftoversRunning: "Removing the leftovers of the add…",
   leftoversDone: "Arbareto removed the leftovers.",
+  leftoversManual: "Arbareto cannot check that every file in the folders came from this add. Save your own files, then delete each folder yourself.",
   leftoversPartly: "Arbareto did not remove all leftovers.",
   leftoversChanged: (path: string) => `The leftovers of ${path} changed after the failed add. Arbareto deleted nothing. Delete them yourself.`,
   leftoversUnreadable: (path: string) => `Arbareto cannot read a file in the leftovers of ${path}. Delete them yourself.`,

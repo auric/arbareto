@@ -306,6 +306,7 @@ describe("the result line (spec FR-018, plan.md 'UI states', board M2)", () => {
   const STORED = ".git/modules/lib/ui";
   const ran = (state: "succeeded" | "failed" | "canceled" | "failed-with-effects", result: Record<string, unknown>) => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state, result: { action: "submodule-add", nested: false, ...result } });
   const NONE = { storedRepository: false, folder: false, modulesSection: false, indexEntry: false, settingsSection: false };
+  const MANUAL = "Arbareto cannot check that every file in the folders came from this add. Save your own files, then delete each folder yourself.";
   const show = async (line: ReturnType<typeof addOutcome>) => (await render(<ManageLineView line={line} />)).host;
 
   test("a done add names the path", async () => {
@@ -318,6 +319,7 @@ describe("the result line (spec FR-018, plan.md 'UI states', board M2)", () => {
     const host = await show(addOutcome("lib/ui", STORED, ran("failed", { added: false, exitCode: 128, parts: { ...NONE, storedRepository: true, folder: true }, outputTail: "fatal: x\n" })));
     expect(text(host)).toContain("Arbareto could not add the submodule lib/ui. Git exit code 128.");
     expect(text(host)).toContain("Arbareto found: the stored repository .git/modules/lib/ui, the folder lib/ui.");
+    expect(text(host)).toContain(MANUAL);
     expect(button("Show output", host)).toBeDefined();
     expect(text(host)).not.toContain("Remove leftovers…");
   });
@@ -346,9 +348,17 @@ describe("the result line (spec FR-018, plan.md 'UI states', board M2)", () => {
     expect(text(host)).not.toContain("Arbareto found:");
   });
 
+  test("the sentence about the folders shows only after a Git step that left one of them", async () => {
+    const details = (result: Record<string, unknown>) => addOutcome("lib/ui", STORED, ran("failed-with-effects", { added: false, ...result })).details;
+    expect(details({ canceled: true, exitCode: null, parts: { ...NONE, storedRepository: true } })).toContain(MANUAL);
+    expect(details({ exitCode: 128, parts: { ...NONE, indexEntry: true } })).not.toContain(MANUAL);
+    expect(details({ parts: { ...NONE, folder: true } })).not.toContain(MANUAL);
+  });
+
   test("a line with a record holds the token, and only the hook adds the button", () => {
     const line = addOutcome("lib/ui", STORED, ran("failed-with-effects", { added: false, exitCode: 128, leftovers: true, parts: { ...NONE, folder: true } }), "t1");
     expect(line.leftovers).toEqual({ token: "t1", path: "lib/ui" });
+    expect(line.details).toEqual(["Arbareto found: the folder lib/ui."]);
     expect(addOutcome("lib/ui", STORED, ran("failed-with-effects", { added: false, exitCode: 128, parts: { ...NONE, folder: true } }), "t1").leftovers).toBeUndefined();
   });
 });

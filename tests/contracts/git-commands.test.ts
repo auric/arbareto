@@ -449,6 +449,7 @@ test("the T227 submodule review reads are exact for a worktree and for a kept Gi
     expect(commands.submoduleAncestorArgs(location, SHA1, "HEAD", "sha1")).toEqual([prefix[0], "--no-replace-objects", ...prefix.slice(1), "merge-base", "--is-ancestor", SHA1, "HEAD"]);
     expect(commands.submoduleAncestorArgs(location, SHA1, SHA1, "sha1").at(-1)).toBe(SHA1);
     expect(commands.submoduleShallowArgs(location)).toEqual([...prefix, "rev-parse", "--is-shallow-repository"]);
+    expect(commands.submoduleAddTargetArgs(location, "x")).toEqual([...prefix, "rev-parse", "--verify", "-q", "origin/x"]);
     expect(commands.submoduleTreeArgs(location, SHA256, "sha256")).toEqual([...prefix, "ls-tree", "-r", "-z", "--full-tree", SHA256]);
     expect(commands.submoduleGitmodulesBlobArgs(location, SHA1, "sha1")).toEqual([...prefix, "config", "--blob", `${SHA1}:.gitmodules`, "--no-includes", "--null", "--list"]);
     expect(commands.submoduleGitmodulesFileArgs(location)).toEqual([...prefix, "config", "--file", ".gitmodules", "--no-includes", "--null", "--list"]);
@@ -533,6 +534,7 @@ test("the submodule commands start with `--no-lazy-fetch`, list `.gitmodules` wi
     commands.submoduleHeadRefArgs(location),
     commands.submoduleObjectCheckArgs(location),
     commands.submoduleReachArgs(location, SHA1, "sha1"),
+    commands.submoduleAddTargetArgs(location, "x"),
     commands.submoduleTreeArgs(location, SHA1, "sha1"),
     commands.submoduleAncestorArgs(location, SHA1, "HEAD", "sha1"),
     commands.submoduleShallowArgs(location),

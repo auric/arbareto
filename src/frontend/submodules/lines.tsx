@@ -48,7 +48,9 @@ export function addOutcome(path: string, storedRepository: string, response: Bri
   const found = [parts.storedRepository ? S.partStored(storedRepository) : null, parts.folder ? S.partFolder(path) : null, ...partNames(parts)].filter((part) => part !== null);
   // Contract Δ5 note 2026-12-11: only the cancel flag of the operation sets `canceled`. A killed Git can also carry an exit code.
   const head = response.state === "failed-with-effects" && r.canceled === true ? S.addCancelled : typeof r.exitCode === "number" ? S.addFailed(path, r.exitCode) : codedText(response, "");
-  return { key, path: null, text: head, details: found.length === 0 ? undefined : [S.partsFound(found)], output, ...(r.leftovers === true && token !== undefined ? { leftovers: { token, path } } : {}) };
+  // Without an exit code no Git step ran, so a folder at the path is not from this add.
+  const manual = r.leftovers !== true && r.exitCode !== undefined && (parts.storedRepository || parts.folder);
+  return { key, path: null, text: head, details: found.length === 0 ? undefined : [S.partsFound(found), ...(manual ? [S.leftoversManual] : [])], output, ...(r.leftovers === true && token !== undefined ? { leftovers: { token, path } } : {}) };
 }
 
 /** A Remove leftovers review that gave no plan. The line keeps its button, except when no leftovers exist. */

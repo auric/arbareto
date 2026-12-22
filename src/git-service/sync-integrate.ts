@@ -15,7 +15,7 @@ import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, 
 import type { Head, OperationState } from "./snapshot";
 import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, rebaseArgs, rewordArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
-import { missingMessages, noteReword, openOffers, rebaseFacts, removePlan, rewordWaits, settleOffers, type PlanMeta, type RebaseFacts } from "./rebase-state";
+import { missingMessages, notedReword, noteReword, openOffers, rebaseFacts, removePlan, runningPlans, settleOffers, type PlanMeta, type RebaseFacts } from "./rebase-state";
 import { copyRefs, gitPathExists, gitPathOf, indexState, listRefs, rebaseTodo, refKey, type IndexState, type RefListing, type SyncBinding } from "./sync-review";
 import { mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
@@ -342,10 +342,11 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const run = (argv: string[]) => s.step(argv, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan?.id);
   const ends: StepEnd[] = [];
   // Feature 023 plan.md D9: Git's own `--continue` drops the typed message of a Reword whose amend failed. While HEAD does not move, the message is not delivered.
-  const noted = action === "continue" && b.plan !== undefined && ctx.rebasePlans !== undefined && "oid" in b.head ? await rewordWaits(ctx, ctx.rebasePlans, b.plan.id, b.head.oid) : { value: false };
+  // Skip drops the row of a Reword without a commit.
+  const noted = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined && "oid" in b.head ? await notedReword(ctx, ctx.rebasePlans, b.plan.id, b.head.oid, action === "continue" ? "reword" : "uncommitted") : { value: null };
   if (!("value" in noted)) return s.refuse(noted);
-  let waits = noted.value;
-  const opened = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined ? await openOffers(ctx.rebasePlans, b.plan.id) : { value: null };
+  let waits = action === "continue" && noted.value !== null;
+  const opened = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined ? await openOffers(ctx.rebasePlans, b.plan.id, action === "skip" ? noted.value : null) : { value: null };
   if (!("value" in opened)) return s.refuse(opened);
   if (waits) {
     ends.push(await run(rewordArgs()));
@@ -418,5 +419,5 @@ async function ownOutcome(q: ObserveContext, b: SyncBinding, plan: PlanMeta & { 
 
 export function runIntegration(s: SyncSteps): Promise<void> {
   const action = s.binding.payload.action;
-  return action === "pull" || action === "integrate" ? runPull(s) : runConflictAction(s);
+  return action === "pull" || action === "integrate" ? runPull(s) : runConflictAction(s).finally(() => runningPlans.delete(s.binding.plan?.id ?? ""));
 }

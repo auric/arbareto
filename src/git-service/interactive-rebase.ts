@@ -21,7 +21,7 @@ import { encodedBytes } from "./read-steps";
 import { revCount } from "./ref-facts";
 import { observe } from "./sync-integrate";
 import { gitPathOf, readOut, refKey, refText, trackedChanges } from "./sync-review";
-import { missingMessages, noteReword, readBounded, rebaseFacts, removePlan, settleOffers } from "./rebase-state";
+import { missingMessages, noteReword, readBounded, rebaseFacts, removePlan, runningPlans, settleOffers } from "./rebase-state";
 import { killed, registerWorkbenchAction, type PayloadOf, type StepEnd, type WorkbenchContext } from "./workbench-review";
 import { autosquashNamesArgs, rangeAncestorArgs, rangeCountArgs, rangeLogArgs, unpublishedArgs } from "./workbench-commands";
 
@@ -291,12 +291,17 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     const unwritten = await writePlan(folder, planFiles(planId, rebaseDir.value, bound), meta);
     if (unwritten !== null) return void (await removePlan(plans, planId), await notStarted(unwritten));
     await ctx.rebaseCheckpoint?.("before-git");
-    const end = await r.step(rebaseArgs(bound.base, bound.rebaseMerges), "interactive-rebase", { rebasePlan: planId });
-    const reconciled = await r.reconcile([end]);
-    if (reconciled === null) return r.unknown({ code: "GIT_FAILED" }, { action: ACTION });
-    const decided = await startOutcome(q, plans, planId, bound, end, reconciled.canceled);
-    if ("unknown" in decided) return r.unknown(decided.unknown, { action: ACTION });
-    r.finish(decided.event, decided.result);
+    runningPlans.add(planId);
+    try {
+      const end = await r.step(rebaseArgs(bound.base, bound.rebaseMerges), "interactive-rebase", { rebasePlan: planId });
+      const reconciled = await r.reconcile([end]);
+      if (reconciled === null) return r.unknown({ code: "GIT_FAILED" }, { action: ACTION });
+      const decided = await startOutcome(q, plans, planId, bound, end, reconciled.canceled);
+      if ("unknown" in decided) return r.unknown(decided.unknown, { action: ACTION });
+      r.finish(decided.event, decided.result);
+    } finally {
+      runningPlans.delete(planId);
+    }
   },
 });
 

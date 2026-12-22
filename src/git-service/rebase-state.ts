@@ -170,10 +170,12 @@ export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind
   const planId = own.value;
   const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace, tracked)) !== null;
   const branch = await branchOf(dir, tracked);
-  const missing = planPresent ? await missingMessages(plans!, planId, dir, head) : { value: {} };
+  // During a run, no fact tells a running row from a lost message. After a crash of the service, `offered` stays and this set is empty.
+  const running = planPresent && runningPlans.has(planId);
+  const missing = planPresent && !running ? await missingMessages(plans!, planId, dir, head) : { value: {} };
   if (!("value" in missing)) return missing;
   // The plan files are in no stat tuple, so a read during a run keeps none.
-  partial ||= planPresent && (await readBounded(join(plans!, planId, "offered"), REBASE_STATE_LINE_BYTES)) !== null;
+  partial ||= running || (planPresent && (await readBounded(join(plans!, planId, "offered"), REBASE_STATE_LINE_BYTES)) !== null);
   return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(branch === undefined ? {} : { branch }), ...missing.value }, partial };
 }
 
@@ -187,40 +189,48 @@ async function rewordStop(dir: string): Promise<Fact<string | null>> {
 
 // sequencer.c `do_pick_commit`: a Reword first makes its commit, then amends it with the hooks and the editor. After a failed amend, Git stops, and its `--continue` keeps the old message.
 // MERGE_MSG exists from the merge until the first commit succeeds, and a fast-forward writes none. So right after the run that reached the stop, its absence means that `head` waits for its message.
-// The file `reword` of the plan keeps this fact, because later user commands can move HEAD and remove MERGE_MSG.
+// The file `reword` of the plan keeps this fact, because later user commands can move HEAD and remove MERGE_MSG. With MERGE_MSG, the row has no commit, and the file `uncommitted` keeps that fact.
 export async function noteReword(ctx: ObserveContext, plans: string, planId: string, head: string): Promise<Fact<null>> {
   const dir = await gitPathOf(ctx, "rebase-merge");
   if (!("value" in dir)) return dir;
   const [oid, merging] = await Promise.all([rewordStop(dir.value), gitPathExists(ctx, "MERGE_MSG")]);
   if (!("value" in oid)) return oid;
   if (!("value" in merging)) return merging;
-  if (oid.value === null || merging.value) return { value: null };
+  if (oid.value === null) return { value: null };
   try {
-    await writeFile(join(plans, planId, "reword"), `${head} ${oid.value}\n`);
+    await writeFile(join(plans, planId, merging.value ? "uncommitted" : "reword"), `${head} ${oid.value}\n`);
     return { value: null };
   } catch {
     return { code: "GIT_FAILED" };
   }
 }
 
-// True: Git still stops at the noted Reword line, and `head` is still its commit. After a Skip, HEAD is the same commit at a later line.
-export async function rewordWaits(ctx: ObserveContext, plans: string, planId: string, head: string): Promise<Fact<boolean>> {
+type RewordNote = "reword" | "uncommitted";
+
+// The row of the Reword line that `note` names, while Git still stops there and `head` is unchanged. Else null. After a Skip, HEAD is the same commit at a later line.
+export async function notedReword(ctx: ObserveContext, plans: string, planId: string, head: string, note: RewordNote): Promise<Fact<string | null>> {
   const dir = await gitPathOf(ctx, "rebase-merge");
-  return "value" in dir ? waitsAt(dir.value, plans, planId, head) : dir;
+  return "value" in dir ? notedAt(dir.value, plans, planId, head, note) : dir;
 }
 
-async function waitsAt(dir: string, plans: string, planId: string, head: string | null): Promise<Fact<boolean>> {
-  const noted = await readBounded(join(plans, planId, "reword"), REBASE_STATE_LINE_BYTES);
+async function notedAt(dir: string, plans: string, planId: string, head: string | null, note: RewordNote): Promise<Fact<string | null>> {
+  const noted = await readBounded(join(plans, planId, note), REBASE_STATE_LINE_BYTES);
   if (noted === "unreadable") return { code: "GIT_FAILED" };
-  if (noted === null) return { value: false };
+  if (noted === null) return { value: null };
   const oid = await rewordStop(dir);
-  return "value" in oid ? { value: oid.value !== null && Buffer.from(noted).toString("latin1") === `${head} ${oid.value}\n` } : oid;
+  if (!("value" in oid)) return oid;
+  return { value: Buffer.from(noted).toString("latin1") === `${head} ${oid.value}\n` ? oid.value : null };
 }
+
+// The plans whose Git run this service process holds.
+export const runningPlans = new Set<string>();
 
 // Before each own run. The program adds the row of each message that it writes for Git to `offered`. A line of an earlier run proves nothing.
-export async function openOffers(plans: string, planId: string): Promise<Fact<null>> {
+// `dropped`: the row without a commit that a Skip drops. When the run goes past it, its message has no commit to miss.
+export async function openOffers(plans: string, planId: string, dropped: string | null = null): Promise<Fact<null>> {
   try {
-    await writeFile(join(plans, planId, "offered"), "");
+    await writeFile(join(plans, planId, "offered"), dropped === null ? "" : `${dropped}\n`);
+    runningPlans.add(planId);
     return { value: null };
   } catch {
     return { code: "GIT_FAILED" };
@@ -239,6 +249,7 @@ export async function settleOffers(plans: string, planId: string, dir: string | 
     }
     await rm(file("offered"), { force: true });
   } catch {}
+  runningPlans.delete(planId);
 }
 
 // Data-model §7 and §8 `messagesMaybeMissing`. `dir`: the `rebase-merge` path, or null when the rebase ended. A row that waits in the todo, or whose message Continue still delivers, is not missing.
@@ -261,9 +272,9 @@ export async function missingMessages(plans: string, planId: string, dir: string
     if (last !== undefined && missing.includes(last)) {
       // Git keeps MERGE_MSG while the commit of the row does not exist, and its Continue opens the editor.
       const merging = (await readBounded(join(dir, "..", "MERGE_MSG"), COMMIT_MESSAGE_BYTES)) instanceof Uint8Array;
-      const waits = merging ? { value: true } : await waitsAt(dir, plans, planId, head);
-      if (!("value" in waits)) return waits;
-      if (waits.value) missing = missing.filter((row) => row !== last);
+      const noted = merging ? { value: last } : await notedAt(dir, plans, planId, head, "reword");
+      if (!("value" in noted)) return noted;
+      if (noted.value !== null) missing = missing.filter((row) => row !== last);
     }
   }
   return { value: missing.length === 0 ? {} : { messagesMaybeMissing: missing } };

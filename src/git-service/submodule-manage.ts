@@ -502,12 +502,14 @@ registerWorkbenchAction<"submodule-remove", RemoveBound>("submodule-remove", {
     const commands = (state: Map<number, string>) =>
       bound.steps.map((step) => {
         const s = state.get(step) ?? "unknown";
-        const command = s === "done" ? undefined : r.remedy(STEP_TEMPLATES[step]!, { path: { kind: "argument", text: `:(literal)${p.path}` }, section: { kind: "argument", text: `submodule.${bound.row.name}` } });
+        const command = s === "done" || (step === 3 && keepSection) ? undefined : r.remedy(STEP_TEMPLATES[step]!, { path: { kind: "argument", text: `:(literal)${p.path}` }, section: { kind: "argument", text: `submodule.${bound.row.name}` } });
         return { step, state: s, ...(command === undefined ? {} : { command }) };
       });
     const ends: StepEnd[] = [];
     let abort: Ended | null = null;
     let declined = false;
+    // The refusal before step 3: its command would delete a section that the confirmation did not name.
+    let keepSection = false;
     let failed: { step: number; end: StepEnd } | null = null;
     // Spec FR-026: the 001 FR-050 run confirmation after the modal, before step 1. The check before step 1 compares the program list again.
     if (bound.programs !== programDigest([])) {
@@ -523,6 +525,7 @@ registerWorkbenchAction<"submodule-remove", RemoveBound>("submodule-remove", {
       if (check === "skip") continue;
       if (check !== "run") {
         abort = check;
+        keepSection = step === 3 && isStale(check);
         break;
       }
       const args = step === 1 ? submoduleDeinitArgs(p.path) : step === 2 ? submoduleRmArgs(p.path) : submoduleSettingsRemoveArgs(bound.row.name);

@@ -20,7 +20,7 @@ const SHELL: Capability[] = ["shell-double"];
 const TIMEOUT_MS = 180_000;
 const REMOVE = { action: "submodule-remove", path: CORE };
 const STALE = { state: "failed", code: "STALE_SELECTION" };
-type Result = { steps: { step: number; state: string }[]; stale?: true };
+type Result = { steps: { step: number; state: string; command?: string }[]; stale?: true };
 
 async function removeWith(w: ReturnType<typeof world>, name: string, at: number, change: () => void) {
   let ran = false;
@@ -109,6 +109,8 @@ describe("T025 a settings section before step 3 (FR-005)", () => {
     expect(outcome(response)).toEqual(WITH_EFFECTS);
     expect(steps).toEqual([["rm", "-q"]]);
     expect(states(response)).toEqual([[2, "done"], [3, "not-done"]]);
+    // The command of step 3 would delete the section of the user.
+    expect(response.result!.steps.map((s) => s.command)).toEqual([undefined, undefined]);
     expect(response.result!.stale).toBe(true);
     expect(own(w)).toEqual([key]);
   }, TIMEOUT_MS);

@@ -111,8 +111,8 @@ tests/              contracts/rebase-*.test.ts(x), git/interactive-rebase-*.test
 - `reviewWorkbench` gains the action `interactive-rebase` {base, digest, rows: {oid, action}[], messages: {oid, text}[], rebaseMerges, confirmPublished}. `action` is one of `pick`, `reword`, `edit`, `squash`, `fixup`, `fixup-c`, `drop`. `text` is a `CommitMessage` (`COMMIT_MESSAGE_BYTES`, `limits.ts:18`) without NUL.
 - `WORKBENCH_ACTIONS` (`channel.ts:979`) and `WORKBENCH_STARTED_ACTIONS` gain `interactive-rebase`. The phase `interactive-rebase` has no counter.
 - `reviewSync` and `sync` keep `continue`, `skip`, and `abort`. New `SYNC_UNAVAILABLE` reasons: `rebase-plan-missing`, `unstaged-changes`.
-- `readWorkspace` gains `rebase` (only while the state is `rebasing`): {kind: `conflict` or `edit` or `stopped`, stopped: {oid, title} or null, step: {n, m} or null, own: boolean, planPresent: boolean, kept?: boolean, branch?: a full `refs/heads/` name}. `branch` comes from `head-name`. It is absent for a detached start and for a name that is not valid.
-- Run results: {outcome: `done`, oldTip, newTip}, {outcome: `unchanged`, tip}, {outcome: `stopped`, rebase, tail}, {outcome: `not-started`, tail}, or `STALE_REVIEW` reason `range-changed` (D8).
+- `readWorkspace` gains `rebase` (only while the state is `rebasing`): {kind: `conflict` or `edit` or `stopped`, stopped: {oid, title} or null, step: {n, m} or null, own: boolean, planPresent: boolean, kept?: boolean, branch?: a full `refs/heads/` name, messagesMaybeMissing?: commit IDs}. `branch` comes from `head-name`. It is absent for a detached start and for a name that is not valid.
+- Run results: {outcome: `done`, oldTip, newTip}, {outcome: `unchanged`, tip}, {outcome: `stopped`, rebase, tail}, {outcome: `not-started`, tail}, or `STALE_REVIEW` reason `range-changed` (D8). `done`, `unchanged`, and the `rebase` object can hold `messagesMaybeMissing` (data-model.md §7 and §8, added 2026-12-22).
 - New bounds in `limits.ts`: `INTERACTIVE_REBASE_COMMITS` = 1,000; `REBASE_RANGE_BYTES` = 4 MiB (the encoded range result); `REBASE_STATE_LINE_BYTES` = 1 KiB (`head-name`, `onto`, `orig-head`, `amend`, `msgnum`, `end`, marker); `done` and the backup use `SYNC_REBASE_TODO_BYTES` (`limits.ts:146`); `REBASE_PLAN_BYTES` = 8 MiB (all plan files).
 
 ### D2 Range read (FR-002, FR-010, FR-018 to FR-021, FR-023)
@@ -202,7 +202,7 @@ Continue and Skip of an own rebase (old tip from the plan `meta.json`):
 | branch ref ≠ plan old tip | `done` {oldTip: plan old tip, newTip: ref value} |
 | branch ref = plan old tip | `unchanged` {tip} |
 
-Continue and Skip of a foreign rebase, and Abort of every rebase: the 003 D7 conclude, unchanged.
+Continue and Skip of a foreign rebase: the 003 D7 conclude, with the 017 contract Δ4 fields. Abort of every rebase: the same, with the plan ID of an own rebase (D9). (Amended 2026-12-22.)
 
 Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 
@@ -225,7 +225,7 @@ Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 
 - Marker read (D5). Own and plan present: bind the plan ID; the run uses the `rebase` policy with that plan. Abort binds it too, so the plan goes when the rebase ends. Own and plan missing: Continue and Skip refuse `rebase-plan-missing`. Not own: unchanged (`integrate` policy, `GIT_EDITOR=:`). "Plan present" also needs `meta.json` to name the worktree Git directory.
 - Continue pre-check for every rebase: a `1` or `2` record with a worktree column other than `.` in `status --porcelain=v2 -z --untracked-files=no --ignore-submodules=all` refuses `unstaged-changes`. This is Git's own `has_unstaged_changes(r, 1)` rule (research R8).
-- The exec rule, the todo digest, the `REBASE_HEAD` Skip confirmation, and the Abort confirmation stay (003 D7).
+- The exec rule, the todo digest, and the Abort confirmation stay (003 D7). The Skip confirmation follows the `kept` fact and the stop kind (data-model.md §7, amended 2026-12-22).
 - Typed message after a failed amend: a Reword first makes its commit, then amends it with the hooks. When the amend fails, for example by `pre-commit`, Git's own `--continue` keeps the old message. Right after the run that reached the stop, the last `done` line is a Reword, `stopped-sha` holds its ID, and MERGE_MSG is absent. Then the service writes the HEAD ID and the ID of that row to the plan file `reword`. While HEAD and the stopped row are the same, Continue first runs `commit --amend --edit --allow-empty` under the `rebase` policy, so the program delivers the message. A staged fix goes into the same commit. When HEAD does not move, no `rebase --continue` runs, and the result is `stopped` with the output tail.
 - Proof of delivery: the program adds a row to `offered` when it writes the message of that row. After each run, the service moves the rows to `delivered`, except the row of the last `done` line while the rebase stops. Git stops at a failed commit, so a run that went past a row made its commit. The amend above is proof for its row when HEAD moved. Each other message is in `messagesMaybeMissing` (data-model §7 and §8), for example after a Cancel during `pre-commit`, or after a commit of the user at the stop. The service does not amend there, because HEAD can be the previous commit. A Skip at a Reword without a commit drops the row, so its message is not missing. The plan file `uncommitted` proves this: MERGE_MSG existed at the stop, HEAD was not the row, and HEAD did not move since. An old MERGE_MSG can stay through a fast-forward, and then HEAD is the row. A Skip after a failed amend keeps the row in the field.
 - After each action, D8 decides the result.
@@ -326,7 +326,7 @@ ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. T
 - Summary: "The rebase rewrites <n> commits of <branch>. It drops <d>, folds <f>, rewords <r>, and stops <e> times to edit. The reflog keeps the old commits."
 - Reasons for Start: "Nothing to change." / "Commit or stash your changes first." / "A squash or a fixup needs an earlier commit. Change the action of <short>." / "The message of <short> is empty." / "Select Rewrite published commits first." / "Select Rebase merges first."
 - Buttons: "Start rebase (Ctrl+Enter)", "Reset list", "Close", "Reload".
-- Discard confirmation, for Reset list, Close, Reload, and the Autosquash switch on an edited list: title "Discard your changes to the list?"; body for Reset list and Close "The list returns to the commits and actions that Git gave when the editor opened."; body for the Autosquash switch and Reload "Git builds the list again. Your changes are lost." (draft, awaiting the user's approval); buttons "Discard" and "Cancel" (Cancel focused).
+- Discard confirmation, for Reset list, Close, Reload, and the Autosquash switch on an edited list: title "Discard your changes to the list?"; body for Reset list and Close "The list returns to the commits and actions that Git gave when the editor opened."; body for the Autosquash switch and Reload "Git builds the list again. Your changes are lost." (waits for the approval of the user, 2026-12-22); buttons "Discard" and "Cancel" (Cancel focused).
 - Stale: "The branch changed after you opened the editor. The rebase did not start. Reload the list."
 - Live region: "Moved <short> to position <i> of <n>." / "<short>: <action>."
 
@@ -349,6 +349,21 @@ ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. T
 - Unchanged: "The rebase ended. <branch> still points at <short>."
 - Stale: the editor stale text.
 - Stopped: the band text.
+
+### Texts that wait for approval
+
+Added 2026-12-22. The texts below wait for the approval of the user, 2026-12-22.
+
+- Message that may be missing (FR-049), in the band and in "Results": "The new message of <short> may be missing." / "The new messages of <n> commits may be missing: <list>." The list holds at most three commits, then "and <n> more". In "Results", "Check the history." follows.
+- Message pane, after a change of the group: "The commits of this message changed. Arbareto made the message again."
+- Message pane with Rebase merges: "Set Reword to change a message."
+- Reason for Start, request above 2 MiB: "Arbareto sends at most 2 MiB to start a rebase. Shorten a message, or use fewer Reword and Squash actions."
+- Refusal `invalid-config`: "rebase.autoSquash holds an invalid value. Correct the setting first." The refusal carries no scope and no file, so the text of "Editor" cannot show.
+- Refusal `rows-mismatch`: "The list does not match the commits of the range. The rebase did not start. Close the editor and open it again."
+- Refusal `message-keys`: "The messages do not match the actions. The rebase did not start. Close the editor and open it again."
+- Skip when the commit stays: tooltip "Skip keeps the current commit and discards the later changes of this step."; title "Skip this step?"; body "Commit <short> stays in the rebased branch."; button "Skip step".
+- Skip when the commit can go: tooltip "Skip can leave the current commit out of the rebased branch."; title "Skip this step?"; body "Skip can leave commit <short> out of the rebased branch."; button "Skip step".
+- Keyboard shortcut list: heading "Rebase: commit list"; rows "Move the commit up" and "Move the commit down".
 
 ## Mockup boards (approved 2026-12-11)
 

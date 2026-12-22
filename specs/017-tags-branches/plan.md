@@ -178,8 +178,8 @@ tests/
 - `ConflictActions.tsx`: show Skip for a cherry-pick sequence. The Abort confirmation body uses G48.
 - Steps: `[L, "cherry-pick", "--skip"]`, `--abort`, `--continue`.
 - Delegated technical default of 2026-12-11 (research.md D-4): Skip binds `skippedCommit` from `CHERRY_PICK_HEAD`. `sequencer-active` keeps `no-operation` (open question Q-US6-1).
-- User decision 2026-12-11 (late batch): Q-US6-1 is closed. `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation` and offers no Continue.
-- Layout (approved 2026-12-11): the band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase. Skip commit (G47) runs at once with no confirmation. Its tooltip is G47a.
+- User decision 2026-12-11 (late batch): Q-US6-1 is closed. `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation` and offers no Continue. Amended (2026-12-22): it offers an end of the operation, `abort` with `quit: true` (spec FR-062).
+- Layout (approved 2026-12-11): the band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase. Skip commit (G47) runs at once only when the review finds no loss and no unchecked file (spec FR-061, amended 2026-12-22). Its tooltip is G47a.
 - Technical default 2026-12-11 (main session, T041): `sequence: true` marks `cherry-picking` with the `sequencer` marker. The `readWorkspace` snapshot carries it, so the band shows Skip before a review. The Abort, Continue, and Skip plans carry it, so the Abort body uses G48. Both read the 001 `sequencer` marker fact. A single cherry-pick has no such field.
 
 ### D9 Trust, shell, and network
@@ -316,12 +316,37 @@ Note 2026-12-12 (user decision): the user approved text pack 3 section 2 as draf
 | G47 | Skip commit |
 | G47a | Skip leaves the current commit out. Git goes on with the next commit. (Skip tooltip) (approved 2026-12-11) |
 | G48 | Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch. |
-| G60 | Arbareto could not check all files. Git can delete files that it does not track. This includes nested repositories and submodules. (warning in the Skip, Abort, and Continue confirmations, contract Δ4 `laterUnchecked`; below the count of ignored files when there is one) (waiting for approval) |
-| G49 | More than 100 commits are selected. |
+| G60 | Arbareto could not check all files. Git can delete files that it does not track. This includes nested repositories and submodules. (warning in the Skip, Abort, and Continue confirmations, contract Δ4 `laterUnchecked`; below the count of ignored files when there is one) (waits for the approval of the user, 2026-12-22) |
+| G49 | More than 100 commits are selected. Amended (2026-12-22): the code shows "A selection holds at most 100 commits. The selection did not change." (waits for the approval of the user, 2026-12-22) |
 | G57 | The review expired. Arbareto changed nothing. Select <action> again. (`UNKNOWN_TARGET` of a run: the service does not hold the review token; `<action>` is Delete tag, Push tag, or Delete tag on remote) (approved 2026-12-12) Note 2026-12-12: an open review can also give `UNKNOWN_TARGET` for other causes, so a review refusal keeps the coded form. |
 | G58 | This action runs programs of this repository. Trust the repository first with the trust chip in the status bar. (declined trust ask of a tag action; reused from `integrate/texts.ts`) (approved 2026-12-12) |
 | G59 | Git printed more remote settings than Arbareto reads. Use Git in a terminal. (`OUTPUT_LIMIT`) (approved 2026-12-12) Contract gap 2026-12-12: the trust listing and `git remote` also give `OUTPUT_LIMIT` with no reason. The code cannot tell the remote-settings reads from them, so it keeps the coded form. |
 | G56 | A Git operation is running. Its progress and Cancel are in the status bar. (reason while another Git action runs) (approved 2026-12-11) Note 2026-12-11 (user decision): G56 is the existing app text `RUNNING_REASON` in src/frontend/components/running-tooltip.tsx. The review quoted "Another Git action runs. Wait until it ends.", a text the app does not have. The 2026-12-11 open choice is closed. |
+| G61 | End cherry-pick or revert / Ending cherry-pick or revert / End cherry-pick or revert details (button and status bar name, running text, and details heading) (waits for the approval of the user, 2026-12-22) |
+| G62 | Commits already made stay. Git does not apply the remaining commits. (tooltip of G61) (waits for the approval of the user, 2026-12-22) |
+| G63 | The operation ended. Commits already made stay. (waits for the approval of the user, 2026-12-22) |
+| G64 | Git discards your changes in these files: (then the list, and "and <n> more") (waits for the approval of the user, 2026-12-22) |
+| G65 | Git replaces <n> ignored files with tracked files. Count of 1: "Git replaces 1 ignored file with a tracked file." (waits for the approval of the user, 2026-12-22) |
+| G66 | <title without its question mark> and discard your changes? (title of the Skip and Abort confirmations when the review lists files) (waits for the approval of the user, 2026-12-22) |
+| G67 | Continue the cherry-pick? / Continue the rebase? / Continue the merge? / Continue the revert? (title of the Continue confirmation) (waits for the approval of the user, 2026-12-22) |
+| G68 | Skip is unavailable: Git names no commit at this stop. (waits for the approval of the user, 2026-12-22) |
+| G69 | The commit was skipped. Git stopped again at the next commit. (waits for the approval of the user, 2026-12-22) |
+| G70 | Git did not go on. It stopped at the same commit. (waits for the approval of the user, 2026-12-22) |
+| G71 | Git reported an error. Check the history. (waits for the approval of the user, 2026-12-22) |
+| G72 | Git did not return the branch to its old commit. Check the history. (waits for the approval of the user, 2026-12-22) |
+| G73 | HEAD moved outside Arbareto, so Git did not return the branch to its old commit. Check the history. (`abortEnd` `head-moved`) (waits for the approval of the user, 2026-12-22) |
+| G74 | Git reported an error, but no operation is in progress. Check the history. (`abortEnd` `no-operation-left`) (waits for the approval of the user, 2026-12-22) |
+| G75 | Git did not abort. / Git did not abort. Git's message: (without and with an output tail) (waits for the approval of the user, 2026-12-22) |
+| G76 | <action> is unavailable: Git lists more than Arbareto reads for its check. Finish the operation in a terminal. (`OUTPUT_LIMIT`) (waits for the approval of the user, 2026-12-22) |
+| G77 | <action> is unavailable: Arbareto cannot check the files of this repository. Finish the operation in a terminal. (`UNSUPPORTED_REPOSITORY`) (waits for the approval of the user, 2026-12-22) |
+| G78 | <action> is unavailable: there is no change to commit. (`nothing-to-commit`) (waits for the approval of the user, 2026-12-22) |
+| G79 | This commit makes no change. Select Skip commit to go on. (waits for the approval of the user, 2026-12-22) |
+| G80 | The cherry-pick stopped. Read the Git output, then select an action in the Notices band. If the commit makes no change, select Skip commit. (waits for the approval of the user, 2026-12-22) |
+| G81 | A selected commit comes after its descendant. Select the commits again. (waits for the approval of the user, 2026-12-22) |
+| G82 | These commits are too large for the check of the review. Select fewer commits. (waits for the approval of the user, 2026-12-22) |
+| G83 | Git replaces <n> ignored files with files of the picked commits. One commit: "of the picked commit". Revert: "of the reverted commit". Count of 1: "1 ignored file with a file". (waits for the approval of the user, 2026-12-22) |
+| G84 | Git would overwrite these untracked files: <paths>. Move or delete them first. (waits for the approval of the user, 2026-12-22) |
+| G85 | Select several commits, for Cherry-pick / Keep only the focused commit selected (rows of the keyboard shortcut list) (waits for the approval of the user, 2026-12-22) |
 
 ### D13 Mockup boards (arbareto-ux skill §4, "mockup needed")
 

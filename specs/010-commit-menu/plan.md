@@ -431,6 +431,7 @@ Cherry-pick and Revert:
 | `PICK_REASON.already-on-branch` | "<branch> already has this commit." |
 | `PICK_REASON.dirty-tree` | "Commit or stash your changes first. Git cherry-picks only onto a clean working tree." |
 | `NOT_MERGE` (Cherry-pick and Revert) | "This commit is no merge commit." |
+| `TOO_LARGE` (Cherry-pick and Revert, reason `limit`) | "This commit is too large for the check of the review." (waits for the approval of the user, 2026-12-22) |
 | `PICK_DONE` (new in spec) | "Cherry-picked <short ID> to <branch>." |
 | `PICK_STOPPED_CONFLICTS` | "The cherry-pick stopped with <n> conflicted files. Resolve them, then select Continue in the Notices band." |
 | `PICK_STOPPED_CONFLICTS.one` | "The cherry-pick stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band." |

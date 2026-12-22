@@ -89,6 +89,22 @@ describe("the height rule", () => {
         }
   });
 
+  test("the header row and the tab row of the height budget hold the menu bar and the tabs at each text size", () => {
+    for (const [density, line, header] of [["compact", 18, 40], ["comfortable", 20, 44]] as const)
+      for (const factor of [1, 1.5, 2.25])
+        for (const uiSize of [12, 20]) {
+          applyFonts({ ...DEFAULT_FONTS, uiSize });
+          const text = Math.max(line, 1.25 * uiSize) * factor;
+          const m = metrics(density, factor);
+          expect({ density, factor, uiSize, header: m.header, tabs: m.dockTabRow }).toEqual({ density, factor, uiSize, header: header - line + text, tabs: 32 - line + text });
+        }
+    const ui = (file: string) => readFileSync(join(import.meta.dir, "../../src/frontend/components/ui", file), "utf8");
+    expect(ui("tabs.tsx")).toContain("group-data-horizontal/tabs:h-[calc(32px+var(--grow))]");
+    expect(ui("menubar.tsx")).toContain("flex h-[calc(36px+var(--grow))]");
+    // The 1.625 line of the trigger is taller than the reserved row at 20 px and 225%.
+    expect(ui("menubar.tsx")).toContain("max-h-(--h-header)");
+  });
+
   test("the diff line of the height budget is the line that the diff draws", () => {
     expect(metrics("compact", 1).diffLine).toBe(20);
     applyFonts({ ...DEFAULT_FONTS, codeSize: 20 });

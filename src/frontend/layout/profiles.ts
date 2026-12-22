@@ -40,8 +40,8 @@ export function metrics(density: Density, textScale: number) {
   const stagedMin = bar + row;
   // One pane heading and one row: the smallest pane.
   const reducedPaneMin = bar + row;
-  // The `h-8` tab list of src/frontend/components/ui/tabs.tsx. The root font size stays 16 px at every text scale.
-  const dockTabRow = 32;
+  // The tab list of src/frontend/components/ui/tabs.tsx.
+  const dockTabRow = 32 + g;
   const diffLine = diffLineHeight(textScale);
   return {
     header: (c ? 40 : 44) + g,

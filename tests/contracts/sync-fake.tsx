@@ -156,6 +156,8 @@ export function createSyncBridge(world: World) {
     readWorkspace: () => succeeded(snapshot(world)),
     readRefs: () => succeeded(refList(world)),
     readTracking: () => succeeded(trackingList(world)),
+    // Feature 020 contract Δ7: the commit menu reads it at each open.
+    readFixupTarget: () => succeeded({ contained: true }),
     readSyncSettings: () => succeeded(settings(world.defaultPullAction)),
     openHistory: (args) => history(world, "openHistory", args),
     loadHistory: (args) => history(world, "loadHistory", args),

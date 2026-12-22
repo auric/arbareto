@@ -110,7 +110,7 @@ import { RECONCILING_REASON } from "../components/running-tooltip";
 import { IntegratePanel, type IntegrateRequest } from "../integrate/IntegratePanel";
 import { ResolveView } from "../resolve/ResolveView";
 import { Segmented } from "../components/segmented";
-import { createIgnoreEditor, createWorkbench, type IgnoreEditor as IgnoreStore, type IgnoreTarget, type Parent, type View, type Workbench as WorkbenchStore } from "../state/workbench";
+import { createIgnoreEditor, createWorkbench, type FixupTarget, type IgnoreEditor as IgnoreStore, type IgnoreTarget, type Parent, type View, type Workbench as WorkbenchStore } from "../state/workbench";
 import { BranchButton } from "../branches/BranchButton";
 import { useWorktreeActions } from "../worktrees/WorktreeActions";
 import { WorktreeButton } from "../worktrees/WorktreeButton";
@@ -146,6 +146,7 @@ export type WorkbenchBridge = RequestBridge &
     | "readCommitIdentity"
     | "readEarlierMessages"
     | "readCommitTemplate"
+    | "readFixupTarget"
     | "approveTrust"
     | "revokeTrust"
     | "getEnvironment"
@@ -1430,6 +1431,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const helpTrigger = useRef<HTMLButtonElement>(null);
   const stepRef = useRef<((direction: "next" | "previous") => void) | null>(null);
   const messageField = useRef<HTMLTextAreaElement | null>(null);
+  const commitButton = useRef<HTMLButtonElement | null>(null);
   const commitPanelRef = useRef<HTMLDivElement>(null);
   const comparisonPane = useRef<HTMLDivElement>(null);
   const statusRegion = useRef<StatusRegionHandle>(null);
@@ -2360,6 +2362,20 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     workbench: store,
     branches,
     stashGroup: stashActions.historyGroup,
+    fixup: {
+      read: (oid) => {
+        const target = requests.target();
+        return target === null ? null : bridge.readFixupTarget(target, { oid });
+      },
+      operationState,
+      amendEdited: commitState.amend !== null && commitState.amend.text !== commitState.amend.message,
+      subjectOf: (oid) => {
+        const at = historyView.getState().selection?.index ?? null;
+        const row = at === null ? undefined : historyView.row(at);
+        return row?.oid === oid ? (row.subject ?? "") : "";
+      },
+      onTarget: openFixup,
+    },
     bisect: { fact: workspace?.bisect ?? null, state: state.bisect, reading: state.bisectReading, trackedChanges, operationState },
     findInFiles: (oid) => {
       const viewId = historyView.getState().view?.viewId;
@@ -2791,11 +2807,12 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             onOperation={onCommitOperation}
             onEnded={(response) => onEnded("commit", response)}
             fieldRef={messageField}
+            commitRef={commitButton}
             onPush={() => sync.run({ action: "push" })}
             pushReason={commitPushReason}
             operationState={workspace?.operationState}
             amend={{ value: commitState.amend, onChange: (amend) => store.setCommitView(viewKey, { amend }) }}
-            session={{ value: commitState, onChange: (key, patch) => store.setCommitView(key, patch) }}
+            session={{ value: commitState, read: store.commitView, onChange: (key, patch) => store.setCommitView(key, patch), choose: store.choose }}
             spelling={spelling}
           />
         </div>
@@ -2813,16 +2830,24 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     if (active?.closest('[data-view="commit"]') && !active.closest("[hidden]")) return;
     (sections.current?.querySelector<HTMLElement>('[data-file-tree="changes"] [role="treeitem"][tabindex="0"]') ?? filesFilterRef.current)?.focus();
   };
-  const commitEntryPending = useRef(false);
+  const commitEntryPending = useRef<(() => void) | null>(null);
   const openCommitView = () => {
     if (inCommitView) return focusCommitEntry();
-    commitEntryPending.current = true;
+    commitEntryPending.current = focusCommitEntry;
     store.setView(viewKey, "commit");
   };
+  // Feature 020 plan.md D8 "Focus": the message editor for a squash, Commit for a fixup. The push panel would hide the commit workspace.
+  function openFixup(fixup: FixupTarget) {
+    store.setCommitView(viewKey, { fixup, amend: null, notice: null });
+    sync.closePanel();
+    commitEntryPending.current = () => (fixup.kind === "squash" ? messageField : commitButton).current?.focus();
+    store.setView(viewKey, "commit");
+  }
   useLayoutEffect(() => {
-    if (!commitEntryPending.current || !inCommitView) return;
-    commitEntryPending.current = false;
-    focusCommitEntry();
+    if (commitEntryPending.current === null || !inCommitView) return;
+    const focus = commitEntryPending.current;
+    commitEntryPending.current = null;
+    focus();
   });
   // Feature 004 spec FR-106: the first Conflicted row in tree order gets the selection, its resolve view, and the focus.
   // From History, the focus effect above moves the focus after the view switch.

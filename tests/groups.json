@@ -106,6 +106,7 @@
     "tests/contracts/commit-earlier-messages.test.tsx",
     "tests/contracts/commit-menu.test.tsx",
     "tests/contracts/commit-and-push.test.tsx",
+    "tests/contracts/commit-fixup.test.tsx",
     "tests/contracts/commit-options-schema.test.ts",
     "tests/contracts/commit-options-session.test.tsx",
     "tests/contracts/commit-signoff.test.tsx",

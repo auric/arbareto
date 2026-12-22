@@ -194,6 +194,8 @@ describe("R in the History commit diff (FR-006)", () => {
     await settle();
     await act(async () => calls.find((c) => c.operation === "readCommitFile")!.resolve(succeeded({ changesId, fileId: 0, patchId: fixtureId(0x8a1), facts: {}, binary: false, patch: Buffer.from("diff --git a/login.ts b/login.ts\n--- a/login.ts\n+++ b/login.ts\n@@ -1 +1 @@\n-a\n+b\n").toString("base64"), completeness: { state: "complete" } }) as BridgeResponse));
     await settle();
+    // The diff body waits for the lazy worker pool. R acts on the patch, also before the lazy diff view shows.
+    for (let i = 0; i < 40 && host.querySelector('[data-slot="history-diff"] [data-slot="diff-body"]') === null; i++) await settle();
     const body = host.querySelector<HTMLElement>('[data-slot="history-diff"] [data-slot="diff-body"]')!;
     expect(body).not.toBeNull();
     await act(async () => body.focus());

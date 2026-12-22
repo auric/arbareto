@@ -61,6 +61,8 @@ export async function shownDiff(module: WorkbenchModule, { category = "unstaged"
 
 /** Selects lines through the Pierre callback. */
 export async function selectLines(range: unknown) {
+  // The diff view loads lazily.
+  for (let i = 0; i < 40 && pierre.onLines === null; i++) await settle();
   await act(async () => pierre.onLines!(range));
   await settle();
 }

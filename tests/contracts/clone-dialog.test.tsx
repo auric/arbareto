@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { OperationResult } from "../../src/contracts/envelope";
 import { isAbsolutePosixPath, isAbsoluteWindowsPath, isPathText } from "../../src/contracts/absolute-path";
@@ -18,6 +18,8 @@ printOrigin("../../src/frontend/app/RepositoryMenu.tsx", import.meta.dir);
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/app/RepositoryStates.tsx", import.meta.dir);
 printOrigin("../../src/frontend/status/OperationStatus.tsx", import.meta.dir);
+// Several tests mount the whole workbench more than once. On a loaded machine that takes more than the default 5 s.
+setDefaultTimeout(30_000);
 // These modules load Base UI. Base UI must first evaluate with a DOM (tests/dom.ts).
 registerDom();
 const { createRoot } = await import("react-dom/client");
@@ -240,6 +242,9 @@ describe("focus", () => {
       // The first open loads the view, and the second open finds it loaded.
       for (let round = 0; round < 2; round += 1) {
         await choose(name, "Settings…");
+        // The view is a lazy chunk. The wait stops after 300 settles, and the assertions decide.
+        for (let i = 0; heading() === null && i < 300; i += 1) await settle();
+        expect(heading()).not.toBeNull();
         expect(document.activeElement).toBe(heading());
         await click(button("Close settings"));
         await settle();

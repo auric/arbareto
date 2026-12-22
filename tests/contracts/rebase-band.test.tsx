@@ -73,14 +73,20 @@ describe("Skip tells the truth at each stop", () => {
   const TOKEN = fixtureId(0x2021);
   const cases: [Facts | undefined, tooltip: string, title: string, body: string, button: string][] = [
     [facts({ kind: "conflict" }), "Skip leaves the current commit out of the rebased branch.", "Skip this commit?", `Skip leaves commit ${SHORT} out of the rebased branch.`, "Skip commit"],
-    [facts({ kind: "edit" }), "Skip keeps the current commit and discards the later changes of this step.", "Skip this step?", `Commit ${SHORT} stays in the rebased branch.`, "Skip step"],
+    [facts({ kind: "edit", kept: true }), "Skip keeps the current commit and discards the later changes of this step.", "Skip this step?", `Commit ${SHORT} stays in the rebased branch.`, "Skip step"],
+    // The user split the commit with `git reset HEAD^`.
+    [facts({ kind: "edit", kept: false }), "Skip can leave the current commit out of the rebased branch.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
+    [facts({ kind: "edit" }), "Skip can leave the current commit out of the rebased branch.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
+    // The user made a conflict at an Edit stop.
+    [facts({ kind: "conflict", kept: true }), "Skip keeps the current commit and discards the later changes of this step.", "Skip this step?", `Commit ${SHORT} stays in the rebased branch.`, "Skip step"],
+    [facts({ kind: "conflict", kept: false }), "Skip can leave the current commit out of the rebased branch.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
     [facts(), "Skip can leave the current commit out of the rebased branch.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
     // A failed fact read leaves the facts out, and other facts can name another stop.
     [undefined, "Skip can leave the current commit out of the rebased branch.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
-    [facts({ kind: "edit", stopped: { oid: oid(0xdef), title: "Other" } }), "Skip keeps the current commit and discards the later changes of this step.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
+    [facts({ kind: "edit", kept: true, stopped: { oid: oid(0xdef), title: "Other" } }), "Skip keeps the current commit and discards the later changes of this step.", "Skip this step?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
   ];
   for (const [stop, tooltip, title, body, name] of cases) {
-    test(`${stop?.kind ?? "no facts"} ${stop?.stopped?.title ?? ""}`, async () => {
+    test(`${stop?.kind ?? "no facts"}, kept ${stop?.kept} ${stop?.stopped?.title ?? ""}`, async () => {
       const { w } = stopped(stop);
       w.answers.reviewSync = () => succeeded({ action: "skip", plan: { remotes: [], operationState: "rebasing", skippedCommit: { objectId: S, subject: "Add login" } }, syncReviewToken: TOKEN });
       w.answers.sync = undefined;
@@ -124,12 +130,13 @@ describe("Continue (FR-044)", () => {
   });
 
   test("Skip at each rebase stop keeps its own sentence, and names the discarded files", async () => {
-    for (const [kind, title, body, confirm] of [
-      ["conflict", "Skip this commit and discard your changes?", `Skip leaves commit ${SHORT} out of the rebased branch.`, "Skip commit"],
-      ["edit", "Skip this step and discard your changes?", `Commit ${SHORT} stays in the rebased branch.`, "Skip step"],
-      ["stopped", "Skip this step and discard your changes?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
+    for (const [stop, title, body, confirm] of [
+      [{ kind: "conflict" }, "Skip this commit and discard your changes?", `Skip leaves commit ${SHORT} out of the rebased branch.`, "Skip commit"],
+      [{ kind: "edit", kept: true }, "Skip this step and discard your changes?", `Commit ${SHORT} stays in the rebased branch.`, "Skip step"],
+      [{ kind: "edit", kept: false }, "Skip this step and discard your changes?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
+      [{ kind: "stopped" }, "Skip this step and discard your changes?", `Skip can leave commit ${SHORT} out of the rebased branch.`, "Skip step"],
     ] as const) {
-      const double = await mountWorkbench(workbench, stopped(facts({ kind })).w);
+      const double = await mountWorkbench(workbench, stopped(facts(stop)).w);
       await click(button("Skip…", row()));
       await answer(double.pending("reviewSync"), succeeded({ action: "skip", plan: { remotes: [], operationState: "rebasing", skippedCommit: { objectId: S, subject: "Add\u202e login" }, discards: { count: 2, paths: ["a.txt"] } }, syncReviewToken: fixtureId(0x2022) }));
       const d = document.querySelector<HTMLElement>('[role="dialog"]')!;

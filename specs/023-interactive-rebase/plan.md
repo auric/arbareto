@@ -111,7 +111,7 @@ tests/              contracts/rebase-*.test.ts(x), git/interactive-rebase-*.test
 - `reviewWorkbench` gains the action `interactive-rebase` {base, digest, rows: {oid, action}[], messages: {oid, text}[], rebaseMerges, confirmPublished}. `action` is one of `pick`, `reword`, `edit`, `squash`, `fixup`, `fixup-c`, `drop`. `text` is a `CommitMessage` (`COMMIT_MESSAGE_BYTES`, `limits.ts:18`) without NUL.
 - `WORKBENCH_ACTIONS` (`channel.ts:979`) and `WORKBENCH_STARTED_ACTIONS` gain `interactive-rebase`. The phase `interactive-rebase` has no counter.
 - `reviewSync` and `sync` keep `continue`, `skip`, and `abort`. New `SYNC_UNAVAILABLE` reasons: `rebase-plan-missing`, `unstaged-changes`.
-- `readWorkspace` gains `rebase` (only while the state is `rebasing`): {kind: `conflict` or `edit` or `stopped`, stopped: {oid, title} or null, step: {n, m} or null, own: boolean, planPresent: boolean, branch?: a full `refs/heads/` name}. `branch` comes from `head-name`. It is absent for a detached start and for a name that is not valid.
+- `readWorkspace` gains `rebase` (only while the state is `rebasing`): {kind: `conflict` or `edit` or `stopped`, stopped: {oid, title} or null, step: {n, m} or null, own: boolean, planPresent: boolean, kept?: boolean, branch?: a full `refs/heads/` name}. `branch` comes from `head-name`. It is absent for a detached start and for a name that is not valid.
 - Run results: {outcome: `done`, oldTip, newTip}, {outcome: `unchanged`, tip}, {outcome: `stopped`, rebase, tail}, {outcome: `not-started`, tail}, or `STALE_REVIEW` reason `range-changed` (D8).
 - New bounds in `limits.ts`: `INTERACTIVE_REBASE_COMMITS` = 1,000; `REBASE_RANGE_BYTES` = 4 MiB (the encoded range result); `REBASE_STATE_LINE_BYTES` = 1 KiB (`head-name`, `onto`, `orig-head`, `amend`, `msgnum`, `end`, marker); `done` and the backup use `SYNC_REBASE_TODO_BYTES` (`limits.ts:146`); `REBASE_PLAN_BYTES` = 8 MiB (all plan files).
 
@@ -213,6 +213,7 @@ Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 | every other state while rebasing | `stopped` (gap G1, G3) |
 
 - Stopped commit: `show-ref --exists REBASE_HEAD` exit 0, then the 003 `rebaseHead` read (`sync-review.ts:353`) for ID and title. Exit 2 gives none.
+- `kept`: present only when the last command of `done` is `edit` or `e` and `rebase-merge/amend` exists, also with `u` records. True when the bytes of `amend` equal the detached `HEAD` file. `git rebase --skip` resets to HEAD, so the commit then stays. False after a changed HEAD, for example a split by `git reset HEAD^`, and for an unreadable file. Skip then states that it can leave the commit out.
 - No separate reword stop exists (approved 2026-12-11). A hook failure at a Reword step gives `stopped`.
 - Step: `msgnum` and `end` each hold decimal digits then LF, with `n` ≤ `m`. Otherwise no step.
 - The last `done` command uses the research R4 grammar: leading spaces and tabs dropped, a final CR dropped, first word up to a space, tab, or end.

@@ -139,6 +139,18 @@ async function stoppedOf(ctx: ObserveContext, cache: StoppedCache): Promise<Fact
   return { value: cache.last };
 }
 
+// Git sequencer.c writes HEAD to `amend` at an Edit stop, and `git rebase --skip` resets to HEAD. So an equal HEAD still holds the commit.
+// Undefined: no Edit stop. An unreadable file gives no proof, so false. During a rebase, the detached `HEAD` file holds its object ID, then LF.
+async function keptOf(dir: string, gitDirectory: string, read: typeof readBounded): Promise<boolean | undefined> {
+  const amend = await read(join(dir, "amend"), REBASE_STATE_LINE_BYTES);
+  if (amend === null) return undefined;
+  const done = await read(join(dir, "done"), SYNC_REBASE_TODO_BYTES);
+  const command = done instanceof Uint8Array ? lastCommand(done) : null;
+  if (done !== "unreadable" && command !== "edit" && command !== "e") return undefined;
+  const head = await read(join(gitDirectory, "HEAD"), REBASE_STATE_LINE_BYTES);
+  return amend instanceof Uint8Array && done instanceof Uint8Array && head instanceof Uint8Array && Buffer.compare(amend, head) === 0;
+}
+
 // The stop facts of a known kind. `dir` is the absolute `rebase-merge` path. `cache` holds the last stopped commit of the workspace.
 // `partial`: a file was unreadable, so a fact can hold its default. An absent file is a fact.
 export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind, plans: string | undefined, cache: StoppedCache = { last: null }): Promise<Fact<RebaseFacts & { planId: string | null }> & { partial?: boolean }> {
@@ -157,7 +169,8 @@ export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind
   const planId = own.value;
   const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace, tracked)) !== null;
   const branch = await branchOf(dir, tracked);
-  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(branch === undefined ? {} : { branch }) }, partial };
+  const kept = await keptOf(dir, ctx.workspace.gitDirectory, tracked);
+  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(kept === undefined ? {} : { kept }), ...(branch === undefined ? {} : { branch }) }, partial };
 }
 
 // Plan.md D5 "Removal" at service start: a plan stays only while its worktree holds a marker with its ID. Only UUID-named children of `plans` go.

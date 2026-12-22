@@ -88,7 +88,7 @@ Every file and the total are bounded (`REBASE_PLAN_BYTES`). The plan ID is a low
 
 ## 7. Workspace rebase facts (`readWorkspace`)
 
-`rebase` (only while the state is `rebasing`): {kind, stopped: {oid, title} or null, step: {n, m} or null, own, planPresent, branch?}. `branch` is the full name of the branch that the rebase moves (`head-name`). It is absent for a detached start, and for an absent, unreadable, or invalid `head-name`. Facts: plan.md D8.
+`rebase` (only while the state is `rebasing`): {kind, stopped: {oid, title} or null, step: {n, m} or null, own, planPresent, kept?, branch?}. `branch` is the full name of the branch that the rebase moves (`head-name`). It is absent for a detached start, and for an absent, unreadable, or invalid `head-name`. `kept` tells whether Skip surely keeps the stopped commit. Facts: plan.md D8.
 
 ## 8. Run result
 

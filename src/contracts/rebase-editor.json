@@ -108,6 +108,7 @@
     "  hex \"$c\" || exit 0",
     "  [ -f \"$plan/messages/$c\" ] || exit 0",
     "  copy \"$plan/messages/$c\" \"$target\" || exit 6",
+    "  printf '%s\\n' \"$c\" >> \"$plan/offered\"",
     "  exit 0",
     "  ;;",
     "esac",

@@ -1462,6 +1462,8 @@ export const WorkspaceLocation = z
 
 // Contract §3 `readWorkspace` with a retained snapshot: the summary, `entryCount`, the first page, and the cursor of the next page or null.
 // A `retained` result holds no page: `entries` is empty and `cursor` is null.
+// Feature 023 data-model §7 and §8: the plan rows whose reviewed message has no proof of delivery, by their old commit IDs. Absent: no such row.
+const MessagesMaybeMissing = z.array(ObjectId).min(1).max(limits.INTERACTIVE_REBASE_COMMITS).optional();
 // Feature 023 data-model §7 and plan.md D8: the stop facts while the state is `rebasing`. `step` holds `msgnum` and `end`.
 export const RebaseFacts = z
   .strictObject({
@@ -1478,8 +1480,9 @@ export const RebaseFacts = z
     kept: z.boolean().optional(),
     // The branch that the rebase moves, from `head-name`. Absent: the rebase started detached, or the file gives no valid name.
     branch: LocalRef.optional(),
+    messagesMaybeMissing: MessagesMaybeMissing,
   })
-  .refine((r) => r.own || !r.planPresent)
+  .refine((r) => (r.own || !r.planPresent) && (r.planPresent || r.messagesMaybeMissing === undefined))
   .meta({ title: "RebaseFacts" });
 export const WorkspaceSnapshot = z
   .strictObject({
@@ -2100,14 +2103,16 @@ const rebaseOutcome = {
   tip: ObjectId.optional(),
   rebase: RebaseFacts.optional(),
   outputTail: OutputTail.optional(),
+  messagesMaybeMissing: MessagesMaybeMissing,
 };
-type RebaseOutcomeFields = { outcome?: string; oldTip?: string; newTip?: string; tip?: string; rebase?: unknown; outputTail?: string };
+type RebaseOutcomeFields = { outcome?: string; oldTip?: string; newTip?: string; tip?: string; rebase?: unknown; outputTail?: string; messagesMaybeMissing?: string[] };
 const rebaseOutcomeFits = (r: RebaseOutcomeFields): boolean =>
   (r.outcome === "done") === (r.oldTip !== undefined && r.newTip !== undefined) &&
   (r.outcome === "done" || (r.oldTip === undefined && r.newTip === undefined)) &&
   (r.outcome === "unchanged") === (r.tip !== undefined) &&
   (r.outcome === "stopped") === (r.rebase !== undefined) &&
-  (r.outputTail === undefined || r.outcome === "stopped" || r.outcome === "not-started");
+  (r.outputTail === undefined || r.outcome === "stopped" || r.outcome === "not-started") &&
+  (r.messagesMaybeMissing === undefined || r.outcome === "done" || r.outcome === "unchanged");
 // Data-model §4 to §8: the parts of the action. The response state holds the outcome.
 // Feature 023 plan.md D8: Continue and Skip of an own rebase give `outcome` and its fields in place of `integration`.
 export const SyncResult = z

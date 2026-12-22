@@ -15,8 +15,8 @@ import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, 
 import type { Head, OperationState } from "./snapshot";
 import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, quitArgs, rebaseArgs, rewordArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
-import { noteReword, rebaseFacts, removePlan, rewordWaits, type PlanMeta, type RebaseFacts } from "./rebase-state";
-import { copyRefs, gitPathExists, indexState, listRefs, refKey, sequencerMarker, stopCommit, todoFacts, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
+import { missingMessages, notedReword, noteReword, openOffers, rebaseFacts, removePlan, runningPlans, settleOffers, type PlanMeta, type RebaseFacts } from "./rebase-state";
+import { copyRefs, gitPathExists, gitPathOf, indexState, listRefs, refKey, sequencerMarker, stopCommit, todoFacts, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
 import { ancestorArgs, mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
 import type { ConfigEntry } from "./trust";
@@ -354,13 +354,20 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const run = (argv: string[]) => s.step(argv, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan?.id);
   const ends: StepEnd[] = [];
   // Feature 023 plan.md D9: Git's own `--continue` drops the typed message of a Reword whose amend failed. While HEAD does not move, the message is not delivered.
-  const noted = action === "continue" && b.plan !== undefined && ctx.rebasePlans !== undefined && "oid" in b.head ? await rewordWaits(ctx, ctx.rebasePlans, b.plan.id, b.head.oid) : { value: false };
+  // Skip drops the row of a Reword without a commit.
+  const noted = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined && "oid" in b.head ? await notedReword(ctx, ctx.rebasePlans, b.plan.id, b.head.oid, action === "continue" ? "reword" : "uncommitted") : { value: null };
   if (!("value" in noted)) return s.refuse(noted);
-  let waits = noted.value;
+  let waits = action === "continue" && noted.value !== null;
+  const opened = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined ? await openOffers(ctx.rebasePlans, b.plan.id, action === "skip" ? noted.value : null) : { value: null };
+  if (!("value" in opened)) return s.refuse(opened);
   if (waits) {
     ends.push(await run(rewordArgs()));
     const head = await settled(q.signal, captureHead(q.runner, q)).then(headFact);
     waits = ctx.signal.aborted || !("value" in head) || Bun.deepEquals(head.value, b.head, true) || typeof ends[0]!.exit?.exitCode !== "number";
+    if (!waits) {
+      await settleOffers(ctx.rebasePlans!, b.plan!.id, null);
+      await openOffers(ctx.rebasePlans!, b.plan!.id);
+    }
   }
   if (!waits) ends.push(await run(args));
   const end = ends.at(-1)!;
@@ -412,13 +419,12 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   return s.finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, result);
 }
 
-type OwnOutcome = { outcome: "done"; oldTip: string; newTip: string } | { outcome: "unchanged"; tip: string } | { outcome: "stopped"; rebase: RebaseFacts; outputTail?: string };
+type Missing = { messagesMaybeMissing?: string[] };
+type OwnOutcome = ({ outcome: "done"; oldTip: string; newTip: string } & Missing) | ({ outcome: "unchanged"; tip: string } & Missing) | { outcome: "stopped"; rebase: RebaseFacts; outputTail?: string };
 
 // Plan.md D8 "Continue and Skip of an own rebase". The first row that matches decides. The old tip comes from the plan `meta.json`.
 async function ownOutcome(q: ObserveContext, b: SyncBinding, plan: PlanMeta & { id: string }, o: Observed, plans: string | undefined, end: StepEnd): Promise<Fact<OwnOutcome>> {
   if (o.state === "rebasing") {
-    const facts = await rebaseFacts(q, o.index.unmerged, plans);
-    if (!("value" in facts)) return facts;
     const todo = await todoFacts(q, "rebase-merge/git-rebase-todo");
     if (!("value" in todo)) return todo;
     // An equal todo is the stop from before this run, which its own run noted.
@@ -426,15 +432,23 @@ async function ownOutcome(q: ObserveContext, b: SyncBinding, plan: PlanMeta & { 
       const noted = await noteReword(q, plans, plan.id, o.head.oid);
       if (!("value" in noted)) return noted;
     }
+    const dir = await gitPathOf(q, "rebase-merge");
+    if (!("value" in dir)) return dir;
+    if (plans !== undefined) await settleOffers(plans, plan.id, dir.value);
+    const facts = await rebaseFacts(q, o.index.unmerged, plans, "oid" in o.head ? o.head.oid : null);
+    if (!("value" in facts)) return facts;
     const { planId: _id, ...rebase } = facts.value;
     return { value: { outcome: "stopped", rebase, ...(end.outputTail === "" ? {} : { outputTail: end.outputTail }) } };
   }
   const tip = o.refs.oids.get(refKey(plan.branch));
   if (o.state !== "normal" || tip === undefined) return { code: "GIT_FAILED" };
-  return { value: tip === plan.oldTip ? { outcome: "unchanged", tip } : { outcome: "done", oldTip: plan.oldTip, newTip: tip } };
+  if (plans !== undefined) await settleOffers(plans, plan.id, null);
+  const missing = plans === undefined ? { value: {} } : await missingMessages(plans, plan.id, null, null);
+  if (!("value" in missing)) return missing;
+  return { value: { ...(tip === plan.oldTip ? { outcome: "unchanged", tip } : { outcome: "done", oldTip: plan.oldTip, newTip: tip }), ...missing.value } };
 }
 
 export function runIntegration(s: SyncSteps): Promise<void> {
   const action = s.binding.payload.action;
-  return action === "pull" || action === "integrate" ? runPull(s) : runConflictAction(s);
+  return action === "pull" || action === "integrate" ? runPull(s) : runConflictAction(s).finally(() => runningPlans.delete(s.binding.plan?.id ?? ""));
 }

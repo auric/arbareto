@@ -152,9 +152,9 @@ Order and process count, all under the `reads` gate with `--no-lazy-fetch --no-o
 
 - A plan is a folder named by a new UUID (the plan ID) under `rebase-plans/` of the service launch directory. For WSL, the folder lies in the distro under `${XDG_STATE_HOME:-$HOME/.local/state}/arbareto/rebase-plans/` and the `wslFiles` mode `rebasePlan` writes it (D11). The folder has mode 0700 in WSL. On Windows it inherits the per-user ACL of the launch directory.
 - Files (data-model §4): `editor.sh` (the shell writes it from its embedded copy of `src/contracts/rebase-editor.json`, D13), `id`, `expect` (three lines: `refs/heads/<branch>`, the base ID, the HEAD ID), `rebase-dir` (the absolute `rebase-merge` path from `rev-parse --path-format=absolute --git-path rebase-merge`), `todo` (linear mode) or `commands/<id>` files (Rebase merges mode), and `messages/<id>` files. The program writes `result`.
-- The service keeps `meta.json` in the Windows store for every plan: the plan ID, the worktree Git directory, the branch, the base, the old tip, the rows, the WSL folder when it applies, and the creation time.
+- The service keeps `meta.json` in the Windows store for every plan: the plan ID, the worktree Git directory, the branch, the base, the old tip, the rows, the WSL folder when it applies, the service process ID, and the creation time. It writes this file first.
 - Marker: the program writes the plan ID into `rebase-merge/arbareto-plan` before it writes the todo. Git removes it with the directory at the end, at Abort, and at Quit (research R12). So "own rebase" is exact: the marker exists and names a plan.
-- Removal: after a fresh read shows no `rebase-merge` for the worktree of a plan, and no mutation of that repository runs (001 busy rule), the service removes the plan. The service also removes, at start, each plan whose worktree has no marker with its ID.
+- Removal: after a fresh read shows no `rebase-merge` for the worktree of a plan, and no mutation of that repository runs (001 busy rule), the service removes the plan. At start, the service also removes a plan when its worktree Git directory exists and holds no marker with its ID. A plan stays when its service process lives. It also stays when `meta.json` or the Git directory is missing or unreadable, for example on an absent drive. So no limit bounds the plans of deleted repositories. Each plan holds at most `REBASE_PLAN_BYTES`.
 - A missing plan for an existing marker refuses Continue and Skip (`rebase-plan-missing`). The app never falls back to `GIT_EDITOR=:` for its own rebase.
 
 ### D6 The rebase editor program (FR-031 to FR-034)
@@ -225,6 +225,7 @@ Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 - Marker read (D5). Own and plan present: bind the plan ID; the run uses the `rebase` policy with that plan. Abort binds it too, so the plan goes when the rebase ends. Own and plan missing: Continue and Skip refuse `rebase-plan-missing`. Not own: unchanged (`integrate` policy, `GIT_EDITOR=:`). "Plan present" also needs `meta.json` to name the worktree Git directory.
 - Continue pre-check for every rebase: a `1` or `2` record with a worktree column other than `.` in `status --porcelain=v2 -z --untracked-files=no --ignore-submodules=all` refuses `unstaged-changes`. This is Git's own `has_unstaged_changes(r, 1)` rule (research R8).
 - The exec rule, the todo digest, the `REBASE_HEAD` Skip confirmation, and the Abort confirmation stay (003 D7).
+- Typed message after a failed amend: a Reword first makes its commit, then amends it with the hooks. When the amend fails, for example by `pre-commit`, Git's own `--continue` keeps the old message. Right after the run that reached the stop, the last `done` line is a Reword, `stopped-sha` holds its ID, and MERGE_MSG is absent. Then the service writes the HEAD ID and the ID of that row to the plan file `reword`. While HEAD and the stopped row are the same, Continue first runs `commit --amend --edit --allow-empty` under the `rebase` policy, so the program delivers the message. A staged fix goes into the same commit. When HEAD does not move, no `rebase --continue` runs, and the result is `stopped` with the output tail.
 - After each action, D8 decides the result.
 
 ### D10 Edit-stop staging (FR-043)
@@ -258,7 +259,8 @@ Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 - Policy fit (`process_requests.rs:2980`): `rebase` serves only the started kind `workbench` with action `interactive-rebase` and the started kind `sync`.
 - Every other policy removes `ARBARETO_REBASE_PLAN` (`env_sanitize.rs`).
 - `wsl.rs`: the wrapper argument `plan` (validated as an absolute Linux path under the distro plan root with a UUID name) and the two `wslFiles` modes.
-- `ipc.rs`, `lib.rs`: the `readRebaseRange` allow-list entry and command. `schema.rs` test lists. `dialogs.rs`: the trust sentence for `interactive-rebase` names the hooks pre-rebase, post-checkout, pre-commit, prepare-commit-msg, commit-msg, post-commit, post-rewrite, and reference-transaction.
+- `ipc.rs`, `lib.rs`: the `readRebaseRange` allow-list entry and command. `schema.rs` test lists. `dialogs.rs`: the trust sentence for `interactive-rebase` names the hooks pre-rebase, post-checkout, pre-commit, prepare-commit-msg, commit-msg, post-commit, post-rewrite, reference-transaction, and post-index-change.
+- Apply backend (`builtin/am.c`): it runs applypatch-msg, pre-applypatch, and post-applypatch, which no trust class lists. Continue and Skip need the approval of these hooks when `rebase-apply` exists. A pull or an integration without the mode `merge` needs it when `rebase.backend` is `apply`. The 004 Rebase refuses that backend. `git am` in progress gives the state `unknown`, which offers no action.
 
 ### D14 Earlier spec lines and docs
 

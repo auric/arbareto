@@ -13,10 +13,10 @@ import { captureHead } from "./history";
 import { HEADER_BYTES, parseCommitObjects } from "./history-parser";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import type { Head, OperationState } from "./snapshot";
-import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, rebaseArgs, skipArgs, type IntegrationKind } from "./sync-commands";
+import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, rebaseArgs, rewordArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
-import { rebaseFacts, removePlan, type PlanMeta, type RebaseFacts } from "./rebase-state";
-import { copyRefs, gitPathExists, indexState, listRefs, refKey, type IndexState, type RefListing, type SyncBinding } from "./sync-review";
+import { noteReword, rebaseFacts, removePlan, rewordWaits, type PlanMeta, type RebaseFacts } from "./rebase-state";
+import { copyRefs, gitPathExists, indexState, listRefs, rebaseTodo, refKey, type IndexState, type RefListing, type SyncBinding } from "./sync-review";
 import { mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
 import type { ConfigEntry } from "./trust";
@@ -339,17 +339,29 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const args = action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
   const phase: StepPhase = action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
   const remedy = stepRemedy(s, args);
-  const end = await s.step(args, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan?.id);
+  const run = (argv: string[]) => s.step(argv, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan?.id);
+  const ends: StepEnd[] = [];
+  // Feature 023 plan.md D9: Git's own `--continue` drops the typed message of a Reword whose amend failed. While HEAD does not move, the message is not delivered.
+  const noted = action === "continue" && b.plan !== undefined && ctx.rebasePlans !== undefined && "oid" in b.head ? await rewordWaits(ctx, ctx.rebasePlans, b.plan.id, b.head.oid) : { value: false };
+  if (!("value" in noted)) return s.refuse(noted);
+  let waits = noted.value;
+  if (waits) {
+    ends.push(await run(rewordArgs()));
+    const head = await settled(q.signal, captureHead(q.runner, q)).then(headFact);
+    waits = ctx.signal.aborted || !("value" in head) || Bun.deepEquals(head.value, b.head, true) || typeof ends[0]!.exit?.exitCode !== "number";
+  }
+  if (!waits) ends.push(await run(args));
+  const end = ends.at(-1)!;
 
   const canceled = s.enter(end.exit?.deadline !== undefined);
-  if (!(await s.processEnded([end]))) return s.unknown({ code: "GIT_FAILED" }, { action });
+  if (!(await s.processEnded(ends))) return s.unknown({ code: "GIT_FAILED" }, { action });
   const killed = end.exit === null || end.exit.exitCode === null;
   const read = await observe(q, killed);
   if (!("value" in read)) return s.unknown(read, { action });
   const o = read.value;
   const plans = ctx.rebasePlans;
   // Feature 023 plan.md D8: Continue and Skip of an own rebase give the 023 outcome in place of `integration`.
-  const own = b.plan !== undefined && action !== "abort" ? await ownOutcome(q, b.plan, o, plans, end) : null;
+  const own = b.plan !== undefined && action !== "abort" ? await ownOutcome(q, b, b.plan, o, plans, end) : null;
   // Feature 023 plan.md D5 "Removal": the rebase of the plan ended, and this operation holds the repository. An `unknown` state keeps the plan.
   if (b.plan !== undefined && plans !== undefined && o.state === "normal") await removePlan(plans, b.plan.id);
   if (own !== null && !("value" in own)) return s.unknown(own, { action });
@@ -372,10 +384,17 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
 type OwnOutcome = { outcome: "done"; oldTip: string; newTip: string } | { outcome: "unchanged"; tip: string } | { outcome: "stopped"; rebase: RebaseFacts; outputTail?: string };
 
 // Plan.md D8 "Continue and Skip of an own rebase". The first row that matches decides. The old tip comes from the plan `meta.json`.
-async function ownOutcome(q: ObserveContext, plan: PlanMeta, o: Observed, plans: string | undefined, end: StepEnd): Promise<Fact<OwnOutcome>> {
+async function ownOutcome(q: ObserveContext, b: SyncBinding, plan: PlanMeta & { id: string }, o: Observed, plans: string | undefined, end: StepEnd): Promise<Fact<OwnOutcome>> {
   if (o.state === "rebasing") {
     const facts = await rebaseFacts(q, o.index.unmerged, plans);
     if (!("value" in facts)) return facts;
+    const todo = await rebaseTodo(q);
+    if (!("value" in todo)) return todo;
+    // An equal todo is the stop from before this run, which its own run noted.
+    if (plans !== undefined && "oid" in o.head && !("digest" in todo.value && todo.value.digest === b.todo)) {
+      const noted = await noteReword(q, plans, plan.id, o.head.oid);
+      if (!("value" in noted)) return noted;
+    }
     const { planId: _id, ...rebase } = facts.value;
     return { value: { outcome: "stopped", rebase, ...(end.outputTail === "" ? {} : { outputTail: end.outputTail }) } };
   }

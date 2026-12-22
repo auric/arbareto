@@ -71,7 +71,8 @@ describe("interactive-rebase stale facts", () => {
     const plans = join(fixtureDir(name), "launch", "rebase-plans");
     mkdirSync(join(plans, leftover), { recursive: true });
     mkdirSync(join(plans, "keep-me"), { recursive: true });
-    writeFileSync(join(plans, leftover, "meta.json"), JSON.stringify({ planId: leftover, gitDirectory: join(fixtureDir(name), "absent", ".git") }));
+    writeFileSync(join(plans, leftover, "meta.json"), JSON.stringify({ planId: leftover, gitDirectory: join(fixtureDir(name), "ended", ".git") }));
+    mkdirSync(join(fixtureDir(name), "ended", ".git"), { recursive: true });
     await withService({ name }, async (service) => {
       await until(() => !existsSync(join(service.runner.rebasePlans, leftover)), "plan sweep");
       expect(readdirSync(service.runner.rebasePlans)).toEqual(["keep-me"]);

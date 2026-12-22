@@ -33,6 +33,14 @@ export const AUTHOR_REFUSAL: Record<AuthorRefusal, string> = {
 export const authorChip = (value: string) => `Author: ${value}`; // T-author-chip
 export const AUTHOR_REMOVE = "Remove author"; // T-author-remove
 
+// T-fixup-chip, T-squash-chip. Git gives no subject for a commit with an empty message.
+export const targetChip = (kind: "fixup" | "squash", shortId: string, subject: string) => `${kind === "fixup" ? "Fixup for" : "Squash into"} ${shortId}${subject === "" ? "" : ` ${subject}`}`;
+export const TARGET_REMOVE = { fixup: "Remove fixup target", squash: "Remove squash target" }; // T-fixup-remove, T-squash-remove
+export const fixupEditor = (shortId: string) => `A fixup commit takes its message from commit ${shortId}.`; // T-fixup-editor
+export const squashHint = (subject: string) => `Optional. Git adds this text after "squash! ${subject}".`; // T-squash-hint
+export const fixupStale = (shortId: string) => `The current branch no longer contains commit ${shortId}. Arbareto created no commit.`; // T-fixup-stale
+export const targetBranchChanged = (kind: "fixup" | "squash") => `The current branch changed, so Arbareto removed the ${kind} target.`; // Draft
+
 export const TEMPLATE_ITEM = "Start from template"; // T-template-item
 export const templateNote = (path: string, scope: string) => `The message starts from the template ${path} (${scope} settings).`; // T-template-note
 export const TEMPLATE_UNSET = "No commit template is set."; // T-template-unset

@@ -31,7 +31,7 @@ export const messageText = (row: Pick<HistoryRow, "subject" | "body">) => (row.b
 
 // The message is untrusted. A control character or a bidirectional control shows in the 018 plan.md D3 form. A tab and a line break keep their effect.
 const HIDDEN = /\r(?!\n)|[^\P{Cc}\t\n\r]|\p{Bidi_Control}/gu;
-const visibleText = (text: string) => text.replace(HIDDEN, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase().padStart(2, "0")}}`);
+export const visibleText = (text: string) => text.replace(HIDDEN, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase().padStart(2, "0")}}`);
 
 /** Equal name bytes and equal email bytes. A replacement character stands for unknown bytes, so it proves nothing. */
 const samePerson = ({ author, committer }: Pick<ViewRow, "author" | "committer">) => author!.name === committer!.name && author!.email === committer!.email && !`${author!.name}${author!.email}`.includes("\uFFFD");

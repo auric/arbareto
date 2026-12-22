@@ -35,7 +35,8 @@ afterEach(async () => {
 // Plan D11 "Menu".
 const ITEMS = [
   ["Check out this commit (detached HEAD)…", "Create branch here…", "Create tag here…"],
-  ["Cherry-pick commit…", "Revert commit…"],
+  // Feature 020 plan.md D8: the two target items follow Revert.
+  ["Cherry-pick commit…", "Revert commit…", "Create fixup commit", "Create squash commit"],
   ["Reset current branch (main) to here…"],
   // Feature 024 spec FR-010: the Bisect group of the fact `none`. Its reasons are tested in bisect-menu.test.tsx.
   ["Start bisect: mark as bad…", "Start bisect: mark as good…"],
@@ -47,6 +48,9 @@ const ITEMS = [
 ];
 const BISECT = ITEMS[3]!;
 const COMPARE = ITEMS[4]!;
+// Feature 020 plan.md "Texts": T-fixup-busy names a merge or a rebase.
+const TARGETS = ["Create fixup commit", "Create squash commit"];
+const BUSY = "Finish or abort the merge or rebase first.";
 const NO_MARK = "No commit is marked.";
 const ACTIONS = ITEMS.flat().filter((label) => label !== "Copy commit ID" && label !== "Find in files…" && !BISECT.includes(label) && !COMPARE.includes(label));
 const RUNNING = "A Git operation is running. Its progress and Cancel are in the status bar.";
@@ -232,7 +236,7 @@ describe("availability (FR-014, plan D1)", () => {
     test(`${operationState} blocks all but Copy with the operation reason`, async () => {
       await mountWorkbench(workbench, menuWorld({ operationState, ...(operationState === "rebasing" ? { head: { state: "detached", oid: A } } : {}) }));
       await keyMenu(B);
-      for (const label of groups().flat().filter((l) => l !== "Copy commit ID" && l !== "Find in files…" && !BISECT.includes(l) && !COMPARE.includes(l))) expect(describedBy(menuItem(label))).toBe(OPERATION);
+      for (const label of groups().flat().filter((l) => l !== "Copy commit ID" && l !== "Find in files…" && !BISECT.includes(l) && !COMPARE.includes(l))) expect(describedBy(menuItem(label))).toBe(TARGETS.includes(label) && (operationState === "merging" || operationState === "rebasing") ? BUSY : OPERATION);
       expect(describedBy(menuItem("Copy commit ID"))).toBe("");
     });
   }
@@ -255,6 +259,8 @@ describe("availability (FR-014, plan D1)", () => {
       "Create tag here…": null,
       "Cherry-pick commit…": DETACHED,
       "Revert commit…": DETACHED,
+      "Create fixup commit": null,
+      "Create squash commit": null,
       "Reset current branch to here…": DETACHED,
       "Start bisect: mark as bad…": null,
       "Start bisect: mark as good…": null,
@@ -351,7 +357,7 @@ describe("menu geometry (mockup board defaults 2 and 3)", () => {
     await keyMenu(B);
     expect(menu()!.style.width).toBe("320px");
     for (const label of ACTIONS) {
-      expect(describedBy(menuItem(label))).toBe(OPERATION);
+      expect(describedBy(menuItem(label))).toBe(TARGETS.includes(label) ? BUSY : OPERATION);
       expect(menuItem(label).querySelector('[data-slot="menu-text"] [data-slot="menu-reason"]')).not.toBeNull();
     }
   });

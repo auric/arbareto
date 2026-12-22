@@ -469,6 +469,7 @@ describe("refusals (plan D4, FR-004, SC-011)", () => {
     ["X14 default-unknown", "SYNC_UNAVAILABLE", { reason: "default-unknown", remote: "origin" }, X14],
     ["X13 with the remote of the refusal", "SYNC_UNAVAILABLE", { reason: "default-branch", remote: "fork" }, "origin/feature is the default branch of fork. Arbareto does not delete the default branch of a remote."],
     ["X14 with the remote of the refusal", "SYNC_UNAVAILABLE", { reason: "default-unknown", remote: "fork" }, "Arbareto cannot tell the default branch of fork. Fetch fork, or run git remote set-head fork --auto, then try again."],
+    ["X14 with a remote name that a shell reads", "SYNC_UNAVAILABLE", { reason: "default-unknown", remote: "x&calc&" }, "Arbareto cannot tell the default branch of x&calc&. Fetch x&calc&, then try again."],
     ["X15 no-remote-branch", "SYNC_UNAVAILABLE", { reason: "no-remote-branch" }, "No fetch refspec of exactly one remote maps origin/feature to a remote branch, so Arbareto cannot name it."],
     ["X16 not-upstream", "SYNC_UNAVAILABLE", { reason: "not-upstream" }, "origin/feature is no longer the upstream of feature. Close this dialog, then try again."],
     ["X31 remote-helper", "SYNC_UNAVAILABLE", { reason: "remote-helper" }, X31],

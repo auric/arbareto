@@ -212,6 +212,8 @@ pub fn run() {
             ipc::search_files,
             ipc::read_working_file,
             ipc::read_compare_changes,
+            ipc::review_pull_request,
+            ipc::open_pull_request,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {
@@ -305,6 +307,7 @@ fn start(app: &mut App, root: Option<&Path>) -> Result<(), Box<dyn std::error::E
                 markers: Arc::new(Markers::open(&data.join("recovery"))),
                 trust: Arc::new(Trust::open(&data.join("trust"))),
                 current: Mutex::new(None),
+                current_repository: Mutex::new(None),
                 key_moves: Mutex::default(),
             },
         ),

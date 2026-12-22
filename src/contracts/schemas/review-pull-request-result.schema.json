@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https:\\/\\/github\\.com\\/(?:[\\w.~-]|%[0-9A-F]{2})+\\/(?:[\\w.~-]|%[0-9A-F]{2})+\\/compare\\/(?:[\\w.~/-]|%[0-9A-F]{2})+\\?quick_pull=1$"
+        },
+        "remote": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pushUrlCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "url",
+        "remote",
+        "pushUrlCount"
+      ],
+      "additionalProperties": false,
+      "title": "PullRequestTarget"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "NO_PUSH_TARGET",
+            "NOT_PUSHED",
+            "NOT_A_BRANCH",
+            "NO_REMOTE_HEAD",
+            "SAME_BRANCH",
+            "UNKNOWN_HOST",
+            "UNKNOWN_URL_FORM"
+          ]
+        },
+        "remote": {
+          "type": "string",
+          "minLength": 1
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "title": "PullRequestRefusal"
+    }
+  ],
+  "title": "ReviewPullRequestResult"
+}

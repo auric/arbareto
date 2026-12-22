@@ -46,7 +46,7 @@ describe("Repository menu (board B2)", () => {
   test("Open terminal and Open in Explorer send only the repository, and a start shows no status text", async () => {
     const double = await setup();
     const before = statusBar();
-    expect((await choose("Open terminal")).at(-1)).toEqual(["Open terminal", "Open in Explorer"]);
+    expect((await choose("Open terminal")).at(-2)).toEqual(["Open terminal", "Open in Explorer"]);
     expect(double.pending("openTerminal")!.args.slice(0, 1)).toEqual([{ repositoryId: fixtureId(1) }]);
     await answer(double.pending("openTerminal"), succeeded(undefined));
     await choose("Open in Explorer");

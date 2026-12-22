@@ -228,10 +228,8 @@ describe("UX8: a named commit that the list cannot select gives a notice", () =>
     const { view, host } = await mountNav({ total: 20, loaded: 10, matches: () => true, hold: { search: true, load: true } });
     void view.search("Commit", "highlight");
     await settle();
-    let target: unknown;
-    await act(async () => void (target = await view.goToOid(oid(15))));
+    await act(async () => void view.goToOid(oid(15)));
     await settle();
-    expect(target).toBe("unknown");
     expect(notes(host)).toContain("The filter search is still running. Try again when it ends.");
   });
 
@@ -394,11 +392,12 @@ describe("a click during a refresh", () => {
       const { fake, view } = await held({ total: 100, loaded: 10, matches: () => true, hold: { search: true } });
       void view.search("Commit", "highlight");
       await settle();
-      expect(await view.goToOid(oid(50))).toBe("unknown");
+      const click = view.goToOid(oid(50));
+      await settle();
       expect(view.getState().notice).toEqual({ kind: "running" });
       if (cancel) view.cancelSearch();
       else fake.release();
-      for (let i = 0; i < 5; i++) await settle();
+      expect(await click).toBe("found");
       expect(selected(view)).toBe(oid(50));
       expect(view.getState().notice).toBeNull();
     }
@@ -412,6 +411,93 @@ describe("a click during a refresh", () => {
     void view.clearPaths();
     for (let i = 0; i < 5; i++) await settle();
     expect([view.filterMode(), view.selectedIndex()]).toEqual([false, 20]);
+  });
+
+  test("a refresh with a search and no selected commit keeps the rows of the list", async () => {
+    const ways: Record<string, (v: ReturnType<typeof createHistoryView>) => unknown> = {
+      refresh: (v) => v.refresh(),
+      scope: (v) => v.setScope("current"),
+      "first parent": (v) => v.setFirstParent(true),
+      "refresh, then a cleared search": (v) => v.refresh().then(() => v.clearSearch()),
+      "refresh, then a search cleared during the count": (v) => {
+        const stop = v.subscribe(() => {
+          if (v.getState().opening || v.getState().search?.state !== "finished") return;
+          stop();
+          void v.clearSearch();
+        });
+        return v.refresh();
+      },
+      "refresh, then the other mode": (v) => v.refresh().then(() => v.setMode("highlight")),
+    };
+    for (const [name, change] of Object.entries(ways)) {
+      for (const mode of ["highlight", "filter"] as const) {
+        for (const selected of [null, "index"]) {
+          for (const matches of [() => false, (i: number) => i % 10 === 0]) {
+            const view = createHistoryView(createFake({ total: 100, loaded: 15, matches }).bridge, TARGET);
+            await view.open("all", false);
+            view.demand(0, 12, false, 12);
+            if (selected !== null) view.select(selected, null);
+            await view.search("Commit", mode);
+            await change(view);
+            for (let i = 0; i < 5; i++) await settle();
+            const rows = view.filterMode() ? view.getState().search!.matches : 100;
+            expect([name, mode, selected, view.listRows(), view.row(0) !== undefined]).toEqual([name, mode, selected, rows, rows > 0]);
+            view.close();
+          }
+        }
+      }
+    }
+  });
+
+  test("a search in a repository without commits ends with one read of the row count", async () => {
+    const fake = createFake({ total: 0, matches: () => true });
+    const view = createHistoryView(fake.bridge, TARGET);
+    await view.open("all", false);
+    view.demand(0, 12, false, 12);
+    await view.search("Commit", "highlight");
+    await view.refresh();
+    for (let i = 0; i < 5; i++) await settle();
+    expect([view.listRows(), view.getState().search?.state, view.getState().stale]).toEqual([0, "finished", null]);
+    expect(fake.of("readHistoryRows").length).toBeLessThanOrEqual(2);
+  });
+
+  test("a filter that starts during a page read shows no row of the old list", async () => {
+    const fake = createFake({ total: 1000, loaded: 1000, matches: (i) => i % 10 === 0 });
+    let hold = false;
+    const waits: (() => void)[] = [];
+    const readHistoryRows: typeof fake.bridge.readHistoryRows = async (...args) => {
+      if (hold && args[1].text === "rows") await new Promise<void>((resolve) => waits.push(resolve));
+      return fake.bridge.readHistoryRows(...args);
+    };
+    const view = createHistoryView({ ...fake.bridge, readHistoryRows }, TARGET);
+    await view.open("all", false);
+    view.demand(0, 12, false, 12);
+    for (let i = 0; i < 3; i++) await settle();
+    expect(view.row(1)?.oid).toBe(oid(1));
+    hold = true;
+    view.demand(600, 612, false, 612);
+    await settle();
+    expect(waits).toHaveLength(1);
+    await view.search("Commit", "filter");
+    expect([view.filterMode(), view.row(1)?.oid]).toEqual([true, undefined]);
+    view.demand(0, 9, false, 9);
+    hold = false;
+    waits[0]!();
+    for (let i = 0; i < 5; i++) await settle();
+    expect(view.row(1)?.oid).toBe(oid(10));
+  });
+
+  test("Cancel on the load row during the wait of a path filter clears the path filter", async () => {
+    const fake = createFake({ total: 1000, loaded: 15, matches: (i) => i % 10 === 0, hold: { load: true } });
+    const view = createHistoryView(fake.bridge, TARGET);
+    await view.open("all", false);
+    view.demand(0, 12, false, 12);
+    expect(view.getState().load).not.toBeNull();
+    const filter = view.setPaths(["a.txt"]);
+    view.stopLoad();
+    await filter;
+    for (let i = 0; i < 3; i++) await settle();
+    expect([view.filterMode(), view.getState().filterPaths, fake.of("searchHistory").length]).toEqual([false, [], 0]);
   });
 
   test("a repository switch and a close drop the target", async () => {

@@ -209,7 +209,8 @@ describe("Go to commit (FR-013, FR-014, plan.md D3)", () => {
     void view.search("Commit", "filter");
     await settle();
     expect(view.getState().search?.state).toBe("running");
-    expect(await view.goToOid(oid(50))).toBe("unknown");
+    void view.goToOid(oid(50));
+    await settle();
     expect(view.getState().notice).toEqual({ kind: "running" });
   });
 

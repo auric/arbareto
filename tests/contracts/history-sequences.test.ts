@@ -28,19 +28,35 @@ async function run(seed: number): Promise<string[]> {
   const slow = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A) => {
     pending++;
     const result = await call(...args);
-    await wait(next() * 8);
+    // A page read stays open longer, so filters start during it.
+    await wait(next() * ((args[1] as { text?: string } | undefined)?.text === "rows" ? 30 : 8));
     pending--;
     return result;
   };
   const { openHistory, loadHistory, readHistoryRows, searchHistory } = fake.bridge;
   const view = createHistoryView({ ...fake.bridge, openHistory: slow(openHistory), loadHistory: slow(loadHistory), readHistoryRows: slow(readHistoryRows), searchHistory: slow(searchHistory) }, TARGET);
+  // The list demands its first window after each change, as `HistoryList` does.
+  let shown = "";
+  view.subscribe(() => {
+    const { view: opened, load, search } = view.getState();
+    const now = JSON.stringify([opened?.viewId, load === null, search?.state, search?.searchId, search?.mode, view.listRows()]);
+    if (now === shown) return;
+    shown = now;
+    queueMicrotask(() => view.demand(0, 12, false, 12));
+  });
   await view.open("all", false);
   const log: string[] = [];
   const broken: string[] = [];
   const rule = (name: string, holds: boolean) => void (holds || broken.push(`${name}: seed ${seed}: ${log.join(", ")}`));
-  // The box renders again only when the view tells it.
+  // The box and the rows render again only when the view tells it.
   let box = view.filterText();
-  view.subscribe(() => void (box = view.filterText()));
+  view.subscribe(() => {
+    box = view.filterText();
+    for (let i = 0; i < 13; i++) {
+      const row = view.row(i);
+      rule("each row belongs to the shown list", row === undefined || indexOf(row.oid) === (view.filterMode() ? i * 10 : i));
+    }
+  });
   let draft = "";
   // The newest selection action. `selects` is true after a click that found its commit.
   let action = 0;
@@ -74,6 +90,7 @@ async function run(seed: number): Promise<string[]> {
     mode: () => view.setMode(pick(["filter", "highlight"])),
     match: () => (action++, view.match("next")),
     end: () => (action++, view.end()),
+    index: () => (action++, (selects = false), view.select("index", null)),
   };
   const steps = 3 + Math.floor(next() * 6);
   for (let i = 0; i <= steps; i++) {
@@ -94,6 +111,8 @@ async function run(seed: number): Promise<string[]> {
   const search = live();
   const sent = fake.of("searchHistory").at(-1);
   rule("each action ends", !busy());
+  const known = view.filterMode() ? search!.matches : state.complete ? 60 : state.viewRows;
+  rule("the list shows the rows that it knows", known > 0 && view.listRows() === known && view.row(0) !== undefined);
   rule("the selected row holds the selected commit", at === null || indexOf(state.selection!.id) === (view.filterMode() ? at * 10 : at));
   rule("the commit of a click keeps a selected row", !selects || at !== null);
   rule("the notice speaks of the shown list", state.notice?.kind !== "missing" || view.filterMode() || state.scope !== "all");

@@ -546,7 +546,8 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   const lastPlace = useRef<Place>({ list: "", row: null });
   // Spec FR-008: the same list has the same scope with its resolved branch, refs, parent rule, and filter. A detached HEAD names no branch, so its commit counts.
   const viewHead = state.view?.head;
-  const listKey = JSON.stringify([state.scope, state.scope !== "current" || viewHead === undefined ? null : viewHead.state === "detached" ? viewHead.oid : viewHead.target, state.refs, state.firstParent, filter ? [state.search!.text, state.search!.fields] : null, state.filterPaths]);
+  const listAt = (line: string | null) => JSON.stringify([state.scope, state.scope === "current" ? line : null, state.refs, state.firstParent, filter ? [state.search!.text, state.search!.fields] : null, state.filterPaths]);
+  const listKey = listAt(viewHead === undefined ? null : viewHead.state === "detached" ? viewHead.oid : viewHead.target);
   useLayoutEffect(() => {
     if (state.view === null && !state.refreshed) resume.current = null;
     if (shownTotal.current === total) return;
@@ -588,10 +589,14 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     // The place waits for the kept selection and for the rows.
     if (state.search?.state === "running" || (kept.row !== null && state.selectedIn !== state.view.viewId)) return;
     // Another list starts at the top. The offset 0 stays, so new commits show at the top. Another offset moves with the selected row.
-    const from = kept.list === listKey ? kept.top : 0;
+    // An own commit on a detached HEAD adds to its list, and an own Amend replaces the row of its commit.
+    const own = state.own;
+    const same = kept.list === listKey || (own !== null && viewHead?.state === "detached" && viewHead.oid === own.to && kept.list === listAt(own.from));
+    const sameRow = kept.row !== null && (kept.row.id === selectedId || (own?.amend === true && kept.row.id === own.from && selectedId === own.to));
+    const from = same ? kept.top : 0;
     const top =
       item === null ? from
-      : kept.row?.id !== selectedId || kept.list !== listKey ? revealTop(item, from, rowHeight, client, total)
+      : !sameRow || !same ? revealTop(item, from, rowHeight, client, total)
       : from === 0 ? 0
       : from + (item - kept.row!.item) * rowHeight;
     if (more && !state.halted && total * rowHeight - client < top) return;
@@ -815,8 +820,8 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     const move = moves[event.key];
     if (move === undefined) return;
     event.preventDefault();
-    // 019 T051: while a new view waits for its rows, `active` names no row of it. Home and End name their row themselves. A failed or stale view, and a search with rows, wait for nothing.
-    if (event.key !== "Home" && event.key !== "End" && resume.current !== null && state.openFailure === null && state.stale === null && !(rows > 0 && state.search?.state === "running")) return;
+    // 019 T051: while a new view opens or loads its first rows, `active` names no row of it. Home and End name their row themselves.
+    if (event.key !== "Home" && event.key !== "End" && resume.current !== null && (state.opening || state.load !== null || (rows === 0 && state.search?.state === "running"))) return;
     move();
   }
 

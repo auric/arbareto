@@ -53,13 +53,16 @@ async function mount(options: FakeOptions) {
     const response = await fake.bridge.openHistory(...args);
     return head === null ? response : { ...response, result: { ...(response.result as object), head } };
   };
-  const view = createHistoryView({ ...fake.bridge, openHistory }, TARGET);
+  // `failRows`: the state and code of the next reads that locate a row.
+  let rowsFailure: { state: "rejected" | "failed"; code: string } | null = null;
+  const readHistoryRows: typeof fake.bridge.readHistoryRows = async (...args) => (rowsFailure !== null && args[1].text === "none" ? ({ requestId: "r", ...rowsFailure } as never) : fake.bridge.readHistoryRows(...args));
+  const view = createHistoryView({ ...fake.bridge, openHistory, readHistoryRows }, TARGET);
   const scopes: string[] = [];
   const host = await show(<HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={(scope) => void scopes.push(scope)} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
-  return { fake, view, host, list, scopes, setHead: (next: object) => void (head = next) };
+  return { fake, view, host, list, scopes, setHead: (next: object) => void (head = next), failRows: (next: typeof rowsFailure) => void (rowsFailure = next) };
 }
 async function run(step: () => Promise<unknown> | unknown) {
   await act(async () => void (await step()));
@@ -247,6 +250,78 @@ describe("contract Δ8: References changed", () => {
         await settle();
         expect(view.getState().selection?.id).toBe(oid(501));
       });
+
+    const arrow = async (list: HTMLElement, name = "ArrowDown") => {
+      await act(async () => void list.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })));
+      await settle();
+    };
+
+    test("no selected row, a refresh under the file search, then Back: the keys work and the offset stays", async () => {
+      const { view, list } = await mount({ total: 1_000 });
+      await scrollTo(list, 500 * 22);
+      hide(list);
+      await run(() => view.refresh());
+      await run(() => view.revealSelection());
+      unhide(list);
+      // happy-dom reports no resize. `retry` renders the list and demands its window.
+      await run(() => view.retry());
+      expect(list.scrollTop).toBe(500 * 22);
+      await act(async () => list.focus());
+      await arrow(list);
+      expect(view.getState().selection?.id).toBe("index");
+    });
+
+    for (const failure of [{ state: "rejected", code: "BUSY" }, { state: "failed", code: "DEADLINE" }] as const)
+      test(`a ${failure.code} of the row read of the kept place frees the keys`, async () => {
+        const m = await mount({ total: 1_000 });
+        await run(() => m.view.select(oid(500), 500));
+        await act(async () => m.list.focus());
+        m.failRows(failure);
+        await run(() => m.view.refresh());
+        m.failRows(null);
+        await arrow(m.list);
+        expect(m.view.getState().selection?.id).toBe(oid(501));
+      });
+
+    test("a view that opens empty frees the keys", async () => {
+      const m = await mount({ total: 1_000 });
+      await run(() => m.view.select(oid(500), 500));
+      await act(async () => m.list.focus());
+      m.fake.setTotal(0);
+      await run(() => m.view.refresh());
+      await arrow(m.list, "ArrowUp");
+      expect(["working-directory", "index"]).toContain(m.view.getState().selection?.id ?? "");
+    });
+
+    test("scope current on a detached HEAD: an own commit keeps the offset, and a move from outside starts at the top", async () => {
+      const detached = (n: number) => ({ state: "detached" as const, oid: oid(n) });
+      const m = await mount({ total: 1_000, head: detached(0) });
+      await run(() => m.view.setScope("current"));
+      await scrollTo(m.list, 500 * 22);
+      m.setHead(detached(5_000));
+      await run(() => m.view.refresh({ from: oid(0), to: oid(5_000), amend: false }));
+      expect(m.list.scrollTop).toBe(500 * 22);
+      await run(() => m.view.refresh());
+      expect(m.list.scrollTop).toBe(500 * 22);
+      // The view starts from another commit than the parent of the own commit.
+      m.setHead(detached(5_002));
+      await run(() => m.view.refresh({ from: oid(5_001), to: oid(5_002), amend: false }));
+      expect(m.list.scrollTop).toBe(0);
+      await scrollTo(m.list, 500 * 22);
+      m.setHead(detached(5_003));
+      await run(() => m.view.refresh());
+      expect(m.list.scrollTop).toBe(0);
+    });
+
+    test("an own Amend of the selected HEAD commit that is out of view does not scroll", async () => {
+      const m = await mount({ total: 1_000 });
+      await run(() => m.view.select(oid(0), 0));
+      await scrollTo(m.list, 500 * 22);
+      // The fake lists the replacement commit oid(1) at row 1, so the offset moves with it by one row of 26 px.
+      await run(() => m.view.refresh({ from: oid(0), to: oid(1), amend: true }));
+      expect(m.view.getState().selection?.id).toBe(oid(1));
+      expect(m.list.scrollTop).toBe(500 * 22 + 26);
+    });
 
     test("scope all: the offset stays after a branch switch", async () => {
       const m = await mount({ total: 1_000 });

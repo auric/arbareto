@@ -84,6 +84,8 @@ export type HistoryState = {
   opening: boolean;
   /** The view kept the selection, and no later selection action or reveal request came. The list then keeps its place when it is the same list (spec FR-008). */
   refreshed: boolean;
+  /** The own commit that this view came after: `to` is the child of `from`, or replaces it with `amend`. */
+  own: OwnCommit | null;
   /** `code` null: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
   openFailure: { code: string | null; reason?: string; remedy?: Remedy } | null;
   /** The rows that the view holds (contract Δ3 `rowCount`). */
@@ -130,6 +132,8 @@ type Page = { rows: ViewRow[]; bytes: number; settled: boolean };
 /** A failed `code` null: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
 export type Details = { state: "found"; row: ViewRow } | { state: "none" | "unknown" | "canceled" | "ended" } | { state: "failed"; code: string | null };
 
+export type OwnCommit = { from: string; to: string; amend: boolean };
+
 const NONE_PICKED: readonly Picked[] = [];
 
 const INITIAL: Omit<HistoryState, "scope" | "refs" | "firstParent" | "navigation" | "arrivals"> = {
@@ -138,6 +142,7 @@ const INITIAL: Omit<HistoryState, "scope" | "refs" | "firstParent" | "navigation
   openedSeq: 0,
   opening: false,
   refreshed: false,
+  own: null,
   openFailure: null,
   viewRows: 0,
   complete: false,
@@ -714,7 +719,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   }
 
   /** Opens a new view. Refresh and a scope switch keep the selected commit (spec FR-008, FR-049) and the filter text and mode. `keep` false is a repository open. */
-  async function open(scope: Scope, keep = true, refs: readonly string[] = state.refs, firstParent = state.firstParent) {
+  async function open(scope: Scope, keep = true, refs: readonly string[] = state.refs, firstParent = state.firstParent, own: OwnCommit | null = null) {
     // Decision 2026-12-11: refs are facts of one repository, so a repository open selects all branches.
     if (!keep) {
       [scope, refs] = ["all", []];
@@ -734,7 +739,11 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     loading = null;
     // Spec FR-034: a repository open shows no selected row.
     const options = scope === "selected" ? { scope, refs: [...refs], ...(firstParent ? { firstParent } : {}) } : { scope, ...(firstParent ? { firstParent } : {}) };
-    set({ ...INITIAL, scope, refs: scope === "selected" ? refs : [], firstParent, filterPaths, navigation: keep ? state.navigation : nav.EMPTY_NAVIGATION, opening: true, refreshed: keep, ended: reason(), selection: keep ? state.selection : null, selectedList: null, version: state.version + 1 });
+    // An open that this one overtakes showed no rows, so its own commit still counts.
+    const before = keep && state.opening ? state.own : null;
+    if (own === null) own = before;
+    else if (before?.to === own.from) own = { from: before.from, to: own.to, amend: before.amend && own.amend };
+    set({ ...INITIAL, own, scope, refs: scope === "selected" ? refs : [], firstParent, filterPaths, navigation: keep ? state.navigation : nav.EMPTY_NAVIGATION, opening: true, refreshed: keep, ended: reason(), selection: keep ? state.selection : null, selectedList: null, version: state.version + 1 });
     // A select() during the open replaces this object. The newer selection of the user then stays.
     const kept = state.selection;
     let response = await bridge.openHistory(target(), options);
@@ -1314,10 +1323,10 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       return () => void listeners.delete(listener);
     },
     open,
-    /** `amended`: the own Amend replaced the commit `from` with `to`, so a selected `from` becomes `to`. A load up to `from` would walk the full history. */
-    refresh: (amended?: { from: string; to: string }) => {
-      if (amended !== undefined && state.selection?.id === amended.from) set({ selection: { ...state.selection, id: amended.to } });
-      return open(state.scope);
+    /** After an own Amend, a selected `from` becomes `to`. A load up to `from` would walk the full history. */
+    refresh: (own?: OwnCommit) => {
+      if (own?.amend && state.selection?.id === own.from) state = { ...state, selection: { ...state.selection, id: own.to } };
+      return open(state.scope, true, state.refs, state.firstParent, own ?? null);
     },
     /** `setRefs` selects the `selected` scope, because it needs the refs. */
     setScope: (scope: Scope) => (scope === state.scope || scope === "selected" ? Promise.resolve() : open(scope, true, [])),
@@ -1342,7 +1351,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     /** The list shows the selected row again. */
     revealSelection: () => {
       const s = state.selection;
-      set({ refreshed: false });
+      if (s !== null) set({ refreshed: false });
       if (s !== null && (s.index === null || selectedIndex() !== null)) select(s.id, s.index, s.mode, true, "store");
     },
     pick,
@@ -1507,7 +1516,7 @@ const failureOf = (response: BridgeResponse): Failure => {
 };
 
 /** The History inspection of one repository: the changes of the selected commit, its shown file, and the blame view. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
-export function createInspection(bridge: InspectionBridge, target: () => { repositoryId: string; repositoryGeneration: number }, readsSettled: () => Promise<void> = () => Promise.resolve()) {
+export function createInspection(bridge: InspectionBridge, target: () => { repositoryId: string; repositoryGeneration: number }, readsSettled: () => Promise<void> = () => Promise.resolve(), ended: (viewId: string) => boolean = () => false) {
   let state: InspectionState = { changes: null, compare: null, file: null, blame: null };
   const listeners = new Set<() => void>();
   const set = (next: Partial<InspectionState>) => {
@@ -1620,9 +1629,10 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
     }
     set({ file: { changesId, fileId, state: "loading", ...(previous === undefined ? {} : { previous }) } });
     // The shown listing ended with its view. The new listing selects this path and reads it.
-    if (state.changes?.state === "loading") return fileRead.drop();
+    const listingEnded = () => state.changes !== null && (state.changes.state === "loading" || ended(state.changes.viewId));
+    if (listingEnded()) return fileRead.drop();
     const response = await fileRead.run((onProgress) => bridge.readCommitFile(target(), { changesId, fileId, ...(isDefaultView(view) ? {} : { view }) }, onProgress));
-    if (response === null) return;
+    if (response === null || (response.code === "UNKNOWN_TARGET" && listingEnded())) return;
     const result = response.result as CommitFile | undefined;
     if ((response.state === "succeeded" || response.state === "limited") && typeof result?.fileId === "number" && result.facts !== undefined) set({ file: { changesId, fileId, state: "loaded", result } });
     else {

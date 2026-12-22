@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, menuItem, mountWorkbench, oid, settle, succeeded, text, unmountAll } from "./sync-fake";
+import { answer, button, click, createWorld, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll } from "./sync-fake";
 import { commitReviewed, fixtureId } from "./bridge-contract";
 
 // tasks.md T057 (feature 003). Spec FR-013, FR-019, FR-020, FR-040. Contract Δ8.
@@ -101,8 +101,8 @@ describe("history after an own commit", () => {
   const oids = Array.from({ length: 200 }, (_, i) => oid(i + 1));
 
   /** Mounts a long history with a staged file. `before` runs in the History view, before the Commit view opens. */
-  async function staged(before: () => Promise<unknown> = async () => {}) {
-    const world = createWorld({ oids, entries: [{ entryId: "e1", category: "staged", path: "a.ts", pathBytes: "YS50cw==" }] as never });
+  async function staged(before: () => Promise<unknown> = async () => {}, head?: ReturnType<typeof createWorld>["head"]) {
+    const world = createWorld({ oids, ...(head === undefined ? {} : { head }), entries: [{ entryId: "e1", category: "staged", path: "a.ts", pathBytes: "YS50cw==" }] as never });
     const double = await mountWorkbench(workbench, world);
     await before();
     await view("Commit");
@@ -265,7 +265,24 @@ describe("history after an own commit", () => {
       expect(text()).not.toContain(REFS_CHANGED);
     });
 
-  test("the open file of the selected commit, its diff, and the focus stay through the refresh of an own commit", async () => {
+  test("an own commit on a detached HEAD keeps the offset in the scope current", async () => {
+    const t = await staged(async () => {
+      await press(list(), "B", { ctrlKey: true, shiftKey: true });
+      await settle();
+      await scroll(100 * ROW);
+    }, { state: "detached", oid: oids[0]! });
+    expect(t.double.calls.findLast((c) => c.operation === "openHistory")!.args[1]).toMatchObject({ scope: "current" });
+    await t.start(COMMIT);
+    t.moveHead(900);
+    t.world.head = { state: "detached", oid: oid(900) };
+    await answer(t.double.pending("commit"), succeeded({ commitOid: oid(900) }));
+    await settle();
+    await view("History");
+    expect(option(oid(900))).toBeNull();
+    expect(list().scrollTop).toBe(100 * ROW);
+  });
+
+  for (const clicks of [false, true]) test(`the open file of the selected commit, its diff, and the focus stay through the refresh of an own commit${clicks ? ", also with file clicks before the new view opens" : ""}`, async () => {
     const t = await staged();
     const files = ["a.ts", "b.ts", "c.ts"].map((path, fileId) => ({ fileId, status: "modified", pathBytes: Buffer.from(path).toString("base64"), kind: "file" }));
     let listing = 0;
@@ -298,13 +315,25 @@ describe("history after an own commit", () => {
     t.moveHead(900);
     await answer(t.double.pending("commit"), succeeded({ commitOid: oid(900) }));
     expect(shown()).toEqual([true, "true", true, true]);
+    // A click before the new view opens waits for the new listing. It sends no ended ID and shows no failure.
+    if (clicks) {
+      const reads = t.double.count("readCommitFile");
+      await click(tree()[1]!);
+      expect(t.double.count("readCommitFile")).toBe(reads);
+      expect(document.body.textContent).not.toContain("UNKNOWN_TARGET");
+      await click(row);
+      expect(t.double.count("readCommitFile")).toBe(reads);
+      await act(async () => row.focus());
+    }
+    // A click shows "Reading the diff" until the new listing has the file.
+    const diff = () => (clicks ? [...shown().slice(0, 3), true] : shown());
     const { history } = await import("./sync-fake");
     await answer(t.double.pending("openHistory"), history(t.world, "openHistory", [null, { scope: "all" }]));
     await settle();
-    expect(shown()).toEqual([true, "true", true, true]);
+    expect(diff()).toEqual([true, "true", true, true]);
     const changed = t.double.pending("readCommitChanges")!;
     await answer(changed, changes(changed.args));
-    expect(shown()).toEqual([true, "true", true, true]);
+    expect(diff()).toEqual([true, "true", true, true]);
     const read = t.double.pending("readCommitFile")!;
     // The old listing ended with its view, so the read names the new listing.
     expect(read.args[1]).toEqual({ changesId: fixtureId(0x5000 + listing), fileId: 2 });

@@ -32,7 +32,7 @@ type Plan = {
 } & ConflictPlan;
 type Reviewed = { action: SyncAction; plan: Plan; syncReviewToken?: unknown };
 /** Data-model §5 and §7: the result fields that decide the notice. */
-type Result = { push?: { status: string; lease: boolean }; reason?: string; integration?: { state: string } };
+type Result = { push?: { status: string; lease: boolean }; reason?: string; integration?: { state: string; operation?: string } };
 
 /** Feature 011 plan.md D13: the names of the status texts of a remote branch delete. */
 function namesOf(action: SyncAction, plan: Plan): { names?: SyncNames; tag?: string } {
@@ -69,14 +69,16 @@ export type UseSyncOptions = {
   askTrust?: AskTrust;
   /** The operation state of the newest `readWorkspace`. Feature 010 plan.md D6: it picks the trust action of Abort and Continue. */
   operationState?: string;
+  /** The branch that the rebase of the newest `readWorkspace` moves, undefined without that fact. HEAD is detached during the rebase. */
+  rebaseBranch?: string;
 };
 
 /** The renderer side of the sync flow: review, then the push panel, the force-push confirmation, or the start. */
-export function useSync({ bridge, target, repositoryId, headTarget, headOid, onOperation, onRefused, onEnded, askTrust, operationState }: UseSyncOptions) {
+export function useSync({ bridge, target, repositoryId, headTarget, headOid, onOperation, onRefused, onEnded, askTrust, operationState, rebaseBranch }: UseSyncOptions) {
   const [panel, setPanel] = useState<NeedsDestination | null>(null);
   const [confirm, setConfirm] = useState<{ plan: Plan & ForcePlan; token: string } | null>(null);
-  // FR-023: the notice and the HEAD target that it belongs to.
-  const [notice, setNotice] = useState<(PushNotice & { target: string; remote: string }) | null>(null);
+  // FR-023: the notice and the branch that it belongs to. `stopped` holds the operation state in which a pull of that branch stopped.
+  const [notice, setNotice] = useState<(PushNotice & { target: string; remote: string; stopped?: string }) | null>(null);
   // FR-027: a pull that needs a mode, with the HEAD commit that it belongs to.
   const [modeChoice, setModeChoice] = useState<{ oid: string | null } | null>(null);
   // FR-042, FR-044: the reviewed Abort or Skip that waits for its confirmation.
@@ -93,8 +95,16 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
   }
   const head = useRef(headTarget);
   head.current = headTarget;
-  // FR-023: a change of the HEAD target removes the notice.
-  if (notice !== null && headTarget !== undefined && headTarget !== notice.target) setNotice(null);
+  // FR-023: a change of the branch removes the notice. A rebase that names no branch only hides it.
+  const unnamed = headTarget === null && operationState === "rebasing" && rebaseBranch === undefined;
+  const current = headTarget === null && operationState === "rebasing" ? rebaseBranch : headTarget;
+  if (notice !== null && current !== undefined && current !== notice.target) setNotice(null);
+  // A stop that ended has no Continue, so a later merge or rebase is not the pull.
+  const [lastState, setLastState] = useState(operationState);
+  if (lastState !== operationState) {
+    setLastState(operationState);
+    if (notice?.stopped !== undefined && notice.stopped === lastState) setNotice({ ...notice, stopped: undefined });
+  }
   if (modeChoice !== null && headOid !== undefined && headOid !== modeChoice.oid) setModeChoice(null);
   const oid = useRef(headOid);
   oid.current = headOid;
@@ -103,6 +113,9 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
     const t = target();
     if (t === null) return;
     let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan) }, progress: null, response: null };
+    // The branch and the repository can change outside the app while the action runs.
+    const branch = head.current;
+    const resumes = notice?.stopped !== undefined && notice.stopped === operationState && (action === "continue" || action === "skip");
     onOperation(op);
     const response = await bridge.sync({ repositoryId: t.repositoryId }, { syncReviewToken: token, start: true }, (event) => {
       op = { ...op, progress: event };
@@ -111,16 +124,20 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
     onOperation({ ...op, response });
     const result = (isObject(response.result) ? response.result : {}) as Result;
     const status = result.push?.status;
-    const current = head.current;
-    if (PUSHING.includes(action) && response.state === "succeeded") setNotice(null);
+    const here = target()?.repositoryId === t.repositoryId;
+    if (here && PUSHING.includes(action) && response.state === "succeeded") setNotice(null);
     // Data-model §5: only reason `stale-lease` means that the remote branch changed (FR-025). Another lease rejection keeps the band as it is.
-    else if (PUSHING.includes(action) && response.code === "PUSH_REJECTED" && status === "rejected" && (!result.push!.lease || result.reason === "stale-lease") && plan.destination !== undefined && typeof current === "string") {
+    else if (here && PUSHING.includes(action) && response.code === "PUSH_REJECTED" && status === "rejected" && (!result.push!.lease || result.reason === "stale-lease") && plan.destination !== undefined && typeof branch === "string") {
       const d = plan.destination;
-      setNotice({ kind: result.push!.lease ? "stale" : "rejected", tracking: d.trackingRef === null ? `${shortRef(d.ref)} on ${d.remote}` : shortRef(d.trackingRef), branch: branchName(current), target: current, remote: d.remote });
+      setNotice({ kind: result.push!.lease ? "stale" : "rejected", tracking: d.trackingRef === null ? `${shortRef(d.ref)} on ${d.remote}` : shortRef(d.trackingRef), branch: branchName(branch), target: branch, remote: d.remote });
     }
-    // FR-026: a pull from the notice that integrated offers Push. Data-model §7 `done` and `up-to-date` decide.
-    const integrated = result.integration?.state === "done" || result.integration?.state === "up-to-date";
-    if (fromNotice && action === "pull" && response.state === "succeeded" && integrated) setNotice((n) => (n === null ? n : { ...n, kind: "pulled" }));
+    // FR-026: a pull that integrated offers Push, also after its stops. Data-model §7 `done` and `up-to-date` decide.
+    const integration = result.integration;
+    const integrated = response.state === "succeeded" && (integration?.state === "done" || integration?.state === "up-to-date");
+    if (here && (action === "pull" || action === "integrate" || resumes)) {
+      if (integrated) setNotice((n) => (n === null ? n : { ...n, kind: "pulled", stopped: undefined }));
+      else if (integration?.state === "stopped") setNotice((n) => (n === null ? n : { ...n, kind: "rejected", stopped: integration.operation }));
+    }
     // Data-model §7: only `mode-required` asks. Its outcome is `succeeded`, and no integration ran.
     if (action === "pull" && response.state === "succeeded" && result.integration?.state === "mode-required" && oid.current !== undefined) setModeChoice({ oid: oid.current });
     onEnded(response);
@@ -218,7 +235,7 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
       void start("force-push", confirm.plan, confirm.token, true).finally(() => void (busy.current = false));
     },
     cancelForce: () => setConfirm(null),
-    notice,
+    notice: unnamed ? null : notice,
     noticeActions: {
       onPull: (mode: "rebase" | "merge") => void run({ action: "pull", mode }, true),
       onFetch: () => void (notice === null ? undefined : run({ action: "fetch", remote: notice.remote }, true)),

@@ -1302,6 +1302,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     headTarget: state.workspace === null ? undefined : state.workspace.head.state === "detached" ? null : state.workspace.head.target,
     headOid: state.workspace === null ? undefined : state.workspace.head.state === "unborn" ? null : state.workspace.head.oid,
     operationState: state.workspace?.operationState,
+    rebaseBranch: state.workspace?.rebase?.branch,
     onOperation: (op) => {
       setOperation(op);
       const response = op.response;

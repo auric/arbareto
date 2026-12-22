@@ -37,7 +37,7 @@ describe("interactive-rebase stops (plan.md D8, D9)", () => {
       const rows: Row[] = [{ oid: a, action: "pick" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }];
       const started = await startRebase(service, t.app, t.base, rows);
       const { outputTail: _tail, ...stop } = started.run?.result as { outputTail?: string };
-      expect({ state: started.run?.state, code: started.run?.code, result: stop }).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "interactive-rebase", outcome: "stopped", rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true } } });
+      expect({ state: started.run?.state, code: started.run?.code, result: stop }).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "interactive-rebase", outcome: "stopped", rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true, branch: "refs/heads/main" } } });
       expect(readdirSync(service.runner.rebasePlans).length).toBe(1);
       writeFileSync(join(t.app, "a.txt"), "unstaged\n");
       expect(refusal(await reviewSync(service, await target(service, t.app), { action: "continue" }))).toEqual(unavailable("unstaged-changes"));
@@ -72,7 +72,7 @@ describe("interactive-rebase stops (plan.md D8, D9)", () => {
   );
 });
 
-type Stop = { outcome: string; outputTail?: string; rebase: { kind: string; stopped: { oid: string; title: string } | null; step: { n: number; m: number } | null; own: boolean; planPresent: boolean } };
+type Stop = { outcome: string; outputTail?: string; rebase: { kind: string; stopped: { oid: string; title: string } | null; step: { n: number; m: number } | null; own: boolean; planPresent: boolean; branch?: string } };
 const stopOf = (started: Awaited<ReturnType<typeof startRebase>>) => started.run?.result as Stop;
 const rebaseDir = (repo: string) => gitText(repo, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]).trim();
 const XY = [{ file: "f.txt", text: "x\n", message: "x\n" }, { file: "f.txt", text: "y\n", message: "y\n" }];
@@ -137,7 +137,7 @@ for (const german of [false, true]) {
         const d = twin("kind-edit", THREE);
         const [da, db, dc] = d.ids as [string, string, string];
         const edit = stopOf(await startRebase(service, d.app, d.base, [{ oid: da, action: "pick" }, { oid: db, action: "edit" }, { oid: dc, action: "pick" }]));
-        expect(edit.rebase).toEqual({ kind: "edit", stopped: { oid: db, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true });
+        expect(edit.rebase).toEqual({ kind: "edit", stopped: { oid: db, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true, branch: "refs/heads/main" });
         tailHas(edit, "Stopped at ", "Angehalten bei ");
         expect(await rebaseOf(service, d.app)).toEqual(edit.rebase);
       }),
@@ -340,7 +340,7 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
       const t = twin("facts-foreign", THREE);
       const [a, b, c] = t.ids as [string, string, string];
       ownRebase(t.own, t.base, [{ oid: a, action: "pick" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }]);
-      expect(await rebaseOf(service, t.own)).toEqual({ kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: false, planPresent: false });
+      expect(await rebaseOf(service, t.own)).toEqual({ kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: false, planPresent: false, branch: "refs/heads/main" });
 
       // git-rebase(1) `--apply` keeps its state in `rebase-apply`, which has none of the D8 step files.
       const x = twin("facts-apply", XY.slice(0, 1));
@@ -350,7 +350,62 @@ describe("readWorkspace rebase facts (contract Δ2, data-model §7)", () => {
       git(x.own, ["commit", "-q", "--no-verify", "-m", "other"]);
       git(x.own, ["checkout", "-q", "main"]);
       git(x.own, ["rebase", "--apply", "other"], { allowExit: [1] });
-      expect(await rebaseOf(service, x.own)).toEqual({ kind: "conflict", stopped: { oid: x.ids[0]!, title: "x" }, step: null, own: false, planPresent: false });
+      expect(await rebaseOf(service, x.own)).toEqual({ kind: "conflict", stopped: { oid: x.ids[0]!, title: "x" }, step: null, own: false, planPresent: false, branch: "refs/heads/main" });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // UX14: `branch` comes from `head-name`. "changes" reads show that no retained read keeps the name of an older rebase.
+  caseTest(TASK, "branch names the branch of both backends, also in a linked worktree and after a new rebase of another branch with the same step", SHELL, () =>
+    withService({ name: "f023-branch", watchHints: false }, async (service) => {
+      const t = twin("branch", XY.slice(0, 1));
+      const own = t.own;
+      git(own, ["checkout", "-q", "-b", "onto", t.base]);
+      writeFileSync(join(own, "f.txt"), "onto\n");
+      git(own, ["add", "--", "f.txt"]);
+      git(own, ["commit", "-q", "--no-verify", "-m", "onto"]);
+      git(own, ["branch", "topic/a", "main"]);
+      const linked = join(own, "..", "linked");
+      git(own, ["worktree", "add", "-q", "--detach", linked, "main"]);
+      for (const repo of [own, linked]) {
+        const { repositoryId } = await service.register(repo);
+        const branchAt = async (payload: typeof FULL | typeof CHANGES) => {
+          const { operationState, rebase } = (await service.readWorkspace(repositoryId, payload)).result as unknown as { operationState: string; rebase?: Stop["rebase"] };
+          return { operationState, present: rebase !== undefined, branch: rebase?.branch };
+        };
+        for (const backend of ["--merge", "--apply"]) {
+          await branchAt(FULL);
+          for (const name of repo === own ? ["main", "topic/a"] : ["topic/a", "main"]) {
+            git(repo, ["checkout", "-q", name]);
+            git(repo, ["rebase", backend, "onto"], { allowExit: [1] });
+            expect({ backend, ...(await branchAt(CHANGES)) }).toEqual({ backend, operationState: "rebasing", present: true, branch: `refs/heads/${name}` });
+            await branchAt(CHANGES);
+            git(repo, ["rebase", "--abort"]);
+          }
+          git(repo, ["checkout", "-q", "--detach", "main"]);
+          git(repo, ["rebase", backend, "onto"], { allowExit: [1] });
+          expect({ backend, ...(await branchAt(CHANGES)) }).toEqual({ backend, operationState: "rebasing", present: true, branch: undefined });
+          git(repo, ["rebase", "--abort"]);
+        }
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a missing, oversized, or invalid head-name leaves branch out and keeps the other facts", SHELL, () =>
+    withService({ name: "f023-head-name" }, async (service) => {
+      const t = twin("head-name", THREE);
+      ownRebase(t.own, t.base, [{ oid: t.ids[0]!, action: "pick" }, { oid: t.ids[1]!, action: "edit" }, { oid: t.ids[2]!, action: "pick" }]);
+      const { branch, ...others } = (await rebaseOf(service, t.own))!;
+      expect(branch).toBe("refs/heads/main");
+      const file = join(rebaseDir(t.own), "head-name");
+      rmSync(file);
+      expect(await rebaseOf(service, t.own)).toEqual(others);
+      const invalid = ["", "detached HEAD\n", "refs/heads/main", "refs/heads/\n", "refs/remotes/origin/main\n", "refs/heads/a..b\n", "refs/heads/a\nb\n", Buffer.from("refs/heads/\xff\n", "latin1"), `refs/heads/${"a".repeat(1024)}\n`];
+      for (const content of invalid) {
+        writeFileSync(file, content);
+        expect(await rebaseOf(service, t.own)).toEqual(others);
+      }
     }),
     TIMEOUT_MS,
   );

@@ -3134,6 +3134,10 @@
             },
             "planPresent": {
               "type": "boolean"
+            },
+            "branch": {
+              "type": "string",
+              "pattern": "^[^\\u0000]*$"
             }
           },
           "required": [

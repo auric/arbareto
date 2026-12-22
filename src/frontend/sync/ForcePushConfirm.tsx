@@ -72,11 +72,11 @@ export function ForcePushConfirm({ plan, branch, onConfirm, onCancel, finalFocus
           {`Other people can lose work. The push stops if ${tracking} changed since the last fetch.${destination.url.startsWith("http://") || destination.url.startsWith("https://") ? " Over a dumb HTTP server, Git cannot check this." : ""}`}
         </p>
         <div className="flex justify-end gap-2">
-          <Button className="bg-removed text-surface hover:bg-removed/80" onClick={onConfirm}>
-            Force push with lease
-          </Button>
           <Button ref={cancel} variant="outline" onClick={onCancel}>
             Cancel
+          </Button>
+          <Button className="bg-removed text-surface hover:bg-removed/80" onClick={onConfirm}>
+            Force push with lease
           </Button>
         </div>
       </DialogContent>

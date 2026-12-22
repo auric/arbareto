@@ -15,6 +15,8 @@ export const ITEM_TAG = "Create tag here…";
 export const ITEM_PICK = "Cherry-pick commit…";
 export const ITEM_REVERT = "Revert commit…";
 export const ITEM_RESET = (branch: string | null) => (branch === null ? "Reset current branch to here…" : `Reset current branch (${branch}) to here…`);
+// Feature 023 plan.md "Commit menu and panel entry".
+export const ITEM_REBASE = (branch: string | null) => (branch === null ? "Rebase current branch interactively onto here…" : `Rebase current branch (${branch}) interactively onto here…`);
 export const ITEM_UNDO = "Undo last commit…";
 // True for a first commit and for the boundary of a shallow clone.
 export const NO_PARENT = "This repository holds no parent of this commit.";

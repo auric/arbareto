@@ -30,7 +30,8 @@ const TOKEN = fixtureId(101);
 const TOKEN_2 = fixtureId(102);
 
 const OUTSIDE = "Arbareto blocks changes until you finish it outside Arbareto and select Refresh (F5).";
-const SKIP_TOOLTIP = "Skip leaves the current commit out of the rebased branch.";
+// These snapshots hold no stop facts (feature 023 data-model §7), so Skip does not tell if the commit stays.
+const SKIP_TOOLTIP = "Skip can leave the current commit out of the rebased branch.";
 const RESTORE = (kind: string) => `Git returns the branch, the index, and the working files to their state before the ${kind}.`;
 const MERGE_LIMIT = "Git can fail to restore uncommitted changes from before the merge.";
 const DISCARD = "Git discards the index and working-file changes of this step.";
@@ -247,12 +248,12 @@ describe("Skip (FR-044)", () => {
     expect(review.args[1]).toEqual({ action: "skip" });
     await answer(review, skipReview("Fix parser"));
     const d = dialog()!;
-    expect(text(d)).toContain(`Skip leaves commit ${oid(77).slice(0, 12)} out of the rebased branch.`);
+    expect(text(d)).toContain(`Skip can leave commit ${oid(77).slice(0, 12)} out of the rebased branch.`);
     expect(text(d)).toContain("Fix parser");
     expect(text(d)).toContain(DISCARD);
     expect(document.activeElement).toBe(button("Cancel", d));
-    expect([...d.querySelectorAll("button")].map((b) => text(b))).toEqual(["Cancel", "Skip commit"]);
-    await click(button("Skip commit", d));
+    expect([...d.querySelectorAll("button")].map((b) => text(b))).toEqual(["Cancel", "Skip step"]);
+    await click(button("Skip step", d));
     expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN, start: true });
   });
 
@@ -922,7 +923,7 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
       expect(described()).toContain("Git replaces 1 ignored file with a tracked file.");
       expect(described()).toContain(DISCARDS);
       const kind = { merging: "merge", rebasing: "rebase", "cherry-picking": "cherry-pick", reverting: "revert" }[state];
-      const title = action === "skip" ? "Skip this commit and discard your changes?" : `Abort the ${kind} and discard your changes?`;
+      const title = action === "skip" ? "Skip this step and discard your changes?" : `Abort the ${kind} and discard your changes?`;
       expect(text(document.getElementById(d.getAttribute("aria-labelledby")!)!)).toBe(title);
       if (action === "abort") expect(described()).toContain(RESTORE(kind));
       expect(double.count("sync")).toBe(0);

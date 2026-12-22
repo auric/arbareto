@@ -124,7 +124,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   async function start(action: SyncAction, plan: Plan, token: string): Promise<boolean> {
     const t = target();
     if (t === null) return false;
-    let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan) }, ...(plan.quit === true ? { texts: QUIT.texts } : {}), progress: null, response: null };
+    let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan), ...(rebaseBranch === undefined ? {} : { rebaseBranch: branchName(rebaseBranch) }) }, ...(plan.quit === true ? { texts: QUIT.texts } : {}), progress: null, response: null };
     // The branch and the repository can change outside the app while the action runs.
     const branch = head.current;
     const resumes = notice?.stopped !== undefined && notice.stopped === operationState && (action === "continue" || action === "skip");

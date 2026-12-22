@@ -327,7 +327,7 @@ describe("Rebase panel (FR-024 to FR-026, plan D6)", () => {
     expect(all).toContain("From rebase.autoStash in local (file:.git/config).");
     expect(input("Autosquash").checked).toBe(false);
     expect(input("Interactive").disabled).toBe(true);
-    expect(all).toContain("Not in this version");
+    expect(all).toContain("Use Rebase current branch interactively onto here in the History commit menu.");
     // Autostash from the plan is a new choice, so the review runs again with it.
     expect(payloads(double).at(-1)).toEqual({ action: "rebase", ref: LOGIN.ref, autostash: true, autosquash: false });
   });

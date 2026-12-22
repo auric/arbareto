@@ -54,7 +54,7 @@ export const TEXTS = {
   autosquash: "Autosquash",
   autosquashNote: "Fold fixup! and squash! commits into their targets.",
   interactive: "Interactive",
-  interactiveReason: "Not in this version",
+  interactiveReason: "Use Rebase current branch interactively onto here in the History commit menu.",
   // Contract Δ9 reasons and reused codes.
   ffOnly: (source: ConfigSource) => `merge.ff is only${source === "default" ? "" : ` in ${where(source)}`}, and Git cannot fast-forward here. Select No fast-forward to create a merge commit.`,
   messageSize: "The merge message is above 8 KiB (8,192 UTF-8 bytes), the limit of the Git command line.",

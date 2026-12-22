@@ -67,6 +67,7 @@ describe("the menu of several selected commits (FR-051, FR-057)", () => {
     const rest = items.filter((i) => i.getAttribute("aria-disabled") === "true");
     expect(rest.length).toBeGreaterThan(5);
     expect([...new Set(rest.map(reasonOf))]).toEqual(["Select one commit."]);
+    expect(rest.map(itemLabel)).toContain("Rebase current branch (main) interactively onto here…");
   });
 
   test("a right-click on a selected row keeps the selection, and Copy gives the full IDs in row order", async () => {

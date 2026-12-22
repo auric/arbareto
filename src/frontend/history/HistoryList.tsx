@@ -367,7 +367,7 @@ export type HistoryListProps = {
   onLabelMenu?: LabelMenu;
   /** Feature 004 plan.md D15: Ctrl+B on the selected commit row opens Create branch here. */
   onCreateBranch?: (oid: string, anchor: HTMLElement) => void;
-  /** Feature 010 plan.md D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `merge` is true for a row with two or more parents. */
+  /** Feature 010 plan.md D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `parents` are the parents of the row as Git gives them. */
   /** `pointerX` is the client x of a right-click, or undefined for a key. */
   onCommitMenu?: (oid: string, anchor: HTMLElement, byKey: boolean, parents: readonly string[], pointerX?: number) => void;
   /** Feature 004 spec FR-072: the reason that no workspace read ran, in place of Loading…, or null. */

@@ -404,6 +404,32 @@ describe("Continue and Skip of a rebase (plan.md D9)", () => {
       TIMEOUT_MS,
     );
 
+  // `git restore` keeps the MERGE_MSG of `cherry-pick -n`, and a fast-forward does not remove it. So MERGE_MSG alone does not prove that the row has no commit.
+  for (const action of ["skip", "continue"] as const)
+    caseTest(TASK, `an old MERGE_MSG at a failed Reword of a fast-forwarded commit: ${action} ${action === "skip" ? "names the row" : "delivers the message"}`, SHELL, () =>
+      withService({ name: `f023-old-merge-msg-${action}` }, async (service) => {
+        const t = twin(`old-merge-msg-${action}`, files(["a", "b"]));
+        const [a, b] = t.ids as [string, string];
+        const block = join(t.app, ".git", "block");
+        git(t.app, ["checkout", "-q", "-b", "side"]);
+        writeFileSync(join(t.app, "s.txt"), "s\n");
+        git(t.app, ["add", "--", "s.txt"]);
+        git(t.app, ["commit", "-q", "-m", "side"]);
+        git(t.app, ["checkout", "-q", "main"]);
+        git(t.app, ["cherry-pick", "-n", "side"]);
+        git(t.app, ["restore", "--staged", "--worktree", "--source=HEAD", "--", "."]);
+        putHook(t.app, "pre-commit", "[ ! -f .git/block ]\n");
+        writeFileSync(block, "");
+        expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
+        expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "reword" }, { oid: b, action: "pick" }], [{ oid: a, text: "typed\n" }]))).toBe("stopped");
+        expect({ head: gitText(t.app, ["rev-parse", "HEAD"]).trim(), message: existsSync(join(t.app, ".git", "MERGE_MSG")) }).toEqual({ head: a, message: true });
+        rmSync(block);
+        expect(missingOf(await act(service, t.app, action))).toEqual({ outcome: action === "skip" ? "unchanged" : "done", missing: action === "skip" ? [a] : undefined });
+        expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual([action === "skip" ? "a" : "typed", "b"]);
+      }),
+      TIMEOUT_MS,
+    );
+
   // sequencer.c commits a group end with `--no-verify`, so only prepare-commit-msg can fail there.
   caseTest(TASK, "a failed commit at a Squash group end names no commit until the user commits there", SHELL, () =>
     withService({ name: "f023-missing-group" }, async (service) => {

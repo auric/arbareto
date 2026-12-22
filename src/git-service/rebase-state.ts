@@ -202,7 +202,7 @@ async function rewordStop(dir: string): Promise<Fact<string | null>> {
 
 // sequencer.c `do_pick_commit`: a Reword first makes its commit, then amends it with the hooks and the editor. After a failed amend, Git stops, and its `--continue` keeps the old message.
 // MERGE_MSG exists from the merge until the first commit succeeds, and a fast-forward writes none. So right after the run that reached the stop, its absence means that `head` waits for its message.
-// The file `reword` of the plan keeps this fact, because later user commands can move HEAD and remove MERGE_MSG. With MERGE_MSG, the row has no commit, and the file `uncommitted` keeps that fact.
+// The file `reword` of the plan keeps this fact, because later user commands can move HEAD and remove MERGE_MSG. With MERGE_MSG, the row has no commit, and the file `uncommitted` keeps that fact. An old MERGE_MSG can stay through a fast-forward, and then HEAD is the row.
 export async function noteReword(ctx: ObserveContext, plans: string, planId: string, head: string): Promise<Fact<null>> {
   const dir = await gitPathOf(ctx, "rebase-merge");
   if (!("value" in dir)) return dir;
@@ -211,7 +211,7 @@ export async function noteReword(ctx: ObserveContext, plans: string, planId: str
   if (!("value" in merging)) return merging;
   if (oid.value === null) return { value: null };
   try {
-    await writeFile(join(plans, planId, merging.value ? "uncommitted" : "reword"), `${head} ${oid.value}\n`);
+    await writeFile(join(plans, planId, merging.value && head !== oid.value ? "uncommitted" : "reword"), `${head} ${oid.value}\n`);
     return { value: null };
   } catch {
     return { code: "GIT_FAILED" };

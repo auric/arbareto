@@ -1344,12 +1344,14 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // A progress callback reads the shown operation here, not from the render that started the request.
   const shownOperation = useRef(operation);
   shownOperation.current = operation;
-  // Git documents no exit status for a missing identity (contract §9), so a failed commit reads the exact configuration values.
-  // A GIT_FAILED with `remedy` came after the handoff, and Git had accepted the identity before it (contract §9).
+  // Git documents no exit status for a missing identity (contract §9), so a second read names what Git lacks.
+  // Only the identity check gives a GIT_FAILED with `outputTail` and without `remedy`. After the handoff, a GIT_FAILED carries a remedy.
   const onCommitOperation = (op: StatusOperation) => {
     setOperation(op);
-    if (op.response?.state !== "failed" || op.response.code !== "GIT_FAILED" || (op.response.result as { remedy?: unknown } | undefined)?.remedy !== undefined || state.repository === null) return;
-    void bridge.readGitSettings({ repositoryId: state.repository.repositoryId }).then((response) => {
+    const result = op.response?.result as { outputTail?: unknown; remedy?: unknown } | undefined;
+    const target = requests.target();
+    if (op.response?.state !== "failed" || op.response.code !== "GIT_FAILED" || result?.outputTail === undefined || result.remedy !== undefined || target === null) return;
+    void requests.review(target, (t) => bridge.readCommitIdentity(t)).then((response) => {
       const identity = identityText(response);
       if (identity !== null) setOperation((shown) => (shown?.requestId === op.requestId ? { ...shown, identity } : shown));
     });

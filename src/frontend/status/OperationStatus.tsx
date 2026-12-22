@@ -500,10 +500,10 @@ function failedWithOutput(sync: StatusOperation["sync"], response: BridgeRespons
   return outcome.outputTail !== undefined || outcome.remotes?.some((r) => (r.state === "failed" || r.state === "deadline") && r.outputTail !== "") === true;
 }
 
-/** The sentence of the keys that the `readGitSettings` result lacks. Null: both keys have an entry, or the read gives no answer. */
+/** The sentence of the `user.*` keys that a `readCommitIdentity` result names in `keys`. Null: no such key, or the read gives no answer. Another key, such as a variable, is no matter of the Git settings. */
 export function identityText(response: BridgeResponse): string | null {
-  const values = response.state === "succeeded" && isObject(response.result) && Array.isArray(response.result.values) ? response.result.values.filter(isObject) : [];
-  const absent = (key: string) => values.some((v) => v.key === key && v.effective === null);
+  const roles = response.state === "succeeded" && isObject(response.result) ? [response.result.author, response.result.committer] : [];
+  const absent = (key: string) => roles.some((r) => isObject(r) && Array.isArray(r.keys) && r.keys.includes(key));
   const lacks = [...(absent("user.name") ? ["no user name"] : []), ...(absent("user.email") ? ["no user email"] : [])];
   return lacks.length === 0 ? null : `Git settings have ${lacks.join(" and ")}. Set ${lacks.length === 1 ? "it" : "them"} in Git settings.`;
 }

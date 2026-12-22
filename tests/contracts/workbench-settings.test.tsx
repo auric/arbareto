@@ -820,6 +820,55 @@ describe("a new configuration generation keeps the rows (018 T037 follow-up)", (
     expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
   });
 
+  // Control mutation: clear `sent` at the end of the save.
+  test.each([
+    ["the written value", "Bob", null],
+    ["the old value", "Ann", "Was: Bob"],
+  ])("a value typed between the end of a save and its new read: %s", async (_, typed, was) => {
+    const { r } = await running();
+    let read = (_: unknown) => {};
+    r.double.git = new Promise((done) => (read = done));
+    await answer(r.double.pending("runWorkbench"), ran("succeeded", { written: ["user.name"] }));
+    const field = row("user.name").querySelector("input")!;
+    await act(async () => {
+      // A second text gives the field an edit when it already shows the typed value.
+      for (const next of ["x", typed]) {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, next);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await act(async () => read(gitSettings({ "user.name": configValue("user.name", [local("Bob")]) })));
+    await settle();
+    expect(value("user.name")).toBe(typed);
+    if (was === null) expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+    else expect(text(row("user.name"))).toContain(was);
+    expect(text(row("user.name")).includes("Changed")).toBe(was !== null);
+  });
+
+  // Control mutation: `find(...)!` for a key that the new read does not hold.
+  test.each([
+    ["before the save", true],
+    ["while the save runs", false],
+  ])("a draft of a tool key that a new read drops %s goes away with a reason, and the view stays", async (_, before) => {
+    const PATH = "difftool.foo.path";
+    const r = await render({ git: gitSettings({ "diff.tool": configValue("diff.tool", [local("foo")]), [PATH]: configValue(PATH) }) });
+    const drop = async () => {
+      r.double.git = gitSettings({ "diff.tool": configValue("diff.tool", [local("bar")]), "difftool.bar.path": configValue("difftool.bar.path") });
+      await r.retarget(NEXT);
+    };
+    await page("Editor and tools");
+    await scope("local");
+    await type(row(PATH).querySelector("input")!, "C:/foo.exe");
+    if (!before) await click(button("Save (Ctrl+S)"));
+    await drop();
+    if (!before) await answer(r.double.pending("reviewWorkbench"), { requestId: fixtureId(20), state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(row("difftool.bar.path")).toBeDefined();
+    expect(content().querySelector(`[data-key="${PATH}"]`)).toBeNull();
+    expect(document.querySelector('[data-slot="settings-save"]')).toBeNull();
+    expect(text(content())).toContain("A setting changed after Arbareto read it.");
+    if (!before) expect(text(content())).toContain("Save is unavailable: UNKNOWN_TARGET");
+  });
+
   test("a failed local save that ends while Global shows stays after Cancel and after a new save in Global", async () => {
     const { r, end } = await running();
     await scope("global");

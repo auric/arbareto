@@ -266,15 +266,21 @@ export function conflictEditsArgs(): string[] {
   return read("diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=dirty", "AUTO_MERGE", "--");
 }
 
-// git-rev-list(1) `--stdin`: the full ID of each commit on stdin.
-export function commitIdsArgs(): string[] {
-  return read("rev-list", "--no-walk=unsorted", "--stdin");
+// git-rev-list(1) `--stdin` and `--parents`: the full ID of each commit on stdin, then its parents.
+export function commitParentsArgs(): string[] {
+  return read("rev-list", "--no-walk=unsorted", "--parents", "--stdin");
+}
+
+// git-config(1) `--file -`: the file comes on stdin, so no path of the service reaches Git.
+export function stdinConfigArgs(): string[] {
+  return read("config", "--file", "-", "--no-includes", "--null", "--list");
 }
 
 // The paths that `target` holds and the index does not, so a reset to `target` writes a new file there. Null: HEAD.
-export function restoredPathsArgs(target: string | null, objectFormat: ObjectFormat): string[] {
+// `hard`: also the paths that the working tree does not hold, because `reset --hard` writes them again (git-diff-index(1) without `--cached`). `types`: also the paths of another type.
+export function restoredPathsArgs(target: string | null, hard: boolean, types: boolean, objectFormat: ObjectFormat): string[] {
   if (target !== null && !isObjectId(target, objectFormat)) throw new TypeError("object ID refused");
-  return read("diff-index", "--cached", "-R", "-z", "--raw", "--no-renames", "--diff-filter=A", "--ignore-submodules=dirty", target ?? "HEAD", "--");
+  return read("diff-index", ...(hard ? [] : ["--cached"]), "-R", "-z", "--raw", "--no-renames", `--diff-filter=${types ? "AT" : "A"}`, "--ignore-submodules=dirty", target ?? "HEAD", "--");
 }
 
 // git-hash-object(1) `--stdin-paths`: one path in each line, and Git applies the conversion of the path. Without `-w`, Git writes nothing.

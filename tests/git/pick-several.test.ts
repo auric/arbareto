@@ -228,14 +228,16 @@ describeGit("cherry-pick of several commits (T034)", () => {
   }
   const REVERT = (commit: string) => ({ action: "revert-commit", commit, mainline: null });
 
-  caseTest(TASK, "010 FR-043: an untracked file or folder at a path that any picked commit or the revert writes refuses the review with UNTRACKED_IN_WAY, and no other untracked file does", SHELL, async () => {
+  caseTest(TASK, "010 FR-043: an untracked file or folder at a path that the first picked commit or the revert writes refuses the review with UNTRACKED_IN_WAY, and no other untracked file does", SHELL, async () => {
     const h = hostFor("t034-way");
     const f = wayFixture(h, "way");
     const inWay = (...paths: string[]) => ({ state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths, more: 0 } });
     const merge = (mainline: number) => ({ ...PICK([f.merge]), mainline });
     const cases: [string, Record<string, string>, object, ReturnType<typeof inWay> | null][] = [
-      ["the last of three commits", { "n3.txt": "mine\n" }, PICK(f.ten.slice(0, 3)), inWay("n3.txt")],
-      ["a folder at a file path", { "n2.txt/x": "mine\n" }, PICK(f.ten.slice(0, 3)), inWay("n2.txt")],
+      ["the first of three commits", { "n1.txt": "mine\n" }, PICK(f.ten.slice(0, 3)), inWay("n1.txt")],
+      // Git stops at the third commit and keeps the file.
+      ["the last of three commits", { "n3.txt": "mine\n" }, PICK(f.ten.slice(0, 3)), null],
+      ["a folder at a file path", { "n1.txt/x": "mine\n" }, PICK(f.ten.slice(0, 3)), inWay("n1.txt")],
       ["a file at a folder path", { d: "mine\n" }, PICK([f.drop]), inWay("d")],
       ["one commit", { "n1.txt": "mine\n" }, PICK([f.ten[0]!]), inWay("n1.txt")],
       ["a root commit", { "root.txt": "mine\n" }, PICK([f.root]), inWay("root.txt")],
@@ -257,12 +259,12 @@ describeGit("cherry-pick of several commits (T034)", () => {
       expect(steps(service)).toEqual([]);
       // An untracked file that comes after the review gives STALE_REVIEW.
       const rv = await reviewed(service, r, PICK(f.ten.slice(0, 3)));
-      h.write(`${f.repo}/n3.txt`, "mine\n");
+      h.write(`${f.repo}/n1.txt`, "mine\n");
       const before = stateOf(h, f.repo);
       expect(outcome(await service.response(sendRun(service, r, rv.workbenchToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
       expect(steps(service)).toEqual([]);
       expect(stateOf(h, f.repo)).toEqual(before);
-      rmSync(native(`${f.repo}/n3.txt`));
+      rmSync(native(`${f.repo}/n1.txt`));
       // The deleted path does not stop Git either.
       h.write(`${f.repo}/only.txt`, "mine\n");
       const kept = await reviewed(service, r, PICK([f.drop]));

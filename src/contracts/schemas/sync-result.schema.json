@@ -556,6 +556,10 @@
               "type": "null"
             }
           ]
+        },
+        "advanced": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [

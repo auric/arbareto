@@ -16,7 +16,7 @@ import type { Head, OperationState } from "./snapshot";
 import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, quitArgs, rebaseArgs, rewordArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
 import { missingMessages, notedReword, noteReword, openOffers, rebaseFacts, removePlan, runningPlans, settleOffers, type PlanMeta, type RebaseFacts } from "./rebase-state";
-import { copyRefs, gitPathExists, gitPathOf, indexState, listRefs, refKey, sequencerMarker, stopCommit, todoFacts, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
+import { copyRefs, gitPathExists, gitPathOf, indexState, listRefs, refKey, sequencerMarker, stopCommit, todoDigest, todoFacts, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
 import { ancestorArgs, mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
 import type { ConfigEntry } from "./trust";
@@ -402,10 +402,13 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   // A merge has no next commit, and an ended operation has no stop.
   const after = action === "abort" || kind === "merging" || left !== true ? null : await stopCommit(q, o.state);
   if (after !== null && !("value" in after)) return s.unknown(after, { action });
+  const todo = after === null || b.todo === undefined ? null : await todoDigest(q, o.state);
+  if (todo !== null && !("value" in todo)) return s.unknown(todo, { action });
+  const advanced = after !== null && (after.value !== before.value || (todo !== null && todo.value !== b.todo));
   // sequencer.c `sequencer_rollback` drops the sequence only when HEAD is not the commit that the sequence left. Without an exit code and an operation, no field names the end.
   const abortEnd = action !== "abort" || integration === null || integration.state === "done" ? null : !back.value || (end.exit?.exitCode === 0 && sequencer.value !== true) ? "head-moved" : left === null ? null : left ? "operation-left" : "no-operation-left";
-  const result = { action, ...(integration === null ? {} : { integration }), ...own?.value, ...(after === null ? {} : { stopCommits: { before: before.value, after: after.value } }), ...(abortEnd === null ? {} : { abortEnd }) };
-  const changed = s.changes(listed.value, o.refs).length > 0 || !Bun.deepEquals(o.head, b.head, true) || o.state !== b.operationState || o.index.fingerprint !== index.value.fingerprint || o.lock || sequencer.value !== true || !back.value;
+  const result = { action, ...(integration === null ? {} : { integration }), ...own?.value, ...(after === null ? {} : { stopCommits: { before: before.value, after: after.value, ...(advanced ? { advanced } : {}) } }), ...(abortEnd === null ? {} : { abortEnd }) };
+  const changed = s.changes(listed.value, o.refs).length > 0 || !Bun.deepEquals(o.head, b.head, true) || o.state !== b.operationState || o.index.fingerprint !== index.value.fingerprint || o.lock || sequencer.value !== true || !back.value || advanced;
   // Data-model §8: Git exited 0 and no merge or rebase remains. Only the branch of the final HEAD may move.
   // Plan.md D8: no outcome of an own rebase reads the `rebase` exit code.
   if (own !== null ? own.value.outcome !== "stopped" : integration?.state === "done" && o.state === "normal") {

@@ -166,6 +166,11 @@ export function stagesArgs(list: readonly string[]): string[] {
   return read("ls-files", "-z", "--stage", "--", ...paths(list));
 }
 
+// gitglossary(7) pathspec: `icase` with `literal`, so `read` with its global literal option does not fit.
+export function anyCaseArgs(list: readonly string[], ...options: string[]): string[] {
+  return [L, "--no-optional-locks", "ls-files", "-z", ...options, "--", ...paths(list).map((path) => `:(icase,literal)${path}`)];
+}
+
 // git-ls-files(1) `--others --ignored --exclude-standard`: each ignored untracked file below the folders. The caller splits long lists under the contract §6 command-line limit.
 export function ignoredFilesArgs(list: readonly string[]): string[] {
   return read("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...paths(list));
@@ -200,10 +205,10 @@ export function mergeCountsArgs(source: string, objectFormat: ObjectFormat): str
   return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`);
 }
 
-// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. `-R` gives the changes of a revert.
-// A path that the commit deletes has no write.
-export function pickedPathsArgs(revert: boolean): string[] {
-  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=d", "--ignore-submodules=dirty", ...(revert ? ["-R"] : []));
+// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. `sure`: the paths that the commits add or give another type, or else the paths that they change.
+// A path that a commit deletes has no write.
+export function pickedPathsArgs(sure: boolean): string[] {
+  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", `--diff-filter=${sure ? "AT" : "M"}`, "--ignore-submodules=dirty");
 }
 
 export function ancestorArgs(commit: string, of: string, objectFormat: ObjectFormat): string[] {

@@ -8,16 +8,17 @@ import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_COMMIT_OBJECT_BYTES, REFL
 import { nameRefusal, newName, refExists } from "./branch-ops";
 import { batchCommandArgs, isObjectId, isOneLevelRefName, isRefName } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
-import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
+import { isStop, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { latin1 } from "./read-steps";
 import { heldElsewhere, readWorktrees, unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { stashList } from "./stash";
-import { assumedOf, discardCandidates, ignoredFilesOf, ignoreRead, inTheWay, nestedVerdict, pathFacts, sortFacts, untrackedOf } from "./switch-check";
+import { assumedOf, discardCandidates, GITLINK, ignoredFilesOf, ignoreRead, inTheWay, nestedVerdict, pathFacts, sortFacts, untrackedOf, type DiscardCandidates } from "./switch-check";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
+import { withoutCaseTwins } from "./sync-parsers";
 import { copyRefs, indexState, readOut, readWave, refKey } from "./sync-review";
-import { assumedArgs, changedPathsArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashHeadsArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
+import { anyCaseArgs, assumedArgs, changedPathsArgs, containsArgs, detachArgs, ignoredFilesArgs, pickedPathsArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashHeadsArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
 import { oidList, parseStashHeads, statusCounts, trackingRemotes } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
 
@@ -203,17 +204,15 @@ function batches(paths: readonly string[], ctx: ObserveContext, args: (list: str
 
 // Plan.md D3 and research.md R4: the untracked-in-the-way check of Discard and Stash. Paths stay byte strings (`latin1`) until an argv or a `fileFacts` entry needs text.
 // Each of `listings` reads candidates in the `--raw -z` form, and the check takes all of them (plan.md D3 notes of 2026-11-06 and 2026-12-05).
-// With `input`, each listing takes commits on stdin and names every path that the step writes. So the check reads no assume-unchanged entry.
-// `replaced` holds unmerged paths that an earlier reset of the step rewrites or removes, so they are not in the way.
 // `ignored` counts the ignored files in the way, which Git replaces (feature 010 research.md R2 P4c). Without `countFolders`, an ignored folder counts as one.
-export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false, input?: Uint8Array, replaced?: ReadonlySet<string>): Promise<Fact<{ ignored: number }> | Refused> {
+export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false): Promise<Fact<{ ignored: number }> | Refused> {
   const w = ctx.workspace;
   // 001 contract §5 "Deadline outcomes": the reads run at once, so a deadline decides first. The last read gives the assume-unchanged entries (P19).
-  const reads = await Promise.all([...listings, ...(input === undefined ? [assumedArgs()] : [])].map((args) => readOut(ctx, args, STATUS_LISTING_BYTES, args.includes("--stdin") ? input : undefined)));
+  const reads = await Promise.all([...listings, assumedArgs()].map((args) => readOut(ctx, args, STATUS_LISTING_BYTES)));
   const end = firstEnd(reads.map((r) => ("limited" in r ? LISTING_LIMIT : "value" in r ? null : r)), isDeadlineStop);
   if (end !== null) return end;
   const outputs = reads.map((r) => ("value" in r ? r.value : new Uint8Array()));
-  const assumed = input === undefined ? assumedOf(outputs.pop()!) : [];
+  const assumed = assumedOf(outputs.pop()!);
   if (assumed === "malformed") return MALFORMED;
   const c = discardCandidates(Buffer.concat(outputs), w.objectFormat, assumed);
   if (c === "malformed") return MALFORMED;
@@ -231,7 +230,7 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
     if (!("value" in listed)) return listed;
     const left = untrackedOf(batch, listed.value, w.objectFormat);
     if (left === "malformed") return MALFORMED;
-    for (const path of left) if (!replaced?.has(path)) counted.add(path);
+    for (const path of left) counted.add(path);
   }
   const ordered = c.paths.filter((path) => counted.has(path));
   if (ordered.length === 0) return { value: { ignored: 0 } };
@@ -267,6 +266,117 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
     return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...found } };
   }
   return { value: { ignored: countFolders ? ordered.length - sorted.folders.length + files : ordered.length } };
+}
+
+interface Replaced {
+  ignored: number;
+  // The paths of `inTheWayCheck` that hold a file that Git does not track. A tracked file under a name in another case, and a folder of tracked files, are not here.
+  untracked: { paths: string[]; more: number } | null;
+  // Git deletes the folder of a submodule, or of a nested repository in an ignored folder, with its local changes.
+  repositories: { paths: string[]; more: number } | null;
+  // The file system has a folder at the path, and Git lists no file there that it does not track. The name has a letter that is not ASCII, which Git matches only in its own case, so the folder can hold such files under another spelling.
+  undecided: boolean;
+}
+
+// The files that Git does not track, and the repositories, at the candidates.
+// Without case in the file system, Git finds a folder also under a name in another case, so these reads take any case.
+// shortcut: on a file system with case, a second folder that differs only in case also counts, read `core.ignoreCase` when a user meets this.
+async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: ReadonlySet<string>): Promise<Fact<Replaced> | Refused> {
+  if (c.paths.length === 0) return { value: { ignored: 0, untracked: null, repositories: null, undecided: false } };
+  const known = await pathFacts(ctx, c.paths);
+  if (!("value" in known)) return known;
+  const { texts, facts } = known.value;
+  const sorted = sortFacts(c, facts);
+  if (sorted === "unknown") return unavailable("unreadable");
+  const { entries, folders } = sorted;
+  const each = async (list: readonly string[], args: (batch: string[]) => string[], keep: (batch: string[], stdout: Uint8Array) => boolean): Promise<Refused | Failure | Stop | null> => {
+    for (const batch of batches(list, ctx, args)) {
+      const listed = await readOut(ctx, args(batch.map((path) => texts.get(path)!)), STATUS_LISTING_BYTES);
+      if ("limited" in listed) return LISTING_LIMIT;
+      if (!("value" in listed)) return listed;
+      if (!keep(batch, listed.value)) return MALFORMED;
+    }
+    return null;
+  };
+  const collect = (into: string[], found: string[] | "malformed") => found !== "malformed" && (into.push(...found), true);
+  const loose: string[] = [];
+  const files: string[] = [];
+  const nested: string[] = [];
+  const held = new Set<string>();
+  const fold = (path: string) => path.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  let ignored = 0;
+  const end =
+    (await each(entries, stagesArgs, (batch, stdout) => collect(loose, untrackedOf(batch, stdout, ctx.workspace.objectFormat)))) ??
+    (await each(loose.filter((path) => !unmerged.has(path)), (batch) => anyCaseArgs(batch, "-t", "--cached", "--others"), (batch, stdout) => collect(files, withoutCaseTwins(batch, stdout)))) ??
+    (await each(folders, (batch) => anyCaseArgs(batch, "--others", "--ignored", "--exclude-standard"), (_, stdout) => {
+      const records = latin1(stdout).split("\0");
+      if (records.pop() !== "") return false;
+      const repositories = records.filter((path) => path.endsWith("/")).map((path) => path.slice(0, -1));
+      ignored += records.length - repositories.length;
+      return collect(nested, repositories);
+    })) ??
+    (await each(folders, (batch) => anyCaseArgs(batch, "--others"), (batch, stdout) => {
+      const records = latin1(stdout).split("\0");
+      if (records.pop() !== "") return false;
+      const above = new Set(records.flatMap((record) => [...record.matchAll(/\//g)].map((slash) => fold(record.slice(0, slash.index)))));
+      for (const path of batch) if (above.has(fold(path))) held.add(path);
+      return true;
+    })) ??
+    (await each(folders, (batch) => anyCaseArgs(batch, "--stage"), (_, stdout) => {
+      const records = latin1(stdout).split("\0");
+      return records.pop() === "" && collect(nested, records.filter((record) => record.startsWith(`${GITLINK} `)).map((record) => record.slice(record.indexOf("\t") + 1)));
+    }));
+  if (end !== null) return end;
+  // Paths are byte strings.
+  const undecided = folders.some((path) => !held.has(path) && /[\x80-\xff]/.test(path));
+  const replaced = new Set(files);
+  const blocked = c.paths.filter((path) => replaced.has(path) || held.has(path));
+  let untracked: Replaced["untracked"] = null;
+  if (blocked.length > 0) {
+    const read = ignoreRead(blocked);
+    if (read === "path") return unavailable("path");
+    const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
+    const step = await stepOf(ctx, read.args, out, read.input);
+    if (!("exit" in step)) return step;
+    if (out.limited) return { code: "OUTPUT_LIMIT" };
+    const stdout = out.take();
+    const verdict = inTheWay(blocked, { exitCode: step.exit.exitCode, stdout });
+    if (verdict === "malformed") return MALFORMED;
+    if (verdict === "failed") return { code: "GIT_FAILED" };
+    untracked = verdict;
+    ignored += latin1(stdout).split("\0").filter((path) => replaced.has(path)).length;
+  }
+  if (nested.length === 0) return { value: { ignored, untracked, repositories: null, undecided } };
+  const repos = await pathFacts(ctx, nested, [".git"]);
+  if (!("value" in repos)) return repos;
+  // A submodule without a checkout has no `.git`.
+  const there = nested.flatMap((path, i) => (repos.value.facts[i]!.kind === "absent" ? [] : [{ path, fact: repos.value.facts[i]! }]));
+  const verdict = nestedVerdict(there.map((r) => r.path), there.map((r) => r.fact));
+  if (verdict === "unknown") return unavailable("unreadable");
+  return verdict === "malformed" ? MALFORMED : { value: { ignored, untracked, repositories: there.length === 0 ? null : verdict, undecided } };
+}
+
+// Feature 017 contract Δ4: what Git replaces with no stop. `step`: the `--raw -z` listing of the step that runs now. `commits`: the `diff-tree --stdin` lines of the commits that Git applies later.
+// `unsure`: the paths that only a changed file of a later commit names. When HEAD renamed that file, Git writes the new path.
+// At an untracked file of a later commit, Git stops and keeps the file, so this check gives no refusal for it.
+export async function replacedCheck(ctx: ObserveContext, step: string[] | null, commits: Uint8Array, unmerged: readonly string[]): Promise<Fact<{ sure: Replaced; unsure: Replaced }> | Refused> {
+  const listings: [string[], Uint8Array?][] = [...(step === null ? [] : [[assumedArgs()], [step]] as [string[]][]), ...(commits.length === 0 ? [] : [true, false].map((sure): [string[], Uint8Array] => [pickedPathsArgs(sure), commits]))];
+  const reads = await Promise.all(listings.map(([args, input]) => readOut(ctx, args, STATUS_LISTING_BYTES, input)));
+  const end = firstEnd(reads.map((r) => ("limited" in r ? LISTING_LIMIT : "value" in r ? null : r)), isDeadlineStop);
+  if (end !== null) return end;
+  const outputs = reads.map((r) => ("value" in r ? r.value : new Uint8Array()));
+  const assumed = step === null ? [] : assumedOf(outputs.shift()!);
+  if (assumed === "malformed") return MALFORMED;
+  const changed = commits.length === 0 ? new Uint8Array() : outputs.pop()!;
+  const [a, m] = [discardCandidates(Buffer.concat(outputs), ctx.workspace.objectFormat, assumed), discardCandidates(changed, ctx.workspace.objectFormat)] as [ReturnType<typeof discardCandidates>, ReturnType<typeof discardCandidates>];
+  if (a === "malformed" || m === "malformed") return MALFORMED;
+  if (a === "limit" || m === "limit") return unavailable("limit");
+  const own = new Set(a.paths);
+  const gone = new Set(unmerged);
+  const sure = await replacedAt(ctx, a, gone);
+  if (!("value" in sure)) return sure;
+  const unsure = await replacedAt(ctx, { paths: m.paths.filter((path) => !own.has(path)), writes: m.writes }, gone);
+  return "value" in unsure ? { value: { sure: sure.value, unsure: unsure.value } } : unsure;
 }
 
 registerWorkbenchAction("switch", {

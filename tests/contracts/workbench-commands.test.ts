@@ -298,8 +298,8 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     ["tag name check of a slash name", wb.tagNameCheckArgs("a/b"), [...R, "check-ref-format", "refs/tags/a/b"]],
     ["tag exists", commands.headRefExistsArgs("refs/tags/v1.0"), [...R, "show-ref", "--exists", "refs/tags/v1.0"]],
     ["cherry-pick already on the branch", wb.commitIsAncestorArgs(A, "sha1"), [...R, "merge-base", "--is-ancestor", A, "HEAD"]],
-    ["paths that the picks write", wb.pickedPathsArgs(false), [...R, "diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=d", "--ignore-submodules=dirty"]],
-    ["paths that a revert writes", wb.pickedPathsArgs(true), [...R, "diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=d", "--ignore-submodules=dirty", "-R"]],
+    ["paths that later picks add", wb.pickedPathsArgs(true), [...R, "diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=AT", "--ignore-submodules=dirty"]],
+    ["paths that later picks change", wb.pickedPathsArgs(false), [...R, "diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=M", "--ignore-submodules=dirty"]],
     ["HEAD after an Abort", wb.ancestorArgs(A, B, "sha1"), [...R, "merge-base", "--is-ancestor", A, B]],
     ["cherry-pick order of several commits", wb.independentArgs([A, B], "sha1"), [...R, "merge-base", "--independent", A, B]],
     ["cherry-pick history of several commits", wb.pickGraphArgs([B, A], "sha1"), [...R, "rev-list", "--topo-order", "--parents", B, A, "--not", "HEAD", "--"]],
@@ -342,6 +342,11 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
   test("every array starts with --no-lazy-fetch, and every read has --no-optional-locks and --literal-pathspecs", () => {
     for (const [, args] of [...COMMIT_READS, ...COMMIT_STEPS]) expect(args[0]).toBe(L);
     for (const [, args] of COMMIT_READS) expect(args.slice(0, 3)).toEqual(R);
+  });
+
+  // gitglossary(7): the global literal option turns off `icase`, so each path carries `literal` itself.
+  test("the read of a name in any case keeps each path literal", () => {
+    expect(wb.anyCaseArgs(["a.txt", ":b"], "-t", "--cached", "--others")).toEqual([L, "--no-optional-locks", "ls-files", "-z", "-t", "--cached", "--others", "--", ":(icase,literal)a.txt", ":(icase,literal):b"]);
   });
 
   // Research.md R4: cherry-pick and revert pass no `--`, and no option changes Git's own message, signing, or empty-commit rule.

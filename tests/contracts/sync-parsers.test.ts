@@ -8,7 +8,9 @@ import {
   FETCH_FLAGS,
   type FetchFlag,
   holdsExec,
+  parseSequencerOptions,
   todoPicks,
+  withoutCaseTwins,
   parseAheadBehind,
   parsePushPorcelain,
   parsePushRecord,
@@ -422,7 +424,23 @@ describe("exec lines of a rebase todo", () => {
   test("todoPicks gives the commit of each line that applies one commit", () => {
     const [a, b] = ["a".repeat(40), "b".repeat(40)];
     const todo = `pick ${a} # s1\r\n  p abc1234 s2\nfixup -C ${b} x\nf -c ${a}\nr ${b}\nsquash\t${a} y\nedit ${b} z\ne ${a}\n# pick ${b}\ndrop ${b}\nexec pick ${b}\nlabel ${b}\nmerge -C ${b} side\nbreak\npick`;
-    expect(todoPicks(new TextEncoder().encode(todo))).toEqual([a, "abc1234", b, a, b, a, b, a]);
+    expect(todoPicks(new TextEncoder().encode(todo))).toEqual({ picks: [a, "abc1234", b, a, b, a, b, a], other: true });
+  });
+
+  test("todoPicks names a line that can write other files, and no line that writes none", () => {
+    const other = (todo: string) => todoPicks(new TextEncoder().encode(todo)).other;
+    for (const line of [`merge -C ${"a".repeat(40)} side`, "m side", "reset onto", "t [new root]", "pick", "pick main", "later 1", "; note"]) expect({ line, other: other(`noop\n${line}\n`) }).toEqual({ line, other: true });
+    expect(other(`# note\r\n\r\n\n  # x\ndrop abcd s\nd abcd\nlabel x\nl x\nbreak\r\nb\nnoop\nupdate-ref refs/heads/x\nu refs/heads/x\npick abcd s\n`)).toBe(false);
+  });
+
+  // sequencer.c `save_opts` and `populate_opts_cb`.
+  test("parseSequencerOptions gives the mainline and names a strategy", () => {
+    const parse = (text: string) => parseSequencerOptions(new TextEncoder().encode(text));
+    expect(parse("")).toEqual({ mainline: null, other: false });
+    expect(parse("options.signoff\ntrue\0options.mainline\n1\0options.mainline\n2\0")).toEqual({ mainline: 2, other: false });
+    expect(parse("options.strategy\nort\0")).toEqual({ mainline: null, other: true });
+    expect(parse("options.strategy-option\ntheirs\0options.mainline\n1\0")).toEqual({ mainline: 1, other: true });
+    for (const text of ["options.mainline\n1", "options.mainline\0", "options.mainline\n0\0", "options.mainline\n1k\0"]) expect({ text, parsed: parse(text) }).toEqual({ text, parsed: null });
   });
 
   const exec = (text: string) => holdsExec(new TextEncoder().encode(text));
@@ -439,4 +457,12 @@ describe("trackingOf keeps the bytes of the name", () => {
     const config = [{ key: "remote.origin.fetch", value: "+refs/heads/*:refs/remotes/origin/*/x" }];
     expect(sync.trackingOf(config, "origin", `refs/heads/${name}`)).toBe(`refs/remotes/origin/${name}/x`);
   });
+});
+
+// git-ls-files(1) `-t`. The same name alone is an unmerged entry, which has no stage-0 entry.
+test("withoutCaseTwins drops a path only when a tracked file differs in ASCII case and no untracked file has the name", () => {
+  expect(withoutCaseTwins(["KEEP.txt", "new.txt", "f.txt", "Two"], bytes("H keep.txt\0? New.txt\0M f.txt\0M f.txt\0H two\0? Two\0"))).toEqual(["new.txt", "f.txt", "Two"]);
+  expect(withoutCaseTwins(["\u00c9"], Buffer.from("H \u00e9\0", "latin1"))).toEqual(["\u00c9"]);
+  expect(withoutCaseTwins(["a"], bytes(""))).toEqual(["a"]);
+  for (const text of ["H a", "X a\0", "H\0"]) expect(withoutCaseTwins(["a"], bytes(text))).toBe("malformed");
 });

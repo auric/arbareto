@@ -301,7 +301,8 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
     await withSync("t045-skip", async (service) => {
       const r = await approved(service, f.repo);
       const review = await reviewed(service, r, { action: "skip" });
-      expect(review.plan).toEqual({ remotes: [], operationState: "rebasing", skippedCommit: { objectId: f.stopped, subject: "step a" } });
+      // The patch of step b is left, and no commit names its files.
+      expect(review.plan as object).toEqual({ remotes: [], operationState: "rebasing", laterUnchecked: true, skippedCommit: { objectId: f.stopped, subject: "step a" } });
       const response = await sync(service, r, review.syncReviewToken);
       expect({ ...outcome(response), integration: response.result!.integration }).toEqual({ ...SUCCEEDED, integration: { state: "done" } });
     });
@@ -681,7 +682,7 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
       const r = await approved(service, repo);
       const review = await reviewed(service, r, { action: "abort" });
       const isArgs = (args: readonly string[]) => (call: { arguments: readonly string[] }) => call.arguments.length === args.length && call.arguments.every((a, i) => a === args[i]);
-      const [index, refs, restored] = [isArgs(indexStageArgs()), isArgs(syncRefsArgs()), isArgs(restoredPathsArgs(null, "sha1"))];
+      const [index, refs, restored] = [isArgs(indexStageArgs()), isArgs(syncRefsArgs()), isArgs(restoredPathsArgs(null, false, true, "sha1"))];
       const from = service.runner.calls.length;
       // The new review of the run reads the index too, and it ends with the `restored` read. The target is the index read after it.
       const release = siblingDeadline(service, (call) => index(call) && service.runner.calls.slice(from).some(restored), refs);

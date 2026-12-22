@@ -26,6 +26,7 @@ use windows::Win32::System::JobObjects::{
 use windows::Win32::System::SystemServices::JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO;
 #[cfg(test)]
 use windows::Win32::System::SystemServices::JOB_OBJECT_MSG_NEW_PROCESS;
+use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTimePrecise;
 use windows::core::{HRESULT, PCWSTR};
 
 use crate::bootstrap::PhysicalIdentity;
@@ -36,6 +37,12 @@ use crate::wsl;
 const WAKE_KEY: usize = 0;
 /// Contract §6 "Activity and stall notice": the shell reads each activity sum once per second.
 const SAMPLE_PERIOD: Duration = Duration::from_secs(1);
+
+/// The clock of the idle time. It stops while the PC sleeps or hibernates. `Instant` reads QPC, which counts that time too.
+fn awake() -> Duration {
+    // SAFETY: the call has no arguments and no precondition. The unit is 100 ns.
+    Duration::from_nanos(unsafe { QueryUnbiasedInterruptTimePrecise() }.saturating_mul(100))
+}
 
 /// One Job object. It has kill-on-close and no breakaway, and its handle is not inheritable (contract §6).
 pub struct Job {
@@ -212,7 +219,8 @@ pub enum Event {
 pub struct Activity {
     stall: Duration,
     inactivity: Option<Duration>,
-    last: Instant,
+    /// `awake` time.
+    last: Duration,
     sum: Option<u64>,
     /// The last sample was unknown, so the next known sample is the new base (contract §6 "Unknown sample").
     unknown: bool,
@@ -223,7 +231,7 @@ pub struct Activity {
 }
 
 impl Activity {
-    pub fn new(now: Instant, stall: Duration, inactivity: Option<Duration>) -> Activity {
+    pub fn new(now: Duration, stall: Duration, inactivity: Option<Duration>) -> Activity {
         Activity {
             stall,
             inactivity,
@@ -237,12 +245,12 @@ impl Activity {
     }
 
     /// A forwarded output byte.
-    pub fn output(&mut self, now: Instant) -> Option<Event> {
+    pub fn output(&mut self, now: Duration) -> Option<Event> {
         self.active(now)
     }
 
     /// One sample of the activity sum. `None` is an unknown sample: it is neither activity nor idle time (contract §6 "Unknown sample").
-    pub fn sample(&mut self, now: Instant, sum: Option<u64>) -> Option<Event> {
+    pub fn sample(&mut self, now: Duration, sum: Option<u64>) -> Option<Event> {
         let Some(new) = sum else {
             self.unknown = true;
             return None;
@@ -258,7 +266,7 @@ impl Activity {
         if self.ended {
             return None;
         }
-        let idle = now.saturating_duration_since(self.last);
+        let idle = now.saturating_sub(self.last);
         if self.inactivity.is_some_and(|limit| idle >= limit) {
             self.ended = true;
             self.expired = true;
@@ -271,7 +279,7 @@ impl Activity {
         }
     }
 
-    fn active(&mut self, now: Instant) -> Option<Event> {
+    fn active(&mut self, now: Duration) -> Option<Event> {
         if self.ended {
             return None;
         }
@@ -285,6 +293,8 @@ impl Activity {
 pub struct Tracker {
     activity: Mutex<Activity>,
     sink: Box<dyn Fn(Event) + Send + Sync>,
+    /// `awake`. A test gives its own clock.
+    clock: fn() -> Duration,
 }
 
 impl Tracker {
@@ -294,8 +304,9 @@ impl Tracker {
         sink: impl Fn(Event) + Send + Sync + 'static,
     ) -> Arc<Tracker> {
         Arc::new(Tracker {
-            activity: Mutex::new(Activity::new(Instant::now(), stall, inactivity)),
+            activity: Mutex::new(Activity::new(awake(), stall, inactivity)),
             sink: Box::new(sink),
+            clock: awake,
         })
     }
 
@@ -307,21 +318,23 @@ impl Tracker {
 
     pub fn output(&self) {
         let mut activity = self.activity();
-        if let Some(event) = activity.output(Instant::now()) {
+        if let Some(event) = activity.output((self.clock)()) {
             (self.sink)(event);
         }
     }
 
-    /// The sample at `track`. It is only the base and calls no sink: a sink can need the supervisor lock, which `track` holds.
+    /// The sample at `track`. It is only the base, so the idle time starts here, also after a slow anchor exchange.
+    /// It calls no sink: a sink can need the supervisor lock, which `track` holds.
     fn base(&self, sum: Option<u64>) {
         let mut activity = self.activity();
+        activity.last = (self.clock)();
         activity.sum = sum;
         activity.unknown = sum.is_none();
     }
 
     fn sample(&self, sum: Option<u64>) {
         let mut activity = self.activity();
-        if let Some(event) = activity.sample(Instant::now(), sum) {
+        if let Some(event) = activity.sample((self.clock)(), sum) {
             (self.sink)(event);
         }
     }
@@ -644,9 +657,13 @@ impl Supervisor {
         }
         let (wsl, tracker) = (entry.wsl.clone(), Arc::clone(tracker));
         std::thread::spawn(move || {
-            while !tracker.finished() {
-                tracker.sample(wsl.activity_sum());
+            tracker.base(wsl.activity_sum());
+            loop {
                 std::thread::sleep(SAMPLE_PERIOD);
+                if tracker.finished() {
+                    break;
+                }
+                tracker.sample(wsl.activity_sum());
             }
         });
         true
@@ -857,7 +874,7 @@ pub(crate) mod tests {
     use std::os::windows::io::AsRawHandle;
     use std::path::{Path, PathBuf};
     use std::process::{Child, ChildStdin, Command, Stdio};
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
     use std::sync::mpsc::{self, Receiver};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -2117,7 +2134,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_changed_sum_or_an_output_byte_is_activity_and_each_state_change_sends_one_event() {
-        let t0 = Instant::now();
+        let t0 = Duration::from_secs(1000);
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut a = Activity::new(t0, STALL, Some(Duration::from_secs(300)));
         assert_eq!(
@@ -2152,7 +2169,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unknown_sample_is_no_idle_time_and_the_next_known_sample_is_the_new_base() {
-        let t0 = Instant::now();
+        let t0 = Duration::from_secs(1000);
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut a = Activity::new(t0, STALL, Some(Duration::from_secs(300)));
         assert_eq!(a.sample(at(1), Some(5)), None);
@@ -2186,7 +2203,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unchanged_sum_without_output_ends_at_the_inactivity_limit_and_a_commit_has_none() {
-        let t0 = Instant::now();
+        let t0 = Duration::from_secs(1000);
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut a = Activity::new(t0, STALL, Some(Duration::from_secs(300)));
         assert_eq!(a.sample(at(1), Some(5)), None);
@@ -2288,18 +2305,57 @@ pub(crate) mod tests {
         child.lines.wait("PID", WAIT);
         let tracker = Tracker::new(STALL, None, recorder().1);
         assert!(supervisor.track("op-base", &tracker));
+        // A tick of the port thread can sample the I/O before `sample`, so the reference comes before the read.
+        let start = awake();
         let base = supervisor.io_sum("op-base");
         assert!(eventually(WAIT, || supervisor.io_sum("op-base") != base));
-        let changed = Instant::now();
         supervisor.shared.sample();
         let last = tracker.activity.lock().expect("activity").last;
         assert!(
-            last >= changed,
+            last >= start,
             "idle time starts {:?} before the I/O",
-            changed - last
+            start - last
         );
         supervisor.close("op-base");
         supervisor.shutdown();
+    }
+
+    /// The PC can sleep for hours in a run. The clock of the tracker stands still then, so the idle time does too.
+    #[test]
+    fn the_idle_time_follows_the_awake_clock_from_the_base_sample() {
+        static SECONDS: AtomicU64 = AtomicU64::new(100);
+        let clock = || Duration::from_secs(SECONDS.load(Ordering::SeqCst));
+        let (events, sink) = recorder();
+        let tracker = Tracker {
+            activity: Mutex::new(Activity::new(clock(), STALL, None)),
+            sink: Box::new(sink),
+            clock,
+        };
+        // The first anchor exchange took 20 seconds.
+        SECONDS.store(120, Ordering::SeqCst);
+        tracker.base(Some(1));
+        for (second, expected) in [(121, 0), (134, 0), (135, 1)] {
+            SECONDS.store(second, Ordering::SeqCst);
+            tracker.sample(Some(1));
+            assert_eq!(kinds(&events).len(), expected, "second {second}");
+        }
+    }
+
+    /// Microsoft Learn: `QueryUnbiasedInterruptTime` does not count sleep or hibernation. Its value is up to one clock tick old.
+    #[test]
+    fn the_awake_clock_is_the_unbiased_interrupt_time() {
+        use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
+        let unbiased = || {
+            let mut time = 0u64;
+            assert!(unsafe { QueryUnbiasedInterruptTime(&mut time) }.as_bool());
+            Duration::from_nanos(time * 100)
+        };
+        let tick = Duration::from_millis(20);
+        let (before, now, after) = (unbiased(), awake(), unbiased());
+        assert!(
+            before <= now + tick && now <= after + tick,
+            "{before:?} {now:?} {after:?}"
+        );
     }
 
     #[test]

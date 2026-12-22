@@ -947,6 +947,18 @@ Independent batch 3 review, reviewer agent, read-only. Verdict: passes after fix
 - Each control's source `ORIGIN` lines name its control worktree.
 - Logs in local scratch `s150` and `s225`.
 
+### Controls of T054 and T057, 2026-12-22, Windows 11, Bun 1.5.0
+
+- Each control ran one named case green, then one change, then the case again. Each file came back by SHA-256. Each `ORIGIN` line named the checkout under test.
+- T054 item 1: a scratch preload delays `WebAssembly.instantiate` by 200 ms. With the wait, the F15 case passes. Without the wait, it fails: `loading` in place of `loaded`.
+- T054 item 2: a plain string compare in `compareNames` of `src/contracts/dictionaries.ts` fails "compareNames maps A to Z to a to z" of `tests/contracts/dictionary-catalog.test.ts`.
+- T057 item 1: a first focus without the `data-placeholder` filter fails "Shift+F10 never focuses Finding suggestions…". No refocus after a list change fails "a key menu whose popup holds the focus".
+- T057 item 2: no menu selectors in the CanvasText edge rule fail "the menu content and the sub-content have the 1 px CanvasText edge".
+- T057 item 3: `CanvasText` for the descendants of the focused item fails "the focused menu item fills with Highlight".
+- T057 item 4: opacity 1, and a `ButtonBorder` box, each fail "an unavailable checkbox takes half opacity".
+- T057 item 5: the limit reason first fails "with 3 languages selected, an unselected Ready row states the limit reason".
+- T057 item 6: the folder without `font-mono` fails "the folder in a message row uses the code font".
+
 ## Records pass (2026-12-04)
 
 - Source: local scratch `records-pass` (results, evidence, and one red and one green log per row).

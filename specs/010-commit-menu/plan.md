@@ -199,6 +199,7 @@ Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`
   2. `indexState`: unmerged > 0 gives `CONFLICTED`, as `merge-rebase.ts:276-278` does.
   3. Target commit (`detachCommit`).
   4. Counts through `revCount` (`workbench-review.ts:154`): `leave = rev-list --count <target>..HEAD`; `gain = rev-list --count HEAD..<target>`; `reflogOnly = rev-list --count HEAD --not <target> --exclude=<branch> --branches --tags --remotes`. The last form follows `unmergedCountArgs` (`workbench-commands.ts:151-154`).
+     - Changed (2026-12-22, T026): `rev-list --left-right --count HEAD...<target>` gives `leave` and `gain` in one process (git-rev-list(1)). The counts run beside the tracked status, and the in-the-way check of read 7 stays the last review read. On M-R, one Hard run takes 25 Git processes in 9 serial waves, before 27 in 12. The Hard review takes 14 in 6, before 15 in 7 (research.md R7 "Hard reset waves (2026-12-22, T026)").
   5. Force note: reuse `forceNoteOf(ctx, head, target, leave, entries)` (`merge-rebase.ts:131-153`), exported. It names the tracking ref when that ref holds a commit that leaves.
   6. Tracked status: `trackedStatus` (`switch.ts:43-53`), exported. It gives a digest and a count.
      - Note (2026-12-05, 004 T183): The read passes `--no-show-stash`, so a stash change by another writer gives no false `STALE_REVIEW`.

@@ -13,11 +13,11 @@ import { captureHead } from "./history";
 import { HEADER_BYTES, parseCommitObjects } from "./history-parser";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import type { Head, OperationState } from "./snapshot";
-import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, rebaseArgs, rewordArgs, skipArgs, type IntegrationKind } from "./sync-commands";
+import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, quitArgs, rebaseArgs, rewordArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
-import { noteReword, rebaseFacts, removePlan, rewordWaits, type PlanMeta, type RebaseFacts } from "./rebase-state";
-import { copyRefs, gitPathExists, indexState, listRefs, rebaseTodo, refKey, type IndexState, type RefListing, type SyncBinding } from "./sync-review";
-import { mergeMessageInput } from "./workbench-commands";
+import { missingMessages, notedReword, noteReword, openOffers, rebaseFacts, removePlan, runningPlans, settleOffers, type PlanMeta, type RebaseFacts } from "./rebase-state";
+import { copyRefs, gitPathExists, gitPathOf, indexState, listRefs, refKey, sequencerMarker, stopCommit, todoDigest, todoFacts, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
+import { ancestorArgs, mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
 import type { ConfigEntry } from "./trust";
 
@@ -28,7 +28,7 @@ export type StepPhase = "sync-fetch" | "sync-merge" | "sync-rebase" | "sync-push
 // The step helpers of one `sync` operation (`sync.ts` `execute`). `q` reads with a signal that never aborts (contract §8).
 export interface SyncSteps {
   ctx: ObserveContext & { rebasePlans?: string };
-  q: ObserveContext;
+  q: SyncContext;
   binding: SyncBinding;
   entries: readonly ConfigEntry[];
   refuse(ending: { code: ErrorCode; reason?: Failure["reason"]; result?: unknown } | Stop): void;
@@ -59,7 +59,7 @@ const exact = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 // Data-model §7.
 type Integration =
   | { state: "none" | "up-to-date" | "mode-required" | "done" }
-  | { state: "stopped"; operation: IntegrationKind; unmerged: number }
+  | { state: "stopped"; operation: IntegrationKind; unmerged: number; outputTail?: string }
   | { state: "refused"; outputTail: string };
 
 export interface Observed {
@@ -327,28 +327,47 @@ async function runPull(s: SyncSteps): Promise<void> {
 // The Abort phase of each kind. Skip runs in a rebase and in a cherry-pick sequence.
 const ABORT_PHASES: Record<IntegrationKind, StepPhase> = { merging: "sync-merge", rebasing: "sync-rebase", "cherry-picking": "sync-cherry-pick", reverting: "sync-revert" };
 
+// Feature 017 contract Δ4: an Abort of a sequence can move HEAD only back, and any other Abort of a pick, a revert, or a merge keeps it. `--quit` keeps it too.
+// Git exits 0 and does not rewind when HEAD moved after the review (sequencer.c `sequencer_rollback`), so the exit code does not decide.
+async function returned(q: ObserveContext, b: SyncBinding, head: Head): Promise<Fact<boolean>> {
+  if (Bun.deepEquals(head, b.head, true)) return { value: true };
+  if (b.sequence === undefined || head.state === "unborn" || b.head.state === "unborn" || !Bun.deepEquals({ ...head, oid: b.head.oid }, b.head, true)) return { value: false };
+  const step = await stepOf(q, ancestorArgs(head.oid, b.head.oid, q.workspace.objectFormat), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
+  if (!("exit" in step)) return step;
+  // git-merge-base(1) `--is-ancestor`: exit 0 true, exit 1 false.
+  return step.exit.exitCode === 0 ? { value: true } : step.exit.exitCode === 1 ? { value: false } : { code: "GIT_FAILED" };
+}
+
 // Contract Δ3 `sync` for `abort`, `continue`, and `skip`, plan.md D7. The kind comes from the bound 001 markers.
 async function runConflictAction(s: SyncSteps): Promise<void> {
   const { ctx, q, binding: b } = s;
   const action = b.payload.action as "abort" | "continue" | "skip";
   const kind = b.operationState as IntegrationKind;
-  const [listed, index] = await Promise.all([listRefs(ctx), indexState(ctx)]);
+  const [listed, index, before] = await Promise.all([listRefs(ctx), indexState(ctx), action === "abort" ? { value: null } : stopCommit(ctx, kind)]);
   // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
-  if (!("value" in listed) || !("value" in index)) return s.refuse(firstEnd([listed, index].map((f) => ("value" in f ? null : f)), isDeadlineStop)!);
+  if (!("value" in listed) || !("value" in index) || !("value" in before)) return s.refuse(firstEnd([listed, index, before].map((f) => ("value" in f ? null : f)), isDeadlineStop)!);
   if (ctx.signal.aborted) return s.refuse({ stop: "canceled" });
-  const args = action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
-  const phase: StepPhase = action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
+  const quit = b.quit === true;
+  const args = quit ? quitArgs() : action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
+  const phase: StepPhase = quit ? "sync-cherry-pick" : action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
   const remedy = stepRemedy(s, args);
   const run = (argv: string[]) => s.step(argv, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan?.id);
   const ends: StepEnd[] = [];
   // Feature 023 plan.md D9: Git's own `--continue` drops the typed message of a Reword whose amend failed. While HEAD does not move, the message is not delivered.
-  const noted = action === "continue" && b.plan !== undefined && ctx.rebasePlans !== undefined && "oid" in b.head ? await rewordWaits(ctx, ctx.rebasePlans, b.plan.id, b.head.oid) : { value: false };
+  // Skip drops the row of a Reword without a commit.
+  const noted = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined && "oid" in b.head ? await notedReword(ctx, ctx.rebasePlans, b.plan.id, b.head.oid, action === "continue" ? "reword" : "uncommitted") : { value: null };
   if (!("value" in noted)) return s.refuse(noted);
-  let waits = noted.value;
+  let waits = action === "continue" && noted.value !== null;
+  const opened = action !== "abort" && b.plan !== undefined && ctx.rebasePlans !== undefined ? await openOffers(ctx.rebasePlans, b.plan.id, action === "skip" ? noted.value : null) : { value: null };
+  if (!("value" in opened)) return s.refuse(opened);
   if (waits) {
     ends.push(await run(rewordArgs()));
     const head = await settled(q.signal, captureHead(q.runner, q)).then(headFact);
     waits = ctx.signal.aborted || !("value" in head) || Bun.deepEquals(head.value, b.head, true) || typeof ends[0]!.exit?.exitCode !== "number";
+    if (!waits) {
+      await settleOffers(ctx.rebasePlans!, b.plan!.id, null);
+      await openOffers(ctx.rebasePlans!, b.plan!.id);
+    }
   }
   if (!waits) ends.push(await run(args));
   const end = ends.at(-1)!;
@@ -359,21 +378,43 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const read = await observe(q, killed);
   if (!("value" in read)) return s.unknown(read, { action });
   const o = read.value;
+  // sequencer.c `sequencer_rollback`: after an outside move of HEAD, Abort drops the sequence, exits 0, and keeps HEAD, the index, and CHERRY_PICK_HEAD.
+  const sequencer = b.sequence && o.state === "cherry-picking" ? await sequencerMarker(q) : { value: true };
+  if (!("value" in sequencer)) return s.unknown(sequencer, { action });
   const plans = ctx.rebasePlans;
   // Feature 023 plan.md D8: Continue and Skip of an own rebase give the 023 outcome in place of `integration`.
   const own = b.plan !== undefined && action !== "abort" ? await ownOutcome(q, b, b.plan, o, plans, end) : null;
   // Feature 023 plan.md D5 "Removal": the rebase of the plan ended, and this operation holds the repository. An `unknown` state keeps the plan.
   if (b.plan !== undefined && plans !== undefined && o.state === "normal") await removePlan(plans, b.plan.id);
   if (own !== null && !("value" in own)) return s.unknown(own, { action });
-  const integration = own === null ? integrationOf(end, o) : null;
-  const result = { action, ...(integration === null ? {} : { integration }), ...own?.value };
-  const changed = s.changes(listed.value, o.refs).length > 0 || !Bun.deepEquals(o.head, b.head, true) || o.state !== b.operationState || o.index.fingerprint !== index.value.fingerprint || o.lock;
+  const ended = own === null ? integrationOf(end, o) : null;
+  // A rebase Abort returns to the branch that the rebase started from.
+  const back = action === "abort" && kind !== "rebasing" && ended?.state === "done" ? await returned(q, b, o.head) : { value: true };
+  if (!("value" in back)) return s.unknown(back, { action });
+  // FR-073: Git's text goes with each Abort that did not end the operation, and with a stop that no unmerged path explains.
+  const integration: Integration | null = !back.value
+    ? { state: "refused", outputTail: end.outputTail }
+    : ended?.state === "stopped" && end.outputTail !== "" && (action === "abort" || ended.unmerged === 0)
+      ? { ...ended, outputTail: end.outputTail }
+      : ended;
+  // Unmerged paths without a marker (`conflicted`) belong to no operation. An `unknown` state gives neither field.
+  const left = o.state === "unknown" ? null : o.state !== "normal" && o.state !== "conflicted";
+  // A merge has no next commit, and an ended operation has no stop.
+  const after = action === "abort" || kind === "merging" || left !== true ? null : await stopCommit(q, o.state);
+  if (after !== null && !("value" in after)) return s.unknown(after, { action });
+  const todo = after === null || b.todo === undefined ? null : await todoDigest(q, o.state);
+  if (todo !== null && !("value" in todo)) return s.unknown(todo, { action });
+  const advanced = after !== null && (after.value !== before.value || (todo !== null && todo.value !== b.todo));
+  // sequencer.c `sequencer_rollback` drops the sequence only when HEAD is not the commit that the sequence left. Without an exit code and an operation, no field names the end.
+  const abortEnd = action !== "abort" || integration === null || integration.state === "done" ? null : !back.value || (end.exit?.exitCode === 0 && sequencer.value !== true) ? "head-moved" : left === null ? null : left ? "operation-left" : "no-operation-left";
+  const result = { action, ...(integration === null ? {} : { integration }), ...own?.value, ...(after === null ? {} : { stopCommits: { before: before.value, after: after.value, ...(advanced ? { advanced } : {}) } }), ...(abortEnd === null ? {} : { abortEnd }) };
+  const changed = s.changes(listed.value, o.refs).length > 0 || !Bun.deepEquals(o.head, b.head, true) || o.state !== b.operationState || o.index.fingerprint !== index.value.fingerprint || o.lock || sequencer.value !== true || !back.value || advanced;
   // Data-model §8: Git exited 0 and no merge or rebase remains. Only the branch of the final HEAD may move.
   // Plan.md D8: no outcome of an own rebase reads the `rebase` exit code.
   if (own !== null ? own.value.outcome !== "stopped" : integration?.state === "done" && o.state === "normal") {
     const expected = copyRefs(listed.value);
-    if (o.head.state === "branch" && o.refs.oids.has(refKey(o.head.target))) expected.oids.set(refKey(o.head.target), o.refs.oids.get(refKey(o.head.target))!);
-    return s.finish(s.changes(expected, o.refs).length > 0 ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, result);
+    if (!quit && o.head.state === "branch" && o.refs.oids.has(refKey(o.head.target))) expected.oids.set(refKey(o.head.target), o.refs.oids.get(refKey(o.head.target))!);
+    return s.finish(s.changes(expected, o.refs).length > 0 || (quit && o.index.fingerprint !== index.value.fingerprint) ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, result);
   }
   if (changed) return s.finish({ type: "failed-with-effects" }, result);
   if (canceled) return s.finish({ type: "no-effects", observed: "canceled" }, result);
@@ -381,29 +422,36 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   return s.finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, result);
 }
 
-type OwnOutcome = { outcome: "done"; oldTip: string; newTip: string } | { outcome: "unchanged"; tip: string } | { outcome: "stopped"; rebase: RebaseFacts; outputTail?: string };
+type Missing = { messagesMaybeMissing?: string[] };
+type OwnOutcome = ({ outcome: "done"; oldTip: string; newTip: string } & Missing) | ({ outcome: "unchanged"; tip: string } & Missing) | { outcome: "stopped"; rebase: RebaseFacts; outputTail?: string };
 
 // Plan.md D8 "Continue and Skip of an own rebase". The first row that matches decides. The old tip comes from the plan `meta.json`.
 async function ownOutcome(q: ObserveContext, b: SyncBinding, plan: PlanMeta & { id: string }, o: Observed, plans: string | undefined, end: StepEnd): Promise<Fact<OwnOutcome>> {
   if (o.state === "rebasing") {
-    const facts = await rebaseFacts(q, o.index.unmerged, plans);
-    if (!("value" in facts)) return facts;
-    const todo = await rebaseTodo(q);
+    const todo = await todoFacts(q, "rebase-merge/git-rebase-todo");
     if (!("value" in todo)) return todo;
     // An equal todo is the stop from before this run, which its own run noted.
     if (plans !== undefined && "oid" in o.head && !("digest" in todo.value && todo.value.digest === b.todo)) {
       const noted = await noteReword(q, plans, plan.id, o.head.oid);
       if (!("value" in noted)) return noted;
     }
+    const dir = await gitPathOf(q, "rebase-merge");
+    if (!("value" in dir)) return dir;
+    if (plans !== undefined) await settleOffers(plans, plan.id, dir.value);
+    const facts = await rebaseFacts(q, o.index.unmerged, plans, "oid" in o.head ? o.head.oid : null);
+    if (!("value" in facts)) return facts;
     const { planId: _id, ...rebase } = facts.value;
     return { value: { outcome: "stopped", rebase, ...(end.outputTail === "" ? {} : { outputTail: end.outputTail }) } };
   }
   const tip = o.refs.oids.get(refKey(plan.branch));
   if (o.state !== "normal" || tip === undefined) return { code: "GIT_FAILED" };
-  return { value: tip === plan.oldTip ? { outcome: "unchanged", tip } : { outcome: "done", oldTip: plan.oldTip, newTip: tip } };
+  if (plans !== undefined) await settleOffers(plans, plan.id, null);
+  const missing = plans === undefined ? { value: {} } : await missingMessages(plans, plan.id, null, null);
+  if (!("value" in missing)) return missing;
+  return { value: { ...(tip === plan.oldTip ? { outcome: "unchanged", tip } : { outcome: "done", oldTip: plan.oldTip, newTip: tip }), ...missing.value } };
 }
 
 export function runIntegration(s: SyncSteps): Promise<void> {
   const action = s.binding.payload.action;
-  return action === "pull" || action === "integrate" ? runPull(s) : runConflictAction(s);
+  return action === "pull" || action === "integrate" ? runPull(s) : runConflictAction(s).finally(() => runningPlans.delete(s.binding.plan?.id ?? ""));
 }

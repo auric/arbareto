@@ -10,7 +10,7 @@ import { INTERACTIVE_REBASE_COMMITS } from "../../src/contracts/limits";
 import { planFor, stopKind, sweepPlans } from "../../src/git-service/rebase-state";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { applyHunk, blobOf, compare, copyRepo, git, gitText, outcome, putHook, readOk, selectHunks, SUCCEEDED, withService } from "./hunk-harness";
+import { applyHunk, barrier, blobOf, compare, copyRepo, git, gitText, outcome, putHook, readOk, selectHunks, SUCCEEDED, withService } from "./hunk-harness";
 import { commitsAfter, ownRebase, reviewRebase, sendRun, startRebase, twin, type Row } from "./rebase-oracle";
 import { caseTest, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { reviewed, reviewSync, sendSync, until } from "./sync-harness";
@@ -142,7 +142,7 @@ describe("Continue and Skip of a rebase (plan.md D9)", () => {
       putHook(t.app, "pre-commit", "exit 1\n");
       expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
       expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "reword" }, { oid: x, action: "drop" }, { oid: y, action: "pick" }], [{ oid: a, text: "typed\n" }]))).toBe("stopped");
-      expect((await act(service, t.app, "skip")).result).toMatchObject({ outcome: "stopped", rebase: { kind: "conflict" } });
+      expect((await act(service, t.app, "skip")).result).toMatchObject({ outcome: "stopped", rebase: { kind: "conflict", messagesMaybeMissing: [a] } });
       expect(gitText(t.app, ["rev-parse", "HEAD"]).trim()).toBe(a);
       writeFileSync(join(t.app, "f.txt"), "y\n");
       git(t.app, ["add", "--", "f.txt"]);
@@ -164,6 +164,321 @@ describe("Continue and Skip of a rebase (plan.md D9)", () => {
       expect((await act(service, t.app, "continue")).state).toBe("succeeded");
       expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual(["b", "typed"]);
       expect(gitText(t.app, ["show", "HEAD:a.txt"])).toBe("fixed\n");
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Feature 017 contract Δ4 with plan.md D9. The amend moves HEAD before `rebase --continue`, and a refused amend does not.
+  // Control: read `stopCommits.before` after the amend and `--continue`; the second Continue must fail.
+  for (const action of ["skip", "abort"] as const) {
+    caseTest(TASK, `stopCommits, discards, and the stale check are true around the amend of a Reword, and ${action} works at the next stop`, SHELL, () =>
+      withService({ name: `f023-reword-join-${action}` }, async (service) => {
+        const t = twin(`reword-join-${action}`, [...files(["a", "b"]), { file: "f.txt", text: "x\n", message: "x\n" }, { file: "f.txt", text: "y\n", message: "y\n" }]);
+        const [a, b, x, y] = t.ids as [string, string, string, string];
+        const block = join(t.app, ".git", "block");
+        putHook(t.app, "pre-commit", "[ ! -f .git/block ]\n");
+        writeFileSync(block, "");
+        expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
+        expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: b, action: "pick" }, { oid: a, action: "reword" }, { oid: x, action: "drop" }, { oid: y, action: "pick" }], [{ oid: a, text: "typed\n" }]))).toBe("stopped");
+        writeFileSync(join(t.app, "a.txt"), "fixed\n");
+        git(t.app, ["add", "--", "a.txt"]);
+
+        const again = await act(service, t.app, "continue");
+        expect({ ...outcome(again), stops: again.result!.stopCommits as object }).toEqual({ state: "failed", code: "GIT_FAILED", stops: { before: a, after: a } });
+        const r = await target(service, t.app);
+        const old = await reviewed(service, r, { action });
+        expect(old.plan as object).toMatchObject({ discards: { count: 1, paths: ["a.txt"] } });
+
+        rmSync(block);
+        const next = await act(service, t.app, "continue");
+        expect({ ...outcome(next), result: next.result as object }).toMatchObject({ state: "failed-with-effects", result: { outcome: "stopped", rebase: { kind: "conflict" }, stopCommits: { before: a, after: y } } });
+        expect(gitText(t.app, ["log", "-1", "--format=%s"]).trim()).toBe("typed");
+        expect(gitText(t.app, ["show", "HEAD:a.txt"])).toBe("fixed\n");
+        const head = gitText(t.app, ["rev-parse", "HEAD"]).trim();
+        await target(service, t.app);
+        expect(outcome(await service.response(sendSync(service, r, old.syncReviewToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+        expect(gitText(t.app, ["rev-parse", "HEAD"]).trim()).toBe(head);
+
+        expect((await reviewed(service, await target(service, t.app), { action })).plan as object).not.toHaveProperty("discards");
+        writeFileSync(join(t.app, "f.txt"), "mine\n");
+        const now = await target(service, t.app);
+        const review = await reviewed(service, now, { action });
+        expect(review.plan as object).toMatchObject({ discards: { count: 1, paths: ["f.txt"] }, ...(action === "skip" ? { skippedCommit: { objectId: y } } : {}) });
+        expect((await service.response(sendSync(service, now, review.syncReviewToken))).state).toBe("succeeded");
+        expect(rebasing(t.app)).toBe(false);
+        if (action === "abort") expect(tip(t.app)).toBe(y);
+        else expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual(["b", "typed"]);
+        expect(readFileSync(join(t.app, "a.txt"), "utf8")).toBe(action === "abort" ? "a\n" : "fixed\n");
+        expect(readdirSync(service.runner.rebasePlans)).toEqual([]);
+      }),
+      TIMEOUT_MS,
+    );
+  }
+
+  // The pick of the Reword exists, so Skip keeps its commit with the old message. The typed message goes with the plan.
+  caseTest(TASK, "Skip after pre-commit failed at a Reword names each local change, keeps the commit with its old message, and names no typed message", SHELL, () =>
+    withService({ name: "f023-reword-skip" }, async (service) => {
+      const t = twin("reword-skip", files(["a", "b"]));
+      const [a, b] = t.ids as [string, string];
+      putHook(t.app, "pre-commit", "exit 1\n");
+      expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: b, action: "pick" }, { oid: a, action: "reword" }], [{ oid: a, text: "typed\n" }]))).toBe("stopped");
+      expect((await reviewed(service, await target(service, t.app), { action: "skip" })).plan as object).not.toHaveProperty("discards");
+      writeFileSync(join(t.app, "a.txt"), "staged\n");
+      git(t.app, ["add", "--", "a.txt"]);
+      writeFileSync(join(t.app, "b.txt"), "unstaged\n");
+      const r = await target(service, t.app);
+      const review = await reviewed(service, r, { action: "skip" });
+      expect(review.plan as object).toMatchObject({ skippedCommit: { objectId: a, subject: "a" }, discards: { count: 2, paths: ["a.txt", "b.txt"] } });
+      // Contract gap: no field of the plan tells that Skip drops the typed message. The result names the commit.
+      expect(JSON.stringify(review)).not.toContain("typed");
+      expect(await service.response(sendSync(service, r, review.syncReviewToken))).toMatchObject({ state: "succeeded", result: { outcome: "done", messagesMaybeMissing: [a] } });
+      expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual(["b", "a"]);
+      expect(["a", "b"].map((n) => readFileSync(join(t.app, `${n}.txt`), "utf8"))).toEqual(["a\n", "b\n"]);
+      expect(readdirSync(service.runner.rebasePlans)).toEqual([]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Data-model §7 and §8 `messagesMaybeMissing`. The amend of a Reword runs pre-commit before the editor, and commit-msg after it.
+  const missingOf = (r: { result?: unknown } | undefined) => {
+    const result = r?.result as { outcome?: string; messagesMaybeMissing?: string[]; rebase?: { messagesMaybeMissing?: string[] } } | undefined;
+    return { outcome: result?.outcome, missing: result?.messagesMaybeMissing ?? result?.rebase?.messagesMaybeMissing };
+  };
+  const readMissing = async (service: Service, repo: string) => {
+    const { repositoryId } = await service.register(repo);
+    return ((await readOk(service, repositoryId)) as unknown as { rebase?: { messagesMaybeMissing?: string[] } }).rebase?.messagesMaybeMissing;
+  };
+  const planOf = (service: Service) => join(service.runner.rebasePlans, readdirSync(service.runner.rebasePlans)[0]!);
+
+  for (const [kind, reword] of [["fast-forwarded", 0], ["picked", 1]] as const)
+    caseTest(TASK, `a Cancel during pre-commit at the Reword of a ${kind} commit names the commit at the stop and in the result of Continue`, SHELL, () =>
+      withService({ name: `f023-missing-cancel-${kind}` }, async (service) => {
+        const t = twin(`missing-cancel-${kind}`, files(["a", "b", "c"]));
+        const [a, b, c] = t.ids as [string, string, string];
+        const hold = barrier(join(t.app, ".."), `missing-${kind}`);
+        putHook(t.app, "pre-commit", `${hold.body}exit 0\n`);
+        expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
+        try {
+          const rows: Row[] = reword === 0 ? [{ oid: a, action: "reword" }, { oid: c, action: "pick" }, { oid: b, action: "drop" }] : [{ oid: b, action: "pick" }, { oid: a, action: "reword" }, { oid: c, action: "pick" }];
+          const { repositoryId, review } = await reviewRebase(service, t.app, t.base, rows, [{ oid: a, text: "typed\n" }]);
+          const requestId = sendRun(service, repositoryId, review);
+          await hold.reached();
+          await service.cancel(await service.operationId(requestId));
+          expect(missingOf(await service.response(requestId))).toEqual({ outcome: "stopped", missing: [a] });
+        } finally {
+          hold.release();
+        }
+        rmSync(join(t.app, ".git", "index.lock"), { force: true });
+        expect(await readMissing(service, t.app)).toEqual([a]);
+        const response = await act(service, t.app, "continue");
+        expect({ state: response.state, ...missingOf(response) }).toEqual({ state: "succeeded", outcome: "done", missing: [a] });
+        expect(gitText(t.app, ["log", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).not.toContain("typed");
+      }),
+      TIMEOUT_MS,
+    );
+
+  for (const hook of ["pre-commit", "commit-msg"] as const)
+    caseTest(TASK, `a commit of the user after ${hook} failed at a Reword names the row, and the stop before that commit names none`, SHELL, () =>
+      withService({ name: `f023-missing-${hook}` }, async (service) => {
+        const t = twin(`missing-${hook}`, files(["a", "b", "c"]));
+        const [a, b, c] = t.ids as [string, string, string];
+        const block = join(t.app, ".git", "block");
+        putHook(t.app, hook, "[ ! -f .git/block ]\n");
+        expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
+        writeFileSync(block, "");
+        // The message of `b` waits in the todo, so no stop names it, and Continue delivers it.
+        const rows: Row[] = [{ oid: a, action: "reword" }, { oid: b, action: "reword" }, { oid: c, action: "pick" }];
+        expect(missingOf((await startRebase(service, t.app, t.base, rows, [{ oid: a, text: "typed a\n" }, { oid: b, text: "typed b\n" }])).run)).toEqual({ outcome: "stopped", missing: undefined });
+        expect(await readMissing(service, t.app)).toBeUndefined();
+        rmSync(block);
+        git(t.app, ["commit", "-q", "--allow-empty", "-m", "mine"]);
+        expect(await readMissing(service, t.app)).toEqual([a]);
+        // A run that ended without its conclude reads leaves this file. It proves no delivery.
+        writeFileSync(join(planOf(service), "offered"), `${a}\n`);
+        expect(await readMissing(service, t.app)).toEqual([a]);
+        const response = await act(service, t.app, "continue");
+        expect({ state: response.state, ...missingOf(response) }).toEqual({ state: "succeeded", outcome: "done", missing: [a] });
+        expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual(["a", "mine", "typed b", "c"]);
+      }),
+      TIMEOUT_MS,
+    );
+
+  caseTest(TASK, "a delivered message names no commit, also when commit-msg changes it and when the amend delivers it before a later stop", SHELL, () =>
+    withService({ name: "f023-missing-none" }, async (service) => {
+      const t = twin("missing-none", files(["a", "b", "c"]));
+      const [a, b, c] = t.ids as [string, string, string];
+      const block = join(t.app, ".git", "block");
+      putHook(t.app, "pre-commit", "[ ! -f .git/block ]\n");
+      putHook(t.app, "commit-msg", 'echo "Changed-by: hook" >> "$1"\n');
+      expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
+      writeFileSync(block, "");
+      const rows: Row[] = [{ oid: a, action: "reword" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }];
+      expect(missingOf((await startRebase(service, t.app, t.base, rows, [{ oid: a, text: "typed\n" }])).run)).toEqual({ outcome: "stopped", missing: undefined });
+      rmSync(block);
+      const edit = await act(service, t.app, "continue");
+      expect({ kind: (edit.result as { rebase?: { kind: string } }).rebase?.kind, ...missingOf(edit) }).toEqual({ kind: "edit", outcome: "stopped", missing: undefined });
+      expect(missingOf(await act(service, t.app, "continue"))).toEqual({ outcome: "done", missing: undefined });
+      expect(gitText(t.app, ["log", "-1", "--format=%B", "HEAD~2"]).trim()).toBe("typed\nChanged-by: hook");
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a read while a later Reword runs names no commit, and a Cancel there names only that Reword", SHELL, () =>
+    withService({ name: "f023-missing-running" }, async (service) => {
+      const t = twin("missing-running", files(["a", "b", "c"]));
+      const [a, b, c] = t.ids as [string, string, string];
+      const hold = barrier(join(t.app, ".."), "missing-running");
+      putHook(t.app, "pre-commit", `case $(tail -n 1 .git/rebase-merge/done) in *${b}*) ;; *) exit 0 ;; esac\n${hold.body}exit 0\n`);
+      expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
+      try {
+        const rows: Row[] = [{ oid: a, action: "reword" }, { oid: b, action: "reword" }, { oid: c, action: "pick" }];
+        const { repositoryId, review } = await reviewRebase(service, t.app, t.base, rows, [{ oid: a, text: "typed a\n" }, { oid: b, text: "typed b\n" }]);
+        const requestId = sendRun(service, repositoryId, review);
+        await hold.reached();
+        const during = (await readOk(service, repositoryId)) as unknown as { operationState: string; rebase?: { planPresent: boolean; messagesMaybeMissing?: string[] } };
+        expect({ state: during.operationState, planPresent: during.rebase?.planPresent, missing: during.rebase?.messagesMaybeMissing }).toEqual({ state: "rebasing", planPresent: true, missing: undefined });
+        await service.cancel(await service.operationId(requestId));
+        expect(missingOf(await service.response(requestId))).toEqual({ outcome: "stopped", missing: [b] });
+        const changes = (await service.readWorkspace(repositoryId, { refresh: false, check: "changes" })).result as unknown as { rebase?: { messagesMaybeMissing?: string[] } };
+        expect(changes.rebase?.messagesMaybeMissing).toEqual([b]);
+      } finally {
+        hold.release();
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  for (const [name, mine] of [["names no commit", false], ["names the row after a commit of the user", true]] as const)
+    caseTest(TASK, `a Skip at a conflicted Reword ${name}`, SHELL, () =>
+      withService({ name: `f023-missing-skip-${mine}` }, async (service) => {
+        const t = twin(`missing-skip-${mine}`, [{ file: "a.txt", text: "a\n", message: "a\n" }, { file: "f.txt", text: "x\n", message: "x\n" }, { file: "f.txt", text: "y\n", message: "y\n" }, { file: "z.txt", text: "z\n", message: "z\n" }]);
+        const [a, x, y, z] = t.ids as [string, string, string, string];
+        const rows: Row[] = [{ oid: a, action: "pick" }, { oid: x, action: "drop" }, { oid: y, action: "reword" }, { oid: z, action: "edit" }];
+        expect(stopOf(await startRebase(service, t.app, t.base, rows, [{ oid: y, text: "typed\n" }]))).toBe("conflict");
+        if (mine) {
+          writeFileSync(join(t.app, "f.txt"), "y\n");
+          git(t.app, ["add", "--", "f.txt"]);
+          git(t.app, ["commit", "-q", "-m", "mine"]);
+        }
+        const missing = mine ? [y] : undefined;
+        expect(missingOf(await act(service, t.app, "skip"))).toEqual({ outcome: "stopped", missing });
+        expect(missingOf(await act(service, t.app, "continue"))).toEqual({ outcome: "done", missing });
+        expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual(mine ? ["a", "mine", "z"] : ["a", "z"]);
+      }),
+      TIMEOUT_MS,
+    );
+
+  // `kept` reads HEAD after the run, `stopCommits.before` reads REBASE_HEAD before the amend, and the amend decides the message.
+  for (const mine of [false, true])
+    caseTest(TASK, `kept, stopCommits, and messagesMaybeMissing are true together ${mine ? "after a commit of the user at a failed Reword" : "after Continue amends a failed Reword"}`, SHELL, () =>
+      withService({ name: `f023-join-facts-${mine}` }, async (service) => {
+        const t = twin(`join-facts-${mine}`, files(["a", "b", "c"]));
+        const [a, b, c] = t.ids as [string, string, string];
+        const block = join(t.app, ".git", "block");
+        putHook(t.app, "pre-commit", "[ ! -f .git/block ]\n");
+        writeFileSync(block, "");
+        expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
+        const rows: Row[] = [{ oid: a, action: "reword" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }];
+        const started = (await startRebase(service, t.app, t.base, rows, [{ oid: a, text: "typed\n" }])).run!.result as { rebase: object };
+        expect(started).toMatchObject({ outcome: "stopped", rebase: { kind: "stopped", stopped: { oid: a } } });
+        for (const field of ["kept", "messagesMaybeMissing"]) expect(started.rebase).not.toHaveProperty(field);
+        rmSync(block);
+        if (mine) git(t.app, ["commit", "-q", "--allow-empty", "-m", "mine"]);
+        const lost = mine ? { messagesMaybeMissing: [a] } : {};
+
+        const next = (await act(service, t.app, "continue")).result as { rebase: object; stopCommits: object };
+        expect(next).toMatchObject({ outcome: "stopped", stopCommits: { before: a, after: b } });
+        const edit = { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true, branch: "refs/heads/main", ...lost };
+        expect(next.rebase).toEqual({ ...edit, kept: true });
+        const { repositoryId } = await service.register(t.app);
+        const read = async () => ((await readOk(service, repositoryId)) as unknown as { rebase: object }).rebase;
+        expect(await read()).toEqual(next.rebase);
+        git(t.app, ["commit", "-q", "--amend", "-m", "b2"]);
+        expect(await read()).toEqual({ ...edit, kept: false });
+
+        const last = (await act(service, t.app, "skip")).result!;
+        expect(last as object).toEqual({ action: "skip", outcome: "done", oldTip: c, newTip: tip(t.app), ...lost });
+        expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual(mine ? ["a", "mine", "b2", "c"] : ["typed", "b2", "c"]);
+      }),
+      TIMEOUT_MS,
+    );
+
+  // `git restore` keeps the MERGE_MSG of `cherry-pick -n`, and a fast-forward does not remove it. So MERGE_MSG alone does not prove that the row has no commit.
+  for (const action of ["skip", "continue"] as const)
+    caseTest(TASK, `an old MERGE_MSG at a failed Reword of a fast-forwarded commit: ${action} ${action === "skip" ? "names the row" : "delivers the message"}`, SHELL, () =>
+      withService({ name: `f023-old-merge-msg-${action}` }, async (service) => {
+        const t = twin(`old-merge-msg-${action}`, files(["a", "b"]));
+        const [a, b] = t.ids as [string, string];
+        const block = join(t.app, ".git", "block");
+        git(t.app, ["checkout", "-q", "-b", "side"]);
+        writeFileSync(join(t.app, "s.txt"), "s\n");
+        git(t.app, ["add", "--", "s.txt"]);
+        git(t.app, ["commit", "-q", "-m", "side"]);
+        git(t.app, ["checkout", "-q", "main"]);
+        git(t.app, ["cherry-pick", "-n", "side"]);
+        git(t.app, ["restore", "--staged", "--worktree", "--source=HEAD", "--", "."]);
+        putHook(t.app, "pre-commit", "[ ! -f .git/block ]\n");
+        writeFileSync(block, "");
+        expect((await service.approveTrust((await service.register(t.app)).repositoryId, "rebase")).state).toBe("succeeded");
+        expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "reword" }, { oid: b, action: "pick" }], [{ oid: a, text: "typed\n" }]))).toBe("stopped");
+        expect({ head: gitText(t.app, ["rev-parse", "HEAD"]).trim(), message: existsSync(join(t.app, ".git", "MERGE_MSG")) }).toEqual({ head: a, message: true });
+        rmSync(block);
+        expect(missingOf(await act(service, t.app, action))).toEqual({ outcome: action === "skip" ? "unchanged" : "done", missing: action === "skip" ? [a] : undefined });
+        expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual([action === "skip" ? "a" : "typed", "b"]);
+      }),
+      TIMEOUT_MS,
+    );
+
+  // sequencer.c commits a group end with `--no-verify`, so only prepare-commit-msg can fail there.
+  caseTest(TASK, "a failed commit at a Squash group end names no commit until the user commits there", SHELL, () =>
+    withService({ name: "f023-missing-group" }, async (service) => {
+      const t = twin("missing-group", files(["a", "b", "c"]));
+      const [a, b, c] = t.ids as [string, string, string];
+      const block = join(t.app, ".git", "block");
+      putHook(t.app, "prepare-commit-msg", "[ ! -f .git/block ]\n");
+      const rows: Row[] = [{ oid: a, action: "pick" }, { oid: b, action: "squash" }, { oid: c, action: "pick" }];
+      const run = async () => (await startRebase(service, t.app, t.base, rows, [{ oid: b, text: "group\n" }])).run;
+      writeFileSync(block, "");
+      expect(missingOf(await run())).toEqual({ outcome: "stopped", missing: undefined });
+      expect(missingOf(await act(service, t.app, "continue"))).toEqual({ outcome: "stopped", missing: undefined });
+      rmSync(block);
+      git(t.app, ["commit", "-q", "--amend", "-m", "mine"]);
+      expect(await readMissing(service, t.app)).toEqual([b]);
+      expect(missingOf(await act(service, t.app, "continue"))).toEqual({ outcome: "done", missing: [b] });
+
+      git(t.app, ["reset", "-q", "--hard", c]);
+      expect(missingOf(await run())).toEqual({ outcome: "done", missing: undefined });
+      expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual(["group", "c"]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // sequencer.c puts a pick that cannot write an untracked path back into the todo, and its line is also in `done`.
+  caseTest(TASK, "a rescheduled Reword names no commit, and a read during a run keeps no facts for the next change check", SHELL, () =>
+    withService({ name: "f023-missing-waits", watchHints: false }, async (service) => {
+      const t = twin("missing-waits", files(["a", "b"]));
+      const [a, b] = t.ids as [string, string];
+      git(t.app, ["rm", "-q", "--", "a.txt"]);
+      git(t.app, ["commit", "-q", "-m", "r"]);
+      const r = gitText(t.app, ["rev-parse", "HEAD"]).trim();
+      writeFileSync(join(t.app, "a.txt"), "untracked\n");
+      const rows: Row[] = [{ oid: b, action: "pick" }, { oid: a, action: "reword" }, { oid: r, action: "pick" }];
+      expect(missingOf((await startRebase(service, t.app, t.base, rows, [{ oid: a, text: "typed\n" }])).run)).toEqual({ outcome: "stopped", missing: undefined });
+      const { repositoryId } = await service.register(t.app);
+      const kind = async () => {
+        for (let i = 0; i < 2; i++) await service.readWorkspace(repositoryId, { refresh: false, check: "changes" });
+        return ((await service.readWorkspace(repositoryId, { refresh: false, check: "changes" })).result as unknown as { readKind: string }).readKind;
+      };
+      expect(await kind()).toBe("retained");
+      const offered = join(planOf(service), "offered");
+      writeFileSync(offered, "");
+      await service.readWorkspace(repositoryId, { refresh: false, check: "full" });
+      expect(await kind()).toBe("full");
+      rmSync(offered);
+      rmSync(join(t.app, "a.txt"));
+      expect(missingOf(await act(service, t.app, "continue"))).toEqual({ outcome: "done", missing: undefined });
+      expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual(["b", "typed", "r"]);
     }),
     TIMEOUT_MS,
   );
@@ -543,7 +858,7 @@ describe("Continue and Skip outcomes of an own rebase (plan.md D8, T059)", () =>
         state: "failed-with-effects",
         code: "FAILED_WITH_EFFECTS",
         outcome: "stopped",
-        rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true, branch: "refs/heads/main" },
+        rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true, kept: true, branch: "refs/heads/main" },
         integration: undefined,
       });
       expect(readdirSync(service.runner.rebasePlans).length).toBe(1);

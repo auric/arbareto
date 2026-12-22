@@ -75,6 +75,8 @@ pub struct Stores {
     pub trust: Arc<Trust>,
     /// The `worktreeKey` of the last succeeded registration. `None` without an open workspace.
     pub current: Mutex<Option<String>>,
+    /// The `repositoryId` of that registration. The service keeps the ID while the worktree stays registered.
+    pub current_repository: Mutex<Option<String>>,
     /// Lock order: `settings` first, then `key_moves`.
     pub key_moves: Mutex<KeyMoves>,
 }
@@ -861,6 +863,7 @@ impl NativeFirst for Service {
             &*self.dialogs,
             &self.requests,
             &self.contexts,
+            &links::Shell,
             operation,
             prepared,
             response,
@@ -921,6 +924,7 @@ pub fn window_title(worktree_root: Option<&Path>) -> String {
 fn release_workspaces(stores: Option<&Stores>) -> String {
     if let Some(stores) = stores {
         *lock(&stores.current) = None;
+        *lock(&stores.current_repository) = None;
     }
     window_title(None)
 }
@@ -1214,6 +1218,26 @@ fn release_link(
     }
 }
 
+/// Feature 018 contract Δ3 `openPullRequest`: opens the URL of a `reviewPullRequest` answer and marks the result `opened`.
+/// A refusal and any other state pass unchanged. A URL that fails the check opens nothing and does not reach the renderer.
+fn open_pull_request(launcher: &dyn Launcher, mut response: Value) -> Value {
+    if response["state"] != "succeeded" || response["result"].get("url").is_none() {
+        return response;
+    }
+    let started = response["result"]["url"]
+        .as_str()
+        .filter(|url| links::is_pull_request_url(url))
+        .and_then(|url| links::run(launcher, url));
+    if started.is_some_and(|value| value > 32) {
+        response["result"]["result"] = json!("opened");
+        return response;
+    }
+    response["state"] = json!("failed");
+    response["code"] = json!("START_FAILED");
+    response["result"] = started.map_or(json!({}), |value| json!({ "code": value }));
+    response
+}
+
 /// The `readSyncSettings` result (feature 003 contract Δ3) with `switchChoice` (feature 004 contract Δ14) and `spelling` (feature 006 contract Δ12).
 /// Feature 027 contract Δ2 adds `backgroundFetch`.
 fn settings_result(settings: &Settings) -> Value {
@@ -1325,6 +1349,13 @@ fn prepare(
             return Ok(Some(Prepared {
                 payload: json!({ "repositoryId": repository_id, "bootstrapId": bootstrap_id, "path": text }),
                 path: Some(path),
+            }));
+        }
+        // Feature 018 contract Δ3: the payload names only the branch, and the service checks its name.
+        "openPullRequest" => {
+            return Ok(Some(Prepared {
+                payload: payload.clone(),
+                path: None,
             }));
         }
         // Feature 004 contract Δ1 and Δ6: the `worktree-add` review binds its path and the envelope `repositoryId`.
@@ -1447,11 +1478,13 @@ fn prepare(
 }
 
 /// The native step after the service response. It returns the response for the renderer.
+#[allow(clippy::too_many_arguments)]
 fn finish(
     stores: &Stores,
     native: &dyn Native,
     requests: &ProcessRequests,
     contexts: &Contexts,
+    launcher: &dyn Launcher,
     operation: &str,
     prepared: &Prepared,
     response: Value,
@@ -1537,6 +1570,19 @@ fn finish(
             }
             answer
         }
+        // Feature 018 contract Δ3: an answer for a repository that is no longer open starts no browser.
+        "openPullRequest" => {
+            let open = lock(&stores.current_repository).clone();
+            if open.is_some() && open.as_deref() == prepared.payload["repositoryId"].as_str() {
+                return open_pull_request(launcher, response);
+            }
+            if let Some(fields) = response.as_object_mut() {
+                fields.remove("result");
+                fields.insert("state".to_string(), json!("canceled"));
+                fields.insert("code".to_string(), json!("CANCELED"));
+            }
+            response
+        }
         _ => response,
     }
 }
@@ -1554,6 +1600,9 @@ fn remember(stores: &Stores, operation: &str, response: &Value) {
         return;
     };
     *lock(&stores.current) = Some(key.to_string());
+    *lock(&stores.current_repository) = response["result"]["repositoryId"]
+        .as_str()
+        .map(str::to_string);
     let Ok(opened_at) = settings::utc_now() else {
         return;
     };
@@ -1873,6 +1922,7 @@ mod tests {
             markers: Arc::new(Markers::open(&fixture.path("recovery"))),
             trust: Arc::new(Trust::open(&fixture.path("trust"))),
             current: Mutex::new(None),
+            current_repository: Mutex::new(None),
             key_moves: Mutex::default(),
         };
         let key = "k".repeat(64);
@@ -1982,6 +2032,7 @@ mod tests {
         jobs: Arc<Supervisor>,
         running: Arc<Running>,
         sent: Sent,
+        launcher: Recorder,
         fixture: Fixture,
     }
 
@@ -2025,6 +2076,7 @@ mod tests {
                     markers: Arc::new(Markers::open(&fixture.path("recovery"))),
                     trust: Arc::new(Trust::open(&fixture.path("trust"))),
                     current: Mutex::new(None),
+                    current_repository: Mutex::new(None),
                     key_moves: Mutex::default(),
                 },
                 contexts,
@@ -2032,6 +2084,7 @@ mod tests {
                 jobs,
                 running: Arc::default(),
                 sent,
+                launcher: Recorder::returning(42),
                 fixture,
             }
         }
@@ -2098,6 +2151,7 @@ mod tests {
                 native,
                 &self.requests,
                 &self.contexts,
+                &self.launcher,
                 operation,
                 prepared,
                 response,
@@ -4278,6 +4332,124 @@ mod tests {
                 "{language}"
             );
             assert!(launcher.steps().is_empty(), "{language}");
+        }
+    }
+
+    /// Feature 018 T041, spec FR-028 and FR-029: the launcher gets exactly the URL of the service answer.
+    #[test]
+    fn open_pull_request_opens_only_the_checked_url_of_the_service() {
+        let url = "https://github.com/o/r/compare/main...feature/a%23b?quick_pull=1";
+        let answer = |url: Value| json!({ "requestId": "r", "operationId": "o", "state": "succeeded", "result": { "url": url, "remote": "origin", "pushUrlCount": 2 } });
+        let launcher = Recorder::returning(42);
+        assert_eq!(
+            open_pull_request(&launcher, answer(json!(url))),
+            json!({ "requestId": "r", "operationId": "o", "state": "succeeded", "result": { "result": "opened", "url": url, "remote": "origin", "pushUrlCount": 2 } })
+        );
+        assert_eq!(
+            launcher.steps(),
+            [
+                "CoInitializeEx".to_string(),
+                format!("ShellExecuteW {url}"),
+                "CoUninitialize".to_string()
+            ]
+        );
+        // A bad URL opens nothing, and no part of it reaches the renderer.
+        for bad in [
+            json!("https://user:token@github.com/o/r"),
+            json!("https://gitlab.com/o/r"),
+            json!("file:///C:/x.exe"),
+            json!(7),
+            json!(null),
+        ] {
+            let launcher = Recorder::returning(42);
+            assert_eq!(
+                open_pull_request(&launcher, answer(bad.clone())),
+                json!({ "requestId": "r", "operationId": "o", "state": "failed", "code": "START_FAILED", "result": {} }),
+                "{bad}"
+            );
+            assert!(launcher.steps().is_empty(), "{bad}");
+        }
+        // Microsoft Learn `ShellExecuteW`: a value of 32 or less is an error.
+        for returned in [32, 2, 0] {
+            let launcher = Recorder::returning(returned);
+            assert_eq!(
+                open_pull_request(&launcher, answer(json!(url))),
+                json!({ "requestId": "r", "operationId": "o", "state": "failed", "code": "START_FAILED", "result": { "code": returned } })
+            );
+        }
+    }
+
+    /// Feature 018 T041: the answer of the open repository starts the browser one time. An answer that comes after another
+    /// repository opened, or after a service exit, starts nothing, and its URL does not reach the renderer.
+    #[test]
+    fn open_pull_request_starts_once_and_only_for_the_open_repository() {
+        const OTHER: &str = "0f0f0f0f-0000-4000-8000-0000000000ee";
+        let url = "https://github.com/o/r/compare/main...topic?quick_pull=1";
+        let answer = || json!({ "requestId": CALL, "operationId": "o", "state": "succeeded", "result": { "url": url, "remote": "origin", "pushUrlCount": 1 } });
+        let canceled = json!({ "requestId": CALL, "operationId": "o", "state": "canceled", "code": "CANCELED" });
+        let shell = Shell::new();
+        let native = Fake::default();
+        let open = |repository_id: &str| {
+            let mut opened = registered("C:\\repo", KEY);
+            opened["result"]["repositoryId"] = json!(repository_id);
+            let prepared = Prepared {
+                payload: json!({}),
+                path: None,
+            };
+            shell.finish(&native, "restoreWorkspace", &prepared, opened);
+        };
+        let payload = json!({ "repositoryId": REPOSITORY, "branch": "topic" });
+        let prepared = shell
+            .prepare(&native, "openPullRequest", payload.clone())
+            .expect("prepare")
+            .expect("prepared");
+        assert_eq!(
+            prepared,
+            Prepared {
+                payload,
+                path: None
+            }
+        );
+        let finish = || shell.finish(&native, "openPullRequest", &prepared, answer());
+        let starts = || {
+            let steps = shell.launcher.steps();
+            steps
+                .iter()
+                .filter(|step| step.starts_with("ShellExecuteW"))
+                .count()
+        };
+        assert_eq!(finish(), canceled, "no open repository");
+        open(REPOSITORY);
+        assert_eq!(starts(), 0);
+        assert_eq!(finish()["result"]["result"], "opened");
+        assert_eq!(starts(), 1);
+        // The key is the same, so only the `repositoryId` decides.
+        open(OTHER);
+        assert_eq!(finish(), canceled, "another repository");
+        open(REPOSITORY);
+        release_workspaces(Some(&shell.stores));
+        assert_eq!(finish(), canceled, "a service exit");
+        assert_eq!(starts(), 1);
+    }
+
+    /// Feature 018 T041: a refusal and each other state pass unchanged, and nothing opens.
+    #[test]
+    fn open_pull_request_passes_each_other_answer_unchanged() {
+        let url = "https://github.com/o/r/compare/main...topic?quick_pull=1";
+        for response in [
+            json!({ "requestId": "r", "state": "succeeded", "result": { "code": "UNKNOWN_HOST", "remote": "origin", "host": "gitlab.com" } }),
+            json!({ "requestId": "r", "state": "succeeded" }),
+            json!({ "requestId": "r", "state": "rejected", "code": "BUSY" }),
+            json!({ "requestId": "r", "state": "failed", "code": "GIT_FAILED", "result": { "url": url } }),
+            json!({ "requestId": "r", "state": "unknown", "code": "STATE_UNKNOWN" }),
+        ] {
+            let launcher = Recorder::returning(42);
+            assert_eq!(
+                open_pull_request(&launcher, response.clone()),
+                response,
+                "{response}"
+            );
+            assert!(launcher.steps().is_empty(), "{response}");
         }
     }
 

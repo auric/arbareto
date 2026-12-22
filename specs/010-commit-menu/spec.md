@@ -248,9 +248,9 @@ This feature changes these requirements for builds that include it. The earlier 
 
 #### Finish a stop
 
-- **FR-060**: During `cherry-picking` and `reverting`, the Notices band MUST show the 003 conflict row with Resolve conflicts, Abort, and Continue. It MUST NOT show Skip. The row MUST keep the 004 FR-102 rule: Resolve conflicts while files are unmerged, then Continue. Abort MUST always show.
+- **FR-060**: During `cherry-picking` and `reverting`, the Notices band MUST show the 003 conflict row with Resolve conflicts, Abort, and Continue. It MUST NOT show Skip. The row MUST keep the 004 FR-102 rule: Resolve conflicts while files are unmerged, then Continue. Abort MUST always show. Amended (2026-12-22, 017 FR-060): during a cherry-pick of several commits, the row MUST show Skip.
 - **FR-061**: Abort MUST run `<kind> --abort`. Continue MUST run `<kind> --continue`. Both MUST follow the 003 confirmation and outcome rules.
-- **FR-062**: Continue MUST refuse with `CONFLICTED` while files are unmerged. It MUST refuse with `nothing-to-commit` when the index equals HEAD. A `.git/sequencer` folder MUST refuse Abort and Continue with `sequence`.
+- **FR-062**: Continue MUST refuse with `CONFLICTED` while files are unmerged. It MUST refuse with `nothing-to-commit` when the index equals HEAD. A `.git/sequencer` folder MUST refuse Abort and Continue with `sequence`. Amended (2026-12-22, 017 FR-061, FR-062): only a revert sequence MUST refuse with `sequence`. A cherry-pick sequence accepts Skip, Abort, and Continue.
 - **FR-063**: Mark resolved, Choose ours, Choose theirs, and Open in merge tool MUST work as 004 FR-089 to FR-097.
 
 #### WSL repositories

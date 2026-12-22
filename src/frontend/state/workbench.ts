@@ -95,15 +95,17 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     set({ views: { ...state.views, [key]: { view, before, ...(options.page === undefined ? {} : { page: options.page }), ...start, request: ++requests } } });
   }
 
-  function readBranches() {
+  function readBranches(retried = false) {
     const t = target();
     if (t === null) return;
     const seq = ++branchSeq;
     void bridge.readBranches(t).then((response) => {
       if (seq === branchSeq) branchAnswered = seq;
       const now = target();
-      // Latest wins, and a response of an older generation or another repository is dropped.
-      if (seq !== branchSeq || now === null || now.repositoryId !== t.repositoryId || now.repositoryGeneration !== t.repositoryGeneration) return;
+      // Latest wins, and a response for another repository is dropped.
+      if (seq !== branchSeq || now === null || now.repositoryId !== t.repositoryId) return;
+      // Contract §2: a read that waited ends with its older generation. One new read per request uses the newer generation, and its answer always shows.
+      if (!retried && (response.repositoryGeneration ?? t.repositoryGeneration) < now.repositoryGeneration) return readBranches(true);
       const result = response.result as Partial<BranchList> | undefined;
       const entries = response.state === "succeeded" && Array.isArray(result?.entries) ? result.entries : null;
       set({ branches: { ...t, entries, code: entries === null && response.state !== "succeeded" ? (response.code ?? response.state) : null } });
@@ -163,7 +165,7 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     closeSettings(key: string) {
       if (shown(key).view === "settings") setView(key, shown(key).before);
     },
-    readBranches,
+    readBranches: () => readBranches(),
     /** Contract §5 "Concurrent reads": only a Refresh asks for a background read, before the submodule list. */
     readRemotes: (background: { background?: true } = {}) => readRemotes(background),
     /** Feature 022 plan.md D14: a `listRemotes` view that the page "Remotes" read. */

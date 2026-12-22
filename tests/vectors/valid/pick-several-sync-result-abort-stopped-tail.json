@@ -1,0 +1,5 @@
+{
+  "schema": "sync-result",
+  "expected": "valid",
+  "text": "{\"action\":\"abort\",\"integration\":{\"state\":\"stopped\",\"operation\":\"cherry-picking\",\"unmerged\":1,\"outputTail\":\"error: Entry 'h1.txt' not uptodate. Cannot merge.\\n\"}}"
+}

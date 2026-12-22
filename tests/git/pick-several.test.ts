@@ -4,11 +4,14 @@
 // T034: `reviewWorkbench` and `runWorkbench` with the widened `cherry-pick` (feature 017 contract Δ3, data-model §5, plan.md D7, research.md R6, FR-052 to FR-056, SC-006).
 // The oracle is Git's own `cherry-pick [-x] <oldest> … <newest>` on a copy. No message text decides.
 // Control: send the commits newest first; the order case must fail.
+// In-the-way control: skip the check of the picked paths; the untracked and ignored cases must fail.
 
 import { expect } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { printOrigin } from "../origin";
+import { historyLoadArgs } from "../../src/git-service/commands";
 import { useFixtureRoot } from "./fixture-root";
+import { fiCommit, type FiCommit } from "./fixtures";
 import { describeGit } from "./git-binary";
 import { fc, gitOut, gitPaths, gitRun, importStream, markers, refMap, type GitHost } from "./remote-fixtures";
 import { caseTest, keepConfigs, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
@@ -30,10 +33,12 @@ const outcome = (r: { state: string; code?: string }) => ({ state: r.state, code
 const refusal = (r: ServiceResponse<unknown>) => ({ ...outcome(r), result: r.result });
 // The schema rejects the payload before any read.
 const INVALID = { state: "rejected", code: "INVALID_REQUEST", result: undefined };
+// The review refuses the payload after its reads.
+const UNORDERED = { state: "failed", code: "INVALID_REQUEST", result: undefined };
 const unavailable = (reason: string, extra: object = {}) => ({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason, ...extra } });
 
 interface Reviewed {
-  plan: { commits: string[]; parents: unknown[]; mainline: number | null; branch: string };
+  plan: { commits: string[]; parents: unknown[]; mainline: number | null; branch: string; ignoredReplaced?: number };
   workbenchToken: string;
 }
 interface PickRun {
@@ -74,6 +79,9 @@ interface Fixture {
   ten: string[];
 }
 
+// A later topic commit has an older commit time, so the commit times alone give the wrong order.
+const skewed = (c: Omit<FiCommit, "time">): Buffer => fiCommit({ ...c, time: 1_700_000_000 - c.mark * 100 });
+
 // main: base → m1. topic: t1 → t2 → t3. side: s1, then the merge of x1. ten: n1 … n10. `bulk` holds `bulk` commits.
 function build(h: GitHost, name: string, bulk = 0): Fixture {
   const repo = `${h.root}/${name}`;
@@ -82,9 +90,9 @@ function build(h: GitHost, name: string, bulk = 0): Fixture {
   const marks = importStream(h, repo, [
     fc({ mark: 1, message: "base\n", files: { "a.txt": "a\n" } }),
     fc({ mark: 2, message: "m1\n", from: 1, files: { "b.txt": "b\n" } }),
-    fc({ mark: 3, ref: "refs/heads/topic", message: "t1\n", from: 1, files: { "t.txt": "1\n" } }),
-    fc({ mark: 4, ref: "refs/heads/topic", message: "t2\n", from: 3, files: { "t.txt": "1\n2\n" } }),
-    fc({ mark: 5, ref: "refs/heads/topic", message: "t3\n", from: 4, files: { "t.txt": "1\n2\n3\n" } }),
+    skewed({ mark: 3, ref: "refs/heads/topic", message: "t1\n", from: 1, files: { "t.txt": "1\n" } }),
+    skewed({ mark: 4, ref: "refs/heads/topic", message: "t2\n", from: 3, files: { "t.txt": "1\n2\n" } }),
+    skewed({ mark: 5, ref: "refs/heads/topic", message: "t3\n", from: 4, files: { "t.txt": "1\n2\n3\n" } }),
     fc({ mark: 6, ref: "refs/heads/side", message: "s1\n", from: 1, files: { "s.txt": "s\n" } }),
     fc({ mark: 7, ref: "refs/heads/xbr", message: "x1\n", from: 1, files: { "x.txt": "x\n" } }),
     fc({ mark: 8, ref: "refs/heads/side", message: "merge x1\n", from: 6, merge: [7], files: { "x.txt": "x\n" } }),
@@ -130,11 +138,12 @@ describeGit("cherry-pick of several commits (T034)", () => {
 
   caseTest(TASK, "SC-006 and FR-053: three clean commits picked oldest first equal Git's own cherry-pick on a copy", SHELL, () => oracle(hostFor("t034-three"), "three", (f) => f.topic, false), TIMEOUT_MS);
 
-  caseTest(TASK, "FR-053: the reverse History row order gives the step order, and Git applies the commits in that order", SHELL, async () => {
+  caseTest(TASK, "FR-053: the reverse row order of the History walk gives the step order under clock skew, and Git applies the commits in that order", SHELL, async () => {
     const h = hostFor("t034-order");
     await oracle(h, "order", (f) => {
-      // History rows are newest first, so the renderer sends their reverse.
-      const rows = gitOut(h, f.repo, ["rev-list", "-n", "3", "topic"]).trim().split("\n");
+      // The app's own History walk shows no parent before its child (git-rev-list(1) `--date-order`), so the renderer sends the reverse rows.
+      const rows = gitOut(h, f.repo, historyLoadArgs(), { input: Buffer.from("topic\n^main\n") }).trim().split("\n").map((line) => line.split(" ")[0]!);
+      expect(gitOut(h, f.repo, ["rev-list", "--no-walk=sorted", ...f.topic]).trim().split("\n")).toEqual(f.topic);
       expect(rows).toEqual([...f.topic].reverse());
       return [...rows].reverse();
     }, false);
@@ -148,9 +157,9 @@ describeGit("cherry-pick of several commits (T034)", () => {
 
   caseTest(TASK, "FR-052 and FR-054: a merge commit in a selection, a commit on the branch, 101 commits, no commit, a duplicate, a moved branch, and a dirty tree refuse before any step; every byte stays", SHELL, async () => {
     const h = hostFor("t034-refusals");
-    const f = build(h, "refusals", 101);
+    const f = build(h, "refusals", 200);
     const bulk = gitOut(h, f.repo, ["rev-list", "--reverse", "bulk", "^main"]).trim().split("\n");
-    expect(bulk.length).toBe(101);
+    expect(bulk.length).toBe(200);
     const before = stateOf(h, f.repo);
     await withSync("t034-refusals", async (service) => {
       const r = await approved(service, f.repo);
@@ -158,13 +167,25 @@ describeGit("cherry-pick of several commits (T034)", () => {
         ["merge last", [f.topic[0]!, f.merge], unavailable("merge-in-selection")],
         ["merge first", [f.merge, f.topic[0]!], unavailable("merge-in-selection")],
         ["on the branch", [f.topic[0]!, f.m1], unavailable("already-on-branch", { commit: f.m1 })],
-        ["101 commits", bulk, unavailable("limit")],
+        ["an old commit of the branch", [f.topic[0]!, f.base], unavailable("already-on-branch", { commit: f.base })],
+        ["101 commits", bulk.slice(0, 101), unavailable("limit")],
         ["no commit", [], INVALID],
         ["duplicate", [f.topic[0]!, f.topic[0]!], INVALID],
+        // Git's ancestry decides the order: a commit after its descendant refuses.
+        ["newest first", [...f.topic].reverse(), UNORDERED],
+        ["a parent after an unrelated commit and its child", [f.topic[1]!, f.ten[0]!, f.topic[0]!], UNORDERED],
+        ["a parent after its child, before an unrelated commit", [f.topic[1]!, f.topic[0]!, f.ten[0]!], UNORDERED],
+        ["an ancestor after its descendant, with a gap", [f.topic[2]!, f.topic[0]!], UNORDERED],
+        ["an old commit of the branch after a gap", [f.topic[0]!, f.topic[2]!, f.base], unavailable("already-on-branch", { commit: f.base })],
+        ["a parent and its child after their descendant", [f.topic[2]!, f.topic[0]!, f.topic[1]!], UNORDERED],
       ];
       for (const [name, commits, want] of cases) expect({ name, ...refusal(await review(service, r, PICK(commits))) }).toEqual({ name, ...want });
-      // The 100 oldest commits stay inside the bound.
-      expect(outcome(await review(service, r, PICK(bulk.slice(0, 100))))).toEqual(SUCCEEDED);
+      // The reads take all commits at once, so their number does not grow with the selection: 100 adjacent commits, and 100 commits with a gap between each two.
+      for (const commits of [bulk.slice(0, 100), bulk.filter((_, i) => i % 2 === 0)]) {
+        const from = service.runner.calls.length;
+        expect({ picked: commits.length, ...outcome(await review(service, r, PICK(commits))) }).toEqual({ picked: 100, ...SUCCEEDED });
+        expect(service.runner.calls.length - from).toBeLessThan(20);
+      }
       expect(steps(service)).toEqual([]);
     });
     expect(stateOf(h, f.repo)).toEqual(before);
@@ -187,6 +208,91 @@ describeGit("cherry-pick of several commits (T034)", () => {
       expect(steps(service)).toEqual([]);
     });
     expect(stateOf(h, f.repo)).toEqual(dirty);
+  }, TIMEOUT_MS);
+
+  // git-fast-import(1) `filedelete` before the blank line that ends the commit.
+  const without = (commit: Buffer, path: string) => Buffer.concat([commit.subarray(0, -1), Buffer.from(`D ${path}\n\n`)]);
+
+  // main is `way`: its last commit del deletes gone.txt. drop deletes only.txt, which main never had. root is a second history.
+  function wayFixture(h: GitHost, name: string) {
+    const f = build(h, name);
+    const marks = importStream(h, f.repo, [
+      fc({ mark: 1, ref: "refs/heads/way", message: "way base\n", files: { "a.txt": "a\n", "gone.txt": "gone\n" } }),
+      without(fc({ mark: 2, ref: "refs/heads/way", message: "del\n", from: 1 }), "gone.txt"),
+      fc({ mark: 3, ref: "refs/heads/drop", message: "drop base\n", files: { "a.txt": "a\n", "only.txt": "o\n" } }),
+      without(fc({ mark: 4, ref: "refs/heads/drop", message: "drop\n", from: 3, files: { "d/new.txt": "n\n" } }), "only.txt"),
+      fc({ mark: 5, ref: "refs/heads/root", message: "root\n", files: { "root.txt": "r\n" } }),
+    ]);
+    gitRun(h, f.repo, ["reset", "-q", "--hard", "way"]);
+    return { ...f, del: marks.get(2)!, drop: marks.get(4)!, root: marks.get(5)! };
+  }
+  const REVERT = (commit: string) => ({ action: "revert-commit", commit, mainline: null });
+
+  caseTest(TASK, "010 FR-043: an untracked file or folder at a path that the first picked commit or the revert writes refuses the review with UNTRACKED_IN_WAY, and no other untracked file does", SHELL, async () => {
+    const h = hostFor("t034-way");
+    const f = wayFixture(h, "way");
+    const inWay = (...paths: string[]) => ({ state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths, more: 0 } });
+    const merge = (mainline: number) => ({ ...PICK([f.merge]), mainline });
+    const cases: [string, Record<string, string>, object, ReturnType<typeof inWay> | null][] = [
+      ["the first of three commits", { "n1.txt": "mine\n" }, PICK(f.ten.slice(0, 3)), inWay("n1.txt")],
+      // Git stops at the third commit and keeps the file.
+      ["the last of three commits", { "n3.txt": "mine\n" }, PICK(f.ten.slice(0, 3)), null],
+      ["a folder at a file path", { "n1.txt/x": "mine\n" }, PICK(f.ten.slice(0, 3)), inWay("n1.txt")],
+      ["a file at a folder path", { d: "mine\n" }, PICK([f.drop]), inWay("d")],
+      ["one commit", { "n1.txt": "mine\n" }, PICK([f.ten[0]!]), inWay("n1.txt")],
+      ["a root commit", { "root.txt": "mine\n" }, PICK([f.root]), inWay("root.txt")],
+      ["mainline 1 brings x.txt", { "x.txt": "mine\n" }, merge(1), inWay("x.txt")],
+      ["mainline 2 brings s.txt", { "x.txt": "mine\n" }, merge(2), null],
+      ["the revert of a delete", { "gone.txt": "mine\n" }, REVERT(f.del), inWay("gone.txt")],
+      ["a path that no commit names", { "z.txt": "mine\n" }, PICK(f.ten.slice(0, 3)), null],
+      // Git writes nothing at only.txt, because both sides have no such file.
+      ["a path that the commit deletes", { "only.txt": "mine\n" }, PICK([f.drop]), null],
+    ];
+    await withSync("t034-way", async (service) => {
+      const r = await approved(service, f.repo);
+      for (const [name, files, payload, want] of cases) {
+        for (const [path, text] of Object.entries(files)) h.write(`${f.repo}/${path}`, text);
+        const response = await review(service, r, payload);
+        expect({ name, ...(want === null ? outcome(response) : refusal(response)) }).toEqual({ name, ...(want ?? SUCCEEDED) });
+        for (const path of Object.keys(files)) rmSync(native(`${f.repo}/${path.split("/")[0]!}`), { recursive: true });
+      }
+      expect(steps(service)).toEqual([]);
+      // An untracked file that comes after the review gives STALE_REVIEW.
+      const rv = await reviewed(service, r, PICK(f.ten.slice(0, 3)));
+      h.write(`${f.repo}/n1.txt`, "mine\n");
+      const before = stateOf(h, f.repo);
+      expect(outcome(await service.response(sendRun(service, r, rv.workbenchToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+      expect(steps(service)).toEqual([]);
+      expect(stateOf(h, f.repo)).toEqual(before);
+      rmSync(native(`${f.repo}/n1.txt`));
+      // The deleted path does not stop Git either.
+      h.write(`${f.repo}/only.txt`, "mine\n");
+      const kept = await reviewed(service, r, PICK([f.drop]));
+      expect(outcome(await service.response(sendRun(service, r, kept.workbenchToken)))).toEqual(SUCCEEDED);
+      expect(h.read(`${f.repo}/only.txt`)?.toString()).toBe("mine\n");
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "010 FR-044: the review counts the ignored files that one pick, several picks, or a revert replaces, and Git replaces them", SHELL, async () => {
+    const h = hostFor("t034-ignored");
+    const cases: [string, string[], (f: ReturnType<typeof wayFixture>) => object, number | undefined][] = [
+      ["one", ["n1.txt"], (f) => PICK([f.ten[0]!]), 1],
+      ["several", ["n2.txt", "n3.txt"], (f) => PICK(f.ten.slice(0, 3)), 2],
+      ["revert", ["gone.txt"], (f) => REVERT(f.del), 1],
+      ["none", ["z.txt"], (f) => PICK([f.ten[0]!]), undefined],
+    ];
+    for (const [name, paths, payload, want] of cases) {
+      const f = wayFixture(h, `ignored-${name}`);
+      h.write(`${gitPaths(h, f.repo, ["info/exclude"])[0]!}`, `${paths.join("\n")}\n`);
+      for (const path of paths) h.write(`${f.repo}/${path}`, "mine\n");
+      await withSync(`t034-ignored-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const rv = await reviewed(service, r, payload(f));
+        expect({ name, ignoredReplaced: rv.plan.ignoredReplaced }).toEqual({ name, ignoredReplaced: want });
+        expect({ name, ...outcome(await service.response(sendRun(service, r, rv.workbenchToken))) }).toEqual({ name, ...SUCCEEDED });
+      });
+      for (const path of paths) expect({ name, path, mine: h.read(`${f.repo}/${path}`)?.toString() === "mine\n" }).toEqual({ name, path, mine: want === undefined });
+    }
   }, TIMEOUT_MS);
 
   caseTest(TASK, "SC-007: the hooks run only after the workbench approval, and the hook log equals Git's own cherry-pick of three commits on a copy", SHELL, async () => {

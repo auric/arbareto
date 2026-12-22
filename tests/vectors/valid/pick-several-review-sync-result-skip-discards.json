@@ -1,0 +1,5 @@
+{
+  "schema": "review-sync-result",
+  "expected": "valid",
+  "text": "{\"action\":\"skip\",\"plan\":{\"remotes\":[],\"operationState\":\"rebasing\",\"skippedCommit\":{\"objectId\":\"89abcdef0123456789abcdef0123456789abcdef\",\"subject\":\"Fix the parser\"},\"discards\":{\"count\":2,\"paths\":[\"keep.txt\",\"new.txt\"]}},\"syncReviewToken\":\"0f0f0f0f-0000-4000-8000-000000000301\"}"
+}

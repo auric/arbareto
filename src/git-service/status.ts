@@ -1018,7 +1018,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     let rebase: RebaseFacts | undefined;
     let partial = operationState === "rebasing";
     if (rebaseDir !== null && rebaseKind !== undefined) {
-      const facts = await stopFacts({ ...t, runner, trust, reader: { operationState: stateNow } }, rebaseDir, rebaseKind, rebasePlans, st.stopped);
+      const facts = await stopFacts({ ...t, runner, trust, reader: { operationState: stateNow } }, rebaseDir, rebaseKind, rebasePlans, "oid" in head ? head.oid : null, st.stopped);
       if ("stop" in facts) return end({ result: facts.stop });
       if ("value" in facts) {
         const { planId: _, ...value } = facts.value;

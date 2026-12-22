@@ -51,6 +51,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
   5. The mainline rule (`mainline-needed`, `not-merge`, `INVALID_REQUEST`).
   6. Cherry-pick only: `merge-base --is-ancestor <oid> HEAD`. 0 gives `already-on-branch`. 1 passes. Another exit gives `GIT_FAILED`.
   7. `trackedChanges()` (`dirty-tree`).
+  8. Amended (2026-12-22, 017 T035 to T038): the in-the-way check of Reset Hard for the paths that the first commit or the revert writes (`limit`, `UNTRACKED_IN_WAY`). The plan holds `ignoredReplaced`, 1 or more, only when Git replaces ignored files.
 - Plans: `ResetPlan`, `CreateTagPlan`, `CherryPickPlan`, and `RevertCommitPlan` (data-model §3).
 
 ### `runWorkbench` (004 Δ3)
@@ -76,6 +77,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - A `.git/sequencer` marker refuses Abort and Continue with `sequence`. The fact comes from the status reader marker facts.
 - Continue refuses with `CONFLICTED` while unmerged > 0, and with `nothing-to-commit` when `diff-index --cached --quiet HEAD --` gives exit 0.
 - An Abort or a Continue that ends with the stop still in place gives `integration: { state: "stopped", operation, unmerged }` with `operation` `cherry-picking` or `reverting`. Only the actions `abort` and `continue` carry a pick stop in `integration`. A pull or an integrate stops only in a merge or a rebase.
+- Amended (2026-12-22, 017 T035 to T038): `abort` binds and returns `discards` and `ignoredReplaced`. An untracked file in the way gives `UNTRACKED_IN_WAY`. A stopped `abort` carries `outputTail` (017 contract Δ4).
 - A pick state with an unreadable sequencer fact refuses Abort and Continue with `unknown-operation`.
 - The Abort phase is `sync-cherry-pick` or `sync-revert`. The outcome follows the 003 rule of `runConflictAction` (`sync-integrate.ts:347-351`).
 

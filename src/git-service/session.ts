@@ -7,7 +7,7 @@ import { validateRequest, type ChangeEntry, type Response, type ServiceRequest }
 import { codeFitsState, type ErrorCode } from "../contracts/errors";
 import { movedGitlink } from "../contracts/file-action";
 import { revisionTextRefusal } from "../contracts/filter-text";
-import { CLONE_URL_BYTES, FILE_TREE_REVEAL_DEPTH, FILTER_TEXT_BYTES, GIT_PROCESS_DEADLINE_MS, HISTORY_REVISION_TEXT_BYTES, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
+import { CLONE_URL_BYTES, FILE_TREE_REVEAL_DEPTH, FILTER_TEXT_BYTES, GIT_PROCESS_DEADLINE_MS, HISTORY_REVISION_TEXT_BYTES, HISTORY_VIEW_COMMITS, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
 import { isIdentifier } from "../contracts/operations";
 import { repoPathRefusal } from "../contracts/repo-path";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "../contracts/strict-json";
@@ -84,6 +84,7 @@ import "./file-move";
 import "./switch";
 import "./branch-ops";
 import { listRemotes as readRemotes } from "./remotes";
+import { reviewPullRequest as reviewTarget } from "./pull-request";
 import { releasePlans } from "./remotes-prune";
 import "./merge-rebase";
 import "./commit-actions";
@@ -98,6 +99,9 @@ import { openWorktreeTarget, readWorktreeList } from "./worktrees";
 import { approveWslGit, probeWslGit, routeRegistration, type WslGit } from "./wsl";
 
 export type { Handshake } from "../contracts/channel";
+
+/** The frames that wait for the startup revalidation. It stays out of `limits.ts`, because each name there is an OUTPUT_LIMIT reason (envelope.ts `LIMIT_NAMES`). */
+export const STARTUP_FRAMES = 8;
 
 type Fields = Record<string, unknown>;
 
@@ -220,7 +224,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   );
   // Null until the startup revalidation or a `chooseGit` gives a result.
   let git: GitProbeResult | null = null;
-  // Contract §6 "Startup contexts": public requests wait for the revalidation of `savedGit`. Contract §5 "Pending reads" caps the queue.
+  // Contract §6 "Startup contexts": public requests wait for the revalidation of `savedGit`. `STARTUP_FRAMES` caps the queue, because it holds whole frames.
   let startup: (() => void)[] | null = null;
 
   // Contract §2: the envelope fields that the response of a validated request repeats, by `requestId`.
@@ -624,7 +628,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readTreeFile"
         | "resolveRevision"
         | "searchFiles"
-        | "readWorkingFile";
+        | "readWorkingFile"
+        | "reviewPullRequest";
       repositoryId: string;
       background?: true;
     },
@@ -869,6 +874,18 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
       "listRemotes",
+    );
+  };
+  // Feature 018 contract Δ1 `reviewPullRequest`. Without a selection key, a menu read never cancels the read of an `openPullRequest`.
+  const reviewPullRequest: Handler<"reviewPullRequest"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    scheduleRead(
+      request,
+      async (t) => factResult(await reviewTarget({ runner, trust, reader, ...t, workspace, installation }, request.payload.branch), (v) => v),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+      { result: "failed", code: "GIT_FAILED" },
     );
   };
   // Feature 023 contract Δ3 `readRebaseRange`: one read slot, and the generation decides at acceptance as for `readStashes`.
@@ -1941,6 +1958,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     searchFiles,
     readWorkingFile,
     readCompareChanges,
+    // Feature 018 contract Δ1.
+    reviewPullRequest,
   };
 
   function receiveHandshake(frame: Fields) {
@@ -2016,8 +2035,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         const size = incoming.body.length;
         if (!startup) return receivePublic(frame, size);
         // A held oversize frame keeps only its answer, not its decoded body.
-        if (size > PUBLIC_FRAME_BODY_BYTES) return void (startup.length < PENDING_READS_GLOBAL ? startup.push(() => reject(null, "FRAME_LIMIT")) : reject(null, "FRAME_LIMIT"));
-        if (startup.length < PENDING_READS_GLOBAL) return void startup.push(() => receivePublic(frame, size));
+        if (size > PUBLIC_FRAME_BODY_BYTES) return void (startup.length < STARTUP_FRAMES ? startup.push(() => reject(null, "FRAME_LIMIT")) : reject(null, "FRAME_LIMIT"));
+        if (startup.length < STARTUP_FRAMES) return void startup.push(() => receivePublic(frame, size));
         const requestId = requestIdOf(frame.request);
         return reject(requestId, claim(requestId) ? "SERVICE_UNAVAILABLE" : "INVALID_REQUEST");
       }

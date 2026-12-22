@@ -4,6 +4,8 @@
 // Feature 004 plan.md D15 "Merge and Rebase panel texts" and "Merge and Rebase panel reasons", D5, D6, data-model §5.
 
 import type { BridgeResponse } from "../bridge";
+import { visiblePath } from "../lib/path";
+import { isObject } from "../lib/utils";
 
 /** Data-model §5 `ConfigSource`: the configuration entry that gives a value, or Git's default. */
 export type ConfigSource = "default" | { scope: string; origin: string };
@@ -52,7 +54,7 @@ export const TEXTS = {
   autosquash: "Autosquash",
   autosquashNote: "Fold fixup! and squash! commits into their targets.",
   interactive: "Interactive",
-  interactiveReason: "Not in this version",
+  interactiveReason: "Use Rebase current branch interactively onto here in the History commit menu.",
   // Contract Δ9 reasons and reused codes.
   ffOnly: (source: ConfigSource) => `merge.ff is only${source === "default" ? "" : ` in ${where(source)}`}, and Git cannot fast-forward here. Select No fast-forward to create a merge commit.`,
   messageSize: "The merge message is above 8 KiB (8,192 UTF-8 bytes), the limit of the Git command line.",
@@ -89,6 +91,23 @@ export function stoppedConflicts(operationState: unknown, unmerged: unknown): st
   const kind = STOPPED_KINDS.get(operationState as string);
   if (kind === undefined || typeof unmerged !== "number" || unmerged === 0) return null;
   return unmerged === 1 ? `The ${kind} stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band.` : `The ${kind} stopped with ${unmerged.toLocaleString("en-US")} conflicted files. Resolve them, then select Continue in the Notices band.`;
+}
+
+/** The text of a stop without a conflicted file, in the form of `PICK.stopped`. */
+export function stoppedText(operationState: unknown): string | null {
+  const kind = STOPPED_KINDS.get(operationState as string);
+  return kind === undefined ? null : `The ${kind} stopped. Read the Git output, then select Continue or Abort in the Notices band.`;
+}
+
+/** A stop of a cherry-pick of several commits without a conflicted file. No result field tells an empty commit from another stop, and Continue refuses an empty commit. */
+export const SEQUENCE_STOPPED = "The cherry-pick stopped. Read the Git output, then select an action in the Notices band. If the commit makes no change, select Skip commit.";
+
+/** The UNTRACKED_IN_WAY text. "Git" names a cherry-pick, a revert, Skip, and Abort (feature 017 contract Δ3 and Δ4). Null for another response. */
+export function inTheWayText(response: BridgeResponse, actor: "Git" | "Discard" = "Git"): string | null {
+  const r = isObject(response.result) ? response.result : {};
+  if (response.code !== "UNTRACKED_IN_WAY" || !Array.isArray(r.paths)) return null;
+  const more = typeof r.more === "number" && r.more > 0 ? `, and ${r.more.toLocaleString("en-US")} more` : "";
+  return `${actor} would overwrite these untracked files: ${r.paths.map((p) => visiblePath(String(p))).join(", ")}${more}.${actor === "Git" ? " Move or delete them first." : ""}`;
 }
 
 /** The shared text of a stale review, a stale staging selection, and a second REPOSITORY_CHANGED (010 T025, 017 T054). Only `rejected` and `failed` state that nothing changed, so another state gives null. */

@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { describe, expect, test } from "bun:test";
-import { PLACES, SHORTCUT_GROUPS } from "../../src/frontend/keyboard/shortcut-list";
+import { keyText, LIST_KEYS, PLACES, SHORTCUT_GROUPS, type KeyName } from "../../src/frontend/keyboard/shortcut-list";
 import { createShortcutHandler, KEYS, scopedAction, WINDOW_KEYS, type KeyScope, type ScopedAction, type ShortcutEvent, type WindowKey } from "../../src/frontend/keyboard/shortcuts";
+import { ACTION_TEXTS, ACTIONS } from "../../src/frontend/rebase/texts";
 import { printOrigin } from "../origin";
 
 // UX19: the rows of Help > Keyboard shortcuts against the KEYS table, the WINDOW_KEYS table, and the behavior of the page handler.
@@ -13,6 +14,13 @@ printOrigin("../../src/frontend/keyboard/shortcuts.ts", import.meta.dir);
 const actions = Object.keys(KEYS) as ScopedAction[];
 const windowKeys = Object.keys(WINDOW_KEYS) as WindowKey[];
 const rows = SHORTCUT_GROUPS.flatMap((group) => group.rows.map((row) => ({ ...row, title: group.title, scopes: [...group.scopes, ...(row.also ?? [])] as KeyScope[] })));
+
+// The group of each key that a list handles itself.
+const LISTS: Record<string, readonly string[]> = {
+  "References: tags, worktrees, stashes, submodules": ["deleteEntry"],
+  "History: commit list": ["extendUp", "extendDown", "keepFocused"],
+  "Rebase: commit list": ["rebasePick", "rebaseReword", "rebaseEdit", "rebaseSquash", "rebaseFixup", "rebaseFixupMessage", "rebaseDrop", "rebaseUp", "rebaseDown"],
+};
 
 // Every key with a name in the Windows key set that a handler could take, with its virtual key code.
 const PLAIN: [key: string, keyCode: number][] = [
@@ -46,6 +54,10 @@ describe("the page handler and WINDOW_KEYS", () => {
 });
 
 describe("the rows (UX19)", () => {
+  test("the selection keys of the commit list show their texts (017 FR-050)", () => {
+    expect(["extendUp", "extendDown", "keepFocused"].map((k) => keyText(k as KeyName))).toEqual(["Shift+Up", "Shift+Down", "Esc"]);
+  });
+
   test("every window key has a row", () => {
     expect(windowKeys.filter((k) => !rows.some((r) => r.keys.includes(k)))).toEqual([]);
   });
@@ -56,7 +68,7 @@ describe("the rows (UX19)", () => {
   });
 
   test("every row names a key that exists and that acts in its group", () => {
-    const wrong = rows.flatMap((r) => r.keys.filter((k) => (k in KEYS ? !KEYS[k as ScopedAction].scopes.some((scope) => r.scopes.includes(scope)) : !(k in WINDOW_KEYS) && k !== "deleteEntry")).map((k) => `${k} in ${r.title}`));
+    const wrong = rows.flatMap((r) => r.keys.filter((k) => (k in KEYS ? !KEYS[k as ScopedAction].scopes.some((scope) => r.scopes.includes(scope)) : !(k in WINDOW_KEYS) && !(LISTS[r.title] ?? []).includes(k))).map((k) => `${k} in ${r.title}`));
     expect(wrong).toEqual([]);
   });
 
@@ -74,9 +86,25 @@ describe("the rows (UX19)", () => {
     }
   });
 
+  test("each key that a list handles itself has one row, in the group of its list", () => {
+    expect(Object.values(LISTS).flat().sort()).toEqual(Object.keys(LIST_KEYS).sort());
+    for (const [title, keys] of Object.entries(LISTS)) for (const k of keys) expect(rows.filter((r) => r.keys.includes(k as never)).map((r) => r.title)).toEqual([title]);
+  });
+
+  test("the rebase rows show the keys and the labels of the editor, then the two move keys", () => {
+    const shown = rows.filter((r) => r.title === "Rebase: commit list").map((r) => [LIST_KEYS[r.keys[0] as keyof typeof LIST_KEYS].text, r.text]);
+    expect(shown.slice(0, 7)).toEqual(ACTIONS.map((action) => [ACTION_TEXTS[action].key, ACTION_TEXTS[action].label]));
+    expect(shown.slice(7).map(([key]) => key)).toEqual(["Alt+Up", "Alt+Down"]);
+  });
+
   test("the S and R table has text exactly where the key has an action", () => {
     for (const { place, scopes, s, r } of PLACES)
       for (const [keyCode, text] of [[83, s], [82, r]] as const) {
+        const listed = ACTIONS.find((action) => ACTION_TEXTS[action].key === String.fromCharCode(keyCode));
+        if (place === "Rebase: commit list") {
+          expect(text).toBe(ACTION_TEXTS[listed!].label);
+          continue;
+        }
         const acts = scopes.some((scope) => scopedAction({ key: String.fromCharCode(keyCode), keyCode, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, isComposing: false }, scope) !== null);
         expect([place, keyCode, acts]).toEqual([place, keyCode, text !== null]);
       }

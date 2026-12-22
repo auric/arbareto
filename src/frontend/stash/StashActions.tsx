@@ -108,7 +108,7 @@ function refusalOf(response: BridgeResponse, name = ""): string | null {
   return null;
 }
 // A refusal with no approved stash text takes the 004 code form.
-const refusalText = (response: BridgeResponse, name = "") => refusalOf(response, name) ?? withLock(response, fallbackText(response, name));
+const refusalText = (response: BridgeResponse, action: keyof typeof RUN_TEXTS, name = "") => refusalOf(response, name) ?? withLock(response, fallbackText(response, name, ["stash", RUN_TEXTS[action][0]]));
 
 // Plan.md D10 0.1.8 flow (T117, T118). Terminal states that keep the panel or the popover open.
 export const REFUSED_STATES: readonly string[] = ["rejected", "failed", "canceled"];
@@ -130,7 +130,7 @@ export function runRefusalOf(response: BridgeResponse, name: string): string | n
 function branchRunText(response: BridgeResponse, name: string): string {
   const r = isObject(response.result) ? response.result : {};
   if (inputRefusalOf(response) === "name-exists" && typeof r.ref === "string") return BRANCH["name-exists"](shortRef(r.ref));
-  return runRefusalOf(response, RUN_TEXTS["stash-branch"][0]) ?? refusalText(response, name);
+  return runRefusalOf(response, RUN_TEXTS["stash-branch"][0]) ?? refusalText(response, "stash-branch", name);
 }
 /** The F6 run options: the run with its fallback, the first step phase, the close rule, and the text of a refused run. */
 type RunFlow = { send(onProgress: OnProgress): Promise<BridgeResponse>; phase: string; close(): void; refused(response: BridgeResponse): string };
@@ -213,7 +213,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
       const inTheWay = inTheWayOf(response);
       const staged = response.code === "WORKBENCH_UNAVAILABLE" && isObject(response.result) && response.result.reason === "staged-changes";
       // The popover title shows the list selector until a plan returns, so the refusal names the same selector.
-      const refusal = inTheWay !== null ? APPLY.inTheWaySummary : staged ? APPLY["staged-changes"](entry.selector) : refusalText(response);
+      const refusal = inTheWay !== null ? APPLY.inTheWaySummary : staged ? APPLY["staged-changes"](entry.selector) : refusalText(response, pop ? "stash-pop" : "stash-apply");
       setOverlay((o) =>
         o?.kind === "apply" && o.entry.oid === entry.oid && o.restoreIndex === restoreIndex
           ? reviewed !== null
@@ -240,7 +240,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     if (reviewed !== null) return { ...o, token: reviewed.token, plan: reviewed.plan, refusal: null, detail: false, inTheWay: null };
     const inTheWay = inTheWayOf(response);
     const reason = isObject(response.result) ? response.result.reason : undefined;
-    return { ...o, token: null, plan: null, refusal: inTheWay === null ? refusalText(response) : REFUSAL.checkoutSummary, detail: reason === "local-changes", inTheWay };
+    return { ...o, token: null, plan: null, refusal: inTheWay === null ? refusalText(response, "stash-branch") : REFUSAL.checkoutSummary, detail: reason === "local-changes", inTheWay };
   };
   // The open review checks no name, so a name edit sends no review.
   function reviewBranch(entry: StashEntry) {
@@ -306,7 +306,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     onNotice(INTEGRATE.pending);
     void reviewLatest({ action: "stash-drop", stash: entry.oid }, (response) => {
       const reviewed = reviewedOf(response);
-      if (reviewed === null) return onNotice(refusalText(response));
+      if (reviewed === null) return onNotice(refusalText(response, "stash-drop"));
       onNotice(null);
       show({ kind: "drop", entry, anchor, token: reviewed.token, plan: reviewed.plan });
     }).then((applied) => {

@@ -31,6 +31,7 @@ import {
   RunWorkbenchResult,
 } from "../../src/contracts/envelope";
 import { GIT_PROCESS_DEADLINE_MS, PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
+import { ReviewPullRequestResult } from "../../src/contracts/pull-request";
 import { isObject } from "../../src/contracts/strict-json";
 import type { TemplateOpener } from "../../src/git-service/commit-options";
 import type { StartedReply, WalkDeadline } from "../../src/git-service/git-runner";
@@ -690,6 +691,8 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   // Feature 026 contract Δ1, Δ2.
   searchFiles: SearchFilesResult,
   readWorkingFile: ReadWorkingFileResult,
+  // Feature 018 contract Δ1.
+  reviewPullRequest: ReviewPullRequestResult,
 };
 
 export async function openService(options: OpenOptions): Promise<Service> {

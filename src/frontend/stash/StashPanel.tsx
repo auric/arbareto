@@ -62,7 +62,7 @@ function reviewOf(response: BridgeResponse): Review {
         ? INTEGRATE.operationInProgress
         : response.code === "WORKBENCH_UNAVAILABLE" && reason !== null && Object.hasOwn(REASONS, reason)
           ? REASONS[reason]!
-          : withLock(response, refusalText(response, ""));
+          : withLock(response, refusalText(response, "", ["stash", NAME]));
   return { token, plan, refusal, inTheWay: null };
 }
 

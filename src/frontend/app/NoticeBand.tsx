@@ -122,7 +122,7 @@ export type NoticeBandProps = {
   connectRow?: ReactNode;
   /** Feature 003 FR-027: the pull mode question after `integration: mode-required`. */
   pullModeRow?: ReactNode;
-  /** Feature 003 FR-030: the conflict row of a merge or rebase in progress. It replaces the blocking row. */
+  /** Feature 003 FR-030: the conflict row of a merge or rebase in progress. Feature 017 FR-062: also of a `sequencer-active` state. It replaces the blocking row. */
   conflictRow?: ReactNode;
 };
 
@@ -149,7 +149,7 @@ const REFS_CHANGED = "References changed. History still shows the references fro
 export function NoticeBand({ operationState, conflicted, submoduleRow, recovery, refsChanged, pushRow, connectRow, pullModeRow, conflictRow }: NoticeBandProps) {
   const headingId = useId();
   const inApp = ACTIONS_IN_APP.includes(operationState);
-  const first = inApp && conflictRow ? null : blockingText(operationState, conflicted);
+  const first = conflictRow ? null : blockingText(operationState, conflicted);
   const recoveryRow = recovery !== undefined && hasRecoveryRow(recovery);
   if (first === null && !submoduleRow && !recoveryRow && !refsChanged && !pushRow && !connectRow && !pullModeRow && !conflictRow) return null;
   return (

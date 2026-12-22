@@ -1089,8 +1089,8 @@ describe("sync outcomes from the typed result", () => {
     ["pull", stop("merging", 0), CODED("Pull")],
     // An Abort that Git did not finish is no stop on conflicts.
     ["abort", stop("merging", 2), CODED("Abort")],
-    // An own rebase gives no conflict count.
-    ["continue", { outcome: "stopped", rebase: { kind: "conflict" } }, CODED("Continue")],
+    // An own rebase gives no conflict count. Feature 023 plan.md D8: the status bar shows the text of its stop.
+    ["continue", { outcome: "stopped", rebase: { kind: "conflict", own: true, planPresent: true, stopped: null, step: { n: 4, m: 9 }, branch: "refs/heads/main" } }, "A rebase is in progress. Step 4 of 9."],
   ] as [string, Record<string, unknown>, string][])("%s with %j", async (action, result, expected) => {
     await show(sync(action), "failed-with-effects", result, "FAILED_WITH_EFFECTS");
     expect(line()).toBe(expected);

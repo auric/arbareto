@@ -199,6 +199,9 @@ const PAYLOADS: Record<string, { renderer?: () => Json; service?: () => Json }> 
     renderer: () => ({ viewId: id(), left: { kind: "head" }, right: { kind: "working-tree" } }),
     service: () => ({ viewId: id(), left: { kind: "branch", ref: "refs/remotes/origin/main" }, right: { kind: "commit", oid: "a".repeat(40) } }),
   },
+  // Feature 018 contract Δ1 and Δ3: the shell forwards `openPullRequest` as `reviewPullRequest`.
+  reviewPullRequest: { renderer: () => ({ branch: "topic" }), service: () => ({ branch: "topic" }) },
+  openPullRequest: { renderer: () => ({ branch: "topic" }) },
 };
 
 const NAMES = Object.keys(PAYLOADS);
@@ -304,6 +307,8 @@ const REPOSITORY_BOUND = [
   "searchFiles",
   "readWorkingFile",
   "readCompareChanges",
+  "reviewPullRequest",
+  "openPullRequest",
 ];
 // Feature 003 data-model §11: a sync target names its repository, and a clone target without a workspace names none.
 // Feature 004 contract Δ3 `readGitSettings`: without `repositoryId`, the read runs in the `globalConfig` context.
@@ -343,9 +348,9 @@ const sidesOf = (name: string) =>
 
 describe("operation list", () => {
   // Feature 002 plan.md P7 retires the contract §3 `readHistory`.
-  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 12 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, the 4 feature 018 contract Δ3 operations, the 2 feature 018 contract Δ1 command log operations, the 4 feature 018 terminal and tool settings operations, the 4 feature 020 contract Δ4 to Δ7 reads, the feature 024 readBisect, the feature 023 readRebaseRange, the feature 022 listRemotes, the 2 feature 027 contract Δ1 and Δ2 operations, the 2 feature 019 contract Δ3 and Δ5 operations, the 2 feature 026 contract Δ1 and Δ2 operations, and the feature 016 readCompareChanges", () => {
+  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 12 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, the 4 feature 018 contract Δ3 operations, the 2 feature 018 contract Δ1 command log operations, the 4 feature 018 terminal and tool settings operations, the 4 feature 020 contract Δ4 to Δ7 reads, the feature 024 readBisect, the feature 023 readRebaseRange, the feature 022 listRemotes, the 2 feature 027 contract Δ1 and Δ2 operations, the 2 feature 019 contract Δ3 and Δ5 operations, the 2 feature 026 contract Δ1 and Δ2 operations, the feature 016 readCompareChanges, and the 2 feature 018 pull request operations", () => {
     expect([...OPERATIONS].sort()).toEqual([...NAMES].sort());
-    expect(OPERATIONS.length).toBe(98);
+    expect(OPERATIONS.length).toBe(100);
   });
 
   for (const name of NAMES) {

@@ -168,6 +168,7 @@ describeGit("rebase editor program", (git) => {
     expect(rebase(r, p, { config: ["commit.cleanup=verbatim"] }).code).toBe(0);
     const body = out(r.dir, ["cat-file", "commit", "HEAD~2"]);
     expect(body.slice(body.indexOf("\n\n") + 2)).toBe(text);
+    expect(p.read("offered")).toBe(`${r.c[1]}\n`);
   });
 
   test("message mode at a group end takes the message of the `fixup -C` row", () => {
@@ -175,6 +176,7 @@ describeGit("rebase editor program", (git) => {
     const p = plan(r, { todo: `pick ${r.c[0]}\nsquash ${r.c[1]}\nfixup -C ${r.c[2]}\npick ${r.c[3]}\n`, [`messages/${r.c[2]}`]: "group message\n" });
     expect(rebase(r, p).code).toBe(0);
     expect(out(r.dir, ["log", "-1", "--format=%B", "HEAD~1"])).toBe("group message");
+    expect(p.read("offered")).toBe(`${r.c[2]}\n`);
   });
 
   test("message mode without a message file keeps Git's prepared message", () => {

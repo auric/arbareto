@@ -119,19 +119,21 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
   }
   async function submitAdd(request: AddRequest) {
     if (busy.current) return;
+    // Another repository or worktree can open its own panel during the run.
+    const setOwn = (next: (a: NonNullable<typeof add>) => typeof add) => setAdd((a) => (a === null || a.repositoryId !== repositoryId ? a : next(a)));
     setLines([]);
-    setAdd((a) => (a === null ? a : { ...a, phase: { kind: "checking" }, refusal: null }));
+    setOwn((a) => ({ ...a, phase: { kind: "checking" }, refusal: null }));
     const response = await review({ action: "submodule-add", url: request.url, path: request.path, branch: request.branch });
-    if (response === null) return setAdd((a) => (a === null ? a : { ...a, phase: { kind: "idle" } }));
+    if (response === null) return setOwn((a) => ({ ...a, phase: { kind: "idle" } }));
     const reviewed = reviewedOf(response);
     if (reviewed === null || typeof reviewed.plan.storedRepository !== "string") {
       const reason = isObject(response.result) && typeof response.result.reason === "string" ? (response.result.reason as SubmoduleManageReason) : null;
       const refusal = { field: reason === null || response.code !== "UNSUPPORTED_SUBMODULE" ? null : fieldOf(reason), text: refusalLine(response, null) };
-      return setAdd((a) => (a === null ? a : { ...a, phase: { kind: "idle" }, refusal }));
+      return setOwn((a) => ({ ...a, phase: { kind: "idle" }, refusal }));
     }
     const stored = reviewed.plan.storedRepository;
     const runningPhase = (percent: number | null): AddPhase => ({ kind: "running", path: request.path, percent });
-    setAdd((a) => (a === null ? a : { ...a, phase: runningPhase(null) }));
+    setOwn((a) => ({ ...a, phase: runningPhase(null) }));
     const done = await run(
       reviewed.token,
       "submodule-add",
@@ -139,13 +141,13 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
       (r) => addOutcome(request.path, stored, r, reviewed.token),
       (event) => {
         const percent = counter(event, "percent");
-        if (percent !== undefined) setAdd((a) => (a === null ? a : { ...a, phase: runningPhase(percent) }));
+        if (percent !== undefined) setOwn((a) => ({ ...a, phase: runningPhase(percent) }));
       },
     );
     const added = done !== null && isObject(done.result) && done.result.added === true;
     if (added && repositoryId !== null && isObject(done.result) && done.result.nested === true) onNested({ repositoryId, path: request.path });
     // Plan.md "UI states": a done add closes the panel. A failed or cancelled add keeps the fields.
-    setAdd((a) => (a === null || added ? null : { ...a, phase: { kind: "idle" } }));
+    setOwn((a) => (added ? null : { ...a, phase: { kind: "idle" } }));
   }
 
   // ---- Remove leftovers (plan.md D7, board M7) ----

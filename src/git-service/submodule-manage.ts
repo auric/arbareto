@@ -476,7 +476,10 @@ async function checkBefore(ctx: WorkbenchContext, step: number, bound: RemoveBou
     if (records.gitmodules !== bound.gitmodules || digest !== bound.digest || link?.oid !== bound.row.gitlink || (entries !== "absent" && entries !== 0)) throw new End({ code: "STALE_SELECTION" });
     return "run";
   }
-  return (await localConfig(ctx)).some((e) => e.scope === "local" && isKey(bound.row.name)(e)) ? "run" : "skip";
+  if (!(await localConfig(ctx)).some((e) => e.scope === "local" && isKey(bound.row.name)(e))) return "skip";
+  // Spec FR-005: the confirmation named no settings, so this section is new.
+  if (!bound.section) throw new End({ code: "STALE_SELECTION" });
+  return "run";
 }
 
 const STEP_TEMPLATES: Record<number, string> = {

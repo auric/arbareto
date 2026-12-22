@@ -369,9 +369,10 @@ describe("a repository switch during a run", () => {
     test(name, async () => {
       const done = (result: object) => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "succeeded", result });
       const ran = Promise.withResolvers<object>();
+      let progress: (event: object) => void = () => {};
       const bridge = {
         reviewWorkbench: async () => done({ action: "submodule-add", workbenchToken: "add-token", plan: { path: "lib/ui", relativeUrl: false, storedRepository: "s", recordedAbsent: [] } }),
-        runWorkbench: () => ran.promise,
+        runWorkbench: (_t: unknown, _p: unknown, onProgress: (event: object) => void) => ((progress = onProgress), ran.promise),
       } as unknown as Parameters<typeof useSubmoduleManage>[0]["bridge"];
       let open: (id: string) => void = () => {};
       // The Workbench target is live: it names the shown repository, also for a run that started before the switch.
@@ -397,9 +398,20 @@ describe("a repository switch during a run", () => {
       await click(addButton());
       await settle();
       await act(async () => open(end));
+      if (end === "r2") {
+        await click(button("open"));
+        await type(field("URL"), "https://example.invalid/other.git");
+        await act(async () => progress({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "running", counters: { percent: 40 }, stalled: false }));
+        await settle();
+        expect(field("URL").disabled).toBe(false);
+        expect(document.querySelector('[data-slot="add-percent"]')).toBeNull();
+      }
       await act(async () => ran.resolve(done({ action: "submodule-add", added: true, nested: false, parts: { storedRepository: true, folder: true, modulesSection: true, indexEntry: true, settingsSection: true } })));
       await settle();
       expect(document.querySelectorAll('[data-slot="manage-line"]')).toHaveLength(shown);
+      // The end of the run closes only the panel of its own repository.
+      expect(document.querySelector('[data-slot="panel-foot"]') !== null).toBe(end === "r2");
+      if (end === "r2") expect(field("URL").value).toBe("https://example.invalid/other.git");
     });
   }
 });

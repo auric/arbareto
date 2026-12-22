@@ -787,6 +787,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
       response={response}
       selectedHunk={state.selectedHunk}
       onRefresh={requests.refresh}
+      onLinesDropped={() => requests.selectHunk(null)}
       controls={controls}
       hunkAction={hunkAction}
       anchor={anchor}
@@ -866,7 +867,7 @@ export function HistoryViewMount({ state, history, density, profile, textScale, 
   const onScope = useLatest((scope: Parameters<HistoryListProps["onScope"]>[0]) => void history.setScope(scope));
   const onLabelMenu = useLatest((label: Parameters<NonNullable<HistoryListProps["onLabelMenu"]>>[0], anchor: HTMLElement, byKey?: boolean) => branches?.onRef(label.kind as "branch" | "remote", label.name, "menu", anchor, byKey));
   const onCreateBranch = useLatest((oid: string, anchor: HTMLElement) => branches?.create(oid, anchor));
-  const onCommitMenu = useLatest((oid: string, anchor: HTMLElement, byKey: boolean, merge: boolean, pointerX?: number) => commitMenu?.openMenu(oid, anchor, byKey, merge, pointerX));
+  const onCommitMenu = useLatest((oid: string, anchor: HTMLElement, byKey: boolean, parents: readonly string[], pointerX?: number) => commitMenu?.openMenu(oid, anchor, byKey, parents, pointerX));
   return (
     <HistoryListMemo
       unread={state.readFailure !== null && needsTrust(state.readFailure) ? READS_TRUST_TEXT : null}
@@ -2269,12 +2270,6 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     branches,
     stashGroup: stashActions.historyGroup,
     bisect: { fact: workspace?.bisect ?? null, state: state.bisect, reading: state.bisectReading, trackedChanges, operationState },
-    // The menu opens on the selected row, so the selection index finds it.
-    parentsOf: (oid) => {
-      const index = historyView.getState().selection?.index ?? null;
-      const row = index === null ? undefined : historyView.row(index);
-      return row?.oid === oid ? row.parents : null;
-    },
     findInFiles: (oid) => {
       const viewId = historyView.getState().view?.viewId;
       if (viewId !== undefined) openFind({ kind: "commit", viewId, oid });

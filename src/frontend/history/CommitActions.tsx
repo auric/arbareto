@@ -83,8 +83,6 @@ export type CommitActionsOptions = {
   /** Feature 024: the Bisect group shows only with these facts. */
   bisect?: BisectFacts;
   askTrust?: AskTrust;
-  /** UX18: Git's parents of a loaded History row, or null while the row is not loaded. */
-  parentsOf(oid: string): readonly string[] | null;
   /** Feature 026 spec FR-002: "Find in files…" opens the search view for the commit. */
   findInFiles?(oid: string): void;
   /** Feature 016 spec FR-030 and FR-032: the marked commit of the repository view, the mark, and the start of a comparison. Without it, the menu has no Compare group. */
@@ -102,8 +100,8 @@ const MARK_ITEM = { bad: ITEM_BAD, good: ITEM_GOOD, skip: ITEM_SKIP } as const;
 const MARK_ICON = { bad: ThumbsDownIcon, good: ThumbsUpIcon, skip: NextIcon } as const;
 
 /** The menu, the popovers, and the Hard dialog of a History commit row. */
-export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, bisect, askTrust, parentsOf: loadedParents, findInFiles, compare }: CommitActionsOptions) {
-  const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; merge: boolean; pointerX: number | null } | null>(null);
+export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, bisect, askTrust, findInFiles, compare }: CommitActionsOptions) {
+  const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; parents: readonly string[]; pointerX: number | null } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
   const seq = useRef(0);
@@ -219,7 +217,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
         item(ITEM_BRANCH, GitBranchIcon, r.branch, () => branches.create(m.oid, m.anchor, true), { aria: KEYS.createBranch.aria, text: KEYS.createBranch.text }),
         item(ITEM_TAG, Tag01Icon, r.tag, () => startTag(m.oid, m.anchor)),
       ],
-      [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.merge)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.merge))],
+      [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.parents.length >= 2)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.parents.length >= 2))],
       [...undoItem(m, item, r.reset), item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor))],
       // Feature 024 spec FR-011 (tasks.md T092): no Bisect group on a stash row.
       ...(bisect === undefined || bisect.fact === null || stashRow ? [] : [bisectGroup(m, item, { ...bisect, fact: bisect.fact })]),
@@ -235,8 +233,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   /** UX18: the item shows only on the commit that HEAD names. */
   function undoItem(m: NonNullable<typeof menu>, item: (label: string, icon: IconSvgElement, reason: string | null, start: () => void) => ActionItem, reset: string | null): ActionItem[] {
     if (head === null || head.state === "unborn" || head.oid !== m.oid) return [];
-    const parents = loadedParents(m.oid);
-    return [item(ITEM_UNDO, Undo02Icon, reset ?? (parents === null ? REVIEW_PENDING : parents.length === 0 ? NO_PARENT : null), () => startReset(parents![0]!, m.anchor, "soft", m.oid))];
+    const parent = m.parents[0];
+    return [item(ITEM_UNDO, Undo02Icon, reset ?? (parent === undefined ? NO_PARENT : null), () => startReset(parent!, m.anchor, "soft", m.oid))];
   }
 
   // ---- Bisect (feature 024 plan.md D7, D8) ----
@@ -480,10 +478,10 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   );
 
   return {
-    /** Plan D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `merge` is true for a row with two or more parents. */
-    openMenu(oid: string, anchor: Element, byKey: boolean, merge: boolean, pointerX?: number) {
+    /** Plan D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `parents` are the parents of the row as Git gives them. */
+    openMenu(oid: string, anchor: Element, byKey: boolean, parents: readonly string[], pointerX?: number) {
       handoff.current = false;
-      setMenu({ oid, anchor, byKey, merge, pointerX: byKey || pointerX === undefined ? null : pointerX });
+      setMenu({ oid, anchor, byKey, parents, pointerX: byKey || pointerX === undefined ? null : pointerX });
     },
     overlays,
     /** Feature 024 spec FR-012, FR-014: the bisect bar actions. They are the menu actions with HEAD as the commit. */

@@ -344,19 +344,18 @@ export function HunkControls(props: HunkControlsProps) {
   const actionReason = blockReason ?? (hunk === undefined ? NO_HUNK : null);
   const shownNotice = notice?.comparisonId === comparison.comparisonId ? notice.text : null;
 
-  async function act(lines?: { hunk: Comparison["hunks"][number]; ordinals: number[] }) {
-    const target = lines?.hunk ?? hunk;
-    if ((lines === undefined ? actionReason : blockReason) !== null || running.current || !target || !props.target) return;
+  async function act(target = hunk, ordinals?: number[]) {
+    if (blockReason !== null || running.current || !target || !props.target) return;
     running.current = true;
     try {
-      const response = await sendHunk(props, target, lines?.ordinals);
+      const response = await sendHunk(props, target, ordinals);
       if (response.code === "STALE_SELECTION") setNotice({ comparisonId: comparison.comparisonId, text: STALE_TEXT });
       // Contract Δ4: the service refuses a line selection with its reason. The diff then keeps the selection.
-      else if (response.code === "UNSUPPORTED_COMPARISON" && lines !== undefined) {
+      else if (response.code === "UNSUPPORTED_COMPARISON" && ordinals !== undefined) {
         const reason = (response.result as { reason?: unknown } | undefined)?.reason;
         const text = typeof reason === "string" ? (LINE_TEXT[reason as keyof typeof LINE_TEXT] ?? LIMITATION_TEXT[reason as keyof typeof LIMITATION_TEXT]) : undefined;
-        setNotice({ comparisonId: comparison.comparisonId, text: `${linesLabel(unstage, lines.ordinals.length)} is unavailable: ${text ?? `UNSUPPORTED_COMPARISON ${String(reason)}`}` });
-      } else if (lines !== undefined && response.state === "succeeded") props.lines?.clear();
+        setNotice({ comparisonId: comparison.comparisonId, text: `${linesLabel(unstage, ordinals.length)} is unavailable: ${text ?? `UNSUPPORTED_COMPARISON ${String(reason)}`}` });
+      } else if (ordinals !== undefined && response.state === "succeeded") props.lines?.clear();
     } finally {
       running.current = false;
     }
@@ -372,14 +371,14 @@ export function HunkControls(props: HunkControlsProps) {
   const quiet = quietBlock(props.blocked);
   const lineHunk = picked === null ? undefined : comparison.hunks[picked.hunk];
   const viewBlocked = viewBlocks(comparison.view);
-  const runLines = (direction: "stage" | "unstage") => {
+  const runLines = (direction: "stage" | "unstage", focused: number | null) => {
     // Plan.md D9 VIEW_BLOCK_S and VIEW_BLOCK_U (mockup board M2): S or U states the action in the reason line and sends nothing.
     if (viewBlocked) return void ((direction === "unstage") === unstage && setNotice({ comparisonId: comparison.comparisonId, text: unstage ? VIEW_TEXT.blockUnstage : VIEW_TEXT.blockStage }));
     if ((direction === "unstage") !== unstage) return;
-    // UX15: without a line selection, S and U act on the selected hunk.
-    if (pick === undefined) return void act();
+    // UX15: without a line selection, S and U act on the hunk that holds the focus, else on the selected hunk.
+    if (pick === undefined) return void act(focused === null ? hunk : comparison.hunks[focused]);
     if (lineReason !== null || picked === null || lineHunk === undefined) return;
-    void act({ hunk: lineHunk, ordinals: picked.lines });
+    void act(lineHunk, picked.lines);
   };
   // Feature 008 spec FR-012 and FR-046: R reverts the line selection, else the selected hunk.
   const revert = revertState(props);
@@ -426,7 +425,7 @@ export function HunkControls(props: HunkControlsProps) {
               disabled={lineReason !== null}
               focusableWhenDisabled
               aria-describedby={lineReason === null ? undefined : ids.lines}
-              onClick={() => runLines(unstage ? "unstage" : "stage")}
+              onClick={() => runLines(unstage ? "unstage" : "stage", null)}
             >
               {`${linesLabel(unstage, lineCount)} (${unstage ? "U" : "S"})`}
             </Button>

@@ -444,6 +444,25 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - With R24 (K11), every T131 case passed. T131 is done.
 - Logs in local scratch `s150` and `s225`.
 
+### R26 Process and wave counts of T122 and T124 (2026-12-22)
+
+Verified on Windows with one probe on the service harness, two rounds for each action. A wave is one group of Git processes that run at the same time; the next wave starts after all of them exit. The counts start at `runWorkbench`. Two values in one cell are the two rounds. The before column is v0.1.8 behavior.
+
+| Action | Processes before | Processes after | Waves before | Waves after |
+|---|---|---|---|---|
+| Stash | 21 | 19 | 6 | 5 |
+| Stash, first entry | 20 | 18 | 6 | 5 |
+| Pop | 31 | 28 | 10 | 10 |
+| Apply | 25 | 22 | 7 | 7 |
+| Drop | 16 | 16 | 6 | 5, 6 |
+| Create branch | 37 | 37 | 12 | 12 |
+| Stash and switch | 34 | 32 | 20, 21 | 19 |
+| Stash and switch, nothing to stash | 24 | 25 | 12 | 12 |
+
+- Rejected: the status read of Apply, Pop, and Create branch beside the refs, HEAD, and index reads. It saves one wave. A file staged and edited again after the status exit, while a sibling read runs, loses its staged version: `git stash apply --index` resets the index before it refuses.
+- `for-each-ref` matches the exact ref name. `cat-file` and `rev-parse` also resolve `refs/tags/refs/stash` for an absent `refs/stash` (gitrevisions(7)).
+- Open: the time effect. The packaged P4 rerun of T122 and T124 measures it.
+
 ## Open after the probe run
 
 - Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. The D5 part reads also pass it (plan O-8).

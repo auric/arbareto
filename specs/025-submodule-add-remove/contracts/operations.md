@@ -33,22 +33,27 @@ The service validates each string (spec FR-011 to FR-013) before any Git process
 
 ## Δ5. Run results
 
-- `submodule-add`: `{ added: boolean, parts, exitCode?, outputTail? }`.
+- `submodule-add`: `{ added: boolean, parts, leftovers?: true, exitCode?, outputTail? }`. `leftovers` means that the service holds a record for Remove leftovers. Amended (2026-12-22, T020).
 - `submodule-remove`: `{ steps: StepResult[] }`.
 - `submodule-sync`: `{ changes }`.
 - `submodule-init`: `{ values }`.
-- `submodule-leftovers`: the 005 `fileDelete` report.
+- `submodule-leftovers`: `{ folders: { kind, path, removed }[], files: { outcome, count }[], parts: { modulesSection, indexEntry, settingsSection } }`. `outcome` has the values of 005 data-model §5. Amended (2026-12-22, T020).
 - Every result comes from fresh reads after the run (spec FR-004, FR-006). Cancel and time limits give the same shape with the observed state.
 - Note 2026-12-11 (main-session decision): the `submodule-add` result gets `canceled: true` when the user cancelled the run. Only the cancel flag of the operation sets it. A time limit does not set it. The renderer shows `addCancelled` for a `failed-with-effects` result with this field.
 
 ## Δ6. Shell `fileDelete` tree mode
 
-The 005 op deletes reviewed status entries only. 025 needs a whole-tree delete of a folder that the service named: the working folder below the worktree, or the stored repository below the repository Git folder, with the file identity from the review. The existing modes stay unchanged.
+The 005 op deletes reviewed status entries only. 025 needs a whole-tree delete of a folder that the service named: the working folder below the worktree, or the stored repository below the repository Git folder, with the file identity from the review. The existing modes stay unchanged. Amended (2026-12-22, T010, T011): the bullets below hold the built request.
 
-- The tree mode is the 005 `fileDelete` request with one new field: `root: "worktree" | "gitDirectory"`. `worktree` is the 005 default. `gitDirectory` moves the `file_facts::below` rule to the Git folder of the workspace (`rev-parse --absolute-git-dir`).
-- `entries` and `folders` keep the 005 rules: each file has its expected facts, and folders go deepest first in requests of at most 64.
-- The shell accepts the tree mode only under a `started` marker of kind `workbench` with action `submodule-leftovers`. `root: "gitDirectory"` under another marker gets `INVALID_REQUEST`.
-- Windows uses `recycle`. WSL uses `permanent` (005 FR-029). The reply is the 005 reply.
+- The tree mode is the 005 `fileDelete` request with one optional field: `tree: { root: "worktree" | "gitDirectory", path, identity }`. `identity` is the recorded identity of the folder.
+- `entries` and `folders` keep the 005 rules and limits.
+- The shell accepts `tree` only under a `started` marker of kind `workbench` with action `submodule-leftovers`. That marker accepts no request without `tree`. Another combination gets `INVALID_REQUEST`.
+- `worktree`: `path` is below the worktree root and has no `.git` component. `gitDirectory`: `path` is below `modules` of the Git folder of the workspace. Each entry is below `path`. Each folder is `path` or below it.
+- Windows accepts only `recycle` and a file identity. WSL accepts only `permanent` (005 FR-029) and a WSL identity of the same distro.
+- Windows: before the first item of each request, the shell opens the folder and compares its file ID. Another ID gives `stale` for each entry and `kept` for each folder. A link gives `not-regular`.
+- Windows, root `worktree`: no folder from the root to `path` can have the file ID of the Git folder or the common folder. A match gives `stale` and `kept`. A Git folder that does not open also stops the delete.
+- WSL: the script gets the depth and the inode of the folder. It compares the inode in the walk to each item and before it removes the folder. Another inode gives `stale` for an entry and `kept` for a folder.
+- The reply is the 005 reply.
 
 ## Δ7. List row `active` fact
 

@@ -606,7 +606,8 @@ describe("submodule update mount", () => {
         await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Help")!.click());
         await settle();
         await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((e) => e.textContent === name)!.click());
-        await settle();
+        // The dialog loads lazily and takes the focus one frame after its mount.
+        for (let i = 0; i < 40 && dialog()?.contains(document.activeElement) !== true; i++) await settle();
         const focused = document.activeElement;
         expect(dialog()!.contains(focused)).toBe(true);
         await resolve(update, { requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "canceled", result: {} });

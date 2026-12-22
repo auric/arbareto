@@ -375,7 +375,7 @@ describe("clamping", () => {
 });
 
 // The Commit view shows only the file band, the comparison, and the tray. The history rows take no height there (UX1).
-// The tray shrinks first to `trayFieldMin`, then the comparison to the reduced pane minimum, then the file band to one row. The work area scrolls only when these minima do not fit.
+// The tray shrinks first to `trayFieldMin`, then the comparison to the reduced pane minimum, then the Conflicted group and the file rows to one row each. The work area scrolls only when these minima do not fit.
 describe("constrained sizes", () => {
   const input = (width: number, height: number, textScale: number, density: Density, bandRows = 0) => ({ client: { width, height }, textScale, density, bandRows, statusArea: 0 });
 
@@ -437,15 +437,51 @@ describe("constrained sizes", () => {
     }
   });
 
-  test("the Conflicted group adds its heading, three rows, and its border: the tray gives way first, and the comparison keeps its minimum", () => {
+  test("the Conflicted group adds its heading, three rows, and its border: the tray gives way first, then the comparison, then the group", () => {
     for (const [width, height, bandRows, fileBand, tray, comparison] of [
       [1024, 768, 1, 257, 144, 263],
-      [1280, 640, 1, 231, 85, 220],
-      [900, 600, 1, 151, 85, 220],
-      [720, 480, 2, 146, 85, 73],
+      [1280, 640, 1, 257, 85, 194],
+      [900, 600, 1, 257, 85, 114],
+      [720, 480, 1, 193, 85, 58],
+      [720, 480, 2, 161, 85, 58],
     ] as const) {
       const result = clampPanes({ ...input(width, height, TEXT_100, "compact", bandRows), fileBand: 128, tray: 168, conflicts: true });
       expect(result).toEqual({ fileBand, tray, comparison, scrolls: false });
+    }
+  });
+
+  test("with conflicts, the band keeps one row in each group until the work area scrolls, and three Changes rows while the group can still shrink", () => {
+    for (const density of DENSITIES) {
+      for (const scale of [TEXT_100, 1.5, TEXT_225]) {
+        const m = metrics(density, scale);
+        for (let height = 480; height <= 1100; height++) {
+          const result = clampPanes({ ...input(900, height, scale, density, 1), fileBand: 128, tray: 192, conflicts: true });
+          expect(result.fileBand!).toBeGreaterThanOrEqual(m.commitBandFloor + m.conflictedFloor - 1e-6);
+          if (result.fileBand! < m.commitBandMin + m.conflictedGroup - 1e-6) expect(result.comparison).toBeCloseTo(m.reducedPaneMin, 6);
+          if (result.comparison < m.constrainedRegionMin - 1e-6) expect(result.tray).toBeCloseTo(m.trayFieldMin, 6);
+        }
+      }
+    }
+  });
+
+  test("a wrapped list heading adds its extra height and one pixel to the file band", () => {
+    const base = { ...input(1280, 800, TEXT_225, "compact"), fileBand: 128, tray: 168 };
+    expect(clampPanes({ ...base, listHeading: 54.5 })).toEqual(clampPanes(base));
+    expect(clampPanes({ ...base, listHeading: 104.5 }).fileBand).toBeCloseTo(clampPanes(base).fileBand! + 51, 6);
+  });
+
+  test("a floating-point error in the sum does not scroll the work area", () => {
+    const pinned = input(1000, 775, 1.03, "compact");
+    expect(chooseProfile(pinned.client, 1.03, "compact")).toBe("constrained");
+    expect(clampPanes({ ...pinned, fileBand: 128, tray: 192 }).scrolls).toBe(false);
+    for (let percent = 100; percent <= 225; percent++) {
+      for (let height = 480; height <= 1100; height += 5) {
+        const at = input(1000, height, percent / 100, "compact");
+        if (chooseProfile(at.client, at.textScale, "compact") !== "constrained") continue;
+        const m = metrics("compact", percent / 100);
+        const fits = workAreaHeight(at.client, at.textScale, "compact") > m.commitBandFloor + m.trayFieldMin + m.reducedPaneMin + 0.001;
+        if (fits) expect({ percent, height, scrolls: clampPanes({ ...at, fileBand: 128, tray: 192 }).scrolls }).toEqual({ percent, height, scrolls: false });
+      }
     }
   });
 

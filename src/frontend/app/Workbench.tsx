@@ -11,8 +11,8 @@ import { ChangesPane as ChangesList, type FileAction, type FileActionResult } fr
 import { ComparisonView as Comparison, resultOf, showsDiff, type LineState } from "../changes/ComparisonView";
 import { deleteBlock, fileActions } from "../changes/file-actions";
 import { conflictedRows, countsText } from "../changes/file-tree";
-import { FileControls, FileFailure, gitlinkReason, runFileAction } from "../changes/FileControls";
-import { changeOf, EXTRA_ID, extraEntries, indexGitlink, SubmodulePreview, useSubmoduleChangeRead, useSubmoduleWork, workOf, type ChangeRead, type SubmoduleReader, type WorkRead } from "../changes/SubmodulePreview";
+import { FileControls, FileFailure, NO_FILE, gitlinkReason, runFileAction } from "../changes/FileControls";
+import { changeOf, EXTRA_ID, extraEntries, indexGitlink, STAGE_UNCHANGED, SubmodulePreview, useSubmoduleChangeRead, useSubmoduleWork, workOf, type ChangeRead, type SubmoduleReader, type WorkRead } from "../changes/SubmodulePreview";
 import { BLOCKED_TEXT, HunkButton, HunkControls, IN_APP_STATES, operationBlock, ReasonLine, STALE_TEXT, type Blocked, type Eligibility, type ReasonPart, type RevertRequest, type StagingTarget } from "../changes/HunkControls";
 import { RevertConfirm } from "../changes/RevertConfirm";
 import { actionName, REVERT_CHECKING, REVERT_HUNK_LABEL, REVERT_PROGRESS, REVERT_RECONCILING, REVERT_UNAVAILABLE, revertFilesOutcome, revertFilesRefusal, revertLinesLabel, revertLinesOutcome, revertUnstagedRefusal, reviewRefusal, type RevertLinesPlan, type RevertUnstagedPlan } from "../changes/revert-text";
@@ -253,6 +253,8 @@ export type WorkbenchPaneProps = {
   onStatus(text: string | null): void;
   /** The history list region minimum of `historyFit`. */
   historyListMin?: number;
+  /** The height of the taller list heading in the file band (`clampPanes`). */
+  onListHeading?(height: number): void;
   /** The selected history row: `WORKING_ROW`, `INDEX_ROW`, a commit OID, or null. */
   selected: string | null;
   /** The feature 002 history view of the open repository. */
@@ -502,7 +504,7 @@ function shownExtra(submodules: SubmodulePane | undefined, state: RequestState) 
 const isSubmoduleRow = (entry: ChangeEntry | null): entry is ChangeEntry => entry !== null && entry.category !== "conflicted" && entry.submodule?.startsWith("S") === true;
 
 /** The T133 changes pane on the T132 request state, with the T202 file controls in its stage bar. */
-export function ChangesPaneMount({ state, requests, profile, density, textScale, menuOpen, modalOpen, onStatus, staging, workbench, onTrustReads, filesFilterRef, commitActions, submodules, fileTools }: WorkbenchPaneProps) {
+export function ChangesPaneMount({ state, requests, profile, density, textScale, menuOpen, modalOpen, onStatus, staging, workbench, onTrustReads, filesFilterRef, commitActions, submodules, fileTools, onListHeading }: WorkbenchPaneProps) {
   const workspace = state.workspace;
   const key = state.repository?.worktreeKey ?? "";
   const view = useSyncExternalStore(
@@ -641,6 +643,7 @@ export function ChangesPaneMount({ state, requests, profile, density, textScale,
         toolbarSuccess={staging?.toolbarSuccess ?? null}
         complete={workspace.completeness.state === "complete"}
         sideBySide={profile !== "wide"}
+        onListHeading={onListHeading}
         rowHeight={densityMetrics(density, textScale).row}
         layout={view?.layout}
         onLayout={view === null ? undefined : (layout) => workbench.setCommitView(key, { layout })}
@@ -648,11 +651,11 @@ export function ChangesPaneMount({ state, requests, profile, density, textScale,
         onUntrackedOpen={view === null ? undefined : (untrackedOpen) => workbench.setCommitView(key, { untrackedOpen })}
         files={files}
         submodules={submodules === undefined ? undefined : { work: workOf(submodules.work), change: changeOf(submodules.change) }}
-        stageReason={shown.entry === null ? null : noDecisionText(state)}
         stageBar={
-          staging === undefined ? undefined : controls === null ? null : (
+          staging === undefined ? undefined : controls === null ? (
+            <FileControls idle={{ category: shown.entry?.category, reason: extra !== null ? STAGE_UNCHANGED : shown.entry === null ? NO_FILE : noDecisionText(state) }} onReason={staging.onFileReason} />
+          ) : (
             <FileControls
-              key={controls.comparison.comparisonId}
               {...controls}
               // The reason line gets the text one render after the button. Before that, no element holds the ID.
               reasonId={staging.reasons.some((p) => p.id === staging.fileReasonId && p.text !== null) ? staging.fileReasonId : undefined}
@@ -2136,8 +2139,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const band = paneBounds("fileBand", { width: client.width, available: workArea, density: preferences.density, textScale });
   // The status area is an empty slot until T138, so it takes no rows here.
   const fit = { client, textScale, density: preferences.density, bandRows, statusArea: 0 };
+  const [listHeading, setListHeading] = useState(0);
   const remembered = { ...fit, fileBand: panes.fileBand ?? band.default, tray: panes.tray ?? tray.default };
-  const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined, conflicts: conflicted > 0 });
+  const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined, conflicts: conflicted > 0, listHeading });
   const history = historyFit({ ...fit, referencesShown });
   const content = workArea - bandRows * m.bandRow;
   const detailsBounds = dockBounds("details", { width: client.width, available: content, density: preferences.density, textScale });
@@ -2597,6 +2601,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     modalOpen,
     onStatus: setPaneStatus,
     historyListMin: history.listMin,
+    onListHeading: setListHeading,
     selected: kept,
     onSelectRow,
     onActivateRow,

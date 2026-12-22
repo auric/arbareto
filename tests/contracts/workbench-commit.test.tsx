@@ -1335,7 +1335,11 @@ describe("status letters and the Staged block (plan D16, T091)", () => {
     observer.observe(commitView()!, { childList: true, subtree: true, attributes: true });
     await click(item("Changes", "a.ts"));
     expect(describedBy(stageButton())).toBe(PENDING);
+    // One button for both states: the focus stays when the comparison arrives.
+    const focused = stageButton();
+    await act(async () => focused.focus());
     await deliver();
+    expect(document.activeElement === focused).toBe(true);
     expect(stageButton().getAttribute("aria-disabled")).not.toBe("true");
     await act(async () => item("Changes", "a.ts").focus());
     await press(item("Changes", "a.ts"), "ArrowDown");
@@ -1355,35 +1359,112 @@ describe("status letters and the Staged block (plan D16, T091)", () => {
     expect([...seen]).toEqual([before]);
   });
 
-  test("without a user size, Changes and Staged share the room beside the stage bar equally", async () => {
+  // The pane is `width` wide and 600 high, and the stage bar takes 40.
+  function sizeBand(size: { width: number }) {
     const restore = sizeTrees(600);
-    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
-    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: HTMLElement) { return (this.getAttribute("style") ?? "").includes("--h-stage-bar") ? 40 : own.get!.call(this); } });
+    const keys = ["offsetWidth", "clientWidth"] as const;
+    const own = Object.fromEntries(keys.map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)!]));
+    for (const key of keys)
+      Object.defineProperty(HTMLElement.prototype, key, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return (this.getAttribute("style") ?? "").includes("--h-stage-bar") ? 40 : this.dataset.slot === "changes-pane" ? size.width : own[key]!.get!.call(this);
+        },
+      });
+    return () => {
+      for (const key of keys) Object.defineProperty(HTMLElement.prototype, key, own[key]!);
+      restore();
+    };
+  }
+
+  test("Changes and Staged share the room beside the stage bar, and a stored size leaves Changes its minimum in a smaller pane and in the other layout", async () => {
+    const size = { width: 1200 };
+    const restore = sizeBand(size);
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    roots.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    });
+    // The key change of a real resize is a `ResizeObserver` call. A layout switch and back measures again too.
+    const show = async (sideBySide: boolean) => {
+      await act(async () => root.render(<ChangesPane entries={board().all} selection={null} onSelect={() => {}} onFileAction={() => new Promise(() => {})} stageBar={<button type="button">bar</button>} sideBySide={sideBySide} />));
+      await settle();
+    };
+    const splitter = () => host.querySelector<HTMLElement>('[role="separator"][aria-label="Resize Changes and Staged"]')!;
+    const values = () => ["aria-valuemax", "aria-valuenow"].map((name) => splitter().getAttribute(name));
     try {
-      await openCommitView(createWorld({ entries: board().all }));
-      expect(document.querySelector('[role="separator"][aria-label="Resize Changes and Staged"]')!.getAttribute("aria-valuenow")).toBe("280");
+      await show(true);
+      expect(values()).toEqual([String(1200 - 40 - 78), "580"]);
+      await press(splitter(), "End");
+      expect(values()).toEqual(["1082", "1082"]);
+      // The lane keeps its own size.
+      await show(false);
+      expect(splitter().getAttribute("aria-valuenow")).toBe("300");
+      size.width = 900;
+      await show(true);
+      expect(values()).toEqual(["782", "782"]);
+      // The stored value stays: the wide pane gets it back.
+      await show(false);
+      size.width = 1200;
+      await show(true);
+      expect(values()).toEqual(["1082", "1082"]);
     } finally {
       restore();
     }
   });
 
   test("the unavailable stage button names the action of the selected row", async () => {
-    const [staged, conflicted] = [entry("staged", "s.ts", "M."), entry("conflicted", "c.ts", "UU")];
-    for (const [row, label] of [[staged, "Unstage file"], [conflicted, "Mark resolved"]] as const) {
-      const host = await render(<ChangesPane entries={[staged, conflicted]} selection={{ entryId: row.entryId, comparisonId: null }} onSelect={() => {}} onFileAction={() => new Promise(() => {})} stageBar={null} stageReason="Its comparison is still loading." />);
-      const idle = host.querySelector('[style*="--h-stage-bar"] button')!;
+    const { FileControls } = await import("../../src/frontend/changes/FileControls");
+    for (const [category, label] of [[undefined, "Stage file"], ["untracked", "Stage file"], ["staged", "Unstage file"], ["conflicted", "Mark resolved"]] as const) {
+      const host = await render(<FileControls idle={{ category, reason: "Its comparison is still loading." }} />);
+      const idle = host.querySelector("button")!;
       expect(idle.textContent).toBe(`${label} (Space)`);
       expect(describedBy(idle)).toBe(`${label} is unavailable: Its comparison is still loading.`);
     }
   });
 
-  test("in the file band, the Conflicted group takes at most its heading, three rows, and its border; in the lane, 40% (UX1)", async () => {
+  test("in the file band, the Conflicted group takes one to three rows and leaves three Changes rows; in the lane, 40% (UX1)", async () => {
     const entries = [entry("conflicted", "c.ts", "UU"), entry("unstaged", "a.ts", ".M")];
     for (const sideBySide of [true, false]) {
       const host = await render(<ChangesPane entries={entries} selection={null} onSelect={() => {}} onFileAction={() => new Promise(() => {})} sideBySide={sideBySide} />);
       const group = host.querySelector<HTMLElement>('[data-section="conflicted"]')!;
-      expect(group.style.maxHeight).toBe(sideBySide ? "calc(var(--h-pane-heading) + 79px)" : "");
+      expect(group.style.maxHeight.replace(/\s+/g, " ")).toBe(sideBySide ? "clamp(var(--h-pane-heading) + 27px, 100% - max(var(--h-pane-heading), 0px) - 78px, var(--h-pane-heading) + 79px)" : "");
       expect(group.className.includes("max-h-[40%]")).toBe(!sideBySide);
+    }
+  });
+
+  test("the Workbench gives the file band the room of a shown Conflicted group (UX1)", async () => {
+    const bands: string[] = [];
+    for (const world of [createWorld({ operationState: "merging", entries: board().all }), createWorld({ operationState: "merging", entries: [entry("conflicted", "c.ts", "UU"), ...board().all] })]) {
+      await openCommitView(world);
+      expect(document.querySelector("[data-profile]")!.getAttribute("data-profile")).toBe("constrained");
+      bands.push(commitView()!.querySelector<HTMLElement>('[data-section="workingChanges"]')!.parentElement!.style.gridTemplateRows.split(" ")[0]!);
+      await unmountAll();
+    }
+    expect(bands).toEqual(["146px", "257px"]);
+  });
+
+  test("the Workbench adds the measured height of a wrapped list heading and of its horizontal scrollbar to the file band (UX1)", async () => {
+    // Heading box: 32 + 28. Scrollbar: 15. One pixel covers the rounding.
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+    const headed = (e: Element) => e.querySelector(":scope > [data-list-heading]") !== null;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return headed(this) ? new DOMRect(0, 0, 300, 60) : rect.call(this);
+    };
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return [...this.children].some(headed) ? 15 : offset.get!.call(this);
+      },
+    });
+    try {
+      await openCommitView(createWorld({ entries: board().all }));
+      expect(commitView()!.querySelector<HTMLElement>('[data-section="workingChanges"]')!.parentElement!.style.gridTemplateRows.split(" ")[0]).toBe(`${146 + 28 + 15 + 1}px`);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", offset);
     }
   });
 

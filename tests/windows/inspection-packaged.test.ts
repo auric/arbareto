@@ -703,9 +703,9 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           const clips = []; for (let e = list; e; e = e.parentElement) if (getComputedStyle(e).overflowY !== 'visible') { const top = e.getBoundingClientRect().top + e.clientTop; clips.push([top, top + e.clientHeight]); }
           const inside = (e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && clips.every(([top, bottom]) => r.top >= top - 0.5 && r.bottom <= bottom + 0.5); };
           const field = document.querySelector('[data-section=composer] textarea'); const css = getComputedStyle(field);
-          return { w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, density: document.documentElement.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale')), rows: [...list.querySelectorAll('[role=treeitem]')].filter(inside).length, list: list.clientHeight, field: field.clientHeight, line: Number.parseFloat(css.lineHeight) };
+          return { w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, density: document.documentElement.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale')), rows: [...list.querySelectorAll('[role=treeitem]')].filter(inside).length, list: list.clientHeight, heading: Math.max(...[...document.querySelectorAll('[data-list-heading=Changes], [data-list-heading=Staged]')].map((e) => e.parentElement.getBoundingClientRect().height + e.parentElement.parentElement.offsetHeight - e.parentElement.parentElement.clientHeight)), field: field.clientHeight, line: Number.parseFloat(css.lineHeight) };
         })()`;
-        type Read = { w: number; h: number; profile: string | null; density: Density; scale: number; rows: number; list: number; field: number; line: number };
+        type Read = { w: number; h: number; profile: string | null; density: Density; scale: number; rows: number; list: number; heading: number; field: number; line: number };
         const checks: Record<string, unknown> = {};
         for (const [width, height] of [[1280, 640], [900, 600]] as const) {
           await c.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
@@ -713,8 +713,8 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           await settle(c);
           const read = await c.evaluate<Read>(READ);
           const m = metrics(read.density, read.scale);
-          const { fileBand } = clampPanes({ client: { width, height }, textScale: read.scale, density: read.density, bandRows: 1, statusArea: 0, fileBand: 0, tray: 0 });
-          const want = read.scale === 1 ? 3 : Math.floor((fileBand! - 8 - m.button - m.paneHeading) / m.row + 1e-6);
+          const { fileBand } = clampPanes({ client: { width, height }, textScale: read.scale, density: read.density, bandRows: 1, statusArea: 0, fileBand: 0, tray: 0, listHeading: read.heading });
+          const want = read.scale === 1 ? 3 : Math.floor((fileBand! - 8 - m.button - Math.max(m.paneHeading, read.heading)) / m.row + 1e-3);
           console.log(`UX1_ROWS ${width}x${height}: ${js(read)} want=${want}`);
           checks[`${width}x${height}`] = { wholeRows: read.rows >= want, twoLines: read.field >= Math.floor(2 * read.line + 8) };
         }

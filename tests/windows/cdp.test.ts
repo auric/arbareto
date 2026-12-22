@@ -56,6 +56,61 @@ describe("T079 cdp.ts key events", () => {
   });
 });
 
+// `connectPage` reads `location.origin` before it returns. The doubles list the page at http://tauri.localhost/, so they answer that origin.
+function answerOrigin(ws: ServerWebSocket<unknown>, data: string | Buffer, reply: () => object = () => ({ result: { result: { type: "string", value: "http://tauri.localhost" } } })): boolean {
+  const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: { expression?: string } };
+  if (method !== "Runtime.evaluate" || params.expression !== "location.origin") return false;
+  ws.send(JSON.stringify({ id, ...reply() }));
+  return true;
+}
+// A CDP endpoint double. `answer` gets each CDP call of the client, except the `location.origin` read.
+function serve(answer: (ws: ServerWebSocket<unknown>, id: number, method: string, params: { requestId?: string; expression?: string }) => void, origin?: () => object) {
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req, srv) {
+      if (new URL(req.url).pathname === "/ws") return srv.upgrade(req) ? undefined : new Response("no upgrade", { status: 400 });
+      return Response.json([{ type: "page", url: "http://tauri.localhost/", webSocketDebuggerUrl: `ws://127.0.0.1:${srv.port}/ws` }]);
+    },
+    websocket: {
+      message(ws, data) {
+        if (answerOrigin(ws, data, origin)) return;
+        const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: { requestId?: string; expression?: string } };
+        answer(ws, id, method, params);
+      },
+    },
+  });
+}
+
+// The target list can name the application address before the page leaves `about:blank` (origin "null"). A navigation destroys the context of a read.
+describe("connectPage waits for the page origin", () => {
+  test("it returns only after location.origin is the application origin, and a read that a navigation ends does not stop it", async () => {
+    const replies = [
+      { result: { result: { type: "string", value: "null" } } },
+      { error: { code: -32000, message: "Execution context was destroyed." } },
+      { result: { result: { type: "string", value: "http://tauri.localhost" } } },
+    ];
+    let reads = 0;
+    const server = serve(() => {}, () => replies[reads++]!);
+    try {
+      const c = await connectPage(server.port!, 5_000);
+      c.close();
+      expect(reads).toBe(3);
+    } finally {
+      server.stop(true);
+    }
+  }, 30_000);
+
+  test("a page that stays at another origin fails within the bound and names that origin", async () => {
+    const server = serve(() => {}, () => ({ result: { result: { type: "string", value: "null" } } }));
+    try {
+      await expect(connectPage(server.port!, 300)).rejects.toThrow(`the page on port ${server.port} is not at http://tauri.localhost within 300 ms: null`);
+    } finally {
+      server.stop(true);
+    }
+  }, 30_000);
+});
+
 // T085: a local double of the WebView2 CDP endpoint. Its events follow the CDP `Network` domain: a CORS preflight, then the POST of the IPC call.
 describe("T085 cdp.ts events and the IPC record", () => {
   // A loaded parallel run can need more than the 5 s default to start the local CDP server and connect.
@@ -72,6 +127,7 @@ describe("T085 cdp.ts events and the IPC record", () => {
       },
       websocket: {
         message(ws, data) {
+          if (answerOrigin(ws, data)) return;
           const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: { requestId?: string } };
           if (method === "Network.getResponseBody") return void ws.send(JSON.stringify({ id, result: params.requestId === "2" ? { body: Buffer.from(JSON.stringify(reply)).toString("base64"), base64Encoded: true } : { body: "null", base64Encoded: false } }));
           ws.send(JSON.stringify({ id, result: {} }));
@@ -146,6 +202,7 @@ describe("holdIpc", () => {
       },
       websocket: {
         message(ws, data) {
+          if (answerOrigin(ws, data)) return;
           const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: { requestId?: string; patterns?: unknown; expression?: string } };
           calls.push([method, method === "Fetch.enable" ? params.patterns : params.requestId]);
           if (method === "Runtime.evaluate") return void [probePaused(probeUrl(params.expression!)), evaluated(id)].forEach((m) => ws.send(m));
@@ -218,6 +275,7 @@ describe("holdIpc and the CORS preflight", () => {
       },
       websocket: {
         message(ws, data) {
+          if (answerOrigin(ws, data)) return;
           const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: { requestId?: string; expression?: string } };
           calls.push([method, params.requestId]);
           if (method === "Runtime.evaluate") return void [probePaused(probeUrl(params.expression!)), evaluated(id)].forEach((m) => ws.send(m));
@@ -273,6 +331,7 @@ describe("holdIpc start", () => {
       },
       websocket: {
         message(ws, data) {
+          if (answerOrigin(ws, data)) return;
           socket = ws;
           const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: { expression?: string } };
           calls.push(method);
@@ -316,23 +375,6 @@ describe("holdIpc probe gate", () => {
   const sent = (n: string, method = "POST") => event("Network.requestWillBeSent", { requestId: n, request: { method, url: "http://ipc.localhost/run_workbench" } });
   const paused = (n: string, method = "POST") => event("Fetch.requestPaused", { requestId: `f${n}`, networkId: n, request: { method, url: "http://ipc.localhost/run_workbench" } });
   const probeRe = /^http:\/\/ipc\.localhost\/__hold_probe\?\d+$/;
-  // A CDP endpoint double. `answer` gets each CDP call of the client.
-  function serve(answer: (ws: ServerWebSocket<unknown>, id: number, method: string, params: { requestId?: string; expression?: string }) => void) {
-    return Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch(req, srv) {
-        if (new URL(req.url).pathname === "/ws") return srv.upgrade(req) ? undefined : new Response("no upgrade", { status: 400 });
-        return Response.json([{ type: "page", url: "http://tauri.localhost/", webSocketDebuggerUrl: `ws://127.0.0.1:${srv.port}/ws` }]);
-      },
-      websocket: {
-        message(ws, data) {
-          const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: { requestId?: string; expression?: string } };
-          answer(ws, id, method, params);
-        },
-      },
-    });
-  }
 
   test("holdIpc runs start only after the probe pause and the Fetch.failRequest reply of the probe", async () => {
     const calls: string[] = [];

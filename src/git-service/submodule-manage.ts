@@ -536,9 +536,9 @@ registerWorkbenchAction<"submodule-remove", RemoveBound>("submodule-remove", {
     const map: Map<number, string> = ended(states) ? new Map() : states;
     const steps = commands(map).map((s) => (failed?.step === s.step && s.state !== "done" && failed.end.exit !== null ? { ...s, exitCode: failed.end.exit.exitCode } : s));
     const result = { ...base, steps, ...(isStale(abort) ? { stale: true as const } : {}) };
+    if (ended(states)) return r.unknown("stop" in states ? states : { code: "code" in states ? states.code : "GIT_FAILED" }, result);
     const done = steps.every((s) => s.state === "done");
-    // An unknown state counts as a change, so the outcome never claims no effects without a fresh read.
-    const changed = steps.some((s) => s.state === "unknown" || (s.state === "done" && (s.step !== 3 || bound.section)));
+    const changed = steps.some((s) => s.state === "done" && (s.step !== 3 || bound.section));
     if (!done && !changed && abort !== null) return r.finish(noEffects(abort), result);
     if (!done && !changed && declined) return r.finish({ type: "no-effects", observed: "canceled" }, result);
     conclude(r, { done, intended: true, changed, canceled: settled.canceled, failed: failed?.end ?? null }, result);

@@ -363,6 +363,47 @@ describe("the result line (spec FR-018, plan.md 'UI states', board M2)", () => {
   });
 });
 
+// Spec FR-003, tasks.md T054: a linked worktree of the same repository can open during a run, and it gets its own repository ID.
+describe("a repository switch during a run", () => {
+  for (const [name, end, shown] of [["another repository shows no line of the run", "r2", 0], ["the repository of the run shows its line", "r1", 1]] as const) {
+    test(name, async () => {
+      const done = (result: object) => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "succeeded", result });
+      const ran = Promise.withResolvers<object>();
+      const bridge = {
+        reviewWorkbench: async () => done({ action: "submodule-add", workbenchToken: "add-token", plan: { path: "lib/ui", relativeUrl: false, storedRepository: "s", recordedAbsent: [] } }),
+        runWorkbench: () => ran.promise,
+      } as unknown as Parameters<typeof useSubmoduleManage>[0]["bridge"];
+      let open: (id: string) => void = () => {};
+      // The Workbench target is live: it names the shown repository, also for a run that started before the switch.
+      let shownId = "r1";
+      const Host = () => {
+        const [id, setId] = useState("r1");
+        open = (next) => ((shownId = next), setId(next));
+        const m = useSubmoduleManage({ bridge, target: () => ({ repositoryId: shownId, repositoryGeneration: 1 }), repositoryId: id, blockedReason: null, running: false, onOperation: () => {}, onEnded: () => {}, onNested: () => {}, onDock: () => {}, onCancel: () => {} });
+        return (
+          <>
+            <button onClick={(e) => m.startAdd(e.currentTarget)}>open</button>
+            {m.addPanel}
+            {m.lines.map((line) => (
+              <ManageLineView key={line.key} line={line} />
+            ))}
+          </>
+        );
+      };
+      await render(<Host />);
+      await click(button("open"));
+      await type(field("URL"), "https://example.invalid/ui.git");
+      await type(field("Path"), "lib/ui");
+      await click(addButton());
+      await settle();
+      await act(async () => open(end));
+      await act(async () => ran.resolve(done({ action: "submodule-add", added: true, nested: false, parts: { storedRepository: true, folder: true, modulesSection: true, indexEntry: true, settingsSection: true } })));
+      await settle();
+      expect(document.querySelectorAll('[data-slot="manage-line"]')).toHaveLength(shown);
+    });
+  }
+});
+
 // Spec FR-019, plan.md D7, boards M2 and M7. The real hook runs against a scripted bridge.
 describe("Remove leftovers", () => {
   const STORED = "C:/r/.git/modules/lib/ui";
@@ -396,7 +437,7 @@ describe("Remove leftovers", () => {
     const Host = () => {
       const [reason, setReason] = useState<string | null>(null);
       blocked = setReason;
-      const m = useSubmoduleManage({ bridge, target: () => ({ repositoryId: "r1", repositoryGeneration: 1 }), repositoryId: "r1", blockedReason: reason, running: false, onOperation: (op) => void operations.push(op as never), onEnded: () => {}, onDock: () => {}, onCancel: () => {} });
+      const m = useSubmoduleManage({ bridge, target: () => ({ repositoryId: "r1", repositoryGeneration: 1 }), repositoryId: "r1", blockedReason: reason, running: false, onOperation: (op) => void operations.push(op as never), onEnded: () => {}, onNested: () => {}, onDock: () => {}, onCancel: () => {} });
       return (
         <>
           <button onClick={(e) => m.startAdd(e.currentTarget)}>open</button>

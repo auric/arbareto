@@ -42,6 +42,27 @@ describe("T024 a step that ends without its exit", () => {
   }
 });
 
+describe("T024 mutations after an unknown outcome", () => {
+  caseTest(TASK, "001 FR-023: a failed reconciliation read gives unknown, the next mutation refuses STATE_UNKNOWN, and a refresh opens the repository again", SHELL, async () => {
+    const w = world("f025-remove-blocked");
+    await withWorld(w, "f025-remove-blocked", async (service, r) => {
+      const [first, second] = [await reviewed(service, r, REMOVE), await reviewed(service, r, { action: "submodule-sync", path: null })];
+      const from = service.runner.calls.length;
+      service.runner.inject.exit = (call) => (stepsOf(service, from).some((a) => a[1] === "rm") && !isStep(call.arguments, "rm") ? 128 : undefined);
+      const response = await run<{ steps: Step[] }>(service, r, first.workbenchToken);
+      service.runner.inject.exit = undefined;
+      expect({ outcome: outcome(response), steps: view(response.result!.steps) }).toEqual({ outcome: { state: "unknown", code: "STATE_UNKNOWN" }, steps: [[1, "unknown", "-", "string"], [2, "unknown", "-", "string"], [3, "unknown", "-", "string"]] });
+      const steps = stepsOf(service, from).length;
+      expect(outcome(await service.request("runWorkbench", { workbenchToken: second.workbenchToken, start: true }, { repositoryId: r.repositoryId }))).toEqual({ state: "rejected", code: "STATE_UNKNOWN" });
+      expect(stepsOf(service, from).length).toBe(steps);
+      const refreshed = await service.readWorkspace(r.repositoryId, { refresh: true, check: "full" });
+      expect({ ...outcome(refreshed), recoveryState: refreshed.result?.recoveryState }).toEqual({ state: "succeeded", code: undefined, recoveryState: "ready" });
+      const next = { ...r, generation: refreshed.result!.generation };
+      expect(outcome(await run(service, next, (await reviewed(service, next, { action: "submodule-sync", path: null })).workbenchToken))).toEqual({ state: "succeeded", code: undefined });
+    });
+  }, TIMEOUT_MS);
+});
+
 describe("T024 Cancel between steps", () => {
   caseTest(TASK, "Cancel at the check before step 2 stops the run; step 1 stays done", SHELL, async () => {
     const w = world("f025-cancel-between");

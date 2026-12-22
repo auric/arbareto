@@ -36,6 +36,8 @@ export type SubmoduleManageOptions = {
   running: boolean;
   onOperation(op: StatusOperation): void;
   onEnded(response: BridgeResponse): void;
+  /** A done Add whose submodule has nested submodules (spec FR-017). */
+  onNested(added: { repositoryId: string; path: string }): void;
   /** Shows the History view, whose dock holds the Add submodule panel. */
   onDock(): void;
   /** The Cancel request of the status bar. Cancel and Close of the running add use it. */
@@ -54,7 +56,7 @@ const reviewedOf = (response: BridgeResponse): { token: string; plan: Record<str
 };
 const counter = (event: ProgressEvent | null, name: string) => event?.counters[name];
 
-export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blockedReason, running, onOperation, onEnded, onDock, onCancel }: SubmoduleManageOptions) {
+export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blockedReason, running, onOperation, onEnded, onNested, onDock, onCancel }: SubmoduleManageOptions) {
   const [add, setAdd] = useState<{ repositoryId: string; opener: Element | null; phase: AddPhase; refusal: AddRefusal | null } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [lines, setLines] = useState<readonly ManageLine[]>([]);
@@ -100,7 +102,8 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
         },
       );
       onEnded(response);
-      if (line !== null) setLines([line]);
+      // A linked worktree of the same repository can open during the run.
+      if (line !== null && target()?.repositoryId === t.repositoryId) setLines([line]);
       return response;
     } finally {
       busy.current = false;
@@ -140,6 +143,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
       },
     );
     const added = done !== null && isObject(done.result) && done.result.added === true;
+    if (added && repositoryId !== null && isObject(done.result) && done.result.nested === true) onNested({ repositoryId, path: request.path });
     // Plan.md "UI states": a done add closes the panel. A failed or cancelled add keeps the fields.
     setAdd((a) => (a === null || added ? null : { ...a, phase: { kind: "idle" } }));
   }

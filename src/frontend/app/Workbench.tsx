@@ -80,7 +80,7 @@ import { createDraftStore } from "../state/draft-store";
 import { identityText, OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
 import { SubmoduleNotice, submoduleNoticeCount } from "../submodules/SubmoduleNotice";
 import { useSubmoduleManage } from "../submodules/manage";
-import { notInitializedText, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
+import { nestedUninitialized, notInitializedText, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
 import { DiscardConfirm, IgnoreEditor } from "../ignore/IgnoreEditor";
 import { ParentButton } from "./ParentButton";
 import { FILE_TOOL_TRUST, needsTrust, reviewWithTrust, type AskTrust } from "../trust/ask";
@@ -2172,7 +2172,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     },
     onOperation: (op) => {
       setOperation(op);
-      if (op.response !== null) onEnded("updateSubmodules", op.response);
+      if (op.response !== null) return onEnded("updateSubmodules", op.response);
     },
     snapshotId: workspace?.snapshotId ?? null,
     onReviewFailed: (code) => setNotice(codeText("Submodule review did not complete: ", code)),
@@ -2254,7 +2254,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     else working++;
   }
   const blockingRow = workspace !== null && blockingText(workspace.operationState, conflicted) !== null;
-  const submodules = workspace === null ? 0 : submoduleNoticeCount(workspace, state.entries, submoduleWork);
+  const [nestedAdds, setNestedAdds] = useState<readonly { repositoryId: string; path: string }[]>([]);
+  const submodules = workspace === null ? 0 : submoduleNoticeCount(workspace, state.entries, submoduleWork) + nestedUninitialized(submoduleUpdate.rows, nestedAdds.flatMap((a) => (a.repositoryId === repositoryId ? [a.path] : [])));
   // Feature 002 contract Δ8: a newer `readRefs.refsDigest` or `readWorkspace.head` than the view.
   // A read sent before the view opened can be older than the view, so it never shows the notice.
   const refsNotice = refsChanged(historyOpened, state.refsSeq > openedSeq ? (state.refs?.refsDigest ?? null) : null, state.headRead !== null && state.headRead.seq > openedSeq ? state.headRead.head : null);
@@ -2549,6 +2550,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     onOperation: setOperation,
     // Feature 025 spec FR-006: the reconcile read after each run lists the submodule rows again.
     onEnded: (response) => submoduleUpdate.refreshed(store.ended("runWorkbench", response)),
+    onNested: (added) => setNestedAdds((list) => [...list, added]),
     onDock: () => {
       setIntegrate(null);
       setStash(null);

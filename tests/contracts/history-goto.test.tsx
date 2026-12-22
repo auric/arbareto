@@ -207,7 +207,7 @@ describe("FR-014 and FR-024: the notice and its actions", () => {
     await settle();
     await openPopover(host);
     await goTo("f");
-    expect(notes(host)).toContain("The filter search is still running. Try again when it ends.");
+    expect(notes(host)).toContain("The filter search is still running. Arbareto goes to the commit when it ends.");
   });
 
   test("the next selection clears the notice", async () => {
@@ -230,7 +230,7 @@ describe("UX8: a named commit that the list cannot select gives a notice", () =>
     await settle();
     await act(async () => void view.goToOid(oid(15)));
     await settle();
-    expect(notes(host)).toContain("The filter search is still running. Try again when it ends.");
+    expect(notes(host)).toContain("The filter search is still running. Arbareto goes to the commit when it ends.");
   });
 
   test("a reference that names no commit gives its notice, keeps the selection, and a later selection clears it", async () => {
@@ -400,6 +400,30 @@ describe("a click during a refresh", () => {
       expect(await click).toBe("found");
       expect(selected(view)).toBe(oid(50));
       expect(view.getState().notice).toBeNull();
+    }
+  });
+
+  test("the notice of a running search ends when the click ends without its commit", async () => {
+    // Next match, a canceled load, and a second click that finds its commit.
+    for (const end of ["match", "load"] as const) {
+      const fake = createFake({ total: 1000, loaded: 10, matches: () => false, hold: { search: true, load: true } });
+      const view = createHistoryView(fake.bridge, TARGET);
+      await view.open("all", false);
+      void view.search("Commit", "highlight");
+      await settle();
+      const click = view.goToOid(oid(500));
+      await settle();
+      expect(view.getState().notice).toEqual({ kind: "running" });
+      if (end === "match") void view.match("next");
+      else {
+        view.cancelSearch();
+        for (let i = 0; i < 3; i++) await settle();
+        expect(view.getState().load).not.toBeNull();
+        view.stopLoad();
+      }
+      expect(await click).not.toBe("found");
+      expect([end, view.getState().notice]).toEqual([end, null]);
+      view.close();
     }
   });
 

@@ -92,7 +92,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - Flow: `resolveRevision` → in full mode `revealOid(oid)`; in filter mode `selectOid(oid)`.
 - `found`: select, add a navigation entry, close the popover. Approved 2026-12-11 (late batch): the popover closes at `found`. The existing 002 load row with Cancel shows a long load (FR-013, FR-015).
 - `none` or `unknown` on a complete list: the FR-014 notice. Causes come from the view options: scope not `all`, `firstParent` true, an active search. A view stopped at `HISTORY_VIEW_COMMITS` gives the limit text.
-- Filter mode with a running search and target `unknown`: the notice "The filter search is still running. Try again when it ends.".
+- Filter mode with a running search and target `unknown`: the notice "The filter search is still running. Arbareto goes to the commit when it ends.".
 - Notice actions apply the named change only when the user selects them. After the change, the renderer runs Go to again with the same commit ID.
 - User decision 2026-12-14: approved. "Clear filter" also clears the feature 014 path filter. Without it, the path search can still hide the commit (FR-014).
 - User decision 2026-12-22 (T060): a click on a branch, tag, parent, child, stash commit, or blame line uses `goToOid` too. It loads the commit or gives the FR-014 notice.
@@ -250,7 +250,7 @@ All texts are ASD-STE100. Placeholders are in angle brackets.
 - "The text has a line break. Remove it." / "The text has a NUL character. Remove it." / "The text is longer than 1,024 bytes."
 - "Commit <short ID> is not in the shown history."
 - "The history stopped at its limit before commit <short ID>."
-- "The filter search is still running. Try again when it ends."
+- "The filter search is still running. Arbareto goes to the commit when it ends."
 - Actions: "Show all branches", "Show all parents", "Clear filter".
 - "Back (Alt+Left)", "Forward (Alt+Right)".
 - "Filter options", "Author", "Committer", "Committed on or after", "Committed on or before", "Apply", "Clear".

@@ -15,7 +15,7 @@ export const NAV = {
   malformed: "Git gave output that Arbareto cannot read: MALFORMED_GIT_OUTPUT.",
   missing: (short: string) => `Commit ${short} is not in the shown history.`,
   limit: (short: string) => `The history stopped at its limit before commit ${short}.`,
-  running: "The filter search is still running. Try again when it ends.",
+  running: "The filter search is still running. Arbareto goes to the commit when it ends.",
   showAllBranches: "Show all branches",
   showAllParents: "Show all parents",
   clearFilter: "Clear filter",

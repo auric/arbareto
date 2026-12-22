@@ -68,6 +68,9 @@ describe("Keyboard shortcuts dialog", () => {
     const before = double.calls.length;
     await press(document.activeElement!, "F5");
     await press(document.activeElement!, "o", { ctrlKey: true });
+    const focused = document.activeElement;
+    await press(focused!, "F10");
+    expect(document.activeElement).toBe(focused);
     expect(double.calls.slice(before).map((c) => c.operation)).toEqual([]);
     await press(document.activeElement!, "Escape");
     await press(document.body, "F5");

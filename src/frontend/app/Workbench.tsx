@@ -1321,7 +1321,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     },
   });
   const pushNoticeShown = sync.notice !== null;
-  const modalOpen = sync.confirm !== null || sync.conflictConfirm !== null;
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const modalOpen = sync.confirm !== null || sync.conflictConfirm !== null || aboutOpen || shortcutsOpen;
   const switcher = useRef<HTMLDivElement>(null);
   const menubar = useRef<HTMLDivElement>(null);
   const beforeMenu = useRef<HTMLElement | null>(null);
@@ -1351,8 +1353,6 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [fileReason, setFileReason] = useState<{ text: string | null; quiet: boolean }>({ text: null, quiet: false });
   const [paneReason, setPaneReason] = useState<{ text: string | null; quiet: boolean }>({ text: null, quiet: false });
   const [toolbarSuccess, setToolbarSuccess] = useState<{ entryId: string } | null>(null);
-  const [aboutOpen, setAboutOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [fileFailure, setFileFailure] = useState<Staging["fileFailure"]>(null);
   const fileReasonId = useId();
   const paneReasonId = useId();
@@ -1458,8 +1458,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // Plan.md D15 F6 order: each view has its own order.
   // Feature 015 plan.md D5: the stash details dock in place of the panel of the History row, so they take the details order. A 016 comparison does too.
   const sectionPanel: Panel | null = view === "commit" ? "commit" : view === "settings" ? "settings" : stashEntry !== null || compareShown !== null ? "details" : panel;
-  const live = useRef({ requests, menuOpen, modalOpen: modalOpen || shortcutsOpen, switcherOpen, repository: state.repository, panel: sectionPanel, statusStop, starting: starting !== null, view });
-  live.current = { requests, menuOpen, modalOpen: modalOpen || shortcutsOpen, switcherOpen, repository: state.repository, panel: sectionPanel, statusStop, starting: starting !== null, view };
+  const live = useRef({ requests, menuOpen, modalOpen, switcherOpen, repository: state.repository, panel: sectionPanel, statusStop, starting: starting !== null, view });
+  live.current = { requests, menuOpen, modalOpen, switcherOpen, repository: state.repository, panel: sectionPanel, statusStop, starting: starting !== null, view };
 
   useEffect(() => {
     window.addEventListener("contextmenu", suppressPageMenu);

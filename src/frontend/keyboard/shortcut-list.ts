@@ -63,7 +63,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: "History: commit list",
     scopes: ["historyRow"],
     rows: [
-      row("goToCommit", "Go to commit, from each part of the History view", ["historyView"]),
+      row("goToCommit", "Go to commit, from each part of the History view while the commit list shows", ["historyView"]),
       row(["back", "forward"], "Back or Forward, also from the commit details and the changed files", ["commitDetails", "commitFileList"]),
       row("createBranch", "Create branch here…"),
       row(["findNext", "findPrevious"], "Next or previous match, after you type text in the list"),
@@ -111,7 +111,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: "Commit: file lists",
     scopes: ["fileList", "changesList", "stagedList"],
     rows: [
-      row("stageEntry", "Stage the file. In the Staged list, unstage it"),
+      row("stageEntry", "Stage the file. In the Staged list, unstage it. Conflicted: mark it resolved"),
       row("revertFiles", "Revert file…"),
       row("deleteFiles", "Delete… (not in the Staged list)"),
       row("deletePermanently", "Delete permanently… (not in the Staged list)"),

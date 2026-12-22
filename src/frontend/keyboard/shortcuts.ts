@@ -119,7 +119,7 @@ export function createShortcutHandler() {
     if (e.type === "keyup") {
       const lone = altArmed && e.key === "Alt";
       altArmed = false;
-      return lone ? { type: "focusMenuBar" } : null;
+      return lone && !context.modalOpen ? { type: "focusMenuBar" } : null;
     }
     if (e.type !== "keydown") return null;
     if (e.key === "Alt") {
@@ -137,7 +137,7 @@ export function createShortcutHandler() {
     const chord = chordOf(e);
     const name = chord === null ? undefined : WINDOW_BY_CHORD.get(chord);
 
-    if (name === "menuBar") return { type: "focusMenuBar" };
+    if (name === "menuBar") return context.modalOpen ? null : { type: "focusMenuBar" };
     if (blocked) return null;
     if (chord === KEYS.primary.aria) return inMessage && context.commitEnabled ? { type: "commit" } : null;
     // These keys type no text, so they work in text fields too. The 001 accelerator handler turns off the WebView2 find keys.

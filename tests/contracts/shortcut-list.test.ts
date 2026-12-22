@@ -60,6 +60,20 @@ describe("the rows (UX19)", () => {
     expect(wrong).toEqual([]);
   });
 
+  test("every row names a key", () => {
+    expect(rows.filter((r) => r.keys.length === 0).map((r) => r.text)).toEqual([]);
+  });
+
+  // `diff` is the scope of two views. A diff key that acts in one view only stands here with its group.
+  const ONE_DIFF: Partial<Record<ScopedAction, string>> = { unstageLines: "Commit: diff" };
+  test("every diff key has a row in each diff group where it acts", () => {
+    for (const title of ["Commit: diff", "History: diff"]) {
+      const listed = rows.filter((r) => r.title === title).flatMap((r) => r.keys);
+      const acts = actions.filter((a) => (KEYS[a].scopes as readonly KeyScope[]).includes("diff") && (ONE_DIFF[a] ?? title) === title);
+      expect([title, ...listed.toSorted()]).toEqual([title, ...acts.toSorted()]);
+    }
+  });
+
   test("the S and R table has text exactly where the key has an action", () => {
     for (const { place, scopes, s, r } of PLACES)
       for (const [keyCode, text] of [[83, s], [82, r]] as const) {

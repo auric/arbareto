@@ -64,6 +64,26 @@
                   "GIT_COMMITTER_EMAIL"
                 ]
               }
+            },
+            "unusable": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "user.name",
+                  "user.email",
+                  "author.name",
+                  "author.email",
+                  "committer.name",
+                  "committer.email",
+                  "GIT_AUTHOR_NAME",
+                  "GIT_AUTHOR_EMAIL",
+                  "GIT_COMMITTER_NAME",
+                  "GIT_COMMITTER_EMAIL"
+                ]
+              }
             }
           },
           "required": [
@@ -120,6 +140,26 @@
               ]
             },
             "keys": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "user.name",
+                  "user.email",
+                  "author.name",
+                  "author.email",
+                  "committer.name",
+                  "committer.email",
+                  "GIT_AUTHOR_NAME",
+                  "GIT_AUTHOR_EMAIL",
+                  "GIT_COMMITTER_NAME",
+                  "GIT_COMMITTER_EMAIL"
+                ]
+              }
+            },
+            "unusable": {
               "minItems": 1,
               "maxItems": 2,
               "type": "array",

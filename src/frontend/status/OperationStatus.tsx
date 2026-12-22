@@ -41,6 +41,8 @@ export type StatusOperation = {
   opens?: boolean;
   /** Feature 003 FR-052: `resolve` is Mark resolved. */
   direction?: "stage" | "unstage" | "resolve";
+  /** The file of an `applyFile`. */
+  pathBytes?: string;
   /** Feature 003: the action of a `sync` and the remotes of its review plan, in `git remote` order (contract Δ3). Feature 011: the names of a remote branch delete. */
   /** Feature 017: `tag` is the short tag name of a tag push or a remote tag delete. `destination` names the remote branch of a push, from its plan. */
   sync?: { action: SyncAction; remotes: readonly string[]; names?: SyncNames; tag?: string; destination?: string };
@@ -500,10 +502,10 @@ function failedWithOutput(sync: StatusOperation["sync"], response: BridgeRespons
   return outcome.outputTail !== undefined || outcome.remotes?.some((r) => (r.state === "failed" || r.state === "deadline") && r.outputTail !== "") === true;
 }
 
-/** The sentence of the `user.*` keys that a `readCommitIdentity` result names in `keys`. Null: no such key, or the read gives no answer. Another key, such as a variable, is no matter of the Git settings. */
+/** The sentence of the `user.*` keys that a `readCommitIdentity` result names in `keys`. Null: no such key, or the read gives no answer. Another key, such as a variable, is no matter of the Git settings. A key in `unusable` has a value. */
 export function identityText(response: BridgeResponse): string | null {
   const roles = response.state === "succeeded" && isObject(response.result) ? [response.result.author, response.result.committer] : [];
-  const absent = (key: string) => roles.some((r) => isObject(r) && Array.isArray(r.keys) && r.keys.includes(key));
+  const absent = (key: string) => roles.some((r) => isObject(r) && Array.isArray(r.keys) && r.keys.includes(key) && !(Array.isArray(r.unusable) && r.unusable.includes(key)));
   const lacks = [...(absent("user.name") ? ["no user name"] : []), ...(absent("user.email") ? ["no user email"] : [])];
   return lacks.length === 0 ? null : `Git settings have ${lacks.join(" and ")}. Set ${lacks.length === 1 ? "it" : "them"} in Git settings.`;
 }

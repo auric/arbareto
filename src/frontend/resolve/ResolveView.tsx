@@ -47,7 +47,8 @@ export type ResolveViewProps = {
   /** The 001 reconcile read after Mark resolved. */
   onFileEnded(response: BridgeResponse): void;
   /** The second live element of the status bar. */
-  onStatus(text: string | null): void;
+  /** `conflicted` holds the path bytes of the file that the text calls conflicted. */
+  onStatus(text: string | null, conflicted?: string): void;
   /** Opens the Settings view (spec FR-093: the page Editor and tools). */
   onOpenSettings(): void;
   /** The Commit view reason line of the Changes pane, for example the busy reason of a Space (spec FR-105). */
@@ -164,9 +165,9 @@ export function ResolveView(props: ResolveViewProps) {
     if (review.token === null && (review.code === "TRUST_REQUIRED" || review.code === "TRUST_CHANGED") && props.askTrust !== undefined) return null;
     return review.token === null ? refusalText(item, review) : null;
   };
-  const say = (text: ReactNode, status: string | null) => {
+  const say = (text: ReactNode, status: string | null, conflicted?: string) => {
     setLine({ path: entry.pathBytes, text });
-    onStatus(status);
+    onStatus(status, conflicted);
   };
 
   async function review(item: Item): Promise<Review | null> {
@@ -220,10 +221,10 @@ export function ResolveView(props: ResolveViewProps) {
     const result = isObject(response.result) ? response.result : {};
     const staged = typeof result.staged === "boolean" ? result.staged : null;
     // Spec FR-096: the fresh index read decides the merge tool result, never its exit or output.
-    if (item === "mergetool" && staged !== null) return say(staged ? TEXTS.staged(path) : TEXTS.stays(path), staged ? TEXTS.staged(path) : TEXTS.stays(path));
+    if (item === "mergetool" && staged !== null) return staged ? say(TEXTS.staged(path), TEXTS.staged(path)) : say(TEXTS.stays(path), TEXTS.stays(path), entry.pathBytes);
     if (item !== "mergetool" && response.state === "succeeded") {
       const text = TEXTS.chosen(path, name ?? item);
-      return say(text, text);
+      return say(text, text, entry.pathBytes);
     }
     say(failureText(texts[0], response), null);
   }

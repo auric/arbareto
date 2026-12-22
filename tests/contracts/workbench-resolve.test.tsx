@@ -573,7 +573,8 @@ describe("Resolve view mount (FR-089, plan D15 P2 regions)", () => {
   // UX20b (user decision 2026-12-22).
   async function chosenOurs() {
     const file = conflicted();
-    const world = createWorld({ operationState: "merging", entries: [file] });
+    const other = { ...conflicted(), entryId: fixtureId(31), path: "src/other.ts", pathBytes: Buffer.from("src/other.ts").toString("base64") } as ChangeEntry;
+    const world = createWorld({ operationState: "merging", entries: [file, other] });
     world.answers.readComparison = (args) => {
       const payload = args[1] as { snapshotId: string; entryId: string };
       return { ...succeeded({ ...COMPARISON, comparisonId: crypto.randomUUID(), snapshotId: payload.snapshotId, entryId: payload.entryId }), entryId: payload.entryId };
@@ -591,14 +592,34 @@ describe("Resolve view mount (FR-089, plan D15 P2 regions)", () => {
     expect(text(document.querySelector("footer")!)).toContain(STAYS);
     return { d, file, region };
   }
+  const staysShown = () => text(document.querySelector("footer")!).includes(STAYS);
   const STAYS = "The file stays conflicted until you select Mark resolved.";
 
-  test.each([["succeeded", false], ["succeeded", true], ["rejected", false]] as const)("the stays-conflicted text leaves the status bar only after a succeeded Mark resolved: %s, row button %p", async (state, row) => {
+  test.each([
+    ["succeeded", null, false],
+    ["succeeded", "app.ts", false],
+    ["completed-with-effects", null, false],
+    ["rejected", null, true],
+    ["succeeded", "other.ts", true],
+  ] as const)("Mark resolved that ends %s, by the row button of %p: the stays-conflicted text stays is %p", async (state, row, stays) => {
     const { d, region } = await chosenOurs();
     for (let call = d.pending("reviewWorkbench"); call !== undefined; call = d.pending("reviewWorkbench")) await answer(call, chosen("ours"));
-    await click(row ? button("Mark resolved app.ts", document.querySelector('[role="tree"][aria-label="Conflicted"]')!) : button("Mark resolved", region()));
-    await answer(d.pending("applyFile"), state === "succeeded" ? succeeded({}) : { requestId: "r", state, code: "STALE_SELECTION" });
-    expect(text(document.querySelector("footer")!).includes(STAYS)).toBe(state === "rejected");
+    await click(row !== null ? button(`Mark resolved ${row}`, document.querySelector('[role="tree"][aria-label="Conflicted"]')!) : button("Mark resolved", region()));
+    await answer(d.pending("applyFile"), state === "succeeded" ? succeeded({}) : { requestId: "r", state, ...(state === "rejected" ? { code: "STALE_SELECTION" } : { result: {} }) });
+    expect(staysShown()).toBe(stays);
+  });
+
+  // The operation line hides the text, so the text of a new outcome does not prove that it left.
+  test.each([
+    ["Abort merge…", "abort", "succeeded", undefined, false],
+    ["Abort merge…", "abort", "failed", "GIT_FAILED", true],
+  ] as const)("%s (%s) that ends %s with %p: the stays-conflicted text stays is %p", async (label, action, state, code, stays) => {
+    const { d } = await chosenOurs();
+    await click(button(label));
+    await answer(d.pending("reviewSync"), succeeded({ action, plan: { remotes: [], operationState: "merging" }, syncReviewToken: fixtureId(0x101) }));
+    await click(button("Abort merge", document.querySelector('[role="alertdialog"], [role="dialog"]')!));
+    await answer(d.pending("sync"), { requestId: "r", state, ...(code === undefined ? {} : { code }), result: { action } });
+    expect(staysShown()).toBe(stays);
   });
 
   test("the stays-conflicted text leaves the status bar when another repository opens", async () => {

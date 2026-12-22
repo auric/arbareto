@@ -24,7 +24,7 @@ type Target = { repositoryId: string; repositoryGeneration: number };
 /** Contract Δ3 `SyncPlan`: the fields that the renderer reads. */
 type Plan = {
   remotes: string[];
-  destination?: { remote: string; ref: string; trackingRef: string | null; url?: string };
+  destination?: { remote: string; ref: string; trackingRef: string | null };
   lease?: ForcePlan["lease"];
   needsDestination?: NeedsDestination;
   /** Feature 011 data-model §3: the local branch of the combined remote branch delete. */
@@ -34,18 +34,13 @@ type Reviewed = { action: SyncAction; plan: Plan; syncReviewToken?: unknown };
 /** Data-model §5 and §7: the result fields that decide the notice. */
 type Result = { push?: { status: string; lease: boolean }; reason?: string; integration?: { state: string } };
 
-/** The name of a push destination, in the form of the rejected-push notice. git-check-ref-format(1) forbids a colon, so a name with one is a URL or a path. */
-function destinationOf(d: NonNullable<Plan["destination"]>): { destination?: string } {
-  if (d.trackingRef !== null) return { destination: shortRef(d.trackingRef) };
-  return d.remote.includes(":") || d.remote === d.url ? {} : { destination: `${shortRef(d.ref)} on ${d.remote}` };
-}
-
 /** Feature 011 plan.md D13: the names of the status texts of a remote branch delete. */
 function namesOf(action: SyncAction, plan: Plan): { names?: SyncNames; tag?: string; destination?: string } {
   const d = plan.destination;
   // Feature 017 plan.md D3 and D4: the tag name of the status texts G14 to G27.
   if ((action === "push-tag" || action === "delete-remote-tag") && d !== undefined && d.ref.startsWith("refs/tags/")) return { tag: d.ref.slice("refs/tags/".length) };
-  if (PUSHING.includes(action) && d !== undefined) return destinationOf(d);
+  // `remote` is a name from `git remote`: the review refuses every other destination (`remote-missing`).
+  if (PUSHING.includes(action) && d !== undefined && d.ref.startsWith("refs/heads/")) return { destination: `${d.remote}/${branchName(d.ref)}` };
   if (action !== "delete-remote-branch" || d === undefined || d.trackingRef === null) return {};
   return { names: { tracking: shortRef(d.trackingRef), remote: d.remote, name: branchName(d.ref), branch: plan.local === undefined ? null : branchName(plan.local.ref) } };
 }
@@ -106,6 +101,12 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
   const oid = useRef(headOid);
   oid.current = headOid;
 
+  /** True after another repository opened. Its status, notices, and reads take nothing from `t` (001 plan.md "Closing"). */
+  const left = (t: Target) => {
+    const now = target();
+    return now !== null && now.repositoryId !== t.repositoryId;
+  };
+
   async function start(action: SyncAction, plan: Plan, token: string, fromNotice: boolean) {
     const t = target();
     if (t === null) return;
@@ -113,8 +114,9 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
     onOperation(op);
     const response = await bridge.sync({ repositoryId: t.repositoryId }, { syncReviewToken: token, start: true }, (event) => {
       op = { ...op, progress: event };
-      onOperation(op);
+      if (!left(t)) onOperation(op);
     });
+    if (left(t)) return;
     onOperation({ ...op, response });
     const result = (isObject(response.result) ? response.result : {}) as Result;
     const status = result.push?.status;
@@ -143,6 +145,7 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
     try {
       // The second review takes the generation of the full read after the approval.
       const review = await reviewWithTrust(() => bridge.reviewSync(target() ?? t, payload), syncTrust(payload.action, operationState), askTrust);
+      if (left(t)) return null;
       const result = review.result;
       if (review.state !== "succeeded" || !isReviewed(result)) {
         // A refused review starts nothing. The status bar shows its code and reason.

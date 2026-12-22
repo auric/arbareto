@@ -390,7 +390,7 @@ describe("a failed commit without a usable identity", () => {
   const footer = () => text(document.querySelector("footer")!);
   const GIT = "fatal: unable to auto-detect email address";
 
-  async function failedCommit(identity: unknown, state = "failed", code: string | undefined = "GIT_FAILED", result: object = { outputTail: GIT }) {
+  async function failedCommit(identity: unknown, state = "failed", code: string | undefined = "GIT_FAILED", result: object = { outputTail: GIT }, leave = false) {
     const world = createWorld({ entries: [{ entryId: "e1", category: "staged", path: "a.ts", pathBytes: "YS50cw==" }] as never });
     world.answers.readCommitIdentity = () => identity;
     // The Git settings have neither key. They must not decide.
@@ -402,8 +402,14 @@ describe("a failed commit without a usable identity", () => {
     await click(button("Commit (Ctrl+Enter)"));
     await answer(double.pending("readTrust"), ok(REPORT));
     await answer(double.pending("reviewCommit"), ok(commitReviewed(fixtureId(0x106))));
+    const commit = double.pending("commit");
+    if (leave) {
+      await press(window, "o", { ctrlKey: true });
+      await answer(double.pending("chooseRepository"), ok({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+      await settle();
+    }
     const before = double.count("readCommitIdentity");
-    await answer(double.pending("commit"), { requestId: "r", operationId: fixtureId(0x201), state, ...(code === undefined ? {} : { code }), result });
+    await answer(commit, { requestId: "r", operationId: fixtureId(0x201), state, ...(code === undefined ? {} : { code }), result });
     await settle();
     return { reads: double.count("readCommitIdentity") - before };
   }
@@ -427,6 +433,7 @@ describe("a failed commit without a usable identity", () => {
 
   test.each([
     ["an identity from the environment", ok({ author: FROM_ENV, committer: complete("GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL") })],
+    ["a user.name that exists and that Git cannot use", ok({ author: { ...missing("user.name"), unusable: ["user.name"] }, committer: { ...missing("user.name"), unusable: ["user.name"] } })],
     ["an identity from the settings", ok({ author: complete(), committer: complete() })],
     ["an empty name variable", ok({ author: missing("GIT_AUTHOR_NAME"), committer: complete() })],
     ["an author.name that Git cannot use", ok({ author: missing("author.name"), committer: complete() })],
@@ -437,6 +444,13 @@ describe("a failed commit without a usable identity", () => {
     expect(footer()).toContain("Commit did not complete: GIT_FAILED");
     expect(footer()).not.toContain("Git settings have");
     expect(document.querySelectorAll('section[data-slot="status-area"] pre')).toHaveLength(1);
+  });
+
+  test("a commit that fails after another repository opened shows nothing there and reads no identity", async () => {
+    expect((await failedCommit(ok({ author: missing("user.name"), committer: missing("user.name") }), "failed", "GIT_FAILED", { outputTail: GIT }, true)).reads).toBe(0);
+    expect(footer()).not.toContain("Commit did not complete");
+    expect(footer()).not.toContain("Git settings have");
+    expect(document.querySelector('section[data-slot="status-area"]') === null).toBe(true);
   });
 
   // The identity check of the service is the one failure with an output and no remedy (contract §9).

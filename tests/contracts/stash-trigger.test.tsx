@@ -303,14 +303,18 @@ describe("plan.md O-5", () => {
 describe("the view after the Stash panel closes", () => {
   const nav = () => document.querySelector('header nav[aria-label="Views"]')!;
   const shown = () => [...document.querySelectorAll<HTMLElement>("[data-view]")].filter((v) => !v.closest("[hidden]")).map((v) => v.dataset.view);
-  const open = async (view: "Commit" | "History") => {
+  const opened = async (view: "Commit" | "History") => {
     const world = createWorld();
     world.answers.readStashes = () => succeeded(list());
     const double = await mountWorkbench(workbench, world);
+    const history = shown();
     if (view === "Commit") await click(button("Commit", nav()));
-    const before = shown();
+    return { double, before: shown(), history };
+  };
+  const open = async (view: "Commit" | "History") => {
+    const o = await opened(view);
     await click(button("Stash changes"));
-    return { double, before };
+    return o;
   };
 
   test.each([["Commit", "Close"], ["Commit", "Escape"], ["History", "Close"], ["History", "Escape"]] as const)("from %s, %s returns to that view and focuses the opener", async (view, close) => {
@@ -326,6 +330,33 @@ describe("the view after the Stash panel closes", () => {
     await click(button("Stash changes"));
     await click(button("Close stash panel"));
     expect(shown()).toEqual(before);
+  });
+
+  test("from a Settings page, Close returns to that page, and Settings then returns to Commit", async () => {
+    const { before } = await opened("Commit");
+    const item = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => text(e).startsWith(label))!;
+    await click(item("Repository"));
+    await click(item("Settings…"));
+    await settle();
+    const tab = () => text(document.querySelector('[data-view="settings"] [role="tab"][aria-selected="true"]')!);
+    const start = tab();
+    await click([...document.querySelectorAll<HTMLElement>('[data-view="settings"] [role="tab"]')].find((t) => text(t) === "SSH")!);
+    expect(start === "SSH").toBe(false);
+    await click(button("Stash changes"));
+    expect(document.querySelector('[data-view="settings"]') === null).toBe(true);
+    await click(button("Close stash panel"));
+    expect(tab()).toBe("SSH");
+    await click(button("Close settings"));
+    expect(shown()).toEqual(before);
+  });
+
+  test("a view that the user chose while the panel is open stays after Close", async () => {
+    const { history } = await opened("Commit");
+    await click(button("Stash changes"));
+    await click(button("Commit", nav()));
+    await click(button("History", nav()));
+    await click(button("Close stash panel"));
+    expect(shown()).toEqual(history);
   });
 
   test("a finished stash returns to the Commit view", async () => {

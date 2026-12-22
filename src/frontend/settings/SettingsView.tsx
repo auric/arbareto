@@ -57,6 +57,8 @@ export type SettingsViewProps = {
   /** A new value shows `page` and clears the find query. */
   pageRequest?: number;
   onRemotesRead?: RemotesPageProps["onRemotesRead"];
+  /** The page that shows now, or null while the search finds none. */
+  onPage?(page: string | null): void;
   /** Returns to the earlier view without a write (FR-068). */
   onClose(): void;
 };
@@ -88,7 +90,7 @@ function AppChoice<T extends string>({ slot, heading, note, options, value, onCh
 }
 
 /** The Settings view, a full view inside the main window (FR-068). It holds the Git configuration pages and the app pages. */
-export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onClose }: SettingsViewProps) {
+export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onPage, onClose }: SettingsViewProps) {
   const heading = useId();
   const [page, setPage] = useState(initialPage ?? (target === null ? "SSH" : "User"));
   const [scope, setScope] = useState<Scope>("local");
@@ -157,6 +159,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
   const values = git.read.state === "loaded" ? git.read.value.values : null;
   const shown = query === "" ? PAGES : GIT_PAGES.map((p) => p.name).filter((name) => pageKeys(name, values).some((key) => keyMatches(key, query)));
   const active = shown.includes(page) ? page : (shown[0] ?? null);
+  useEffect(() => onPage?.(active), [onPage, active]);
   function content(name: string): ReactNode {
     if (name === "SSH")
       return app((settings) => (

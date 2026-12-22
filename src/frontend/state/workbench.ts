@@ -130,7 +130,7 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     settingsStart: (key: string) => shown(key).start ?? null,
     /** Changes with each `setView` that gives a start. */
     settingsRound: (key: string) => shown(key).round ?? 0,
-    /** Changes with each `setView` that shows Settings or switches its page. */
+    /** Changes with each `setView` that changes the view or switches the Settings page. */
     settingsRequest: (key: string) => shown(key).request ?? 0,
     clearSettingsStart(key: string) {
       const current = state.views[key];
@@ -138,6 +138,11 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
       set({ views: { ...state.views, [key]: { ...current, start: null } } });
     },
     setView,
+    /** Feature 015: the view, and the view that Settings returns to, for `restoreView`. */
+    place: (key: string): { view: View; before: View } => ({ view: shown(key).view, before: shown(key).before }),
+    restoreView(key: string, place: { view: View; before: View; page?: string }) {
+      set({ views: { ...state.views, [key]: { ...place, request: ++requests } } });
+    },
     /** Spec FR-068: Close returns to the view before Settings. */
     closeSettings(key: string) {
       if (shown(key).view === "settings") setView(key, shown(key).before);

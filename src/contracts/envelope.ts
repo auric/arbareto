@@ -1468,6 +1468,8 @@ export const RebaseFacts = z
       .nullable(),
     own: z.boolean(),
     planPresent: z.boolean(),
+    // The branch that the rebase moves, from `head-name`. Absent: the rebase started detached, or the file gives no valid name.
+    branch: LocalRef.optional(),
   })
   .refine((r) => r.own || !r.planPresent)
   .meta({ title: "RebaseFacts" });

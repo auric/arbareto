@@ -83,6 +83,7 @@ describe("push panel (FR-016)", () => {
 
   test("Push starts only at the explicit start and sends the chosen destination", async () => {
     const p = await renderPanel();
+    expect([...panel()!.querySelectorAll("form button")].map((b) => text(b))).toEqual(["Cancel", "Push"]);
     await act(async () => radios()[1]!.click());
     await click(button("Push", panel()!));
     expect(p.pushes).toEqual([{ remote: "backup", branch: "feature/x", setUpstream: true }]);

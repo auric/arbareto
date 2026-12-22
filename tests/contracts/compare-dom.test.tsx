@@ -229,6 +229,8 @@ describe("the comparison of two commits (FR-033, FR-034)", () => {
     const file = double.pending("readCommitFile")!;
     expect(file.args[1]).toEqual({ changesId: result.changesId, fileId: 1 });
     await answer(file, succeeded(fileResult(result.changesId, 1)));
+    // The diff view loads lazily.
+    for (let i = 0; i < 40 && pane()!.querySelector('[data-slot="patch-double"]') === null; i++) await settle();
     expect(treeRows()).toEqual(["src, 2", "a.txt, modified", "b.txt, modified"]);
     const list = pane()!.querySelector<HTMLElement>('[data-slot="changed-files"]')!;
     expect(text(document.getElementById(list.getAttribute("aria-labelledby")!)!)).toBe(CHANGED_FILES(2));

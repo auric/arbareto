@@ -841,6 +841,8 @@ describe("comparison mount", () => {
     expect(copy).not.toBeNull();
     const shown = shownComparison(entry.entryId, DIFF);
     await resolve(latest(double, "readComparison"), { ...shown, result: { ...(shown.result as object), snapshotId: first.snapshotId } });
+    // The diff view and the pool load lazily.
+    for (let i = 0; i < 40 && (pool.mounts === 0 || document.querySelector('[data-slot="patch-double"]') === null); i++) await settle();
     expect(document.querySelector('[data-slot="patch-double"]')).not.toBeNull();
     // T125: the comparison view keeps one parent tree across the first diff.
     expect(copy.isConnected).toBe(true);

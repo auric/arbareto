@@ -58,6 +58,7 @@ import {
   metrics,
   overflowScroll,
   paneBounds,
+  reservedBandRows,
   sidebarBounds,
   statusAreaHeight,
   workAreaHeight,
@@ -2293,7 +2294,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const remembered = { ...fit, fileBand: panes.fileBand ?? band.default, tray: panes.tray ?? tray.default };
   const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined, conflicts: conflicted > 0, listHeading });
   const history = historyFit({ ...fit, referencesShown });
-  const content = workArea - bandRows * m.bandRow;
+  const content = workArea - reservedBandRows(bandRows) * m.bandRow;
   const detailsBounds = dockBounds("details", { width: client.width, available: content, density: preferences.density, textScale });
   const resizable = profile !== "constrained";
   // Feature 004 plan.md D15: the commit workspace lives in the Commit view, so every History dock content takes the details height.
@@ -3260,7 +3261,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             </HistoryListSlot>
           </section>
           {null}
-          <section aria-label="Dock" className="flex min-h-0 flex-col border-t border-divider" style={{ flex: changesOpen ? "1 1 0" : detailsInDock ? "0 1 auto" : "0 0 auto", minHeight: m.reducedPaneMin, maxHeight: docked ? dockedMax : undefined }}>
+          <section aria-label="Dock" className="flex min-h-0 flex-col border-t border-divider" style={{ flex: changesOpen ? "1 1 0" : detailsInDock ? "0 1 auto" : "0 0 auto", minHeight: m.constrainedDockMin, maxHeight: docked ? dockedMax : undefined }}>
             {dock}
           </section>
         </div>

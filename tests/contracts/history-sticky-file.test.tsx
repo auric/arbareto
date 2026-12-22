@@ -59,7 +59,7 @@ async function mount(files: Spec[], filterPaths: string[] = []) {
       calls.push({ operation, payload, resolve });
       queueMicrotask(() => onProgress?.({ requestId: "r", operationId: fixtureId(0x3000 + ++seq), state: "accepted", counters: {} } as never));
     });
-  const bridge = contractChecked({ readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), readBlame: call("readBlame"), readCompareChanges: call("readCompareChanges"), readTree: call("readTree"), readTreeFile: call("readTreeFile"), cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse) });
+  const bridge = contractChecked({ readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), readBlame: call("readBlame"), readCompareChanges: call("readCompareChanges"), readTree: call("readTree"), readTreeFile: call("readTreeFile"), cancel: (payload: Record<string, unknown>) => (calls.push({ operation: "cancel", payload, resolve: () => {} }), Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse)) });
   const inspection = createInspection(bridge, TARGET);
   const tree = createCommitTree(bridge, TARGET);
   const statuses: string[] = [];
@@ -120,6 +120,103 @@ describe("the sticky file (spec FR-020)", () => {
   test("with no file in the filter, the 005 first-file rule applies", async () => {
     expect((await mount(FILES, ["other.txt"])).selected()).toBe(0);
     expect(stickyFile([], ["a"])).toBeNull();
+  });
+});
+
+describe("one preview read per held keyboard range (012 plan.md, T101)", () => {
+  const NAMES = Array.from({ length: 200 }, (_, i) => `f${String(i).padStart(3, "0")}.txt`);
+  type Mounted = Awaited<ReturnType<typeof mount>>;
+  const reads = (m: Mounted) => m.calls.filter((c) => c.operation === "readCommitFile").map((c) => c.payload.fileId);
+  const cancels = (m: Mounted) => m.calls.filter((c) => c.operation === "cancel").length;
+  const press = (type: "keydown" | "keyup", k: string, init: KeyboardEventInit = {}) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent(type, { key: k, keyCode: latinKeyCode(k), bubbles: true, cancelable: true, ...init })));
+  const answer = async (m: Mounted) => {
+    const read = m.calls.filter((c) => c.operation === "readCommitFile").at(-1)!;
+    const { changesId, fileId } = read.payload as { changesId: string; fileId: number };
+    const name = NAMES[fileId]!;
+    const patch = `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-old\n+new\n`;
+    await act(async () => read.resolve({ requestId: "r", state: "succeeded", result: { changesId, fileId, facts: {}, binary: false, patch: b64(patch), completeness: { state: "complete" } } } as BridgeResponse));
+    await settle();
+  };
+  /** Row 0 shows its diff and has the focus. */
+  const ready = async () => {
+    const m = await mount(NAMES.map((path) => ({ path })));
+    await answer(m);
+    await act(async () => row(m.host, NAMES[0]!).focus());
+    expect(reads(m)).toEqual([0]);
+    return m;
+  };
+  const focused = () => document.activeElement?.getAttribute("aria-label") ?? "";
+  /** One press and `rows - 1` repeats. The focus and the mark follow each key at once. */
+  const hold = async (rows: number) => {
+    for (let i = 1; i <= rows; i++) {
+      await press("keydown", "ArrowDown", { shiftKey: true, repeat: i > 1 });
+      expect(focused().startsWith(NAMES[i]!)).toBe(true);
+      expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
+    }
+    await settle();
+  };
+
+  for (const [name, k, init] of [["the arrow key", "ArrowDown", { shiftKey: true }], ["Shift", "Shift", {}]] as const)
+    test(`a held key over 200 rows reads the first and the last row; the keyup of ${name} ends the range`, async () => {
+      const m = await ready();
+      await hold(199);
+      expect(reads(m)).toEqual([0, 1]);
+      expect(cancels(m)).toBe(0);
+      await press("keyup", k, init);
+      await settle();
+      expect(reads(m)).toEqual([0, 1, 199]);
+      // The read of the first press was still in flight.
+      expect(cancels(m)).toBe(1);
+      await answer(m);
+      expect(m.host.querySelector('[data-slot="patch-double"]')?.textContent ?? "").toContain(NAMES[199]!);
+      // The keyup of the other key sends nothing.
+      await press("keyup", k === "Shift" ? "ArrowDown" : "Shift");
+      await settle();
+      expect(reads(m)).toEqual([0, 1, 199]);
+      expect(cancels(m)).toBe(1);
+    }, 30_000);
+
+  test("a window blur ends the range, so a lost keyup still loads the last row", async () => {
+    const m = await ready();
+    await hold(5);
+    await act(async () => void window.dispatchEvent(new Event("blur")));
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 5]);
+    await press("keyup", "ArrowDown", { shiftKey: true });
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 5]);
+  });
+
+  test("the focus that leaves the list ends the range", async () => {
+    const m = await ready();
+    await hold(5);
+    await act(async () => m.host.querySelector<HTMLElement>('input[aria-label="Filter files"]')!.focus());
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 5]);
+  });
+
+  test("a keyup without a held move sends nothing, and each single press previews at once", async () => {
+    const m = await ready();
+    await press("keyup", "ArrowDown", { shiftKey: true });
+    await press("keyup", "Shift");
+    await settle();
+    expect(reads(m)).toEqual([0]);
+    for (const i of [1, 2]) {
+      await press("keydown", "ArrowDown", { shiftKey: true });
+      expect(reads(m).at(-1)).toBe(i);
+      await press("keyup", "ArrowDown", { shiftKey: true });
+    }
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 2]);
+  });
+
+  test("a Shift+click during the hold replaces the pending row", async () => {
+    const m = await ready();
+    await hold(5);
+    await act(async () => void row(m.host, NAMES[8]!).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true })));
+    await press("keyup", "ArrowDown", { shiftKey: true });
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 8]);
   });
 });
 

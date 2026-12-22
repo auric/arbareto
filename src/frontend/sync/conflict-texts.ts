@@ -55,7 +55,7 @@ export function conflictOutcome(action: string, plan: ConflictPlan, response: Br
   const named = typeof before === "string" && typeof after === "string";
   const moved = advanced === true || (named && before !== after);
   if (named && !moved && (action === "skip" || integration.unmerged === 0)) return { outcome: SAME_STOP, opens };
-  if (action === "skip" && plan.sequence === true && moved) return { outcome: SKIPPED, opens };
+  if (action === "skip" && plan.sequence === true && moved && typeof after === "string") return { outcome: SKIPPED, opens };
   const stopped = integration.unmerged !== 0 ? null : plan.sequence === true ? SEQUENCE_STOPPED : stoppedText(integration.operation);
   return stopped === null ? {} : { outcome: stopped, opens };
 }

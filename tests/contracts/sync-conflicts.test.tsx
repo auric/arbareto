@@ -952,15 +952,15 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
     return conflictOutcome(action, plan as never, { requestId: "r", state, code, result } as never).outcome;
   };
   test.each([
-    ["skip", 0, { before: X, after: Y }, SKIPPED],
+    ["skip", 0, { before: X, after: Y, advanced: true }, SKIPPED],
     ["skip", 2, { before: X, after: X, advanced: true }, SKIPPED],
     ["skip", 2, { before: X, after: X }, SAME],
-    ["skip", 0, { before: X, after: null }, STOPPED],
+    ["skip", 0, { before: X, after: null, advanced: true }, STOPPED],
     ["skip", 0, undefined, STOPPED],
     // The general text then gives the conflict count.
     ["skip", 2, undefined, undefined],
     ["continue", 0, { before: X, after: X }, SAME],
-    ["continue", 0, { before: X, after: Y }, STOPPED],
+    ["continue", 0, { before: X, after: Y, advanced: true }, STOPPED],
     ["continue", 0, { before: X, after: X, advanced: true }, STOPPED],
     ["continue", 2, { before: X, after: X }, undefined],
   ] as const)("%s of a sequence with %d conflicts and stopCommits %j says only what Git proved", async (action, unmerged, stopCommits, line) => {
@@ -969,7 +969,7 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
 
   const REBASE_STOP = "The rebase stopped. Read the Git output, then select Continue or Abort in the Notices band.";
   test.each([
-    ["skip", "rebasing", "failed-with-effects", { integration: { state: "stopped", operation: "rebasing", unmerged: 0 }, stopCommits: { before: X, after: Y } }, REBASE_STOP],
+    ["skip", "rebasing", "failed-with-effects", { integration: { state: "stopped", operation: "rebasing", unmerged: 0 }, stopCommits: { before: X, after: Y, advanced: true } }, REBASE_STOP],
     ["continue", "rebasing", "failed", { integration: { state: "stopped", operation: "rebasing", unmerged: 0 }, stopCommits: { before: X, after: X } }, SAME],
     ["continue", "merging", "failed", { integration: { state: "stopped", operation: "merging", unmerged: 0 } }, "The merge stopped. Read the Git output, then select Continue or Abort in the Notices band."],
     ["skip", "rebasing", "failed-with-effects", { integration: { state: "refused", outputTail: "x" } }, "Git reported an error. Check the history."],

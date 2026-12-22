@@ -163,6 +163,16 @@ export function stagesArgs(list: readonly string[]): string[] {
   return read("ls-files", "-z", "--stage", "--", ...paths(list));
 }
 
+// The untracked files below folders that are not ignored.
+export function untrackedFilesArgs(list: readonly string[]): string[] {
+  return read("ls-files", "-z", "--others", "--exclude-standard", "--", ...paths(list));
+}
+
+// gitglossary(7) pathspec: `icase` with `literal`, so `read` with its global literal option does not fit. `-t` marks a tracked file `H`, `S`, or `M`, and an untracked file `?`.
+export function anyCaseArgs(list: readonly string[]): string[] {
+  return [L, "--no-optional-locks", "ls-files", "-z", "-t", "--cached", "--others", "--", ...paths(list).map((path) => `:(icase,literal)${path}`)];
+}
+
 // git-ls-files(1) `--others --ignored --exclude-standard`: each ignored untracked file below the folders. The caller splits long lists under the contract §6 command-line limit.
 export function ignoredFilesArgs(list: readonly string[]): string[] {
   return read("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...paths(list));
@@ -197,10 +207,10 @@ export function mergeCountsArgs(source: string, objectFormat: ObjectFormat): str
   return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`);
 }
 
-// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. `-R` gives the changes of a revert.
-// A path that the commit deletes has no write.
-export function pickedPathsArgs(revert: boolean): string[] {
-  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--diff-filter=d", "--ignore-submodules=dirty", ...(revert ? ["-R"] : []));
+// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. `added`: the paths that the commits add, or the paths that they change.
+// A path that a commit deletes has no write.
+export function pickedPathsArgs(added: boolean): string[] {
+  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", `--diff-filter=${added ? "A" : "MT"}`, "--ignore-submodules=dirty");
 }
 
 export function ancestorArgs(commit: string, of: string, objectFormat: ObjectFormat): string[] {

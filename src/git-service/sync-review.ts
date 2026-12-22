@@ -29,7 +29,7 @@ import { autoSetupRemote, decidePull, defaultRemote, decidePushDestination, hold
 import { parseIndexListing, type WorkspaceReader } from "./status";
 import { GITLINK, IN_THE_WAY_PATHS, pathFacts } from "./switch-check";
 import { parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
-import { indexMatchArgs, pickedPathsArgs, rebaseStatusArgs } from "./workbench-commands";
+import { indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
 import { parseTrackedStatus, statusRecords, unstagedRecords } from "./workbench-parsers";
 
 // Feature 010 plan.md D6: the sync reads also take the marker facts of the reader, for the `sequence` refusal.
@@ -533,32 +533,34 @@ async function laterCommits(ctx: ObserveContext, later: Pick<Todo, "picks" | "ma
 
 // Feature 010 FR-044: the reset of Skip and Abort replaces an ignored file at a path that it restores, and it deletes a nested repository in an ignored folder. Git refuses an untracked file.
 // `reset`: the commit that the reset restores (null: HEAD), and the unmerged paths, whose files the reset removes first. Null: Continue, which resets nothing.
-// `later`: the commits that Git applies after the step, which write their own paths. `laterUnchecked`: no fact names all of these paths.
+// `later`: the commits that Git applies after the step. An untracked file in their way refuses nothing, because Git stops there and keeps it. `laterUnchecked`: no fact names all files that they replace.
 async function replacedFiles(ctx: ObserveContext, reset: { target: string | null; unmerged: readonly string[] } | null, later: Pick<Todo, "picks" | "mainline" | "unchecked"> | null): Promise<Fact<{ ignoredReplaced?: number; laterUnchecked?: true }> | Observation> {
   // `switch.ts` registers its actions in a module that loads this one first, so a static import fails.
-  const { inTheWayCheck } = await import("./switch");
-  const commits = later === null || later.picks.length === 0 ? { value: new Uint8Array() } : await laterCommits(ctx, later);
-  if (!("value" in commits)) return commits;
-  const restored = reset === null ? [] : [restoredPathsArgs(reset.target, ctx.workspace.objectFormat)];
-  const picked = commits.value === null || commits.value.length === 0 ? [] : [pickedPathsArgs(false)];
-  // Tracked entries are never in the way here, so the input omits the read of the assume-unchanged entries.
-  const check = (listings: string[][]) => (listings.length === 0 ? { value: { ignored: 0 } } : inTheWayCheck(ctx, listings, true, commits.value ?? new Uint8Array(), new Set(reset?.unmerged)));
-  let unchecked = later?.unchecked === true || commits.value === null;
-  let way = await check([...restored, ...picked]);
-  // A bound of the check must not refuse a step that Git can do, so the later commits stay unchecked.
-  if (picked.length > 0 && !("value" in way) && !("stop" in way) && !("refused" in way && way.refused === "UNTRACKED_IN_WAY")) {
-    unchecked = true;
-    way = await check(restored);
+  const { inTheWayCheck, laterCheck } = await import("./switch");
+  const gone = new Set(reset?.unmerged);
+  // Tracked entries are never in the way here, so `gone` omits the read of the assume-unchanged entries.
+  const way = reset === null ? { value: { ignored: 0, replaced: [] } } : await inTheWayCheck(ctx, [restoredPathsArgs(reset.target, ctx.workspace.objectFormat)], true, gone);
+  if ("refused" in way) return way.refused === "UNTRACKED_IN_WAY" ? { refused: way.refused, way: way.result as unknown as { paths: string[]; more: number } } : { code: way.result?.reason === "limit" ? "OUTPUT_LIMIT" : "UNSUPPORTED_REPOSITORY" };
+  if (!("value" in way)) return way;
+  let ignored = way.value.ignored;
+  let unchecked = later?.unchecked === true;
+  if (later !== null && later.picks.length > 0) {
+    const commits = await laterCommits(ctx, later);
+    if (!("value" in commits)) return commits;
+    const check = commits.value === null ? null : await laterCheck(ctx, commits.value, new Set([...gone, ...way.value.replaced]));
+    if (check !== null && "stop" in check) return check;
+    // A bound of the check must not refuse a step that Git can do. A nested repository goes with its ignored folder.
+    if (check === null || !("value" in check)) unchecked = true;
+    else {
+      ignored += check.value.ignored;
+      unchecked ||= check.value.unsure > 0 || check.value.nested !== null;
+    }
   }
-  if ("value" in way) return { value: { ...(way.value.ignored === 0 ? {} : { ignoredReplaced: way.value.ignored }), ...(unchecked ? { laterUnchecked: true } : {}) } };
-  if (!("refused" in way)) return way;
-  if (way.refused === "UNTRACKED_IN_WAY") return { refused: way.refused, way: way.result as unknown as { paths: string[]; more: number } };
-  return { code: way.result?.reason === "limit" ? "OUTPUT_LIMIT" : "UNSUPPORTED_REPOSITORY" };
+  return { value: { ...(ignored === 0 ? {} : { ignoredReplaced: ignored }), ...(unchecked ? { laterUnchecked: true } : {}) } };
 }
 
-// Git's own work of the stopped step: the step once more on HEAD, as Git computes it without the index and the files. Null: Git cannot compute it.
-// The computed step can differ from the real one, for example after `-X`. The caller then finds more local work, never less: it hides only content that Git makes from commits.
-async function stepAgain(ctx: ObserveContext, base: string | null, theirs: string): Promise<Fact<{ differs: Set<string>; conflicts: Map<string, string[]> } | null>> {
+// The tree that a merge, a cherry-pick, or a revert on HEAD gives, and its `<mode> <object> <stage> TAB <path>` entries of the conflicts. Null: Git cannot compute it.
+export async function stepTree(ctx: ObserveContext, base: string | null, theirs: string): Promise<Fact<{ tree: string; entries: string[] } | null>> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
   const step = await stepOf(ctx, stepAgainArgs(base, theirs), out);
   if (!("exit" in step)) return step;
@@ -567,7 +569,15 @@ async function stepAgain(ctx: ObserveContext, base: string | null, theirs: strin
   if (step.exit.exitCode !== 0 && step.exit.exitCode !== 1) return { value: null };
   const text = latin1(out.take());
   const [tree, ...entries] = text.split("\0").slice(0, -1);
-  if (!text.endsWith("\0") || !isObjectId(tree, ctx.workspace.objectFormat)) return { code: "MALFORMED_GIT_OUTPUT" };
+  return text.endsWith("\0") && isObjectId(tree, ctx.workspace.objectFormat) ? { value: { tree, entries } } : { code: "MALFORMED_GIT_OUTPUT" };
+}
+
+// Git's own work of the stopped step: the step once more on HEAD, as Git computes it without the index and the files. Null: Git cannot compute it.
+// The computed step can differ from the real one, for example after `-X`. The caller then finds more local work, never less: it hides only content that Git makes from commits.
+async function stepAgain(ctx: ObserveContext, base: string | null, theirs: string): Promise<Fact<{ differs: Set<string>; conflicts: Map<string, string[]> } | null>> {
+  const again = await stepTree(ctx, base, theirs);
+  if (!("value" in again) || again.value === null) return again as Fact<null>;
+  const { tree, entries } = again.value;
   // The fields `<m1> <m2> <m3> <h1> <h2> <h3>` of a `u` status record.
   const conflicts = new Map<string, string[]>();
   for (const entry of entries) {

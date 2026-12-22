@@ -7,7 +7,7 @@
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_PARENTS_PER_COMMIT, PICK_COMMITS, STATUS_LISTING_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { tagNameRefusal } from "../contracts/tag-name";
 import { refExists } from "./branch-ops";
-import { isObjectId, isRefName } from "./commands";
+import { EMPTY_TREE, isObjectId, isRefName } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { trackingRefOf } from "./merge-rebase";
@@ -15,12 +15,12 @@ import { latin1 } from "./read-steps";
 import { revCount, subjectsOf, unavailable, type Refused } from "./ref-facts";
 import type { Workspace } from "./registration";
 import type { Head } from "./snapshot";
-import { detachCommit, detachCommits, inTheWayCheck, trackedStatus } from "./switch";
+import { detachCommit, detachCommits, inTheWayCheck, laterCheck, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
-import { copyRefs, indexMatches, indexState, readOut, refKey, trackedChanges } from "./sync-review";
+import { copyRefs, indexMatches, indexState, readOut, refKey, stepTree, trackedChanges } from "./sync-review";
 import { lastBool, type ConfigEntry } from "./trust";
-import { cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, independentArgs, parentsArgs, pickedPathsArgs, pickGraphArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
+import { changedPathsArgs, cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, independentArgs, parentsArgs, pickGraphArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
 
 type Branch = Extract<Head, { state: "branch" }>;
@@ -293,11 +293,24 @@ async function pickGraph(ctx: ObserveContext, commits: string[]): Promise<Fact<{
   return { value: { held: commits.some((c) => !listed.has(c)), later, bases: commits.filter((c) => !reaches.has(c)) } };
 }
 
-// Git refuses a pick over an untracked file, but only when it comes to that commit. It replaces an ignored file. So the review checks the paths that each commit writes, as Reset Hard does.
-// `lines` holds the `diff-tree --stdin` lines.
-async function pickWay(ctx: ObserveContext, action: PickPayload["action"], lines: readonly string[]): Promise<Fact<Pick<PickPlan, "ignoredReplaced">> | Refused> {
-  const way = await inTheWayCheck(ctx, [pickedPathsArgs(action === "revert-commit")], true, new TextEncoder().encode(lines.map((line) => `${line}\n`).join("")));
-  return "value" in way ? { value: way.value.ignored === 0 ? {} : { ignoredReplaced: way.value.ignored } } : way;
+// Git refuses the first commit over an untracked file, and it replaces an ignored file. The computed step names the exact paths, also when HEAD renamed a file or a folder.
+// At a later commit, Git stops and keeps an untracked file, so the review only counts the ignored files.
+// shortcut: the plan has no field for `unsure`, so the count includes it; add one when a user meets a wrong count.
+async function pickWay(ctx: ObserveContext, head: string, base: string, theirs: string, later: readonly string[]): Promise<Fact<Pick<PickPlan, "ignoredReplaced">> | Refused> {
+  const step = await stepTree(ctx, base, theirs);
+  if (!("value" in step)) return step;
+  if (step.value === null) return { code: "GIT_FAILED" };
+  const way = await inTheWayCheck(ctx, [changedPathsArgs(head, step.value.tree, ctx.workspace.objectFormat)], true, new Set());
+  if (!("value" in way)) return way;
+  let { ignored } = way.value;
+  if (later.length > 0) {
+    const rest = await laterCheck(ctx, new TextEncoder().encode(later.map((line) => `${line}\n`).join("")), new Set(way.value.replaced));
+    if (!("value" in rest)) return rest;
+    // Git deletes a nested repository with its ignored folder, and it does not stop there.
+    if (rest.value.nested !== null) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...rest.value.nested } };
+    ignored += rest.value.ignored + rest.value.unsure;
+  }
+  return { value: ignored === 0 ? {} : { ignoredReplaced: ignored } };
 }
 
 async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Promise<Observation<PickBound>> {
@@ -326,7 +339,8 @@ async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Pro
   const dirty = early ?? (await trackedChanges(ctx));
   if (!("value" in dirty)) return dirty;
   if (dirty.value) return unavailable("dirty-tree");
-  const way = await pickWay(ctx, p.action, [p.mainline === null ? commit : `${commit} ${ids[p.mainline - 1]!}`]);
+  const parent = ids[(p.mainline ?? 1) - 1] ?? EMPTY_TREE[ctx.workspace.objectFormat];
+  const way = await (p.action === "revert-commit" ? pickWay(ctx, branch.oid, commit, parent, []) : pickWay(ctx, branch.oid, parent, commit, []));
   if (!("value" in way)) return way;
   const subjects = named ?? (await subjectsOf(ctx, ids));
   if (!("value" in subjects)) return subjects;
@@ -370,7 +384,7 @@ async function observeSeveral(ctx: ObserveContext, picked: string[], branch: Bra
   const dirty = await trackedChanges(ctx);
   if (!("value" in dirty)) return dirty;
   if (dirty.value) return unavailable("dirty-tree");
-  const way = await pickWay(ctx, "cherry-pick", commits);
+  const way = await pickWay(ctx, branch.oid, parents.value[0]![0] ?? EMPTY_TREE[ctx.workspace.objectFormat], commits[0]!, commits.slice(1));
   if (!("value" in way)) return way;
   const plan: PickPlan = { commits, parents: [], mainline: null, branch: branch.target, ...way.value };
   return { bound: { plan, clean: true }, plan };

@@ -507,7 +507,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     }
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "010 FR-044: Skip counts the ignored files that a later commit replaces and refuses an untracked one", SHELL, async () => {
+  caseTest(TASK, "010 FR-044: Skip counts the ignored files that a later commit replaces, and Git stops at an untracked one", SHELL, async () => {
     const h = hostFor("t035-later");
     for (const [name, stop] of [["pick", (f) => ["cherry-pick", ...f.side]], ["rebase", () => ["rebase", "main", "side"]]] as [string, (f: Fixture) => string[]][]) {
       // s3 changes f.txt too in the second fixture, so the unmerged f.txt is a path of a later commit.
@@ -519,8 +519,13 @@ describeGit("cherry-pick sequence finish (T035)", () => {
           expect({ name, again, ignored: (await reviewPlan(service, r, "skip")).ignoredReplaced }).toEqual({ name, again, ignored: undefined });
           if (again) return;
           h.write(`${f.repo}/h3.txt`, "mine\n");
-          const refusal = await reviewSync(service, r, { action: "skip" });
-          expect({ name, ...outcome(refusal), result: refusal.result as unknown }).toEqual({ name, state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: ["h3.txt"], more: 0 } });
+          const copy = copyOf(h, f.repo);
+          await withSync(`t035-later-stop-${name}`, async (other) => {
+            const q = await approved(other, copy);
+            const review = await reviewed(other, q, { action: "skip" });
+            expect({ name, ...planFacts(review.plan as object) }).toEqual({ name, ...NONE });
+            expect({ name, state: (await other.response(sendSync(other, q, review.syncReviewToken))).state, h3: h.read(`${copy}/h3.txt`)?.toString() }).toEqual({ name, state: "failed-with-effects", h3: "mine\n" });
+          });
           h.write(`${f.repo}/.git/info/exclude`, "h3.txt\n");
           // Abort applies no later commit. The branch that a rebase Abort restores holds h3.txt.
           expect({ name, abort: (await reviewPlan(service, r, "abort")).ignoredReplaced }).toEqual({ name, abort: name === "rebase" ? 1 : undefined });
@@ -533,21 +538,138 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     }
   }, TIMEOUT_MS);
 
+  // main: base, then a change of f.txt and old.txt renamed to new.txt. Each branch: a change of f.txt that conflicts, the change that the branch names, then z.txt.
+  // `stop-*`: the conflicting commit makes the change itself.
+  const WAYS = ["case", "folder", "renamed"] as const;
+  function wayTemplate(h: GitHost): string {
+    const repo = `${h.root}/ways`;
+    const git = (...args: string[]) => gitRun(h, repo, args, { env: INTEGRATE_ENV });
+    gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
+    for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) git("config", key, value);
+    const lines = "1\n2\n3\n4\n5\n6\n";
+    for (const [path, text] of [["f.txt", "base\n"], ["keep.txt", "keep\n"], ["d/a.txt", "a\n"], ["file", "file\n"], ["old.txt", lines]] as const) h.write(`${repo}/${path}`, text);
+    git("add", ".");
+    git("commit", "-q", "-m", "base");
+    const change: Record<string, () => void> = {
+      case: () => git("mv", "keep.txt", "KEEP.txt"),
+      folder: () => (git("rm", "-r", "-q", "d"), h.write(`${repo}/d`, "now a file\n")),
+      renamed: () => h.write(`${repo}/old.txt`, `${lines}7\n`),
+      "stop-case": () => git("mv", "keep.txt", "KEEP.txt"),
+      "stop-folder": () => (git("rm", "-q", "file"), h.write(`${repo}/file/x.txt`, "x\n")),
+    };
+    for (const [name, make] of Object.entries(change)) {
+      git("checkout", "-q", "-b", name, "main");
+      h.write(`${repo}/f.txt`, "side\n");
+      if (!name.startsWith("stop-")) git("commit", "-q", "-a", "-m", "conflict");
+      make();
+      git("add", ".");
+      git("commit", "-q", "-m", name);
+      h.write(`${repo}/z.txt`, "z\n");
+      git("add", ".");
+      git("commit", "-q", "-m", "z");
+    }
+    git("checkout", "-q", "main");
+    h.write(`${repo}/f.txt`, "main\n");
+    git("mv", "old.txt", "new.txt");
+    git("commit", "-q", "-a", "-m", "main");
+    return repo;
+  }
+  const planFacts = (plan: { ignoredReplaced?: number; laterUnchecked?: true }) => ({ ignored: plan.ignoredReplaced, unchecked: plan.laterUnchecked });
+  const NONE = { ignored: undefined, unchecked: undefined };
+
+  caseTest(TASK, "010 FR-043: Skip and Continue never refuse for an untracked file of a later commit, and a case change, a folder that becomes a file, and a renamed file give no false count", SHELL, async () => {
+    const h = hostFor("t035-later-ways");
+    const template = wayTemplate(h);
+    for (const kind of ["pick", "rebase"]) {
+      for (const name of WAYS) {
+        for (const action of ["skip", "continue"] as const) {
+          const at = { kind, name, action };
+          const repo = copyOf(h, template);
+          gitRun(h, repo, kind === "pick" ? ["cherry-pick", `main..${name}`] : ["rebase", "main", name], { allowExit: [1], env: INTEGRATE_ENV });
+          expect({ ...at, unmerged: unmergedPaths(h, repo) }).toEqual({ ...at, unmerged: ["f.txt"] });
+          if (name === "renamed") h.write(`${repo}/old.txt`, "mine\n");
+          if (action === "continue") {
+            h.write(`${repo}/f.txt`, "resolved\n");
+            gitRun(h, repo, ["add", "--", "f.txt"]);
+          }
+          await withSync(`t035-later-ways-${kind}-${name}-${action}`, async (service) => {
+            const r = await approved(service, repo);
+            h.write(`${repo}/.git/info/exclude`, "keep.txt\nKEEP.txt\nd\nold.txt\n");
+            // Git writes old.txt only after a conflict with the rename, and no read of the commit alone shows this.
+            expect({ ...at, ...planFacts(await reviewPlan(service, r, action)) }).toEqual({ ...at, ...NONE, ...(name === "renamed" ? { unchecked: true } : {}) } as object as never);
+            h.write(`${repo}/.git/info/exclude`, "");
+            const review = await reviewed(service, r, { action });
+            expect({ ...at, ...planFacts(review.plan as object) }).toEqual({ ...at, ...NONE });
+            expect({ ...at, ...outcome(await service.response(sendSync(service, r, review.syncReviewToken))) }).toEqual({ ...at, ...SUCCEEDED });
+          });
+          if (name === "renamed") expect({ ...at, old: h.read(`${repo}/old.txt`)?.toString(), new: h.read(`${repo}/new.txt`)?.toString().endsWith("7\n") }).toEqual({ ...at, old: "mine\n", new: true });
+        }
+      }
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "010 FR-043: the reset of Skip and Abort refuses no tracked file whose stopped commit changed the case or the kind", SHELL, async () => {
+    const h = hostFor("t035-stop-ways");
+    const template = wayTemplate(h);
+    for (const kind of ["pick", "rebase"]) {
+      for (const name of ["stop-case", "stop-folder"]) {
+        for (const action of ["skip", "abort"] as const) {
+          const at = { kind, name, action };
+          const repo = copyOf(h, template);
+          gitRun(h, repo, kind === "pick" ? ["cherry-pick", `main..${name}`] : ["rebase", "main", name], { allowExit: [1], env: INTEGRATE_ENV });
+          await withSync(`t035-stop-ways-${kind}-${name}-${action}`, async (service) => {
+            const r = await approved(service, repo);
+            const review = await reviewed(service, r, { action });
+            expect({ ...at, ...planFacts(review.plan as object) }).toEqual({ ...at, ...NONE });
+            expect({ ...at, ...outcome(await service.response(sendSync(service, r, review.syncReviewToken))) }).toEqual({ ...at, ...SUCCEEDED });
+          });
+        }
+      }
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "010 FR-043: the review of one pick, and of the first and the last of several, refuses only an untracked file that Git refuses", SHELL, async () => {
+    const h = hostFor("t035-pick-ways");
+    const template = wayTemplate(h);
+    for (const name of WAYS) {
+      const [change, z] = [`${name}~1`, name].map((rev) => gitOut(h, template, ["rev-parse", rev]).trim()) as [string, string];
+      const first = gitOut(h, template, ["rev-parse", "case"]).trim();
+      const other = name === "case" ? gitOut(h, template, ["rev-parse", "folder"]).trim() : first;
+      for (const [place, commits] of [["one", [change]], ["first", [change, z]], ["last", [other, change]]] as const) {
+        const at = { name, place };
+        const repo = copyOf(h, template);
+        if (name === "renamed") h.write(`${repo}/old.txt`, "mine\n");
+        await withSync(`t035-pick-ways-${name}-${place}`, async (service) => {
+          const r = await approved(service, repo);
+          const reviewPick = () => service.request<{ workbenchToken: string; plan: { ignoredReplaced?: number } }>("reviewWorkbench", { action: "cherry-pick", commits, mainline: null, recordOrigin: false }, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
+          h.write(`${repo}/.git/info/exclude`, "keep.txt\nKEEP.txt\nd\nold.txt\n");
+          const hidden = await reviewPick();
+          // The plan of several commits has no field for a path that Git may not write, so it counts old.txt of a later commit.
+          expect({ ...at, ...outcome(hidden), ignored: hidden.result!.plan?.ignoredReplaced }).toEqual({ ...at, ...SUCCEEDED, ignored: name === "renamed" && place === "last" ? 1 : undefined });
+          h.write(`${repo}/.git/info/exclude`, "");
+          const shown = await reviewPick();
+          expect({ ...at, ...outcome(shown), result: shown.state === "succeeded" ? null : shown.result }).toEqual({ ...at, ...SUCCEEDED, result: null });
+          expect({ ...at, ...outcome(await service.response(service.send("runWorkbench", { workbenchToken: shown.result!.workbenchToken, start: true }, { repositoryId: r.repositoryId }))) }).toEqual({ ...at, ...SUCCEEDED });
+        });
+        if (name === "renamed") expect({ ...at, old: h.read(`${repo}/old.txt`)?.toString() }).toEqual({ ...at, old: "mine\n" });
+      }
+    }
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "010 FR-044: Skip and Continue count the ignored files of later steps, or say that the steps are not checked", SHELL, async () => {
     const h = hostFor("t035-unchecked");
     const UNCHECKED = { ignored: undefined, unchecked: true };
-    const CLEAR = { ignored: undefined, unchecked: undefined };
     const stops: [string, (f: Fixture, merge: string) => string[], object][] = [
       // The sequencer records the mainline, so the merge gives its exact files.
       ["mainline", (f, merge) => ["cherry-pick", "-m", "1", f.side[1]!, merge], { ignored: 1, unchecked: undefined }],
       // Without a mainline, Git stops at the merge and writes no file.
-      ["no-mainline", (f, merge) => ["cherry-pick", f.side[1]!, merge], CLEAR],
+      ["no-mainline", (f, merge) => ["cherry-pick", f.side[1]!, merge], NONE],
       ["pick-option", (f, merge) => ["cherry-pick", "-m", "1", "-X", "patience", f.side[1]!, merge], { ignored: 1, unchecked: true }],
       ["rebase-merges", () => ["rebase", "--rebase-merges", "main", "side"], { ignored: 1, unchecked: true }],
       ["rebase-option", () => ["rebase", "-X", "patience", "main", "side~1"], UNCHECKED],
       ["apply", (_, merge) => ["rebase", "--apply", "main", `${merge}^2`], UNCHECKED],
       // No patch is left.
-      ["apply-last", (f) => ["rebase", "--apply", "main", f.side[1]!], CLEAR],
+      ["apply-last", (f) => ["rebase", "--apply", "main", f.side[1]!], NONE],
     ];
     for (const [name, stop, facts] of stops) {
       const f = build(h, name);
@@ -575,8 +697,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
         expect((await factsOf("continue")) as object).toEqual({ name, action: "continue", ...facts } as object);
         if (name !== "mainline") return;
         h.write(`${f.repo}/.git/info/exclude`, "");
-        const refusal = await reviewSync(service, r, { action: "continue" });
-        expect({ ...outcome(refusal), result: refusal.result as unknown }).toEqual({ state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: ["topic.txt"], more: 0 } });
+        expect(planFacts(await reviewPlan(service, r, "continue"))).toEqual(NONE);
       });
     }
   }, TIMEOUT_MS);

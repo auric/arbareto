@@ -51,7 +51,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
   5. The mainline rule (`mainline-needed`, `not-merge`, `INVALID_REQUEST`).
   6. Cherry-pick only: `merge-base --is-ancestor <oid> HEAD`. 0 gives `already-on-branch`. 1 passes. Another exit gives `GIT_FAILED`.
   7. `trackedChanges()` (`dirty-tree`).
-  8. Amended (2026-12-22, 017 T035 to T038): the in-the-way check of Reset Hard for the paths that the commit or the revert writes (`limit`, `UNTRACKED_IN_WAY`). The plan holds `ignoredReplaced`, 1 or more, only when Git replaces ignored files.
+  8. Amended (2026-12-22, 017 T035 to T038): the in-the-way check of Reset Hard for the paths that the first commit or the revert writes (`limit`, `UNTRACKED_IN_WAY`). A tracked file that differs only in case, and a folder without untracked files, are not in the way. The plan holds `ignoredReplaced`, 1 or more, only when Git replaces ignored files.
 - Plans: `ResetPlan`, `CreateTagPlan`, `CherryPickPlan`, and `RevertCommitPlan` (data-model §3).
 
 ### `runWorkbench` (004 Δ3)

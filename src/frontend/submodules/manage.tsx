@@ -4,25 +4,26 @@
 import { useRef, useState } from "react";
 import type { SubmoduleManageReason, SubmoduleSyncRow } from "../../contracts/submodules";
 import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
+import { RUNNING_REASON } from "../components/running-tooltip";
 import { isObject } from "../lib/utils";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { AddSubmodulePanel, type AddPhase, type AddRefusal, type AddRequest } from "./AddSubmodulePanel";
-import { addOutcome, initOutcome, refusalLine, removeOutcome, syncOutcome, type ManageLine } from "./lines";
-import { InitConfirm, RemoveConfirm, SyncConfirm, type InitPlan, type RemovePlan } from "./SubmoduleConfirm";
+import { addOutcome, initOutcome, leftoversOutcome, leftoversRefusal, refusalLine, removeOutcome, syncOutcome, type LeftoversTarget, type ManageLine } from "./lines";
+import { InitConfirm, LeftoversConfirm, RemoveConfirm, SyncConfirm, type InitPlan, type LeftoversPlan, type RemovePlan } from "./SubmoduleConfirm";
 import { fieldOf, S } from "./texts";
 
-// Feature 025 plan.md D2 to D6 and "UI states": each action reviews, shows its confirmation, runs one token, and gives a line in the group.
+// Feature 025 plan.md D2 to D7 and "UI states": each action reviews, shows its confirmation, runs one token, and gives a line in the group.
 
 type Bridge = Pick<ReturnType<typeof createBridge>, "reviewWorkbench" | "runWorkbench">;
 type Target = { repositoryId: string; repositoryGeneration: number };
 type Payload = Parameters<Bridge["reviewWorkbench"]>[1];
-type RunAction = "submodule-add" | "submodule-sync" | "submodule-init" | "submodule-remove";
+type RunAction = "submodule-add" | "submodule-sync" | "submodule-init" | "submodule-remove" | "submodule-leftovers";
 /** `name` is the `.gitmodules` name of the list row, or null for a row with no plan row. */
 export type ManageRow = { path: string; name: string | null };
 
 /** The close prompt names of `close.rs` (plan.md "Texts" `closeNames`). */
-const NAMES: Record<RunAction, string> = { "submodule-add": "Add submodule", "submodule-sync": "Synchronize submodule URLs", "submodule-init": "Initialize submodule", "submodule-remove": "Remove submodule" };
+const NAMES: Record<RunAction, string> = { "submodule-add": "Add submodule", "submodule-sync": "Synchronize submodule URLs", "submodule-init": "Initialize submodule", "submodule-remove": "Remove submodule", "submodule-leftovers": "Remove leftovers" };
 
 export type SubmoduleManageOptions = {
   bridge: Bridge;
@@ -44,7 +45,8 @@ export type SubmoduleManageOptions = {
 type Overlay =
   | { kind: "remove"; row: ManageRow; plan: RemovePlan; token: string }
   | { kind: "sync"; path: string | null; rows: SubmoduleSyncRow[]; token: string }
-  | { kind: "init"; row: ManageRow; plan: InitPlan; token: string };
+  | { kind: "init"; row: ManageRow; plan: InitPlan; token: string }
+  | { kind: "leftovers"; target: LeftoversTarget; plan: LeftoversPlan; token: string };
 
 const reviewedOf = (response: BridgeResponse): { token: string; plan: Record<string, unknown> } | null => {
   const r = isObject(response.result) ? response.result : {};
@@ -131,7 +133,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
       reviewed.token,
       "submodule-add",
       () => S.adding(request.path),
-      (r) => addOutcome(request.path, stored, r),
+      (r) => addOutcome(request.path, stored, r, reviewed.token),
       (event) => {
         const percent = counter(event, "percent");
         if (percent !== undefined) setAdd((a) => (a === null ? a : { ...a, phase: runningPhase(percent) }));
@@ -140,6 +142,17 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
     const added = done !== null && isObject(done.result) && done.result.added === true;
     // Plan.md "UI states": a done add closes the panel. A failed or cancelled add keeps the fields.
     setAdd((a) => (a === null || added ? null : { ...a, phase: { kind: "idle" } }));
+  }
+
+  // ---- Remove leftovers (plan.md D7, board M7) ----
+
+  async function startLeftovers(leftovers: LeftoversTarget) {
+    if (running || blockedReason !== null) return;
+    const response = await review({ action: "submodule-leftovers", addReviewToken: leftovers.token });
+    if (response === null) return;
+    const reviewed = reviewedOf(response);
+    if (reviewed === null || !Array.isArray(reviewed.plan.folders)) return setLines([leftoversRefusal(leftovers, response)]);
+    setOverlay({ kind: "leftovers", target: leftovers, plan: reviewed.plan as LeftoversPlan, token: reviewed.token });
   }
 
   // ---- Remove (plan.md D4, boards M4 and M5) ----
@@ -181,7 +194,8 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
 
   function confirm(o: Overlay) {
     setOverlay(null);
-    if (o.kind === "init") void run(o.token, "submodule-init", () => S.initializing(o.row.path), (r) => initOutcome(o.row.path, r));
+    if (o.kind === "leftovers") void run(o.token, "submodule-leftovers", () => S.leftoversRunning, (r) => leftoversOutcome(o.target, r, o.plan.wsl));
+    else if (o.kind === "init") void run(o.token, "submodule-init", () => S.initializing(o.row.path), (r) => initOutcome(o.row.path, r));
     else if (o.kind === "remove") {
       const path = o.row.path;
       void run(o.token, "submodule-remove", (event) => {
@@ -197,7 +211,9 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
       <AddSubmodulePanel phase={add.phase} refusal={add.refusal} blockedReason={blockedReason} running={running && add.phase.kind === "idle"} opener={add.opener} onSubmit={(r) => void submitAdd(r)} onStop={onCancel} onClose={() => setAdd(null)} />
     );
   const overlays =
-    overlay === null ? null : overlay.kind === "remove" ? (
+    overlay === null ? null : overlay.kind === "leftovers" ? (
+      <LeftoversConfirm plan={overlay.plan} onConfirm={() => confirm(overlay)} onCancel={() => setOverlay(null)} />
+    ) : overlay.kind === "remove" ? (
       <RemoveConfirm path={overlay.row.path} plan={overlay.plan} onConfirm={() => confirm(overlay)} onCancel={() => setOverlay(null)} />
     ) : overlay.kind === "init" ? (
       <InitConfirm path={overlay.row.path} plan={overlay.plan} onConfirm={() => confirm(overlay)} onCancel={() => setOverlay(null)} />
@@ -207,7 +223,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
   return {
     addPanel,
     overlays,
-    lines,
+    lines: lines.map((line) => (line.leftovers === undefined ? line : { ...line, action: { label: S.leftoversMenu, reason: running ? RUNNING_REASON : blockedReason, onRun: () => void startLeftovers(line.leftovers!) } })),
     startAdd,
     closeAdd: () => setAdd(null),
     startRemove: (row: ManageRow) => void startRemove(row),

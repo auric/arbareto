@@ -56,9 +56,10 @@ describe("T023 Remove success", () => {
     const w = world("f025-remove-ok");
     const storedBefore = bytesBelow(stored(w));
     await withWorld(w, "f025-remove-ok", async (service, r) => {
-      const plan = (await reviewed(service, r, REMOVE)).plan as { row: Record<string, unknown>; steps: number[]; ignored: unknown; programs: unknown[] };
-      expect({ steps: plan.steps, ignored: plan.ignored, programs: plan.programs, checkedOut: plan.row.checkedOut, stored: plan.row.storedRepository }).toEqual({
+      const plan = (await reviewed(service, r, REMOVE)).plan as { row: Record<string, unknown>; steps: number[]; section: boolean; ignored: unknown; programs: unknown[] };
+      expect({ steps: plan.steps, section: plan.section, ignored: plan.ignored, programs: plan.programs, checkedOut: plan.row.checkedOut, stored: plan.row.storedRepository }).toEqual({
         steps: [1, 2, 3],
+        section: true,
         ignored: { count: 0, paths: [] },
         programs: [],
         checkedOut: true,

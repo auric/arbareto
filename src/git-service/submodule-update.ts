@@ -257,6 +257,35 @@ export interface SubmoduleUpdaterOptions {
   updateLanes?: number;
 }
 
+// Contract §12 "Trust": the run confirmation names the worktree of each program row and each kept Git directory without a row.
+// Contract §6: a trust frame names native paths, so a WSL path goes in its UNC form.
+export async function confirmPrograms(runner: Pick<GitRunner, "trust">, w: Workspace, installation: ReadInstallation, read: Observed, action: "submodule-update" | "submodule-remove" | "submodule-sync"): Promise<"approved" | "declined" | { code: ErrorCode }> {
+  const forms = pathForms(w, installation);
+  const worktreeOf = new Map(read.rows.map((p) => [p.row.rowId, p.worktree]));
+  const paths = new Set<string>();
+  for (const e of read.programs) {
+    const path = forms.native("rowId" in e.program ? worktreeOf.get(e.program.rowId)! : e.program.gitDirectory);
+    // The review and the preflight refuse such a row or Git directory with reason `path` (contract §11 "Paths and file access").
+    if (path === null) return { code: "UNSUPPORTED_SUBMODULE" };
+    paths.add(path);
+  }
+  let reply;
+  try {
+    reply = await runner.trust({
+      type: "confirmRun",
+      action,
+      worktreeRoot: w.worktreeRoot,
+      submodulePaths: [...paths],
+      programCount: read.programs.length,
+      uncheckedCount: read.programs.filter((e) => e.program.digest === "unchecked").length,
+    });
+  } catch (error) {
+    if (error instanceof RunnerRefusal) return { code: error.code };
+    throw error;
+  }
+  return "result" in reply ? reply.result : { code: "INVALID_REQUEST" };
+}
+
 export function createSubmoduleUpdater(o: SubmoduleUpdaterOptions) {
   const { registry, approvals } = o;
   // Contract §5 and §8: the plan rows and the rows that the run adds, until a known outcome.
@@ -294,35 +323,6 @@ export function createSubmoduleUpdater(o: SubmoduleUpdaterOptions) {
     if (!("value" in read)) return read;
     if (bound === null || bound.binding.review !== a.approval.binding.review || bound.binding.programs !== a.approval.binding.programs) return { code: "STALE_REVIEW" };
     return { observer, read: read.value, head: captured };
-  }
-
-  // Contract §12 "Trust": the run confirmation names the worktree of each program row and each kept Git directory without a row.
-  // Contract §6: a trust frame names native paths, so a WSL path goes in its UNC form.
-  async function confirmRun(w: Workspace, installation: ReadInstallation, read: Observed): Promise<"approved" | "declined" | Refused> {
-    const forms = pathForms(w, installation);
-    const worktreeOf = new Map(read.rows.map((p) => [p.row.rowId, p.worktree]));
-    const paths = new Set<string>();
-    for (const e of read.programs) {
-      const path = forms.native("rowId" in e.program ? worktreeOf.get(e.program.rowId)! : e.program.gitDirectory);
-      // The review and the preflight refuse such a row or Git directory with reason `path` (contract §11 "Paths and file access").
-      if (path === null) return { code: "UNSUPPORTED_SUBMODULE" };
-      paths.add(path);
-    }
-    let reply;
-    try {
-      reply = await o.runner.trust({
-        type: "confirmRun",
-        action: "submodule-update",
-        worktreeRoot: w.worktreeRoot,
-        submodulePaths: [...paths],
-        programCount: read.programs.length,
-        uncheckedCount: read.programs.filter((e) => e.program.digest === "unchecked").length,
-      });
-    } catch (error) {
-      if (error instanceof RunnerRefusal) return { code: error.code };
-      throw error;
-    }
-    return "result" in reply ? reply.result : { code: "INVALID_REQUEST" };
   }
 
   // Data-model §9: the retained plan holds each plan row with its preflight baseline (contract §12 "Reconciliation and outcome").
@@ -796,7 +796,7 @@ export function createSubmoduleUpdater(o: SubmoduleUpdaterOptions) {
       }
       if (pre.read.programs.length > 0) {
         registry.progress(operationId, "submodule-confirmation");
-        const reply = await confirmRun(w, installation, pre.read);
+        const reply = await confirmPrograms(o.runner, w, installation, pre.read, "submodule-update");
         if (signal.aborted) return refuse({ stop: "canceled" });
         if (typeof reply !== "string") return refuse(reply);
         if (reply === "declined") {

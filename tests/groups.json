@@ -471,6 +471,7 @@
     "tests/git/submodule-add-trust.test.ts",
     "tests/git/submodule-add.test.ts",
     "tests/git/submodule-init.test.ts",
+    "tests/git/submodule-leftovers.test.ts",
     "tests/git/submodule-manage-facts-remove.test.ts",
     "tests/git/submodule-manage-facts-sync.test.ts",
     "tests/git/submodule-manage-facts.test.ts",

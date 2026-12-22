@@ -18,13 +18,13 @@ All values come from Git reads or OS facts (research.md). Paths are worktree-rel
 
 - Input: `url` (1 to 2,048 bytes), `path`, `branch` (optional).
 - Bound facts: `.gitmodules` porcelain v2 record (or none), the index records at or below the path (none), the folder state (`absent`; any entry refuses `folder-exists`), the stored repository state (`absent`), the trust digest.
-- Plan: `relativeUrl` (boolean), `recordedAbsent`: the subset of `folder` and `storedRepository` that was absent. D7 uses it.
+- Plan: `relativeUrl` (boolean), `recordedAbsent`: always `folder` and `stored-repository`, because the review refuses when one of them exists. Amended (2026-12-22, T020).
 - Result: `parts` found by the fresh read: `storedRepository`, `folder`, `modulesSection`, `indexEntry`, `settingsSection`; `exitCode`; `outputTail`.
 
 ## 3. RemovePlan (`submodule-remove`)
 
 - Bound facts: SubmoduleRowFacts, the submodule HEAD, the status digest, the ignored-file list digest, the `.gitmodules` record, the parent record of the path.
-- Plan: `ignored` (count and the first 20 paths in tree order), `storedRepository`, `programs` (001 FR-050 list), `steps` (1 to 3, step 1 only when `checkedOut`).
+- Plan: `ignored` (count and the first 20 paths in tree order), `storedRepository`, `programs` (001 FR-050 list), `steps` (1 to 3, step 1 only when `checkedOut`), `section` (boolean: the repository settings hold the section, so step 3 has work). Amended (2026-12-22, T050).
 - Refusal reasons: `gitmodules-changed`, `staged`, `moved`, `local-changes`, `unpushed` (with `count`), `no-entry`, `nested`, `git-directory`, `gitdir-config`, `limit` (a read above the 001 output bound).
 - Result: per step `{ step, state: done | not-done | unknown, exitCode?, outputTail?, command? }`.
 
@@ -43,12 +43,12 @@ All values come from Git reads or OS facts (research.md). Paths are worktree-rel
 
 ## 6. LeftoversPlan (`submodule-leftovers`)
 
-- Bound to the Add review token and its `recordedAbsent`.
-- Folders: `{ kind: folder | stored-repository, path, fileCount, identity }`. Only folders that the Add review recorded absent and a fresh `lstat` finds.
-- Result: the 005 per-item delete report.
+- Bound to the Add review token and to the state that the service recorded at the end of the failed Add (plan.md D7). Bound facts: the full state. Any difference refuses `STALE_SELECTION`. Amended (2026-12-22, T020).
+- Plan: `{ folders: { kind: folder | stored-repository, path, fileCount }[], wsl }`. The identities stay in the service. Amended (2026-12-22, T020).
+- Result: `{ folders: { kind, path, removed }[], files: { outcome, count }[], parts: { modulesSection, indexEntry, settingsSection } }`. `outcome` has the values of 005 data-model §5. Amended (2026-12-22, T020).
 
 ## State transitions
 
-- Add: absent → (run) → added (staged) | failed with parts → (leftovers) → folders removed, other parts named.
+- Add: absent → (run) → added (staged) | failed with parts → (leftovers, only in the recorded state) → folders removed, other parts named. Amended (2026-12-22, T020).
 - Remove: committed and clean → step 1 → step 2 → step 3 → removed (staged). Each arrow can stop; the result shows the step states.
 - Initialize: inactive → active (not checked out). Update then checks it out.

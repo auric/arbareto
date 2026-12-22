@@ -617,6 +617,7 @@ export const ProcessRequest = z.xor([
   ),
   named("SaveClose", z.strictObject({ type: z.literal("saveClose"), ...call, operationId: Identifier, end: z.enum(["done", "cancel"]) })),
   // Feature 005 contract Δ6. The shell checks each path against the worktree root with `file_facts::below`.
+  // Feature 025 contract Δ6: `tree` names one reviewed folder and its identity. Only a `started` `submodule-leftovers` marker takes it, and that marker needs it.
   named(
     "FileDelete",
     z
@@ -629,6 +630,7 @@ export const ProcessRequest = z.xor([
         entries: z.array(z.strictObject({ path: ChannelPath, expected: DeleteExpected }).meta({ title: "FileDeleteEntry" })).max(FILE_FACT_ENTRIES),
         // Deepest first.
         folders: z.array(ChannelPath).max(FILE_FACT_ENTRIES),
+        tree: z.strictObject({ root: z.enum(["worktree", "gitDirectory"]), path: ChannelPath, identity: PhysicalIdentity }).meta({ title: "FileDeleteTree" }).optional(),
       })
       .refine((r) => Array.isArray(r.entries) && Array.isArray(r.folders) && r.entries.length + r.folders.length > 0),
   ),

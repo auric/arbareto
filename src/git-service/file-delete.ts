@@ -9,7 +9,7 @@ import type { ErrorCode } from "../contracts/errors";
 import { FILE_FACT_COMPONENT_UNITS, FILE_FACT_ENTRIES, GIT_PROCESS_DEADLINE_MS, MULTI_FILE_ACTION_FILES, MULTI_FILE_STEP_MS_PER_FILE, REGISTERED_DEADLINE_CAP_MS } from "../contracts/limits";
 import { isWindows, NATIVE } from "../contracts/native-path";
 import { compareKeys, treeKey } from "../contracts/tree-order";
-import { RunnerRefusal, type DeleteEntryReply, type DeleteFolderReply, type FileDeleteExpected, type FileDeleteReply, type FileFact, type WalkStop } from "./git-runner";
+import { RunnerRefusal, type DeleteEntryReply, type DeleteFolderReply, type FileDeleteExpected, type FileDeleteReply, type FileDeleteRequest, type FileFact, type WalkStop } from "./git-runner";
 import { contextOf, strictUtf8 } from "./read-steps";
 import { unavailable } from "./ref-facts";
 import type { Workspace } from "./registration";
@@ -44,7 +44,7 @@ const SLASH = 0x2f;
 // Contract Δ5 "Delete confirmation paths".
 const CONFIRMATION_PATHS = 20;
 // Plan.md D6 `long-path`: `MAX_PATH` of the Shell parse (Microsoft Learn "Maximum Path Length Limitation"; src-tauri/src/file_delete.rs `MAX_PATH`).
-const MAX_PATH = 260;
+export const MAX_PATH = 260;
 const bytesOf = (base64: string) => new Uint8Array(Buffer.from(base64, "base64"));
 const isStop = (value: object): value is WalkStop => "stop" in value;
 const under = (names: readonly string[], top: readonly string[]) => names.length >= top.length && top.every((name, i) => names[i] === name);
@@ -66,14 +66,14 @@ function namesOf(path: Uint8Array): string[] | null {
 const nativePath = (w: Workspace, names: readonly string[]) => NATIVE.path.join(w.worktreeRoot, ...names);
 
 // Contract §6 "File facts" in frames of 64 entries. A file that the frame total left without a digest (`total-bytes`) goes again in a later frame.
-async function factsOf(ctx: WorkbenchContext, paths: readonly string[][], digest: boolean): Promise<Facts> {
+export async function factsOf(ctx: WorkbenchContext, paths: readonly string[][], digest: boolean, root: "worktreeRoot" | "gitDirectory" = "worktreeRoot"): Promise<Facts> {
   const facts: FileFact[] = [];
   let pending = paths.map((_, i) => i);
   while (pending.length > 0) {
     const frame = pending.slice(0, FILE_FACT_ENTRIES);
     let reply: FileFact[] | WalkStop;
     try {
-      reply = await ctx.runner.fileFacts({ operationId: ctx.operationId, ...contextOf(ctx.workspace), digest, files: frame.map((i) => ({ root: "worktreeRoot", path: paths[i]! })) }, ctx.signal);
+      reply = await ctx.runner.fileFacts({ operationId: ctx.operationId, ...contextOf(ctx.workspace), digest, files: frame.map((i) => ({ root, path: paths[i]! })) }, ctx.signal);
     } catch (error) {
       if (error instanceof RunnerRefusal) return { code: error.code };
       throw error;
@@ -88,7 +88,7 @@ async function factsOf(ctx: WorkbenchContext, paths: readonly string[][], digest
 }
 
 // Plan.md D6 "Review reads": the fact that the run binds. A folder, a special file, an absent path, or a link on the way shows that the status read no longer holds.
-function expectedOf(fact: FileFact, components: number): FileDeleteExpected | "stale" | "unreadable" {
+export function expectedOf(fact: FileFact, components: number): FileDeleteExpected | "stale" | "unreadable" {
   if (fact.kind === "error") return "unreadable";
   if (fact.kind === "file") return { kind: "file", size: fact.size, lastWrite: fact.lastWrite, ...(fact.digest === undefined ? {} : { digest: fact.digest }) };
   if (fact.kind === "link" && fact.component === components) return { kind: "link", tag: fact.tag, ...(fact.target === undefined ? {} : { target: fact.target }) };
@@ -183,7 +183,7 @@ async function observeDelete(ctx: WorkbenchContext, p: Payload): Promise<Observa
 }
 
 // Plan.md D6 "Outcome per file": the reply, then the fresh fact. `stopped`, `interrupted`, and no reply give `stopped` for a present file.
-function fileOutcome(entryId: string, reply: DeleteEntryReply | null, present: boolean): FileOutcome {
+export function fileOutcome(entryId: string, reply: DeleteEntryReply | null, present: boolean): FileOutcome {
   const at = (outcome: FileOutcome["outcome"], extra: Partial<FileOutcome> = {}): FileOutcome => ({ entryId, outcome, ...extra });
   if (!present) return reply?.result === "recycled" ? at("recycled", { recycledPath: reply.recycledPath }) : reply?.result === "deleted" ? at("deleted") : at("absent");
   if (reply === null || reply.result === "stopped") return at("stopped");
@@ -200,15 +200,28 @@ function folderOutcome(names: readonly string[], reply: DeleteFolderReply | null
   return { pathBytes, outcome: reply?.result === "not-regular" ? "not-regular" : "kept" };
 }
 
-async function runDelete(r: WorkbenchRun, _p: Payload, bound: DeleteBound): Promise<void> {
-  const { ctx, q } = r;
-  const w = ctx.workspace;
-  const names = bound.entries.map((e) => namesOf(bytesOf(e.pathBytes))!);
-  const replies: (DeleteEntryReply | null)[] = bound.entries.map(() => null);
+export interface DeleteOrder {
+  mode: FileDeleteRequest["mode"];
+  // The components of each path below the root that `native` joins.
+  entries: { names: string[]; expected: FileDeleteExpected }[];
+  // Deepest first.
+  folders: string[][];
+  native(names: readonly string[]): string;
+  // Feature 025 contract Δ6: the reviewed folder that holds every item.
+  tree?: FileDeleteRequest["tree"];
+  // The files that earlier orders of the run sent, and the files of the whole run.
+  sent?: number;
+  fileCount?: number;
+}
+
+// Plan.md D6 steps 3 and 4: the files in requests of 64, then the folders deepest first. `refused` holds the last shell refusal.
+export async function sendDelete(r: WorkbenchRun, o: DeleteOrder) {
+  const { ctx } = r;
+  const replies: (DeleteEntryReply | null)[] = o.entries.map(() => null);
   const folderReplies = new Map<string, DeleteFolderReply>();
   // A WSL `interrupted` reply: the process changed files inside its walk, so the process-end fact comes before the fresh facts (contract §11).
   const ends: StepEnd[] = [];
-  let refused: ErrorCode | null = null;
+  let refused = null as ErrorCode | null;
   let deadline = false;
   // One request with the contract Δ3 deadline. The shell replies once, also after `cancel`. Null: no reply, or a request that the shell refused.
   const send = async (entries: number[], folders: string[][]): Promise<Extract<FileDeleteReply, { entries: unknown }> | null> => {
@@ -217,7 +230,7 @@ async function runDelete(r: WorkbenchRun, _p: Payload, bound: DeleteBound): Prom
     let reply: FileDeleteReply | WalkStop;
     try {
       reply = await ctx.runner.fileDelete(
-        { operationId: ctx.operationId, repositoryId: w.repositoryId, mode: bound.mode, entries: entries.map((i) => ({ path: nativePath(w, names[i]!), expected: bound.entries[i]!.expected })), folders: folders.map((f) => nativePath(w, f)) },
+        { operationId: ctx.operationId, repositoryId: ctx.workspace.repositoryId, mode: o.mode, entries: entries.map((i) => ({ path: o.native(o.entries[i]!.names), expected: o.entries[i]!.expected })), folders: folders.map((f) => o.native(f)), ...(o.tree === undefined ? {} : { tree: o.tree }) },
         signal,
       );
     } catch (error) {
@@ -231,23 +244,32 @@ async function runDelete(r: WorkbenchRun, _p: Payload, bound: DeleteBound): Prom
     deadline ||= timeout.aborted;
     return null;
   };
-  r.progress("delete-files", { fileIndex: 0, fileCount: bound.entries.length });
+  const sent = o.sent ?? 0;
+  const fileCount = o.fileCount ?? o.entries.length;
+  r.progress("delete-files", { fileIndex: sent, fileCount });
   let ended = false;
-  for (let start = 0; start < bound.entries.length && !ended && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
-    const batch = bound.entries.slice(start, start + FILE_FACT_ENTRIES).map((_, i) => start + i);
+  for (let start = 0; start < o.entries.length && !ended && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
+    const batch = o.entries.slice(start, start + FILE_FACT_ENTRIES).map((_, i) => start + i);
     const reply = await send(batch, []);
     if (reply === null) ended = true;
     else batch.forEach((i, at) => (replies[i] = reply.entries[at]!));
-    r.progress("delete-files", { fileIndex: start + batch.length, fileCount: bound.entries.length });
+    r.progress("delete-files", { fileIndex: sent + start + batch.length, fileCount });
   }
-  if (!ended && bound.folders.length > 0) {
-    for (const request of folderRequests(bound.folders, bound.folders.at(-1)!)) {
+  if (!ended && o.folders.length > 0) {
+    for (const request of folderRequests(o.folders, o.folders.at(-1)!)) {
       if (ctx.signal.aborted) break;
       const reply = await send([], request);
       if (reply === null) break;
       request.forEach((folder, i) => folderReplies.set(folder.join("/"), reply.folders[i]!));
     }
   }
+  return { replies, folderReplies, ends, refused, deadline };
+}
+
+async function runDelete(r: WorkbenchRun, _p: Payload, bound: DeleteBound): Promise<void> {
+  const { ctx, q } = r;
+  const names = bound.entries.map((e) => namesOf(bytesOf(e.pathBytes))!);
+  const { replies, folderReplies, ends, refused, deadline } = await sendDelete(r, { mode: bound.mode, entries: bound.entries.map((e, i) => ({ names: names[i]!, expected: e.expected })), folders: bound.folders, native: (path) => nativePath(ctx.workspace, path) });
   const settled = await r.reconcile(ends);
   const result = { action: "delete" };
   if (settled === null) return r.unknown({ code: "GIT_FAILED" }, result);

@@ -6,7 +6,8 @@
 // - `SubmodulesGroup` takes `manage: { onAdd, onSync, onRemove, lines }`. The header holds the Add submodule icon button beside Update submodules.
 // - `RepositoryMenu` takes `onAddSubmodule` and `onSyncSubmodules`. Both items follow Update submodules and share its reason.
 // - `AddSubmodulePanel` ({ phase, refusal, blockedReason, running, opener, onSubmit, onStop, onClose }) is the docked Add panel.
-// - `addOutcome(path, storedRepository, response)` in `lines.tsx` gives the group line after an add. `ManageLineView` shows it.
+// - `addOutcome(path, storedRepository, response, token)` in `lines.tsx` gives the group line after an add. `ManageLineView` shows it.
+// - `useSubmoduleManage` gives the line of a failed add its Remove leftovers… button and shows `LeftoversConfirm` (T021, T022).
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, useState, type ReactNode } from "react";
@@ -17,12 +18,15 @@ import { button, click, press, settle, text } from "./sync-fake";
 printOrigin("../../src/frontend/submodules/AddSubmodulePanel.tsx", import.meta.dir);
 printOrigin("../../src/frontend/submodules/SubmodulesGroup.tsx", import.meta.dir);
 printOrigin("../../src/frontend/submodules/lines.tsx", import.meta.dir);
+printOrigin("../../src/frontend/submodules/manage.tsx", import.meta.dir);
 printOrigin("../../src/frontend/app/RepositoryMenu.tsx", import.meta.dir);
 registerDom();
 const { createRoot } = await import("react-dom/client");
 const { AddSubmodulePanel } = await import("../../src/frontend/submodules/AddSubmodulePanel");
 const { SubmodulesGroup } = await import("../../src/frontend/submodules/SubmodulesGroup");
 const { addOutcome, ManageLineView } = await import("../../src/frontend/submodules/lines");
+const { LeftoversConfirm } = await import("../../src/frontend/submodules/SubmoduleConfirm");
+const { useSubmoduleManage } = await import("../../src/frontend/submodules/manage");
 const { RepositoryMenu } = await import("../../src/frontend/app/RepositoryMenu");
 const { Menubar } = await import("../../src/frontend/components/ui/menubar");
 type Phase = import("../../src/frontend/submodules/AddSubmodulePanel").AddPhase;
@@ -211,6 +215,30 @@ describe("the Add panel (plan.md D3, 'UI states', board M2)", () => {
     expect(describedText(field("URL"))).toBe(PASSWORD);
   });
 
+  test("T053: a refusal focuses its field, so a screen reader reads the refusal with the field", async () => {
+    const { rerender } = await panel();
+    for (const [name, label] of [["path", "Path"], ["branch", "Branch (optional)"], ["url", "URL"]] as const) {
+      await rerender({ phase: { kind: "checking" } });
+      await act(async () => addButton().focus());
+      await rerender({ refusal: { field: name, text: FOLDER_EXISTS } });
+      expect(document.activeElement).toBe(field(label));
+      expect(describedText(field(label))).toBe(FOLDER_EXISTS);
+    }
+  });
+
+  test("T053: a refusal without a field goes to the mounted live region and moves no focus", async () => {
+    const { rerender } = await panel();
+    const live = document.querySelector('[data-slot="add-refusal"]')!;
+    expect([live.getAttribute("role"), text(live)]).toEqual(["status", ""]);
+    await act(async () => addButton().focus());
+    await rerender({ refusal: { field: null, text: "Stage or revert the change to .gitmodules first." } });
+    expect(document.querySelector('[data-slot="add-refusal"]')).toBe(live);
+    expect(text(live)).toBe("Stage or revert the change to .gitmodules first.");
+    expect(document.activeElement).toBe(addButton());
+    await type(field("Path"), "lib/ui2");
+    expect(text(live)).toBe("");
+  });
+
   test("checking locks the fields for the service read and shows the checking text", async () => {
     await panel({ phase: { kind: "checking" } });
     expect([field("URL"), field("Path"), field("Branch (optional)")].every((f) => f.disabled)).toBe(true);
@@ -278,6 +306,7 @@ describe("the result line (spec FR-018, plan.md 'UI states', board M2)", () => {
   const STORED = ".git/modules/lib/ui";
   const ran = (state: "succeeded" | "failed" | "canceled" | "failed-with-effects", result: Record<string, unknown>) => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state, result: { action: "submodule-add", nested: false, ...result } });
   const NONE = { storedRepository: false, folder: false, modulesSection: false, indexEntry: false, settingsSection: false };
+  const MANUAL = "Arbareto cannot check that every file in the folders came from this add. Save your own files, then delete each folder yourself.";
   const show = async (line: ReturnType<typeof addOutcome>) => (await render(<ManageLineView line={line} />)).host;
 
   test("a done add names the path", async () => {
@@ -286,10 +315,11 @@ describe("the result line (spec FR-018, plan.md 'UI states', board M2)", () => {
     expect(line.path).toBe("lib/ui");
   });
 
-  test("a failed add gives the exit code and the parts that a fresh read found, and no Remove leftovers before T011 and T020", async () => {
+  test("a failed add gives the exit code and the parts that a fresh read found. Without a leftovers record it offers no Remove leftovers", async () => {
     const host = await show(addOutcome("lib/ui", STORED, ran("failed", { added: false, exitCode: 128, parts: { ...NONE, storedRepository: true, folder: true }, outputTail: "fatal: x\n" })));
     expect(text(host)).toContain("Arbareto could not add the submodule lib/ui. Git exit code 128.");
     expect(text(host)).toContain("Arbareto found: the stored repository .git/modules/lib/ui, the folder lib/ui.");
+    expect(text(host)).toContain(MANUAL);
     expect(button("Show output", host)).toBeDefined();
     expect(text(host)).not.toContain("Remove leftovers…");
   });
@@ -318,6 +348,180 @@ describe("the result line (spec FR-018, plan.md 'UI states', board M2)", () => {
     expect(text(host)).not.toContain("Arbareto found:");
   });
 
-  // Plan.md D7: the renderer offers Remove leftovers only after the shell tree mode (T011) and the service handler (T020) exist.
-  test.todo("Remove leftovers… opens its modal with Cancel as the first focus (needs T011, T020)", () => {});
+  test("the sentence about the folders shows only after a Git step that left one of them", async () => {
+    const details = (result: Record<string, unknown>) => addOutcome("lib/ui", STORED, ran("failed-with-effects", { added: false, ...result })).details;
+    expect(details({ canceled: true, exitCode: null, parts: { ...NONE, storedRepository: true } })).toContain(MANUAL);
+    expect(details({ exitCode: 128, parts: { ...NONE, indexEntry: true } })).not.toContain(MANUAL);
+    expect(details({ parts: { ...NONE, folder: true } })).not.toContain(MANUAL);
+  });
+
+  test("a line with a record holds the token, and only the hook adds the button", () => {
+    const line = addOutcome("lib/ui", STORED, ran("failed-with-effects", { added: false, exitCode: 128, leftovers: true, parts: { ...NONE, folder: true } }), "t1");
+    expect(line.leftovers).toEqual({ token: "t1", path: "lib/ui" });
+    expect(line.details).toEqual(["Arbareto found: the folder lib/ui."]);
+    expect(addOutcome("lib/ui", STORED, ran("failed-with-effects", { added: false, exitCode: 128, parts: { ...NONE, folder: true } }), "t1").leftovers).toBeUndefined();
+  });
+});
+
+// Spec FR-019, plan.md D7, boards M2 and M7. The real hook runs against a scripted bridge.
+describe("Remove leftovers", () => {
+  const STORED = "C:/r/.git/modules/lib/ui";
+  const NONE = { modulesSection: false, indexEntry: false, settingsSection: false };
+  const FOLDERS = [{ kind: "folder", path: "lib/ui", fileCount: 1 }, { kind: "stored-repository", path: STORED, fileCount: 1200 }];
+  const done = (state: string, extra: object) => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state, ...extra });
+  const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]');
+  const lineText = () => text(document.querySelector('[data-slot="manage-line"], [data-slot="manage-refusal"]')!);
+  const REMOVE = "Remove leftovers…";
+  type Options = Parameters<typeof useSubmoduleManage>[0];
+  const leftoversRun = (removed: boolean[], parts: object = NONE, files: object[] = [{ outcome: "recycled", count: 1201 }]) => ({ action: "submodule-leftovers", folders: FOLDERS.map((f, i) => ({ kind: f.kind, path: f.path, removed: removed[i] })), files, parts });
+
+  // Submits an add that fails with both folders left. `review` and `run` answer the leftovers requests.
+  async function failedAdd(o: { add?: object; review?: object; run?: object; wsl?: boolean } = {}) {
+    const reviews: Record<string, unknown>[] = [];
+    const runs: string[] = [];
+    const operations: { texts?: readonly string[]; running?: string }[] = [];
+    const bridge = {
+      reviewWorkbench: async (_t: unknown, payload: Record<string, unknown>) => {
+        reviews.push(payload);
+        if (payload.action === "submodule-add") return o.add ?? done("succeeded", { result: { action: "submodule-add", workbenchToken: "add-token", plan: { path: "lib/ui", relativeUrl: false, storedRepository: STORED, recordedAbsent: ["folder", "stored-repository"] } } });
+        return o.review ?? done("succeeded", { result: { action: "submodule-leftovers", workbenchToken: "left-token", plan: { folders: FOLDERS, wsl: o.wsl === true } } });
+      },
+      runWorkbench: async (_t: unknown, p: { workbenchToken: string }) => {
+        runs.push(p.workbenchToken);
+        if (p.workbenchToken === "add-token") return done("failed-with-effects", { code: "FAILED_WITH_EFFECTS", result: { action: "submodule-add", added: false, leftovers: true, exitCode: 128, nested: false, parts: { storedRepository: true, folder: true, ...NONE } } });
+        return o.run ?? done("succeeded", { result: leftoversRun([true, true]) });
+      },
+    } as unknown as Options["bridge"];
+    let blocked: (reason: string | null) => void = () => {};
+    const Host = () => {
+      const [reason, setReason] = useState<string | null>(null);
+      blocked = setReason;
+      const m = useSubmoduleManage({ bridge, target: () => ({ repositoryId: "r1", repositoryGeneration: 1 }), repositoryId: "r1", blockedReason: reason, running: false, onOperation: (op) => void operations.push(op as never), onEnded: () => {}, onDock: () => {}, onCancel: () => {} });
+      return (
+        <>
+          <button onClick={(e) => m.startAdd(e.currentTarget)}>open</button>
+          {m.addPanel}
+          {m.lines.map((line) => (
+            <ManageLineView key={line.key} line={line} />
+          ))}
+          {m.overlays}
+        </>
+      );
+    };
+    await render(<Host />);
+    await click(button("open"));
+    await type(field("URL"), "https://example.invalid/ui.git");
+    await type(field("Path"), "lib/ui");
+    await click(addButton());
+    await settle();
+    return { reviews, runs, operations, block: (reason: string | null) => act(async () => blocked(reason)) };
+  }
+  const openDialog = async () => {
+    const opener = button(REMOVE);
+    await act(async () => opener.focus());
+    await click(opener);
+    await settle();
+  };
+
+  test("the line of a failed add offers it. The modal names each folder with its count, and Cancel has the first focus", async () => {
+    const h = await failedAdd();
+    expect(lineText()).toContain("Arbareto could not add the submodule lib/ui. Git exit code 128.");
+    await openDialog();
+    expect(h.reviews.at(-1)).toEqual({ action: "submodule-leftovers", addReviewToken: "add-token" });
+    expect(text(dialog()!)).toContain("Remove the leftovers of the add?");
+    expect(text(dialog()!)).toContain("Arbareto moves these folders to the Recycle Bin:");
+    expect(text(dialog()!)).not.toContain("WSL");
+    expect([...dialog()!.querySelectorAll('[data-slot="leftovers-folders"] li')].map((li) => text(li))).toEqual(["lib/ui (1 file)", `${STORED} (1,200 files)`]);
+    const cancel = button("Cancel", dialog()!);
+    const remove = button("Remove leftovers", dialog()!);
+    expect(document.activeElement).toBe(cancel);
+    expect(remove.dataset.danger).toBe("true");
+    await click(cancel);
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(h.runs).toEqual(["add-token"]);
+    expect(document.activeElement).toBe(button(REMOVE));
+  });
+
+  test("in WSL the modal says that the folders have no Recycle Bin", async () => {
+    await failedAdd({ wsl: true });
+    await openDialog();
+    expect(text(dialog()!)).toContain("Arbareto deletes these folders:");
+    expect(text(dialog()!)).toContain("Files in a WSL distro have no Recycle Bin.");
+    expect(text(dialog()!)).not.toContain("moves these folders");
+  });
+
+  test("a confirmed remove runs the leftovers token, names the parts that stay, and gives the focus to its line", async () => {
+    const h = await failedAdd({ run: done("succeeded", { result: leftoversRun([true, true], { modulesSection: true, indexEntry: true, settingsSection: true }) }) });
+    await openDialog();
+    await click(button("Remove leftovers", dialog()!));
+    await settle();
+    expect(h.runs).toEqual(["add-token", "left-token"]);
+    expect(h.operations.at(-1)!.texts).toEqual(["Remove leftovers", "Remove leftovers", "Remove leftovers details"]);
+    expect(lineText()).toBe("Arbareto removed the leftovers.These parts stay: the .gitmodules section, the index entry, the repository settings entry.");
+    expect(document.activeElement).toBe(document.querySelector('[data-slot="manage-line"]'));
+  });
+
+  test("files that Windows deleted permanently show the 005 Delete text. In WSL the confirmation already said it", async () => {
+    const run = done("succeeded", { result: leftoversRun([true, true], NONE, [{ outcome: "deleted", count: 1201 }]) });
+    for (const [wsl, line] of [[false, "Deleted 1,201 files permanently."], [true, "Arbareto removed the leftovers."]] as const) {
+      await failedAdd({ run, wsl });
+      await openDialog();
+      await click(button("Remove leftovers", dialog()!));
+      await settle();
+      expect(lineText()).toBe(line);
+      for (const unmount of roots.splice(0)) await unmount();
+    }
+  });
+
+  test("a partial remove names the folder that stays and each file outcome, and takes the button away", async () => {
+    await failedAdd({ run: done("failed-with-effects", { code: "FAILED_WITH_EFFECTS", result: leftoversRun([true, false], NONE, [{ outcome: "recycled", count: 3 }, { outcome: "deleted", count: 2 }, { outcome: "changed", count: 1 }]) }) });
+    await openDialog();
+    await click(button("Remove leftovers", dialog()!));
+    await settle();
+    expect(lineText()).toContain("Arbareto did not remove all leftovers.");
+    expect(lineText()).toContain("Delete finished: 3 moved to the Recycle Bin, 2 deleted, 1 changed.");
+    expect(lineText()).toContain(`Arbareto found: the stored repository ${STORED}.`);
+    expect(lineText()).not.toContain(REMOVE);
+  });
+
+  test("a refused review shows its reason and no modal. No leftovers takes the button away", async () => {
+    for (const [response, line] of [
+      [{ code: "STALE_SELECTION" }, "The leftovers of lib/ui changed after the failed add. Arbareto deleted nothing. Delete them yourself."],
+      [{ code: "WORKBENCH_UNAVAILABLE", result: { reason: "unreadable" } }, "Arbareto cannot read a file in the leftovers of lib/ui. Delete them yourself."],
+    ] as const) {
+      await failedAdd({ review: done("failed", response) });
+      await openDialog();
+      expect(dialog()).toBeNull();
+      expect(lineText()).toContain(line);
+      expect(button(REMOVE)).toBeDefined();
+      for (const unmount of roots.splice(0)) await unmount();
+    }
+    await failedAdd({ review: done("failed", { code: "UNKNOWN_TARGET" }) });
+    await openDialog();
+    expect(lineText()).not.toContain(REMOVE);
+  });
+
+  test("a blocked repository shows the button unavailable with the reason, and a click sends no review", async () => {
+    const h = await failedAdd();
+    await h.block(BUSY);
+    expect(unavailable(button(REMOVE))).toBe(true);
+    expect(describedText(button(REMOVE))).toBe(BUSY);
+    await click(button(REMOVE));
+    expect(h.reviews.length).toBe(1);
+  });
+
+  test("T053: a refused Add review gives the focus to its field after the panel unlocks it", async () => {
+    await failedAdd({ add: done("failed", { code: "UNSUPPORTED_SUBMODULE", result: { reason: "folder-exists", path: "lib/ui" } }) });
+    expect(describedText(field("Path"))).toBe(FOLDER_EXISTS);
+    expect(document.activeElement).toBe(field("Path"));
+    expect(field("Path").disabled).toBe(false);
+  });
+
+  test("Esc in the modal removes nothing", async () => {
+    const calls = { confirms: 0, cancels: 0 };
+    await render(<LeftoversConfirm plan={{ folders: FOLDERS as never, wsl: false }} onConfirm={() => void calls.confirms++} onCancel={() => void calls.cancels++} />);
+    await press(document.activeElement!, "Escape");
+    expect(calls).toEqual({ confirms: 0, cancels: 1 });
+  });
 });

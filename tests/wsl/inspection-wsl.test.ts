@@ -920,7 +920,7 @@ describe("T059 wslFiles delete, replace, and scratch through the wrapper (quicks
       [["ro.txt"], factOf(w, `${repo}/ro.txt`)],
     ];
     const folders = [["a", "b", "c"], ["a", "b"], ["a"]];
-    const run = startFiles(w, "delete", rootsOf(repo), [String(entries.length), ...entries.flatMap(([p, e]) => entryTokens(0, p, e)), String(folders.length), ...folders.flatMap((p) => folderTokens(0, p))]);
+    const run = startFiles(w, "delete", rootsOf(repo), [String(entries.length), "0", "-", ...entries.flatMap(([p, e]) => entryTokens(0, p, e)), String(folders.length), ...folders.flatMap((p) => folderTokens(0, p))]);
     const reply = deleteReply(await finish(run), entries.length, folders.length);
     expect(reply).toEqual({ entries: ["deleted", "deleted", "deleted", "deleted", "deleted", "stale", "stale", "absent", "deleted", "deleted"], folders: ["removed", "removed", "removed"] });
     const gone = ["u1.txt", "u2.txt", "logs/1.log", "a/b/c/x.txt", "lnk", "big.bin", "ro.txt"];
@@ -939,10 +939,28 @@ describe("T059 wslFiles delete, replace, and scratch through the wrapper (quicks
     sh(w, 'mkdir -p "$2" && cp -a "$1/logs/." "$2/" && mv "$1/logs" "$1/logs.real" && ln -s "$2" "$1/logs"', [repo, `${dest}/outside-logs`]);
     const outside = h.digests(`${dest}/outside-logs`);
     const real = h.digests(`${repo}/logs.real`);
-    const run = startFiles(w, "delete", rootsOf(repo), ["1", ...entryTokens(0, ["logs", "2.log"], fact), "1", ...folderTokens(0, ["logs"])]);
+    const run = startFiles(w, "delete", rootsOf(repo), ["1", "0", "-", ...entryTokens(0, ["logs", "2.log"], fact), "1", ...folderTokens(0, ["logs"])]);
     expect(deleteReply(await finish(run), 1, 1)).toEqual({ entries: ["not-regular"], folders: ["not-regular"] });
     expect({ outside: h.digests(`${dest}/outside-logs`), real: h.digests(`${repo}/logs.real`), link: kinds(w, [`${repo}/logs`]) }).toEqual({ outside, real, link: ["l"] });
     await noneLeft(w, run.operation);
+  });
+
+  W("delete: a tree folder with another inode keeps every file and folder (feature 025 contract Δ6)", async (w) => {
+    const h = hostOf(w);
+    const { repo } = filesIn(w, "025-delete-tree");
+    const before = h.digests(repo);
+    const fact = factOf(w, `${repo}/a/b/c/x.txt`);
+    const inode = BigInt(sh(w, 'stat -c %i -- "$1"', [`${repo}/a/b`]).stdout.trim());
+    const run = async (id: bigint) => {
+      const started = startFiles(w, "delete", rootsOf(repo), ["1", "2", String(id), ...entryTokens(0, ["a", "b", "c", "x.txt"], fact), "2", ...folderTokens(0, ["a", "b", "c"]), ...folderTokens(0, ["a", "b"])]);
+      const reply = deleteReply(await finish(started), 1, 2);
+      await noneLeft(w, started.operation);
+      return reply;
+    };
+    expect(await run(inode + 1n)).toEqual({ entries: ["stale"], folders: ["kept", "kept"] });
+    expect(h.digests(repo)).toEqual(before);
+    expect(await run(inode)).toEqual({ entries: ["deleted"], folders: ["removed", "removed"] });
+    expect(kinds(w, [`${repo}/a`, `${repo}/a/b`])).toEqual(["d", "a"]);
   });
 
   W("delete: a folder swapped for a link during the walk: the held folder loses only the reviewed file, the next entry gives not-regular, and the link target stays", async (w) => {
@@ -952,7 +970,7 @@ describe("T059 wslFiles delete, replace, and scratch through the wrapper (quicks
     sh(w, 'mkdir -p "$2" && cp -a "$1/logs/." "$2/"', [repo, `${dest}/outside-logs`]);
     const outside = h.digests(`${dest}/outside-logs`);
     const hold = seam(w, h, "delete-during");
-    const run = startFiles(w, "delete", rootsOf(repo), ["2", ...entryTokens(0, ["logs", "3.log"], facts[0]!), ...entryTokens(0, ["logs", "4.log"], facts[1]!), "1", ...folderTokens(0, ["logs"])], hold.path);
+    const run = startFiles(w, "delete", rootsOf(repo), ["2", "0", "-", ...entryTokens(0, ["logs", "3.log"], facts[0]!), ...entryTokens(0, ["logs", "4.log"], facts[1]!), "1", ...folderTokens(0, ["logs"])], hold.path);
     try {
       await waitHeld(w, hold.held);
       sh(w, 'mv "$1/logs" "$1/logs.held" && ln -s "$2" "$1/logs"', [repo, `${dest}/outside-logs`]);
@@ -970,7 +988,7 @@ describe("T059 wslFiles delete, replace, and scratch through the wrapper (quicks
     const { repo } = filesIn(w, "t059-delete-cancel");
     const fact = factOf(w, `${repo}/u1.txt`);
     const hold = seam(w, h, "delete-cancel");
-    const run = startFiles(w, "delete", rootsOf(repo), ["1", ...entryTokens(0, ["u1.txt"], fact), "0"], hold.path);
+    const run = startFiles(w, "delete", rootsOf(repo), ["1", "0", "-", ...entryTokens(0, ["u1.txt"], fact), "0"], hold.path);
     try {
       await waitHeld(w, hold.held);
       // The shell ends the `wsl.exe` of a stopped walk with its Job (contract §11 "Process ownership").

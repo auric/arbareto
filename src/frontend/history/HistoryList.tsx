@@ -813,29 +813,29 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     }
     const page = Math.max(1, Math.floor(height / rowHeight));
     const step = event.key === "ArrowDown" ? 1 : -1;
-    const moves: Record<string, (from: number) => void> = {
-      ArrowDown: (from) => go(from + 1, "step"),
-      ArrowUp: (from) => go(from - 1, "step"),
+    // While the row of the kept commit in this list is not known, `active` names an old row.
+    const unplaced = state.view !== null && selection !== null && selection.index !== null && selectedAt === null;
+    const gone = unplaced && state.notice?.kind === "missing" && state.notice.oid === selection.id;
+    // A list without the kept commit starts at the top, as a list without a selection does.
+    const from = gone ? 0 : active;
+    const moves: Record<string, () => void> = {
+      ArrowDown: () => go(from + 1, "step"),
+      ArrowUp: () => go(from - 1, "step"),
       Home: () => go(0, "step"),
-      PageDown: (from) => go(from + page, "step"),
-      PageUp: (from) => go(from - page, "step"),
+      PageDown: () => go(from + page, "step"),
+      PageUp: () => go(from - page, "step"),
       End: () => {
         void view.end();
         onActivate?.();
       },
-      Enter: (from) => go(from, "user"),
+      Enter: () => go(from, "user"),
     };
-    const move = range ? (from: number) => mark(from + step, "range", step) : moves[event.key];
+    const move = range ? () => mark(from + step, "range", step) : moves[event.key];
     if (move === undefined) return;
     event.preventDefault();
-    // 019 T051: while a new view opens or loads its first rows, `active` names no row of it. Home and End name their row themselves.
-    if (event.key !== "Home" && event.key !== "End") {
-      if (resume.current !== null && (state.opening || state.load !== null || (rows === 0 && state.search?.state === "running"))) return;
-      // The kept commit can have another row in the new list. A running search shows its rows before it knows that row.
-      if (state.place?.state === "reading" && state.search?.state !== "running") return;
-      if (state.place?.state === "failed") return void view.placeAgain().then((at) => void (at !== null && move(SPECIAL_ROWS + at)));
-    }
-    move(active);
+    // 019 T051: Home and End name their row themselves. Another key only shows the kept commit until its row is known.
+    if (event.key !== "Home" && event.key !== "End" && (state.opening || (unplaced && !gone))) return void view.placeAgain();
+    move();
   }
 
   function onScroll() {

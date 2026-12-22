@@ -1,0 +1,106 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string",
+          "enum": [
+            "wt.exe",
+            "pwsh.exe",
+            "powershell.exe",
+            "git-bash.exe",
+            "wsl.exe"
+          ]
+        },
+        "searched": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 32767,
+              "pattern": "^[^\\u0000]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "program",
+        "searched"
+      ],
+      "additionalProperties": false,
+      "title": "TerminalProgramMissing"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "title": "TerminalFolderMissing"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "program": {
+          "type": "string",
+          "enum": [
+            "wt.exe",
+            "pwsh.exe",
+            "powershell.exe",
+            "git-bash.exe",
+            "wsl.exe"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "program"
+      ],
+      "additionalProperties": false,
+      "title": "TerminalFolderRefused"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string",
+          "enum": [
+            "wt.exe",
+            "pwsh.exe",
+            "powershell.exe",
+            "git-bash.exe",
+            "wsl.exe"
+          ]
+        },
+        "code": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "program",
+        "code"
+      ],
+      "additionalProperties": false,
+      "title": "TerminalStartFailed"
+    }
+  ],
+  "title": "OpenTerminalResult"
+}

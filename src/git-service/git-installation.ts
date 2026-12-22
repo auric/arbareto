@@ -60,9 +60,11 @@ const unavailable = (reason: GitReason, path?: string): GitProbeResult => ({
 const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
 // Contract §6 "Startup contexts": the installation root is the folder two levels above the selected file.
+export const installationRoot = (selected: string): string => NATIVE.path.dirname(NATIVE.path.dirname(selected));
+
 export function insideInstallation(selected: string, resolved: string): boolean {
   const { path, fold } = NATIVE;
-  const relative = path.relative(fold(path.dirname(path.dirname(selected))), fold(resolved));
+  const relative = path.relative(fold(installationRoot(selected)), fold(resolved));
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 

@@ -214,7 +214,7 @@ caseTest(TASK, "FR-052, FR-053, and SC-008: Add worktree with a new branch and w
       const response = await service.response<WorktreeRun>(sendRun(service, r, rv.workbenchToken));
       expect(outcome(response)).toEqual(SUCCEEDED);
       const run = service.runner.calls.slice(from).filter((c) => c.environmentPolicy === "integrate");
-      expect(run.map((c) => [c.contextKind, ...c.arguments])).toEqual([variant === "new" ? ["worktreeAdd", L, "worktree", "add", "-b", "new-b", "--", dest, start] : ["worktreeAdd", L, "worktree", "add", "--", dest, "free"]]);
+      expect(run.map((c) => [c.contextKind, ...c.arguments])).toEqual([variant === "new" ? ["worktreeAdd", L, "worktree", "add", "-b", "new-b", "--", dest, `${start}^{commit}`] : ["worktreeAdd", L, "worktree", "add", "--", dest, "free"]]);
       expect(response.result!.refs).toEqual(variant === "new" ? [{ ref: "refs/heads/new-b" }] : []);
       expect(response.result!.head).toEqual({ state: "branch", target: "refs/heads/main", oid: start });
     });

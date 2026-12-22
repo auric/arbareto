@@ -31,7 +31,7 @@ const NAME = "nb";
 const BRANCH = (stash: string) => ({ action: "stash-branch", stash, name: NAME });
 // Plan.md D6 and D7 step argv. git(1) `-c` sets a value for this command only.
 const applyArgs = (oid: string) => ["--no-lazy-fetch", "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", "--index", oid];
-const checkoutArgs = (start: string) => ["--no-lazy-fetch", "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, start, "--"];
+const checkoutArgs = (start: string) => ["--no-lazy-fetch", "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, `${start}^{commit}`, "--"];
 
 type Call = { operationId: string; arguments: readonly string[] };
 const has = (call: Call, ...words: string[]) => call.arguments.join("\0").includes(words.join("\0"));

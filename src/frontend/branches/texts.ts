@@ -3,7 +3,7 @@
 
 import { unknownFormText } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
-import { TEXTS } from "../integrate/texts";
+import { staleText, TEXTS } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId } from "../status/OperationStatus";
@@ -151,6 +151,8 @@ export const REASONS: Record<string, (r: Record<string, unknown>, branch: string
 export function refusalText(response: BridgeResponse, branch: string): string {
   const r = isObject(response.result) ? response.result : {};
   const code = response.code ?? response.state;
+  const stale = staleText(response);
+  if (stale !== null) return stale;
   if (code === "UNTRACKED_IN_WAY" && Array.isArray(r.paths)) {
     const more = typeof r.more === "number" && r.more > 0 ? `, and ${r.more.toLocaleString("en-US")} more` : "";
     return `Discard would overwrite these untracked files: ${r.paths.join(", ")}${more}.`;
@@ -169,7 +171,7 @@ export const OUTCOME = {
   created: (branch: string) => `Created ${branch}.`,
   renamed: (branch: string) => `Renamed the branch to ${branch}.`,
   deleted: (branch: string) => `Deleted ${branch}.`,
-  failed: (action: string, code: string) => `${action} did not complete: ${code}.`,
+  failed: (action: string, response: BridgeResponse) => staleText(response) ?? `${action} did not complete: ${response.code ?? response.state}.`,
 };
 
 /** Data-model §3 `stash.state` texts. */
@@ -228,5 +230,6 @@ export const UPSTREAM = {
   removed: (branch: string) => `${branch} has no upstream now.`,
   stale: "The upstream changed after the review. Nothing changed.",
   empty: "No remote-tracking branch. Fetch first.",
+  select: "Select a remote-tracking branch.",
   include: (branch: string) => `A Git config file outside this repository sets the upstream of ${branch}. Arbareto changes only the repository config file. Change the upstream in that file.`,
 } as const;

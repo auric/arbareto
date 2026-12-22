@@ -13,7 +13,7 @@ printOrigin("../../src/frontend/boot/BootView.tsx", import.meta.dir);
 registerDom();
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { createRoot } = await import("react-dom/client");
-const { BootView, bootActions, markBootView } = await import("../../src/frontend/boot/BootView");
+const { BootView, bootActions, markBootView, unsupportedGitText } = await import("../../src/frontend/boot/BootView");
 const { Button } = await import("../../src/frontend/components/ui/button");
 const CANCELED = { requestId: null, state: "canceled" as const };
 
@@ -34,20 +34,20 @@ const FRAME_HEADER = /<header\b[^>]*style="height:var\(--h-header\)"[^>]*><h1[^>
 
 describe("boot view", () => {
   // T363: the one-view frame. plan.md "Compact token system" gives the header height and the Surface role.
-  test("the facts state has one header row, one Surface panel, one definition list, and a primary Select Git", () => {
+  test("the blocked state has one header row, one Surface panel, the visible facts before the details, and a primary Select Git", () => {
     const html = render(environment({ gitCode: "GIT_UNAVAILABLE", reason: "selected-missing", path: "C:\\Git\\git.exe", selectedPath: "C:\\Git\\git.exe", previousVersion: "2.42.0.windows.1", admission: "admitted" }));
     const count = (pattern: RegExp) => html.match(pattern)?.length ?? 0;
     expect(count(/<header\b/g)).toBe(1);
     expect(html).toMatch(FRAME_HEADER);
     expect(count(/class="[^"]*\bbg-surface\b/g)).toBe(1);
-    expect(count(/<dl\b/g)).toBe(1);
+    expect(count(/<dl\b/g)).toBe(2);
     const labels = [...html.matchAll(/<dt>([^<]*)<\/dt>/g)].map((m) => m[1]);
-    expect(labels).toEqual(["Build", "Platform scope", "Selected Git", "Detected Git version", "Git updated", "Minimum Git version", "Admission", "Qualification", "Reason", "Path"]);
+    expect(labels).toEqual(["Selected Git", "Git updated", "Minimum Git version", "Admission", "Reason", "Path", "Build", "Platform scope", "Detected Git version", "Qualification", "Last result"]);
     expect(count(/<dd>/g)).toBe(labels.length);
     expect(html).toMatch(/<dt>Build<\/dt><dd>0\.1\.0 c{40}-dirty<\/dd>/);
     for (const label of labels) expect(html).not.toContain(`<p>${label}`);
     // A screen reader reads the blocked line before its details.
-    const blocked = html.search(/Git unavailable: <code[^>]*>GIT_UNAVAILABLE<\/code>/);
+    const blocked = html.indexOf("Arbareto needs Git. Select the Git to use.");
     expect(blocked).toBeGreaterThan(-1);
     expect(blocked).toBeLessThan(html.indexOf("<dl"));
     const select = html.match(/<button\b[^>]*>Select Git<\/button>/)?.[0] ?? "";
@@ -68,7 +68,7 @@ describe("boot view", () => {
   });
 
   test("B4-4: the blocked Git state shows its code in the code font", () => {
-    expect(render(environment({ gitCode: "GIT_UNSUPPORTED" }))).toMatch(/: <code[^>]*>GIT_UNSUPPORTED<\/code>/);
+    expect(render(environment({ gitCode: "GIT_CHANGED" }))).toMatch(/Git changed: <code[^>]*>GIT_CHANGED<\/code>/);
   });
 
   test("the facts state shows the build identity and the T064 labels", () => {
@@ -194,7 +194,103 @@ describe("build channel marker", () => {
   });
 });
 
+// tasks.md T443 (UX6).
+const TOO_OLD = "This Git is version 2.47.1.windows.2. Arbareto needs 2.55.0.windows.3 or later. Update Git, then select it again.";
+const NOT_GIT = "Arbareto cannot use this file as Git. Select another Git.";
+
+describe("the text of a Git that Arbareto cannot use", () => {
+  const minimumVersion = "2.55.0.windows.3";
+  test.each([
+    ["a lower version", "2.47.1.windows.2", TOO_OLD],
+    ["the same release with a lower build", "2.55.0.windows.2", TOO_OLD.replace("2.47.1.windows.2", "2.55.0.windows.2")],
+    // `git-installation.ts` `configPaths` refuses an admitted version with GIT_UNSUPPORTED and its version.
+    ["the minimum version", "2.55.0.windows.3", NOT_GIT],
+    ["a higher version", "2.100.0.windows.1", NOT_GIT],
+    // `admission.ts` refuses a version without `windows.N` on Windows. No order against the minimum exists.
+    ["a version without a Windows build", "2.47.1", NOT_GIT],
+    ["no version", undefined, NOT_GIT],
+  ])("%s", (_, detectedVersion, expected) => {
+    expect(unsupportedGitText("GIT_UNSUPPORTED", { minimumVersion, detectedVersion })).toBe(expected);
+    expect(render(environment({ gitCode: "GIT_UNSUPPORTED", detectedVersion }))).toContain(`<p class="font-semibold">${expected}</p>`);
+  });
+
+  test("a minimum without a Windows build compares major, minor, and patch", () => {
+    expect(unsupportedGitText("GIT_UNSUPPORTED", { minimumVersion: "2.55.0", detectedVersion: "2.54.9" })).toStartWith("This Git is version 2.54.9.");
+    expect(unsupportedGitText("GIT_UNSUPPORTED", { minimumVersion: "2.55.0", detectedVersion: "2.55.0-rc1" })).toBe(NOT_GIT);
+  });
+
+  test("another code has no such text, also with a lower version", () => {
+    for (const code of ["DEADLINE", "GIT_UNAVAILABLE", undefined]) expect(unsupportedGitText(code, { minimumVersion, detectedVersion: "2.47.1.windows.2" })).toBeNull();
+  });
+});
+
+describe("Show details", () => {
+  test("the button shows and hides Build, Platform scope, Detected Git version, Qualification, and Last result", async () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<BootView state="facts" environment={environment({ gitCode: "GIT_UNAVAILABLE", detectedVersion: undefined })} onSelectGit={async () => CANCELED} onDismissMarker={() => {}} />));
+      const toggle = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+      const area = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+      const state = () => [toggle.textContent, toggle.getAttribute("aria-expanded"), area.hidden];
+      expect(state()).toEqual(["Show details", "false", true]);
+      expect([...area.querySelectorAll("dt")].map((e) => e.textContent)).toEqual(["Build", "Platform scope", "Detected Git version", "Qualification", "Last result"]);
+      const visible = [...host.querySelectorAll("p, dt, dd")].filter((e) => !area.contains(e)).map((e) => e.textContent);
+      expect(visible).toEqual(["Arbareto needs Git. Select the Git to use.", "Minimum Git version", "2.55.0.windows.3", "Unsigned local test package", "Unqualified platform", ""]);
+      await act(async () => toggle.focus());
+      await act(async () => toggle.click());
+      expect(state()).toEqual(["Hide details", "true", false]);
+      expect(document.activeElement).toBe(toggle);
+      expect(area.textContent).toContain("0.1.0 " + "c".repeat(40) + "-dirty");
+      await act(async () => toggle.click());
+      expect(state()).toEqual(["Show details", "false", true]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  test("a view with an admitted Git shows every fact without the button", () => {
+    const html = render(environment({ admission: "admitted" }));
+    expect(html).not.toContain("Show details");
+    expect(html).not.toContain(" hidden=");
+    expect(html).toContain("<dt>Build</dt>");
+  });
+});
+
 describe("Select Git result", () => {
+  test("each failed attempt replaces the last result, is in one live region, and keeps the focus on Select Git", async () => {
+    const minimumVersion = "2.55.0.windows.3";
+    const answers = [
+      { requestId: null, state: "failed", code: "GIT_UNSUPPORTED", result: { detectedVersion: "2.47.1.windows.2", minimumVersion } },
+      { requestId: null, state: "failed", code: "GIT_UNSUPPORTED", result: { minimumVersion } },
+      { requestId: null, state: "failed", code: "DEADLINE", result: { minimumVersion } },
+    ];
+    const expected = [TOO_OLD, NOT_GIT, "Select Git did not complete: DEADLINE"];
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    let round = 0;
+    try {
+      await act(async () => root.render(<BootView state="facts" environment={environment({ gitCode: "GIT_UNAVAILABLE", detectedVersion: undefined })} onSelectGit={async () => answers[round]! as never} onDismissMarker={() => {}} />));
+      const select = [...host.querySelectorAll("button")].find((b) => b.textContent === "Select Git")!;
+      await act(async () => select.focus());
+      let last: Element | null = null;
+      for (; round < answers.length; round += 1) {
+        await act(async () => select.click());
+        const live = [...host.querySelectorAll('[role="alert"], [role="status"], [aria-live]')].filter((e) => e.textContent !== "");
+        expect(live.map((e) => e.textContent)).toEqual([expected[round]!]);
+        // A new element makes the screen reader read an equal text again.
+        expect(live[0]).not.toBe(last);
+        last = live[0]!;
+        expect([...host.querySelectorAll("dt")].find((e) => e.textContent === "Last result")!.nextElementSibling!.textContent).toBe(answers[round]!.code);
+        expect(document.activeElement).toBe(select);
+      }
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
   async function mountBlocked(response: unknown) {
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);

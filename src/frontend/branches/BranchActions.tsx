@@ -385,6 +385,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       previousHunk: null,
       nextHunk: null,
       primary: null,
+      commitAndPush: null,
       save: null,
       deleteFiles: null,
       deletePermanently: null,
@@ -511,7 +512,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       const name = head === null || head.state === "detached" ? null : branchName(head.target);
       create.push({ label: CMP.branch(name), icon: GitCompareIcon, reason, onSelect: () => (setMenu(null), reason === null && onCompare({ left: { kind: "head" }, right: { kind: "branch", ref: entry.ref } })) });
     }
-    // Feature 011 plan D1: group 2 of a remote-tracking branch ends with X1.
+    // 011 plan D1: X1 follows Add worktree; 017 plan D1: G20 follows X1.
     if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true), merged], [copyItem], ...(shown.length === 0 ? [] : [shown])];
     const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), panelItem(UPSTREAM.item, "upstream", CloudIcon), item(T.delete, "delete", Delete02Icon, true), merged], [item(T.push, "push", Upload04Icon), copyItem]];
     // 002 FR-049 change: the item stays on the current branch.
@@ -686,7 +687,7 @@ function outcomeText(action: string, display: string, response: BridgeResponse, 
   const remedy = isObject(r.remedy) ? r.remedy : null;
   const lead =
     response.state !== "succeeded"
-      ? OUTCOME.failed(ACTION_NAMES[action] ?? action, response.code ?? response.state)
+      ? OUTCOME.failed(ACTION_NAMES[action] ?? action, response)
       : action === "switch"
         ? detached
           ? OUTCOME.detached(display)

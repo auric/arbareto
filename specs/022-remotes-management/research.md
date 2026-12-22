@@ -38,6 +38,11 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 
 - `--` before the name: Probe `git remote add -- -dash u` exit 0. A name can start with a dash.
 - **Overlapping names**: Probe on Git 2.56: `git remote add a/b` with an existing `a` exits 128 with "remote name 'a/b' is a subset of existing remote 'a'". `git remote add x` with an existing `x/y` exits 128 ("superset"). `git remote rename x/y a/c` with an existing `a` exits 0. Exit 128 is not specific, so the service checks the name relation itself before Add and Rename (`remote-name-overlap`). T008 cites the Git source of the Add check, and T031 checks Git 2.55. An older Git or a manual edit can still leave overlapping remotes, so the tracking match of R1 stays.
+- **Rename that stops halfway (probe 2026-12-22, Git 2.56.0.windows.2)**: `mv` in builtin/remote.c renames the configuration section first, then the references in one transaction. A conflict there exits 128. The references, the fetch refspec, and `branch.<name>.remote` then keep the old name.
+  - `Fork` to `fork` with one reference, `core.ignoreCase` true: exit 128 with the `files` format, exit 0 with `reftable`. The pair U+00DC and U+00FC also exits 128. `Fork` to `tmp`, then `tmp` to `fork`, exits 0 twice, with loose and with packed references.
+  - `origin` to `c` with a leftover `c/main`, or `origin` to `c/d` with a leftover `c`: exit 128. With only a leftover `c/other`: exit 0, and Git adopts it without a message.
+  - `origin` to `fork` beside a remote `Fork` without references: exit 0. Both remotes then store their references in one directory. The same holds for Add. No rule covers it.
+  - `git remote add c` with a leftover `c/x`: exit 0, and the reference stays. Add has no refusal for it.
 - **Contract gap**: Every other non-zero exit has only human text. Spec FR-010 gives `git-failed`, the bounded redacted output, and a re-read.
 - **Rejected**: `git remote set-url --delete`. It takes a regular expression, and a URL is not a pattern.
 
@@ -78,7 +83,7 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 
 ## R8. Contract gaps found in WP2 to WP4
 
-- **update-ref failure cause**: git-update-ref(1) documents the all-or-nothing rule, but no exit code names the cause. After a nonzero exit, `prune-stale` comes from the re-read: a candidate whose value differs from its old object ID. Any other failure gives GIT_FAILED.
+- **update-ref failure cause**: git-update-ref(1) documents the all-or-nothing rule, but no exit code names the cause. After a nonzero exit, `prune-stale` comes from the re-read: a candidate whose value differs from its old object ID. Any other failure gives GIT_FAILED. Correction (2026-12-22): a failure in the commit phase can follow some deletions (refs/files-backend.c `files_transaction_finish`). The result is then `failed-with-effects` (spec FR-021).
 - **Tracking count**: builtin/remote.c `rm` keeps a reference that another remote also fetches into. So the row count and the Remove review count only the references that no other remote's fetch refspec matches. With remotes `a` and `a/b`, `refs/remotes/a/b/y` counts for neither.
 - **Repository file entries**: The `-z` listing gives no "included" flag. A second read, `config list --local --no-includes`, gives the origin of the repository configuration file itself (004 plan.md D11).
 - **Legacy remotes**: Probe on Git 2.56.0.windows.2: `git remote` lists no `.git/remotes` or `.git/branches` remote. Git reads such a file only on a lookup by name, with a removal warning. So the list never holds a legacy remote, and `legacy-remote` stays only for a name without a configuration section. R1 "Legacy remotes" does not hold on this Git.

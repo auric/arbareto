@@ -10,7 +10,7 @@
 - `autosquash`: boolean. Starts from `range.autoSquash.value` (false when null).
 - `rebaseMerges`: boolean. Starts false. Shown only when `range.merges` > 0.
 - `confirmPublished`: boolean. Starts false. Shown only when `range.published.count` > 0.
-- `opening`: the rows and messages at open, for Reset list, Close, and "Nothing to change".
+- `opening`: the rows and messages at open, for Reset list and Close. They include the autosquash order and actions. "Nothing to change" uses the commit order instead (plan.md D3).
 - `stale`: true after a `STALE_REVIEW` `range-changed` result.
 - Derived: groups, group ends, required message keys, validation reasons per row, the summary counts.
 
@@ -27,7 +27,7 @@
 | `otherBranches` | string[] | the `refs/heads` records of the step 1 ref listing |
 | `clean` | boolean | porcelain v2 without untracked and submodules |
 | `autoSquash` | {value, scope, file} or null | the trust listing (`--show-scope --show-origin`), last value of `rebase.autoSquash` |
-| `autosquashOrder` | {oid, action}[] or null | `autosquash.ts` (plan.md D3); null when `cat-file --batch-check` stops on a name (research R6). Default, awaiting the user. |
+| `autosquashOrder` | {oid, action}[] or null | `autosquash.ts` (plan.md D3); null when `cat-file --batch-check` stops on a name (research R6). The editor then offers no Autosquash order (approved 2026-12-11). |
 | `digest` | SHA-256 hex | canonical JSON of all fields but `clean` and `autosquashOrder` |
 
 RangeCommit: {oid, parents: ObjectId[], title, author, message, messageCut, invalidUtf8}. `title` follows Git's `format_subject`. `message` is the raw message up to `COMMIT_MESSAGE_BYTES`; `messageCut` marks a longer one. `invalidUtf8` marks a name, email, title, or full message that is not UTF-8. The text fields keep a leading BOM. `%B` ends at a NUL byte, so `message` holds only the part before the first NUL, and `messageCut` stays false (shortcut, research R15 "Probe results").
@@ -88,7 +88,7 @@ Every file and the total are bounded (`REBASE_PLAN_BYTES`). The plan ID is a low
 
 ## 7. Workspace rebase facts (`readWorkspace`)
 
-`rebase` (only while the state is `rebasing`): {kind, stopped: {oid, title} or null, step: {n, m} or null, own, planPresent}. Facts: plan.md D8.
+`rebase` (only while the state is `rebasing`): {kind, stopped: {oid, title} or null, step: {n, m} or null, own, planPresent, branch?}. `branch` is the full name of the branch that the rebase moves (`head-name`). It is absent for a detached start, and for an absent, unreadable, or invalid `head-name`. Facts: plan.md D8.
 
 ## 8. Run result
 

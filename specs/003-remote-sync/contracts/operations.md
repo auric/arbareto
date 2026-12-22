@@ -5,7 +5,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 ## Δ1 Transport (001 §1)
 
 - New renderer operations: `readTracking`, `reviewSync`, `sync`, `clone`, `connectInTerminal`. Each has one Tauri command and one zod schema.
-- New shell-only operations: `readSyncSettings`, `setSshClient`, `setDefaultPullAction`, `chooseSyncPath`, `clearSyncPath`, `launchPuttygen`. The shell answers natively and never forwards them.
+- New shell-only operations: `readSyncSettings`, `setSshClient`, `setDefaultPullAction`, `chooseSyncPath`, `clearSyncPath`, `launchPuttygen`, `chooseCloneParent` (T102, 2026-12-22). The shell answers natively and never forwards them.
 - `clone` is native-first, as `chooseRepository` is (001 §3).
 - Keep explicit range checks in Rust (001 §1).
 
@@ -158,6 +158,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 - `chooseSyncPath {target: "plink" | "remoteKey" | "cloneFolder", worktreeKey?, remote?}`: native picker. For `plink`, the shell reads the Pageant file version. Below 0.75, it gives `PUTTY_UNAVAILABLE` reason `version`.
 - `clearSyncPath {target, worktreeKey?, remote?}`.
 - `launchPuttygen {}`: starts `puttygen.exe` from the plink folder outside every Job. Missing gives `PUTTY_UNAVAILABLE`.
+- `chooseCloneParent {}` (T102, 2026-12-22): native folder picker for the parent folder of a clone. It accepts a Windows or a WSL folder. The result is `{path}`, a channel path. Cancel gives `canceled`. A path outside the channel rule gives `INVALID_REQUEST`. A picker failure gives `PICKER_FAILED`. It stores nothing.
 
 ## Δ4 File staging (001 §4)
 

@@ -7,6 +7,7 @@ import type { IgnoreFile, PreviewIgnoreResult, ReadBranchesResult } from "../../
 import type { BridgeResponse, createBridge } from "../bridge";
 import type { Layout } from "../changes/file-tree";
 import type { HistoryAction } from "../history/history-revert-text";
+import { staleText } from "../integrate/texts";
 import type { RemoteRow, RemoteStart } from "../settings/remote-texts";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -201,6 +202,7 @@ export type IgnoreState = { editor: IgnoreEditorState | null; discard: { file: s
 
 // Plan D15 "Ignore editor texts".
 export const IGNORE_FILE: Record<IgnoreTarget, string> = { gitignore: ".gitignore", exclude: "info/exclude" };
+export const IGNORE_CHANGED = (target: IgnoreTarget) => `${IGNORE_FILE[target]} changed on disk after Arbareto loaded it. Arbareto did not save your text.`;
 export const SAVE_TEXTS = (target: IgnoreTarget): [string, string, string] => [`Save ${IGNORE_FILE[target]}`, `Saving ${IGNORE_FILE[target]}`, `Save ${IGNORE_FILE[target]} details`];
 const SAVE_REFUSAL: Record<string, string> = {
   "ignore-size": "The text is larger than 1 MiB. Arbareto did not save it.",
@@ -228,6 +230,8 @@ function base64(text: string): string {
   return btoa(binary);
 }
 const reasonOf = (response: BridgeResponse) => (response.result as { reason?: unknown } | undefined)?.reason;
+/** Contract Δ3 and Δ6: only `ignore-changed` or the run outcome `stale` states that the file changed. A plain STALE_REVIEW does not. */
+const fileChanged = (response: BridgeResponse) => (response.code === "STALE_REVIEW" && reasonOf(response) === "ignore-changed") || (response.result as { outcome?: unknown } | undefined)?.outcome === "stale";
 /** Git dir.c `trim_trailing_spaces`: drops the trailing U+0020 run unless a backslash quotes it. A final lone backslash keeps the line. */
 export function trimTrailingSpaces(line: string): string {
   let lastSpace = -1;
@@ -343,9 +347,9 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
 
   function refused(response: BridgeResponse) {
     const reason = reasonOf(response);
-    if (response.code === "STALE_REVIEW" && reason === "ignore-changed") return patch({ saving: false, stale: true });
+    if (fileChanged(response)) return patch({ saving: false, stale: true });
     const known = response.code === "WORKBENCH_UNAVAILABLE" && typeof reason === "string" ? SAVE_REFUSAL[reason] : undefined;
-    patch({ saving: false, notice: known ?? (response.code === "BUSY" ? RUNNING_REASON : `Save did not complete: ${response.code ?? response.state}.`) });
+    patch({ saving: false, notice: known ?? (response.code === "BUSY" ? RUNNING_REASON : staleText(response) ?? `Save did not complete: ${response.code ?? response.state}.`) });
   }
 
   async function save() {
@@ -361,14 +365,12 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
     const plan = reviewed.plan;
     if (review.state !== "succeeded" || reviewed.action !== "ignore-save" || typeof token !== "string" || plan === undefined) return refused(review);
     const texts = SAVE_TEXTS(e.target);
-    const report = (op: StatusOperation) => deps.onOperation({ ...op, texts, ...(op.response?.state === "succeeded" ? { outcome: `Saved ${IGNORE_FILE[e.target]}.` } : {}) });
+    const report = (op: StatusOperation) => deps.onOperation({ ...op, texts, ...(op.response?.state === "succeeded" ? { outcome: `Saved ${IGNORE_FILE[e.target]}.` } : op.response !== null && fileChanged(op.response) ? { outcome: IGNORE_CHANGED(e.target) } : {}) });
     const response = await trackOperation("runWorkbench", undefined, (onProgress) => deps.bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
     deps.ended(response);
     const now = state.editor;
     if (now === null || now.target !== e.target || now.loaded === null) return;
-    const outcome = (response.result as { outcome?: unknown } | undefined)?.outcome;
     if (response.state === "succeeded") return patch({ saving: false, loaded: { ...now.loaded, state: "file", text, expected: { size: plan.size, sha256: plan.sha256 }, lineEnding: form, lineCounts: undefined } });
-    if (outcome === "stale") return patch({ saving: false, stale: true });
     refused(response);
   }
 

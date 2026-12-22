@@ -131,6 +131,23 @@ describe("readCommitTemplate (FR-022 to FR-028)", () => {
       }
     }), TIMEOUT_MS);
 
+  // Microsoft Learn "Naming Files, Paths, and Namespaces" reserves these names. Win32 maps `<folder>\\NUL` to the NUL device, also on Windows 11 (`GetFullPathNameW`).
+  // The service opens the entry of the folder and not the device. An open of the NUL device would give TEMPLATE_NOT_FILE.
+  caseTest("T047", "a device name in a folder opens no device", SHELL, () =>
+    withService({ name: "t047-device-name" }, async (service) => {
+      if (process.platform !== "win32") return void console.log("SKIP T047 device name: Windows paths only");
+      const dir = fixtureDir("t047-device-name-data");
+      for (const name of ["NUL", "COM1", "CON"]) {
+        const repo = buildRepo(`t047-${name}`);
+        // An absolute path, and a bare name that resolves at the worktree top.
+        for (const value of [join(dir, name), name]) {
+          git(repo, ["config", "commit.template", value]);
+          const t = await template(service, repo, true);
+          expect({ value, state: t.state, reason: t.reason }).toEqual({ value, state: "refused", reason: "TEMPLATE_MISSING" });
+        }
+      }
+    }), TIMEOUT_MS);
+
   caseTest(TASK, "a named pipe gives TEMPLATE_NOT_FILE and never blocks", ["shell-double", "fifo"], () =>
     withService({ name: "t032-fifo" }, async (service) => {
       const pipe = join(fixtureDir("t032-fifo-data"), "pipe");

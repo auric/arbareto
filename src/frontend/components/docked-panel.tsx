@@ -42,10 +42,14 @@ export type DockedPanelProps = {
   opener?: Element | null;
   /** Removes the panel. Focus then returns to the opener. */
   onClose(): void;
+  /** Cancel, Close, and Escape run this in place of `onClose` while a step runs. The panel stays open and keeps the focus. */
+  onStop?: (() => void) | undefined;
+  /** Makes Cancel, Close, and Escape unavailable with this reason. The panel stays open and keeps the focus. */
+  closeReason?: string | null;
   children: ReactNode;
 };
 
-export function DockedPanel({ title, icon, closeLabel, primary, actions, secondary, cancelLabel = "Cancel", opener: given, onClose, children }: DockedPanelProps) {
+export function DockedPanel({ title, icon, closeLabel, primary, actions, secondary, cancelLabel = "Cancel", opener: given, onClose, onStop, closeReason = null, children }: DockedPanelProps) {
   const ids = { heading: useId(), reason: useId(), secondReason: useId() };
   const [opener] = useState(() => given ?? (typeof document === "undefined" ? null : document.activeElement));
   const section = useRef<HTMLElement>(null);
@@ -61,6 +65,8 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
     };
   }, []);
   const close = () => {
+    if (closeReason !== null) return;
+    if (onStop !== undefined) return onStop();
     flushSync(onClose);
     restore();
   };
@@ -94,7 +100,7 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
           {title}
         </h2>
         {actions}
-        <IconButton icon={Cancel01Icon} label={closeLabel} keys={{ aria: "Escape", text: "Esc" }} onClick={close} />
+        <IconButton icon={Cancel01Icon} label={closeLabel} keys={{ aria: "Escape", text: "Esc" }} note={closeReason ?? undefined} aria-description={closeReason ?? undefined} disabled={closeReason !== null} focusableWhenDisabled onClick={close} />
       </div>
       {/* The panel takes its content height. Only this part scrolls, so the head and the foot stay visible. */}
       <div data-slot="panel-body" className="flex min-h-0 flex-col gap-2 overflow-auto p-3">
@@ -112,7 +118,7 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
               {secondary.reason}
             </span>
           )}
-          <Button variant="outline" onClick={close}>
+          <Button variant="outline" aria-description={closeReason ?? undefined} disabled={closeReason !== null} focusableWhenDisabled onClick={close}>
             {cancelLabel}
           </Button>
           {secondary === undefined ? null : (

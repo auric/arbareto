@@ -100,8 +100,23 @@ function DropdownMenuItem({
   )
 }
 
-function DropdownMenuSub({ ...props }: MenuPrimitive.SubmenuRoot.Props) {
-  return <MenuPrimitive.SubmenuRoot data-slot="dropdown-menu-sub" {...props} />
+// plan.md "Motion": Base UI sets data-instant for Enter and Space, but not for an arrow key (`list-navigation`).
+const OpenedByArrow = React.createContext(false)
+
+function DropdownMenuSub({ onOpenChange, ...props }: MenuPrimitive.SubmenuRoot.Props) {
+  const [byArrow, setByArrow] = React.useState(false)
+  return (
+    <OpenedByArrow.Provider value={byArrow}>
+      <MenuPrimitive.SubmenuRoot
+        data-slot="dropdown-menu-sub"
+        {...props}
+        onOpenChange={(open, details) => {
+          if (open) setByArrow(details.reason === "list-navigation")
+          onOpenChange?.(open, details)
+        }}
+      />
+    </OpenedByArrow.Provider>
+  )
 }
 
 function DropdownMenuSubTrigger({
@@ -136,9 +151,12 @@ function DropdownMenuSubContent({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuContent>) {
+  const byArrow = React.useContext(OpenedByArrow)
   return (
     <DropdownMenuContent
       data-slot="dropdown-menu-sub-content"
+      // An undefined value would erase the Base UI value.
+      {...(byArrow ? { "data-instant": "" } : {})}
       className={cn("w-auto min-w-32 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", className )}
       align={align}
       alignOffset={alignOffset}

@@ -101,6 +101,7 @@ const PAYLOADS: Record<string, { renderer?: () => Json; service?: () => Json }> 
   chooseSyncPath: { renderer: () => ({ target: "plink" }) },
   clearSyncPath: { renderer: () => ({ target: "remoteKey", worktreeKey: FINGERPRINT, remote: "origin" }) },
   launchPuttygen: { renderer: () => ({}) },
+  chooseCloneParent: { renderer: () => ({}) },
   // Feature 004 contract Δ1 and Δ3.
   readBranches: { renderer: () => ({}), service: () => ({}) },
   readWorktrees: { renderer: () => ({}), service: () => ({}) },
@@ -166,6 +167,10 @@ const PAYLOADS: Record<string, { renderer?: () => Json; service?: () => Json }> 
   readCommandLog: { renderer: () => ({ after: 0 }), service: () => ({ after: 0 }) },
   clearCommandLog: { renderer: () => ({}), service: () => ({}) },
   saveTextFile: { renderer: () => ({ text: "git status", suggestedName: "git-command-log.txt" }) },
+  openTerminal: { renderer: () => ({}), service: () => ({}) },
+  openRepositoryFolder: { renderer: () => ({}), service: () => ({}) },
+  readToolSettings: { renderer: () => ({}) },
+  setTerminal: { renderer: () => ({ terminal: "gitBash" }) },
   // Feature 020 contract Δ4 to Δ7.
   readCommitIdentity: { renderer: () => ({}), service: () => ({}) },
   readEarlierMessages: { renderer: () => ({}), service: () => ({}) },
@@ -283,6 +288,9 @@ const REPOSITORY_BOUND = [
   "readTree",
   "readTreeFile",
   "readStashes",
+  // Feature 018 contract Δ1.
+  "openTerminal",
+  "openRepositoryFolder",
   // Feature 020 contract Δ4 to Δ7.
   "readCommitIdentity",
   "readEarlierMessages",
@@ -335,9 +343,9 @@ const sidesOf = (name: string) =>
 
 describe("operation list", () => {
   // Feature 002 plan.md P7 retires the contract §3 `readHistory`.
-  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, the 4 feature 018 contract Δ3 operations, the 2 feature 018 contract Δ1 command log operations, the 4 feature 020 contract Δ4 to Δ7 reads, the feature 024 readBisect, the feature 023 readRebaseRange, the feature 022 listRemotes, the 2 feature 027 contract Δ1 and Δ2 operations, the 2 feature 019 contract Δ3 and Δ5 operations, the 2 feature 026 contract Δ1 and Δ2 operations, and the feature 016 readCompareChanges", () => {
+  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 12 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, the 4 feature 018 contract Δ3 operations, the 2 feature 018 contract Δ1 command log operations, the 4 feature 018 terminal and tool settings operations, the 4 feature 020 contract Δ4 to Δ7 reads, the feature 024 readBisect, the feature 023 readRebaseRange, the feature 022 listRemotes, the 2 feature 027 contract Δ1 and Δ2 operations, the 2 feature 019 contract Δ3 and Δ5 operations, the 2 feature 026 contract Δ1 and Δ2 operations, and the feature 016 readCompareChanges", () => {
     expect([...OPERATIONS].sort()).toEqual([...NAMES].sort());
-    expect(OPERATIONS.length).toBe(93);
+    expect(OPERATIONS.length).toBe(98);
   });
 
   for (const name of NAMES) {

@@ -367,9 +367,9 @@ export type HistoryListProps = {
   onLabelMenu?: LabelMenu;
   /** Feature 004 plan.md D15: Ctrl+B on the selected commit row opens Create branch here. */
   onCreateBranch?: (oid: string, anchor: HTMLElement) => void;
-  /** Feature 010 plan.md D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `merge` is true for a row with two or more parents. */
+  /** Feature 010 plan.md D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `parents` are the parents of the row as Git gives them. */
   /** `pointerX` is the client x of a right-click, or undefined for a key. */
-  onCommitMenu?: (oid: string, anchor: HTMLElement, byKey: boolean, merge: boolean, pointerX?: number) => void;
+  onCommitMenu?: (oid: string, anchor: HTMLElement, byKey: boolean, parents: readonly string[], pointerX?: number) => void;
   /** Feature 004 spec FR-072: the reason that no workspace read ran, in place of Loading…, or null. */
   unread?: string | null;
   /** Feature 024 plan.md D6: the bisect bar under the heading row, above the list. Pass a stable element, so the memo list keeps its render. */
@@ -493,18 +493,17 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     view.demand(Math.max(0, first - SPECIAL_ROWS), last - SPECIAL_ROWS, moreShown, need);
   }, [view, height, first, last, need, moreShown, rows, state.view, state.load, state.search?.state, state.search?.searchId, state.search?.mode]);
 
-  // A keyboard move to a row that is not loaded yet selects it when its page arrives. `pending` keeps the source of that move (feature 019 plan.md D4).
-  const pending = useRef<"step" | "user">("user");
+  // A keyboard move to a row that is not loaded yet selects it when its page arrives. `pending` keeps the source of that move (feature 019 plan.md D4) and its turn, so a later End or Back wins.
+  const pending = useRef<{ source: "step" | "user"; turn: number }>({ source: "user", turn: 0 });
   useEffect(() => {
     if (active < SPECIAL_ROWS || state.selection?.index === active - SPECIAL_ROWS) return;
     const row = view.row(active - SPECIAL_ROWS);
-    if (row !== undefined && focused) view.select(row.oid, row.index, undefined, false, pending.current);
+    if (row !== undefined && focused && view.hasTurn(pending.current.turn)) view.select(row.oid, row.index, undefined, false, pending.current.source);
   }, [state.version, active]);
 
   /** Feature 019 plan.md D4: `step` for Up, Down, Page Up, Page Down, and Home; `user` for a pointer selection and Enter. */
   function go(item: number, source: "step" | "user") {
     const to = Math.max(0, Math.min(lastItem, item));
-    pending.current = source;
     setActive(to);
     setLabelAt(null);
     scrollTo(revealTop(to, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
@@ -515,6 +514,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       const row = view.row(to - SPECIAL_ROWS);
       if (row !== undefined) view.select(row.oid, row.index, undefined, false, source);
     }
+    pending.current = { source, turn: view.takeTurn() };
     onActivate?.();
   }
 
@@ -613,7 +613,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       if (label === null) {
         if (onCommitMenu === undefined || selectedRow === undefined) return;
         event.preventDefault();
-        return onCommitMenu(selectedOid, option ?? event.currentTarget, true, selectedRow.parents.length >= 2);
+        return onCommitMenu(selectedOid, option ?? event.currentTarget, true, selectedRow.parents);
       }
       if (onLabelMenu === undefined) return;
       event.preventDefault();
@@ -823,7 +823,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
             : (event: ReactMouseEvent<HTMLDivElement>) => {
                 event.preventDefault();
                 pick(item);
-                onCommitMenu(row.oid, event.currentTarget, false, row.parents.length >= 2, event.clientX);
+                onCommitMenu(row.oid, event.currentTarget, false, row.parents, event.clientX);
               },
       },
     );
@@ -1062,10 +1062,10 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         <h2 id={ids.heading} className="sr-only">
           History
         </h2>
-        {/* Feature 019 plan.md D12: Back, Forward, and Go to commit lead the heading. Each is unavailable at its end (FR-023). */}
-        <span className="flex shrink-0 items-center gap-0.5">
-          <IconButton ref={bindLeaving} icon={ArrowLeft01Icon} label={NAV.back} keys={{ aria: KEYS.back.aria, text: KEYS.back.text }} disabled={!canBack(state.navigation)} onClick={() => void view.back()} />
-          <IconButton ref={bindLeaving} icon={ArrowRight01Icon} label={NAV.forward} keys={{ aria: KEYS.forward.aria, text: KEYS.forward.text }} disabled={!canForward(state.navigation)} onClick={() => void view.forward()} />
+        {/* Feature 019 plan.md D12: Back, Forward, and Go to commit lead the heading. Each is unavailable at its end (FR-023), and keeps focus there. */}
+        <span data-history-nav="" className="flex shrink-0 items-center gap-0.5">
+          <IconButton ref={bindLeaving} icon={ArrowLeft01Icon} label={NAV.back} keys={{ aria: KEYS.back.aria, text: KEYS.back.text }} disabled={!canBack(state.navigation)} focusableWhenDisabled onClick={() => void view.back()} />
+          <IconButton ref={bindLeaving} icon={ArrowRight01Icon} label={NAV.forward} keys={{ aria: KEYS.forward.aria, text: KEYS.forward.text }} disabled={!canForward(state.navigation)} focusableWhenDisabled onClick={() => void view.forward()} />
           <GoToCommit view={view} disabled={state.view === null || state.stale !== null} />
         </span>
         <span id={ids.count} className="min-w-0 truncate text-muted-text">
@@ -1094,7 +1094,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         <div data-slot="chip-row" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-divider px-2 py-1">
           {chips}
           {findText === null ? null : (
-            <span data-slot="find" aria-live="polite" className="flex min-w-0 items-center gap-2">
+            <span data-slot="find" className="flex min-w-0 items-center gap-2">
               <span className="font-semibold">{findText.text}</span>
               {findText.note === null ? null : <span className={findText.warn ? "text-warning" : "text-muted-text"}>{findText.note}</span>}
             </span>
@@ -1103,6 +1103,10 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       )}
       <p role="status" className="sr-only">
         {announce}
+      </p>
+      {/* A live region announces only changes after its mount, so this one stays mounted (T056). */}
+      <p data-slot="find-live" aria-live="polite" className="sr-only">
+        {findText === null ? null : [findText.text, findText.note].filter((t) => t !== null).join(" ")}
       </p>
       {bar}
       <div id={ids.notes} className="flex shrink-0 flex-col gap-1 px-2 empty:hidden">

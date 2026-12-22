@@ -426,7 +426,7 @@ function paginate(entries: readonly ChangeEntry[], firstOverhead: number): { sta
 }
 
 // git-config(1) `core.ignoreCase` is false when unset, and the last entry wins. A value that is no boolean counts as true, which only adds a check.
-function ignoreCase(entries: readonly ConfigEntry[]): boolean {
+export function ignoreCase(entries: readonly ConfigEntry[]): boolean {
   const entry = entries.findLast((e) => e.key === "core.ignorecase");
   return entry !== undefined && (!entry.exact || parseMaybeBool(entry.value) !== 0);
 }

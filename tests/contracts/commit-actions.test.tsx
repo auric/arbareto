@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { describedBy, pressKey, statusBar } from "./commit-fake";
-import { A, B, C, historyList, keyMenu, menuWorld, P2, pickPlan, popover, radio, refused, resetPlan, reviewed, reviews, short, tagPlan, TOKEN, TOKEN_2 } from "./commit-menu-fake";
+import { A, B, C, groups, historyList, keyMenu, menuWorld, P2, pickPlan, popover, radio, refused, resetPlan, reviewed, reviews, short, tagPlan, TOKEN, TOKEN_2 } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
 import { alertDialog } from "./revert-fake";
-import { answer, button, buttons, click, menuItem, mountWorkbench, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, buttons, click, menuItem, mountWorkbench, NO_POLL, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 // tasks.md T013 (feature 010, WP5). Stories US2, US3, US4. Spec FR-003, FR-006, FR-007, FR-014, FR-020, FR-030, FR-032, FR-034, FR-040, FR-042 to FR-044, FR-050, FR-052, FR-053, SC-009.
 // Plan D2 to D5, D11, D13 "Actions hook" and "Hard dialog". Data-model §3, §4, §6.
@@ -188,7 +188,8 @@ describe("Create tag (FR-030 to FR-034, plan D3)", () => {
     await answer(review, reviewed("create-tag", tagPlan({ name: "v1.0", annotated: true }), TOKEN_2));
     expect(run(double).args[1]).toEqual({ workbenchToken: TOKEN_2, start: true });
     await answer(run(double), ran("create-tag", { tag: { name: "v1.0", oid: P2, annotated: true } }));
-    expect(statusBar()).toContain(`Created tag v1.0 at ${short(B)}. Arbareto does not push tags.`);
+    expect(statusBar()).toContain(`Created tag v1.0 at ${short(B)}.`);
+    expect(statusBar()).not.toContain("push tags");
   });
 
   test("a lightweight tag sends a null message", async () => {
@@ -227,6 +228,69 @@ describe("Create tag (FR-030 to FR-034, plan D3)", () => {
     await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "name-exists", ref: "refs/tags/v1.0" }));
     expect(document.activeElement).toBe(field("Tag name", popover()!));
   });
+});
+
+describe("UX18: Undo last commit", () => {
+  const UNDO = "Undo last commit…";
+  async function openUndo(double: Double, plan: Record<string, unknown> = {}) {
+    await keyMenu(A);
+    await click(menuItem(UNDO));
+    const review = double.pending("reviewWorkbench")!;
+    expect(review.args[1]).toEqual({ action: "reset", target: B, mode: "soft" });
+    await answer(review, reviewed("reset", resetPlan({ mode: "soft", leave: 1, ...plan })));
+    return popover()!;
+  }
+
+  test("it shows only on the commit that HEAD names", async () => {
+    await mountWorkbench(workbench, menuWorld());
+    await keyMenu(B);
+    expect(groups().flat()).not.toContain(UNDO);
+    await pressKey(document.activeElement!, "Escape");
+    await keyMenu(A);
+    expect(groups().flat()).toContain(UNDO);
+  });
+
+  test("it opens the reset review for the first parent with Soft selected, and Reset runs that token", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    const p = await openUndo(double);
+    expect(text(p)).toContain(`Reset main to ${short(B)}?`);
+    expect(radio("Soft", p).checked).toBe(true);
+    expect(document.activeElement).toBe(radio("Soft", p));
+    expect(text(p)).toContain("1 commit leaves main.");
+    await click(button("Reset", p));
+    expect(run(double).args[1]).toEqual({ workbenchToken: TOKEN, start: true });
+    await answer(run(double), ran("reset", { mode: "soft", trackedChanges: 1 }));
+    expect(statusBar()).toContain(`Reset main to ${short(B)}.`);
+  });
+
+  test("a merge HEAD uses its first parent and states the count; a pushed commit shows the force note", async () => {
+    const double = await mountWorkbench(workbench, menuWorld({ parents: { [A]: [B, C] } }));
+    const p = await openUndo(double, { leave: 3, forceNote: { trackingRef: "refs/remotes/origin/main" } });
+    expect(text(p)).toContain("3 commits leave main.");
+    expect(text(p)).toContain("The reset removes commits that origin/main holds, so the next push needs Force push with lease.");
+  });
+
+  test("a review of another HEAD gives no token: the popover states the stale text", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    const p = await openUndo(double, { from: C });
+    expect(text(p.querySelector('[role="alert"]')!)).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(buttons("Reset", p)).toHaveLength(0);
+    expect(double.count("runWorkbench")).toBe(0);
+  });
+
+  for (const [name, fields, reason] of [
+    ["no parent", { oids: [A] }, "This repository holds no parent of this commit."],
+    ["a merge in progress", { operationState: "merging" }, "A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band."],
+    ["a detached HEAD", { head: { state: "detached", oid: A }, branches: [] }, "HEAD is detached. Switch to a branch first."],
+  ] as const) {
+    test(`with ${name}, it is unavailable with the reason and starts no review`, async () => {
+      const double = await mountWorkbench(workbench, menuWorld(fields as Partial<World>));
+      await keyMenu(A);
+      expect(describedBy(menuItem(UNDO))).toBe(reason);
+      await click(menuItem(UNDO));
+      expect(double.count("reviewWorkbench")).toBe(0);
+    });
+  }
 });
 
 describe("Reset (FR-040 to FR-044, plan D4)", () => {
@@ -359,6 +423,33 @@ describe("Reset (FR-040 to FR-044, plan D4)", () => {
     await answer(double.pending("reviewWorkbench"), reviewed("reset", resetPlan()));
     expect(text(popover()!)).not.toContain("Loading…");
     expect(unavailable(button("Reset", popover()!))).toBe(false);
+  });
+
+  test("001 contract §11: no change poll runs during a reset, one read follows its end, and the polls resume", async () => {
+    const focus = spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      const ticks: (() => void)[] = [];
+      const double = await mountWorkbench(workbench, menuWorld(), undefined, { clock: { ...NO_POLL, setInterval: (poll: () => void) => (ticks.push(poll), 0) } });
+      const tick = async () => {
+        await act(async () => ticks.forEach((poll) => poll()));
+        await settle();
+      };
+      const p = await openReset(double);
+      const before = double.count("readWorkspace");
+      await tick();
+      expect(double.count("readWorkspace")).toBe(before + 1);
+      await click(button("Reset", p));
+      expect(run(double)).toBeDefined();
+      for (let i = 0; i < 4; i++) await tick();
+      console.log("readWorkspace requests during a reset with 4 due polls:", double.count("readWorkspace") - before - 1);
+      expect(double.count("readWorkspace")).toBe(before + 1);
+      await answer(run(double), ran("reset", { mode: "mixed", trackedChanges: 0 }));
+      expect(double.count("readWorkspace")).toBe(before + 2);
+      await tick();
+      expect(double.count("readWorkspace")).toBe(before + 3);
+    } finally {
+      focus.mockRestore();
+    }
   });
 
   test("a running reset shows its running text in the status bar (plan D11)", async () => {
@@ -527,6 +618,17 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
     ["cherry-pick", "Cherry-pick commit…", "Cherry-pick"],
     ["revert-commit", "Revert commit…", "Revert commit"],
   ] as const) {
+    test(`a stale ${action} run states the change, without the code (T025)`, async () => {
+      const double = await mountWorkbench(workbench, menuWorld());
+      await keyMenu(B);
+      await click(menuItem(item));
+      await answer(double.pending("reviewWorkbench"), reviewed(action, pickPlan({}, action)));
+      await click(button(action === "cherry-pick" ? "Cherry-pick" : "Revert", popover()!));
+      await answer(run(double), { requestId: "r", state: "failed", code: "STALE_REVIEW" });
+      expect(statusBar()).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+      expect(statusBar()).not.toContain("STALE_REVIEW");
+    });
+
     test(`an expired ${action} review states that nothing changed`, async () => {
       const double = await mountWorkbench(workbench, menuWorld());
       await keyMenu(B);

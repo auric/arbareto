@@ -35,6 +35,8 @@ const LABELS: Record<string, string> = {
   "rebase.updaterefs": "Move branches with the rebase",
   "rerere.enabled": "Reuse recorded conflict resolutions",
   "rerere.autoupdate": "Stage reused resolutions",
+  // Feature 018 plan.md "Texts", proxy key.
+  "http.proxy": "HTTP proxy (http.proxy)",
 };
 
 /** Spec FR-061 and plan D11 enumerations: a readable label for each exact Git value. The option shows the value after the label. */
@@ -99,6 +101,9 @@ export const TEXTS = {
     // Feature 018 plan.md "Texts", proxy key.
     "credentials-in-value": () => "This value holds credentials. Change it in a terminal.",
   },
+  // Feature 018 plan.md "Texts", proxy key.
+  proxyNote: "Git uses this proxy for HTTP and HTTPS remotes. It overrides the http_proxy, https_proxy, and all_proxy environment variables. Arbareto's own downloads and the update check do not use it.",
+  proxyRefused: "Do not put a user name or a password in the proxy URL. Git asks your credential helper for them.",
   pending: (n: number, scope: EntryScope) => (n === 1 ? `1 change. Save writes it to ${SCOPE_NAMES[scope]} only.` : `${plural(n, "change", "changes")}. Save writes them to ${SCOPE_NAMES[scope]} only.`),
   cancel: "Cancel",
   // Plan D15 "Close with changes": Esc or Close while Git setting changes wait for Save.

@@ -696,6 +696,49 @@ describe("area headings", () => {
   });
 });
 
+describe("a stale response without its own text", () => {
+  const GENERAL = "The repository changed before the action started. Arbareto changed nothing. Try again.";
+  const sync = (action: string, more: object = {}) => ({ kind: "sync", sync: { action, remotes: ["origin"], ...more } }) as Partial<Operation>;
+  const names = { tracking: "origin/feature", remote: "origin", name: "feature", branch: "feature" };
+  const texts: [string, string, string] = ["Rename file", "Renaming file", "Rename file details"];
+  const said = async (fields: Partial<Operation>, state: string, code: string, result: Record<string, unknown> = {}) => {
+    await mount({ operation: respond(running(fields), state, result, code) });
+    return text(live()[0]);
+  };
+
+  const OPERATIONS: [string, Partial<Operation>][] = [
+    ["commit", {}],
+    ...["fetch", "fetch-all", "pull", "push", "force-push", "abort", "continue", "skip", "prune-check"].map((a): [string, Partial<Operation>] => [a, sync(a)]),
+    ["push-tag", sync("push-tag", { tag: "v1" })],
+    ["delete-remote-tag", sync("delete-remote-tag", { tag: "v1" })],
+    ["delete-remote-branch", sync("delete-remote-branch", { names: { ...names, branch: null } })],
+    ["delete-remote-branch with the local branch", sync("delete-remote-branch", { names })],
+    ["applyHunk", { kind: "applyHunk", direction: "stage" }],
+    ["applyFile", { kind: "applyFile", direction: "unstage" }],
+    ["applyFiles", { kind: "applyFiles", direction: "stage", texts }],
+    ["updateSubmodules", { kind: "updateSubmodules" }],
+    ["runWorkbench", { kind: "runWorkbench", texts }],
+  ];
+  test.each(OPERATIONS)("%s states the general text, never the code", async (_, fields) => {
+    for (const state of ["rejected", "failed"]) for (const code of ["STALE_REVIEW", "REPOSITORY_CHANGED"]) {
+      expect(await said(fields, state, code)).toBe(GENERAL);
+      await unmounts.pop()!();
+    }
+  });
+
+  test("an outcome of the operation comes first", async () => {
+    expect(await said({ kind: "runWorkbench", texts, outcome: "Own text." }, "failed", "STALE_REVIEW")).toBe("Own text.");
+  });
+
+  test.each([
+    ["effects", { kind: "runWorkbench", texts }, "failed-with-effects", {}, "Rename file did not complete and left effects: STALE_REVIEW"],
+    ["a pull that ran its fetch", sync("pull"), "failed", { action: "pull", fetch: { remotes: [{ name: "origin", state: "succeeded", outputTail: "" }], observed: [] }, integration: { state: "none" } }, "Pull did not complete: STALE_REVIEW"],
+    ["a submodule host that needs a confirmation", { kind: "updateSubmodules" }, "rejected", { reason: "hosts" }, "Update submodules did not start: STALE_REVIEW hosts"],
+  ] as [string, Partial<Operation>, string, Record<string, unknown>, string][])("%s keeps the coded line", async (_, fields, state, result, expected) => {
+    expect(await said(fields, state, "STALE_REVIEW", result)).toBe(expected);
+  });
+});
+
 describe("focus at the commit outcome (Confirm row)", () => {
   const OUTCOMES: [string, string | undefined, Record<string, unknown>][] = [
     ["succeeded", undefined, { commitOid: OID }],

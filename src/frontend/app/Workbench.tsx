@@ -11,8 +11,8 @@ import { ChangesPane as ChangesList, type FileAction, type FileActionResult } fr
 import { ComparisonView as Comparison, resultOf, showsDiff, type LineState } from "../changes/ComparisonView";
 import { deleteBlock, fileActions } from "../changes/file-actions";
 import { conflictedRows, countsText } from "../changes/file-tree";
-import { FileControls, FileFailure, gitlinkReason, runFileAction } from "../changes/FileControls";
-import { changeOf, EXTRA_ID, extraEntries, indexGitlink, SubmodulePreview, useSubmoduleChangeRead, useSubmoduleWork, workOf, type ChangeRead, type SubmoduleReader, type WorkRead } from "../changes/SubmodulePreview";
+import { FileControls, FileFailure, NO_FILE, gitlinkReason, runFileAction } from "../changes/FileControls";
+import { changeOf, EXTRA_ID, extraEntries, indexGitlink, STAGE_UNCHANGED, SubmodulePreview, useSubmoduleChangeRead, useSubmoduleWork, workOf, type ChangeRead, type SubmoduleReader, type WorkRead } from "../changes/SubmodulePreview";
 import { BLOCKED_TEXT, HunkButton, HunkControls, IN_APP_STATES, operationBlock, ReasonLine, STALE_TEXT, type Blocked, type Eligibility, type ReasonPart, type RevertRequest, type StagingTarget } from "../changes/HunkControls";
 import { RevertConfirm } from "../changes/RevertConfirm";
 import { actionName, REVERT_CHECKING, REVERT_HUNK_LABEL, REVERT_PROGRESS, REVERT_RECONCILING, REVERT_UNAVAILABLE, revertFilesOutcome, revertFilesRefusal, revertLinesLabel, revertLinesOutcome, revertUnstagedRefusal, reviewRefusal, type RevertLinesPlan, type RevertUnstagedPlan } from "../changes/revert-text";
@@ -88,9 +88,10 @@ import { isTrustReport, READS_TRUST_TEXT, ReadsTrustNotice, SaveFailedNotice, sh
 import type { TrustAction } from "../../contracts/channel";
 import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
 import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
+import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
 import { codeText, COPY_FAILED_TEXT, failureText, CopyFailed, ErrorState, LimitedOutput, Loading, RepositoryRefused, scopeLine, StartPage, unknownReadText, WSL_START_CANCELED_TEXT, WslStarting, wslStartingText } from "./RepositoryStates";
 import { folderName, RepositorySwitcher } from "./RepositorySwitcher";
-import { hasMarkers, RecoveryMarkers } from "../boot/BootView";
+import { hasMarkers, RecoveryMarkers, unsupportedGitText } from "../boot/BootView";
 import { COUNTS_TOOLTIP, isTrackingList, trackingLabels, type TrackingEntry, type TrackLabel } from "../state/tracking";
 import { ConflictConfirm, ConflictRow, type ConflictRowProps } from "../sync/ConflictActions";
 import { ForcePushConfirm } from "../sync/ForcePushConfirm";
@@ -179,6 +180,7 @@ export type WorkbenchBridge = RequestBridge &
     | "chooseSyncPath"
     | "clearSyncPath"
     | "launchPuttygen"
+    | "chooseCloneParent"
     | "readBranches"
     | "readWorktrees"
     | "applyFiles"
@@ -207,6 +209,10 @@ export type WorkbenchBridge = RequestBridge &
     | "readCommandLog"
     | "clearCommandLog"
     | "saveTextFile"
+    | "openTerminal"
+    | "openRepositoryFolder"
+    | "readToolSettings"
+    | "setTerminal"
     | "setBackgroundTarget"
     | "setBackgroundFetch"
   >;
@@ -233,8 +239,8 @@ export type Staging = {
   /** A successful hunk action: the file as `category:pathBytes`, the ordinal of the acted hunk, and the patch that it replaced. */
   onHunkSucceeded(file: string, ordinal: number, patch: string): void;
   anchor: { file: string; ordinal: number; patch: string } | null;
-  /** Feature 008 contract Δ8: pauses the change polls during a revert run. The result resumes them. */
-  pausePolls(): () => void;
+  /** `runWorkbench` for a revert run: a focus return on Windows sends no read during it (feature 008 spec FR-036). */
+  runRevert: Bridge["runWorkbench"];
   stepRef: RefObject<((direction: "next" | "previous") => void) | null>;
   /** A new object after each stage bar button success. */
   toolbarSuccess: { entryId: string } | null;
@@ -253,6 +259,8 @@ export type WorkbenchPaneProps = {
   onStatus(text: string | null): void;
   /** The history list region minimum of `historyFit`. */
   historyListMin?: number;
+  /** The height of the taller list heading in the file band (`clampPanes`). */
+  onListHeading?(height: number): void;
   /** The selected history row: `WORKING_ROW`, `INDEX_ROW`, a commit OID, or null. */
   selected: string | null;
   /** The feature 002 history view of the open repository. */
@@ -458,7 +466,8 @@ function shownComparison(state: RequestState, staging: Staging | undefined) {
 
 /** The refusal reason of a file action without a `Comparison`: the typed code of the comparison read (contract §3, §9). */
 function noDecisionText(state: RequestState): string {
-  const response = state.comparison;
+  // Until the new read ends, `state.comparison` can hold the read of the previous selection.
+  const response = state.comparison?.entryId === state.selection?.entryId ? state.comparison : null;
   const completeness = (response?.result as { completeness?: { code?: string } } | undefined)?.completeness;
   const code = completeness?.code ?? response?.code ?? response?.state;
   return code === undefined ? NO_DECISION_PENDING : `${NO_DECISION}: ${code}`;
@@ -482,15 +491,9 @@ async function trackRevertRun(staging: Staging, ended: (operation: "runWorkbench
     const result = op.response === null ? undefined : outcome(op.response);
     staging.onOperation({ ...op, texts: [label, "Reverting", label], ...running, ...(result === undefined ? {} : { outcome: result.text, ...(result.lines.length === 0 ? {} : { lines: result.lines, opens: true }) }) });
   };
-  const resume = staging.pausePolls();
-  try {
-    const response = await trackOperation("runWorkbench", undefined, (onProgress) => staging.bridge.runWorkbench({ repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
-    ended("runWorkbench", response);
-    return response;
-  } finally {
-    // The reconcile read of `ended` starts first. A poll that fell due waits for its end.
-    resume();
-  }
+  const response = await trackOperation("runWorkbench", undefined, (onProgress) => staging.runRevert({ repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
+  ended("runWorkbench", response);
+  return response;
 }
 /** Plan D19 "Rows": the selected row with only local edits while the Changes list shows it and no status entry is selected, else null. */
 function shownExtra(submodules: SubmodulePane | undefined, state: RequestState) {
@@ -501,7 +504,7 @@ function shownExtra(submodules: SubmodulePane | undefined, state: RequestState) 
 const isSubmoduleRow = (entry: ChangeEntry | null): entry is ChangeEntry => entry !== null && entry.category !== "conflicted" && entry.submodule?.startsWith("S") === true;
 
 /** The T133 changes pane on the T132 request state, with the T202 file controls in its stage bar. */
-export function ChangesPaneMount({ state, requests, profile, density, textScale, menuOpen, modalOpen, onStatus, staging, workbench, onTrustReads, filesFilterRef, commitActions, submodules, fileTools }: WorkbenchPaneProps) {
+export function ChangesPaneMount({ state, requests, profile, density, textScale, menuOpen, modalOpen, onStatus, staging, workbench, onTrustReads, filesFilterRef, commitActions, submodules, fileTools, onListHeading }: WorkbenchPaneProps) {
   const workspace = state.workspace;
   const key = state.repository?.worktreeKey ?? "";
   const view = useSyncExternalStore(
@@ -640,6 +643,7 @@ export function ChangesPaneMount({ state, requests, profile, density, textScale,
         toolbarSuccess={staging?.toolbarSuccess ?? null}
         complete={workspace.completeness.state === "complete"}
         sideBySide={profile !== "wide"}
+        onListHeading={onListHeading}
         rowHeight={densityMetrics(density, textScale).row}
         layout={view?.layout}
         onLayout={view === null ? undefined : (layout) => workbench.setCommitView(key, { layout })}
@@ -648,9 +652,10 @@ export function ChangesPaneMount({ state, requests, profile, density, textScale,
         files={files}
         submodules={submodules === undefined ? undefined : { work: workOf(submodules.work), change: changeOf(submodules.change) }}
         stageBar={
-          staging === undefined ? undefined : controls === null ? null : (
+          staging === undefined ? undefined : controls === null ? (
+            <FileControls idle={{ category: shown.entry?.category, reason: extra !== null ? STAGE_UNCHANGED : shown.entry === null ? NO_FILE : noDecisionText(state) }} onReason={staging.onFileReason} />
+          ) : (
             <FileControls
-              key={controls.comparison.comparisonId}
               {...controls}
               // The reason line gets the text one render after the button. Before that, no element holds the ID.
               reasonId={staging.reasons.some((p) => p.id === staging.fileReasonId && p.text !== null) ? staging.fileReasonId : undefined}
@@ -787,6 +792,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
       response={response}
       selectedHunk={state.selectedHunk}
       onRefresh={requests.refresh}
+      onLinesDropped={() => requests.selectHunk(null)}
       controls={controls}
       hunkAction={hunkAction}
       anchor={anchor}
@@ -866,7 +872,7 @@ export function HistoryViewMount({ state, history, density, profile, textScale, 
   const onScope = useLatest((scope: Parameters<HistoryListProps["onScope"]>[0]) => void history.setScope(scope));
   const onLabelMenu = useLatest((label: Parameters<NonNullable<HistoryListProps["onLabelMenu"]>>[0], anchor: HTMLElement, byKey?: boolean) => branches?.onRef(label.kind as "branch" | "remote", label.name, "menu", anchor, byKey));
   const onCreateBranch = useLatest((oid: string, anchor: HTMLElement) => branches?.create(oid, anchor));
-  const onCommitMenu = useLatest((oid: string, anchor: HTMLElement, byKey: boolean, merge: boolean, pointerX?: number) => commitMenu?.openMenu(oid, anchor, byKey, merge, pointerX));
+  const onCommitMenu = useLatest((oid: string, anchor: HTMLElement, byKey: boolean, parents: readonly string[], pointerX?: number) => commitMenu?.openMenu(oid, anchor, byKey, parents, pointerX));
   return (
     <HistoryListMemo
       unread={state.readFailure !== null && needsTrust(state.readFailure) ? READS_TRUST_TEXT : null}
@@ -925,19 +931,20 @@ const panelOf = (selected: string | null): Panel | null => (selected === null ? 
 
 // plan.md "Keyboard and focus", Pane navigation: each section element carries its name.
 const SECTION_SELECTOR = "[data-section]";
-const TABBABLE = 'input:not([disabled]), button:not([disabled]), textarea, [tabindex="0"]:not([disabled]), [role="option"][tabindex="0"]';
+const TABBABLE = 'input:not([disabled]), button:not([disabled], [aria-disabled="true"]), textarea, [tabindex="0"]:not([disabled], [aria-disabled="true"]), [role="option"][tabindex="0"]';
 // Plan D15 "F6 order per view": the Tab-stop row of a file list.
 const FILE_TAB_STOP = '[data-file-tree] [role="treeitem"][tabindex="0"]';
 
 // The About dialog and the notices load on first open (plan.md "Startup chunk budget").
 const AboutMount = lazy(() => import("../about/AboutMount"));
+const ShortcutsDialog = lazy(() => import("../about/ShortcutsDialog"));
 // The Settings view and its pages load on first open (plan.md "Startup chunk budget").
 const SettingsView = lazy(() => import("../settings/SettingsView").then((m) => ({ default: m.SettingsView })));
 
 // plan.md "Required visible states", About failed. `NOTICES_MISSING` comes from `AboutMount`. Any other failure, such as a chunk that did not load, is `LOAD_FAILED`.
 
-/** Shows the About failure in a dialog, so the window never goes blank. */
-class AboutBoundary extends Component<{ onClose(): void; children: ReactNode }, { code: string | null }> {
+/** Shows the load failure of a Help dialog in a dialog, so the window never goes blank. */
+class HelpBoundary extends Component<{ name: string; onClose(): void; children: ReactNode }, { code: string | null }> {
   state = { code: null as string | null };
   static getDerivedStateFromError(error: unknown) {
     return { code: (error as { code?: unknown } | null)?.code === "NOTICES_MISSING" ? "NOTICES_MISSING" : "LOAD_FAILED" };
@@ -947,9 +954,9 @@ class AboutBoundary extends Component<{ onClose(): void; children: ReactNode }, 
     return (
       <Dialog open onOpenChange={(open) => !open && this.props.onClose()}>
         <DialogContent showCloseButton={false} className="flex flex-col gap-2">
-          <DialogTitle>About Arbareto</DialogTitle>
+          <DialogTitle>{this.props.name}</DialogTitle>
           <p role="alert">
-            {codeText("About Arbareto did not load: ", this.state.code)}
+            {codeText(`${this.props.name} did not load: `, this.state.code)}
           </p>
           <Button variant="outline" className="self-end" onClick={this.props.onClose}>
             Close
@@ -960,7 +967,7 @@ class AboutBoundary extends Component<{ onClose(): void; children: ReactNode }, 
   }
 }
 
-export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, environment: given = null, restored, restoreProgress, session = 0, onSelectGit, onEnvironment, textScale = 1, drafts: givenDrafts, spelling: givenSpelling, clock, backgroundFetch = null }: WorkbenchProps) {
+export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryView, environment: given = null, restored, restoreProgress, session = 0, onSelectGit, onEnvironment, textScale = 1, drafts: givenDrafts, spelling: givenSpelling, clock, backgroundFetch = null }: WorkbenchProps) {
   // plan.md "Required visible states", Recovery statement: the statement stays until the next `refresh: true` read or another repository.
   const [recovery, setRecovery] = useState<{ repositoryId: string; statement: RecoveryStatement } | null>(null);
   // Contract §11 "Distro start": a registration, restore, or marker dismissal in phase `wsl-starting`, until its response. No event marks the probe end.
@@ -978,7 +985,12 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   };
   // Feature 026 plan.md D5: the File tree target of a selected commit match. The store calls it.
   const commitMatch = useRef<(oid: string, ref: MatchRef) => void>(() => {});
-  const [{ requests, historyView, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge }] = useState(() => {
+  const [{ bridge, requests, historyView, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge }] = useState(() => {
+    // Every `runWorkbench` of the window goes through `Requests.run`, which holds the change polls (001 contract §11).
+    // A prototype keeps every other method, also of a Proxy bridge, where a spread copies none.
+    const bridge: WorkbenchBridge = Object.assign(Object.create(shell) as WorkbenchBridge, {
+      runWorkbench: ((target, payload, onProgress) => requests.run((report) => shell.runWorkbench(target, payload, report), onProgress)) as WorkbenchBridge["runWorkbench"],
+    });
     // The two stores refer to each other: the requests open the view, and the view's `openHistory` counts as a workspace read.
     let view: HistoryStore | null = null;
     const requests = createRequests({
@@ -1076,12 +1088,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       (oid, ref) => commitMatch.current(oid, ref),
     );
     // The repository-level action surfaces get this bridge. Its reviews go through `Requests.review` (003 plan.md D12, contract §9).
-    // A prototype keeps every other method, also of a Proxy bridge, where a spread copies none.
     const actionBridge: WorkbenchBridge = Object.assign(Object.create(bridge) as WorkbenchBridge, {
       reviewWorkbench: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewWorkbench(t, payload, onProgress))) as WorkbenchBridge["reviewWorkbench"],
       reviewSync: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewSync(t, payload, onProgress))) as WorkbenchBridge["reviewSync"],
     });
-    return { requests, historyView: view, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge };
+    return { bridge, requests, historyView: view, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge };
   });
   const reportOperation = useRef<(op: StatusOperation) => void>(() => {});
   // The latest environment: the given one, or a later read after a dismissal or a `service-session` event.
@@ -1226,6 +1237,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [notice, setNotice] = useState<ReactNode>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [paneStatus, setPaneStatus] = useState<string | null>(null);
+  // Feature 018 plan.md D5: the PROGRAM_MISSING text that offers "Terminal settings" while the pane status shows it.
+  const [programMissing, setProgramMissing] = useState<string | null>(null);
   // Feature 013 SC-010 busy state (B1): a file tool request from its key to the clear point of plan.md D12 "Busy line".
   const [busyLine, setBusyLine] = useState<{ text: string } | null>(null);
   // Feature 013 data-model §10: the open diff tools of each running `openDifftool` by operation ID.
@@ -1287,9 +1300,19 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     setWorkingSeen(workingWanted);
     if (workingWanted) setComparison(null);
   }
+  // The view menu and the repository menu call it.
   const openSettings = () => {
+    menuTarget.current = '[data-view="settings"] h2';
     setMainPanel(null);
     store.setView(viewKey, "settings");
+  };
+  const openTool = async (operation: "openTerminal" | "openRepositoryFolder", target: { repositoryId: string }) => {
+    setPaneStatus(null);
+    const response = await bridge[operation](target);
+    const refused = openToolText(operation, response);
+    if (refused === null) return;
+    setPaneStatus(refused);
+    if (response.code === "PROGRAM_MISSING") setProgramMissing(refused);
   };
   // Feature 003 FR-034 and data-model §11: the `sync` with a kept connect target that the connect row offers, with its repository.
   const [connect, setConnect] = useState<{ repositoryId: string; operationId: string; name: string } | null>(null);
@@ -1302,6 +1325,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     headTarget: state.workspace === null ? undefined : state.workspace.head.state === "detached" ? null : state.workspace.head.target,
     headOid: state.workspace === null ? undefined : state.workspace.head.state === "unborn" ? null : state.workspace.head.oid,
     operationState: state.workspace?.operationState,
+    rebaseBranch: state.workspace?.rebase?.branch,
     onOperation: (op) => {
       setOperation(op);
       const response = op.response;
@@ -1319,10 +1343,14 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     },
   });
   const pushNoticeShown = sync.notice !== null;
-  const modalOpen = sync.confirm !== null || sync.conflictConfirm !== null;
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const modalOpen = sync.confirm !== null || sync.conflictConfirm !== null || aboutOpen || shortcutsOpen;
   const switcher = useRef<HTMLDivElement>(null);
   const menubar = useRef<HTMLDivElement>(null);
   const beforeMenu = useRef<HTMLElement | null>(null);
+  // The control that the chosen menu item gives the focus, as a selector.
+  const menuTarget = useRef<string | null>(null);
   const sections = useRef<HTMLDivElement>(null);
   const lastFocus = useRef(new Map<Section, HTMLElement>());
   const [drafts] = useState(() => givenDrafts ?? createDrafts(createDraftStore()));
@@ -1349,7 +1377,6 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [fileReason, setFileReason] = useState<{ text: string | null; quiet: boolean }>({ text: null, quiet: false });
   const [paneReason, setPaneReason] = useState<{ text: string | null; quiet: boolean }>({ text: null, quiet: false });
   const [toolbarSuccess, setToolbarSuccess] = useState<{ entryId: string } | null>(null);
-  const [aboutOpen, setAboutOpen] = useState(false);
   const [fileFailure, setFileFailure] = useState<Staging["fileFailure"]>(null);
   const fileReasonId = useId();
   const paneReasonId = useId();
@@ -2032,7 +2059,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // A canceled selection keeps the current Git and shows nothing (contract §3 `chooseGit`).
   async function selectGit() {
     const response = await onSelectGit?.();
-    if (response !== undefined && response.state !== "succeeded" && response.state !== "canceled") setNotice(codeText("Select Git did not complete: ", responseCode(response)));
+    if (response !== undefined && response.state !== "succeeded" && response.state !== "canceled") setNotice(unsupportedGitText(response.code, response.result) ?? codeText("Select Git did not complete: ", responseCode(response)));
   }
 
   // Feature 004 plan D13: one click reviews the shown snapshot and starts the update. The review names the snapshot of the shown read (contract §12).
@@ -2095,13 +2122,25 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     const from = event.relatedTarget as HTMLElement | null;
     if (from === null || (!menubar.current?.contains(from) && !from.closest('[data-slot="menubar-content"]'))) beforeMenu.current = from ?? lastOutside.current;
   };
-  const finalFocus = () => (beforeMenu.current?.isConnected ? beforeMenu.current : true);
+  // Base UI puts the focus on the returned element after the panel took it at its open.
+  const finalFocus = () => (menuTarget.current === null ? null : document.querySelector<HTMLElement>(menuTarget.current)) ?? (beforeMenu.current?.isConnected ? beforeMenu.current : true);
   // An Escape that closes a menu marks the focus return. Base UI then focuses the menu trigger, and `onMenubarFocus` moves focus back.
   const escapeClose = useRef(false);
   const onMenuOpen = (name: string) => (open: boolean, details?: { reason?: string }) => {
     escapeClose.current = !open && details?.reason === "escape-key";
+    if (open) menuTarget.current = null;
     setMenuOpen((current) => (open ? name : current === name ? null : current));
   };
+
+  // The clone panel and Settings give the focus back to their opener. A menu item and the start page are gone by then, and the focus is on the page body.
+  const [panelEnd, setPanelEnd] = useState<{ cloned: boolean } | null>(null);
+  useEffect(() => {
+    const lost = () => document.activeElement === document.body;
+    if (panelEnd === null || !lost()) return;
+    if (panelEnd.cloned) focusSwitcher();
+    else if (beforeMenu.current?.isConnected) beforeMenu.current.focus();
+    if (lost()) repositoryTrigger.current?.focus();
+  }, [panelEnd]);
 
   const distro = wslDistro(workspace);
   const wslGit = workspace?.location.kind === "wsl" ? workspace.location.git : null;
@@ -2134,8 +2173,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const band = paneBounds("fileBand", { width: client.width, available: workArea, density: preferences.density, textScale });
   // The status area is an empty slot until T138, so it takes no rows here.
   const fit = { client, textScale, density: preferences.density, bandRows, statusArea: 0 };
+  const [listHeading, setListHeading] = useState(0);
   const remembered = { ...fit, fileBand: panes.fileBand ?? band.default, tray: panes.tray ?? tray.default };
-  const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined });
+  const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined, conflicts: conflicted > 0, listHeading });
   const history = historyFit({ ...fit, referencesShown });
   const content = workArea - bandRows * m.bandRow;
   const detailsBounds = dockBounds("details", { width: client.width, available: content, density: preferences.density, textScale });
@@ -2185,6 +2225,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // A running mutation or a state-unknown read comes first, so the reconcile reason then is no quiet reason.
   const reconciling = !waiting && (stateReconciling || (state.reconciling && stateSyncBlock === null));
   const quietSync = quietReason(waiting, reconciling);
+  // FR-026: the notice offers Push only when the newest counts prove that the branch has every commit of the push destination.
+  const pushReady = currentEntry !== null && currentLabel !== null && currentEntry.upstream === sync.notice?.trackingRef && currentEntry.track.state === "counts" && currentEntry.track.behind === 0;
+  const pushNotice = sync.notice?.kind === "pulled" && !pushReady ? { ...sync.notice, kind: "rejected" as const } : sync.notice;
   const upstreamState = currentEntry === null ? null : currentEntry.upstream === null ? "none" : "set";
   const reasons = syncReasons(currentHead, workspace?.operationState ?? null, upstreamState, syncBlock);
   // Commit and push waits for its own reconcile read before the push review, so the read does not block it.
@@ -2374,7 +2417,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       requests.selectHunk(null);
     },
     anchor,
-    pausePolls: requests.pausePolls,
+    runRevert: (target, payload, onProgress) => requests.run((report) => shell.runWorkbench(target, payload, report), onProgress, true),
     stepRef,
     toolbarSuccess,
     onToolbarSuccess: (entryId) => setToolbarSuccess({ entryId }),
@@ -2467,15 +2510,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     const result = review.result as { action?: unknown; workbenchToken?: unknown } | undefined;
     if (review.state !== "succeeded" || result?.action !== payload.action || typeof result.workbenchToken !== "string") return refusal(review);
     const token = result.workbenchToken;
-    const resume = staging.pausePolls();
-    try {
-      const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: historyRepository.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) =>
-        staging.onOperation({ ...op, texts: [label, label, label], ...(op.response === null ? {} : { outcome: outcome(op.response) }) }),
-      );
-      store.ended("runWorkbench", response, payload.action);
-    } finally {
-      resume();
-    }
+    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: historyRepository.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) =>
+      staging.onOperation({ ...op, texts: [label, label, label], ...(op.response === null ? {} : { outcome: outcome(op.response) }) }),
+    );
+    store.ended("runWorkbench", response, payload.action);
     return null;
   }
   const historyTools: FileTools | undefined =
@@ -2595,6 +2633,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     modalOpen,
     onStatus: setPaneStatus,
     historyListMin: history.listMin,
+    onListHeading: setListHeading,
     selected: kept,
     onSelectRow,
     onActivateRow,
@@ -2762,7 +2801,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown || branches.panel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
-  // Feature 026 plan.md D5: a working-tree match shows the "Working file" pane in the dock. Task T033 replaces this stand-in with the 014 content renderer.
+  // Feature 026 plan.md D5: a working-tree match shows the "Working file" pane in the dock. The 014 content renderer shows its lines (task T033).
   const workingPane = searchOpen && workingFileShown && !blameOpen && !inCommitView && pushPanel === null;
   // Feature 016 spec FR-033 and FR-036a: the comparison takes the details pane, also with no History row selected.
   const comparisonShown = !inCommitView && pushPanel === null && !blameOpen && compareShown !== null;
@@ -3129,7 +3168,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                   setSwitcherOpen(true);
                 }}
                 onSelectGit={() => void selectGit()}
-                onClone={() => setMainPanel("clone")}
+                onClone={() => {
+                  // The URL field, or Cancel while a clone runs.
+                  menuTarget.current = '[data-slot="clone-panel"] form :is(input, button:not([data-browse])):not(:disabled)';
+                  setMainPanel("clone");
+                }}
                 onOpenSettings={openSettings}
                 onUpdateSubmodules={workspace === null ? undefined : () => updateSubmodules("menu")}
                 updateSubmodulesReason={blockedReason}
@@ -3143,6 +3186,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                         ignore.open(target);
                       }
                 }
+                onOpenTerminal={repositoryId === null ? undefined : () => void openTool("openTerminal", { repositoryId })}
+                onOpenInExplorer={repositoryId === null ? undefined : () => void openTool("openRepositoryFolder", { repositoryId })}
                 onOpenChange={onMenuOpen("repository")}
                 finalFocus={finalFocus}
               />
@@ -3234,6 +3279,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                     <MenubarLabel className="whitespace-normal">{scopeLine(environment?.buildIdentity.channel)}</MenubarLabel>
                   </MenubarGroup>
                   <MenubarSeparator />
+                  <MenubarItem onClick={() => setShortcutsOpen(true)}>Keyboard shortcuts</MenubarItem>
                   <MenubarItem disabled={environment === null} onClick={() => setAboutOpen(true)}>
                     About Arbareto
                   </MenubarItem>
@@ -3269,8 +3315,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 conflicted={conflicted}
                 recovery={recovery !== null && recovery.repositoryId === state.repository?.repositoryId ? recovery.statement : undefined}
                 pushRow={
-                  sync.notice !== null ? (
-                    <PushNoticeRow notice={sync.notice} {...sync.noticeActions} reason={reasons.pullReason} fetchReason={reasons.fetchReason} running={waiting} reconciling={reconciling} bindControl={bindBandControl} />
+                  pushNotice !== null ? (
+                    <PushNoticeRow notice={pushNotice} {...sync.noticeActions} reason={reasons.pullReason} fetchReason={reasons.fetchReason} running={waiting} reconciling={reconciling} bindControl={bindBandControl} />
                   ) : undefined
                 }
                 pullModeRow={sync.modeChoice ? <PullModeChoice onChoose={sync.chooseMode} onCancel={sync.cancelMode} reason={syncBlock} running={waiting} reconciling={reconciling} bindControl={bindBandControl} /> : undefined}
@@ -3321,8 +3367,12 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
               onOpened={(response) => {
                 setMainPanel(null);
                 registered(response);
+                setPanelEnd({ cloned: true });
               }}
-              onClose={() => setMainPanel(null)}
+              onClose={() => {
+                setMainPanel(null);
+                setPanelEnd({ cloned: false });
+              }}
             />
           ) : null}
           {mainPanel === null && view === "settings" ? (
@@ -3346,7 +3396,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 remoteRound={store.settingsRound(viewKey)}
                 pageRequest={settingsRequest}
                 onRemotesRead={store.acceptRemotes}
-                onClose={() => store.closeSettings(viewKey)}
+                onClose={() => {
+                  store.closeSettings(viewKey);
+                  setPanelEnd({ cloned: false });
+                }}
               />
             </Suspense>
           ) : null}
@@ -3401,6 +3454,19 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             notice={statusText}
             background={background}
           >
+            {paneStatus === null || paneStatus !== programMissing ? null : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPaneStatus(null);
+                  setMainPanel(null);
+                  store.setView(viewKey, "settings", { page: TOOLS_PAGE });
+                }}
+              >
+                Terminal settings
+              </Button>
+            )}
             {trust === null || state.repository === null || !showsChip(trust.report) ? null : (
               <TrustChip report={trust.report} running={running} onTrust={() => void approveTrust("repository")} onStop={(trustId) => void stopTrusting(trustId)} />
             )}
@@ -3422,8 +3488,15 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         {sync.conflictConfirm === null ? null : (
           <ConflictConfirm action={sync.conflictConfirm.action} plan={sync.conflictConfirm.plan} onConfirm={sync.confirmConflict} onCancel={sync.cancelConflict} />
         )}
+        {shortcutsOpen ? (
+          <HelpBoundary name="Keyboard shortcuts" onClose={() => setShortcutsOpen(false)}>
+            <Suspense fallback={null}>
+              <ShortcutsDialog client={client} finalFocus={helpTrigger} onClose={() => setShortcutsOpen(false)} />
+            </Suspense>
+          </HelpBoundary>
+        ) : null}
         {aboutOpen && environment !== null ? (
-          <AboutBoundary onClose={() => setAboutOpen(false)}>
+          <HelpBoundary name="About Arbareto" onClose={() => setAboutOpen(false)}>
             <Suspense fallback={null}>
               <AboutMount
               open
@@ -3435,7 +3508,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
               onClose={() => setAboutOpen(false)}
             />
             </Suspense>
-          </AboutBoundary>
+          </HelpBoundary>
         ) : null}
         {branches.overlays}
         {tagActions.overlays}

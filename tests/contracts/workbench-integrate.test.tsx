@@ -392,7 +392,14 @@ describe("Run, conflicts, and keys (FR-023, FR-027, plan D15)", () => {
     expect(double.of("runWorkbench").length).toBe(1);
   });
 
-  test("a run that fails without a stop stays open with the code", async () => {
+  test.each(["STALE_REVIEW", "REPOSITORY_CHANGED"])("a refused review with %s states the change, without the code (010 T025, 017 T054)", async (code) => {
+    const { double } = await mount("merge");
+    await answer(double.pending("reviewWorkbench"), { requestId: fixtureId(22), state: "rejected", code });
+    expect(text(document.body)).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(text(document.body)).not.toContain(code);
+  });
+
+  test("a stale run stays open and states the change", async () => {
     const { double, ended, closed } = await mount("merge");
     await answer(double.pending("reviewWorkbench"), reviewed("merge", mergePlan()));
     await press(primary("Merge"), "Enter", { ctrlKey: true });
@@ -400,7 +407,8 @@ describe("Run, conflicts, and keys (FR-023, FR-027, plan D15)", () => {
     await answer(double.pending("runWorkbench"), { requestId: fixtureId(22), state: "rejected", code: "STALE_REVIEW" });
     expect(ended.length).toBe(1);
     expect(closed.length).toBe(0);
-    expect(text(panel())).toContain("Merge did not complete: STALE_REVIEW");
+    expect(text(panel())).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(text(panel())).not.toContain("STALE_REVIEW");
   });
 
   test("Escape and Cancel close the panel and restore the focus", async () => {

@@ -65,7 +65,7 @@ describe("readCommitIdentity (research.md R11)", () => {
       expect(id.author).toEqual({ ...gitVar(repo, "GIT_AUTHOR_IDENT"), nameKey: "user.name", emailKey: "user.email" });
     }), TIMEOUT_MS);
 
-  caseTest(TASK, "each missing key gives IDENTITY_MISSING with the key: no name, no email, and neither", SHELL, async () => {
+  caseTest(TASK, "each missing key gives `missing` with the key: no name, no email, and neither", SHELL, async () => {
     const dir = fixtureDir("t017-missing");
     for (const [tag, content, expected] of [
       ["both", "[user]\n\tuseConfigOnly = true\n", { missing: "both", keys: ["user.name", "user.email"] }],

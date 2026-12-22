@@ -174,7 +174,7 @@ async function scopeFiles(c: Runs, w: Repository, entries: readonly ConfigEntry[
   return { value: files };
 }
 
-// Feature 018 contract Δ6: an `http.proxy` value also redacts an authority without `://`.
+// Feature 018 contract Δ6: an `http.proxy` value redacts from the start of its authority through the last `@`.
 const shown = (text: string | null, key = ""): string | null => (text === null ? null : key === "http.proxy" ? redactProxy(text) : redactUrlUserInfo(text));
 const shownEntry =
   (key: string) =>
@@ -227,7 +227,7 @@ registerWorkbenchAction<"config-save", { changes: BoundChange[] }>("config-save"
       if (key === null || !(FIXED.has(key) || isToolForm(key))) return { refused: "INVALID_REQUEST" };
       const value = p.changes[i]!.value;
       if (value !== null && configReading(key, value) === null) return { refused: "INVALID_REQUEST" };
-      // Feature 018 spec FR-023: a new proxy value with URL user information. No Git process runs.
+      // Feature 018 spec FR-023: a new proxy value with an `@`. No Git process runs.
       if (key === "http.proxy" && proxyHasUserInfo(value)) return unavailable("credentials-in-value");
     }
     return null;

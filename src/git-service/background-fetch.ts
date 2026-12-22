@@ -216,6 +216,8 @@ export function createBackgroundSchedule(o: ScheduleOptions) {
     let end: AttemptEnd = "done";
     try {
       end = await o.attempt(current.repositoryId, settings);
+    } catch {
+      // An unexpected throw counts as `done`, so the next interval tries again. The schedule has no channel for the error.
     } finally {
       running = false;
     }

@@ -35,13 +35,16 @@ export type RepositoryMenuProps = {
   onSyncSubmodules?(): void;
   /** Feature 005 spec FR-034: Edit .gitignore and Edit info/exclude open the ignore editor. The items stay disabled without it. */
   onEditIgnore?(target: "gitignore" | "exclude"): void;
+  /** Feature 018 plan.md D5: Open terminal and Open in Explorer open the top level of the repository. The items stay disabled without them. */
+  onOpenTerminal?(): void;
+  onOpenInExplorer?(): void;
   onOpenChange?(open: boolean): void;
   triggerRef?: Ref<HTMLButtonElement>;
   finalFocus?: ComponentProps<typeof MenubarContent>["finalFocus"];
 };
 
 /** The repository menu of the header menu bar. Render it inside `Menubar`. */
-export function RepositoryMenu({ onOpenRepository, onOpenRecent, onSelectGit, onClone, onOpenSettings, onUpdateSubmodules, updateSubmodulesReason = null, onAddSubmodule, onSyncSubmodules, onEditIgnore, onOpenChange, triggerRef, finalFocus }: RepositoryMenuProps) {
+export function RepositoryMenu({ onOpenRepository, onOpenRecent, onSelectGit, onClone, onOpenSettings, onUpdateSubmodules, updateSubmodulesReason = null, onAddSubmodule, onSyncSubmodules, onEditIgnore, onOpenTerminal, onOpenInExplorer, onOpenChange, triggerRef, finalFocus }: RepositoryMenuProps) {
   const updateReasonId = useId();
   const submoduleItem = (run: (() => void) | undefined, label: string) =>
     run === undefined ? null : (
@@ -102,6 +105,15 @@ export function RepositoryMenu({ onOpenRepository, onOpenRecent, onSelectGit, on
           </MenubarItem>
           <MenubarItem disabled={onEditIgnore === undefined} onClick={() => onEditIgnore?.("exclude")}>
             Edit info/exclude
+          </MenubarItem>
+        </MenubarGroup>
+        <MenubarSeparator />
+        <MenubarGroup>
+          <MenubarItem disabled={onOpenTerminal === undefined} onClick={onOpenTerminal}>
+            Open terminal
+          </MenubarItem>
+          <MenubarItem disabled={onOpenInExplorer === undefined} onClick={onOpenInExplorer}>
+            Open in Explorer
           </MenubarItem>
         </MenubarGroup>
       </MenubarContent>

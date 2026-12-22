@@ -95,6 +95,21 @@ export function markerPlan(marker: Uint8Array | null | "unreadable"): Fact<strin
   return { value: text.endsWith("\n") && PLAN_ID.test(text.slice(0, -1)) ? text.slice(0, -1) : null };
 }
 
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+// 023 research.md R1: `head-name` holds the full branch name or `detached HEAD`, then LF. `dir` is the absolute `rebase-merge` path.
+// Git path.c keeps `rebase-merge` and `rebase-apply` in the same worktree Git directory. Undefined: no valid branch name.
+async function branchOf(dir: string, read: typeof readBounded): Promise<string | undefined> {
+  const bytes = (await read(join(dir, "head-name"), REBASE_STATE_LINE_BYTES)) ?? (await read(join(dir, "..", "rebase-apply", "head-name"), REBASE_STATE_LINE_BYTES));
+  if (!(bytes instanceof Uint8Array) || bytes.at(-1) !== 0x0a) return undefined;
+  try {
+    const name = utf8.decode(bytes.subarray(0, -1));
+    return name.startsWith("refs/heads/") && isRefName(name) ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Plan.md D8 "Stop kind" and the stop facts while the state is `rebasing`. `unmerged` comes from the caller's index read.
 export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: string | undefined): Promise<Fact<RebaseFacts & { planId: string | null }>> {
   const dir = await gitPathOf(ctx, "rebase-merge");
@@ -104,7 +119,7 @@ export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: 
 }
 
 // The files of `rebase-merge` that decide a stop fact.
-export const REBASE_FACT_FILES = ["amend", "done", "msgnum", "end", "arbareto-plan"] as const;
+export const REBASE_FACT_FILES = ["amend", "done", "msgnum", "end", "head-name", "arbareto-plan"] as const;
 
 type Stopped = NonNullable<RebaseFacts["stopped"]>;
 export type StoppedCache = { last: Stopped | null };
@@ -141,7 +156,8 @@ export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind
   if (!("value" in own)) return own;
   const planId = own.value;
   const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace, tracked)) !== null;
-  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId }, partial };
+  const branch = await branchOf(dir, tracked);
+  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(branch === undefined ? {} : { branch }) }, partial };
 }
 
 // Plan.md D5 "Removal" at service start: a plan stays only while its worktree holds a marker with its ID. Only UUID-named children of `plans` go.

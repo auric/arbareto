@@ -12,7 +12,7 @@ import { gitOut, gitRun } from "./remote-fixtures";
 import { allRows, load, opened } from "./history-view-harness";
 import { caseTest } from "./service-harness";
 import { hostFor, register, TIMEOUT_MS, withSync } from "./sync-harness";
-import { linear, merges, SHELL } from "./bisect-harness";
+import { approved, linear, merges, run, SHELL } from "./bisect-harness";
 
 for (const module of ["history-view", "refs-parser", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -51,6 +51,44 @@ describeGit("bisect labels and scope (T050)", () => {
       expect(labels.toSorted()).toEqual(expected.filter((l) => startRows.includes(l.split(" ")[0]!)).toSorted());
       expect(expected.some((l) => l.startsWith(orphan))).toBe(true);
       expect(rows.map((row) => row.oid).toSorted()).toEqual(startRows);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest("T097", "FR-022: the mark that ends the bisect keeps HEAD and refsDigest, and a new view gives the labels of for-each-ref; after Stop a new view gives none", SHELL, async () => {
+    const h = hostFor("t097-end");
+    const f = linear(h, "l4", 4, 3);
+    await withSync("t097-end", async (service) => {
+      const r = await approved(service, f.repo);
+      const view = async () => {
+        const generation = (await service.readWorkspace(r.repositoryId)).result!.generation;
+        const v = await opened(service, r.repositoryId, generation, "all");
+        const loaded = await load(service, r.repositoryId, v.viewId, { end: true });
+        const rows = await allRows(service, r.repositoryId, v.viewId, loaded.result!.rows);
+        return { head: v.head, refsDigest: v.refsDigest, labels: rows.flatMap((row) => row.labels.filter((l) => l.kind.startsWith("bisect-")).map((l) => `${row.oid} ${l.kind}`)).toSorted() };
+      };
+      const oracle = () =>
+        gitOut(h, f.repo, ["for-each-ref", "--format=%(objectname) %(refname:lstrip=2)", "refs/bisect/"])
+          .split("\n")
+          .filter((l) => l !== "")
+          .map((l) => `${l.split(" ")[0]} ${KIND[l.split(" ")[1]!.split("-")[0]!]}`)
+          .toSorted();
+      const mark = async (action: "bisect-start" | "bisect-mark", commit: string, as: "bad" | "good") => (await run(service, { ...r, generation: (await service.readWorkspace(r.repositoryId)).result!.generation }, { action, commit, mark: as })).result!.bisect;
+      await mark("bisect-start", f.tip, "bad");
+      let s = await mark("bisect-mark", f.root, "good");
+      let before = await view();
+      for (let i = 0; i < 4 && s.state === "testing"; i++) {
+        before = await view();
+        s = await mark("bisect-mark", s.head!, f.isBad(h, s.head!) ? "bad" : "good");
+      }
+      expect({ state: s.state, firstBad: s.firstBad }).toEqual({ state: "result", firstBad: f.firstBad });
+      const after = await view();
+      // The renderer gets no "References changed" signal here, so the run outcome must open the new view.
+      expect({ head: after.head, refsDigest: after.refsDigest }).toEqual({ head: before.head, refsDigest: before.refsDigest });
+      expect(after.labels).not.toEqual(before.labels);
+      expect(after.labels).toEqual(oracle());
+      const stopped = await run(service, { ...r, generation: (await service.readWorkspace(r.repositoryId)).result!.generation }, { action: "bisect-stop", stay: false });
+      expect(stopped.state).toBe("succeeded");
+      expect({ labels: (await view()).labels, refs: oracle() }).toEqual({ labels: [], refs: [] });
     });
   }, TIMEOUT_MS);
 

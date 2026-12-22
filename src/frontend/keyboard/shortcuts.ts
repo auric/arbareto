@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// plan.md "Keyboard and focus". Only Ctrl+Enter in the message field commits, and the page handler maps no single-letter key or Space.
+// plan.md "Keyboard and focus". Only Ctrl+Enter and Ctrl+Shift+Enter in the message field commit, and the page handler maps no single-letter key or Space.
 
 /** The docked panel below the history list (plan.md "Dock region"), or the feature 004 Settings view (plan.md D15 F6 order). */
 export type Panel = "commit" | "details" | "settings";
@@ -78,12 +78,34 @@ export function isEditable(target: Target | undefined): boolean {
 const letterOf = (e: { keyCode: number }) => (e.keyCode >= 65 && e.keyCode <= 90 ? String.fromCharCode(e.keyCode) : null);
 const VK_OEM_PERIOD = 190;
 
-const mods = (e: ShortcutEvent) => `${+e.ctrlKey}${+e.shiftKey}${+e.altKey}${+e.metaKey}`;
-const NONE = "0000";
-const CTRL = "1000";
-const SHIFT = "0100";
-const ALT = "0010";
-const CTRL_SHIFT = "1100";
+/** The `aria-keyshortcuts` form of a key event, or null for a character key that is no letter and no period. A letter and the period match by `keyCode`, so Caps Lock and the layout do not count. */
+function chordOf(event: Pick<KeyboardEvent, "key" | "keyCode" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">): string | null {
+  const key = event.key === " " ? "Space" : (letterOf(event) ?? (event.keyCode === VK_OEM_PERIOD ? "." : event.key.length === 1 ? null : event.key));
+  return key === null ? null : [event.ctrlKey && "Control", event.shiftKey && "Shift", event.altKey && "Alt", event.metaKey && "Meta", key].filter(Boolean).join("+");
+}
+
+/** The keys that the page handler takes in the whole window. `KEYS` holds the keys of one region. Help > Keyboard shortcuts lists both (shortcut-list.ts). */
+export const WINDOW_KEYS = {
+  refresh: { aria: "F5", text: "F5" },
+  nextSection: { aria: "F6", text: "F6" },
+  previousSection: { aria: "Shift+F6", text: "Shift+F6" },
+  menuBar: { aria: "F10", text: "F10" },
+  // A press and release of Alt alone.
+  menuBarAlt: { aria: "Alt", text: "Alt" },
+  openFolder: { aria: "Control+O", text: "Ctrl+O" },
+  openSwitcher: { aria: "Control+R", text: "Ctrl+R" },
+  "fetch": { aria: "Control+Shift+ArrowDown", text: "Ctrl+Shift+Down" },
+  pull: { aria: "Control+ArrowDown", text: "Ctrl+Down" },
+  push: { aria: "Control+ArrowUp", text: "Ctrl+Up" },
+  focusFilter: { aria: "Control+F", text: "Ctrl+F" },
+  toggleScope: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" },
+  nextMatch: { aria: "F3", text: "F3" },
+  previousMatch: { aria: "Shift+F3", text: "Shift+F3" },
+  findInFiles: { aria: "Control+Shift+F", text: "Ctrl+Shift+F" },
+  clearPaths: { aria: "Control+Shift+H", text: "Ctrl+Shift+H" },
+} as const;
+export type WindowKey = keyof typeof WINDOW_KEYS;
+const WINDOW_BY_CHORD = new Map(Object.entries(WINDOW_KEYS).map(([name, k]) => [k.aria as string, name as WindowKey]));
 
 /** One handler per page. It keeps the lone-Alt state between events. */
 export function createShortcutHandler() {
@@ -97,11 +119,11 @@ export function createShortcutHandler() {
     if (e.type === "keyup") {
       const lone = altArmed && e.key === "Alt";
       altArmed = false;
-      return lone ? { type: "focusMenuBar" } : null;
+      return lone && !context.modalOpen ? { type: "focusMenuBar" } : null;
     }
     if (e.type !== "keydown") return null;
     if (e.key === "Alt") {
-      if (!e.repeat) altArmed = mods(e) === ALT;
+      if (!e.repeat) altArmed = e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey;
       return null;
     }
     altArmed = false;
@@ -112,30 +134,43 @@ export function createShortcutHandler() {
     const editable = isEditable(target);
     const inMessage = context.messageField !== null && target === context.messageField;
     const blocked = context.modalOpen || context.menuOpen;
-    const m = mods(e);
+    const chord = chordOf(e);
+    const name = chord === null ? undefined : WINDOW_BY_CHORD.get(chord);
 
-    if (e.key === "F10" && m === NONE) return { type: "focusMenuBar" };
+    if (name === "menuBar") return context.modalOpen ? null : { type: "focusMenuBar" };
     if (blocked) return null;
-    if (e.key === "F5" && m === NONE) return { type: "refresh" };
-    if (e.key === "F6" && (m === NONE || m === SHIFT)) return { type: "focusSection", direction: m === SHIFT ? "previous" : "next" };
-    if (e.key === "Enter" && m === CTRL) return inMessage && context.commitEnabled ? { type: "commit" } : null;
+    if (chord === KEYS.primary.aria) return inMessage && context.commitEnabled ? { type: "commit" } : null;
     // These keys type no text, so they work in text fields too. The 001 accelerator handler turns off the WebView2 find keys.
-    // Feature 013 plan.md D11: outside a text field, F3 and Shift+F3 in a file list or a diff body belong to the region handler.
-    if (e.key === "F3" && (m === NONE || m === SHIFT)) return !editable && target?.closest?.(FILE_TOOL_SCOPE) ? null : { type: "match", direction: m === SHIFT ? "previous" : "next" };
-    const letter = letterOf(e);
-    if (m === CTRL && letter === "F") return { type: "focusFilter" };
-    if (m === CTRL_SHIFT && letter === "B") return { type: "toggleScope" };
-    // Feature 014 spec FR-033: also in an editable field of the History view. The `isComposing` return above covers an IME composition.
-    if (m === CTRL_SHIFT && letter === "H") return context.historyFocused === true ? { type: "clearPaths" } : null;
+    switch (name) {
+      case "refresh":
+        return { type: "refresh" };
+      case "nextSection":
+      case "previousSection":
+        return { type: "focusSection", direction: name === "nextSection" ? "next" : "previous" };
+      // Feature 013 plan.md D11: outside a text field, F3 and Shift+F3 in a file list or a diff body belong to the region handler.
+      case "nextMatch":
+      case "previousMatch":
+        return !editable && target?.closest?.(FILE_TOOL_SCOPE) ? null : { type: "match", direction: name === "nextMatch" ? "next" : "previous" };
+      case "focusFilter":
+      case "toggleScope":
+        return { type: name };
+      // Feature 014 spec FR-033: also in an editable field of the History view. The `isComposing` return above covers an IME composition.
+      case "clearPaths":
+        return context.historyFocused === true ? { type: "clearPaths" } : null;
+    }
     if (editable) return null;
-    if (m === CTRL_SHIFT && letter === "F") return { type: "findInFiles" };
-    if (m === CTRL && letter === "O") return { type: "openFolder" };
-    if (m === CTRL && letter === "R") return { type: "openSwitcher" };
-    if (m === CTRL && e.key === "ArrowDown") return { type: "sync", control: "pull" };
-    if (m === CTRL && e.key === "ArrowUp") return { type: "sync", control: "push" };
-    if (m === CTRL_SHIFT && e.key === "ArrowDown") return { type: "sync", control: "fetch" };
-    if (m === ALT && (e.key === "ArrowUp" || e.key === "ArrowDown") && context.comparisonPane !== null && path.includes(context.comparisonPane)) {
-      return { type: "selectHunk", direction: e.key === "ArrowUp" ? "previous" : "next" };
+    switch (name) {
+      case "findInFiles":
+      case "openFolder":
+      case "openSwitcher":
+        return { type: name };
+      case "fetch":
+      case "pull":
+      case "push":
+        return { type: "sync", control: name };
+    }
+    if ((chord === KEYS.previousHunk.aria || chord === KEYS.nextHunk.aria) && context.comparisonPane !== null && path.includes(context.comparisonPane)) {
+      return { type: "selectHunk", direction: chord === KEYS.previousHunk.aria ? "previous" : "next" };
     }
     return null;
   }
@@ -149,7 +184,7 @@ export function createShortcutHandler() {
 
 /** Feature 026 spec FR-001 and plan.md D7a: the non-editable focus scopes where Ctrl+Shift+F opens the search view. The scope of the search follows FR-003. */
 export const FIND_IN_FILES_SCOPE = '[data-history-list], [data-slot="changed-files"] [role="treeitem"], [data-slot="file-tree"] [role="treeitem"], [data-slot="tree-content"], [data-slot="history-diff"] [data-slot="diff-body"]';
-export const FIND_IN_FILES_KEYS = { aria: "Control+Shift+F", text: "Ctrl+Shift+F" } as const;
+export const FIND_IN_FILES_KEYS = WINDOW_KEYS.findInFiles;
 export const FILE_SEARCH_RESULTS = '[data-slot="file-search-results"]';
 
 /** Ctrl+Shift+F: `field` in the results list, `open` in a D7a History scope, null elsewhere. */
@@ -189,6 +224,7 @@ export type ScopedAction =
   | "previousHunk"
   | "nextHunk"
   | "primary"
+  | "commitAndPush"
   | "save"
   | "deleteFiles"
   | "deletePermanently"
@@ -243,6 +279,7 @@ export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: re
   previousHunk: { aria: "Alt+ArrowUp", text: "Alt+Up", scopes: ["diff"] },
   nextHunk: { aria: "Alt+ArrowDown", text: "Alt+Down", scopes: ["diff"] },
   primary: { aria: "Control+Enter", text: "Ctrl+Enter", scopes: ["message", "panel"] },
+  commitAndPush: { aria: "Control+Shift+Enter", text: "Ctrl+Shift+Enter", scopes: ["message"] },
   save: { aria: "Control+S", text: "Ctrl+S", scopes: ["settingsView", "ignoreEditor"] },
   deleteFiles: { aria: "Delete", text: "Del", scopes: ["changesList"] },
   deletePermanently: { aria: "Shift+Delete", text: "Shift+Del", scopes: ["changesList"] },
@@ -287,13 +324,11 @@ const BY_KEY = new Map(Object.entries(KEYS).flatMap(([action, k]) => k.scopes.ma
 // The browser KeyboardEvent, not the React event: React events carry no `isComposing`.
 export type ScopedKeyEvent = Pick<KeyboardEvent, "key" | "keyCode" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey" | "isComposing">;
 
-/** The D15 action of a key in `scope`, or null. A letter and the period match by `keyCode`, so Caps Lock and the layout do not count. */
+/** The D15 action of a key in `scope`, or null. */
 export function scopedAction(event: ScopedKeyEvent, scope: KeyScope): ScopedAction | null {
   if (event.isComposing) return null;
-  const key = event.key === " " ? "Space" : (letterOf(event) ?? (event.keyCode === VK_OEM_PERIOD ? "." : event.key.length === 1 ? null : event.key));
-  if (key === null) return null;
-  const aria = [event.ctrlKey && "Control", event.shiftKey && "Shift", event.altKey && "Alt", event.metaKey && "Meta", key].filter(Boolean).join("+");
-  return BY_KEY.get(`${scope} ${aria}`) ?? null;
+  const chord = chordOf(event);
+  return chord === null ? null : (BY_KEY.get(`${scope} ${chord}`) ?? null);
 }
 
 export type SectionState = {

@@ -32,5 +32,5 @@
 ## Notes
 
 - Project convention (specs 003 to 015): requirements name Git commands, Git state, and environment variables, because the no-heuristics rule and constitution principles I and III need the exact Git signal. These names are the contract, not a choice of implementation. The items "No implementation details" pass under this convention.
-- SC-010 cites the plan.md budgets B1 to B4, which the user confirms before measurement (constitution VII).
-- The five Clarifications of 2026-12-10 are defaults chosen by the orchestrator and stay open for the user.
+- SC-010 cites the plan.md budgets B1 to B4, which the user approved on 2026-12-11, before any measurement (constitution VII).
+- The five Clarifications of 2026-12-10 are defaults chosen by the orchestrator. The user approved them on 2026-12-11.

@@ -1173,14 +1173,14 @@ describe("pane scrolling", () => {
     });
   }
 
-  test("at 720x480 compact with one band row, the file band takes the reduced pane minimum, and the tray keeps two message lines", async () => {
+  test("at 720x480 compact with one band row, the file band holds three file rows, and the tray keeps two message lines", async () => {
     await sized(720, 480, async () => {
       const double = await mount(succeeded(REGISTRATION));
       await serveHistory(double);
       await resolve(double.pending("readWorkspace"), succeeded(snapshot({ entries: [changeEntry("a.txt")], entryCount: 1, submoduleNotice: { count: 1, paths: ["s"], filter: "applied" } })));
       await openCommitView();
       const rows = commitGrid().style.gridTemplateRows.split(/\s+(?![^(]*\))/);
-      expect(rows).toEqual(["58px", "0", "minmax(0px, 1fr)", "0", "85px"]);
+      expect(rows).toEqual(["146px", "0", "minmax(0px, 1fr)", "0", "85px"]);
       const tray = document.querySelector<HTMLElement>(`${COMMIT_VIEW} [data-section="composer"]`)!.firstElementChild as HTMLElement;
       expect(tray.style.gridTemplateRows).toBe("auto minmax(calc(2 * var(--leading-ui) + 10px), 1fr) auto");
     });

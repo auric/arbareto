@@ -389,7 +389,7 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
         const place = async (path: string) => {
           await settle(s.c);
           const geometry = await s.c.evaluate<{ menu: { left: number; right: number; top: number; bottom: number }; window: { width: number; height: number }; inside: boolean; items: { label: string | null; inside: boolean }[] }>(
-            `(() => { ${INSIDE_WINDOW} const m = ${MENU}; const b = m.getBoundingClientRect(); return { menu: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, window: { width: innerWidth, height: innerHeight }, inside: inside(b), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`,
+            `(() => { ${INSIDE_WINDOW} const within = (a, b) => a.top >= b.top && a.bottom <= b.bottom; const m = ${MENU}; const b = m.getBoundingClientRect(); return { menu: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, window: { width: innerWidth, height: innerHeight }, inside: inside(b), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => (i.scrollIntoView({ block: 'center' }), { label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) && within(i.getBoundingClientRect(), m.getBoundingClientRect()) })) }; })()`,
           );
           console.log(`GEOMETRY ${TASK}: ${path} ${js(geometry)}`);
           expect({ path, inside: geometry.inside, outside: geometry.items.filter((i) => !i.inside).map((i) => i.label) }).toEqual({ path, inside: true, outside: [] });
@@ -482,7 +482,13 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
           await emulate(s.c, scheme);
           expect({ scheme, unnamed: await unnamed(s.c, MENU) }).toEqual({ scheme, unnamed: [] });
           expect({ scheme, focus: focusVisible(await s.c.poll(FOCUS_STYLE, focusVisible, KEY_WAIT_MS)) }).toEqual({ scheme, focus: true });
-          await contrast(s.c, scheme, GROUPS.flat().map((item) => [`menu item ${item}`, label(item)] as [string, string]));
+          // The menu scrolls in a small window, and the capture holds only the shown items.
+          // `nearest` can stop a part of a pixel before the edge at 125 % scaling, so both cases use `center`.
+          for (const item of GROUPS.flat()) {
+            expect(await s.c.evaluate<boolean>(`(() => { ${INSIDE_WINDOW} const e = ${label(item)}; if (!e) return false; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); const m = (${MENU}).getBoundingClientRect(); return inside(b) && b.top >= m.top && b.bottom <= m.bottom; })()`)).toBe(true);
+            await settle(s.c);
+            await contrast(s.c, scheme, [[`menu item ${item}`, label(item)]]);
+          }
         }
         await emulate(s.c, "dark");
         await escapeToList(s);

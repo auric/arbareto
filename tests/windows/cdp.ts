@@ -361,5 +361,19 @@ export async function connectPage(port: number, ms: number): Promise<Cdp> {
     for (const params of keyEvents(name, modifiers, { commands })) await send("Input.dispatchKeyEvent", params);
   }
 
+  // The target list can name the application address while the page still holds `about:blank`. A navigation during the read fails that read.
+  for (const end = performance.now() + ms; ; await Bun.sleep(POLL_MS)) {
+    let state: unknown;
+    try {
+      state = await evaluate<string>("location.origin");
+      if (state === PAGE_ORIGIN) break;
+    } catch (error) {
+      state = error;
+    }
+    if (performance.now() >= end) {
+      ws.close();
+      throw new Error(`the page on port ${port} is not at ${PAGE_ORIGIN} within ${ms} ms: ${String(state)}`);
+    }
+  }
   return { url: url!, send, evaluate, poll, key, on, close: () => ws.close() };
 }

@@ -51,6 +51,8 @@ const open = () => ({
     FindWindowExW: { args: [P, P, P, P], returns: P },
     GetWindowThreadProcessId: { args: [P, P], returns: u32 },
     IsWindow: { args: [P], returns: i32 },
+    GetDlgCtrlID: { args: [P], returns: i32 },
+    SendMessageW: { args: [P, u32, FFIType.u64, FFIType.i64], returns: FFIType.i64 },
     OpenInputDesktop: { args: [u32, i32, u32], returns: P },
     GetUserObjectInformationW: { args: [P, i32, P, u32, P], returns: i32 },
     CloseDesktop: { args: [P], returns: i32 },
@@ -545,6 +547,24 @@ export function setValue(element: Element, text: string): void {
       lib().oleaut32.SysFreeString(value);
     }
   });
+}
+
+// winuser.h. EM_REPLACESEL sends EN_CHANGE, as typed text does. `SetValue` does not: with hidden file extensions, a Windows file dialog then keeps its old file name.
+const EM_SETSEL = 0xb1;
+const EM_REPLACESEL = 0xc2;
+// Replaces the whole text of the Edit control `controlId` of a native dialog.
+export function replaceText(element: Element, controlId: number, text: string): void {
+  const hwnd = new BigUint64Array(1);
+  hr("get_CurrentNativeWindowHandle", slotCall(element.self, SLOT.get_CurrentNativeWindowHandle, [P], [ptr(hwnd)]));
+  if (hwnd[0] === 0n) throw new UiaError("COM_FAILED", "the Edit has no native window handle");
+  const window = Number(hwnd[0]) as Pointer;
+  const { user32 } = lib();
+  const id = user32.GetDlgCtrlID(window);
+  if (id !== controlId) throw new UiaError("BAD_ARGUMENT", `the Edit is dialog control ${id}, not ${controlId}`);
+  // An `lParam` of -1 selects to the end.
+  user32.SendMessageW(window, EM_SETSEL, 0n, -1n);
+  const chars = Buffer.from(`${text}\0`, "utf16le");
+  user32.SendMessageW(window, EM_REPLACESEL, 1n, BigInt(ptr(chars)));
 }
 
 // Chromium `AXPlatformNodeWin` computes HasKeyboardFocus from the DOM focus of the page, also when its window is not in the foreground.

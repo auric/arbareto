@@ -209,6 +209,19 @@ describe("scopes and sources (FR-058, FR-059)", () => {
     expect(section("scopeBar").querySelector<HTMLInputElement>('input[value="global"]')!.checked).toBe(true);
   });
 
+  test("a pending draft and its Save row stay over a page without a scope", async () => {
+    const r = await render();
+    await type(row("user.name").querySelector("input")!, "Bob");
+    const save = () => text(document.querySelector('[data-slot="settings-save"]')!);
+    const waiting = save();
+    expect(waiting).toContain("Cancel");
+    await page("SSH");
+    expect(save()).toBe(waiting);
+    await page("User");
+    expect(row("user.name").querySelector("input")!.value).toBe("Bob");
+    expect(r.double.writes()).toEqual([]);
+  });
+
   test("without a repository, Settings shows the app pages, and the Git pages need an open repository", async () => {
     const r = await render({ target: null });
     expect(r.double.of("readGitSettings").length).toBe(0);

@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { BRANCH_NAME_BYTES } from "./branch-name";
+import { CLONE_URL_TEXT, isCloneUrl } from "./clone-url";
 import { BACKGROUND_FETCH_FIELDS, BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
 import { ClearCommandLogPayload, ReadCommandLogPayload, SaveTextFilePayload } from "./command-log";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
@@ -389,13 +390,13 @@ const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("push-tag"), ref: TagRef, remote: RemoteName.optional() }).meta({ title: "ReviewPushTag" }),
   z.strictObject({ action: z.literal("delete-remote-tag"), ref: TagRef, remote: RemoteName.optional() }).meta({ title: "ReviewDeleteRemoteTag" }),
 ]);
-// Contract Δ3 `clone`: 1 to 4,096 UTF-8 bytes and no control character (Unicode category Cc).
+// Contract Δ3 `clone`. JSON Schema gets the length and the pattern only.
 const CloneUrl = z
   .string()
   .min(1)
   .max(CLONE_URL_BYTES)
-  .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/)
-  .refine((url) => url.isWellFormed() && new TextEncoder().encode(url).length <= CLONE_URL_BYTES);
+  .regex(CLONE_URL_TEXT)
+  .refine(isCloneUrl);
 // Data-model §10.
 export const DEFAULT_PULL_ACTIONS = ["pull", "pull-merge", "pull-rebase", "fetch", "fetch-all"] as const;
 // Data-model §10: a key file belongs to one worktree and remote. The other targets name neither.

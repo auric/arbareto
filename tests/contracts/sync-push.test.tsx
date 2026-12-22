@@ -255,6 +255,77 @@ describe("a push that ends after another repository opened", () => {
     expect(footer()).toContain("Pushed to origin/main.");
   });
 
+  test.each(["Push", "Pull", "Fetch"])("%s there runs while the push of the first repository still runs", async (name) => {
+    const { double, review } = await start();
+    await answer(review, reviewed());
+    await openOther(double, fixtureId(77), "b".repeat(64));
+    const count = double.count("reviewSync");
+    await click(button(name));
+    expect(double.count("reviewSync")).toBe(count + 1);
+    const there = double.pending("reviewSync")!;
+    expect((there.args[0] as { repositoryId: string }).repositoryId).toBe(fixtureId(77));
+    // The service holds one lock for each common directory, so a linked worktree gets the typed refusal.
+    await answer(there, { requestId: fixtureId(0x5ff), state: "rejected", code: "BUSY" });
+    expect(footer()).toContain("BUSY");
+  });
+
+  const REJECTED = pushed("rejected", { state: "failed", code: "PUSH_REJECTED", result: { action: "push", push: { status: "rejected", oldObjectId: oid(9), newObjectId: oid(1), reasonText: "non-fast-forward", lease: false, upstreamWritten: false, upstreamNotSet: false, outputTail: STDERR } } });
+  /** A push of the first repository that is rejected while another repository is open. Ends after the return. */
+  const rejectedAway = async () => {
+    const { double, review } = await start();
+    await answer(review, reviewed());
+    const sync = double.pending("sync");
+    await openOther(double, fixtureId(77), "b".repeat(64));
+    await answer(sync, REJECTED);
+    expect(text()).not.toContain("Pull with rebase");
+    // The push ended, so the service gives a new repository ID.
+    await openOther(double, fixtureId(78), REPO_A);
+    return double;
+  };
+
+  test("a rejection there shows its line and its notice after the return, and again after a second return", async () => {
+    const double = await rejectedAway();
+    expect(footer()).toContain("Push");
+    expect(text()).toContain("Pull with rebase");
+    await openOther(double, fixtureId(79), "b".repeat(64));
+    expect(footer()).not.toContain("Push");
+    expect(text()).not.toContain("Pull with rebase");
+    await openOther(double, fixtureId(80), REPO_A);
+    expect(footer()).toContain("Push");
+    expect(text()).toContain("Pull with rebase");
+  });
+
+  test("a dismissed notice does not come back", async () => {
+    const double = await rejectedAway();
+    await click(button("Dismiss notice"));
+    await openOther(double, fixtureId(79), "b".repeat(64));
+    await openOther(double, fixtureId(80), REPO_A);
+    expect(footer()).not.toContain("Push");
+    expect(text()).not.toContain("Pull with rebase");
+  });
+
+  test("a new push replaces the kept outcome", async () => {
+    const double = await rejectedAway();
+    await click(button("Push"));
+    await answer(double.pending("reviewSync"), reviewed());
+    await answer(double.pending("sync"), pushed("pushed"));
+    await openOther(double, fixtureId(79), "b".repeat(64));
+    await openOther(double, fixtureId(80), REPO_A);
+    expect(footer()).not.toContain("Push");
+    expect(text()).not.toContain("Pull with rebase");
+  });
+
+  test("a push that still runs shows again after the return", async () => {
+    const { double, review, home } = await start();
+    await answer(review, reviewed());
+    const running = footer();
+    expect(running).toContain("Push");
+    await openOther(double, fixtureId(77), "b".repeat(64));
+    expect(footer()).not.toContain("Push");
+    await openOther(double, home, REPO_A);
+    expect(footer()).toBe(running);
+  });
+
   test("a review that ends there starts no push", async () => {
     const { double, review } = await start();
     await openOther(double, fixtureId(77), "b".repeat(64));

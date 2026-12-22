@@ -425,6 +425,8 @@ describe("a failed commit without a usable identity", () => {
     expect(footer()).toContain(`Commit did not complete: GIT_FAILED. ${expected}`);
     expect(text(document.querySelector('section[data-slot="status-area"]')!)).toContain(GIT);
     await click(button("Open Git settings"));
+    // The Settings view loads its module on the first use.
+    for (let i = 0; i < 50 && document.querySelector('[data-view="settings"]') === null; i++) await settle();
     const settings = document.querySelector('[data-view="settings"]')!;
     expect(text(settings.querySelector('[role="tab"][aria-selected="true"]')!)).toBe("User");
     // An entry of the repository wins over a global one (git-config(1)), so Git takes the value from this scope.

@@ -13,7 +13,7 @@ import { DockedPanel } from "../components/docked-panel";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { leftRepository, reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { staleText, stoppedConflicts, TEXTS, type ConfigSource } from "./texts";
 
 // Feature 004 spec FR-021 to FR-028, plan.md D5, D6, D15 "Docked panel", contract Δ3 `reviewWorkbench` and `runWorkbench` merge and rebase.
@@ -31,6 +31,8 @@ export type IntegratePanelProps = {
   current: string;
   bridge: Pick<ReturnType<typeof createBridge>, "reviewWorkbench" | "runWorkbench">;
   target: { repositoryId: string; repositoryGeneration: number } | null;
+  /** The repository that is open now. */
+  liveTarget(): { repositoryId: string; repositoryGeneration: number } | null;
   /** The workbench reason that blocks every mutation, or null. */
   blockedReason: string | null;
   /** True while a mutation runs. Plan D15 running rule: the reason then shows only in the tooltip and the accessible description. */
@@ -189,6 +191,7 @@ export function IntegratePanel(props: IntegratePanelProps) {
     setFailure(null);
     const sent = merge ? { ...payload, message: squash || message === null || message === preview ? null : message } : payload;
     const again = reviewOf(await bridge.reviewWorkbench(target, sent));
+    if (leftRepository(props.liveTarget(), target)) return;
     if (again.token === null) {
       setRunning(false);
       setFailure(refusalText(again, action, current, request.name, again.plan ?? shownPlan));

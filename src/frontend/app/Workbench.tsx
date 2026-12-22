@@ -1319,6 +1319,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     askTrust,
     target: requests.target,
     repositoryId: state.repository?.repositoryId ?? null,
+    worktreeKey: viewKey,
     headTarget: state.workspace === null ? undefined : state.workspace.head.state === "detached" ? null : state.workspace.head.target,
     headOid: state.workspace === null ? undefined : state.workspace.head.state === "unborn" ? null : state.workspace.head.oid,
     operationState: state.workspace?.operationState,
@@ -1579,8 +1580,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   }, [bridge, repositoryId, trustRead]);
 
   // plan.md "Required visible states", Succeeded: the outcome text stays until another repository opens. A service session keeps it.
+  // A sync that runs or did not succeed shows again when its repository opens again.
   useEffect(() => {
-    showOperation(null);
+    showOperation(sync.kept());
     setAnchor(null);
     setFileFailure(null);
     approvalRead.current?.(false);
@@ -2837,6 +2839,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             askTrust={askTrust}
             request={integrate.request}
             current={pushBranch}
+            liveTarget={requests.target}
             bridge={actionBridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
             blockedReason={mutationReason}

@@ -11,6 +11,7 @@ import { staleText } from "../integrate/texts";
 import type { RemoteRow, RemoteStart } from "../settings/remote-texts";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
+import { leftRepository } from "../trust/ask";
 
 // Feature 004 plan.md D15 "State" and "Views", data-model §1 and §14, contract Δ8.
 
@@ -365,6 +366,7 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
     const form = e.lineEnding;
     patch({ saving: true, notice: null, stale: false });
     const review = await deps.bridge.reviewWorkbench(t, { action: "ignore-save", target: e.target, text: base64(text), expected: e.loaded.expected, ...formField(e) });
+    if (leftRepository(deps.target(), t)) return;
     const reviewed = (review.result ?? {}) as { action?: unknown; workbenchToken?: unknown; plan?: { size: number; sha256: string } };
     const token = reviewed.workbenchToken;
     const plan = reviewed.plan;
@@ -373,6 +375,7 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
     const report = (op: StatusOperation) => deps.onOperation({ ...op, texts, ...(op.response?.state === "succeeded" ? { outcome: `Saved ${IGNORE_FILE[e.target]}.` } : op.response !== null && fileChanged(op.response) ? { outcome: IGNORE_CHANGED(e.target) } : {}) });
     const response = await trackOperation("runWorkbench", undefined, (onProgress) => deps.bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
     deps.ended(response);
+    if (leftRepository(deps.target(), t)) return;
     const now = state.editor;
     if (now === null || now.target !== e.target || now.loaded === null) return;
     if (response.state === "succeeded") return patch({ saving: false, loaded: { ...now.loaded, state: "file", text, expected: { size: plan.size, sha256: plan.sha256 }, lineEnding: form, lineCounts: undefined } });

@@ -383,6 +383,7 @@ describe("the ask at first use (FR-069, plan D12 \"Ask\")", () => {
         current="main"
         bridge={double.bridge as never}
         target={{ repositoryId: REPOSITORY, repositoryGeneration: 1 }}
+        liveTarget={() => ({ repositoryId: REPOSITORY, repositoryGeneration: 1 })}
         blockedReason={null}
         operationRunning={false}
         onOperation={() => {}}

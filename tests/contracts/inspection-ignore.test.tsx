@@ -320,6 +320,21 @@ describe("save, close, and keys (FR-042, FR-044, FR-046, plan D15)", () => {
     expect(editor()).toBeNull();
   });
 
+  test("a save review that ends after another repository opened writes nothing and shows nothing there", async () => {
+    const { double } = await opened();
+    await click(button("Save", editor()!));
+    const review = double.pending("reviewWorkbench");
+    await openMenubar("Repository");
+    await click(menuItem("Open folder…"));
+    await click(button("Discard", dialog()!));
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    const before = statusBar();
+    await answer(review, saveReviewed);
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(statusBar()).toBe(before);
+  });
+
   test("Ctrl+S in the editor saves; Ctrl+S outside the editor panel does not", async () => {
     const { double } = await opened();
     const save = await pressKey(field(), "s", { ctrlKey: true });

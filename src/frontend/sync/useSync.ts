@@ -12,7 +12,7 @@ import { SYNC_NAMES, type StatusOperation, type SyncNames } from "../status/Oper
 import type { ConflictPlan } from "./ConflictActions";
 import type { ForcePlan } from "./ForcePushConfirm";
 import type { ReviewPayload } from "./PullSplitButton";
-import { reviewWithTrust, syncTrust, type AskTrust } from "../trust/ask";
+import { leftRepository, reviewHere, syncTrust, type AskTrust } from "../trust/ask";
 import type { NeedsDestination, PushChoice } from "./PushPanel";
 
 type SyncAction = (typeof SYNC_ACTIONS)[number];
@@ -59,6 +59,8 @@ export type UseSyncOptions = {
   repositoryId: string | null;
   /** The HEAD target (`refs/heads/<branch>`) of the newest `readWorkspace`, null for a detached HEAD, undefined before the first read. */
   headTarget: string | null | undefined;
+  /** The stable key of the open worktree, "" without one. A repository that opens again gets a new `repositoryId` and the same key. */
+  worktreeKey: string;
   /** The HEAD object ID of the newest `readWorkspace`, null for an unborn branch, undefined before the first read. */
   headOid: string | null | undefined;
   /** Each start, progress event, and terminal response, and each refused review, for the status bar. */
@@ -73,23 +75,29 @@ export type UseSyncOptions = {
   operationState?: string;
 };
 
+type Notice = PushNotice & { target: string; remote: string };
+
 /** The renderer side of the sync flow: review, then the push panel, the force-push confirmation, or the start. */
-export function useSync({ bridge, target, repositoryId, headTarget, headOid, onOperation, onRefused, onEnded, askTrust, operationState }: UseSyncOptions) {
+export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget, headOid, onOperation, onRefused, onEnded, askTrust, operationState }: UseSyncOptions) {
   const [panel, setPanel] = useState<NeedsDestination | null>(null);
   const [confirm, setConfirm] = useState<{ plan: Plan & ForcePlan; token: string } | null>(null);
   // FR-023: the notice and the HEAD target that it belongs to.
-  const [notice, setNotice] = useState<(PushNotice & { target: string; remote: string }) | null>(null);
+  const [notices, setNotices] = useState<Record<string, Notice | null>>({});
+  const notice = notices[worktreeKey] ?? null;
+  const setNotice = (next: Notice | null | ((n: Notice | null) => Notice | null)) => setNotices((all) => ({ ...all, [worktreeKey]: typeof next === "function" ? next(all[worktreeKey] ?? null) : next }));
+  // The last sync of each worktree that runs or did not succeed. It shows again when the worktree opens again.
+  const kept = useRef(new Map<string, StatusOperation>());
   // FR-027: a pull that needs a mode, with the HEAD commit that it belongs to.
   const [modeChoice, setModeChoice] = useState<{ oid: string | null } | null>(null);
   // FR-042, FR-044: the reviewed Abort or Skip that waits for its confirmation.
   const [conflictConfirm, setConflictConfirm] = useState<{ action: Confirmed; plan: Plan & { operationState: Stopped }; token: string } | null>(null);
-  const busy = useRef(false);
+  // The repository IDs with a sync that runs. The service refuses an overlap in one common directory with BUSY.
+  const busy = useRef(new Set<string>());
   const [shownFor, setShownFor] = useState(repositoryId);
   if (shownFor !== repositoryId) {
     setShownFor(repositoryId);
     setPanel(null);
     setConfirm(null);
-    setNotice(null);
     setModeChoice(null);
     setConflictConfirm(null);
   }
@@ -101,26 +109,25 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
   const oid = useRef(headOid);
   oid.current = headOid;
 
-  /** True after another repository opened. Its status, notices, and reads take nothing from `t` (001 plan.md "Closing"). */
-  const left = (t: Target) => {
-    const now = target();
-    return now !== null && now.repositoryId !== t.repositoryId;
-  };
-
   async function start(action: SyncAction, plan: Plan, token: string, fromNotice: boolean) {
     const t = target();
     if (t === null) return;
     let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan) }, progress: null, response: null };
+    const current = head.current;
+    kept.current.set(worktreeKey, op);
     onOperation(op);
     const response = await bridge.sync({ repositoryId: t.repositoryId }, { syncReviewToken: token, start: true }, (event) => {
       op = { ...op, progress: event };
-      if (!left(t)) onOperation(op);
+      kept.current.set(worktreeKey, op);
+      if (!leftRepository(target(), t)) onOperation(op);
     });
-    if (left(t)) return;
-    onOperation({ ...op, response });
+    op = { ...op, response };
+    if (response.state === "succeeded") kept.current.delete(worktreeKey);
+    else kept.current.set(worktreeKey, op);
+    const left = leftRepository(target(), t);
+    if (!left) onOperation(op);
     const result = (isObject(response.result) ? response.result : {}) as Result;
     const status = result.push?.status;
-    const current = head.current;
     if (PUSHING.includes(action) && response.state === "succeeded") setNotice(null);
     // Data-model §5: only reason `stale-lease` means that the remote branch changed (FR-025). Another lease rejection keeps the band as it is.
     else if (PUSHING.includes(action) && response.code === "PUSH_REJECTED" && status === "rejected" && (!result.push!.lease || result.reason === "stale-lease") && plan.destination !== undefined && typeof current === "string") {
@@ -130,22 +137,24 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
     // FR-026: a pull from the notice that integrated offers Push. Data-model §7 `done` and `up-to-date` decide.
     const integrated = result.integration?.state === "done" || result.integration?.state === "up-to-date";
     if (fromNotice && action === "pull" && response.state === "succeeded" && integrated) setNotice((n) => (n === null ? n : { ...n, kind: "pulled" }));
+    if (left) return;
     // Data-model §7: only `mode-required` asks. Its outcome is `succeeded`, and no integration ran.
     if (action === "pull" && response.state === "succeeded" && result.integration?.state === "mode-required" && oid.current !== undefined) setModeChoice({ oid: oid.current });
     onEnded(response);
   }
 
+  const sendReview = (payload: ReviewPayload) => reviewHere(target, (t) => bridge.reviewSync(t, payload), syncTrust(payload.action, operationState), askTrust);
+
   /** Resolves with the review response when the review refused, else with null. */
   async function run(payload: ReviewPayload, fromNotice = false): Promise<BridgeResponse | null> {
     const t = target();
-    if (t === null || busy.current) return null;
-    busy.current = true;
+    if (t === null || busy.current.has(t.repositoryId)) return null;
+    busy.current.add(t.repositoryId);
     // A new pull, integrate, or conflict action replaces the question of the last pull.
     if (CLEARS_MODE.includes(payload.action)) setModeChoice(null);
     try {
-      // The second review takes the generation of the full read after the approval.
-      const review = await reviewWithTrust(() => bridge.reviewSync(target() ?? t, payload), syncTrust(payload.action, operationState), askTrust);
-      if (left(t)) return null;
+      const review = await sendReview(payload);
+      if (review === null) return null;
       const result = review.result;
       if (review.state !== "succeeded" || !isReviewed(result)) {
         // A refused review starts nothing. The status bar shows its code and reason.
@@ -181,26 +190,26 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
       await start(payload.action, plan, token, fromNotice);
       return null;
     } finally {
-      busy.current = false;
+      busy.current.delete(t.repositoryId);
     }
   }
 
-  /** Feature 011 plan.md D15: a review that starts nothing. The caller shows the plan or the refusal. */
-  async function review(payload: ReviewPayload): Promise<BridgeResponse | null> {
-    const t = target();
-    // The second review takes the generation of the full read after the approval.
-    return t === null ? null : reviewWithTrust(() => bridge.reviewSync(target() ?? t, payload), syncTrust(payload.action, operationState), askTrust);
+  /** Starts a reviewed plan. A second start in one repository while one runs does nothing. */
+  async function startOnce(action: SyncAction, plan: Plan, token: string, fromNotice: boolean) {
+    const id = target()?.repositoryId;
+    if (id === undefined || busy.current.has(id)) return;
+    busy.current.add(id);
+    await start(action, plan, token, fromNotice).finally(() => busy.current.delete(id));
   }
 
   return {
     run: (payload: ReviewPayload) => void run(payload),
-    review,
-    /** Feature 011 plan.md D15: starts a plan that `review` gave. A second start while one runs does nothing. */
-    startReviewed: (action: SyncAction, plan: Plan, token: string) => {
-      if (busy.current) return;
-      busy.current = true;
-      void start(action, plan, token, false).finally(() => void (busy.current = false));
-    },
+    /** Feature 011 plan.md D15: a review that starts nothing. The caller shows the plan or the refusal. */
+    review: sendReview,
+    /** Feature 011 plan.md D15: starts a plan that `review` gave. */
+    startReviewed: (action: SyncAction, plan: Plan, token: string) => void startOnce(action, plan, token, false),
+    /** The sync that the status bar shows after this worktree opened. */
+    kept: () => kept.current.get(worktreeKey) ?? null,
     /** Contract Δ3 abort, continue, and skip. Resolves with a refused review response, else null. */
     conflictAction: (action: "abort" | "continue" | "skip") => run({ action }),
     modeChoice: modeChoice !== null,
@@ -210,8 +219,7 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
     confirmConflict: () => {
       if (conflictConfirm === null) return;
       setConflictConfirm(null);
-      busy.current = true;
-      void start(conflictConfirm.action, conflictConfirm.plan, conflictConfirm.token, false).finally(() => void (busy.current = false));
+      void startOnce(conflictConfirm.action, conflictConfirm.plan, conflictConfirm.token, false);
     },
     cancelConflict: () => setConflictConfirm(null),
     panel,
@@ -224,8 +232,7 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
     confirmForce: () => {
       if (confirm === null) return;
       setConfirm(null);
-      busy.current = true;
-      void start("force-push", confirm.plan, confirm.token, true).finally(() => void (busy.current = false));
+      void startOnce("force-push", confirm.plan, confirm.token, true);
     },
     cancelForce: () => setConfirm(null),
     notice,
@@ -234,7 +241,10 @@ export function useSync({ bridge, target, repositoryId, headTarget, headOid, onO
       onFetch: () => void (notice === null ? undefined : run({ action: "fetch", remote: notice.remote }, true)),
       onForcePush: () => void run({ action: "force-push" }, true),
       onPush: () => void run({ action: "push" }, true),
-      onDismiss: () => setNotice(null),
+      onDismiss: () => {
+        kept.current.delete(worktreeKey);
+        setNotice(null);
+      },
     },
   };
 }

@@ -138,6 +138,40 @@ async function progress(run: { args: unknown[] }, phase: string) {
   await settle();
 }
 
+describe("a review that ends after another repository opened (001 plan.md Closing)", () => {
+  const away = async (name: string) => {
+    const world = deleteWorld();
+    delete world.answers.reviewWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    await del(name);
+    const review = double.pending("reviewSync") ?? double.pending("reviewWorkbench");
+    await press(window, "o", { ctrlKey: true });
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    return { double, review, before: text(document.body) };
+  };
+
+  test("the delete question of a remote branch does not open there", async () => {
+    const { review, before } = await away("origin/feature");
+    await answer(review, reviewed(plan(3)));
+    expect(alertDialog() === null).toBe(true);
+    expect(text(document.body)).toBe(before);
+  });
+
+  test("the delete question of a local branch does not open there", async () => {
+    const { review, before } = await away("feature");
+    await answer(review, succeeded({ action: "delete-branch", plan: { ref: "refs/heads/feature", oid: oid(4), onlyHere: 0, reflogKeeps: true, heldBy: null, current: false }, workbenchToken: TOKEN }));
+    expect(document.querySelector('[role="dialog"], [role="alertdialog"]') === null).toBe(true);
+    expect(text(document.body)).toBe(before);
+  });
+
+  test("the refusal of the review does not show there", async () => {
+    const { review, before } = await away("origin/feature");
+    await answer(review, refused("SYNC_UNAVAILABLE", { reason: "remote-helper" }));
+    expect(text(document.body)).toBe(before);
+  });
+});
+
 describe("entry points (plan D1, FR-001)", () => {
   test("the remote-tracking menu holds X1 in group 2 before the 017 G20 item, in the danger style, with the trash icon and the key text Del", async () => {
     await mountWorkbench(workbench, deleteWorld());

@@ -83,6 +83,8 @@ async function render(node: ReactNode) {
   await settle();
   return host;
 }
+/** The repository that is open now. */
+let open = TARGET;
 type Mount = { double: Double; ended: unknown[]; closed: number[]; opener: HTMLButtonElement; ops: StatusOperation[] };
 async function mount(action: "merge" | "rebase", fields: { blockedReason?: string | null; operationRunning?: boolean } = {}): Promise<Mount> {
   const double = createDouble();
@@ -92,6 +94,7 @@ async function mount(action: "merge" | "rebase", fields: { blockedReason?: strin
   const opener = document.body.appendChild(document.createElement("button"));
   opener.textContent = "opener";
   opener.focus();
+  open = TARGET;
   const request = action === "merge" ? { action, ref: LOGIN.ref, name: "feature/login" } : { action, ref: LOGIN.ref, name: "feature/login" };
   await render(
     <IntegratePanel
@@ -99,6 +102,7 @@ async function mount(action: "merge" | "rebase", fields: { blockedReason?: strin
       current="main"
       bridge={double.bridge}
       target={TARGET}
+      liveTarget={() => open}
       blockedReason={fields.blockedReason ?? null}
       operationRunning={fields.operationRunning ?? false}
       onOperation={(op) => ops.push(op)}
@@ -164,6 +168,19 @@ describe("Merge panel (FR-021, FR-022, plan D5)", () => {
     await press(primary("Merge"), "Enter", { ctrlKey: true });
     expect(double.of("reviewWorkbench").length).toBe(before + 1);
     expect(payloads(double).at(-1)).toEqual({ action: "merge", ref: LOGIN.ref, result: "squash", noFastForward: false, noCommit: false, message: null });
+  });
+
+  test.each(["merge", "rebase"] as const)("a %s review that ends after another repository opened starts nothing", async (action) => {
+    const plan = action === "merge" ? mergePlan() : rebasePlan({ autostash: { value: false, source: "default" } });
+    const { double, ops } = await mount(action);
+    await answer(double.pending("reviewWorkbench"), reviewed(action, plan));
+    await press(primary(action === "merge" ? "Merge" : "Rebase"), "Enter", { ctrlKey: true });
+    const review = double.pending("reviewWorkbench");
+    expect(review === undefined).toBe(false);
+    open = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+    await answer(review, reviewed(action, plan));
+    expect(double.of("runWorkbench").length).toBe(0);
+    expect(ops.length).toBe(0);
   });
 
   test("Don't commit with a possible fast-forward selects No fast-forward and locks it", async () => {

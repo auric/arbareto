@@ -2295,7 +2295,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const clamped = clampPanes({ ...remembered, conflicts: conflicted > 0, listHeading });
   const history = historyFit({ ...fit, referencesShown });
   const content = workArea - reservedBandRows(bandRows) * m.bandRow;
-  const detailsBounds = dockBounds("details", { width: client.width, available: content, density: preferences.density, textScale });
+  const detailsBounds = dockBounds({ width: client.width, available: content, density: preferences.density, textScale });
   const resizable = profile !== "constrained";
   // Feature 004 plan.md D15: the commit workspace lives in the Commit view, so every History dock content takes the details height.
   const dockHeight = Math.min(Math.max(panes.detailsDock ?? detailsBounds.default, detailsBounds.min), detailsBounds.max);

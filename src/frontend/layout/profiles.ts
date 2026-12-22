@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import type { Panel } from "../keyboard/shortcuts";
 import { diffLineHeight, textGrowth } from "./fonts";
 
 // All values are DIPs. Sources: plan.md "Chosen layout, sizes, and DPI", "Compact token system", and "Dialog sizes".
@@ -163,14 +162,13 @@ export function sidebarBounds(profile: "wide" | "narrow", width: number): Bounds
 
 /**
  * plan.md "Dock region". `available` is the height of the history list, the dock splitter, and the dock.
- * The commit panel default keeps the history heading and three rows in view. The commit details default to 40%.
+ * The History dock takes 40% by default.
  */
-export function dockBounds(panel: Panel, input: PaneInput): Bounds {
+export function dockBounds(input: PaneInput): Bounds {
   const m = metrics(input.density, input.textScale);
-  const min = panel === "commit" ? commitPanelMin(m, input.width >= WIDE_WIDTH) : m.commitDetailsMin;
+  const min = m.commitDetailsMin;
   const max = input.available - m.splitter - m.historyListMin;
-  const preferred = panel === "commit" ? input.available - m.paneHeading - 3 * m.row - m.splitter : 0.4 * input.available;
-  return { min, max, default: clamp(preferred, min, max) };
+  return { min, max, default: clamp(0.4 * input.available, min, max) };
 }
 
 /** `referencesShown` is the state of the constrained references section. Only `historyFit` reads it. */

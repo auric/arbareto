@@ -247,7 +247,7 @@ The tray minimum is 144 DIPs compact or 160 DIPs comfortable. Limit expansion to
 
 In the narrow commit panel, the file band defaults to 128 DIPs. Its minimum is the Working changes minimum below: 102 DIPs compact and 118 comfortable at 100% text. Its maximum is the larger of 160 DIPs and that minimum. Keep at least 220 DIPs for the comparison pane. Pane minima include their headers and toolbars. The hunk reason line takes its height from the diff viewport inside that minimum ("Long text"). At 100% text, the 220 DIP minimum then keeps 7 diff rows compact and 6 comfortable. At 225% text, the grown 265/270 DIP minimum keeps 2 diff rows in both densities. Each extra hunk toolbar row adds its height to the comparison pane minimum ("Hunk toolbar layout"). User decision 2026-12-22: the file band minimum changes. It holds the Filter files row, the pane heading, and three file rows (T442). It reserves no height for rows that the Commit view does not show. Amended (2026-12-22, T442): the constrained profile uses the new minimum ("Section minima"). Amended (2026-12-23, T442): the narrow profile uses it too: 146 DIPs compact and 182 comfortable at 100% text. That is 191 and 232 DIPs at 150%, and 258.5 and 307 at 225%. These minima replace 102, 118, and the 128 DIP default. An older stored band height stays valid, and layout clamps it. In the Commit view, the width of a narrow window always holds the lists beside the diff (004 plan.md D16 "Geometry"). So that view shows the lane, not this band.
 
-Dock region. The dock below the history list holds the commit panel or the commit details. A splitter separates it from the history list. The dock keeps one remembered height for each panel. The commit panel defaults to the work area minus the history list heading, three history rows, and the splitter. So the Working directory row, the Index row, and HEAD stay in view, and C8 shows its 18 rows ("C8 rows"). The commit details default to 40% of the work area. The history list takes the rest. A docked panel change keeps the selected row in view and changes no profile. Pointer and keyboard resizing change the height of the docked panel only. The 2026-10-10 change plan proposed one height at 60%; that default leaves 9 compact diff rows for C8, so this plan rejects it.
+Dock region. The dock below the history list holds the commit panel or the commit details. A splitter separates it from the history list. The dock keeps one remembered height for each panel. The commit panel defaults to the work area minus the history list heading, three history rows, and the splitter. So the Working directory row, the Index row, and HEAD stay in view, and C8 shows its 18 rows ("C8 rows"). The commit details default to 40% of the work area. The history list takes the rest. A docked panel change keeps the selected row in view and changes no profile. Pointer and keyboard resizing change the height of the docked panel only. The 2026-10-10 change plan proposed one height at 60%; that default leaves 9 compact diff rows for C8, so this plan rejects it. Amended (2026-12-23, T442): the commit panel lives in the Commit view, so the dock has no commit panel height. The dock keeps one remembered height.
 
 References sidebar. The sidebar is a left column in the wide and narrow profiles. It spans from the notice band to the status region. A vertical splitter separates it from the history list and the dock.
 
@@ -404,16 +404,15 @@ The graph covers at most 100 commits reachable from the captured checkout. Label
 
 Clamp restored window bounds to the current work area before showing the window. Report an insufficient work area if no supported client size fits. Store pane sizes in logical units, not physical pixels. Constrained layouts must not overwrite remembered wide-pane proportions.
 
-Stored pane bounds (T364). Webview storage keeps six pane sizes in DIPs. The bounds hold every density and every text size from 100% to 225%:
+Stored pane bounds (T364). Webview storage keeps five pane sizes in DIPs. The bounds hold every density and every text size from 100% to 225%:
 
 - `fileLane`: 240–400 ("Chosen layout, sizes, and DPI"). Default 280.
 - `sidebar`: 180–420 ("References sidebar"). Default 240.
-- `fileBand`: 102–218, the Working changes minimum from compact at 100% text to comfortable at 225% text. Default `null`.
+- `fileBand`: 102–307. The lower bound is the earlier compact minimum, so older stored sizes stay valid. The upper bound is the comfortable minimum at 225% text (2026-12-23, T442). Default `null`.
 - `tray`: at least 144, the tray minimum. Default `null`.
-- `commitDock`: at least 424, the `dockBounds("commit")` minimum. Default `null`.
-- `detailsDock`: at least 58, the `dockBounds("details")` minimum. Default `null`.
-- The height panes `tray`, `commitDock`, and `detailsDock` have no stored maximum. Only a finite value passes. The layout clamps each stored size to the current window.
-- A `null` height pane means the layout default. A missing value or a value outside its bounds reads as the default.
+- `detailsDock`: at least 58, the `dockBounds` minimum. Default `null`.
+- The height panes `tray` and `detailsDock` have no stored maximum. Only a finite value passes. The layout clamps each stored size to the current window.
+- A `null` height pane means the layout default. A missing value or a value outside its bounds reads as the default. The load ignores a stored `commitDock` of 0.1.8 or earlier (2026-12-23, T442).
 
 After DPI, density, or font changes, remeasure virtual rows and restore a valid scroll anchor. Do not remount the editor or replace its text selection. Reflow must never activate a hunk or commit action.
 

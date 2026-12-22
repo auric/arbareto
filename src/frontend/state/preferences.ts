@@ -12,7 +12,7 @@ export type Theme = "system" | "light" | "dark";
 /** plan.md "Dark palettes". System uses it when Windows is dark; Light ignores it. */
 export type DarkPalette = "graphite" | "ink" | "warm";
 /** DIPs (plan.md "Store pane sizes in logical units"). Null keeps the layout default, which depends on the density and the window. */
-export type Panes = { fileLane: number; sidebar: number; fileBand: number | null; tray: number | null; commitDock: number | null; detailsDock: number | null };
+export type Panes = { fileLane: number; sidebar: number; fileBand: number | null; tray: number | null; detailsDock: number | null };
 /** Feature 016 data-model §2: one view for all repositories and all diff views. `context` keeps the count while `entireFile` is on. */
 export type DiffViewPreference = { whitespace: DiffView["whitespace"]; context: number; entireFile: boolean; words: boolean };
 /** `keyHintsOpen`: the stored open state of the "Keys in the tree" panel (feature 004 plan D20 "Stored state"). */
@@ -23,7 +23,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
   darkPalette: "graphite",
   density: "compact",
-  panes: { fileLane: FILE_LANE.default, sidebar: SIDEBAR.default, fileBand: null, tray: null, commitDock: null, detailsDock: null },
+  panes: { fileLane: FILE_LANE.default, sidebar: SIDEBAR.default, fileBand: null, tray: null, detailsDock: null },
   keyHintsOpen: true,
   diffView: { whitespace: "all", context: DIFF_CONTEXT_DEFAULT, entireFile: false, words: false },
 };
@@ -46,8 +46,7 @@ const PANE_BOUNDS: Record<keyof Panes, readonly [number, number]> = {
   sidebar: [SIDEBAR.min, SIDEBAR.max],
   fileBand: [LOW.workingChangesMin, Math.max(160, HIGH.commitBandMin)],
   tray: [LOW.trayMin, Number.POSITIVE_INFINITY],
-  commitDock: [dockBounds("commit", WIDE_COMPACT).min, Number.POSITIVE_INFINITY],
-  detailsDock: [dockBounds("details", WIDE_COMPACT).min, Number.POSITIVE_INFINITY],
+  detailsDock: [dockBounds(WIDE_COMPACT).min, Number.POSITIVE_INFINITY],
 };
 
 /** The `data-dark-palette` root value. index.css draws Graphite without it. */
@@ -83,7 +82,7 @@ function sanitize(value: unknown): Preferences {
     theme: THEMES.includes(theme) ? (theme as Theme) : DEFAULT_PREFERENCES.theme,
     darkPalette: DARK_PALETTES.includes(darkPalette) ? (darkPalette as DarkPalette) : DEFAULT_PREFERENCES.darkPalette,
     density: density === "comfortable" ? "comfortable" : "compact",
-    panes: { fileLane: pane("fileLane"), sidebar: pane("sidebar"), fileBand: pane("fileBand"), tray: pane("tray"), commitDock: pane("commitDock"), detailsDock: pane("detailsDock") },
+    panes: { fileLane: pane("fileLane"), sidebar: pane("sidebar"), fileBand: pane("fileBand"), tray: pane("tray"), detailsDock: pane("detailsDock") },
     keyHintsOpen: field(value, "keyHintsOpen") !== false,
     diffView: diffView(field(value, "diffView")),
   };

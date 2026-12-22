@@ -308,28 +308,18 @@ describe("references sidebar width", () => {
 });
 
 describe("dock region", () => {
-  const input = (density: Density, available: number, width = 1280) => ({ width, available, density, textScale: TEXT_100 });
-
-  test("the commit panel defaults to the area minus the history heading, three history rows, and the splitter", () => {
-    expect(dockBounds("commit", input("compact", 728)).default).toBe(728 - 32 - 3 * 26 - 8);
-    expect(dockBounds("commit", input("comfortable", 720)).default).toBe(720 - 36 - 3 * 34 - 8);
-  });
+  const input = (density: Density, available: number) => ({ width: 1280, available, density, textScale: TEXT_100 });
 
   test("the commit details default to 40% of the area", () => {
-    expect(dockBounds("details", input("compact", 728)).default).toBeCloseTo(0.4 * 728, 6);
-    expect(dockBounds("details", input("comfortable", 720)).default).toBeCloseTo(0.4 * 720, 6);
+    expect(dockBounds(input("compact", 728)).default).toBeCloseTo(0.4 * 728, 6);
+    expect(dockBounds(input("comfortable", 720)).default).toBeCloseTo(0.4 * 720, 6);
   });
 
-  test("each panel keeps its minimum, and the history list keeps its minimum above the splitter", () => {
+  test("the commit details keep their minimum, and the history list keeps its minimum above the splitter", () => {
     for (const density of DENSITIES) {
       const m = metrics(density, TEXT_100);
       const available = both(728, 720)(density);
-      const commit = dockBounds("commit", input(density, available));
-      expect(commit.min).toBe(m.paneHeading + Math.max(m.wideComparisonMin, m.wideLaneMin) + m.splitter + m.trayMin);
-      expect(commit.max).toBe(available - m.splitter - m.historyListMin);
-      const narrow = dockBounds("commit", input(density, available, 960));
-      expect(narrow.min).toBe(m.paneHeading + m.workingChangesMin + m.splitter + m.narrowComparisonMin + m.splitter + m.trayMin);
-      const details = dockBounds("details", input(density, available));
+      const details = dockBounds(input(density, available));
       expect(details.min).toBe(m.commitDetailsMin);
       expect(details.max).toBe(available - m.splitter - m.historyListMin);
     }

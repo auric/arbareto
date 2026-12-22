@@ -982,7 +982,7 @@ describe("remembered pane sizes", () => {
   });
 
   // plan.md "Dock region": pointer and keyboard resizing change the docked panel height in both directions.
-  test("the Working directory summary takes the History dock height, not the commit dock height", async () => {
+  test("the Working directory summary takes the History dock height", async () => {
     const before = window.innerWidth;
     (window as unknown as { happyDOM: { setInnerWidth(width: number): void } }).happyDOM.setInnerWidth(1600);
     try {
@@ -996,7 +996,6 @@ describe("remembered pane sizes", () => {
       expect(Number(splitter().getAttribute("aria-valuenow"))).toBe(details);
       await act(async () => void splitter().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
       expect(Math.round(readPreferences(localStorage).panes.detailsDock!)).toBe(details - 8);
-      expect(readPreferences(localStorage).panes.commitDock).toBeNull();
     } finally {
       (window as unknown as { happyDOM: { setInnerWidth(width: number): void } }).happyDOM.setInnerWidth(before);
     }

@@ -5,12 +5,14 @@
 // The result values come from fresh reads after the step.
 
 import { describe, expect } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RunnerRefusal } from "../../src/git-service/git-runner";
 import { printOrigin } from "../origin";
-import { useFixtureRoot } from "./fixture-root";
+import { FIXTURE_ROOT, ownedGit, useFixtureRoot } from "./fixture-root";
+import { gitPath, valuesOf } from "./hunk-harness";
 import { caseTest, type Capability } from "./service-harness";
+import { reviewSubmodules, treeGit, treeWorld, type MiniWorld } from "./submodule-harness";
 import { bytesBelow, CORE, expectSafeSteps, g, outcome, refusalOf, refused, review, reviewed, run, stepsOf, subDir, SUCCEEDED, withWorld, world } from "./submodule-manage-harness";
 
 printOrigin("../../src/git-service/submodule-manage.ts", import.meta.dir);
@@ -114,7 +116,60 @@ describe("T030 Sync rows and results", () => {
   }, TIMEOUT_MS);
 });
 
+describe("T030 nested rows and the 004 host line", () => {
+  caseTest(TASK, "a nested row of a checked-out parent is a row, and the sync writes its settings and remote URLs", SHELL, async () => {
+    const t = treeWorld("f025-sync-nested", { mid: { leaf: {} } });
+    const w = { root: t.root, env: t.env, sup: { dir: t.sup } } as MiniWorld;
+    const [mid, leaf] = [join(t.sup, "mid"), join(t.sup, "mid", "leaf")];
+    const moved = movedUrl(w);
+    const old = treeGit(t, mid, ["config", "--local", "submodule.leaf.url"]).trim();
+    treeGit(t, mid, ["config", "--file", ".gitmodules", "submodule.leaf.url", moved]);
+    await withWorld(w, "f025-sync-nested", async (service, r) => {
+      const rv = await reviewed(service, r, { action: "submodule-sync", path: null });
+      expect((rv.plan as { rows: Row[] }).rows.map((row) => [row.path, row.state, row.urlModules, row.urlSettings]).slice(1)).toEqual([["mid/leaf", "change", moved, old]]);
+      const response = await run<{ changes: Change[] }>(service, r, rv.workbenchToken);
+      expect(outcome(response)).toEqual(SUCCEEDED);
+      expect(response.result!.changes).toEqual([
+        { path: "mid/leaf", where: "settings", old, new: moved },
+        { path: "mid/leaf", where: "remote", remote: "origin", old, new: moved },
+      ]);
+    });
+    expect([treeGit(t, mid, ["config", "--local", "submodule.leaf.url"]).trim(), treeGit(t, leaf, ["config", "--local", "remote.origin.url"]).trim()]).toEqual([moved, moved]);
+  }, TIMEOUT_MS);
+
+  // The index records a commit that the submodule does not have, so the update review plans a fetch and compares the hosts.
+  caseTest(TASK, "FR-044: after a sync the 004 host line compares with the new settings URL", SHELL, async () => {
+    const w = world("f025-sync-hosts");
+    const [oldUrl, newUrl] = ["https://old.example.invalid/solo.git", "https://new.example.invalid/solo.git"];
+    g(w, w.sup.dir, ["config", "--local", `submodule.${CORE}.url`, oldUrl]);
+    g(w, subDir(w), ["remote", "set-url", "origin", oldUrl]);
+    g(w, subDir(w), ["remote", "add", "mirror", oldUrl]);
+    g(w, w.sup.dir, ["update-index", "--cacheinfo", `160000,${"1".repeat(40)},${CORE}`]);
+    g(w, w.sup.dir, ["config", "--file", ".gitmodules", `submodule.${CORE}.url`, newUrl]);
+    await withWorld(w, "f025-sync-hosts", async (service, r) => {
+      const hosts = async () => valuesOf((await reviewSubmodules(service, r.repositoryId)).response.result, "hosts")[0];
+      expect(await hosts()).toEqual([]);
+      const rv = await reviewed(service, r, { action: "submodule-sync", path: null });
+      expect(outcome(await run(service, r, rv.workbenchToken))).toEqual(SUCCEEDED);
+      expect(await hosts()).toEqual([{ path: CORE, fetch: { kind: "host", name: "old.example.invalid" }, settings: { kind: "host", name: "new.example.invalid" } }]);
+    });
+  }, TIMEOUT_MS);
+});
+
 describe("T030 refusals", () => {
+  // SUBMODULE_REVIEW_SUBMODULES is 1,024 (contract Δ12 "Submodule count").
+  caseTest(TASK, "more than 1,024 rows refuse limit with no step", SHELL, async () => {
+    const w = world("f025-sync-limit");
+    const paths = Array.from({ length: 1_024 }, (_, i) => `many/s${i}`);
+    appendFileSync(join(w.sup.dir, ".gitmodules"), paths.map((p) => `[submodule "${p}"]\n\tpath = ${p}\n\turl = ../solo.git\n`).join(""));
+    ownedGit(gitPath(), FIXTURE_ROOT, w.sup.dir, ["update-index", "-z", "--index-info"], { env: w.env, input: Buffer.from(paths.map((p) => `160000 ${w.solo.second} 0\t${p}\0`).join("")) });
+    await withWorld(w, "f025-sync-limit", async (service, r) => {
+      const from = service.runner.calls.length;
+      expect<unknown>(refusalOf(await review(service, r, { action: "submodule-sync", path: null }))).toEqual(refused("limit"));
+      expect(stepsOf(service, from)).toEqual([]);
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "a .gitmodules change after the review refuses STALE_SELECTION with no step", SHELL, async () => {
     const w = world("f025-sync-stale");
     await withWorld(w, "f025-sync-stale", async (service, r) => {

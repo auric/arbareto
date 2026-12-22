@@ -73,12 +73,14 @@ description: "Task list for the Auto-fetch feature"
 
 ## Phase 3: Contracts (contracts/operations.md)
 
-- [ ] T011 Write failing contract tests and golden vectors in `tests/contracts/autofetch.test.ts` for Δ1 to Δ7: `setBackgroundTarget`, event `backgroundFetch`, `setBackgroundFetch`, `networkFacts`, `background: true` in `started`, policy `background`, wrapper mode `background`, and the limits. Rust schema check in `src-tauri/src/schema.rs` reads the new vectors.
+- [x] T011 Write failing contract tests and golden vectors in `tests/contracts/autofetch.test.ts` for Δ1 to Δ7: `setBackgroundTarget`, event `backgroundFetch`, `setBackgroundFetch`, `networkFacts`, `background: true` in `started`, policy `background`, wrapper mode `background`, and the limits. Rust schema check in `src-tauri/src/schema.rs` reads the new vectors.
   - Open 2026-12-11: queue run r1 on committed tree 611970f4: 62 pass, 0 fail; ORIGIN in the feature worktree. Controls c3 and c12 red. Gap: the Rust schema check in `src-tauri/src/schema.rs` needs the Rust shell.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: no record names the `schema.rs` check of the new vectors in that run. T012 and T013 wait for this task. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T012 Implement the contracts in `src/contracts/operations.ts`, `src/contracts/envelope.ts`, `src/contracts/channel.ts`, `src/contracts/limits.ts`, and `src/contracts/git-environment.json`. Run `bun run export:schemas`. Depends on T011.
+  - Done 2026-12-22: `autofetch.test.ts` is green, and `the_golden_vectors_give_their_expected_results_in_the_shell` reads the vectors in the shell and is green. Control: a minimum of 4 minutes makes the shell accept `background-native-first-set-fetch-minutes-4.json`, and the shell case turns red. Each file came back by SHA-256.
+- [x] T012 Implement the contracts in `src/contracts/operations.ts`, `src/contracts/envelope.ts`, `src/contracts/channel.ts`, `src/contracts/limits.ts`, and `src/contracts/git-environment.json`. Run `bun run export:schemas`. Depends on T011.
   - Open 2026-12-11: queue run r1 green (62 pass, 0 fail). T011 is open (Rust schema check).
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: T011. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-22: the T011 cases are green, and the T011 control is red. `bun run export:schemas --check` is green.
 - [ ] T013 Verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`. Control mutation: remove `SSH_ASKPASS_REQUIRE` from the `background` policy; `test:contracts` turns red. Depends on T012.
   - Open 2026-12-11: control c3 (remove `SSH_ASKPASS_REQUIRE` from the `background` policy) red in queue run r1. The queue did not run `typecheck`, `export:schemas --check`, or the full `test:contracts`.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: the pre-flight ran `typecheck` and `export:schemas --check` (exit 0), and `test:all` ran `tests/contracts`. Control c3 ran red only in queue run r1. A tick needs T012. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -87,9 +89,10 @@ description: "Task list for the Auto-fetch feature"
 
 ### Tests (write first)
 
-- [ ] T014 [P] [US1] `Local: Rust` Failing shell tests in `src-tauri/src/settings.rs`: defaults, range refusal 4 and 1,441, missing fields, unknown value.
+- [x] T014 [P] [US1] `Local: Rust` Failing shell tests in `src-tauri/src/settings.rs`: defaults, range refusal 4 and 1,441, missing fields, unknown value.
   - Open 2026-12-11: needs the Rust shell.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: no record names these shell cases in that run, and no record shows them red before the code. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-22: `the_background_fetch_defaults_and_minutes_range` and the round-trip case are green. Control: a minimum of 4 minutes turns the range case red. `cargo test --locked --lib` with 23 filters is green (39 pass, 0 fail); the full suite did not run. Each file came back by SHA-256.
 - [x] T015 [P] [US1] Failing service tests in `tests/git/autofetch-schedule.test.ts` with an injected clock and real local remotes: off starts no process; first run one interval after activation; a user Fetch end resets `due`; slot held gives `silent`; Default remote equals 003 `defaultRemote`; All remotes equals the 003 fetch-all remote list; each remote gets its own review and run; the data-model §2 next-attempt table for every outcome; `silent` runs when the slot is free; the end of a 022 prune-check leaves `due` unchanged (FR-004, plan.md D2, user decision 2026-12-14).
   - Open 2026-12-11: queue runs r1 (62 pass, 0 fail) and r3 (11 pass, 0 fail) on committed tree 611970f4; ORIGIN in the feature worktree. Controls c4, c7, c8, c13, c14, and c15 red. The cases are in `tests/contracts/autofetch.test.ts` and `tests/git/autofetch-gate.test.ts`, not in `tests/git/autofetch-schedule.test.ts`. Gap: no case checks the next attempt after a skip or a pause (data-model §2, row 3).
   - Evidence 2026-12-15: trunk full run on merge 4220ea08 (`bun run test:all` exit 0, 502 of 502 files; ORIGIN in the trunk run worktree): `tests/git/autofetch-gate.test.ts` 30 pass, 0 fail, 0 skip. The cases are in `tests/git/autofetch-gate.test.ts`, not in `tests/git/autofetch-schedule.test.ts`. The case "data-model §2: after a pause or a skip, the next attempt comes one interval later and runs" closes the row 3 gap. The task names no control. A control on the same file is red: count `changed` over the first 1,000 lines only gives 29 pass, 1 fail (control worktree, same 027 code).
@@ -101,13 +104,16 @@ description: "Task list for the Auto-fetch feature"
 
 ### Implementation
 
-- [ ] T018 [US1] `Local: Rust` Implement the settings fields and `setBackgroundFetch` in `src-tauri/src/settings.rs`. Depends on T014, T012.
+- [x] T018 [US1] `Local: Rust` Implement the settings fields and `setBackgroundFetch` in `src-tauri/src/settings.rs`. Depends on T014, T012.
   - Open 2026-12-11: needs the Rust shell.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: no record names the T014 cases on the shipped code. T014 is open. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T053 [US1] `Local: Rust` Add `setBackgroundTarget` and `setBackgroundFetch` to the shell lists, commands, capability grants, and permissions. Add the `signal` and `event` schemas to `build.rs` and `src-tauri/src/schema.rs`, the event arm of `renderer_message`, and the `backgroundSettings` signal after each handshake and each changed native answer. Control mutation: skip the signal after `setSshClient`; its case turns red. Depends on T012.
+  - Done 2026-12-22: the T014 cases are green, and the T014 control is red.
+- [x] T053 [US1] `Local: Rust` Add `setBackgroundTarget` and `setBackgroundFetch` to the shell lists, commands, capability grants, and permissions. Add the `signal` and `event` schemas to `build.rs` and `src-tauri/src/schema.rs`, the event arm of `renderer_message`, and the `backgroundSettings` signal after each handshake and each changed native answer. Control mutation: skip the signal after `setSshClient`; its case turns red. Depends on T012.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: no record names the shell list cases, and the named control (skip the signal after `setSshClient`) has no run. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T019 [US1] Implement the schedule of plan.md D2 and the remote selection in `src/git-service/background-fetch.ts`. Depends on T015, T012.
+  - Done 2026-12-22: the shell list, grant, signal, and event cases are green. Control: no signal after `setSshClient` turns `set_ssh_client_sends_one_signal_with_the_new_ssh_client` red. `cargo test --locked --lib` with 23 filters is green (39 pass, 0 fail); the full suite did not run. Each file came back by SHA-256.
+- [x] T019 [US1] Implement the schedule of plan.md D2 and the remote selection in `src/git-service/background-fetch.ts`. Depends on T015, T012.
   - Open 2026-12-11: controls c4 (fetch end inside the attempt), c7 (new target during an attempt), and c14 (slot wait) red in queue run r1. T015 has a gap.
+  - Done 2026-12-22: the schedule cases of `autofetch.test.ts` are green. Control: no new timer for a new target during an attempt turns "a new target during a running attempt gets its timer" red. Each file came back by SHA-256.
 - [x] T020 [US1] Implement the Δ5 argv in `src/git-service/sync-commands.ts` and the `background: true` sync path without the `pageant` step and the stall notice. Depends on T016, T019.
   - Open 2026-12-11: the T016 argv test passes in queue run r1. Gap: no queued test checks that the background sync path skips the `pageant` step and the stall notice.
   - Evidence 2026-12-15: trunk full run on merge 4220ea08 (`bun run test:all` exit 0, 502 of 502 files; ORIGIN in the trunk run worktree): `tests/git/autofetch-yield.test.ts` 21 pass, 0 fail (serial group), and `tests/git/sync-fetch.test.ts` 21 pass, 0 fail. The case "a background fetch sends no `pageant` and gets no stall notice; a user Fetch of the same repository gets both" closes the gap. The task names no control.
@@ -122,9 +128,10 @@ description: "Task list for the Auto-fetch feature"
 
 ### Tests (write first)
 
-- [ ] T023 [P] [US2] `Local: Rust` Failing tests in `src-tauri/src/git_env.rs`: policy `background` sets exactly `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `SSH_ASKPASS_REQUIRE=never` over hostile input; `no_policy_sets_or_removes_authentication_variables` keeps every other policy.
+- [x] T023 [P] [US2] `Local: Rust` Failing tests in `src-tauri/src/git_env.rs`: policy `background` sets exactly `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `SSH_ASKPASS_REQUIRE=never` over hostile input; `no_policy_sets_or_removes_authentication_variables` keeps every other policy.
   - Open 2026-12-11: needs the Rust shell.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: no record names these `git_env.rs` cases in that run, and no record shows them red before the code. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-22: `background_is_remote_with_the_two_non_interactive_values` and `no_policy_sets_or_removes_authentication_variables` are green. Control: the policy without `SSH_ASKPASS_REQUIRE` turns the first case red. `cargo test --locked --lib` with 23 filters is green (39 pass, 0 fail); the full suite did not run. Each file came back by SHA-256.
 - [x] T024 [P] [US2] Failing gate tests in `tests/git/autofetch-gate.test.ts`, one real repository per reason: `trust` (no approval, also changed approval), `review`, `helper` (absolute path, arguments, `!` snippet, `credential.<url>.helper`), allowed helpers pass, `remote-helper` (both forms), `scheme`, `ssh-program` (`core.sshCommand`, `GIT_SSH`, `GIT_SSH_COMMAND`), `putty`, `git-proxy`. Each asserts the reason and zero started `fetch` processes, and no trust prompt request.
   - Open 2026-12-11: queue run r3 on committed tree 611970f4: 11 pass, 0 fail; ORIGIN in the feature worktree. Controls c1 (accept every helper), c2 (scp-like URL is local), c11 (`git-proxy`), and c12 (scheme) ran against r1 only and turned contract tests red, not this gate file. Gap: no case for the `review` reason and no case for a changed trust approval.
   - Evidence 2026-12-15: trunk full run on merge 4220ea08 (`bun run test:all` exit 0, 502 of 502 files; ORIGIN in the trunk run worktree): `tests/git/autofetch-gate.test.ts` 30 pass, 0 fail, 0 skip. The cases "`review`: a failed gate read skips with `review`" and "`trust`: an approved program that changes before the run skips with `trust`" close the gaps. The task names no control.
@@ -134,14 +141,17 @@ description: "Task list for the Auto-fetch feature"
 
 ### Implementation
 
-- [ ] T026 [US2] `Local: Rust` Implement policy `background` in `src-tauri/src/git_env.rs` and `src/contracts/git-environment.json`. Depends on T023, T013.
+- [x] T026 [US2] `Local: Rust` Implement policy `background` in `src-tauri/src/git_env.rs` and `src/contracts/git-environment.json`. Depends on T023, T013.
   - Open 2026-12-11: needs the Rust shell.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: no record names the T023 cases on the shipped code. T023 is open. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T027 [US2] Implement the gate of plan.md D3 in `src/git-service/background-fetch.ts`. Depends on T024, T025, T019, T006, T009.
+  - Done 2026-12-22: the T023 cases are green, and the T023 control is red.
+- [x] T027 [US2] Implement the gate of plan.md D3 in `src/git-service/background-fetch.ts`. Depends on T024, T025, T019, T006, T009.
   - Open 2026-12-11: T024, T025, and T006 are open.
-- [ ] T028 [US2] Verification: groups `autofetch-service`, `autofetch-shell`. Control mutation: accept every helper value; the `helper` cases turn red. Second control mutation: treat scp-like URLs as local; the `ssh-program` scp case turns red. Depends on T026, T027.
+  - Done 2026-12-22: `autofetch-gate.test.ts` is green, and both T028 controls are red.
+- [x] T028 [US2] Verification: groups `autofetch-service`, `autofetch-shell`. Control mutation: accept every helper value; the `helper` cases turn red. Second control mutation: treat scp-like URLs as local; the `ssh-program` scp case turns red. Depends on T026, T027.
   - Open 2026-12-11: controls c1 (accept every helper value) and c2 (scp-like URL is local) red in queue run r1 only (`tests/contracts/autofetch.test.ts`). The group `autofetch-shell` needs the Rust shell.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: the controls c1 and c2 ran red only in queue run r1 (`tests/contracts`); no record names the `autofetch-shell` group or the controls against it. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-22: the autofetch files of `tests/contracts` and `tests/git` and the shell filters are green. Controls: each helper value accepted turns "`helper`: a path, arguments" of `autofetch-gate.test.ts` red. A scp-like URL as local turns "`remote-helper`, `scheme`, `ssh-program`" red. Each file came back by SHA-256.
 
 ## Phase 6: User Story 3 — User actions never wait (P1)
 
@@ -150,20 +160,24 @@ description: "Task list for the Auto-fetch feature"
 - [x] T029 [P] [US3] Failing service tests in `tests/git/autofetch-yield.test.ts` with a slow local remote (an `uploadpack` wrapper that waits, trust approved in the test): a user mutation during the fetch starts within 5 s and gets no `BUSY`; the reference listing equals a fresh `for-each-ref`; the marker resolves; a tree that does not end in 5 s (injected) gives `BUSY` reason `yield`; a user Fetch and a Pull also make it yield; the result is `stopped`; no stall notice shows after 15 s without output (FR-016); a stale review token after the yield gives `STALE_REVIEW` for the next background run, never a write; Stop trusting, `openSubmodule`, a registration that releases the workspace, and a 022 prune-check each make the fetch yield within 5 s, and an injected timeout gives Stop trusting, `openSubmodule`, and the registration the plain `BUSY` without reason `yield` (FR-020a).
   - Open 2026-12-11: queue run r4 on committed tree 611970f4: 11 pass, 0 fail; ORIGIN in the feature worktree. Controls c6, c9, c10, c16, and c17 red. Gap: no case for a Pull that makes the fetch yield, for the stall notice after 15 s, or for `STALE_REVIEW` after the yield.
   - Evidence 2026-12-15: trunk full run on merge 4220ea08 (`bun run test:all` exit 0, 502 of 502 files; ORIGIN in the trunk run worktree): `tests/git/autofetch-yield.test.ts` 21 pass, 0 fail, and `tests/git/autofetch-gate.test.ts` 30 pass, 0 fail. New cases close the gaps: a user Pull and a 022 prune-check make the fetch yield; the T020 case shows no stall notice; a change between the review and the run gives the skip reason `review`, no write, and a fetch at the next attempt. The event has no code `STALE_REVIEW`; the refused run maps to the skip reason `review` (`session.ts` `fetchResult`). The task names no control.
-- [ ] T030 [P] [US3] `Local: Rust` Failing shell tests in `src-tauri/src/close.rs` and the yield event module: `BackgroundFetch` is not in the close list; the holder creates the event before it takes the mutex and closes it after the release; a failed take closes the event; a set event sends `yield`; a user `started` with no event gives `busy`; `WAIT_ABANDONED` counts as taken.
+- [x] T030 [P] [US3] `Local: Rust` Failing shell tests in `src-tauri/src/close.rs` and the yield event module: `BackgroundFetch` is not in the close list; the holder creates the event before it takes the mutex and closes it after the release; a failed take closes the event; a set event sends `yield`; a user `started` with no event gives `busy`; `WAIT_ABANDONED` counts as taken.
   - Open 2026-12-11: needs the Rust shell.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: no record names these `close.rs` and yield event cases in that run, and no record shows them red before the code. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-22: the `close.rs` and yield event cases are green. Controls: a background fetch in the close list turns `a_background_fetch_is_not_in_the_close_list` red. No `WAIT_ABANDONED` result turns `an_abandoned_mutex_counts_as_taken_after_a_yield_wait` red. `cargo test --locked --lib` with 23 filters is green (39 pass, 0 fail); the full suite did not run. Each file came back by SHA-256.
 
 ### Implementation
 
-- [ ] T031 [US3] Implement the same-instance yield of plan.md D5 in the service mutation entry. Depends on T029, T020.
+- [x] T031 [US3] Implement the same-instance yield of plan.md D5 in the service mutation entry. Depends on T029, T020.
   - Open 2026-12-11: T029 has gaps.
-- [ ] T032 [US3] `Local: Rust` Implement the Δ4 named event, the wait, and the close rule in `src-tauri/src/`. Depends on T030, T012.
+  - Done 2026-12-22: `autofetch-yield.test.ts` is green, and the T033 control is red.
+- [x] T032 [US3] `Local: Rust` Implement the Δ4 named event, the wait, and the close rule in `src-tauri/src/`. Depends on T030, T012.
   - Open 2026-12-11: needs the Rust shell.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: no record names the T030 cases on the shipped code. T030 is open. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T033 [US3] Verification: groups `autofetch-service`, `autofetch-shell`. Control mutation: remove the background check in the mutation entry; the yield test gets `BUSY` and turns red. Depends on T031, T032.
+  - Done 2026-12-22: the T030 cases are green, and both T030 controls are red.
+- [x] T033 [US3] Verification: groups `autofetch-service`, `autofetch-shell`. Control mutation: remove the background check in the mutation entry; the yield test gets `BUSY` and turns red. Depends on T031, T032.
   - Open 2026-12-11: control c6 (no background check in the exclusion) red in queue run r4. The group `autofetch-shell` needs the Rust shell.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: control c6 ran red only in queue run r4; no record names the `autofetch-shell` group on the shipped code. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-22: the autofetch files of `tests/contracts` and `tests/git` and the shell filters are green. Control: no background check in the exclusion turns "a user mutation cancels the background holder" of `autofetch-yield.test.ts` red. Each file came back by SHA-256.
 
 ## Phase 7: User Story 4 — Metered and hidden (P2)
 

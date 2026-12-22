@@ -22,8 +22,8 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Probe: with an unstaged edit in `.gitmodules`, add exits 0 and stages that edit together with the new section (`1 M.` for `.gitmodules`). So Add refuses `gitmodules-changed` first.
 - Probe: when the stored repository folder for the name exists, add exits 128. Git reuses it only with `--force`. So Add refuses `kept-git-folder` first.
 - Probe: in a linked worktree, Git puts the stored repository at `<worktree git dir>/modules/<name>`. `git rev-parse --path-format=absolute --git-path modules/<name>` gives the same path in the main worktree and in a linked worktree. This read is the authority for the folder. A custom location (`submodule.<name>.gitdir`, Git 2.52 and later) refuses as `gitdir-config`, as 001 FR-049 does.
-- Probe: a parent-local `url.<base>.insteadOf` did not apply to the clone. Which other parent-local settings the clone reads is not probed. T004 probes it.
-- Trust class (probe, Git 2.56.0.windows.2, owned global file, no system file, loopback only): the clone did not read the parent-local settings. A parent-local `protocol.file.allow=never` over a global `always` gave exit 0. A parent-local `protocol.file.allow=always` without a global value gave exit 128. A parent-local `core.sshCommand` and a parent-local `credential.helper` did not run; the same values in the global file ran. A parent `ls-remote` ran the parent-local helper (control). Decision: Add keeps the `workbench` trust class. The `sync` class gates repository-controlled transport keys, and the clone reads none.
+- Probe: a parent-local `url.<base>.insteadOf` did not apply to the clone. The "Trust class" probe below names the other settings.
+- Trust class (probe, Git 2.56.0.windows.2, owned global file, no system file, loopback only): the clone did not read the parent-local settings. A parent-local `protocol.file.allow=never` over a global `always` gave exit 0. A parent-local `protocol.file.allow=always` without a global value gave exit 128. A parent-local `core.sshCommand` and a parent-local `credential.helper` did not run; the same values in the global file ran. A parent `ls-remote` ran the parent-local helper (control). A parent-local `http.extraHeader` did not reach the server; the same value in the global file did (T004, 2026-12-22). Decision: Add keeps the `workbench` trust class. The `sync` class gates repository-controlled transport keys, and the clone reads none.
 - Probe: a clean filter for `.gitmodules` from the parent local settings ran during add. Add then runs `git add` on `.gitmodules` and the gitlink. So 001 FR-025 trust applies (spec FR-016), as for Stage file.
 - Alternatives: a self-made `clone` plus `config` plus `update-index`. Rejected: it copies Git's internal name and layout rules.
 
@@ -104,7 +104,7 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 7. Deinit edits the stored repository `config` (it drops `core.worktree`). Every other file of the stored repository keeps its bytes (T005, T023).
 8. `errors.ts` has no `INVALID_INPUT`. An input refusal of Add uses `UNSUPPORTED_SUBMODULE` with the input reason (`url-*`, `path`, `path-name`, `branch`). A URL above 2,048 bytes gets `INVALID_REQUEST` from the payload schema.
 9. Phases: Remove, Sync, and Initialize steps use the new phase `integrate` (counters `step`, `stepCount`). Add uses phase `update` with the row path and the percent, so its step runs under the `network` policy.
-10. Probed (R1 "Trust class"): the clone reads no parent-local `core.sshCommand`, `credential.*`, `protocol.*.allow`, or `url.*.insteadOf` setting. Not probed: `http.*` settings.
+10. Probed (R1 "Trust class"): the clone reads no parent-local `core.sshCommand`, `credential.*`, `protocol.*.allow`, `url.*.insteadOf`, or `http.extraHeader` setting. Not probed: each other `http.*` key.
 
 ## R10. Post-release review 2026-12-20
 
@@ -123,3 +123,39 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Should-fix 2 (T052): a nested row offers Synchronize URL… and Remove submodule… with no reason up front, against FR-002. Nit 4 of the report (the Cancel focus return of the Add step in `docked-panel.tsx`) belongs to 004 (004 T186).
 - Checked with no defect: the list rule after a refresh, the busy ref around `run`, the Add panel labels, `aria-invalid`, and the percent `role="status"`.
 - Report in local scratch review-0118/followup-B.md.
+
+## R12. Probe observations of T004 to T006 (T007)
+
+Run 2026-12-22 on Git 2.56.0.windows.2. Each line is one `OBSERVATION` of `tests/git/submodule-manage-facts.test.ts`, `submodule-manage-facts-remove.test.ts`, or `submodule-manage-facts-sync.test.ts`. No line contradicts R1 to R7.
+
+- `T005: deinit with an ignored file: exit, file left = [0,false]`
+- `T005: deinit with a untracked file: exit, bytes unchanged = [128,true]`
+- `T005: deinit with a modified file: exit, bytes unchanged = [128,true]`
+- `T005: deinit: exit, submodule core.fsmonitor ran = [0,true]`
+- `T005: deinit with a .git directory: exit, stored repository created, folder entries = [0,true,0]`
+- `T005: deinit of a row that is not checked out: exit, stderr has an error line = [0,true]`
+- `T005: rev-list --count after the clone and after one commit = ["0","1"]`
+- `T005: deinit and rm exits = [0,0]`
+- `T005: stored repository files changed by deinit = ["config"]`
+- `T005: stored repository files changed by rm = []`
+- `T005: parent records after rm = ["1 M. .gitmodules","1 D. libs/core"]`
+- `T005: git rm exit for an added gitlink and for an unstaged .gitmodules edit = [1,128]`
+- `T005: step: [exit, parent clean filter ran, parent core.fsmonitor ran] = {"init":[0,false,true],"deinit":[0,true,true],"rm":[0,true,true]}`
+- `T005: init: exit, active values, url set = [0,["true"],true]`
+- `T005: update --init after deinit: exit, files back = [0,true]`
+- `T006: sync: exit, settings URL, remote URL equal the resolved .gitmodules URL = [0,true,true]`
+- `T006: sync of an inactive row: exit, settings URL unchanged = [0,true]`
+- `T006: sync: exit and the programs that ran = [0,{"parentClean":false,"parentFsmonitor":true,"subFsmonitor":true}]`
+- `T004: add without protocol.file.allow exit = 128`
+- `T004: files changed by the refused add = []`
+- `T004: add with an unstaged .gitmodules edit: exit, edit staged, unstaged diff exit = [0,true,0]`
+- `T004: add with a stored repository exit = 128`
+- `T004: add into an empty folder: exit, files changed, folder entries = [128,[],0]`
+- `T004: git-path in the main worktree equals the submodule Git folder = true`
+- `T004: git-path in a linked worktree is below its own Git folder and equals the submodule Git folder = [true,true]`
+- `T004: add with a parent-local insteadOf that names a missing folder: exit, settings URL kept as typed = [0,true]`
+- `T004: parent-local http.extraHeader, credential.helper, core.sshCommand in the clone: add exits, requests, seen = [[128,128],true,{"header":false,"helper":false,"ssh":false}]`
+- `T004: global http.extraHeader, credential.helper, core.sshCommand in the clone: add exits, requests, seen = [[128,128],true,{"header":true,"helper":true,"ssh":true}]`
+- `T004: add: exit, clean filter ran = [0,true]`
+- `T004: check-ignore exit for ignored, not ignored, -z without --stdin = [0,1,128]`
+- `T004: check-ref-format --branch exit for feat/a, -x, a..b = [0,128,128]`

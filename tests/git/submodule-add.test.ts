@@ -5,7 +5,7 @@
 // Each refusal keeps every byte of the fixture. An input refusal starts no Git process.
 
 import { describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
@@ -143,6 +143,16 @@ describe("T015 Add state refusals keep every byte", () => {
     mkdirSync(join(w.sup.dir, "libs", "new"), { recursive: true });
     writeFileSync(join(w.sup.dir, "libs", "new", "user.txt"), "user work\n");
     await expectRefused(w, "f025-add-folder", add(w.solo.url), refused("folder-exists", { path: NEW }));
+  }, TIMEOUT_MS);
+
+  // A junction needs no privilege on Windows. POSIX ignores the type.
+  caseTest(TASK, "a folder link on the path, or at the path, refuses path-link", SHELL, async () => {
+    const w = world("f025-add-link");
+    const outside = join(w.root, "outside");
+    mkdirSync(outside);
+    symlinkSync(outside, join(w.sup.dir, "linked"), "junction");
+    await expectRefused(w, "f025-add-link-part", add(w.solo.url, "linked/new"), refused("path-link"));
+    await expectRefused(w, "f025-add-link-leaf", add(w.solo.url, "linked"), refused("path-link"));
   }, TIMEOUT_MS);
 
   caseTest(TASK, "a kept stored repository refuses kept-git-folder with its folder", SHELL, async () => {

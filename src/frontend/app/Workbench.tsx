@@ -3,7 +3,7 @@
 
 import { Archive02Icon, GitCommitIcon, RefreshIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Component, createContext, lazy, memo, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { Component, createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import type { ChangeEntry, Comparison as ComparisonResult, Environment, RecoveryStatement, RegistrationResult, RevertFilesPlan, WorkspaceSnapshot } from "../../contracts/envelope";
 import type { ErrorCode } from "../../contracts/errors";
 import type { BridgeResponse, createBridge, OnProgress } from "../bridge";
@@ -77,7 +77,7 @@ import { createDrafts } from "../state/drafts";
 import { createSpellEngine, type Spelling } from "../spelling/engine";
 import { createSpellingStore } from "../spelling/store";
 import { createDraftStore } from "../state/draft-store";
-import { OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
+import { identityText, OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
 import { SubmoduleNotice, submoduleNoticeCount } from "../submodules/SubmoduleNotice";
 import { useSubmoduleManage } from "../submodules/manage";
 import { notInitializedText, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
@@ -1148,6 +1148,13 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   if (!keepPool && (historyPatch || showsDiff(resultOf(state.comparison)))) setKeepPool(true);
   // Data-model §14: the view of each worktree for the window session. Without a repository, the empty key holds the view.
   const viewKey = state.repository?.worktreeKey ?? "";
+  const repositoryId = state.repository?.repositoryId ?? null;
+  // True for a callback of an earlier render after another repository opened. That repository shows none of its texts (001 plan.md "Closing").
+  // A start without a repository and a service session, which has none for a moment, keep theirs.
+  const leftRepository = (home = repositoryId) => {
+    const now = requests.state().repository?.repositoryId;
+    return home !== null && now !== undefined && now !== home;
+  };
   const view: View = useSyncExternalStore(store.subscribe, () => store.view(viewKey), () => store.view(viewKey));
   const commitState = useSyncExternalStore(store.subscribe, () => store.commitView(viewKey), () => store.commitView(viewKey));
   const parents = useSyncExternalStore(store.subscribe, () => store.getState().parents, () => store.getState().parents);
@@ -1236,7 +1243,11 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // A trust failure or a copy failure. It shows in the first live element of the status bar until the next notice or repository.
   const [notice, setNotice] = useState<ReactNode>(null);
   const [saveFailed, setSaveFailed] = useState(false);
-  const [paneStatus, setPaneStatus] = useState<string | null>(null);
+  const [paneStatus, showPaneStatus] = useState<{ text: string; conflicted?: string } | null>(null);
+  // `conflicted` names the file of a text that asks for Mark resolved.
+  const setPaneStatus = (text: string | null, conflicted?: string) => {
+    if (!leftRepository()) showPaneStatus(text === null ? null : { text, conflicted });
+  };
   // Feature 018 plan.md D5: the PROGRAM_MISSING text that offers "Terminal settings" while the pane status shows it.
   const [programMissing, setProgramMissing] = useState<string | null>(null);
   // Feature 013 SC-010 busy state (B1): a file tool request from its key to the clear point of plan.md D12 "Busy line".
@@ -1260,15 +1271,24 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     setIntegrate({ key: viewKey, request, opener });
   };
   // Feature 015 plan.md D10 and M4: the Stash panel of one worktree. `opened` remounts the panel, so each open starts cleared (FR-011).
-  const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number } | null>(null);
+  const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number; from: { view: View; before: View; page?: string }; request: number } | null>(null);
+  const settingsPage = useRef<string | null>(null);
+  const onSettingsPage = useCallback((page: string | null) => void (settingsPage.current = page), []);
   const openStash = (opener: Element | null) => {
     worktrees.closeAdd();
     submoduleManage.closeAdd();
     branches.closePanel();
     setIntegrate(null);
     setCommandLog(null);
+    const kept = stash !== null && stash.key === viewKey && store.settingsRequest(viewKey) === stash.request ? stash.from : null;
+    const from = kept ?? { ...store.place(viewKey), ...(view === "settings" && settingsPage.current !== null ? { page: settingsPage.current } : {}) };
     store.setView(viewKey, "history");
-    setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1 }));
+    setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1, from, request: store.settingsRequest(viewKey) }));
+  };
+  const closeStash = () => {
+    setStash(null);
+    // An equal request count: the user chose no view since the panel opened.
+    if (stash !== null && stash.from.view !== "history" && store.settingsRequest(stash.key) === stash.request) store.restoreView(stash.key, stash.from);
   };
   // Feature 018 plan.md D4: the session-wide Git command log takes the dock. It reads only while it is mounted.
   const [commandLog, setCommandLog] = useState<{ opener: Element | null } | null>(null);
@@ -1322,6 +1342,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     askTrust,
     target: requests.target,
     repositoryId: state.repository?.repositoryId ?? null,
+    worktreeKey: viewKey,
     headTarget: state.workspace === null ? undefined : state.workspace.head.state === "detached" ? null : state.workspace.head.target,
     headOid: state.workspace === null ? undefined : state.workspace.head.state === "unborn" ? null : state.workspace.head.oid,
     operationState: state.workspace?.operationState,
@@ -1329,6 +1350,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     onOperation: (op) => {
       setOperation(op);
       const response = op.response;
+      // Each of these ends with other conflicted files or with none. A refused one changes nothing.
+      const ends = op.sync?.action === "abort" || op.sync?.action === "continue" || op.sync?.action === "skip";
+      if (ends && response !== null && ["succeeded", "completed-with-effects", "failed-with-effects"].includes(response.state)) showPaneStatus((p) => (p?.conflicted === undefined ? p : null));
       const id = state.repository?.repositoryId;
       if (response === null) return setConnect(null);
       if (isObject(response.result) && response.result.connectTarget === true && op.sync !== undefined && response.operationId !== undefined && id !== undefined) {
@@ -1362,11 +1386,32 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // main.tsx mounts a new Workbench after an environment failure, so an engine that this one made ends its workers here.
   useEffect(() => (ownsSpelling ? () => spelling.engine.dispose() : undefined), [spelling, ownsSpelling]);
   // The latest mutation of this repository for the status region (T138). Another repository clears it.
-  const [operation, setOperation] = useState<StatusOperation | null>(null);
+  const [operation, showOperation] = useState<StatusOperation | null>(null);
+  // The repository that was open at the start of each running operation. A caller can report through a later render.
+  const operationHomes = useRef(new Map<string, string | null>());
+  const setOperation = (op: StatusOperation) => {
+    const homes = operationHomes.current;
+    const home = homes.get(op.requestId) ?? repositoryId;
+    if (op.response === null) homes.set(op.requestId, home);
+    else homes.delete(op.requestId);
+    if (!leftRepository(home)) showOperation(op);
+  };
   reportOperation.current = setOperation;
   // A progress callback reads the shown operation here, not from the render that started the request.
   const shownOperation = useRef(operation);
   shownOperation.current = operation;
+  // Git documents no exit status for a missing identity (contract §9), so a second read names what Git lacks.
+  // Only the identity check gives a GIT_FAILED with `outputTail` and without `remedy`. After the handoff, a GIT_FAILED carries a remedy.
+  const onCommitOperation = (op: StatusOperation) => {
+    setOperation(op);
+    const result = op.response?.result as { outputTail?: unknown; remedy?: unknown } | undefined;
+    const target = leftRepository() ? null : requests.target();
+    if (op.response?.state !== "failed" || op.response.code !== "GIT_FAILED" || result?.outputTail === undefined || result.remedy !== undefined || target === null) return;
+    void requests.review(target, (t) => bridge.readCommitIdentity(t)).then((response) => {
+      const identity = identityText(response);
+      if (identity !== null) showOperation((shown) => (shown?.requestId === op.requestId ? { ...shown, identity } : shown));
+    });
+  };
   // Feature 003 data-model §1: the newest `readTracking` entries of the open repository.
   // `code` is the response code or state of a failed read, null after a success.
   const [tracking, setTracking] = useState<{ repositoryId: string; entries: TrackingEntry[] | null; failure: string | null } | null>(null);
@@ -1537,10 +1582,10 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   }, [session, requests]);
 
   // Feature 004 plan.md D12: the trust read feeds the status bar chip and the inline reasons. It never prompts.
-  const repositoryId = state.repository?.repositoryId ?? null;
   useEffect(() => {
     setTrust(null);
     setNotice(null);
+    showPaneStatus(null);
     // A service session also passes here: `requests.serviceSession` clears the repository first (requests.ts `serviceSession`).
     setDeclined(null);
     inspection.reset();
@@ -1562,8 +1607,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   }, [bridge, repositoryId, trustRead]);
 
   // plan.md "Required visible states", Succeeded: the outcome text stays until another repository opens. A service session keeps it.
+  // A sync that runs, or that failed while another repository was open, shows when its repository opens again.
   useEffect(() => {
-    setOperation(null);
+    showOperation(sync.takeKept());
     setAnchor(null);
     setFileFailure(null);
     approvalRead.current?.(false);
@@ -2406,6 +2452,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     onOperation: (op) => {
       // A new file action replaces the output of the last failed one.
       if (op.kind === "applyFile" && op.response === null && op.progress === null) setFileFailure(null);
+      // The status text of the resolve view asks for this action on this file.
+      if (op.direction === "resolve" && (op.response?.state === "succeeded" || op.response?.state === "completed-with-effects")) showPaneStatus((p) => (p?.conflicted !== undefined && p.conflicted === op.pathBytes ? null : p));
       setOperation(op);
     },
     onEnded,
@@ -2560,7 +2608,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                 // The service checks trust after `accepted`. The trust prompt runs without the operation, and a second request starts its own.
                 if (held.op !== null && needsTrust(r)) {
                   held.op = null;
-                  setOperation(null);
+                  showOperation(null);
                 }
                 return r;
               }),
@@ -2736,7 +2784,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
               return askTrust("commit");
             }}
             trustReason={declined !== null && trust !== null && trustBeforeReview(trust.report) ? COMMIT_TRUST_TEXT : null}
-            onOperation={setOperation}
+            onOperation={onCommitOperation}
             onEnded={(response) => onEnded("commit", response)}
             fieldRef={messageField}
             onPush={() => sync.run({ action: "push" })}
@@ -2821,7 +2869,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             onOperation={setOperation}
             onEnded={(response) => store.ended("runWorkbench", response)}
             opener={stash.opener}
-            onClose={() => setStash(null)}
+            onClose={closeStash}
           />
         ) : !integrateDocked ? (
           (worktrees.addPanel ?? submoduleManage.addPanel ?? (!commandLogShown ? null : <CommandLogPanel bridge={bridge} clock={clock ?? browserClock} opener={commandLog.opener} onClose={() => setCommandLog(null)} />))
@@ -2830,6 +2878,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             askTrust={askTrust}
             request={integrate.request}
             current={pushBranch}
+            liveTarget={requests.target}
             bridge={actionBridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
             blockedReason={mutationReason}
@@ -2837,7 +2886,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             onOperation={setOperation}
             onEnded={(response) => store.ended("runWorkbench", response)}
             opener={integrate.opener}
-            onClose={() => setIntegrate(null)}
+            onClose={() => setIntegrate((open) => (open?.key === viewKey ? null : open))}
           />
         )
       }
@@ -3395,6 +3444,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                 onRemoteStarted={() => store.clearSettingsStart(viewKey)}
                 remoteRound={store.settingsRound(viewKey)}
                 pageRequest={settingsRequest}
+                onPage={onSettingsPage}
                 onRemotesRead={store.acceptRemotes}
                 onClose={() => {
                   store.closeSettings(viewKey);
@@ -3445,16 +3495,20 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             panel={inCommitView ? "commit" : (panel ?? "details")}
             commitPanel={commitPanelRef}
             modalOpen={modalOpen}
-            refusal={paneStatus}
+            refusal={paneStatus?.text ?? null}
             onFocusMessageField={() => messageField.current?.focus()}
             onClearMessage={() => worktreeKey !== null && void drafts.clear(worktreeKey)}
             onRefresh={refresh}
+            onOpenGitSettings={() => {
+              setMainPanel(null);
+              store.setView(viewKey, "settings", { page: "User" });
+            }}
             declinedFocus={submoduleOpener}
             areaMaxHeight={statusAreaMax}
             notice={statusText}
             background={background}
           >
-            {paneStatus === null || paneStatus !== programMissing ? null : (
+            {paneStatus === null || paneStatus.text !== programMissing ? null : (
               <Button
                 variant="outline"
                 size="sm"

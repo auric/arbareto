@@ -8,7 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
-import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, settle, snapshot, succeeded, text, tooltipText, unmountAll, type Call } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, press, settle, snapshot, succeeded, text, tooltipText, unmountAll, type Call } from "./sync-fake";
 import type { ResolveViewProps } from "../../src/frontend/resolve/ResolveView";
 import type { StatusOperation } from "../../src/frontend/status/OperationStatus";
 
@@ -408,6 +408,18 @@ describe("Trust ask of the resolve items (plan D12 \"Ask\", spec US6 scenario 5)
     expect(m.double.pending("runWorkbench")!.args[1]).toEqual({ workbenchToken: TOKEN2, start: true });
   });
 
+  test("a trust refusal that arrives after another repository opened asks nothing", async () => {
+    const asks: string[] = [];
+    let open = TARGET;
+    const m = await mount({ liveTarget: () => open, askTrust: async (action) => (asks.push(action), true) });
+    await answerReviews(m.double, chosen("ours"), chosen("theirs"), refused("TRUST_REQUIRED"));
+    await click(button("Open in merge tool", view()));
+    open = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+    await answer(m.double.pending("reviewWorkbench"), refused("TRUST_REQUIRED"));
+    expect(asks).toEqual([]);
+    expect(m.double.of("runWorkbench")).toHaveLength(0);
+  });
+
   test("Choose ours asks with the action resolve, and the second review takes the snapshot of the full read", async () => {
     const asks: string[] = [];
     const NEW_TARGET = { ...TARGET, repositoryGeneration: 2 };
@@ -568,6 +580,65 @@ describe("Resolve view mount (FR-089, plan D15 P2 regions)", () => {
     expect(region).not.toBeNull();
     for (const label of [TEXTS.kind, KIND_TEXTS.UU!, TEXTS.ours, TEXTS.theirs, TEXTS.openTool, TEXTS.markResolved]) expect(text(region)).toContain(label);
     expect(buttons("Mark resolved app.ts", row)).toHaveLength(1);
+  });
+
+  // UX20b (user decision 2026-12-22).
+  async function chosenOurs() {
+    const file = conflicted();
+    const other = { ...conflicted(), entryId: fixtureId(31), path: "src/other.ts", pathBytes: Buffer.from("src/other.ts").toString("base64") } as ChangeEntry;
+    const world = createWorld({ operationState: "merging", entries: [file, other] });
+    world.answers.readComparison = (args) => {
+      const payload = args[1] as { snapshotId: string; entryId: string };
+      return { ...succeeded({ ...COMPARISON, comparisonId: crypto.randomUUID(), snapshotId: payload.snapshotId, entryId: payload.entryId }), entryId: payload.entryId };
+    };
+    const d = await mountWorkbench(workbench, world);
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    await click(document.querySelector<HTMLElement>(`[role="treeitem"][data-entry-id="${file.entryId}"]`)!);
+    await settle();
+    for (const r of [chosen("ours"), chosen("theirs"), tooled()]) await answer(d.pending("reviewWorkbench"), r);
+    const region = () => document.querySelector('[data-section="comparison"]')!;
+    await click(button("Choose ours (main)", region()));
+    await answer(d.pending("reviewWorkbench"), chosen("ours"));
+    await click(buttons("Choose ours").at(-1)!);
+    await answer(d.pending("runWorkbench"), ran("choose-side", false));
+    expect(text(document.querySelector("footer")!)).toContain(STAYS);
+    return { d, file, region };
+  }
+  const staysShown = () => text(document.querySelector("footer")!).includes(STAYS);
+  const STAYS = "The file stays conflicted until you select Mark resolved.";
+
+  test.each([
+    ["succeeded", null, false],
+    ["succeeded", "app.ts", false],
+    ["completed-with-effects", null, false],
+    ["rejected", null, true],
+    ["succeeded", "other.ts", true],
+  ] as const)("Mark resolved that ends %s, by the row button of %p: the stays-conflicted text stays is %p", async (state, row, stays) => {
+    const { d, region } = await chosenOurs();
+    for (let call = d.pending("reviewWorkbench"); call !== undefined; call = d.pending("reviewWorkbench")) await answer(call, chosen("ours"));
+    await click(row !== null ? button(`Mark resolved ${row}`, document.querySelector('[role="tree"][aria-label="Conflicted"]')!) : button("Mark resolved", region()));
+    await answer(d.pending("applyFile"), state === "succeeded" ? succeeded({}) : { requestId: "r", state, ...(state === "rejected" ? { code: "STALE_SELECTION" } : { result: {} }) });
+    expect(staysShown()).toBe(stays);
+  });
+
+  // The operation line hides the text, so the text of a new outcome does not prove that it left.
+  test.each([
+    ["Abort merge…", "abort", "succeeded", undefined, false],
+    ["Abort merge…", "abort", "failed", "GIT_FAILED", true],
+  ] as const)("%s (%s) that ends %s with %p: the stays-conflicted text stays is %p", async (label, action, state, code, stays) => {
+    const { d } = await chosenOurs();
+    await click(button(label));
+    await answer(d.pending("reviewSync"), succeeded({ action, plan: { remotes: [], operationState: "merging" }, syncReviewToken: fixtureId(0x101) }));
+    await click(button("Abort merge", document.querySelector('[role="alertdialog"], [role="dialog"]')!));
+    await answer(d.pending("sync"), { requestId: "r", state, ...(code === undefined ? {} : { code }), result: { action } });
+    expect(staysShown()).toBe(stays);
+  });
+
+  test("the stays-conflicted text leaves the status bar when another repository opens", async () => {
+    const { d } = await chosenOurs();
+    await press(window, "o", { ctrlKey: true });
+    await answer(d.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    expect(text(document.querySelector("footer")!)).not.toContain(STAYS);
   });
 
   test("Open Editor and tools opens Settings on that page and focuses the view heading", async () => {

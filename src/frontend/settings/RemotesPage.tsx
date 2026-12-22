@@ -211,6 +211,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   // The remote whose change runs, with its accessible running text (plan.md "UI states", row "action running").
   const [running, setRunning] = useState<{ remote: string; text: string } | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  // The repository that the page shows, null after the page closed.
+  const shownFor = useRef<string | null>(null);
   const busy = useRef(false);
   const copy = useCopy();
   const repositoryId = target?.repositoryId ?? null;
@@ -234,6 +236,10 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     return () => void (current = false);
   };
   useEffect(load, [bridge, repositoryId, generation]);
+  useEffect(() => {
+    shownFor.current = repositoryId;
+    return () => void (shownFor.current = null);
+  }, [repositoryId]);
 
   // Plan.md D16. Refs guard both one-shot steps: a StrictMode remount keeps refs and runs the effects again.
   const [start] = useState(initialStart);
@@ -390,6 +396,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const remote = r.name;
       setPrune({ state: "checking", remote, operationId: null });
       const reviewed = await reviewWithTrust(() => bridge.reviewSync(target!, { action: "prune-check", remote }), SYNC_TRUST["prune-check"], askTrust);
+      if (shownFor.current !== repositoryId) return setPrune(null);
       const syncToken = resultOf(reviewed).syncReviewToken;
       if (reviewed.state !== "succeeded" || typeof syncToken !== "string") {
         setPrune(null);
@@ -405,6 +412,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
           if (op.response === null && typeof operationId === "string") setPrune((p) => (p?.state === "checking" && p.remote === remote ? { ...p, operationId } : p));
         },
       );
+      if (shownFor.current !== repositoryId) return setPrune(null);
       const check = resultOf(response).prune;
       if (response.state === "canceled") return (setPrune(null), setNotice({ remote, text: T.pruneCanceled }));
       if (response.state !== "succeeded" || !isObject(check)) return (setPrune(null), setNotice({ remote, text: T.pruneFailed(remote) }));

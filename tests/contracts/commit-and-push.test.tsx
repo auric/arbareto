@@ -415,3 +415,91 @@ describe("Commit and push (FR-038)", () => {
     expect(double.names().filter((n) => !["readWorkspace", "readRefs", "readStashes", "readTracking", "readBranches", "readWorktrees", "readSyncSettings", "openHistory", "loadHistory", "readHistoryRows", "closeHistory", "readTrust", "listRecentRepositories", "setBackgroundTarget", "readComparison", "reviewSubmodules", "readSubmoduleWork", "readCommitIdentity", "readCommitTemplate", "readEarlierMessages", "listRemotes"].includes(n))).toEqual(["reviewCommit", "commit", "reviewSync", "sync"]);
   });
 });
+
+// UX17 (020 T051): the read runs only after a commit that Git refused before the handoff, and only its `keys` decide.
+describe("a failed commit without a usable identity", () => {
+  const complete = (nameKey = "user.name", emailKey = "user.email") => ({ name: "A", email: "a@example.invalid", nameKey, emailKey });
+  const missing = (...keys: string[]) => ({ missing: keys.length === 2 ? "both" : keys[0]!.toLowerCase().endsWith("name") ? "name" : "email", keys });
+  const FROM_ENV = complete("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL");
+  const footer = () => text(document.querySelector("footer")!);
+  const GIT = "fatal: unable to auto-detect email address";
+
+  async function failedCommit(identity: unknown, state = "failed", code: string | undefined = "GIT_FAILED", result: object = { outputTail: GIT }, leave = false) {
+    const world = createWorld({ entries: [{ entryId: "e1", category: "staged", path: "a.ts", pathBytes: "YS50cw==" }] as never });
+    world.answers.readCommitIdentity = () => identity;
+    // The Git settings have neither key. They must not decide.
+    const unset = (key: string) => ({ key, type: { kind: "text" }, entries: [], effective: null, scopes: { system: [], global: [], local: [], worktree: [], command: [] }, readOnly: { local: null, global: null } });
+    world.answers.readGitSettings = () => ok({ values: [unset("user.name"), unset("user.email")], files: { local: null, global: null, system: null } });
+    const double = await mountWorkbench(workbench, world);
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    await typeInto(document.querySelector("textarea")!, "First");
+    await click(button("Commit (Ctrl+Enter)"));
+    await answer(double.pending("readTrust"), ok(REPORT));
+    await answer(double.pending("reviewCommit"), ok(commitReviewed(fixtureId(0x106))));
+    const commit = double.pending("commit");
+    if (leave) {
+      await press(window, "o", { ctrlKey: true });
+      await answer(double.pending("chooseRepository"), ok({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+      await settle();
+    }
+    const before = double.count("readCommitIdentity");
+    await answer(commit, { requestId: "r", operationId: fixtureId(0x201), state, ...(code === undefined ? {} : { code }), result });
+    await settle();
+    return { reads: double.count("readCommitIdentity") - before };
+  }
+
+  test.each([
+    ["the author name", missing("user.name"), complete(), "Git settings have no user name. Set it in Git settings."],
+    ["the email of both roles", missing("user.email"), missing("user.email"), "Git settings have no user email. Set it in Git settings."],
+    ["both values", missing("user.name", "user.email"), missing("user.name", "user.email"), "Git settings have no user name and no user email. Set them in Git settings."],
+    ["only the committer, with an author from the environment", FROM_ENV, missing("user.email"), "Git settings have no user email. Set it in Git settings."],
+    ["an email, beside an empty name variable", missing("GIT_AUTHOR_NAME", "user.email"), complete(), "Git settings have no user email. Set it in Git settings."],
+  ])("%s is absent: the sentence names it, the output stays, and the button opens the page User", async (_, author, committer, expected) => {
+    expect((await failedCommit(ok({ author, committer }))).reads).toBe(1);
+    expect(footer()).toContain(`Commit did not complete: GIT_FAILED. ${expected}`);
+    expect(text(document.querySelector('section[data-slot="status-area"]')!)).toContain(GIT);
+    await click(button("Open Git settings"));
+    // The Settings view loads its module on the first use.
+    for (let i = 0; i < 50 && document.querySelector('[data-view="settings"]') === null; i++) await settle();
+    const settings = document.querySelector('[data-view="settings"]')!;
+    expect(text(settings.querySelector('[role="tab"][aria-selected="true"]')!)).toBe("User");
+    // An entry of the repository wins over a global one (git-config(1)), so Git takes the value from this scope.
+    expect(settings.querySelector<HTMLInputElement>('input[name="scope"]:checked')!.value).toBe("local");
+  });
+
+  test.each([
+    ["an identity from the environment", ok({ author: FROM_ENV, committer: complete("GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL") })],
+    ["a user.name that exists and that Git cannot use", ok({ author: { ...missing("user.name"), unusable: ["user.name"] }, committer: { ...missing("user.name"), unusable: ["user.name"] } })],
+    ["an identity from the settings", ok({ author: complete(), committer: complete() })],
+    ["an empty name variable", ok({ author: missing("GIT_AUTHOR_NAME"), committer: complete() })],
+    ["an author.name that Git cannot use", ok({ author: missing("author.name"), committer: complete() })],
+    ["a failed read", { requestId: "r", state: "failed", code: "GIT_FAILED" }],
+    ["a refused read", { requestId: "r", state: "rejected", code: "TRUST_REQUIRED" }],
+  ])("%s keeps the present text", async (_, response) => {
+    expect((await failedCommit(response)).reads).toBe(1);
+    expect(footer()).toContain("Commit did not complete: GIT_FAILED");
+    expect(footer()).not.toContain("Git settings have");
+    expect(document.querySelectorAll('section[data-slot="status-area"] pre')).toHaveLength(1);
+  });
+
+  test("a commit that fails after another repository opened shows nothing there and reads no identity", async () => {
+    expect((await failedCommit(ok({ author: missing("user.name"), committer: missing("user.name") }), "failed", "GIT_FAILED", { outputTail: GIT }, true)).reads).toBe(0);
+    expect(footer()).not.toContain("Commit did not complete");
+    expect(footer()).not.toContain("Git settings have");
+    expect(document.querySelector('section[data-slot="status-area"]') === null).toBe(true);
+  });
+
+  // The identity check of the service is the one failure with an output and no remedy (contract §9).
+  test.each([
+    ["a hook that fails", "failed", "HOOK_FAILED", { outputTail: GIT, remedy: { text: "Run the hook." } }],
+    ["a hook failure without a known cause", "failed", "GIT_FAILED", { outputTail: GIT, remedy: { text: "Run the hook." } }],
+    ["a failure without output", "failed", "GIT_FAILED", {}],
+    ["a signing failure", "failed", "SIGNING_FAILED", { outputTail: GIT }],
+    ["a canceled commit", "canceled", "CANCELED", {}],
+    ["an unknown state", "unknown", "STATE_UNKNOWN", {}],
+    ["a success", "succeeded", undefined, {}],
+  ])("%s reads no identity and claims nothing", async (_, state, code, result) => {
+    expect((await failedCommit(ok({ author: missing("user.name"), committer: missing("user.name") }), state, code, result)).reads).toBe(0);
+    expect(footer()).not.toContain("Git settings have");
+  });
+});

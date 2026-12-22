@@ -22,7 +22,7 @@ import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { CompareRequest } from "../state/history-view";
 import { AT_COMMIT, CLOSE_NAMES, CMP, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_FIND, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, ITEM_UNDO, MENU_NAME, NO_PARENT, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
 import { BUTTON, ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
@@ -120,8 +120,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   const listOf = (anchor: Element | null) => (anchor?.closest<HTMLElement>('[role="listbox"]') ?? null) as HTMLElement | null;
 
   async function review(payload: Payload): Promise<BridgeResponse | null> {
-    const t = target();
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    return reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
   }
   /** Reviews `payload` and applies the newest response only. */
   async function reviewLatest(payload: Payload, apply: (response: BridgeResponse) => void) {

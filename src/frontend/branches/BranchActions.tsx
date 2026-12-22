@@ -17,7 +17,7 @@ import { SHOW_BRANCH_HISTORY, shortRef, showBranchHistoryItem, shownHistoryItems
 import { isObject } from "../lib/utils";
 import type { BranchEntry, Workbench } from "../state/workbench";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { AddSelection } from "../worktrees/AddWorktreePanel";
 import { CHECKOUT_BUTTON, CHECKOUT_DISCARD_BUTTON, CHECKOUT_TITLE, CMP } from "../history/commit-texts";
 import type { CompareRequest } from "../state/history-view";
@@ -158,9 +158,7 @@ export function useBranchActions(options: BranchActionsOptions) {
   }
 
   async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]): Promise<BridgeResponse | null> {
-    const t = target();
-    // The second review takes the generation of the full read after the approval.
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    return reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
   }
 
   async function run(token: string, action: string, display: string, detached = false) {

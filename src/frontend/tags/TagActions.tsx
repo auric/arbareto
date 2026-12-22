@@ -10,7 +10,7 @@ import { isObject } from "../lib/utils";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import type { useSync } from "../sync/useSync";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { RemoteTagDeleteConfirm } from "./RemoteTagDeleteConfirm";
 import { TagDeleteConfirm, type DeleteTagPlan } from "./TagDeleteConfirm";
 import { useTagMenu, type TagAction, type TagMenuProps } from "./TagMenu";
@@ -110,11 +110,8 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
       const mine = ++seq.current;
       onNotice(null);
       if (action === "delete") {
-        const t = target();
-        if (t === null) return;
-        // The second review takes the generation of the full read after the approval.
-        const response = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, { action: "delete-tag", ref: tagRef(entry) }), WORKBENCH_TRUST["delete-tag"], askTrust);
-        if (mine !== seq.current) return;
+        const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, { action: "delete-tag", ref: tagRef(entry) }), WORKBENCH_TRUST["delete-tag"], askTrust);
+        if (response === null || mine !== seq.current) return;
         const reviewed = deleteReviewedOf(response);
         if (reviewed === null) return onNotice(tagRefusal(response) ?? refusalText(response, entry.name));
         return setOverlay({ kind: "delete", entry, anchor, ...reviewed });

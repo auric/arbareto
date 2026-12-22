@@ -351,6 +351,28 @@ describe("Prune (FR-018 to FR-022)", () => {
     expect(text(page())).toContain("The check stopped. No branch is deleted.");
   });
 
+  const OTHER = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+  test("a prune review that ends after another repository opened starts no check there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool("Prune…"));
+    const review = double.pending("reviewSync");
+    await mounted.rerender({ target: OTHER });
+    await answer(review, succeeded({ action: "prune-check", plan: { remotes: ["origin"] }, syncReviewToken: fixtureId(0x55) }));
+    expect(double.of("sync").length).toBe(0);
+    expect(text(page())).not.toContain("Checking origin…");
+  });
+
+  test("a prune check that ends after another repository opened asks nothing there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    const call = await check(double);
+    await mounted.rerender({ target: OTHER });
+    await answer(call, succeeded({ action: "prune-check", prune: { state: "ready", planId: fixtureId(0x56), candidates: [{ shortName: "origin/old" }] } }));
+    expect(dialog() === null).toBe(true);
+    expect(text(page())).not.toContain("origin/old");
+  });
+
   const RESULTS: [string, unknown, string[]][] = [
     ["empty", succeeded({ action: "prune-check", prune: { state: "empty" } }), ["No remote-tracking branches to prune for origin."]],
     ["outside", succeeded({ action: "prune-check", prune: { state: "refused", reason: "prune-outside-remote-tracking", count: 2 } }), ["Prune is not available. The fetch settings of this remote write outside remote-tracking branches. Use a terminal."]],

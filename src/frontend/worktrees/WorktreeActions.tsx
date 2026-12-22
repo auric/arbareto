@@ -17,7 +17,7 @@ import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { needsTrust, reviewWithTrust, trustGate, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { needsTrust, reviewHere, trustGate, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { AddWorktreePanel, type AddRequest, type AddSelection } from "./AddWorktreePanel";
 import { RUN_TEXTS, W, worktreeRefusal } from "./texts";
 
@@ -146,9 +146,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   const quiet = (reason: string | null) => blockedRunning && reason !== null && reason === blockedReason;
 
   async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]) {
-    const t = target();
-    // The second review takes the generation of the full read after the approval.
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    return reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
   }
 
   /** Runs one reviewed token and reports it in the status bar. It gives the response. `worktree` is the record path of a remove, else null. */

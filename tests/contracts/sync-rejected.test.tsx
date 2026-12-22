@@ -257,7 +257,7 @@ describe("push-rejected notice across a pull that stops", () => {
     // The app reads the target from a store, so an older render sees the new repository too.
     let open = fixtureId(1);
     const Live = ({ id }: { id: string }) => {
-      sync = useSync({ bridge: bridge as never, target: () => ({ repositoryId: open, repositoryGeneration: 1 }), repositoryId: id, headTarget: "refs/heads/main", headOid: oid(1), onOperation() {}, onRefused() {}, onEnded() {} });
+      sync = useSync({ bridge: bridge as never, target: () => ({ repositoryId: open, repositoryGeneration: 1 }), repositoryId: id, worktreeKey: id, headTarget: "refs/heads/main", headOid: oid(1), onOperation() {}, onRefused() {}, onEnded() {} });
       return null;
     };
     const root = createRoot(document.createElement("div"));

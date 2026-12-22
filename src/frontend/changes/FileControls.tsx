@@ -24,7 +24,7 @@ export type FileControlsProps = {
   comparison: Comparison;
   category: ChangeEntry["category"];
   /** The status facts of the selected entry. A gitlink gets the D20 reason texts. */
-  entry?: Pick<ChangeEntry, "submodule" | "modes">;
+  entry?: Pick<ChangeEntry, "submodule" | "modes" | "pathBytes">;
   /** The current `readSubmoduleChange` read of the selected row. A moved gitlink needs it (feature 005 plan.md D20 "Preview equality"). */
   preview?: ChangeRead | null;
   blocked?: Blocked;
@@ -84,7 +84,7 @@ async function send(props: Omit<FileControlsProps, "reasonId">, decision: Decisi
   const { comparison } = props;
   const payload = { comparisonId: comparison.comparisonId, snapshotId: comparison.snapshotId, direction: decision.direction };
   const target = props.target!;
-  const response = await trackOperation("applyFile", decision.direction, (onProgress) => props.bridge.applyFile(target, payload, onProgress), props.onOperation);
+  const response = await trackOperation("applyFile", decision.direction, (onProgress) => props.bridge.applyFile(target, payload, onProgress), (op) => props.onOperation?.({ ...op, pathBytes: props.entry?.pathBytes }));
   props.onRefresh?.(response);
   if (response.state === "succeeded") props.onOutcome?.(OUTCOME[decision.direction]);
   else props.onFailed?.(response);

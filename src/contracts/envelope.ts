@@ -2806,14 +2806,14 @@ export const ReadStashesResult = z
 
 // ---- Feature 020 results (contract Δ4 to Δ7) ----
 
-// Research.md R11: the sources Git reads for an identity. `keys` names the source that blocks Git.
+// Research.md R11: the sources Git reads for an identity. `keys` names the source that blocks Git. `unusable` names the keys of `keys` that have a value, such as an empty name.
 export const IDENTITY_KEYS = ["user.name", "user.email", "author.name", "author.email", "committer.name", "committer.email", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
 
 // Git uses an empty email as-is.
 const IdentityValue = z
   .union([
     z.strictObject({ name: z.string().min(1), email: z.string(), nameKey: Text.min(1), emailKey: Text.min(1) }).meta({ title: "Ident" }),
-    z.strictObject({ missing: z.enum(["name", "email", "both"]), keys: z.array(z.enum(IDENTITY_KEYS)).min(1).max(2) }).meta({ title: "IdentMissing" }),
+    z.strictObject({ missing: z.enum(["name", "email", "both"]), keys: z.array(z.enum(IDENTITY_KEYS)).min(1).max(2), unusable: z.array(z.enum(IDENTITY_KEYS)).min(1).max(2).optional() }).meta({ title: "IdentMissing" }),
   ])
   .meta({ title: "IdentityValue" });
 export const ReadCommitIdentityResult = z.strictObject({ author: IdentityValue, committer: IdentityValue }).meta({ title: "ReadCommitIdentityResult" });

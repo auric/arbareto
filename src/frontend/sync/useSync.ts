@@ -85,7 +85,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   const [notices, setNotices] = useState<Record<string, Notice | null>>({});
   const notice = notices[worktreeKey] ?? null;
   const setNotice = (next: Notice | null | ((n: Notice | null) => Notice | null)) => setNotices((all) => ({ ...all, [worktreeKey]: typeof next === "function" ? next(all[worktreeKey] ?? null) : next }));
-  // The last sync of each worktree that runs or did not succeed. It shows again when the worktree opens again.
+  // The sync of each worktree that runs, or that failed while another repository was open. The failure shows once after the return.
   const kept = useRef(new Map<string, StatusOperation>());
   // FR-027: a pull that needs a mode, with the HEAD commit that it belongs to.
   const [modeChoice, setModeChoice] = useState<{ oid: string | null } | null>(null);
@@ -93,9 +93,10 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   const [conflictConfirm, setConflictConfirm] = useState<{ action: Confirmed; plan: Plan & { operationState: Stopped }; token: string } | null>(null);
   // The repository IDs with a sync that runs. The service refuses an overlap in one common directory with BUSY.
   const busy = useRef(new Set<string>());
-  const [shownFor, setShownFor] = useState(repositoryId);
-  if (shownFor !== repositoryId) {
-    setShownFor(repositoryId);
+  const [shownFor, setShownFor] = useState({ repositoryId, worktreeKey });
+  if (shownFor.repositoryId !== repositoryId) {
+    setShownFor({ repositoryId, worktreeKey });
+    setNotices((all) => ({ ...all, [shownFor.worktreeKey]: null }));
     setPanel(null);
     setConfirm(null);
     setModeChoice(null);
@@ -122,9 +123,9 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       if (!leftRepository(target(), t)) onOperation(op);
     });
     op = { ...op, response };
-    if (response.state === "succeeded") kept.current.delete(worktreeKey);
-    else kept.current.set(worktreeKey, op);
     const left = leftRepository(target(), t);
+    if (left && response.state !== "succeeded") kept.current.set(worktreeKey, op);
+    else kept.current.delete(worktreeKey);
     if (!left) onOperation(op);
     const result = (isObject(response.result) ? response.result : {}) as Result;
     const status = result.push?.status;
@@ -208,8 +209,12 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     review: sendReview,
     /** Feature 011 plan.md D15: starts a plan that `review` gave. */
     startReviewed: (action: SyncAction, plan: Plan, token: string) => void startOnce(action, plan, token, false),
-    /** The sync that the status bar shows after this worktree opened. */
-    kept: () => kept.current.get(worktreeKey) ?? null,
+    /** The sync that the status bar shows after this worktree opened. An ended one shows once. */
+    takeKept: () => {
+      const op = kept.current.get(worktreeKey) ?? null;
+      if (op?.response) kept.current.delete(worktreeKey);
+      return op;
+    },
     /** Contract Δ3 abort, continue, and skip. Resolves with a refused review response, else null. */
     conflictAction: (action: "abort" | "continue" | "skip") => run({ action }),
     modeChoice: modeChoice !== null,
@@ -241,10 +246,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       onFetch: () => void (notice === null ? undefined : run({ action: "fetch", remote: notice.remote }, true)),
       onForcePush: () => void run({ action: "force-push" }, true),
       onPush: () => void run({ action: "push" }, true),
-      onDismiss: () => {
-        kept.current.delete(worktreeKey);
-        setNotice(null);
-      },
+      onDismiss: () => setNotice(null),
     },
   };
 }

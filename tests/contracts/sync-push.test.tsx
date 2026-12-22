@@ -283,7 +283,7 @@ describe("a push that ends after another repository opened", () => {
     return double;
   };
 
-  test("a rejection there shows its line and its notice after the return, and again after a second return", async () => {
+  test("a rejection there shows its line and its notice after the first return only", async () => {
     const double = await rejectedAway();
     expect(footer()).toContain("Push");
     expect(text()).toContain("Pull with rebase");
@@ -291,8 +291,19 @@ describe("a push that ends after another repository opened", () => {
     expect(footer()).not.toContain("Push");
     expect(text()).not.toContain("Pull with rebase");
     await openOther(double, fixtureId(80), REPO_A);
-    expect(footer()).toContain("Push");
-    expect(text()).toContain("Pull with rebase");
+    expect(footer()).not.toContain("Push");
+    expect(text()).not.toContain("Pull with rebase");
+  });
+
+  test("a stop on conflicts that the user saw does not come back", async () => {
+    const double = await mountWorkbench(workbench, createWorld());
+    await click(button("Pull"));
+    await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"] }, syncReviewToken: fixtureId(0x102) }));
+    await answer(double.pending("sync"), pushed("none", { state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "pull", integration: { state: "stopped", operation: "merging", unmerged: 2 } } }));
+    expect(footer()).toContain("2 conflicted files");
+    await openOther(double, fixtureId(77), "b".repeat(64));
+    await openOther(double, fixtureId(78), REPO_A);
+    expect(footer()).not.toContain("conflicted");
   });
 
   test("a dismissed notice does not come back", async () => {

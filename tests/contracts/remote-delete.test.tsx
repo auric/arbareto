@@ -158,6 +158,39 @@ describe("a review that ends after another repository opened (001 plan.md Closin
     expect(text(document.body)).toBe(before);
   });
 
+  test("the trust question of the review does not open there", async () => {
+    const { double, review, before } = await away("origin/feature");
+    await answer(review, { requestId: fixtureId(0x5ff), state: "rejected", code: "TRUST_REQUIRED" });
+    expect(double.count("approveTrust")).toBe(0);
+    expect(text(document.body)).toBe(before);
+  });
+
+  test("a merge that ends closes no Merge panel there", async () => {
+    const world = deleteWorld();
+    const source = { ref: "refs/remotes/origin/feature", oid: oid(2) };
+    const facts = { ahead: 2, behind: 2, fastForward: false, mergeFf: { value: "true", source: "default" } };
+    world.answers.reviewWorkbench = () => succeeded({ action: "merge", plan: { source, result: "merge", noFastForward: false, noCommit: false, preview: "Merge\n", message: null, facts }, workbenchToken: TOKEN });
+    const double = await mountWorkbench(workbench, world);
+    const panel = () => document.querySelector('[data-slot="integrate-panel"]') !== null;
+    const openPanel = async () => {
+      await contextMenu(await sidebarRow("origin/feature"));
+      await click(openMenuItems().find((i) => itemLabel(i).startsWith("Merge into current"))!);
+      await settle();
+    };
+    await openPanel();
+    await click(button("Merge (Ctrl+Enter)"));
+    const run = double.pending("runWorkbench");
+    expect(run === undefined).toBe(false);
+    await press(window, "o", { ctrlKey: true });
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    await openPanel();
+    expect(panel()).toBe(true);
+    const head = { state: "branch", target: "refs/heads/main", oid: oid(1) };
+    await answer(run, succeeded({ action: "merge", head, refs: [], operationState: "normal", unmerged: 0, stash: null }));
+    expect(panel()).toBe(true);
+  });
+
   test("the delete question of a local branch does not open there", async () => {
     const { review, before } = await away("feature");
     await answer(review, succeeded({ action: "delete-branch", plan: { ref: "refs/heads/feature", oid: oid(4), onlyHere: 0, reflogKeeps: true, heldBy: null, current: false }, workbenchToken: TOKEN }));

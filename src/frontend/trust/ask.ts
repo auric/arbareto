@@ -138,6 +138,8 @@ export async function reviewHere(target: () => Target | null, review: (t: Target
     const now = target();
     return now === null || leftRepository(now, t) ? t : now;
   };
-  const response = await reviewWithTrust(() => review(current()), action, ask);
+  // The question names the open repository, so it never opens for `t` in another one.
+  const askHere = ask && ((a: TrustAction) => (leftRepository(target(), t) ? Promise.resolve(false) : ask(a)));
+  const response = await reviewWithTrust(() => review(current()), action, askHere);
   return leftRepository(target(), t) ? null : response;
 }

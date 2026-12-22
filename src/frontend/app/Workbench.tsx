@@ -1580,9 +1580,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   }, [bridge, repositoryId, trustRead]);
 
   // plan.md "Required visible states", Succeeded: the outcome text stays until another repository opens. A service session keeps it.
-  // A sync that runs or did not succeed shows again when its repository opens again.
+  // A sync that runs, or that failed while another repository was open, shows when its repository opens again.
   useEffect(() => {
-    showOperation(sync.kept());
+    showOperation(sync.takeKept());
     setAnchor(null);
     setFileFailure(null);
     approvalRead.current?.(false);
@@ -2847,7 +2847,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onOperation={setOperation}
             onEnded={(response) => store.ended("runWorkbench", response)}
             opener={integrate.opener}
-            onClose={() => setIntegrate(null)}
+            onClose={() => setIntegrate((open) => (open?.key === viewKey ? null : open))}
           />
         )
       }

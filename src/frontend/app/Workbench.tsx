@@ -238,8 +238,8 @@ export type Staging = {
   /** A successful hunk action: the file as `category:pathBytes`, the ordinal of the acted hunk, and the patch that it replaced. */
   onHunkSucceeded(file: string, ordinal: number, patch: string): void;
   anchor: { file: string; ordinal: number; patch: string } | null;
-  /** Feature 008 contract Δ8: pauses the change polls during a revert run. The result resumes them. */
-  pausePolls(): () => void;
+  /** `runWorkbench` for a revert run: a focus return on Windows sends no read during it (feature 008 spec FR-036). */
+  runRevert: Bridge["runWorkbench"];
   stepRef: RefObject<((direction: "next" | "previous") => void) | null>;
   /** A new object after each stage bar button success. */
   toolbarSuccess: { entryId: string } | null;
@@ -487,15 +487,9 @@ async function trackRevertRun(staging: Staging, ended: (operation: "runWorkbench
     const result = op.response === null ? undefined : outcome(op.response);
     staging.onOperation({ ...op, texts: [label, "Reverting", label], ...running, ...(result === undefined ? {} : { outcome: result.text, ...(result.lines.length === 0 ? {} : { lines: result.lines, opens: true }) }) });
   };
-  const resume = staging.pausePolls();
-  try {
-    const response = await trackOperation("runWorkbench", undefined, (onProgress) => staging.bridge.runWorkbench({ repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
-    ended("runWorkbench", response);
-    return response;
-  } finally {
-    // The reconcile read of `ended` starts first. A poll that fell due waits for its end.
-    resume();
-  }
+  const response = await trackOperation("runWorkbench", undefined, (onProgress) => staging.runRevert({ repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
+  ended("runWorkbench", response);
+  return response;
 }
 /** Plan D19 "Rows": the selected row with only local edits while the Changes list shows it and no status entry is selected, else null. */
 function shownExtra(submodules: SubmodulePane | undefined, state: RequestState) {
@@ -965,7 +959,7 @@ class AboutBoundary extends Component<{ onClose(): void; children: ReactNode }, 
   }
 }
 
-export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, environment: given = null, restored, restoreProgress, session = 0, onSelectGit, onEnvironment, textScale = 1, drafts: givenDrafts, spelling: givenSpelling, clock, backgroundFetch = null }: WorkbenchProps) {
+export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryView, environment: given = null, restored, restoreProgress, session = 0, onSelectGit, onEnvironment, textScale = 1, drafts: givenDrafts, spelling: givenSpelling, clock, backgroundFetch = null }: WorkbenchProps) {
   // plan.md "Required visible states", Recovery statement: the statement stays until the next `refresh: true` read or another repository.
   const [recovery, setRecovery] = useState<{ repositoryId: string; statement: RecoveryStatement } | null>(null);
   // Contract §11 "Distro start": a registration, restore, or marker dismissal in phase `wsl-starting`, until its response. No event marks the probe end.
@@ -983,7 +977,12 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   };
   // Feature 026 plan.md D5: the File tree target of a selected commit match. The store calls it.
   const commitMatch = useRef<(oid: string, ref: MatchRef) => void>(() => {});
-  const [{ requests, historyView, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge }] = useState(() => {
+  const [{ bridge, requests, historyView, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge }] = useState(() => {
+    // Every `runWorkbench` of the window goes through `Requests.run`, which holds the change polls (001 contract §11).
+    // A prototype keeps every other method, also of a Proxy bridge, where a spread copies none.
+    const bridge: WorkbenchBridge = Object.assign(Object.create(shell) as WorkbenchBridge, {
+      runWorkbench: ((target, payload, onProgress) => requests.run((report) => shell.runWorkbench(target, payload, report), onProgress)) as WorkbenchBridge["runWorkbench"],
+    });
     // The two stores refer to each other: the requests open the view, and the view's `openHistory` counts as a workspace read.
     let view: HistoryStore | null = null;
     const requests = createRequests({
@@ -1081,12 +1080,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       (oid, ref) => commitMatch.current(oid, ref),
     );
     // The repository-level action surfaces get this bridge. Its reviews go through `Requests.review` (003 plan.md D12, contract §9).
-    // A prototype keeps every other method, also of a Proxy bridge, where a spread copies none.
     const actionBridge: WorkbenchBridge = Object.assign(Object.create(bridge) as WorkbenchBridge, {
       reviewWorkbench: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewWorkbench(t, payload, onProgress))) as WorkbenchBridge["reviewWorkbench"],
       reviewSync: ((target, payload, onProgress) => requests.review(target, (t) => bridge.reviewSync(t, payload, onProgress))) as WorkbenchBridge["reviewSync"],
     });
-    return { requests, historyView: view, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge };
+    return { bridge, requests, historyView: view, store, inspection, stashInspections, ignore, commitTree, fileSearch, actionBridge };
   });
   const reportOperation = useRef<(op: StatusOperation) => void>(() => {});
   // The latest environment: the given one, or a later read after a dismissal or a `service-session` event.
@@ -2405,7 +2403,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       requests.selectHunk(null);
     },
     anchor,
-    pausePolls: requests.pausePolls,
+    runRevert: (target, payload, onProgress) => requests.run((report) => shell.runWorkbench(target, payload, report), onProgress, true),
     stepRef,
     toolbarSuccess,
     onToolbarSuccess: (entryId) => setToolbarSuccess({ entryId }),
@@ -2498,15 +2496,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     const result = review.result as { action?: unknown; workbenchToken?: unknown } | undefined;
     if (review.state !== "succeeded" || result?.action !== payload.action || typeof result.workbenchToken !== "string") return refusal(review);
     const token = result.workbenchToken;
-    const resume = staging.pausePolls();
-    try {
-      const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: historyRepository.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) =>
-        staging.onOperation({ ...op, texts: [label, label, label], ...(op.response === null ? {} : { outcome: outcome(op.response) }) }),
-      );
-      store.ended("runWorkbench", response, payload.action);
-    } finally {
-      resume();
-    }
+    const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: historyRepository.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) =>
+      staging.onOperation({ ...op, texts: [label, label, label], ...(op.response === null ? {} : { outcome: outcome(op.response) }) }),
+    );
+    store.ended("runWorkbench", response, payload.action);
     return null;
   }
   const historyTools: FileTools | undefined =

@@ -35,6 +35,7 @@ import {
   submoduleHeadTargetArgs,
   submoduleLogArgs,
   submoduleRefExistsArgs,
+  submoduleShallowArgs,
   submoduleStatusArgs,
   submoduleToplevelArgs,
   submoduleWorkArgs,
@@ -157,14 +158,15 @@ function configFrom(limited: boolean, exitCode: number | null, bytes: Uint8Array
   return entries === null ? "MALFORMED_GIT_OUTPUT" : statusProgramEntries(entries);
 }
 
-type WorkFacts = { modified: boolean; untracked: boolean };
+// `head`: the submodule HEAD. Null: no commit yet.
+type WorkFacts = { modified: boolean; untracked: boolean; head: string | null };
 
 // Contract Δ3 `readSubmoduleWork` step 3. `out` is `limited` when both facts are set or a status bound is reached, so the read can stop there.
 function statusFrom(objectFormat: ObjectFormat) {
   let modified = false;
   let untracked = false;
   let size = 0;
-  const parser = createStatusParser(objectFormat, false, (record) => {
+  const parser = createStatusParser(objectFormat, (record) => {
     if (record.kind === "untracked") untracked = true;
     else if (record.kind !== "ignored") modified = true;
   });
@@ -183,11 +185,11 @@ function statusFrom(objectFormat: ObjectFormat) {
   };
   // `cut`: the output passed its bound, so only the facts of its first bytes count.
   const end = (exitCode: number | null, cut: boolean): WorkFacts | ErrorCode => {
-    if (modified && untracked) return { modified, untracked };
+    if (modified && untracked) return { modified, untracked, head: parser.head };
     if (parser.limited || cut) return "OUTPUT_LIMIT";
     if (exitCode !== 0) return "GIT_FAILED";
     if (parser.end().state !== "complete") return "MALFORMED_GIT_OUTPUT";
-    return { modified, untracked };
+    return { modified, untracked, head: parser.head };
   };
   return { out, end };
 }
@@ -501,7 +503,7 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
   // ---- readSubmoduleWork ----
 
   type Relation = "ahead" | "not-ahead" | "unknown";
-  type WorkEntry = { pathBytes: string; path: string; relation?: Relation } & (
+  type WorkEntry = { pathBytes: string; path: string; relation?: Relation; recorded?: string } & (
     | { state: "checked"; modified: boolean; untracked: boolean }
     | { state: "not-initialized" | "not-located" }
     | { state: "unchecked"; reason: "programs" }
@@ -516,32 +518,45 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
     return listing.listing.integrations.some((i) => i.repositoryControlled && statusProgram(i.key));
   }
 
-  // The relation of the submodule HEAD to the recorded commit. The command loads no index and runs no program. Only exit 0 and exit 1 are answers, so it never fails a target.
-  async function relationOf(t: InspectionTarget, location: { worktree: string }, recorded: string): Promise<Relation> {
-    const out = small();
-    const s = await runRead(runner, t, submoduleAncestorArgs(location, recorded, t.workspace.objectFormat), out);
-    if (t.signal.aborted || "refused" in s || s.exit.deadline !== undefined || s.exit.diagnosticLimit || exitKind(s.exit, "read", out) === "jobClosed") return "unknown";
-    return s.exit.exitCode === 0 ? "ahead" : s.exit.exitCode === 1 ? "not-ahead" : "unknown";
+  // The relations by repository, then by `<recorded> <head>`. Two object IDs fix the answer, so an entry never becomes stale. `unknown` can change, so no entry holds it.
+  const relationsOf = new Map<string, Map<string, Relation>>();
+
+  // The relation of the submodule HEAD to the recorded commit. The commands load no index and run no program. They never fail a target.
+  async function relationOf(t: InspectionTarget, known: Map<string, Relation>, location: { worktree: string }, recorded: string, head: string): Promise<Relation> {
+    const pair = `${recorded} ${head}`;
+    const kept = known.get(pair);
+    if (kept !== undefined) return kept;
+    const asked = await lineOf(runner, t, submoduleAncestorArgs(location, recorded, head, t.workspace.objectFormat));
+    if (!("exit" in asked) || (asked.exit.exitCode !== 0 && asked.exit.exitCode !== 1)) return "unknown";
+    if (asked.exit.exitCode === 1) {
+      // A shallow history can lack the path from `head` to `recorded`, so there exit 1 is no proof.
+      const shallow = await lineOf(runner, t, submoduleShallowArgs(location));
+      if (!("exit" in shallow) || shallow.exit.exitCode !== 0 || shallow.line !== "false") return "unknown";
+    }
+    const relation = asked.exit.exitCode === 0 ? "ahead" : "not-ahead";
+    // `HEAD` names no fixed commit.
+    if (head !== "HEAD") {
+      if (known.size >= SUBMODULE_WORK_TARGETS) known.delete(known.keys().next().value!);
+      known.set(pair, relation);
+    }
+    return relation;
   }
 
-  // Contract Δ3 `readSubmoduleWork` step 1 check 5 and steps 2 and 3 for one target. Null: the target is not initialized. `relate` runs only after check 5 passes.
-  async function workOf(t: InspectionTarget, location: { worktree: string }, relate: () => Promise<void>): Promise<WorkFacts | "programs" | null> {
+  // Contract Δ3 `readSubmoduleWork` step 1 check 5 and steps 2 and 3 for one target. Null: the target is not initialized.
+  async function workOf(t: InspectionTarget, location: { worktree: string }): Promise<WorkFacts | "programs" | null> {
     const config = createCollector({ maxBytes: TRUST_INPUT_BYTES });
     // Both commands load no index and run no program, so the listing runs beside the location check.
     const [here, listedExit] = await both(located(t, location), step(t, submoduleConfigListArgs(location), config));
     if (!here) return null;
-    const statusOf = async (): Promise<WorkFacts | "programs"> => {
-      const entries = configFrom(config.limited, listedExit.exitCode, config.take());
-      if (typeof entries === "string") throw fail(entries);
-      if (await programsIn(t, location.worktree, entries)) return "programs";
-      // A `limited` collector stops its process (contract §6 "Byte caps"). Both facts, or a status bound, end the status.
-      const status = statusFrom(t.workspace.objectFormat);
-      const exit = await step(t, submoduleStatusArgs(location), status.out);
-      const facts = status.end(exit.exitCode, false);
-      if (typeof facts === "string") throw fail(facts);
-      return facts;
-    };
-    return (await both(statusOf(), relate()))[0];
+    const entries = configFrom(config.limited, listedExit.exitCode, config.take());
+    if (typeof entries === "string") throw fail(entries);
+    if (await programsIn(t, location.worktree, entries)) return "programs";
+    // A `limited` collector stops its process (contract §6 "Byte caps"). Both facts, or a status bound, end the status.
+    const status = statusFrom(t.workspace.objectFormat);
+    const exit = await step(t, submoduleStatusArgs(location), status.out);
+    const facts = status.end(exit.exitCode, false);
+    if (typeof facts === "string") throw fail(facts);
+    return facts;
   }
 
   // One run of the fixed script. A runner refusal gives its code.
@@ -591,7 +606,7 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
 
   // Contract Δ3 `readSubmoduleWork` "WSL route": phase a, the step 2 trust check of each target, then phase b. `set` gives a target its result.
   // A target without a result after a deadline gives DEADLINE.
-  async function scriptWork(t: InspectionTarget, outer: AbortSignal, page: AbortController, jobs: readonly { i: number; worktree: string }[], set: (i: number, r: WorkFacts | "programs" | null | { code: ErrorCode }) => void, relate: (i: number, worktree: string) => Promise<void>): Promise<void> {
+  async function scriptWork(t: InspectionTarget, outer: AbortSignal, page: AbortController, jobs: readonly { i: number; worktree: string }[], set: (i: number, r: WorkFacts | "programs" | null | { code: ErrorCode }) => void): Promise<void> {
     const deadline = page.signal;
     const listed: { i: number; worktree: string; entries: ConfigEntry[] }[] = [];
     const phaseA = await phaseRuns(
@@ -625,8 +640,7 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
     const worker = async () => {
       for (let job = queue.shift(); job !== undefined && !t.signal.aborted; job = queue.shift()) {
         try {
-          const [programs] = await both(programsIn(t, job.worktree, job.entries), relate(job.i, job.worktree));
-          if (programs) set(job.i, "programs");
+          if (await programsIn(t, job.worktree, job.entries)) set(job.i, "programs");
           else passed.push(job);
         } catch (error) {
           // Any other error ends the read. The abort stops the other workers before they start more trust checks.
@@ -687,6 +701,10 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
     // Null: plan.md D11 check 4 or 5 failed, so the target gives `not-initialized`, or `not-located` for a moved gitlink.
     const results: (WorkEntry | null | undefined)[] = targets.map(() => undefined);
     const relations = targets.map((e): Relation | undefined => (moved.has(named(e).pathBytes) ? "unknown" : undefined));
+    // The HEAD of a located moved gitlink: its object ID from step 3, or `HEAD` when a program setting prevents step 3. Undefined: no relation read runs.
+    const heads: (string | undefined)[] = [];
+    let known = relationsOf.get(w.repositoryId);
+    if (known === undefined) relationsOf.set(w.repositoryId, (known = new Map()));
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), readDeadlineMs);
     const signal = AbortSignal.any([t.signal, deadline.signal]);
@@ -712,21 +730,21 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
           if (!ok) results[i] = null;
           return ok;
         });
-        const entryOf = (i: number, r: WorkFacts | "programs" | null | { code: ErrorCode }): WorkEntry | null => {
+        const ready = queue.map(({ i, p }) => ({ i, worktree: root + p.join("/") }));
+        const set = (i: number, r: WorkFacts | "programs" | null | { code: ErrorCode }): void => {
           const base = named(targets[i]!);
-          if (r === null) return null;
-          if (r === "programs") return { ...base, state: "unchecked", reason: "programs" };
-          return "code" in r ? { ...base, state: "unchecked", reason: "failed", code: r.code } : { ...base, state: "checked", ...r };
+          if (r === null) results[i] = null;
+          else if (r === "programs") results[i] = { ...base, state: "unchecked", reason: "programs" };
+          else if ("code" in r) results[i] = { ...base, state: "unchecked", reason: "failed", code: r.code };
+          else results[i] = { ...base, state: "checked", modified: r.modified, untracked: r.untracked };
+          heads[i] = r === "programs" ? "HEAD" : r !== null && "head" in r ? (r.head ?? undefined) : undefined;
         };
-        const relate = async (i: number, worktree: string) => {
-          if (relations[i] !== undefined) relations[i] = await relationOf(inner, { worktree }, targets[i]!.oid);
-        };
+        const jobs = [...ready];
         const worker = async () => {
-          for (let job = queue.shift(); job !== undefined && !signal.aborted; job = queue.shift()) {
-            const { i, p } = job;
-            const worktree = root + p.join("/");
+          for (let job = jobs.shift(); job !== undefined && !signal.aborted; job = jobs.shift()) {
+            const { i, worktree } = job;
             try {
-              results[i] = entryOf(i, await workOf(inner, { worktree }, () => relate(i, worktree)));
+              set(i, await workOf(inner, { worktree }));
             } catch (error) {
               // Any other error ends the read. The abort stops the other workers before they start more Git processes.
               if (!(error instanceof Stop)) {
@@ -736,13 +754,19 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
               if (t.signal.aborted) throw new Stop({ result: "canceled" });
               const o = error.outcome;
               const code: ErrorCode = deadline.signal.aborted || o.result === "deadline" ? "DEADLINE" : o.result === "failed" && o.code !== undefined ? o.code : "GIT_FAILED";
-              results[i] = entryOf(i, { code });
+              set(i, { code });
             }
           }
         };
         if (w.wsl !== undefined && wslPerTarget !== true) {
-          await scriptWork(inner, t.signal, deadline, queue.map(({ i, p }) => ({ i, worktree: root + p.join("/") })), (i, r) => void (results[i] = entryOf(i, r)), relate);
+          await scriptWork(inner, t.signal, deadline, ready, set);
         } else await Promise.all(Array.from({ length: SUBMODULE_WORK_PARALLEL }, worker));
+        // Contract Δ3 step 4. The WSL route starts one `wsl.exe` for each pair that `known` does not hold.
+        const related = ready.filter(({ i }) => relations[i] !== undefined && heads[i] !== undefined);
+        const relate = async () => {
+          for (let job = related.shift(); job !== undefined && !signal.aborted; job = related.shift()) relations[job.i] = await relationOf(inner, known, { worktree: job.worktree }, targets[job.i]!.oid, heads[job.i]!);
+        };
+        await Promise.all(Array.from({ length: SUBMODULE_WORK_PARALLEL }, relate));
       } catch (error) {
         // A read deadline during the gate or the file facts leaves every target without a result, so each gives DEADLINE below.
         if (!(error instanceof Stop) || t.signal.aborted || !deadline.signal.aborted) throw error;
@@ -752,7 +776,7 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
       results.forEach((r, i) => {
         const relation = relations[i];
         if (r === null) entries.push({ ...named(targets[i]!), state: relation === undefined ? "not-initialized" : "not-located" });
-        else entries.push({ ...(r ?? { ...named(targets[i]!), state: "unchecked", reason: "failed", code: "DEADLINE" }), ...(relation === undefined ? {} : { relation }) });
+        else entries.push({ ...(r ?? { ...named(targets[i]!), state: "unchecked", reason: "failed", code: "DEADLINE" }), ...(relation === undefined ? {} : { relation, recorded: targets[i]!.oid }) });
       });
       // Plan.md D11 check 3: the unlisted moved gitlinks of the page come after its targets. Each gives `not-located`.
       for (const pathBytes of positions.filter((p): p is string => typeof p === "string")) entries.push({ pathBytes, path: displayPath(Buffer.from(pathBytes, "base64")), state: "not-located" });
@@ -772,7 +796,10 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
     }
   }
 
-  return { readSubmoduleChange, readSubmoduleWork };
+  // Contract §6 "Registration reuse and release".
+  const release = (repositoryId: string): void => void relationsOf.delete(repositoryId);
+
+  return { readSubmoduleChange, readSubmoduleWork, release };
 }
 
 export type SubmoduleReads = ReturnType<typeof createSubmoduleReads>;

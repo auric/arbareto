@@ -845,9 +845,9 @@ export function submoduleLogArgs(location: SubmoduleLocation, include: string, e
   );
 }
 
-// Contract Δ3 `readSubmoduleWork` step 3: the submodule's own status. The caller checks its settings first.
+// Contract Δ3 `readSubmoduleWork` step 3: the submodule's own status. The caller checks its settings first. `--no-ahead-behind`: no walk to the upstream branch.
 export function submoduleStatusArgs(location: SubmoduleLocation): string[] {
-  return submoduleRead(location, "status", "--porcelain=v2", "-z", "--untracked-files=normal", "--ignore-submodules=dirty");
+  return submoduleRead(location, "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind", "--untracked-files=normal", "--ignore-submodules=dirty");
 }
 
 // Git `is_tip_reachable` (builtin/submodule--helper.c:2493-2514): exit 0 without output means that a ref or HEAD reaches the target.
@@ -855,9 +855,15 @@ export function submoduleReachArgs(location: SubmoduleLocation, target: string, 
   return submoduleRead(location, "rev-list", "-n", "1", treeItem(target, objectFormat), "--not", "--all");
 }
 
-// git-merge-base(1) `--is-ancestor`: exit 0 when `recorded` is an ancestor of HEAD, exit 1 when it is not. Another exit is an error.
-export function submoduleAncestorArgs(location: SubmoduleLocation, recorded: string, objectFormat: ObjectFormat): string[] {
-  return submoduleRead(location, "merge-base", "--is-ancestor", treeItem(recorded, objectFormat), "HEAD");
+// git-merge-base(1) `--is-ancestor`: exit 0 when `recorded` is an ancestor of `head`, exit 1 when it is not. Another exit is an error.
+// `head`: an object ID or `HEAD`. `--no-replace-objects` does not turn off an `info/grafts` file.
+export function submoduleAncestorArgs(location: SubmoduleLocation, recorded: string, head: string, objectFormat: ObjectFormat): string[] {
+  const [noLazyFetch, ...rest] = submoduleRead(location, "merge-base", "--is-ancestor", treeItem(recorded, objectFormat), head === "HEAD" ? head : treeItem(head, objectFormat));
+  return [noLazyFetch!, "--no-replace-objects", ...rest];
+}
+
+export function submoduleShallowArgs(location: SubmoduleLocation): string[] {
+  return submoduleRead(location, "rev-parse", "--is-shallow-repository");
 }
 
 export function submoduleTreeArgs(location: SubmoduleLocation, commit: string, objectFormat: ObjectFormat): string[] {

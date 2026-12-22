@@ -119,7 +119,7 @@ const REPLACED = new Set(["UNKNOWN_TARGET", "REPOSITORY_CHANGED"]);
 
 /**
  * Contract Δ3 "Page cycle" after each complete `readWorkspace` result. At most one page runs.
- * A newer snapshot stops the cycle after its running page. The result of another repository never shows.
+ * A newer snapshot stops the cycle after its running page. An equal full read (contract §8) queues one more cycle after the running one, because a submodule can change without a new `snapshotId`. The result of another repository never shows.
  */
 export function useSubmoduleWork(read: (target: WorkTarget, page: number) => Promise<BridgeResponse>, repositoryId: string | null, snapshot: { snapshotId: string; generation: number } | null): WorkRead | null {
   const [shown, setShown] = useState<{ repositoryId: string; read: WorkRead } | null>(null);
@@ -190,13 +190,15 @@ export function useSubmoduleWork(read: (target: WorkTarget, page: number) => Pro
           f.resume = 0;
           show(c.t, false, new Map(), null, response.code ?? response.state);
         }
-        if (later !== null) return start(later, f.resume);
+        const more = restart || next !== null;
+        if (later !== null && !(more && later.snapshotId === c.t.snapshotId)) return start(later, f.resume);
+        f.due = later;
         if (restart) return start(c.t, 0);
         if (next !== null) run(c, next);
       });
     };
     if (f.running === null) return start(target, f.resume);
-    f.due = f.running.snapshotId === target.snapshotId && f.running.repositoryId === target.repositoryId ? null : target;
+    f.due = target;
   }, [repositoryId, snapshot]);
   return shown !== null && shown.repositoryId === repositoryId ? shown.read : null;
 }

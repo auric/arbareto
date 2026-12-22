@@ -446,7 +446,9 @@ test("the T227 submodule review reads are exact for a worktree and for a kept Gi
     expect(commands.submoduleHeadRefArgs(location)).toEqual([...prefix, "for-each-ref", "--contains=HEAD", "--count=1", "--format=%(refname)"]);
     expect(commands.submoduleObjectCheckArgs(location)).toEqual([...prefix, "cat-file", "--batch-check"]);
     expect(commands.submoduleReachArgs(location, SHA1, "sha1")).toEqual([...prefix, "rev-list", "-n", "1", SHA1, "--not", "--all"]);
-    expect(commands.submoduleAncestorArgs(location, SHA1, "sha1")).toEqual([...prefix, "merge-base", "--is-ancestor", SHA1, "HEAD"]);
+    expect(commands.submoduleAncestorArgs(location, SHA1, "HEAD", "sha1")).toEqual([prefix[0], "--no-replace-objects", ...prefix.slice(1), "merge-base", "--is-ancestor", SHA1, "HEAD"]);
+    expect(commands.submoduleAncestorArgs(location, SHA1, SHA1, "sha1").at(-1)).toBe(SHA1);
+    expect(commands.submoduleShallowArgs(location)).toEqual([...prefix, "rev-parse", "--is-shallow-repository"]);
     expect(commands.submoduleTreeArgs(location, SHA256, "sha256")).toEqual([...prefix, "ls-tree", "-r", "-z", "--full-tree", SHA256]);
     expect(commands.submoduleGitmodulesBlobArgs(location, SHA1, "sha1")).toEqual([...prefix, "config", "--blob", `${SHA1}:.gitmodules`, "--no-includes", "--null", "--list"]);
     expect(commands.submoduleGitmodulesFileArgs(location)).toEqual([...prefix, "config", "--file", ".gitmodules", "--no-includes", "--null", "--list"]);
@@ -455,7 +457,8 @@ test("the T227 submodule review reads are exact for a worktree and for a kept Gi
   for (const oid of ["HEAD", SHA256, "--all", ""]) {
     expect(() => commands.submoduleReachArgs({ worktree: "C:/repo/sub" }, oid, "sha1")).toThrow(TypeError);
     expect(() => commands.submoduleTreeArgs({ worktree: "C:/repo/sub" }, oid, "sha1")).toThrow(TypeError);
-    expect(() => commands.submoduleAncestorArgs({ worktree: "C:/repo/sub" }, oid, "sha1")).toThrow(TypeError);
+    expect(() => commands.submoduleAncestorArgs({ worktree: "C:/repo/sub" }, oid, "HEAD", "sha1")).toThrow(TypeError);
+    if (oid !== "HEAD") expect(() => commands.submoduleAncestorArgs({ worktree: "C:/repo/sub" }, SHA1, oid, "sha1")).toThrow(TypeError);
     expect(() => commands.submoduleGitmodulesBlobArgs({ worktree: "C:/repo/sub" }, oid, "sha1")).toThrow(TypeError);
   }
   // git-check-ref-format(1) `--allow-onelevel` refuses each name except `-x`; the service refuses a leading `-`.
@@ -531,7 +534,8 @@ test("the submodule commands start with `--no-lazy-fetch`, list `.gitmodules` wi
     commands.submoduleObjectCheckArgs(location),
     commands.submoduleReachArgs(location, SHA1, "sha1"),
     commands.submoduleTreeArgs(location, SHA1, "sha1"),
-    commands.submoduleAncestorArgs(location, SHA1, "sha1"),
+    commands.submoduleAncestorArgs(location, SHA1, "HEAD", "sha1"),
+    commands.submoduleShallowArgs(location),
     commands.submoduleGitmodulesBlobArgs(location, SHA1, "sha1"),
     commands.remoteUrlArgs(location, "origin"),
     commands.gitlinkPatchArgs(["sub"]),

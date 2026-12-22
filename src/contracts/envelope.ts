@@ -3686,8 +3686,8 @@ export type SubmoduleChange = z.infer<typeof SubmoduleChange>;
 // Each of the first SUBMODULE_WORK_TARGETS gitlinks in index order has one entry. Each unlisted moved gitlink follows with one entry.
 // Contract Δ3 "Pages": one page holds at most SUBMODULE_WORK_PAGE of these entries. `limited` counts the rest of the snapshot, which have none on any page.
 const SubmodulePathFields = { pathBytes: PathBytes, path: z.string() };
-// The checked-out commit against the commit that the index records. Only a moved gitlink of the snapshot has it. `unknown`: Git proved neither answer.
-const SubmoduleRelation = { relation: z.enum(["ahead", "not-ahead", "unknown"]).optional() };
+// The checked-out commit against `recorded`, the index object ID of the snapshot. Only a moved gitlink of the snapshot has both. `unknown`: Git proved neither answer.
+const SubmoduleRelation = { relation: z.enum(["ahead", "not-ahead", "unknown"]).optional(), recorded: ObjectId.optional() };
 const SubmoduleWorkEntry = z
   .union([
     z.strictObject({ ...SubmodulePathFields, state: z.literal("checked"), modified: z.boolean(), untracked: z.boolean(), ...SubmoduleRelation }).meta({ title: "SubmoduleWorkChecked" }),

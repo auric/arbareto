@@ -11,7 +11,7 @@ import { Button } from "../components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { FILE_LANE, type Profile } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
-import type { Details, HistoryView } from "../state/history-view";
+import type { Details, HistoryView, ViewRow } from "../state/history-view";
 import { isBisect } from "./bisect-texts";
 
 // plan.md "History graph design" (commit details rules), "Keyboard and focus" (Roles), and "Selection, scroll, and stored context".
@@ -29,12 +29,21 @@ export const isoText = (seconds: number) => new Date(seconds * 1000).toISOString
 /** Copy message copies the subject, a blank line, and the body. A commit without a body copies the subject. */
 export const messageText = (row: Pick<HistoryRow, "subject" | "body">) => (row.body === "" ? row.subject : `${row.subject}\n\n${row.body}`);
 
-function Person({ person, seconds, dateFormat }: { person: HistoryRow["author"]; seconds: number; dateFormat: Intl.DateTimeFormat }) {
+// The message is untrusted. A control character or a bidirectional control shows in the 018 plan.md D3 form. A tab and a line break keep their effect.
+const HIDDEN = /\r(?!\n)|[^\P{Cc}\t\n\r]|\p{Bidi_Control}/gu;
+const visibleText = (text: string) => text.replace(HIDDEN, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase().padStart(2, "0")}}`);
+
+/** Equal name bytes and equal email bytes. A replacement character stands for unknown bytes, so it proves nothing. */
+const samePerson = ({ author, committer, invalidUtf8 }: Pick<ViewRow, "author" | "committer" | "invalidUtf8">) => invalidUtf8 === false && author!.name === committer!.name && author!.email === committer!.email;
+
+function Person({ person, seconds, dateFormat }: { person?: HistoryRow["author"]; seconds: number; dateFormat: Intl.DateTimeFormat }) {
   return (
     <dd className="flex flex-wrap gap-x-2 break-words">
-      <span className="min-w-0 [overflow-wrap:anywhere]">
-        {person.name} &lt;{person.email}&gt;
-      </span>
+      {person === undefined ? null : (
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          {person.name} &lt;{person.email}&gt;
+        </span>
+      )}
       <time dateTime={isoText(seconds)}>{dateFormat.format(seconds * 1000)}</time>
       <span className="num">{isoText(seconds)}</span>
     </dd>
@@ -146,10 +155,18 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
         ) : (
           <>
             <p className="flex items-start gap-1">
-              <span className="min-w-0 break-words font-semibold">{row.subject}</span>
+              <span className="min-w-0 break-words font-semibold">{row.subject === undefined ? null : visibleText(row.subject)}</span>
               {row.subject === undefined ? null : <IconButton icon={Copy01Icon} label="Copy message" onClick={() => copy(messageText({ subject: row.subject!, body: row.body ?? "" }))} />}
             </p>
-            <dl ref={bindFacts} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
+            {row.body === "" ? (
+              <p className="text-muted-text">{NO_BODY}</p>
+            ) : (
+              <p data-slot="message" className="break-words whitespace-pre-wrap">
+                {visibleText(row.body ?? "")}
+              </p>
+            )}
+            {row.bodyCut ? <p className="text-muted-text">{CUT_TEXT}</p> : null}
+            <dl ref={bindFacts} className="mt-2 grid border-t border-divider pt-2 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
               <dt className="text-muted-text">ID</dt>
               <dd className="flex items-start gap-1">
                 <span className="min-w-0 font-mono break-all">{row.oid}</span>
@@ -157,8 +174,17 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
               </dd>
               <dt className="text-muted-text">Author</dt>
               <Person person={row.author!} seconds={row.date!} dateFormat={dateFormat} />
-              <dt className="text-muted-text">Committer</dt>
-              <Person person={row.committer!} seconds={row.committerDate!} dateFormat={dateFormat} />
+              {!samePerson(row) ? (
+                <>
+                  <dt className="text-muted-text">Committer</dt>
+                  <Person person={row.committer!} seconds={row.committerDate!} dateFormat={dateFormat} />
+                </>
+              ) : row.committerDate === row.date ? null : (
+                <>
+                  <dt className="text-muted-text">Committed</dt>
+                  <Person seconds={row.committerDate!} dateFormat={dateFormat} />
+                </>
+              )}
               <dt className="text-muted-text">Parents</dt>
               <dd>
                 <ol className="flex flex-col items-start gap-1">
@@ -189,14 +215,6 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
                 </>
               )}
             </dl>
-            {row.body === "" ? (
-              <p className="text-muted-text">{NO_BODY}</p>
-            ) : (
-              <p data-slot="message" className="break-words whitespace-pre-wrap">
-                {row.body}
-              </p>
-            )}
-            {row.bodyCut ? <p className="text-muted-text">{CUT_TEXT}</p> : null}
             {row.encoding == null && !row.invalidUtf8 ? null : (
               <p>{row.encoding == null ? INVALID_UTF8_TEXT : `${encodingText(row.encoding)}. ${ENCODING_NOTE}${row.invalidUtf8 ? ` ${INVALID_UTF8_TEXT}` : ""}`}</p>
             )}

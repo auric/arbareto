@@ -581,7 +581,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         const body = `document.querySelector('[data-section=commitDetails] [data-slot=commit-details-body]')`;
         await until<boolean>(c, "the 200-line message", `!!${body}?.querySelector('[data-slot=message]')?.textContent.includes('body line 200')`, (v) => v, ACTION_WAIT_MS);
         const tall = await c.evaluate<Geometry>(GEOMETRY);
-        const end = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; b.scrollTop = b.scrollHeight; const r = b.getBoundingClientRect(); const m = b.querySelector('[data-slot=message]').getBoundingClientRect();
+        const end = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; const e = b.querySelector('[data-slot=message]'); e.scrollIntoView({ block: 'end' }); const r = b.getBoundingClientRect(); const m = e.getBoundingClientRect(); b.scrollTop = b.scrollHeight;
           return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
         console.log(`T089_GEOMETRY 200-line message: ${js(tall)} body=${js(end)} floor=${listFloor}`);
         expect({ listFloor: tall.hist.height >= listFloor - 1, ...inWindow(tall), ...end }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
@@ -593,7 +593,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await until<boolean>(c, "the blame view with the 200-line message", `!!document.querySelector('section[data-slot=blame-view]') && !!${body}?.querySelector('[data-slot=message]')?.textContent.includes('body line 200')`, (v) => v, ACTION_WAIT_MS);
         await settle(c);
         const blamed = await c.evaluate<Geometry>(GEOMETRY);
-        const blamedEnd = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; b.scrollTop = b.scrollHeight; const r = b.getBoundingClientRect(); const m = b.querySelector('[data-slot=message]').getBoundingClientRect();
+        const blamedEnd = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; const e = b.querySelector('[data-slot=message]'); e.scrollIntoView({ block: 'end' }); const r = b.getBoundingClientRect(); const m = e.getBoundingClientRect(); b.scrollTop = b.scrollHeight;
           return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
         console.log(`T092_GEOMETRY blame, 200-line message: ${js(blamed)} body=${js(blamedEnd)} floor=${listFloor}`);
         expect({ listFloor: blamed.hist.height >= listFloor - 1, ...inWindow(blamed), ...blamedEnd }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });

@@ -375,3 +375,67 @@ describe("details reads beside page reads", () => {
     // The case presses keys across 2,000 rows in happy-dom and takes 3 to 4 s, near the 5 s Bun default.
   }, 30_000);
 });
+
+// 001 T445 (track 27 UX12, mockup choice A): the message is the first content of the details.
+describe("the message under the title", () => {
+  const ADA = { name: "Ada", email: "ada@example.invalid" };
+  const terms = (host: HTMLElement) => [...host.querySelectorAll("dt")].map(text);
+  const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  test("the message comes after the title and before the facts, also without a body", async () => {
+    const host = await details(2);
+    const message = host.querySelector("[data-slot=message]")!;
+    expect(follows(host.querySelector('button[aria-label="Copy message"]')!, message)).toBe(true);
+    expect(follows(message, host.querySelector("dl")!)).toBe(true);
+    await host.showOid(3);
+    expect(text(host.querySelector("dl")!.previousElementSibling!)).toBe("This commit has no message body.");
+  });
+
+  test("the cut line comes directly after the message, and the message has no second scroll area and no Tab stop", async () => {
+    const host = await details(4, (i) => (i === 4 ? { body: "x".repeat(16 * 1024), bodyCut: true } : {}));
+    const message = host.querySelector<HTMLElement>("[data-slot=message]")!;
+    expect(message.textContent).toHaveLength(16 * 1024);
+    expect(text(message.nextElementSibling!)).toBe("Arbareto shows the first 16 KiB of this message.");
+    expect(message.tabIndex).toBe(-1);
+    expect(message.className).not.toMatch(/overflow|max-h|truncate|line-clamp/);
+    expect(message.closest('[data-slot="commit-details-body"]')).not.toBeNull();
+  });
+
+  test("control characters and bidirectional marks show as signs; line breaks and tabs stay; Copy message copies the real text", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void copied.push(t) } });
+    const body = "a\u0007b\u202Ec\u2066d\r\n\te\rf\u0085g \u{1F600} \u05D0";
+    const host = await details(4, (i) => (i === 4 ? { subject: "T\u001B\u200Ft", body } : {}));
+    expect(host.querySelector("[data-slot=message]")!.textContent).toBe("a\\u{07}b\\u{202E}c\\u{2066}d\r\n\te\\u{0D}f\\u{85}g \u{1F600} \u05D0");
+    const copy = host.querySelector<HTMLElement>('button[aria-label="Copy message"]')!;
+    expect(text(copy.parentElement!)).toBe("T\\u{1B}\\u{200F}t");
+    await act(async () => copy.click());
+    expect(copied).toEqual([`T\u001B\u200Ft\n\n${body}`]);
+  });
+
+  test("markup and addresses stay plain text", async () => {
+    const body = "<img src=x onerror=alert(1)> https://example.invalid/ #12";
+    const host = await details(4, (i) => (i === 4 ? { body } : {}));
+    const message = host.querySelector("[data-slot=message]")!;
+    expect(message.textContent).toBe(body);
+    expect(message.children).toHaveLength(0);
+    expect(host.querySelectorAll("a, img")).toHaveLength(0);
+  });
+
+  test("the same person at the same time gives no committer row, and at another time one Committed line", async () => {
+    const same = await details(4, (i) => (i === 4 ? { author: ADA, date: 1577836800, committer: { ...ADA }, committerDate: 1577836800 } : {}));
+    expect(terms(same)).not.toContain("Committer");
+    expect(terms(same)).not.toContain("Committed");
+    const later = await details(4, (i) => (i === 4 ? { author: ADA, date: 1577836800, committer: { ...ADA }, committerDate: 1577840404 } : {}));
+    expect(terms(later)).not.toContain("Committer");
+    expect(text(field(later, "Committed"))).toBe(`${dateFormat.format(1577840404_000).replace(/\s+/g, " ")}2020-01-01T01:00:04Z`);
+  });
+
+  test("another name or email gives the Committer row, also at the same time; replacement characters do not prove the same bytes", async () => {
+    for (const fields of [{ committer: { ...ADA, name: "ada" } }, { committer: { ...ADA, email: "b@example.invalid" } }, { committer: { ...ADA }, invalidUtf8: true }] satisfies Partial<ViewRow>[]) {
+      const host = await details(4, (i) => (i === 4 ? { author: ADA, date: 1577836800, committerDate: 1577836800, ...fields } : {}));
+      expect(terms(host)).toContain("Committer");
+      expect(terms(host)).not.toContain("Committed");
+    }
+  });
+});

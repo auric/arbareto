@@ -41,7 +41,7 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 - **Rename that stops halfway (probe 2026-12-22, Git 2.56.0.windows.2)**: `mv` in builtin/remote.c renames the configuration section first, then the references in one transaction. A conflict there exits 128. The references, the fetch refspec, and `branch.<name>.remote` then keep the old name.
   - `Fork` to `fork` with one reference, `core.ignoreCase` true: exit 128 with the `files` format, exit 0 with `reftable`. The pair U+00DC and U+00FC also exits 128. `Fork` to `tmp`, then `tmp` to `fork`, exits 0 twice, with loose and with packed references.
   - `origin` to `c` with a leftover `c/main`, or `origin` to `c/d` with a leftover `c`: exit 128. With only a leftover `c/other`: exit 0, and Git adopts it without a message.
-  - `origin` to `fork` beside a remote `Fork` without references: exit 0. Both remotes then store their references in one directory. The same holds for Add. No rule covers it.
+  - `origin` to `fork` beside a remote `Fork` without references: exit 0. Both remotes then store their references in one directory. The same holds for Add: a `fork/main` update then overwrites `Fork/main`. Add and Rename refuse both cases with `remote-name-overlap` (spec FR-012).
   - `git remote add c` with a leftover `c/x`: exit 0, and the reference stays. Add has no refusal for it.
 - **Contract gap**: Every other non-zero exit has only human text. Spec FR-010 gives `git-failed`, the bounded redacted output, and a re-read.
 - **Rejected**: `git remote set-url --delete`. It takes a regular expression, and a URL is not a pattern.

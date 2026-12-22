@@ -1212,8 +1212,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
           }),
         () => emit({ outcome: "running", remote }),
       );
-      // FR-007: a slot of this service waits for `slotFreed`. A cross-instance BUSY has a remedy and no free signal (contract gap G1), so the next interval counts.
-      if (response.code === "BUSY") return { end: (response.result as { remedy?: unknown } | undefined)?.remedy === undefined ? "silent" : "done", ends };
+      // FR-007: a slot of this service waits for `slotFreed`. A cross-instance BUSY has no free signal (contract gap G1), so the next interval counts.
+      if (response.code === "BUSY") return { end: (response.result as { reason?: unknown } | undefined)?.reason === "cross-instance" ? "done" : "silent", ends };
       const end = fetchResult(response, remote, changed);
       if (end.outcome === "stopped") {
         emit(end);

@@ -6372,10 +6372,11 @@ pub(crate) mod tests {
 
     // ---- Harness ----
 
+    /// The variant digit `a` gives each ID a letter, so its uppercase form differs.
     pub(crate) fn uuid() -> String {
         static NEXT: AtomicU32 = AtomicU32::new(1);
         format!(
-            "{:08x}-0000-4000-8000-{:012x}",
+            "{:08x}-0000-4000-a000-{:012x}",
             NEXT.fetch_add(1, Ordering::SeqCst),
             std::process::id()
         )

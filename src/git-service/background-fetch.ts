@@ -5,7 +5,7 @@
 // The gate decides only from the configuration listing, the `ls-remote --get-url` output, the service environment, and the shell facts.
 
 import { hasDosDrivePrefix } from "../contracts/drive-prefix";
-import { BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES } from "../contracts/limits";
+import { COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES } from "../contracts/limits";
 import { tailLines } from "../contracts/operations";
 import { redactUrlUserInfo, tailWithin } from "../contracts/submodules";
 import type { FrameWriter } from "./transport";
@@ -18,8 +18,6 @@ export interface BackgroundSettings {
   remotes: "default" | "all";
   sshClient: "git" | "plink";
 }
-
-export const validMinutes = (minutes: unknown): minutes is number => Number.isInteger(minutes) && (minutes as number) >= BACKGROUND_MINUTES_MIN && (minutes as number) <= BACKGROUND_MINUTES_MAX;
 
 // Data-model §3.
 export type SkipReason = "trust" | "review" | "helper" | "remote-helper" | "scheme" | "ssh-program" | "putty" | "git-proxy";

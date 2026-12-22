@@ -5,6 +5,7 @@
 // Only Git's own `remote`, `config`, and `update-ref` commands write. No raw URL leaves this module: every shown URL passes `redactUrlUserInfo`.
 
 import { createHash } from "node:crypto";
+import { nestedNames, samePath } from "../contracts/remote-names";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MAX_REMOTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, TRUST_INPUT_BYTES } from "../contracts/limits";
 import { isWindows } from "../contracts/native-path";
 import { hasUrlPassword, hasUrlUserInfo, redactUrlUserInfo } from "../contracts/submodules";
@@ -326,27 +327,13 @@ export function overlaps(names: readonly string[], name: string): boolean {
   return names.some((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`));
 }
 
-// Spec FR-012: true when a case-insensitive file system can store both names at one path.
-// NTFS compares names as binary UTF-16 units, except for case (Microsoft Learn "Handling Sorting in Your Applications", `CompareStringOrdinal`), so the lengths must be equal.
-// Only ASCII letters fold here. A non-ASCII unit against another unit is undecided and counts as true.
-// shortcut: Windows only. A file system that also folds names of different lengths needs another rule before macOS support.
-export function samePath(a: string, b: string): boolean {
-  const [x, y] = [a, b].map((s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase())) as [string, string];
-  return x.length === y.length && x.split("").every((c, i) => c === y[i] || c > "\x7f" || y[i]! > "\x7f");
-}
-
-// Spec FR-012: the refs that stop Git's Rename halfway, or that Git adopts without a message. The `files` backend locks a ref at its path.
-function renameConflict(s: RemotesState, refFormat: string, from: string, to: string): "remote-name-case" | "remote-refs-exist" | null {
+// Spec FR-012: the names and refs that share a path with the new name. The `files` backend stores and locks a ref at its path.
+// `from` is null for Add. Git's Rename stops halfway at a ref conflict, or it adopts the refs without a message. Git's Add keeps leftover refs, so Add checks no ref.
+function pathConflict(s: RemotesState, refFormat: string, from: string | null, to: string): "remote-name-case" | "remote-refs-exist" | "remote-name-overlap" | null {
   const same = refFormat === "files" && ignoreCase(s.entries) ? samePath : (a: string, b: string) => a === b;
-  if (same(from, to)) return "remote-name-case";
-  const wanted = to.split("/");
-  // A ref at, below, or above the new name.
-  const taken = s.refs.some((r) => {
-    const parts = r.ref.slice("refs/remotes/".length).split("/");
-    const depth = Math.min(parts.length, wanted.length);
-    return same(parts.slice(0, depth).join("/"), wanted.slice(0, depth).join("/"));
-  });
-  return taken ? "remote-refs-exist" : null;
+  if (from !== null && same(from, to)) return "remote-name-case";
+  if (from !== null && s.refs.some((r) => nestedNames(r.ref.slice("refs/remotes/".length), to, same))) return "remote-refs-exist";
+  return s.names.some((m) => m !== from && nestedNames(m, to, same)) ? "remote-name-overlap" : null;
 }
 
 const pushDefaults = (s: RemotesState) => s.entries.filter(isPushDefault);
@@ -407,14 +394,20 @@ interface ChangeBound {
 
 const stale = (): Refused => ({ refused: "STALE_REVIEW", result: { reason: "stale-remote" } });
 
-async function nameRefusal(ctx: ObserveContext, s: RemotesState, name: string): Promise<Fact<null> | Refused> {
+// `from`: the renamed remote. Null for Add.
+async function nameRefusal(ctx: ObserveContext, s: RemotesState, from: string | null, name: string): Promise<Fact<null> | Refused> {
   if (s.names.includes(name)) return unavailable("remote-exists");
   if (overlaps(s.names, name)) return unavailable("remote-name-overlap");
   const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
   const step = await stepOf(ctx, remoteNameCheckArgs(name), out);
   if (!("exit" in step)) return step;
   // git-check-ref-format(1): exit 0 only for an acceptable name. `isRefName` keeps the argv rule of `commands.ts`.
-  return step.exit.exitCode === 0 && isRefName(`refs/remotes/${name}/test`) ? { value: null } : unavailable("invalid-remote-name");
+  if (step.exit.exitCode !== 0 || !isRefName(`refs/remotes/${name}/test`)) return unavailable("invalid-remote-name");
+  // `git refs migrate` can change the format after the registration.
+  const format = await readBytes(ctx, refFormatArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+  if (!("value" in format)) return format;
+  const conflict = pathConflict(s, Buffer.from(format.value).toString("latin1").trim(), from, name);
+  return conflict === null ? { value: null } : unavailable(conflict);
 }
 
 // The review data and the refusals of spec FR-008 to FR-016 and FR-023.
@@ -431,7 +424,7 @@ export async function observeChange(ctx: ObserveContext, p: ChangePayload): Prom
   const target = c.kind === "add" ? c.name : p.remote!;
   const facts = { upstreamOf: upstreamOf(s, target), otherPushDefault: [] as string[], pushDefault: false };
   if (c.kind === "add") {
-    const checked = await nameRefusal(ctx, s, c.name);
+    const checked = await nameRefusal(ctx, s, null, c.name);
     if (!("value" in checked)) return checked;
   } else {
     if (!s.names.includes(target)) return unavailable("remote-missing");
@@ -443,13 +436,8 @@ export async function observeChange(ctx: ObserveContext, p: ChangePayload): Prom
     if ((c.kind === "set-push-url" || c.kind === "clear-push-url") && own.filter((e) => variableOf(e) === "pushurl").length > 1) return unavailable("multiple-values");
     if (c.kind === "rename") {
       if (renameBlocked(s, target)) return unavailable("custom-fetch-refspec");
-      const checked = await nameRefusal(ctx, s, c.name);
+      const checked = await nameRefusal(ctx, s, target, c.name);
       if (!("value" in checked)) return checked;
-      // `git refs migrate` can change the format after the registration.
-      const format = await readBytes(ctx, refFormatArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
-      if (!("value" in format)) return format;
-      const conflict = renameConflict(s, Buffer.from(format.value).toString("latin1").trim(), target, c.name);
-      if (conflict !== null) return unavailable(conflict);
     }
     const local = localPushDefaults(s);
     if (c.kind === "push-default") {

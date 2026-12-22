@@ -607,6 +607,8 @@ export const SubmoduleRemovePlan = z
     ignored: z.strictObject({ count: Count, paths: z.array(Text.min(1)).max(REMOVE_IGNORED_PATHS) }).meta({ title: "SubmoduleIgnoredFiles" }),
     programs: z.array(SubmoduleProgram),
     steps: z.array(z.int().min(1).max(3)).min(2).max(3),
+    // The repository settings hold a `submodule.<name>` section, so step 3 has work.
+    section: z.boolean(),
   })
   .meta({ title: "SubmoduleRemovePlan" });
 // Data-model §4. A checked-out row names the remote that Git changes.
@@ -628,6 +630,11 @@ export const SubmoduleSyncPlan = z
 export const SubmoduleInitPlan = z
   .strictObject({ row: SubmoduleRowFacts, values: z.strictObject({ url: Text, update: Text.nullable() }) })
   .meta({ title: "SubmoduleInitPlan" });
+// Data-model §6. The review binds the identity of each folder and the facts of each file.
+const LeftoverFolder = { kind: z.enum(["folder", "stored-repository"]), path: Text.min(1) };
+export const SubmoduleLeftoversPlan = z
+  .strictObject({ folders: z.array(z.strictObject({ ...LeftoverFolder, fileCount: Count }).meta({ title: "SubmoduleLeftoverFolder" })).min(1).max(2), wsl: z.boolean() })
+  .meta({ title: "SubmoduleLeftoversPlan" });
 
 const ExitCode = z.int().min(0).max(PROCESS_EXIT_CODE_MAX).nullable();
 // Contract Δ5. Each part comes from a fresh read (spec FR-018). `nested`: the new submodule has submodules (spec FR-017).
@@ -640,9 +647,19 @@ export const SubmoduleAddRun = z
     exitCode: ExitCode.optional(),
     // The user cancelled the run. Only the cancel flag of the operation sets it.
     canceled: z.literal(true).optional(),
+    // The service keeps a leftovers record of this run, so a `submodule-leftovers` review of its token can find a folder (plan.md D7).
+    leftovers: z.literal(true).optional(),
     outputTail: OutputTail.optional(),
   })
   .meta({ title: "SubmoduleAddRun" });
+// Each fact comes from a fresh read. `parts` names what stays (spec FR-019).
+export const SubmoduleLeftoversRun = z
+  .strictObject({
+    action: z.literal("submodule-leftovers"),
+    folders: z.array(z.strictObject({ ...LeftoverFolder, removed: z.boolean() }).meta({ title: "SubmoduleLeftoverResult" })).min(1).max(2),
+    parts: z.strictObject({ modulesSection: z.boolean(), indexEntry: z.boolean(), settingsSection: z.boolean() }).meta({ title: "SubmoduleLeftoverParts" }),
+  })
+  .meta({ title: "SubmoduleLeftoversRun" });
 // Data-model §3 "Result". `command` is the copyable command of a step that is not done. `stale`: a bound fact changed before a later step.
 export const SubmoduleRemoveStep = z
   .strictObject({ step: z.int().min(1).max(3), state: z.enum(["done", "not-done", "unknown"]), exitCode: ExitCode.optional(), outputTail: OutputTail.optional(), command: Text.nullable().optional() })

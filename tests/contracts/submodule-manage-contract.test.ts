@@ -81,10 +81,13 @@ describe("contract Δ4 and Δ5 plans and results", () => {
   test("the plans parse", () => {
     const plan = (action: string, p: object) => ok(envelope.ReviewWorkbenchResult, { action, plan: p, workbenchToken: id() });
     expect(plan("submodule-add", { path: "libs/new", relativeUrl: false, storedRepository: "C:/r/.git/modules/libs/new", recordedAbsent: ["folder", "stored-repository"] })).toBe(true);
-    expect(plan("submodule-remove", { row: ROW, ignored: { count: 0, paths: [] }, programs: [], steps: [1, 2, 3] })).toBe(true);
-    expect(plan("submodule-remove", { row: ROW, ignored: { count: 0, paths: [] }, programs: [], steps: [3] })).toBe(false);
+    expect(plan("submodule-remove", { row: ROW, ignored: { count: 0, paths: [] }, programs: [], steps: [1, 2, 3], section: true })).toBe(true);
+    expect(plan("submodule-remove", { row: ROW, ignored: { count: 0, paths: [] }, programs: [], steps: [3], section: true })).toBe(false);
     expect(plan("submodule-sync", { rows: [{ path: "libs/core", urlModules: "a", urlSettings: "b", remote: { name: "origin", url: "b" }, state: "change" }], programs: [] })).toBe(true);
     expect(plan("submodule-init", { row: { ...ROW, active: false }, values: { url: "C:/r/core.git", update: null } })).toBe(true);
+    const folder = { kind: "folder", path: "libs/new", fileCount: 3 };
+    expect(plan("submodule-leftovers", { folders: [folder, { ...folder, kind: "stored-repository" }], wsl: false })).toBe(true);
+    expect(plan("submodule-leftovers", { folders: [], wsl: false })).toBe(false);
   });
 
   test("the run results parse", () => {
@@ -95,6 +98,17 @@ describe("contract Δ4 and Δ5 plans and results", () => {
     expect(run({ action: "submodule-remove", steps: [{ step: 1, state: "done" }, { step: 2, state: "not-done", exitCode: 1, command: "& git rm" }, { step: 3, state: "unknown" }], stale: true })).toBe(true);
     expect(run({ action: "submodule-sync", changes: [{ path: "libs/core", where: "remote", remote: "origin", old: "a", new: "b" }] })).toBe(true);
     expect(run({ action: "submodule-init", values: { active: "true", url: "C:/r/core.git", update: null } })).toBe(true);
+    const stay = { modulesSection: false, indexEntry: true, settingsSection: false };
+    expect(run({ action: "submodule-leftovers", folders: [{ kind: "folder", path: "libs/new", removed: true }], parts: stay })).toBe(true);
+    expect(run({ action: "submodule-leftovers", folders: [{ kind: "folder", path: "libs/new", removed: true }] })).toBe(false);
+  });
+
+  test("contract Δ6: `fileDelete` takes one tree with a root, a path, and an identity", () => {
+    const identity = { volumeSerial: "0000000000000001", fileId: "00000000000000000000000000000002" };
+    const frame = (tree: object) => ok(channel.ProcessRequest, { type: "fileDelete", callId: id(), operationId: id(), repositoryId: id(), mode: "recycle", entries: [], folders: ["C:\\r\\lib"], tree });
+    expect(frame({ root: "worktree", path: "C:\\r\\lib", identity })).toBe(true);
+    expect(frame({ root: "commonDirectory", path: "C:\\r\\lib", identity })).toBe(false);
+    expect(frame({ root: "worktree", path: "C:\\r\\lib" })).toBe(false);
   });
 
   test("data-model §1 row facts take a null stored repository", () => {

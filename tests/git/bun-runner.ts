@@ -820,10 +820,11 @@ export function createBunRunner(options: BunRunnerOptions) {
     return code === "EBUSY" ? "sharing-violation" : code === "EACCES" || code === "EPERM" ? "access-denied" : code === "EIO" ? "io-error" : "other-error";
   };
 
+  type DeleteRoot = "worktreeRoot" | "gitDirectory";
   // `file_delete.rs` `check_entry`: the target fact against the review fact. A link on the way, a folder, and a special file are not regular.
-  function deleteCheck(roots: Roots, names: string[], expected: FileDeleteExpected): DeleteEntryReply | null {
+  function deleteCheck(roots: Roots, root: DeleteRoot, names: string[], expected: FileDeleteExpected): DeleteEntryReply | null {
     const digest = expected.kind === "file" && expected.digest !== undefined;
-    const fact = readFileFacts(roots, digest, [{ root: "worktreeRoot", path: names }]).facts[0]!;
+    const fact = readFileFacts(roots, digest, [{ root, path: names }]).facts[0]!;
     if (fact.kind === "absent") return { result: "absent" };
     if (fact.kind === "error") return { result: "error", code: fact.code };
     if (fact.kind === "link") {
@@ -864,8 +865,8 @@ export function createBunRunner(options: BunRunnerOptions) {
   }
 
   // `file_delete.rs` folder phase: a folder through its held handle, deepest first. A folder that is not empty stays.
-  function removeFolder(roots: Roots, names: string[], path: string): DeleteFolderReply {
-    const fact = readFileFacts(roots, false, [{ root: "worktreeRoot", path: names }]).facts[0]!;
+  function removeFolder(roots: Roots, root: DeleteRoot, names: string[], path: string): DeleteFolderReply {
+    const fact = readFileFacts(roots, false, [{ root, path: names }]).facts[0]!;
     if (fact.kind === "absent") return { result: "absent" };
     if (fact.kind === "error") return { result: "error", code: fact.code };
     if (fact.kind !== "directory") return { result: "not-regular" };
@@ -2288,16 +2289,26 @@ export function createBunRunner(options: BunRunnerOptions) {
       frames.push({ type: "fileDelete", ...structuredClone(request) });
       if (inactive.has(request.operationId)) throw unknownTarget();
       // process_requests.rs (feature 012 contract Δ6): `delete-files`, or `revert-files` for `permanent`.
-      const gate = (action: string | undefined) => action === "delete-files" || (action === "revert-files" && request.mode === "permanent");
+      // `file_delete.rs` `admit` (feature 025 contract Δ6): `submodule-leftovers` with a `tree`, and no other marker with one.
+      const { tree } = request;
+      const gate = (action: string | undefined) => (tree !== undefined ? action === "submodule-leftovers" : action === "delete-files" || (action === "revert-files" && request.mode === "permanent"));
       if (![...markers.values()].some((m) => m.operationId === request.operationId && m.kind === "workbench" && gate(m.action))) throw new RunnerRefusal("INVALID_REQUEST", "fileDelete action");
       const repository = repositories.get(request.repositoryId);
       if (repository === undefined) throw unknownTarget();
-      const namesOf = (path: string) => below(repository.worktreeRoot, path) ?? invalidRequest("fileDelete path");
+      const root: DeleteRoot = tree?.root === "gitDirectory" ? "gitDirectory" : "worktreeRoot";
+      const namesOf = (path: string) => below(repository[root], path) ?? invalidRequest("fileDelete path");
       const entries = request.entries.map((e) => ({ names: namesOf(e.path), path: e.path, expected: e.expected }));
       const folders = request.folders.map((path) => ({ names: namesOf(path), path }));
       const shallowest = folders.reduce<(typeof folders)[number] | null>((top, f) => (top === null || f.names.length < top.names.length ? f : top), null);
       if (shallowest !== null && !folders.every((f) => shallowest.names.every((name, i) => f.names[i] === name))) throw new RunnerRefusal("INVALID_REQUEST", "fileDelete folders");
       const wsl = wslGits.get(repository.gitInstallationId);
+      const top = tree === undefined ? null : namesOf(tree.path);
+      if (tree !== undefined && top !== null) {
+        const allowed = root === "gitDirectory" ? top[0] === "modules" && top.length > 1 : !top.some((n) => n.toLowerCase() === ".git");
+        const inside = (names: string[], least: number) => names.length >= least && top.every((name, i) => names[i] === name);
+        const fits = wsl === undefined ? request.mode === "recycle" && "fileId" in tree.identity : request.mode === "permanent" && "distroGuid" in tree.identity;
+        if (!allowed || !fits || !entries.every((e) => inside(e.names, top.length + 1)) || !folders.every((f) => inside(f.names, top.length))) throw new RunnerRefusal("INVALID_REQUEST", "fileDelete tree");
+      }
       // :1327: a Windows Git never deletes below a WSL root.
       if (wsl === undefined && wslParts(repository.worktreeRoot) !== null) throw new RunnerRefusal("INVALID_REQUEST", "Windows Git in a WSL repository");
       // :1332: a WSL workspace has no Recycle Bin. `file_delete::MAX_PATH`: a `recycle` path of 260 or more UTF-16 units.
@@ -2311,12 +2322,12 @@ export function createBunRunner(options: BunRunnerOptions) {
         // process_requests.rs:1378: a file gives its size, `lastWrite`, and digest or `-`; a link gives its target, or an empty one.
         const tokens = [String(entries.length)];
         for (const { names, expected } of entries) {
-          tokens.push("0", String(names.length), ...names);
+          tokens.push(root === "gitDirectory" ? "1" : "0", String(names.length), ...names);
           if (expected.kind === "file") tokens.push("file", String(expected.size), BigInt(expected.lastWrite).toString(), expected.digest ?? "-");
           else tokens.push("link", expected.target ?? "");
         }
         tokens.push(String(folders.length));
-        for (const { names } of folders) tokens.push("0", String(names.length), ...names);
+        for (const { names } of folders) tokens.push(root === "gitDirectory" ? "1" : "0", String(names.length), ...names);
         const command = wslFilesCommand(wsl, request.operationId, "delete", linux, tokens);
         const ended = await walk(signal, (stopped) => wslRun(request.operationId, command, stopped, null), "fileDelete");
         // :1414: the process unlinks inside the walk, so a stop or the deadline replies `interrupted`, as a broken output does.
@@ -2325,10 +2336,17 @@ export function createBunRunner(options: BunRunnerOptions) {
       const reply = await walk(
         signal,
         (): FileDeleteReply => {
+          // `file_delete.rs` `open_tree`: the tree folder opens without a link on its way, and its identity decides before any entry.
+          if (tree !== undefined) {
+            const fact = readFileFacts(roots, false, [{ root, path: top! }]).facts[0]!;
+            const [entry, folder]: [DeleteEntryReply, DeleteFolderReply] | [null, null] =
+              fact.kind === "absent" ? [{ result: "absent" }, { result: "absent" }] : fact.kind !== "directory" ? [{ result: "not-regular" }, { result: "not-regular" }] : Bun.deepEquals(identityOfWindows(tree.path), tree.identity) ? [null, null] : [{ result: "stale" }, { result: "kept" }];
+            if (entry !== null) return { entries: entries.map(() => entry), folders: folders.map(() => folder) };
+          }
           // The checks come first. The delete runs only for the entries that passed (plan.md D7).
-          const checked = entries.map((e) => deleteCheck(roots, e.names, e.expected));
+          const checked = entries.map((e) => deleteCheck(roots, root, e.names, e.expected));
           const results: DeleteEntryReply[] = entries.map((e, i) => checked[i] ?? deleteEntry(e.path, request.mode));
-          return { entries: results, folders: folders.map((f) => removeFolder(roots, f.names, f.path)) };
+          return { entries: results, folders: folders.map((f) => removeFolder(roots, root, f.names, f.path)) };
         },
         "fileDelete",
       );

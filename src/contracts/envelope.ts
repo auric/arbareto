@@ -113,6 +113,8 @@ import {
   StallRemedy,
   SubmoduleAddPlan,
   SubmoduleAddRun,
+  SubmoduleLeftoversPlan,
+  SubmoduleLeftoversRun,
   SubmoduleInitPlan,
   SubmoduleInitRun,
   SubmoduleManageRefusal,
@@ -2628,6 +2630,7 @@ export const ReviewWorkbenchResult = z
       reviewed("submodule-sync", SubmoduleSyncPlan, "SubmoduleSyncReviewed"),
       reviewed("submodule-init", SubmoduleInitPlan, "SubmoduleInitReviewed"),
       reviewed("submodule-remove", SubmoduleRemovePlan, "SubmoduleRemoveReviewed"),
+      reviewed("submodule-leftovers", SubmoduleLeftoversPlan, "SubmoduleLeftoversReviewed"),
       reviewed("interactive-rebase", InteractiveRebasePlan, "InteractiveRebaseReviewed"),
       reviewed("remote-change", RemoteChangePlan, "RemoteChangeReviewed"),
       reviewed("remote-prune", RemotePrunePlan, "RemotePruneReviewed"),
@@ -3028,6 +3031,7 @@ const RUN_ACTIONS = [
   "submodule-sync",
   "submodule-init",
   "submodule-remove",
+  "submodule-leftovers",
   "interactive-rebase",
   ...REMOTE_ACTIONS,
   // Feature 017 contract Δ1.
@@ -3254,6 +3258,7 @@ export const RunWorkbenchResult = z
     SubmoduleRemoveRun,
     SubmoduleSyncRun,
     SubmoduleInitRun,
+    SubmoduleLeftoversRun,
     // Feature 023 data-model §8 and plan.md D8. No outcome reads the `rebase` exit code.
     z
       .strictObject({

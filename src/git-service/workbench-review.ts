@@ -58,6 +58,8 @@ export type WorkbenchContext = PublishContext & {
   stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
   // Feature 025 plan.md D4 to D6: the 004 row facts, the active fact, and the 001 FR-050 program list of the submodule rows.
   submodules: Pick<SubmoduleReviewer, "observe">;
+  // Feature 025 plan.md D7: the value that the run of `token` kept, or undefined for another repository, an unknown token, or no kept value.
+  kept(token: string): unknown;
   // Feature 025 plan.md D4: the in-process observer right before the fresh check of each Git step. Production passes none.
   submoduleManageCheckpoint?: (step: number) => Promise<void> | void;
   // Feature 023 plan.md D5: `<launch directory>/rebase-plans`. Without it, `interactive-rebase` gets SERVICE_UNAVAILABLE.
@@ -111,6 +113,8 @@ export interface WorkbenchRun {
   // Enters `reconciling` after the steps. Null: a WSL step gave no process-end fact, so the outcome stays unknown.
   reconcile(ends: readonly StepEnd[]): Promise<{ canceled: boolean } | null>;
   finish(event: OperationEvent, result: unknown): void;
+  // Feature 025 plan.md D7: keeps a value with the consumed token of this run until the workspace release.
+  keep(value: unknown): void;
   unknown(f: Failure | Stop, result: unknown): void;
   // Contract §4 "Quoting rule": the remedy command, or null for a WSL Git or no selected Git.
   remedy(template: string, values: Record<string, RemedyValue>): string | null;
@@ -167,7 +171,8 @@ const REVERT_ACTIONS = ["revert-lines", "revert-files", "revert-unstaged", ...(O
 const REVERTS: ReadonlySet<string> = new Set(REVERT_ACTIONS);
 // Feature 013 contract Δ2: `rename-file` and `stop-tracking` run no repository program either.
 // Feature 017 research.md P2: Git runs no hook for an upstream write.
-const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS, "rename-file", "stop-tracking", "set-upstream", "unset-upstream"]);
+const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS, "rename-file", "stop-tracking", "set-upstream", "unset-upstream", "submodule-leftovers"]);
+// Feature 025 contract Δ7: `submodule-leftovers` starts no Git step.
 // Feature 022 research.md R6: `git remote rename` and `git remote remove` run the `reference-transaction` hook. The other remote changes start no hook.
 const HOOKED_REMOTE_CHANGES: ReadonlySet<string> = new Set(["rename", "remove"]);
 const classOf = (p: { action: string; change?: { kind: string } }): "workbench" | "mergetool" | null => {
@@ -268,6 +273,7 @@ interface Issued {
   bound: unknown;
   issuedAt: number;
   consumed: string | null;
+  kept?: unknown;
   // The accepted run that validates the token. Until it consumes the token or ends, a second run gets its repeat answer (contract §2).
   running: string | null;
 }
@@ -314,6 +320,10 @@ export function createWorkbench(o: WorkbenchOptions) {
     ...(o.rebaseCheckpoint === undefined ? {} : { rebaseCheckpoint: o.rebaseCheckpoint }),
   };
   const tokens = new Map<string, Issued>();
+  const keptFor = (repositoryId: string) => (token: string): unknown => {
+    const e = tokens.get(token);
+    return e?.repositoryId === repositoryId ? e.kept : undefined;
+  };
 
   // Contract §2: a run that ends before the consumption releases the token. Its terminal response comes before the `finally` of `execute`.
   // The registry removes only records that sent their terminal response, so a missing record ended too.
@@ -405,7 +415,7 @@ export function createWorkbench(o: WorkbenchOptions) {
   // `payload` is the run payload. `carried` is true when it holds a carried field (feature 015 contract Δ3 "Run input").
   async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, token: string, e: Issued, payload: WorkbenchPayload, carried: boolean): Promise<void> {
     const handler = handlers.get(payload.action)!;
-    const context: WorkbenchContext = { runner: o.runner, trust: o.trust, ...sources, operationId, signal, workspace: w, installation };
+    const context: WorkbenchContext = { runner: o.runner, trust: o.trust, ...sources, kept: keptFor(w.repositoryId), operationId, signal, workspace: w, installation };
     await runMarked(o, { operationId, kind: "workbench", action: handler.started(payload), workspace: w }, context, async ({ ctx, q, refuse, resolved }) => {
       let lastDescendants = 0;
       const remedy = (template: string, values: Record<string, RemedyValue>): string | null => {
@@ -472,6 +482,7 @@ export function createWorkbench(o: WorkbenchOptions) {
           registry.apply(operationId, event, result);
           resolved();
         },
+        keep: (value) => void (e.kept = value),
         unknown(f, result) {
           registry.apply(operationId, "code" in f ? { type: "reconciliation-read-failed", code: f.code } : { type: "reconciliation-read-deadline" }, result, "code" in f ? f.code : "DEADLINE");
         },
@@ -518,7 +529,7 @@ export function createWorkbench(o: WorkbenchOptions) {
 
     // Contract Δ3 `reviewWorkbench`. A refusal issues no token.
     async review(t: ReadHistoryTarget, payload: WorkbenchPayload): Promise<ReviewOutcome> {
-      const ctx: WorkbenchContext = { runner: o.runner, trust: o.trust, ...sources, operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation };
+      const ctx: WorkbenchContext = { runner: o.runner, trust: o.trust, ...sources, kept: keptFor(t.workspace.repositoryId), operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation };
       const observed = await observeAll(ctx, payload, () => sharedListing({ trust: o.trust, listingTuple: o.listingTuple }, t));
       if (isStop(observed)) return { result: observed.stop };
       if ("code" in observed) return { result: "failed", code: observed.code };

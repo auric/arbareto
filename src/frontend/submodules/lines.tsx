@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { CopyButton } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
 import { refusalText as codedText } from "../branches/texts";
+import { RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { isObject } from "../lib/utils";
-import { manageRefusalText, S, syncChangeText, type ManageRefusal } from "./texts";
+import { leftoversRefusalText, manageRefusalText, S, syncChangeText, type ManageRefusal } from "./texts";
 
 // Feature 025 plan.md "UI states" and boards M2, M5, M6: the result and refusal lines of the Submodules group.
 
 export type StepLine = { name: string; state: string; command: string | null };
 /** One 025 line. `path` puts the line under the row of that path. Null, or a path with no row, puts it above the rows. */
-export type ManageLine = { key: string; path: string | null; text: string; refusal?: boolean; details?: readonly string[]; steps?: readonly StepLine[]; output?: string };
+export type ManageLine = { key: string; path: string | null; text: string; refusal?: boolean; details?: readonly string[]; steps?: readonly StepLine[]; output?: string; leftovers?: LeftoversTarget; action?: LineAction };
+/** The review token of the failed add that left folders, and its path (plan.md D7). */
+export type LeftoversTarget = { token: string; path: string };
+/** The button of a line. A reason makes it unavailable. */
+export type LineAction = { label: string; reason: string | null; onRun(): void };
 
 const TRUST_CODES: ReadonlySet<string> = new Set(["TRUST_REQUIRED", "TRUST_CHANGED"]);
 const resultOf = (response: BridgeResponse) => (isObject(response.result) ? response.result : {});
@@ -29,24 +34,37 @@ export function refusalLine(response: BridgeResponse, row: { path: string; name:
 
 type AddParts = { storedRepository: boolean; folder: boolean; modulesSection: boolean; indexEntry: boolean; settingsSection: boolean };
 
-/** Contract Δ5 `SubmoduleAddRun`: the line after an add. `storedRepository` is the plan folder. */
-export function addOutcome(path: string, storedRepository: string, response: BridgeResponse): ManageLine {
+const partNames = (parts: Pick<AddParts, "modulesSection" | "indexEntry" | "settingsSection">) => [parts.modulesSection ? S.partSection : null, parts.indexEntry ? S.partIndex : null, parts.settingsSection ? S.partSettings : null].filter((part) => part !== null);
+
+/** Contract Δ5 `SubmoduleAddRun`: the line after an add. `storedRepository` is the plan folder, and `token` the review token of the add. */
+export function addOutcome(path: string, storedRepository: string, response: BridgeResponse, token?: string): ManageLine {
   const r = resultOf(response);
   const key = `add:${path}`;
   const output = typeof r.outputTail === "string" ? r.outputTail : undefined;
   if (r.action !== "submodule-add" || !isObject(r.parts)) return { key, path: null, text: codedText(response, ""), output };
   if (r.added === true) return { key, path, text: S.added(path) };
   const parts = r.parts as AddParts;
-  const found = [
-    parts.storedRepository ? S.partStored(storedRepository) : null,
-    parts.folder ? S.partFolder(path) : null,
-    parts.modulesSection ? S.partSection : null,
-    parts.indexEntry ? S.partIndex : null,
-    parts.settingsSection ? S.partSettings : null,
-  ].filter((part) => part !== null);
+  const found = [parts.storedRepository ? S.partStored(storedRepository) : null, parts.folder ? S.partFolder(path) : null, ...partNames(parts)].filter((part) => part !== null);
   // Contract Δ5 note 2026-12-11: only the cancel flag of the operation sets `canceled`. A killed Git can also carry an exit code.
   const head = response.state === "failed-with-effects" && r.canceled === true ? S.addCancelled : typeof r.exitCode === "number" ? S.addFailed(path, r.exitCode) : codedText(response, "");
-  return { key, path: null, text: head, details: found.length === 0 ? undefined : [S.partsFound(found)], output };
+  return { key, path: null, text: head, details: found.length === 0 ? undefined : [S.partsFound(found)], output, ...(r.leftovers === true && token !== undefined ? { leftovers: { token, path } } : {}) };
+}
+
+/** A Remove leftovers review that gave no plan. The line keeps its button, except when no leftovers exist. */
+export function leftoversRefusal(target: LeftoversTarget, response: BridgeResponse): ManageLine {
+  const reason = response.code === "WORKBENCH_UNAVAILABLE" ? resultOf(response).reason : null;
+  return { key: `add:${target.path}`, path: null, text: leftoversRefusalText(reason, target.path) ?? refusalLine(response, null), refusal: true, ...(response.code === "UNKNOWN_TARGET" ? {} : { leftovers: target }) };
+}
+
+/** Contract Δ5 `SubmoduleLeftoversRun`: the folders that a fresh read still finds, and the parts that stay (spec FR-019). */
+export function leftoversOutcome(target: LeftoversTarget, response: BridgeResponse): ManageLine {
+  const r = resultOf(response);
+  const base = { key: `add:${target.path}`, path: null };
+  if (r.action !== "submodule-leftovers" || !Array.isArray(r.folders) || !isObject(r.parts)) return { ...base, text: codedText(response, ""), leftovers: target };
+  const stay = partNames(r.parts as AddParts);
+  const left = (r.folders as { kind: "folder" | "stored-repository"; path: string; removed: boolean }[]).filter((f) => !f.removed).map((f) => (f.kind === "folder" ? S.partFolder(f.path) : S.partStored(f.path)));
+  if (left.length > 0) return { ...base, text: S.leftoversPartly, details: [S.partsFound([...left, ...stay])], leftovers: target };
+  return { ...base, text: S.leftoversDone, ...(stay.length === 0 ? {} : { details: [S.leftoversKept(stay)] }) };
 }
 
 /** Contract Δ5 `SubmoduleRemoveRun`: Done when each step is done, else the step states and the commands of the open steps. */
@@ -91,8 +109,17 @@ export function ManageLineView({ line, row }: { line: ManageLine; row?: { output
   const [ownOpen, setOwnOpen] = useState(false);
   const open = row?.outputOpen ?? ownOpen;
   const tabIndex = row === undefined ? undefined : -1;
+  const reasonId = useId();
+  const group = useRef<HTMLDivElement>(null);
+  const { action } = line;
+  const hadAction = useRef(false);
+  // A focused button that leaves with its line action gives the focus to the line.
+  useLayoutEffect(() => {
+    if (hadAction.current && action === undefined && document.activeElement === document.body) group.current?.focus();
+    hadAction.current = action !== undefined;
+  }, [action]);
   return (
-    <div data-slot={line.refusal ? "manage-refusal" : "manage-line"} role="group" aria-label={line.path === null ? line.text : `${line.path}: ${line.text}`} className="flex flex-col gap-1 px-2 py-1">
+    <div ref={group} tabIndex={row === undefined ? -1 : undefined} data-slot={line.refusal ? "manage-refusal" : "manage-line"} role="group" aria-label={line.path === null ? line.text : `${line.path}: ${line.text}`} className="flex flex-col gap-1 px-2 py-1">
       <p className="break-words">{line.text}</p>
       {line.details?.map((detail) => (
         <p key={detail} className="break-all">
@@ -117,6 +144,20 @@ export function ManageLineView({ line, row }: { line: ManageLine; row?: { output
             </li>
           ))}
         </ul>
+      )}
+      {action === undefined ? null : (
+        <div>
+          <RunningTooltip reason={action.reason}>
+            <Button type="button" variant="outline" size="sm" tabIndex={tabIndex} disabled={action.reason !== null} focusableWhenDisabled aria-describedby={action.reason === null ? undefined : reasonId} onClick={() => action.reason === null && action.onRun()}>
+              {action.label}
+            </Button>
+          </RunningTooltip>
+          {action.reason === null ? null : (
+            <span id={reasonId} className="sr-only">
+              {action.reason}
+            </span>
+          )}
+        </div>
       )}
       {line.output === undefined ? null : (
         <div>

@@ -153,7 +153,7 @@ async function intentToAddOf(ctx: WorkbenchContext, path: Uint8Array, head: Head
 }
 
 // Contract §6 "Process fields": the physical identity of each path. `absent` names a path that the open did not find.
-async function identitiesOf(ctx: WorkbenchContext, paths: readonly string[]): Promise<{ value: (PhysicalIdentity | "absent")[] } | Refused | Failure | Stop> {
+export async function identitiesOf(ctx: WorkbenchContext, paths: readonly string[]): Promise<{ value: (PhysicalIdentity | "absent")[] } | Refused | Failure | Stop> {
   let replies;
   try {
     replies = await ctx.runner.identities(ctx.operationId, contextOf(ctx.workspace), paths, ctx.signal);

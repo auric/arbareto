@@ -48,6 +48,7 @@ const plan = (fields: Partial<RemovePlan> = {}): RemovePlan => ({
   ignored: { count: 0, paths: [] },
   programs: [],
   steps: [1, 2, 3],
+  section: true,
   ...fields,
 });
 async function confirm(p: RemovePlan) {
@@ -70,6 +71,11 @@ describe("the Remove confirmation (plan.md D4, board M4)", () => {
       "Remove the submodule from the index and from .gitmodules. Git stages both changes.",
       "Remove the submodule settings from the repository settings.",
     ]);
+  });
+
+  test("T050: a row without a settings section has no settings line", async () => {
+    await confirm(plan({ section: false }));
+    expect(text(dialog())).not.toContain("Remove the submodule settings from the repository settings.");
   });
 
   test("a row that is not checked out has no folder step", async () => {

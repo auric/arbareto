@@ -1054,7 +1054,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       refreshHistory: () => void view!.refresh(),
     });
     // Feature 005 plan.md D15 "State": the commit changes, the selected file, the parent index, and the blame.
-    const newInspection = (ended?: (viewId: string) => boolean) =>
+    const newInspection = (ended?: (viewId: string) => boolean, listAgain?: () => void) =>
       createInspection(
         {
           readCommitChanges: (target, payload, onProgress) => bridge.readCommitChanges(target, payload, onProgress),
@@ -1066,11 +1066,12 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         () => requests.target()!,
         requests.readsSettled,
         ended,
+        listAgain,
       );
     const inspection = newInspection((viewId) => {
       const now = view.getState();
       return now.openFailure === null && now.view?.viewId !== viewId;
-    });
+    }, () => void view.placeAgain());
     // Feature 015 data-model §10: one inspection per stash view.
     const stashInspections = { working: newInspection(), staged: newInspection(), untracked: newInspection() };
     // Feature 005 plan.md D15 "State": the ignore editor of the Commit view.

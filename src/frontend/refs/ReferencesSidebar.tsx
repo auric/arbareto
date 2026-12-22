@@ -239,6 +239,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onNoCommit, o
   const [card, setCard] = useState<{ key: string; instant: boolean } | null>(null);
   // Exact names only: a ref that is not valid UTF-8 pairs with nothing.
   const held = useMemo(() => (branches == null ? null : new Map(branches.filter((b) => b.kind === "local" && !b.invalidUtf8).map((b) => [b.ref, b]))), [branches]);
+  const listed = useMemo(() => (branches == null ? null : new Set(branches.map((b) => b.ref))), [branches]);
   const emptyId = (kind: Kind) => `${ids.empty}-${kind}`;
   const [query, setQuery] = useState("");
   // Null until the user changes the expansion: the default then follows the current branch of the newest result.
@@ -359,9 +360,9 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onNoCommit, o
   }
 
   const isCurrent = (row: Row) => row.kind === "branch" && row.node.entry !== undefined && refs?.current?.name === row.node.entry.name;
-  // Feature 004: a branch row without a symbolic target has the branch actions. Before the branch entries load, its inputs get the reason (T176).
+  // Feature 004: a branch row without a symbolic target has the branch actions. Before the branch entries load, and for a ref outside them, its inputs get the reason (T176).
   const branchRow = (row: Row) => onBranchAction !== undefined && (row.kind === "branch" || row.kind === "remote") && row.node.entry !== undefined && row.node.entry.symref === null;
-  const actionable = (row: Row) => branchRow(row) && branches !== null;
+  const actionable = (row: Row) => branchRow(row) && (branches === undefined || listed?.has(`${row.kind === "branch" ? "refs/heads/" : "refs/remotes/"}${row.node.entry!.name}`) === true);
   const branchAction = (row: Row, action: "menu" | "confirm" | ScopedAction, byKey = false) => {
     const element = elements.current.get(row.node.key);
     if (element !== undefined) onBranchAction!(row.node.entry!, action, element, byKey);

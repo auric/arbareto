@@ -282,8 +282,8 @@ describe("history after an own commit", () => {
     expect(list().scrollTop).toBe(100 * ROW);
   });
 
-  for (const clicks of [false, true]) test(`the open file of the selected commit, its diff, and the focus stay through the refresh of an own commit${clicks ? ", also with file clicks before the new view opens" : ""}`, async () => {
-    const t = await staged();
+  /** The listing and file answers of a commit with three files. Each listing has its own ID. */
+  function inspected() {
     const files = ["a.ts", "b.ts", "c.ts"].map((path, fileId) => ({ fileId, status: "modified", pathBytes: Buffer.from(path).toString("base64"), kind: "file" }));
     let listing = 0;
     const changes = (args: unknown[]) => {
@@ -296,6 +296,12 @@ describe("history after an own commit", () => {
       const path = Buffer.from(name, "base64").toString();
       return succeeded({ changesId, fileId, patchId: fixtureId(0x6000 + listing), facts: {}, binary: false, patch: Buffer.from(`diff --git a/${path} b/${path}\nindex 1..2 100644\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,3 @@\n a\n+n\n b\n`).toString("base64"), completeness: { state: "complete" } });
     };
+    return { changes, file, listed: () => listing };
+  }
+
+  for (const clicks of [false, true]) test(`the open file of the selected commit, its diff, and the focus stay through the refresh of an own commit${clicks ? ", also with file clicks before the new view opens" : ""}`, async () => {
+    const t = await staged();
+    const { changes, file, listed } = inspected();
     t.world.answers.readCommitChanges = changes;
     t.world.answers.readCommitFile = file;
     await t.start(COMMIT);
@@ -336,8 +342,41 @@ describe("history after an own commit", () => {
     expect(diff()).toEqual([true, "true", true, true]);
     const read = t.double.pending("readCommitFile")!;
     // The old listing ended with its view, so the read names the new listing.
-    expect(read.args[1]).toEqual({ changesId: fixtureId(0x5000 + listing), fileId: 2 });
+    expect(read.args[1]).toEqual({ changesId: fixtureId(0x5000 + listed()), fileId: 2 });
     await answer(read, file(read.args));
     expect(shown()).toEqual([true, "true", true, true]);
+  });
+
+  test("after a BUSY row read of a refresh, the list states it; a file click reads the row again and shows the file", async () => {
+    const t = await staged();
+    const { changes, file, listed } = inspected();
+    t.world.answers.readCommitChanges = changes;
+    t.world.answers.readCommitFile = file;
+    await t.start(COMMIT);
+    await view("History");
+    await click(option(oids[5]!)!);
+    await settle();
+    await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((e) => text(e) === "Changes")!);
+    const tree = () => [...document.querySelectorAll<HTMLElement>('[data-slot="changed-files"] [role="treeitem"]')];
+    const { history } = await import("./sync-fake");
+    const rows = (args: unknown[]) => history(t.world, "readHistoryRows", args as never);
+    t.world.answers.readHistoryRows = (args: unknown[]) => ((args[1] as { text: string }).text === "none" ? { requestId: "r", state: "rejected", code: "BUSY" } : rows(args));
+    t.moveHead(900);
+    await answer(t.double.pending("commit"), succeeded({ commitOid: oid(900) }));
+    await settle();
+    const failure = "Arbareto cannot continue this history list: BUSY.";
+    expect(text()).toContain(failure);
+    const before = listed();
+    await click(tree()[2]!);
+    await settle();
+    expect(listed()).toBe(before);
+    expect(text()).toContain(failure);
+    t.world.answers.readHistoryRows = rows;
+    await click(tree()[1]!);
+    await settle();
+    expect(listed()).toBe(before + 1);
+    expect(tree()[1]!.getAttribute("aria-selected")).toBe("true");
+    expect(document.querySelector("pre")?.textContent).toContain("b.ts");
+    expect(text()).not.toContain(failure);
   });
 });

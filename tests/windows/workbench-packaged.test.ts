@@ -721,8 +721,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     if (!done(value)) throw new Error(`${what} did not happen within ${MAX_WAIT_MS} ms: ${js(value)}`);
     return value;
   }
-  // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the `readBranches` entries are loaded. A current row has it also without them.
-  // Without the entries, a row menu request shows "The branches are still loading." and opens no menu (BranchActions.tsx `onRef`).
+  // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the newest `readBranches` entries hold its branch. A current row has it also without them.
+  // Without its entry, a row menu request shows a status text and opens no menu (BranchActions.tsx `onRef`).
   const rowActions = (branch: string) => `(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.getAttribute('aria-label') === ${js(localRow(branch))}); return r === undefined ? 'no row' : r.getAttribute('aria-haspopup'); })()`;
   const rowReady = (c: Cdp, branch: string) => until<string | null>(c, `the branch actions of the ${branch} row`, rowActions(branch), (v) => v === "menu");
   // Workbench.tsx `mutationReason` refuses each branch action while an operation runs or the state is blocked. Git shows a new ref before the operation ends.
@@ -1260,6 +1260,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         keys(app.pid, "Ctrl+A", "text:t082-renamed", "Enter");
         await waitGit("the rename", () => branchOid(f, "merged") === "" && branchOid(f, "t082-renamed") === f.oids.second);
         // Delete opens the confirmation with Cancel focused. Tab moves to Delete.
+        await until<(string | null)[]>(c, "the renamed branch in the new branch list", `[${rowActions("merged")}, ${rowActions("t082-renamed")}]`, ([old, renamed]) => old === "no row" && renamed === "menu");
         await actionsReady(c, "t082-renamed");
         await pageFocus(app.pid, c, localRow("t082-renamed"));
         keys(app.pid, "Delete");

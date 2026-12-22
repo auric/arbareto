@@ -84,7 +84,20 @@ const historyList = `document.querySelector('[data-history-list]')`;
 const selectedRow = `(document.querySelector('[data-history-list] [role=option][aria-selected=true]')?.dataset.rowId ?? null)`;
 const headRow = `(document.querySelector('[data-history-list] [role=option] .badge')?.closest('[role=option]')?.dataset.rowId ?? null)`;
 // The commit rows of the History list. The Working directory and Index rows have no object ID.
-const commitRows = `[...document.querySelectorAll('[data-history-list] [role=option]')].map((e) => e.dataset.rowId).filter((id) => /^[0-9a-f]{40}$/.test(id ?? ''))`;
+// The list draws only the rows near the shown part, so one pass scrolls from the top to the end. The position keeps a double row visible.
+const commitRows = `(async () => {
+  const list = ${historyList};
+  const rows = new Map();
+  const start = list.scrollTop;
+  for (let top = 0; ; top += list.clientHeight / 2) {
+    list.scrollTop = top;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    for (const e of list.querySelectorAll('[role=option]')) rows.set(e.getAttribute('aria-posinset'), e.dataset.rowId);
+    if (top + list.clientHeight >= list.scrollHeight) break;
+  }
+  list.scrollTop = start;
+  return [...rows.values()].filter((id) => /^[0-9a-f]{40}$/.test(id ?? ''));
+})()`;
 const CHIP = `document.querySelector('[data-slot=path-chip] [role=note]')`;
 const chipLabel = `(${CHIP})?.getAttribute('aria-label') ?? null`;
 // CommitChanges.tsx `rowName`: "<name>, <status word>".

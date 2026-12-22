@@ -1286,6 +1286,8 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       const s = await session("t120-stage", f.sup);
       try {
         await toCommitView(s.app.pid);
+        // The `edit` row comes with the submodule work read, after the rows of the status read. It moves the other rows.
+        await until<boolean>(s.c, "the edit row", `!!(${changesRow("edit")})`, (v) => v, ACTION_WAIT_MS);
         await focusOn(s.c, `document.querySelector('[data-file-tree=changes] [role=treeitem]')`, "the first Changes row");
         await press(s.c, "Home");
         for (let i = 0; i < 8 && !(await s.c.evaluate<boolean>(`document.activeElement === (${changesRow("sub")})`)); i++) await press(s.c, "ArrowDown");

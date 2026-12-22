@@ -47,13 +47,19 @@ const button = (host: ParentNode, name: string) => [...host.querySelectorAll<HTM
 
 async function mount(options: FakeOptions) {
   const fake = createFake(options);
-  const view = createHistoryView(fake.bridge, TARGET);
+  // `setHead`: the head of the next views.
+  let head: object | null = null;
+  const openHistory: typeof fake.bridge.openHistory = async (...args) => {
+    const response = await fake.bridge.openHistory(...args);
+    return head === null ? response : { ...response, result: { ...(response.result as object), head } };
+  };
+  const view = createHistoryView({ ...fake.bridge, openHistory }, TARGET);
   const scopes: string[] = [];
   const host = await show(<HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={(scope) => void scopes.push(scope)} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
-  return { fake, view, host, list, scopes };
+  return { fake, view, host, list, scopes, setHead: (next: object) => void (head = next) };
 }
 async function run(step: () => Promise<unknown> | unknown) {
   await act(async () => void (await step()));
@@ -147,6 +153,119 @@ describe("contract Δ8: References changed", () => {
     // happy-dom reports no resize, so a store selection of the same row renders the list.
     await run(() => view.select(oid(105), 105, "full", false, "store"));
     expect(list.scrollTop).toBe(100 * 22);
+  });
+
+  describe("the kept scroll offset", () => {
+    const scrollTo = async (list: HTMLElement, top: number) => {
+      await act(async () => {
+        list.scrollTop = top;
+        list.dispatchEvent(new Event("scroll"));
+      });
+      await settle();
+      expect(list.scrollTop).toBe(top);
+    };
+    const away = async (options: Partial<FakeOptions> = {}) => {
+      const m = await mount({ total: 1_000, ...options });
+      await run(() => m.view.select(oid(3), 3));
+      await scrollTo(m.list, 500 * 22);
+      return m;
+    };
+    const hide = (list: HTMLElement) => Object.defineProperty(list, "clientHeight", { configurable: true, value: 0 });
+    const unhide = (list: HTMLElement) => delete (list as unknown as Record<string, unknown>).clientHeight;
+    const shownRow = (host: HTMLElement) => host.querySelector('[role="option"][aria-selected="true"]')?.getAttribute("data-row-id") ?? null;
+
+    test("Back from Blame shows the selected row after a refresh of the hidden list", async () => {
+      const { view, list, host } = await away();
+      hide(list);
+      await run(() => view.refresh());
+      unhide(list);
+      await run(() => view.revealSelection());
+      expect(shownRow(host)).toBe(oid(3));
+    });
+
+    test("Back from Blame during a refresh shows the selected row", async () => {
+      const { view, list, host } = await away();
+      hide(list);
+      await act(async () => {
+        const refreshed = view.refresh();
+        unhide(list);
+        view.revealSelection();
+        await refreshed;
+      });
+      await settle();
+      expect(shownRow(host)).toBe(oid(3));
+    });
+
+    test("Go to the selected commit shows its row during a refresh, and while the list is hidden", async () => {
+      const { view, list, host } = await away();
+      await act(async () => void (await Promise.all([view.refresh(), view.goToOid(oid(3))])));
+      await settle();
+      expect(shownRow(host)).toBe(oid(3));
+      await scrollTo(list, 500 * 22);
+      hide(list);
+      await run(() => view.refresh());
+      await run(() => view.goToOid(oid(3)));
+      unhide(list);
+      // happy-dom reports no resize, so a store selection of the same row renders the list.
+      await run(() => view.select(oid(3), 3, "full", false, "store"));
+      expect(shownRow(host)).toBe(oid(3));
+    });
+
+    test("scope current: the offset stays on the same branch, and another branch starts at the top", async () => {
+      const head = { state: "branch" as const, target: "refs/heads/main", oid: oid(0) };
+      const m = await mount({ total: 1_000, head });
+      await run(() => m.view.setScope("current"));
+      await scrollTo(m.list, 500 * 22);
+      await run(() => m.view.refresh());
+      expect(m.list.scrollTop).toBe(500 * 22);
+      m.setHead({ ...head, target: "refs/heads/topic" });
+      await run(() => m.view.refresh());
+      expect(m.list.scrollTop).toBe(0);
+    });
+
+    // 019 T051.
+    for (const key of ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Enter"])
+      test(`${key} before the rows of a refresh arrive moves no selection`, async () => {
+        const options: FakeOptions = { total: 1_000, hold: { load: false } };
+        const { view, fake, list } = await mount(options);
+        await run(() => view.select(oid(500), 500));
+        await act(async () => list.focus());
+        const press = (name: string) => act(async () => void list.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })));
+        options.hold!.load = true;
+        await act(async () => {
+          void view.refresh();
+        });
+        await press(key);
+        expect(view.getState().selection?.id).toBe(oid(500));
+        await settle();
+        // The view is open, and its load up to the selected commit still runs.
+        await press(key);
+        expect(view.getState().selection?.id).toBe(oid(500));
+        await run(() => fake.release());
+        expect(view.getState().selection?.id).toBe(oid(500));
+        await press("ArrowDown");
+        await settle();
+        expect(view.getState().selection?.id).toBe(oid(501));
+      });
+
+    test("scope all: the offset stays after a branch switch", async () => {
+      const m = await mount({ total: 1_000 });
+      await scrollTo(m.list, 500 * 22);
+      m.setHead({ state: "branch", target: "refs/heads/topic", oid: oid(0) });
+      await run(() => m.view.refresh());
+      expect(m.list.scrollTop).toBe(500 * 22);
+    });
+
+    test("another filter, another scope, and another repository start at the top", async () => {
+      const m = await mount({ total: 1_000 });
+      const filters: (() => Promise<unknown>)[] = [() => Promise.all([m.view.refresh(), m.view.search("Commit", "filter")]), () => m.view.setScope("current"), () => m.view.open("all", false)];
+      for (const change of filters) {
+        await scrollTo(m.list, 500 * 22);
+        await run(change);
+        expect(m.list.scrollTop).toBe(0);
+        await run(() => m.view.clearSearch());
+      }
+    });
   });
 
   test("Refresh without the selected commit selects the checkout commit", async () => {

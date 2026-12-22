@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, mountWorkbench, oid, settle, succeeded, text, unmountAll } from "./sync-fake";
+import { answer, button, click, createWorld, menuItem, mountWorkbench, oid, settle, succeeded, text, unmountAll } from "./sync-fake";
 import { commitReviewed, fixtureId } from "./bridge-contract";
 
 // tasks.md T057 (feature 003). Spec FR-013, FR-019, FR-020, FR-040. Contract Δ8.
@@ -193,4 +193,122 @@ describe("history after an own commit", () => {
       expect(t.double.count("openHistory")).toBe(t.opens);
     });
   }
+
+  const selected = () => [...document.querySelectorAll<HTMLElement>('section[aria-label="History"] [role="option"][aria-selected="true"]')].map((o) => o.dataset.rowId!);
+  async function amend(t: Awaited<ReturnType<typeof staged>>) {
+    const reviewed = succeeded({ ...commitReviewed(fixtureId(0x107)), amend: { headOid: oids[0]!, message: "Old text", upstream: null, rewritesUpstream: false } });
+    await click([...document.querySelectorAll<HTMLElement>('input[type="checkbox"]')].find((b) => text((b.closest("label") ?? b.parentElement)!).includes("Amend"))!);
+    await answer(t.double.pending("reviewCommit"), reviewed);
+    await click(button(COMMIT));
+    await answer(t.double.pending("reviewCommit"), reviewed);
+    expect((t.double.pending("commit")!.args[1] as { amend?: boolean }).amend).toBe(true);
+    t.world.oids = t.world.oids.slice(1);
+    t.moveHead(900);
+  }
+  const loads = (t: Awaited<ReturnType<typeof staged>>) => t.double.calls.filter((c) => c.operation === "loadHistory").map((c) => (c.args[1] as { need: unknown }).need);
+
+  test("Amend with the old HEAD commit selected selects the new commit and never asks for the old one", async () => {
+    const t = await staged(() => click(option(oids[0]!)!));
+    const before = loads(t).length;
+    await amend(t);
+    await answer(t.double.pending("commit"), succeeded({ commitOid: oid(900) }));
+    await settle();
+    await view("History");
+    expect(t.double.count("openHistory")).toBe(t.opens + 1);
+    expect(selected()).toEqual([oid(900)]);
+    expect(loads(t).slice(before)).toContainEqual({ oid: oid(900) });
+    expect(loads(t).slice(before)).not.toContainEqual({ oid: oids[0]! });
+    expect(option(oids[0]!)).toBeNull();
+    expect(text()).not.toContain(REFS_CHANGED);
+  });
+
+  test("Amend with another commit selected keeps that commit", async () => {
+    const t = await staged(() => click(option(oids[2]!)!));
+    await amend(t);
+    await answer(t.double.pending("commit"), succeeded({ commitOid: oid(900) }));
+    await settle();
+    await view("History");
+    expect(selected()).toEqual([oids[2]!]);
+  });
+
+  for (const kind of ["fixup", "squash"] as const)
+    test(`a ${kind} commit shows the new top row and keeps the selected target`, async () => {
+      const t = await staged(async () => {
+        await click(option(oids[2]!)!);
+        await act(async () => void option(oids[2]!)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })));
+        await settle();
+        await settle();
+        await click(menuItem(kind === "fixup" ? "Create fixup commit" : "Create squash commit"));
+      });
+      await t.start(COMMIT);
+      expect((t.double.pending("commit")!.args[1] as { options?: unknown }).options).toEqual({ fixup: { kind, oid: oids[2]! } });
+      t.moveHead(900);
+      await answer(t.double.pending("commit"), succeeded({ commitOid: oid(900) }));
+      await settle();
+      await view("History");
+      expect(t.double.count("openHistory")).toBe(t.opens + 1);
+      expect(selected()).toEqual([oids[2]!]);
+      expect(option(oid(900))).not.toBeNull();
+      expect(text()).not.toContain(REFS_CHANGED);
+    });
+
+  for (const [state, code] of [["completed-with-effects", "COMPLETED_WITH_EFFECTS"], ["failed-with-effects", "FAILED_WITH_EFFECTS"], ["unknown", "STATE_UNKNOWN"]] as const)
+    test(`a ${state} commit opens one new view and keeps the selected row`, async () => {
+      const t = await staged(() => click(option(oids[2]!)!));
+      await t.start(COMMIT);
+      t.moveHead(900);
+      await answer(t.double.pending("commit"), { requestId: "r", operationId: fixtureId(0x212), state, code, result: {} });
+      await settle();
+      await view("History");
+      expect(t.double.count("openHistory")).toBe(t.opens + 1);
+      expect(selected()).toEqual([oids[2]!]);
+      expect(text()).not.toContain(REFS_CHANGED);
+    });
+
+  test("the open file of the selected commit, its diff, and the focus stay through the refresh of an own commit", async () => {
+    const t = await staged();
+    const files = ["a.ts", "b.ts", "c.ts"].map((path, fileId) => ({ fileId, status: "modified", pathBytes: Buffer.from(path).toString("base64"), kind: "file" }));
+    let listing = 0;
+    const changes = (args: unknown[]) => {
+      const { viewId, oid: of } = args[1] as { viewId: string; oid: string };
+      return succeeded({ changesId: fixtureId(0x5000 + ++listing), viewId, oid: of, parents: [oid(7)], base: { kind: "parent", index: 0, oid: oid(7) }, files, completeness: { state: "complete" } });
+    };
+    const file = (args: unknown[]) => {
+      const { changesId, fileId } = args[1] as { changesId: string; fileId: number };
+      const name = files[fileId]!.pathBytes;
+      const path = Buffer.from(name, "base64").toString();
+      return succeeded({ changesId, fileId, patchId: fixtureId(0x6000 + listing), facts: {}, binary: false, patch: Buffer.from(`diff --git a/${path} b/${path}\nindex 1..2 100644\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,3 @@\n a\n+n\n b\n`).toString("base64"), completeness: { state: "complete" } });
+    };
+    t.world.answers.readCommitChanges = changes;
+    t.world.answers.readCommitFile = file;
+    await t.start(COMMIT);
+    await view("History");
+    await click(option(oids[5]!)!);
+    await settle();
+    // The narrow window shows the details in tabs.
+    await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((e) => text(e) === "Changes")!);
+    const tree = () => [...document.querySelectorAll<HTMLElement>('[data-slot="changed-files"] [role="treeitem"]')];
+    await click(tree()[2]!);
+    await settle();
+    const row = tree()[2]!;
+    await act(async () => row.focus());
+    const shown = () => [row.isConnected, row.getAttribute("aria-selected"), document.activeElement === row, document.querySelector("pre")?.textContent?.includes("c.ts")];
+    expect(shown()).toEqual([true, "true", true, true]);
+    for (const operation of ["openHistory", "readCommitChanges", "readCommitFile"]) t.world.answers[operation] = undefined;
+    t.moveHead(900);
+    await answer(t.double.pending("commit"), succeeded({ commitOid: oid(900) }));
+    expect(shown()).toEqual([true, "true", true, true]);
+    const { history } = await import("./sync-fake");
+    await answer(t.double.pending("openHistory"), history(t.world, "openHistory", [null, { scope: "all" }]));
+    await settle();
+    expect(shown()).toEqual([true, "true", true, true]);
+    const changed = t.double.pending("readCommitChanges")!;
+    await answer(changed, changes(changed.args));
+    expect(shown()).toEqual([true, "true", true, true]);
+    const read = t.double.pending("readCommitFile")!;
+    // The old listing ended with its view, so the read names the new listing.
+    expect(read.args[1]).toEqual({ changesId: fixtureId(0x5000 + listing), fileId: 2 });
+    await answer(read, file(read.args));
+    expect(shown()).toEqual([true, "true", true, true]);
+  });
 });

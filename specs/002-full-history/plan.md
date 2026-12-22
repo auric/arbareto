@@ -148,7 +148,7 @@ Each phase writes its tests first. P0.2, P0.3, and P0.4 are the riskiest proofs 
 - `searchHistory {viewId, text}` runs the literal, case-folding search under the `search` policy and merges the matches.
 - `closeHistory {viewId}` frees the view.
 - `readRefs` adds `refs/stash` and `refsDigest`.
-- A ref change gives a notice, never a stale view. Contract Δ8 lists the stale conditions. Orchestrator default 2026-12-22: a commit run that ends `succeeded`, `completed-with-effects`, `failed-with-effects`, or `unknown` opens a new view without the notice (spec FR-005). A Refresh keeps the scroll offset. An offset above 0 moves with the selected row, and the offset 0 stays.
+- A ref change gives a notice, never a stale view. Contract Δ8 lists the stale conditions. Orchestrator default 2026-12-22: a commit run that ends `succeeded`, `completed-with-effects`, `failed-with-effects`, or `unknown` opens a new view without the notice (spec FR-005). A Refresh of the same list (spec FR-008) keeps the scroll offset. An offset above 0 moves with the selected row, and the offset 0 stays. The shown file listing and diff stay until the new view has read them, because the listing ID ends with its view.
 - New codes: `HISTORY_CHANGED`, `UNSUPPORTED_FILTER_TEXT`, `SEARCH_UNSUPPORTED`.
 
 ### D2 Service process model: load steps, never pause

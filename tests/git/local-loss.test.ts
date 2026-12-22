@@ -339,7 +339,8 @@ caseTest("T035", "010 FR-044: each reason that refuses Skip or Abort of a stop t
         token = review.result?.syncReviewToken ?? token;
       }
       got[name] = answers;
-      ran[name] = token === undefined ? "none" : (await service.response(sendSync(service, r, token))).state;
+      // The default wait is the deadline of a read. This run can write 20,100 files.
+      ran[name] = token === undefined ? "none" : (await service.response(sendSync(service, r, token), 120_000)).state;
     });
   }
   expect(got).toEqual(Object.fromEntries(Object.entries(EXITS).map(([name, { answers }]) => [name, answers])));
@@ -395,16 +396,17 @@ caseTest("T035", "017 contract Δ4: above the path limit, Skip and Abort say tha
 }, TIMEOUT_MS);
 
 // Git matches only ASCII letters in any case, and the file system also matches other letters. So Git lists nothing below `ä` for the path `Ä`.
-// `gone`: the stopped commit deletes the file `Ä`. `folder`: it makes `Ä` a folder. The Abort of a revert writes the state before the revert, so its commit goes the other way.
-async function letterOf(h: GitHost, letter: "gone" | "folder", stop: string, action: "skip" | "abort", local: "none" | "ignored" | "repository"): Promise<string> {
+// `gone`: the stopped commit deletes the file `Ä`. `folder`: it makes `Ä` a folder. `short`: as `gone`, for a file whose name is the short name of the folder of the user. The Abort of a revert writes the state before the revert, so its commit goes the other way.
+async function letterOf(h: GitHost, letter: "gone" | "folder" | "short", stop: string, action: "skip" | "abort", local: "none" | "ignored" | "repository"): Promise<string> {
   const repo = `${h.root}/letter-${++copies}`;
+  const [name, twin] = letter === "short" ? ["LONGNA~1", "longname folder"] : ["Ä", "ä"];
   gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
   for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, repo, ["config", key, value]);
   h.write(`${repo}/.git/info/exclude`, "*.log\ninner/\n");
   const git = (...args: string[]) => void gitRun(h, repo, args);
   const commit = (text: string) => (h.write(`${repo}/f.txt`, text), git("add", "-A"), git("commit", "-q", "-m", text.trim()));
-  const file = () => (rmSync(native(`${repo}/Ä`), { recursive: true, force: true }), h.write(`${repo}/Ä`, "a\n"));
-  const other = () => (rmSync(native(`${repo}/Ä`), { recursive: true, force: true }), letter === "folder" && (mkdirSync(native(`${repo}/Ä`)), h.write(`${repo}/Ä/x.txt`, "x\n")));
+  const file = () => (rmSync(native(`${repo}/${name}`), { recursive: true, force: true }), h.write(`${repo}/${name}`, "a\n"));
+  const other = () => (rmSync(native(`${repo}/${name}`), { recursive: true, force: true }), letter === "folder" && (mkdirSync(native(`${repo}/${name}`)), h.write(`${repo}/${name}/x.txt`, "x\n")));
   const [before, after] = stop === "revert" ? [other, file] : [file, other];
   mkdirSync(native(`${repo}/Ü`));
   h.write(`${repo}/Ü/ö.txt`, "o\n");
@@ -423,13 +425,13 @@ async function letterOf(h: GitHost, letter: "gone" | "folder", stop: string, act
   commit("m\n");
   for (const args of STOPS[stop]!.stop) gitRun(h, repo, args, { allowExit: [0, 1], env: INTEGRATE_ENV });
   expect(unmergedPaths(h, repo)).toEqual(["f.txt"]);
-  const mine = `${repo}/ä/${local === "repository" ? "inner/mine.txt" : "mine.log"}`;
+  const mine = `${repo}/${twin}/${local === "repository" ? "inner/mine.txt" : "mine.log"}`;
   if (local !== "none") {
-    if (existsSync(native(`${repo}/Ä`))) {
-      renameSync(native(`${repo}/Ä`), native(`${repo}/tmp`));
-      renameSync(native(`${repo}/tmp`), native(`${repo}/ä`));
-    } else mkdirSync(native(`${repo}/ä`));
-    if (local === "repository") gitRun(h, repo, ["init", "-q", "ä/inner"]);
+    if (existsSync(native(`${repo}/${name}`))) {
+      renameSync(native(`${repo}/${name}`), native(`${repo}/tmp`));
+      renameSync(native(`${repo}/tmp`), native(`${repo}/${twin}`));
+    } else mkdirSync(native(`${repo}/${twin}`));
+    if (local === "repository") gitRun(h, repo, ["init", "-q", `${twin}/inner`]);
     h.write(mine, "mine\n");
   }
   let said = "";
@@ -443,11 +445,15 @@ async function letterOf(h: GitHost, letter: "gone" | "folder", stop: string, act
   return local === "none" ? said : `${said}, ${h.read(mine)?.toString() === "mine\n" ? "kept" : "LOST"}`;
 }
 
-for (const letter of ["gone", "folder"] as const) {
-  caseTest("T035", `010 FR-044: Skip and Abort ask when a folder in the way differs in the case of a letter that is not ASCII: ${letter}`, SHELL, async () => {
+for (const letter of ["gone", "folder", "short"] as const) {
+  caseTest("T035", `010 FR-044: Skip and Abort ask when a folder in the way has the name under another spelling: ${letter}`, SHELL, async () => {
     const h = hostFor("letters");
+    if (letter === "short") {
+      mkdirSync(native(`${h.root}/longname folder`));
+      if (!existsSync(native(`${h.root}/LONGNA~1`))) return console.log("SKIP: this drive makes no short names");
+    }
     // Without a folder at the path, the other names that are not ASCII give no warning. Git does not tell the spelling of a folder that it tracks, so that folder always asks.
-    const want = { none: letter === "gone" ? "succeeded" : "succeeded, unchecked", ignored: "succeeded, unchecked, LOST", repository: "succeeded, unchecked, LOST" };
+    const want = { none: letter === "folder" ? "succeeded, unchecked" : "succeeded", ignored: "succeeded, unchecked, LOST", repository: "succeeded, unchecked, LOST" };
     for (const [stop, action] of [["pick of several", "skip"], ["pick of several", "abort"], ["rebase", "skip"], ["merge", "abort"], ["revert", "abort"]] as const) {
       const at = { stop, action };
       expect({ ...at, none: await letterOf(h, letter, stop, action, "none"), ignored: await letterOf(h, letter, stop, action, "ignored"), repository: await letterOf(h, letter, stop, action, "repository") }).toEqual({ ...at, ...want });

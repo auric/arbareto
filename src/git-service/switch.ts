@@ -274,7 +274,7 @@ interface Replaced {
   untracked: { paths: string[]; more: number } | null;
   // Git deletes the folder of a submodule, or of a nested repository in an ignored folder, with its local changes.
   repositories: { paths: string[]; more: number } | null;
-  // The file system has a folder at the path, and Git lists no file there that it does not track. The name has a letter that is not ASCII, which Git matches only in its own case, so the folder can hold such files under another spelling.
+  // The file system has a folder at the path, and Git lists no file there that it does not track. The name has a letter that is not ASCII, which Git matches only in its own case, or the `~` of a short name of Windows, so the folder can hold such files under another spelling.
   undecided: boolean;
 }
 
@@ -328,7 +328,7 @@ async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: R
     }));
   if (end !== null) return end;
   // Paths are byte strings.
-  const undecided = folders.some((path) => !held.has(path) && /[\x80-\xff]/.test(path));
+  const undecided = folders.some((path) => !held.has(path) && /[~\x80-\xff]/.test(path));
   const replaced = new Set(files);
   const blocked = c.paths.filter((path) => replaced.has(path) || held.has(path));
   let untracked: Replaced["untracked"] = null;

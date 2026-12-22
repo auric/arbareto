@@ -3308,10 +3308,6 @@ impl ProcessRequests {
         } else {
             self.target(&mut state, ids, kind, operation_id)?
         };
-        // Feature 023 T056: `hold` checks only a Windows folder. The WSL plan route opens with T044.
-        if plan_id.is_some() && target.wsl.is_some() {
-            return Err(INVALID);
-        }
         // Feature 005 contract Δ6: the `ignorePreview` context admits only the fixed shadow arrays (plan.md D9, D14).
         if kind == Kind::IgnorePreview && !shadow::fits(&arguments, target.wsl.is_none()) {
             return Err(INVALID);
@@ -3479,8 +3475,9 @@ impl ProcessRequests {
                 }
                 let held = plan_id.as_deref().map(|id| {
                     let git_directory = target.git_directory.as_deref().ok_or(INVALID)?;
-                    rebase_plan::hold(&me.config.launch_directory, id, git_directory, &stop.flag)
-                        .ok_or(INVALID)
+                    let launch = &me.config.launch_directory;
+                    let program = target.wsl.is_none();
+                    rebase_plan::hold(launch, id, git_directory, program, &stop.flag).ok_or(INVALID)
                 });
                 let plan = match held.transpose() {
                     Ok(plan) => plan,
@@ -14827,9 +14824,9 @@ pub(crate) mod tests {
         assert_eq!(harness.exit(&call, WAIT).expect("control").1["exitCode"], 0);
     }
 
-    /// Feature 023 T056: a WSL repository takes no plan of the Windows side.
+    /// Feature 023 plan.md D11: the Windows record must name the WSL repository, and the wrapper gets only the plan ID. No program goes to the Windows side.
     #[test]
-    fn a_wsl_rebase_run_is_refused_and_starts_nothing() {
+    fn a_wsl_rebase_run_needs_the_record_of_its_repository_and_sends_the_plan_id() {
         let wsl = wsl_harness(true);
         let (git, repository) = wsl_repository(&wsl);
         let (operation, id, call) = (uuid(), uuid(), uuid());
@@ -14845,13 +14842,48 @@ pub(crate) mod tests {
             }),
         );
         let before = wsl.host.commands().len();
-        wsl.harness.send(json!({
-            "type": "run", "callId": call, "operationId": operation, "contextKind": "registeredOperation",
-            "gitInstallationId": git, "repositoryId": repository, "arguments": ["--no-lazy-fetch", "rebase", "--continue"],
-            "environmentPolicy": "rebase", "planId": id, "limits": network_limits(30_000, 60_000),
-        }));
-        assert_eq!(wsl.harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        let send = |call: &str, plan: &str| {
+            wsl.harness.send(json!({
+                "type": "run", "callId": call, "operationId": operation, "contextKind": "registeredOperation",
+                "gitInstallationId": git, "repositoryId": repository, "arguments": ["--no-lazy-fetch", "rebase", "--continue"],
+                "environmentPolicy": "rebase", "planId": plan, "limits": network_limits(30_000, 60_000),
+            }));
+        };
+        let foreign = uuid();
+        write_plan(
+            &launch,
+            &foreign,
+            r"\\wsl.localhost\Ubuntu\home\u\other\.git",
+        );
+        for plan in [foreign, uuid()] {
+            let call = uuid();
+            send(&call, &plan);
+            assert_eq!(wsl.harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        }
         assert_eq!(wsl.host.commands().len(), before);
+        send(&call, &id);
+        // `ScriptHost` records the command and starts nothing.
+        assert_eq!(
+            wsl.harness.reply(&call),
+            refused(&call, "PROCESS_OWNERSHIP_FAILED")
+        );
+        let sent = wsl.host.commands().last().expect("rebase").clone();
+        let at = sent
+            .arguments
+            .iter()
+            .position(|argument| *argument == id)
+            .expect("the plan ID");
+        assert!(sent.arguments[..at].contains(&"rebase".to_string()));
+        assert_eq!(sent.arguments[at + 2..at + 4], ["--no-lazy-fetch", "-C"]);
+        assert_eq!(sent.arguments[at + 5..], ["rebase", "--continue"]);
+        assert!(
+            !launch
+                .join("rebase-plans")
+                .join(&id)
+                .join("editor.sh")
+                .exists(),
+            "no program on the Windows side"
+        );
     }
 
     /// Feature 023 contract Δ6: the plan modes send the plan ID and the files. The shell adds `editor.sh` first.
@@ -14880,8 +14912,8 @@ pub(crate) mod tests {
             (
                 write(json!([file("id", b"a\0\n"), file(&message, b"")])),
                 std::mem::take(&mut stdin),
-                "Swritten\0",
-                json!({ "kind": "written" }),
+                "Swritten\014\0/home/u/\u{457} x/y",
+                json!({ "kind": "written", "folder": "/home/u/\u{457} x/y" }),
             ),
             (
                 json!({ "mode": "rebasePlanRemove", "planId": id }),

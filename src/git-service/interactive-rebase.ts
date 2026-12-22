@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { OperationEvent } from "../contracts/outcome";
+import { linuxPathOf } from "../contracts/wsl-route";
 import { countsOf, commandsOf, reviewRule, todoText } from "../contracts/rebase-todo";
 import type { RANGE_REFUSALS, RebaseRange } from "../contracts/envelope";
 import { COMMIT_MESSAGE_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, INTERACTIVE_REBASE_COMMITS, REBASE_PLAN_BYTES, REBASE_RANGE_BYTES, REBASE_STATE_LINE_BYTES } from "../contracts/limits";
@@ -21,8 +22,9 @@ import { encodedBytes } from "./read-steps";
 import { revCount } from "./ref-facts";
 import { observe } from "./sync-integrate";
 import { gitPathOf, readOut, refKey, refText, trackedChanges } from "./sync-review";
-import { missingMessages, noteReword, readBounded, rebaseFacts, removePlan, runningPlans, settleOffers } from "./rebase-state";
+import { missingMessages, noteReword, openOffers, readBounded, rebaseFacts, removePlan, runningPlans, settleOffers, sweepPlans, WSL_FOLDER } from "./rebase-state";
 import { killed, registerWorkbenchAction, type PayloadOf, type StepEnd, type WorkbenchContext } from "./workbench-review";
+import { wslWritePlan } from "./wsl-files";
 import { autosquashNamesArgs, rangeAncestorArgs, rangeCountArgs, rangeLogArgs, unpublishedArgs } from "./workbench-commands";
 
 type RangeRefusal = (typeof RANGE_REFUSALS)[number];
@@ -235,8 +237,11 @@ export function planFiles(planId: string, rebaseDir: string, bound: RebaseBound)
   return files;
 }
 
-// Null: every file is written. 001 contract §9: a failed file step gives GIT_FAILED.
-async function writePlan(folder: string, files: Map<string, Uint8Array>, meta: Record<string, unknown>): Promise<Failure | null> {
+// Gives the folder of the program. 001 contract §9: a failed file step gives GIT_FAILED.
+// Plan.md D11: the files of a WSL plan go into the distro. Its Windows record holds `meta.json`, the row of each message without its text, and the notes of the service.
+async function writePlan(ctx: WorkbenchContext, plans: string, planId: string, files: Map<string, Uint8Array>, meta: Record<string, unknown>): Promise<Fact<string>> {
+  const folder = join(plans, planId);
+  const wsl = ctx.workspace.wsl !== undefined;
   const record = new TextEncoder().encode(JSON.stringify(meta));
   if ([...files.values()].reduce((sum, bytes) => sum + bytes.length, record.length) > REBASE_PLAN_BYTES) return { code: "INVALID_REQUEST" };
   const write = (name: string, bytes: Uint8Array) => writeFile(join(folder, name), bytes, { flag: "wx" });
@@ -245,10 +250,15 @@ async function writePlan(folder: string, files: Map<string, Uint8Array>, meta: R
     // First: its `servicePid` keeps the plan from the start sweep of another application process.
     await write("meta.json", record);
     for (const child of ["commands", "messages"]) await mkdir(join(folder, child));
-    for (const [name, bytes] of files) await write(name, bytes);
-    // See `openOffers`.
-    await write("offered", new Uint8Array());
-    return null;
+    for (const [name, bytes] of files) {
+      if (!wsl) await write(name, bytes);
+      else if (name.startsWith("messages/")) await write(name, new Uint8Array());
+    }
+    const program = wsl ? await wslWritePlan(ctx, planId, files) : { value: folder };
+    if (!("value" in program)) return program;
+    if (wsl) await write(WSL_FOLDER, new TextEncoder().encode(program.value));
+    const opened = await openOffers(plans, planId, null, wsl ? program.value : undefined);
+    return "value" in opened ? program : opened;
   } catch {
     return { code: "GIT_FAILED" };
   }
@@ -256,8 +266,7 @@ async function writePlan(folder: string, files: Map<string, Uint8Array>, meta: R
 
 registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
   async observe(ctx, p, common) {
-    // Plan.md D11: the WSL plan route is an open task (T043, T044).
-    if (ctx.rebasePlans === undefined || ctx.workspace.wsl !== undefined) return { refused: "SERVICE_UNAVAILABLE" };
+    if (ctx.rebasePlans === undefined) return { refused: "SERVICE_UNAVAILABLE" };
     const range = await rangeFacts(ctx, common.listing.entries, p.base);
     if (!("value" in range)) {
       const reason = (range as { reason?: string }).reason;
@@ -277,7 +286,6 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     const { ctx, q } = r;
     const plans = ctx.rebasePlans!;
     const planId = crypto.randomUUID();
-    const folder = join(plans, planId);
     const notStarted = async (f: Failure | Stop) => {
       // `reconcile` gives null only for a stopped step, and this path passes none.
       const settled = (await r.reconcile([]))!;
@@ -287,16 +295,19 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     };
     const rebaseDir = await gitPathOf(ctx, "rebase-merge");
     if (!("value" in rebaseDir)) return notStarted(rebaseDir);
-    const meta = { planId, gitDirectory: ctx.workspace.gitDirectory, branch: bound.head.branch, base: bound.base, oldTip: bound.head.oid, rows: bound.rows, rebaseMerges: bound.rebaseMerges, wsl: null, servicePid: process.pid, created: new Date().toISOString() };
-    const unwritten = await writePlan(folder, planFiles(planId, rebaseDir.value, bound), meta);
-    if (unwritten !== null) return void (await removePlan(plans, planId), await notStarted(unwritten));
-    await ctx.rebaseCheckpoint?.("before-git");
-    runningPlans.add(planId);
+    const wsl = ctx.workspace.wsl;
+    if (wsl !== undefined) await sweepPlans(plans, q);
+    const dir = wsl === undefined ? rebaseDir.value : linuxPathOf(rebaseDir.value);
+    if (dir === null) return notStarted({ code: "MALFORMED_GIT_OUTPUT" });
+    const meta = { planId, gitDirectory: ctx.workspace.gitDirectory, branch: bound.head.branch, base: bound.base, oldTip: bound.head.oid, rows: bound.rows, rebaseMerges: bound.rebaseMerges, wsl: wsl === undefined ? null : wsl.distro, servicePid: process.pid, created: new Date().toISOString() };
+    const program = await writePlan(ctx, plans, planId, planFiles(planId, dir, bound), meta);
+    if (!("value" in program)) return void (await removePlan(plans, planId, q), await notStarted(program));
     try {
+      await ctx.rebaseCheckpoint?.("before-git");
       const end = await r.step(rebaseArgs(bound.base, bound.rebaseMerges), "interactive-rebase", { rebasePlan: planId });
       const reconciled = await r.reconcile([end]);
       if (reconciled === null) return r.unknown({ code: "GIT_FAILED" }, { action: ACTION });
-      const decided = await startOutcome(q, plans, planId, bound, end, reconciled.canceled);
+      const decided = await startOutcome(q, plans, planId, program.value, bound, end, reconciled.canceled);
       if ("unknown" in decided) return r.unknown(decided.unknown, { action: ACTION });
       r.finish(decided.event, decided.result);
     } finally {
@@ -308,7 +319,7 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
 type Decided = { event: OperationEvent; result: Record<string, unknown> & { outcome?: string } } | { unknown: Failure | Stop; result: { outcome?: string } };
 
 // Plan.md D8 Start table. The first row that matches decides. No row reads the `rebase` exit code.
-async function startOutcome(q: WorkbenchContext, plans: string, planId: string, bound: RebaseBound, end: StepEnd, canceled: boolean): Promise<Decided> {
+async function startOutcome(q: WorkbenchContext, plans: string, planId: string, programFolder: string, bound: RebaseBound, end: StepEnd, canceled: boolean): Promise<Decided> {
   const o = await observe(q, killed([end]));
   if (!("value" in o)) return { unknown: o, result: {} };
   const tail = end.outputTail === "" ? {} : { outputTail: end.outputTail };
@@ -325,11 +336,11 @@ async function startOutcome(q: WorkbenchContext, plans: string, planId: string, 
     return { event: { type: "failed-with-effects" }, result: { action: ACTION, outcome: "stopped", rebase, ...tail } };
   }
   if (o.value.state !== "normal") return { unknown: { code: "GIT_FAILED" }, result: {} };
-  const result = await readBounded(join(plans, planId, "result"), REBASE_STATE_LINE_BYTES);
+  const result = await readBounded(join(programFolder, "result"), REBASE_STATE_LINE_BYTES);
   await settleOffers(plans, planId, null);
   const missing = await missingMessages(plans, planId, null, null);
   // Plan.md D5 "Removal": only a fresh read without `rebase-merge` removes the plan. A failed read or an `unknown` state keeps it.
-  await removePlan(plans, planId);
+  await removePlan(plans, planId, q);
   const text = result instanceof Uint8Array ? Buffer.from(result).toString("latin1") : null;
   if (text === "stale\n") return { event: { type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, result: { action: ACTION, reason: "range-changed" } };
   if (text !== "written\n") {

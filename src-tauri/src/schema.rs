@@ -880,6 +880,13 @@ pub mod reply {
         }
     }
 
+    /// Feature 023 contract Δ6: the written plan with its Linux folder. `None`: the schema refuses the text.
+    pub fn wsl_written(folder: &str) -> Option<p::WslFilesResultsResultsItem> {
+        Some(p::WslFilesResultsResultsItem::Written {
+            folder: folder.parse().ok()?,
+        })
+    }
+
     /// A `digest` file: its SHA-256, or the bound name above the bound.
     pub fn wsl_file(
         size: i64,

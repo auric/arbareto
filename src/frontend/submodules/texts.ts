@@ -57,6 +57,8 @@ export const S = {
   stepNames: { 1: "Deinitialize", 2: "Remove from the index and .gitmodules", 3: "Remove the settings" } as Record<number, string>,
   stepStates: { done: "Done", "not-done": "Not done", unknown: "Unknown" } as const,
   removeIncomplete: "Arbareto did not finish the removal. Run the commands for the open steps.",
+  removeNoCommand: "Arbareto did not finish the removal.",
+  removeKeptSettings: "Git settings for this submodule appeared after your confirmation. Arbareto kept them.",
   syncTitle: "Synchronize submodule URLs?",
   syncRowTitle: (path: string) => `Synchronize the URL of ${path}?`,
   syncBody: "Git writes these URLs into the repository settings and into the remote of each checked-out submodule.",

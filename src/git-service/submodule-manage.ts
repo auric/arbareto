@@ -476,7 +476,10 @@ async function checkBefore(ctx: WorkbenchContext, step: number, bound: RemoveBou
     if (records.gitmodules !== bound.gitmodules || digest !== bound.digest || link?.oid !== bound.row.gitlink || (entries !== "absent" && entries !== 0)) throw new End({ code: "STALE_SELECTION" });
     return "run";
   }
-  return (await localConfig(ctx)).some((e) => e.scope === "local" && isKey(bound.row.name)(e)) ? "run" : "skip";
+  if (!(await localConfig(ctx)).some((e) => e.scope === "local" && isKey(bound.row.name)(e))) return "skip";
+  // Spec FR-005: the confirmation named no settings, so this section is new.
+  if (!bound.section) throw new End({ code: "STALE_SELECTION" });
+  return "run";
 }
 
 const STEP_TEMPLATES: Record<number, string> = {
@@ -499,12 +502,14 @@ registerWorkbenchAction<"submodule-remove", RemoveBound>("submodule-remove", {
     const commands = (state: Map<number, string>) =>
       bound.steps.map((step) => {
         const s = state.get(step) ?? "unknown";
-        const command = s === "done" ? undefined : r.remedy(STEP_TEMPLATES[step]!, { path: { kind: "argument", text: `:(literal)${p.path}` }, section: { kind: "argument", text: `submodule.${bound.row.name}` } });
+        const command = s === "done" || (step === 3 && keepSection) ? undefined : r.remedy(STEP_TEMPLATES[step]!, { path: { kind: "argument", text: `:(literal)${p.path}` }, section: { kind: "argument", text: `submodule.${bound.row.name}` } });
         return { step, state: s, ...(command === undefined ? {} : { command }) };
       });
     const ends: StepEnd[] = [];
     let abort: Ended | null = null;
     let declined = false;
+    // The refusal before step 3: its command would delete a section that the confirmation did not name.
+    let keepSection = false;
     let failed: { step: number; end: StepEnd } | null = null;
     // Spec FR-026: the 001 FR-050 run confirmation after the modal, before step 1. The check before step 1 compares the program list again.
     if (bound.programs !== programDigest([])) {
@@ -520,6 +525,7 @@ registerWorkbenchAction<"submodule-remove", RemoveBound>("submodule-remove", {
       if (check === "skip") continue;
       if (check !== "run") {
         abort = check;
+        keepSection = step === 3 && isStale(check);
         break;
       }
       const args = step === 1 ? submoduleDeinitArgs(p.path) : step === 2 ? submoduleRmArgs(p.path) : submoduleSettingsRemoveArgs(bound.row.name);
@@ -536,9 +542,9 @@ registerWorkbenchAction<"submodule-remove", RemoveBound>("submodule-remove", {
     const map: Map<number, string> = ended(states) ? new Map() : states;
     const steps = commands(map).map((s) => (failed?.step === s.step && s.state !== "done" && failed.end.exit !== null ? { ...s, exitCode: failed.end.exit.exitCode } : s));
     const result = { ...base, steps, ...(isStale(abort) ? { stale: true as const } : {}) };
+    if (ended(states)) return r.unknown("stop" in states ? states : { code: "code" in states ? states.code : "GIT_FAILED" }, result);
     const done = steps.every((s) => s.state === "done");
-    // An unknown state counts as a change, so the outcome never claims no effects without a fresh read.
-    const changed = steps.some((s) => s.state === "unknown" || (s.state === "done" && (s.step !== 3 || bound.section)));
+    const changed = steps.some((s) => s.state === "done" && (s.step !== 3 || bound.section));
     if (!done && !changed && abort !== null) return r.finish(noEffects(abort), result);
     if (!done && !changed && declined) return r.finish({ type: "no-effects", observed: "canceled" }, result);
     conclude(r, { done, intended: true, changed, canceled: settled.canceled, failed: failed?.end ?? null }, result);

@@ -90,10 +90,13 @@ export function removeOutcome(path: string, response: BridgeResponse): ManageLin
   if (r.action !== "submodule-remove" || !Array.isArray(r.steps)) return { key, path, text: codedText(response), output };
   const steps = r.steps as { step: number; state: "done" | "not-done" | "unknown"; command?: string | null; outputTail?: string }[];
   if (steps.every((s) => s.state === "done") && r.stale !== true) return { key, path: null, text: S.removed(path) };
+  const commands = steps.some((s) => s.state !== "done" && s.command != null);
+  // Plan.md D4 "Exception": only the refusal before step 3 leaves step 3 alone open.
+  const kept = r.stale === true && steps.every((s) => (s.step === 3 ? s.state === "not-done" : s.state === "done"));
   return {
     key,
     path,
-    text: S.removeIncomplete,
+    text: commands ? S.removeIncomplete : kept ? S.removeKeptSettings : S.removeNoCommand,
     steps: steps.map((s) => ({ name: S.stepNames[s.step] ?? String(s.step), state: S.stepStates[s.state], command: s.state === "done" ? null : (s.command ?? null) })),
     output: output ?? steps.find((s) => s.outputTail !== undefined)?.outputTail,
   };

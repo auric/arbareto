@@ -11,6 +11,7 @@ import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { caseTest, type Capability } from "./service-harness";
 import { bytesBelow, CORE, expectSafeSteps, g, localConfig, outcome, refusalOf, refused, review, reviewed, run, statusOf, stepsOf, SUCCEEDED, withWorld, world } from "./submodule-manage-harness";
+import { actionsOf, reviewOk, updateSubmodules } from "./submodule-harness";
 
 printOrigin("../../src/git-service/submodule-manage.ts", import.meta.dir);
 useFixtureRoot();
@@ -72,8 +73,17 @@ describe("T015 Add success", () => {
       const rv = await reviewed(service, r, add(superUrl, "libs/sup"));
       const response = await run<AddRun>(service, r, rv.workbenchToken);
       expect({ ...outcome(response), nested: response.result!.nested }).toEqual({ ...SUCCEEDED, nested: true });
+      expect(readdirSync(join(w.sup.dir, "libs", "sup", "libs", "core"))).toEqual([]);
+      // The 001 FR-053 notice counts this row. The Update of the notice clones it, and the equal full read keeps the snapshot ID (T049).
+      const full = async () => (await service.readWorkspace(r.repositoryId, { refresh: false, check: "full" })).result!;
+      const before = await full();
+      const plan = await reviewOk(service, r.repositoryId, before);
+      expect(actionsOf(plan)).toMatchObject({ "libs/sup": "none", "libs/sup/libs/core": "clone" });
+      expect(outcome(await updateSubmodules(service, r.repositoryId, plan))).toEqual(SUCCEEDED);
+      const after = await full();
+      expect(after.snapshotId).toBe(before.snapshotId);
+      expect(actionsOf(await reviewOk(service, r.repositoryId, after))).toMatchObject({ "libs/sup": "none", "libs/sup/libs/core": "none" });
     });
-    expect(readdirSync(join(w.sup.dir, "libs", "sup", "libs", "core"))).toEqual([]);
   }, TIMEOUT_MS);
 });
 

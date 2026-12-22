@@ -715,8 +715,7 @@ impl Service {
     /// Feature 027 contract Δ3: `windowShown` counts changes from the OS window state at this bind.
     pub fn bind_owner_window(&self, hwnd: isize) {
         self.requests.set_owner_window(Box::new(move || Some(hwnd)));
-        self.shown
-            .store(network::window(Some(hwnd)).shown(), Ordering::SeqCst);
+        bind_window(&self.shown, hwnd);
     }
 
     /// Feature 027 contract Δ3 `windowShown`: `lib.rs` calls it on `Resized` and `Focused(true)` of the main window.
@@ -972,6 +971,11 @@ fn background_signal(settings: &Settings, available: bool) -> Value {
         fetch.remotes.text(),
         client,
     )
+}
+
+/// Feature 027 contract Δ3: the start state of `push_window`, from the OS window state.
+fn bind_window(last: &AtomicBool, hwnd: isize) {
+    last.store(network::window(Some(hwnd)).shown(), Ordering::SeqCst);
 }
 
 /// Feature 027 contract Δ3: writes `windowShown` only when the window changed from not shown to shown.
@@ -3887,6 +3891,27 @@ mod tests {
             *frames.lock().expect("signals"),
             vec![json!({ "type": "windowShown" })]
         );
+    }
+
+    /// Feature 027 T055: the desktop window is visible and never minimized, and the null handle names no window.
+    #[cfg(windows)]
+    #[test]
+    fn the_bind_reads_the_start_state_so_a_shown_window_sends_no_window_shown() {
+        use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
+
+        // SAFETY: the call takes no argument and only returns a handle.
+        let desktop = unsafe { GetDesktopWindow() }.0 as isize;
+        let restored = network::Window {
+            visible: true,
+            minimized: false,
+        };
+        for (hwnd, start, signals) in [(desktop, false, 0), (0, true, 1)] {
+            let shown = AtomicBool::new(start);
+            let (frames, write) = recorder();
+            bind_window(&shown, hwnd);
+            push_window(&shown, restored, &write);
+            assert_eq!(frames.lock().expect("signals").len(), signals);
+        }
     }
 
     // ---- Feature 006 native steps (contract Δ3, Δ12, data-model §8) ----

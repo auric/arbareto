@@ -34,7 +34,7 @@ export interface MutationEntry {
 // `end` sends the `ended` frame after the terminal response and releases the exclusion.
 export type Entered = { ok: true; markerId: string; end(endProcesses: boolean): void };
 export type NotEntered =
-  | { ok: false; code: "BUSY"; remedy?: { text: string }; reason?: "yield" }
+  | { ok: false; code: "BUSY"; remedy?: { text: string }; reason?: "yield" | "cross-instance" }
   | { ok: false; code: "RECOVERY_MARKER_FAILED"; failure: MarkerFailure; folder: string; remedy: { text: string } }
   | { ok: false; code: "DEADLINE" }
   | { ok: false; code: "STATE_UNKNOWN" }
@@ -114,6 +114,8 @@ export function createExclusion(runner: Pick<GitRunner, "started" | "ended" | "c
       throw error;
     }
     if ("stop" in reply) return refuse({ ok: false, code: "DEADLINE" });
+    // Feature 027 FR-007: only a background run gets this reason. It has no `freed` signal, so the schedule must not wait for one.
+    if ("busy" in reply && entry.background !== undefined) return refuse({ ok: false, code: "BUSY", reason: "cross-instance", remedy: { text: CROSS_INSTANCE_REMEDY } });
     // Contract Δ4: the shell of another instance waited BACKGROUND_YIELD_MS for its background fetch.
     if ("busy" in reply) return refuse(reply.reason === "yield" ? { ok: false, code: "BUSY", reason: "yield", remedy: { text: CROSS_INSTANCE_YIELD_TEXT } } : { ok: false, code: "BUSY", remedy: { text: CROSS_INSTANCE_REMEDY } });
     if ("failure" in reply) return refuse({ ok: false, code: "RECOVERY_MARKER_FAILED", failure: reply.failure, folder: reply.folder, remedy: { text: MARKER_FAILED_REMEDY } });

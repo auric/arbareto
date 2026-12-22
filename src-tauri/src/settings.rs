@@ -4769,6 +4769,36 @@ mod tests {
         asker.ended("op-2");
     }
 
+    /// 027 T067, the gap of contract Δ4 (2026-12-13): a background take that fails keeps its event open for a moment.
+    /// A user take in that moment waits for the user holder. It takes the mutex on a release, else it gets busy with reason `yield`.
+    #[test]
+    fn a_user_take_during_a_failing_background_take_waits_for_the_user_holder() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let holder = Markers::open(&fixture.path("holder"));
+        marker_id(started_on(&holder, &started(&repository, "op-1")));
+        // The state between the event and the failed take of a third instance.
+        let failing = fetch_yield::create(&event_of(&repository))
+            .expect("event")
+            .expect("a new event");
+        let short = Markers::open_with(&fixture.path("short"), Duration::from_millis(50));
+        assert_eq!(
+            started_on(&short, &started(&repository, "op-2")),
+            YIELD_BUSY
+        );
+        let asker = Markers::open(&fixture.path("asker"));
+        let reply = std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| started_on(&asker, &started(&repository, "op-3")));
+            std::thread::sleep(Duration::from_millis(100));
+            assert!(!waiting.is_finished(), "the take waits");
+            holder.ended("op-1");
+            waiting.join().expect("asker")
+        });
+        marker_id(reply);
+        asker.ended("op-3");
+        drop(failing);
+    }
+
     /// T032: a yield wait that reaches its bound gives busy with reason `yield`. The asker keeps no mutex and no marker.
     #[test]
     fn a_yield_wait_that_reaches_its_bound_gives_busy_with_reason_yield() {

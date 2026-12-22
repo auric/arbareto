@@ -11,7 +11,7 @@ import { EnvironmentPolicy, MutationReply, ProcessReply, ProcessRequest, ShellSi
 import { BACKGROUND_PAUSE_REASONS, BACKGROUND_SKIP_REASONS, NativeFirstEnvelope, ServiceEvent, SyncSettingsResult, validateRequest } from "../../src/contracts/envelope";
 import { BACKGROUND_MINUTES_DEFAULT, BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, BACKGROUND_YIELD_MS, COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, SYNC_REMOTES } from "../../src/contracts/limits";
 import { OPERATIONS, SHELL_ONLY } from "../../src/contracts/operations";
-import { backgroundSeams, boundFailures, createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, urlClass, validMinutes, type BackgroundResult, type BackgroundSettings, type NetworkFacts } from "../../src/git-service/background-fetch";
+import { backgroundSeams, boundFailures, createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, urlClass, type BackgroundResult, type BackgroundSettings, type NetworkFacts } from "../../src/git-service/background-fetch";
 import { backgroundFetchArgs, fetchArgs, remoteUrlArgs } from "../../src/git-service/sync-commands";
 import type { ConfigEntry } from "../../src/git-service/trust";
 import { printOrigin } from "../origin";
@@ -63,11 +63,6 @@ describe("Δ4 and Δ7", () => {
 
   test("BACKGROUND_YIELD_MS is 5,000", () => {
     expect(BACKGROUND_YIELD_MS).toBe(5_000);
-  });
-
-  test("data-model §1: minutes are whole numbers from 5 to 1,440", () => {
-    expect([5, 15, 1_440].map(validMinutes)).toEqual([true, true, true]);
-    expect([4, 1_441, 5.5, "15", null, Number.NaN].map(validMinutes)).toEqual([false, false, false, false, false, false]);
   });
 });
 

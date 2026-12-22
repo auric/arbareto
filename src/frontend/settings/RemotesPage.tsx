@@ -7,6 +7,7 @@ import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type Keyb
 import type { z } from "zod";
 import type { RemotesView } from "../../contracts/envelope";
 import { REMOTE_SOURCES, type RemoteSource } from "../../contracts/errors";
+import { nestedNames } from "../../contracts/remote-names";
 import type { ConfigScope } from "../../contracts/operations";
 import { OutputTail, useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
@@ -167,8 +168,9 @@ const tokenOf = (response: BridgeResponse): string | null => {
   return response.state === "succeeded" && typeof token === "string" ? token : null;
 };
 
-/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. For a rename, M can be the renamed remote (service `overlaps`). */
-const overlapOf = (names: readonly string[], name: string) => names.find((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`)) ?? null;
+/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. For a rename, M can be the renamed remote (service `overlaps`).
+ * Else the name that the service refused as one path on a case-insensitive file system (service `pathConflict`). */
+const overlapOf = (names: readonly string[], name: string) => names.find((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`)) ?? names.find((m) => nestedNames(m, name)) ?? null;
 
 /** The approved text of a `remote-change` refusal (plan.md "Refusals"), or the 004 code form. `url` is the URL that the request sent. */
 function refusalOf(response: BridgeResponse, names: readonly string[], name: string, url?: string): string {

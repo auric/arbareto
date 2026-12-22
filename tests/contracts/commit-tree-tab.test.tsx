@@ -49,14 +49,15 @@ const key = async (element: Element, k: string) => {
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 const P1 = "1".repeat(40);
-type Call = { operation: string; payload: Record<string, unknown>; resolve(response: BridgeResponse): void };
+type Call = { operation: string; operationId: string; payload: Record<string, unknown>; resolve(response: BridgeResponse): void };
 function double() {
   const calls: Call[] = [];
+  const cancels: string[] = [];
   let n = 0;
   const call = (operation: string) => (_target: unknown, payload: Record<string, unknown>, onProgress?: OnProgress) =>
     new Promise<BridgeResponse>((resolve) => {
       const operationId = fixtureId(0x3000 + ++n);
-      calls.push({ operation, payload, resolve });
+      calls.push({ operation, operationId, payload, resolve });
       queueMicrotask(() => onProgress?.({ requestId: "r", operationId, state: "accepted", counters: {} } as never));
     });
   const bridge = contractChecked({
@@ -66,10 +67,13 @@ function double() {
     readBlame: call("readBlame"),
     readTree: call("readTree"),
     readTreeFile: call("readTreeFile"),
-    cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse),
+    cancel: ({ operationId }: { operationId: string }) => {
+      cancels.push(operationId);
+      return Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse);
+    },
   });
   const of = (operation: string) => calls.filter((c) => c.operation === operation);
-  return { bridge, calls, of, last: (operation: string) => of(operation).at(-1)! };
+  return { bridge, calls, cancels, of, last: (operation: string) => of(operation).at(-1)! };
 }
 const ok = (result: unknown): BridgeResponse => ({ requestId: crypto.randomUUID(), state: "succeeded", result }) as BridgeResponse;
 const failed = (code: string, state = "failed"): BridgeResponse => ({ requestId: crypto.randomUUID(), state, code }) as BridgeResponse;
@@ -652,6 +656,71 @@ describe("Refresh with the same commit (005 plan.md D3 `shownChanges`)", () => {
     expect(text(liveRegion(m.host))).toBe("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
     await m.select(fakeOid(3));
     expect(m.d.last("readTree").payload).toMatchObject({ oid: fakeOid(3), reveal: "src/app.ts" });
+  });
+});
+
+describe("the load after a Refresh with the same commit", () => {
+  const nameRow = (host: Element, name: string) => [...host.querySelectorAll<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')].find((e) => e.getAttribute("aria-label") === name)!;
+  // A search match opens the path without T, so only the selection holds it.
+  async function openMatch() {
+    const m = await mount();
+    await listed(m);
+    await act(async () => {
+      void m.tree.open(m.viewId, fakeOid(2), new TextEncoder().encode("src/app.ts"), { line: 1 });
+      m.tree.setTab("tree");
+    });
+    await settle();
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    return m;
+  }
+  const refresh = async (m: Awaited<ReturnType<typeof mount>>) => {
+    const reads = m.d.of("readTree").length;
+    await act(async () => void (await m.view.refresh()));
+    await settle();
+    expect(m.d.of("readTree").length).toBe(reads + 1);
+    return m.d.last("readTree");
+  };
+
+  test("another commit after the Refresh reads its file with its own folder IDs", async () => {
+    const m = await openMatch();
+    await answer(await refresh(m), ok(treeResult(fakeOid(2), false)));
+    await m.select(fakeOid(3));
+    const next = treeResult(fakeOid(3), true);
+    await answer(m.d.last("readTree"), ok(next));
+    expect(m.d.last("readTreeFile").payload).toEqual({ treeId: next.treeId, folderId: next.folders[1]!.folderId, record: 0 });
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(3))));
+    expect(text(m.host.querySelector('[data-slot="tree-file"]'))).not.toContain("Loading…");
+  });
+
+  test("a refused Refresh keeps the path of the selection: the next commit step reveals it", async () => {
+    const m = await openMatch();
+    await answer(await refresh(m), failed("UNKNOWN_TARGET", "rejected"));
+    await m.select(fakeOid(3));
+    expect(m.d.last("readTree").payload).toMatchObject({ oid: fakeOid(3), reveal: "src/app.ts" });
+  });
+
+  test("a Refresh ends the reload guard: a later UNKNOWN_TARGET reloads the tree again", async () => {
+    const m = await openMatch();
+    await act(async () => nameRow(m.host, "README.md").click());
+    await settle();
+    await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    await answer(await refresh(m), ok(treeResult(fakeOid(2), false)));
+    await act(async () => nameRow(m.host, "README.md").click());
+    await settle();
+    await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
+    expect(m.d.last("readTree").payload).toMatchObject({ oid: fakeOid(2), reveal: "README.md" });
+    expect(text(m.host)).not.toContain("UNKNOWN_TARGET");
+  });
+
+  test("a second Refresh cancels the pending tree read of the first one", async () => {
+    const m = await openMatch();
+    const first = await refresh(m);
+    expect(m.d.cancels).not.toContain(first.operationId);
+    await refresh(m);
+    expect(m.d.cancels).toContain(first.operationId);
   });
 });
 

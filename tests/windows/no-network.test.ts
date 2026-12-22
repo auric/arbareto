@@ -9,9 +9,9 @@
 // The closing control runs Git with the app environment against the same remote names, so a proxy or URL rewrite that hides a request turns the case red.
 // Control mutation: let the Workbench.tsx `onFocus` handler also start Fetch all remotes; the counter assertion must fail.
 // Feature 018 T051 (SC-008): the update check (src/git-service/update-check.ts) is the second service `fetch` call site, after the dictionary download. tests/contracts/network-sites.test.ts counts the call sites.
-// Its host is fixed, so no local server can count its requests. The shell decides `skipped` before any service call and keeps that value for the application start (src-tauri/src/update_check.rs), so `skipped` is zero update requests.
-// One run covers one build: a `preview` build gives the reason `off`, and a `local` build gives `local`.
-// Control mutation: let `Status::begin` ignore `enabled`; the update assertion of a `preview` build must fail.
+// The T051 case counts TCP connections to its fixed host. It maps the host to 127.0.0.1 in the hosts file, so it runs only in Windows Sandbox. The shell status `skipped` alone is no proof: it does not see a second call in the service.
+// One run covers one build. A `preview` build must connect with the setting on. A `local` build must not connect with a stored `true`, so the test process gives its positive control.
+// Control mutation: add a second `checkUpdate` call at the service start; the count with the setting off must not be 0.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -23,7 +23,7 @@ import { printOrigin } from "../origin";
 import { startGitDaemon } from "../support/git-daemon";
 import { startHttpRemote, within } from "../support/http-remote";
 import { makeKeyPair, sshCommand, sshTools, startSshServer, type SshTools } from "../support/ssh-server";
-import type { UpdateStatus } from "../../src/contracts/update-check";
+import { UPDATE_CHECK_DEADLINE_MS, type UpdateStatus } from "../../src/contracts/update-check";
 import { appRequest } from "./autofetch-app";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
@@ -50,6 +50,8 @@ const SETUP_MS = 5 * 60_000;
 const FOREGROUND_POLL_MS = 20;
 // The start: 7 UIA steps and the CDP connect. The second open: the folder picker. Each focus return: 2 window finds, 2 foreground waits, 2 page waits. Each control Git: its wait, the Job end, and the process audit.
 const CASE_MS = IDLE_MS + SETUP_MS + (10 + RETURNS * 6) * STEP_MS + 3 * ACTION_WAIT_MS + 3 * (GIT_WAIT_MS + WAIT_MS + PROBE_TIMEOUT_MS) + 3 * STOP_MS + 2 * PROBE_TIMEOUT_MS + 2 * WAIT_MS;
+// Two application starts, each with 7 UIA steps, the CDP connect, the open, the idle IPC, the check deadline, and the exit. The local control adds one deadline.
+const UPDATE_CASE_MS = 2 * (10 * STEP_MS + 3 * ACTION_WAIT_MS + UPDATE_CHECK_DEADLINE_MS + WAIT_MS) + UPDATE_CHECK_DEADLINE_MS + SETUP_MS;
 
 const OPEN_FOLDER = "Open folder… (Ctrl+O)";
 const REMOTES = ["daemon", "http", "ssh"] as const;
@@ -72,6 +74,36 @@ $w.Show()
 `;
 
 const js = (value: unknown) => JSON.stringify(value);
+
+const UPDATE_HOST = "api.github.com";
+const SYSTEM32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+// Null only in Windows Sandbox: the kit variable, and the account of the process token. winnt.h `DOMAIN_USER_RID_WDAG_ACCOUNT` is 504, the Sandbox user `WDAGUtilityAccount`. An environment variable cannot change the token.
+function sandboxSkip(): string | null {
+  if (process.platform !== "win32" || process.env.ARBARETO_TEST_SANDBOX !== "1") return "missing capability sandbox: run in Windows Sandbox with ARBARETO_TEST_SANDBOX=1";
+  const user = Bun.spawnSync([join(SYSTEM32, "whoami.exe"), "/user", "/fo", "csv", "/nh"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
+  return user.exitCode === 0 && /,"S-1-5-21-\d+-\d+-\d+-504"\s*$/.test(user.stdout.toString()) ? null : "missing capability sandbox: the process user is not the Windows Sandbox account";
+}
+
+// Maps the update host to a local listener on port 443 while `body` runs. The listener ends each connection, so no TLS data leaves.
+async function withUpdateHost(body: (connections: () => number) => Promise<void>): Promise<void> {
+  const refusal = sandboxSkip();
+  if (refusal !== null) throw new Error(refusal);
+  const hosts = join(SYSTEM32, "drivers", "etc", "hosts");
+  const original = readFileSync(hosts);
+  let connections = 0;
+  const listener = Bun.listen({ hostname: "127.0.0.1", port: 443, socket: { open: (socket) => { connections++; socket.end(); }, data() {} } });
+  try {
+    writeFileSync(hosts, Buffer.concat([original, Buffer.from(`\r\n127.0.0.1 ${UPDATE_HOST}\r\n`)]));
+    await body(() => connections);
+  } finally {
+    try {
+      writeFileSync(hosts, original);
+    } finally {
+      listener.stop(true);
+    }
+  }
+  expect(readFileSync(hosts).equals(original)).toBe(true);
+}
 
 async function press(c: Cdp, name: string, modifiers = 0): Promise<void> {
   for (const params of keyEvents(name, modifiers, { typed: true })) await c.send("Input.dispatchKeyEvent", params);
@@ -135,6 +167,11 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
               ? "missing capability local-ssh-server"
               : inputDesktopSkip();
   if (reason !== null) console.log(`SKIP ${TASK}: ${reason}`);
+  // The T051 case needs no foreground change and no SSH server.
+  const updateReason =
+    sandboxSkip() ??
+    (installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : inputDesktopSkip());
+  if (updateReason !== null) console.log(`SKIP T051: ${updateReason}`);
 
   async function use<T>(element: Promise<Element>, body: (element: Element) => T): Promise<T> {
     const found = await element;
@@ -202,8 +239,13 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
     await uia(pid, "Select Folder", ControlType.Button, invoke);
   }
 
-  async function session(h: GitHost, repo: string): Promise<Session> {
+  async function session(h: GitHost, repo: string, updateCheck = false): Promise<Session> {
     const env = appEnv(fixtureDir(`${TASK}-app`), false);
+    if (updateCheck) {
+      const config = join(env.set.ARBARETO_PROFILE_ROOT, "config");
+      mkdirSync(config, { recursive: true });
+      writeFileSync(join(config, "settings.json"), js({ updateCheck }));
+    }
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
     const app = startInstalledApp(installed!, env);
@@ -281,17 +323,44 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
     return reply.result;
   }
 
-  // `notChecked` fails too: it proves no decision of the shell.
-  async function expectNoUpdateRequest(s: Session): Promise<void> {
-    const { updateCheck } = await appResult<{ updateCheck: boolean }>(s, "readToolSettings");
-    const { channel } = (await appResult<{ buildIdentity: { channel: "local" | "preview" } }>(s, "getEnvironment")).buildIdentity;
-    const status = await appResult<UpdateStatus>(s, "readUpdateStatus");
-    console.log(`OBSERVATION ${TASK}: update setting ${updateCheck}, channel ${channel}, update status ${js(status)}`);
-    expect({ updateCheck, status }).toEqual({ updateCheck: false, status: { result: "skipped", reason: channel === "local" ? "local" : "off" } });
-  }
+  test.skipIf(updateReason !== null)(
+    "018 T051, SC-008: the app with the update setting off, and a local build with a stored true, open no connection to the update host; a preview build with the setting on opens at least one",
+    async () => {
+      const h = nativeHost(GIT!, "t051");
+      const repo = `${h.root}/repo`;
+      gitRun(h, h.root, ["init", "-q", "--", repo]);
+      await withUpdateHost(async (connections) => {
+        // One application start: the setting, the shell status, and the connections until the check deadline has passed.
+        const start = async (stored: boolean) => {
+          const before = connections();
+          const s = await session(h, repo, stored);
+          await ipcIdle(s);
+          await Bun.sleep(UPDATE_CHECK_DEADLINE_MS);
+          const { updateCheck } = await appResult<{ updateCheck: boolean }>(s, "readToolSettings");
+          const { channel } = (await appResult<{ buildIdentity: { channel: "local" | "preview" } }>(s, "getEnvironment")).buildIdentity;
+          const status = await appResult<UpdateStatus>(s, "readUpdateStatus");
+          await stopOwned();
+          const run = { updateCheck, channel, status, connections: connections() - before };
+          console.log(`OBSERVATION T051: ${js(run)}`);
+          return run;
+        };
+        const off = await start(false);
+        const local = off.channel === "local";
+        expect(off).toEqual({ updateCheck: false, channel: off.channel, status: { result: "skipped", reason: local ? "local" : "off" }, connections: 0 });
+        const on = await start(true);
+        expect(on.updateCheck).toBe(true);
+        if (!local) return expect(on.connections).toBeGreaterThanOrEqual(1);
+        expect(on).toMatchObject({ status: { result: "skipped", reason: "local" }, connections: 0 });
+        // The control of the mapping and the listener: the service request form from this process.
+        await fetch(`https://${UPDATE_HOST}/`, { proxy: false, signal: AbortSignal.timeout(UPDATE_CHECK_DEADLINE_MS) } as RequestInit).catch(() => {});
+        expect(connections()).toBeGreaterThanOrEqual(1);
+      });
+    },
+    UPDATE_CASE_MS,
+  );
 
   test.skipIf(reason !== null)(
-    "SC-013, FR-041: two repositories with remotes on git daemon, HTTP, and SSH open, 30 minutes pass with five focus returns, and the access-hook, request, and connection counters stay at 0, and the update check sends no request (018 SC-008); Git with the app environment then raises each counter",
+    "SC-013, FR-041: two repositories with remotes on git daemon, HTTP, and SSH open, 30 minutes pass with five focus returns, and the access-hook, request, and connection counters stay at 0; Git with the app environment then raises each counter",
     async () => {
       const git = GIT!;
       const tools = TOOLS!;
@@ -343,7 +412,6 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
         console.log(`OBSERVATION ${TASK}: focus returns ${returns}, trusted window focus events ${trusted}, counts ${js(after)}`);
         expect(trusted).toBeGreaterThanOrEqual(RETURNS);
         expect(after).toEqual({ daemon: 0, http: 0, ssh: 0 });
-        await expectNoUpdateRequest(s);
 
         // Control: the same remote names and the app environment reach each counter.
         const knownHosts = `${h.root}/known_hosts`;

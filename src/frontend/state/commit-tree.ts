@@ -24,7 +24,7 @@ export type TreeSelection = { key: string; folderId: string; record: number; kin
 export type TreeFileRead = { key: string } & ({ state: "loading" } | { state: "loaded"; result: TreeFile } | ({ state: "failed" } & TreeFailure));
 export type CommitTreeState = {
   commit: { viewId: string; oid: string } | null;
-  /** The current tree. Null while a `readTree {viewId, oid}` is pending: the older tree is then void (plan.md D5). */
+  /** The shown tree. Null while a `readTree {viewId, oid}` is pending, except after a Refresh with the same commit: the older tree then stays until the new one answers, but its `treeId` is void (data-model §8). */
   tree: { treeId: string; root: string } | null;
   status: "idle" | "loading" | "loaded" | "failed";
   failure: TreeFailure | null;
@@ -307,7 +307,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
           if (state.file === loading) fileOperation = event.operationId;
           else cancel(event.operationId);
         });
-    if (state.file !== loading || seq !== loadSeq) return;
+    if (state.file !== loading) return;
     fileOperation = null;
     if (response.code === "UNKNOWN_TARGET") return lost();
     if ((response.state === "succeeded" || response.state === "limited") && isTreeFile(response.result)) return set({ file: { key, state: "loaded", result: response.result } });
@@ -413,7 +413,6 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
       loadOperation = fileOperation = null;
       loadingPath = tPath = null;
       reloadedTree = false;
-      wire = null;
       set(INITIAL);
     },
   };

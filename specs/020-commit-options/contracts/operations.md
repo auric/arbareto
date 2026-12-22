@@ -44,7 +44,7 @@ const CommitOptions = z.strictObject({
 ## Δ4 `readCommitIdentity` (new read)
 
 - Target: the workspace snapshot target of the other reads (`repositoryId`, `repositoryGeneration`). Payload: `{}`. Gate: 001 `reads`.
-- Result: `{ author: Ident | Missing, committer: Ident | Missing }`, with `Ident = { name, email, nameKey, emailKey }` and `Missing = { missing: "name" | "email" | "both", keys: IdentityKey[] }` (research.md R11). `email` can be empty, as in Git.
+- Result: `{ author: Ident | Missing, committer: Ident | Missing }`, with `Ident = { name, email, nameKey, emailKey }` and `Missing = { missing: "name" | "email" | "both", keys: IdentityKey[], unusable?: IdentityKey[] }` (research.md R11). `email` can be empty, as in Git. Amended (2026-12-22, T051): `unusable` names the keys of `keys` that have a value that Git cannot use, such as an empty name.
 - `IdentityKey` is one of `user.name`, `user.email`, `author.name`, `author.email`, `committer.name`, `committer.email`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`. It names the source that blocks Git.
 - Source: the 004 config list read and the service environment (FR-036). A WSL repository reads no environment. No `git var`.
 
@@ -93,4 +93,4 @@ z.discriminatedUnion("state", [
 
 ## Δ8 Error codes
 
-- `AMEND_PUSH_REFUSED` (Δ2), `FIXUP_NOT_CONTAINED` (Δ2), `IDENTITY_MISSING` (Δ4, Δ5), `SIGNOFF_MISSING` and `AUTHOR_DIFFERS` (Δ3 changed-result reasons), and the five `TEMPLATE_*` reasons (Δ6). Each has one text in plan.md "Texts".
+- `AMEND_PUSH_REFUSED` (Δ2), `FIXUP_NOT_CONTAINED` (Δ2), `SIGNOFF_MISSING` and `AUTHOR_DIFFERS` (Δ3 changed-result reasons), and the five `TEMPLATE_*` reasons (Δ6). Each has one text in plan.md "Texts". Amended (2026-12-22, T046): `IDENTITY_MISSING` does not exist, because no operation gave it.

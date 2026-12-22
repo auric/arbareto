@@ -169,8 +169,9 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r2: exit 0, 27 pass, 0 fail. All `git-settings-proxy.test.ts` tests passed. ORIGIN lines name files in the worktree under test. Control c5 (drop the save check) turned red. Control c10 also turned red.
 - [x] T036 [US4] Implement the key, the read-only rule, and the save refusal in `src/git-service/git-settings.ts`. Depends on T012, T035.
   - Evidence 2026-12-11: the T035 tests passed in run r2 (exit 0, 27 pass, 0 fail) of the batch test queue (local scratch), tree 23f2f59c. ORIGIN lines name files in the worktree under test. Controls c5 and c10 turned red.
-- [ ] T037 [US4] Add the row, the note, and the reasons to `src/frontend/settings/git/GitSettingsPage.tsx` and `texts.ts`, with a DOM test first in the same task. Depends on T005, T036.
+- [x] T037 [US4] Add the row, the note, and the reasons to `src/frontend/settings/git/GitSettingsPage.tsx` and `texts.ts`, with a DOM test first in the same task. Depends on T005, T036.
   - Open 2026-12-11: the DOM test does not exist. Only `texts.ts` changed.
+  - Done (2026-12-22): the row, the note, and the reasons are in place. Evidence: "the proxy key (feature 018 US4)" in `tests/contracts/workbench-settings.test.tsx`.
 
 ## Phase 8: User Story 5 — Create pull request (P2)
 

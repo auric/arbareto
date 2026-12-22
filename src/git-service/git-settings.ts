@@ -13,7 +13,7 @@ import { redactUrlUserInfo } from "../contracts/submodules";
 import { proxyHasUserInfo, redactProxy } from "../contracts/user-info";
 import { configGlobalPathArgs, configListArgs, configSystemPathArgs } from "./commands";
 import { parseConfigPaths } from "./git-installation";
-import { createCollector, RunnerRefusal, type GitExit, type GitRunner } from "./git-runner";
+import { createCollector, RunnerRefusal, type Collector, type GitExit, type GitRunner } from "./git-runner";
 import type { Fact, Failure, Stop } from "./hunk-publish";
 import { latin1 } from "./read-steps";
 import { unavailable } from "./ref-facts";
@@ -102,9 +102,8 @@ const isToolForm = (key: string): boolean => {
 };
 
 // One `read` process with bounded stdout.
-async function read(c: Runs, context: ProcessContext, args: string[], maxBytes: number): Promise<{ value: { exit: GitExit; bytes: Uint8Array; stderrBytes: number } } | Failure | Stop> {
+async function read(c: Runs, context: ProcessContext, args: string[], maxBytes: number, stderr: Collector = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM })): Promise<{ value: { exit: GitExit; bytes: Uint8Array; stderrBytes: number } } | Failure | Stop> {
   const stdout = createCollector({ maxBytes });
-  const stderr = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
   let exit: GitExit;
   try {
     exit = await c.runner.run({ operationId: c.operationId, context, arguments: args, environmentPolicy: "read", limits: { deadlineMs: GIT_PROCESS_DEADLINE_MS }, stdout, stderr, signal: c.signal });
@@ -120,8 +119,8 @@ async function read(c: Runs, context: ProcessContext, args: string[], maxBytes: 
 }
 
 // The 001 configuration listing with the 001 trust input bound.
-export async function listing(c: Runs, context: ProcessContext, args = configListArgs()): Promise<Fact<ConfigEntry[]>> {
-  const out = await read(c, context, args, TRUST_INPUT_BYTES);
+export async function listing(c: Runs, context: ProcessContext, args = configListArgs(), stderr?: Collector): Promise<Fact<ConfigEntry[]>> {
+  const out = await read(c, context, args, TRUST_INPUT_BYTES, stderr);
   if (!("value" in out)) return out;
   if (out.value.exit.exitCode !== 0) return { code: "GIT_FAILED" };
   const entries = parseConfigListing(out.value.bytes, false);

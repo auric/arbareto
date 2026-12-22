@@ -4,10 +4,12 @@
 // 001 contract §7 "URL user information": Git and curl print a proxy value without `://`, so the URL rule cannot find it. This module replaces the exact values.
 // The values stay in memory for the service session. A value that the user removed can still stand in the output of a Git process that runs.
 
-import { proxyHasUserInfo, redactProxy } from "../contracts/user-info";
+import { proxyHasUserInfo, proxyUserInfo, redactProxy } from "../contracts/user-info";
 
 // curl cuts an error text after 255 bytes (`CURL_ERROR_SIZE`), and Git after 4,095 (usage.c `vfreportf`). 64 UTF-16 units of a longer value always fit in front of the curl cut.
 const CUT_UNITS = 64;
+// Only marks and `:`, so the user name and the password are empty. Such a text, for example `@`, holds no secret and stands in much other output.
+const EMPTY_USER_INFO = /^(?:[@:]|%(?:25)*(?:40|3a))*$/i;
 
 // The printed text and its replacement, longest first, so no form hides only a part of a longer one.
 let forms: [string, string][] = [];
@@ -30,7 +32,10 @@ function noteProxy(value: string | null | undefined): void {
   const texts = [value, rest, authority.slice(authority.indexOf("@") + 1)].flatMap((text) => [text, percentDecode(text), decodeMem(text)]);
   // usage.c `vfreportf`: a control character other than TAB and LF prints as `?`.
   const all = new Map(forms);
-  for (const text of texts.map((t) => t.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "?"))) if (proxyHasUserInfo(text)) all.set(text, redactProxy(text));
+  for (const text of texts.map((t) => t.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "?"))) {
+    const found = proxyUserInfo(text);
+    if (found !== null && !EMPTY_USER_INFO.test(text.slice(found.start, found.end))) all.set(text, redactProxy(text));
+  }
   forms = [...all].sort(([a], [b]) => b.length - a.length);
 }
 

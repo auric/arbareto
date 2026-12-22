@@ -40,6 +40,13 @@ test.each([
   expect(hideProxies(output)).toBe(shown);
 });
 
+// Control mutation: drop the test of `EMPTY_USER_INFO`.
+test("a value with an empty user name and an empty password hides nothing", () => {
+  for (const value of ["@", ":@", "%40", "http://@", "http://:@", "@@"]) noteProxySetting("http.proxy", value);
+  const output = "To git@h.invalid:r\nAuthor: me@example.invalid, x:@y, http://@z, a%40b, c@@d\n";
+  expect(hideProxies(output)).toBe(output);
+});
+
 test("no cut of the output leaves a part of a value", () => {
   noteProxySetting("remote.a.b.proxy", "u:SAMPLEk\nSAMPLEl/x@p.invalid");
   const tail = (text: string) => {
@@ -135,6 +142,21 @@ describeGit("URL user information before an escaped @", () => {
       expect(failed.result!.outputTail).toContain(PRINTED);
       expect(service.runner.calls.filter((c) => c.arguments.includes("list") && c.arguments.includes("config"))).toHaveLength(1);
       expect(strings([service.responses, service.progress, service.log()]).filter((t) => t.includes("SAMPLE"))).toEqual([]);
+    }, { environment: nativeEnv({ GIT_CONFIG_GLOBAL: native(global) }) });
+  }, TIMEOUT_MS);
+
+  // Control mutation: give an empty tail when the listing fails.
+  caseTest("001-S7", "a failed clone with a broken global configuration shows Git's reason", ["shell-double"], async () => {
+    const h = hostFor("proxy-output-broken");
+    const global = `${h.root}/broken.gitconfig`;
+    writeFileSync(native(global), "[user]\n\tname = x\n");
+    await withSync("proxy-output-broken", async (service) => {
+      // After the start, because the service cannot choose a Git that refuses its configuration.
+      writeFileSync(native(global), "[user]\n\tname = x\n[broken\n");
+      const ids = service.runner.addClone(native(`${h.root}/target`), HTTP_URL);
+      const failed = await service.response<{ outputTail?: string }>(service.send("clone", { url: HTTP_URL, ...ids }));
+      expect(failed.code).toBe("GIT_FAILED");
+      expect(failed.result!.outputTail).toContain("bad config line 3 in file");
     }, { environment: nativeEnv({ GIT_CONFIG_GLOBAL: native(global) }) });
   }, TIMEOUT_MS);
 });

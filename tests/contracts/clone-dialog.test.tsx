@@ -319,11 +319,11 @@ describe("clone panel destination (FR-054)", () => {
 
   // Expected values: Microsoft Learn "File path formats on Windows systems". `refused` is every form that `ChannelPath` refuses on Windows.
   const FULL_PATH = "Enter the full path, for example C:\\Projects\\app.";
-  const refused = ["tool", "C:", "C:tool", "\\tool", "~", "~\\tool", "~/tool", "/home/u/tool", ".\\tool", " C:\\tool", " ", "C:\\a\0b", "C:\\a\ud800", "\\\\server", "\\\\?\\C:\\tool", "\\\\.\\pipe\\tool", `C:\\${"a".repeat(32_765)}`];
+  const refused = ["tool", "C:", "C:tool", "\\tool", "~", "~\\tool", "~/tool", "/home/u/tool", ".\\tool", " C:\\tool", " ", "C:\\a\0b", "C:\\a\ud800", "\\\\server", "\\\\?\\C:\\tool", "\\\\.\\pipe\\tool", "\\\\?\\UNC\\server\\share\\x", `C:\\${"a".repeat(32_765)}`];
   const LONG = "This path is too long.";
   const CHARACTER = "This path has a character that Arbareto cannot use.";
-  const DEVICE = "Arbareto cannot use a path that starts with \\\\?\\ or \\\\.\\. Enter the path without this start.";
-  const OTHER_REASONS = new Map([["C:\\a\0b", CHARACTER], ["C:\\a\ud800", CHARACTER], ["\\\\?\\C:\\tool", DEVICE], ["\\\\.\\pipe\\tool", DEVICE], [`C:\\${"a".repeat(32_765)}`, LONG]]);
+  const DEVICE = "Arbareto cannot use a path that starts with \\\\?\\ or \\\\.\\. Enter a path that starts with a drive letter or \\\\server\\share.";
+  const OTHER_REASONS = new Map([["C:\\a\0b", CHARACTER], ["C:\\a\ud800", CHARACTER], ["\\\\?\\C:\\tool", DEVICE], ["\\\\.\\pipe\\tool", DEVICE], ["\\\\?\\UNC\\server\\share\\x", DEVICE], [`C:\\${"a".repeat(32_765)}`, LONG]]);
   const describedText = (e: Element) => document.getElementById(e.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
   const accepted = ["C:\\tool", "C:/src/tool", "D:\\my work\\the tool", "\\\\server\\share\\tool", "//server/share/tool", "\\\\wsl.localhost\\Ubuntu\\home\\me\\tool", "\\\\wsl$\\Ubuntu\\home\\me\\tool"];
 
@@ -422,7 +422,7 @@ describe("Browse… for the parent folder", () => {
     await reply(r, response);
   }
 
-  test("the picked parent gets the repository name with one separator, for Windows and WSL, and then stays", async () => {
+  test("the picked parent gets the repository name with one separator, for Windows and WSL, and the name follows the URL until the first edit", async () => {
     const r = await renderClone();
     await type(urlField(), URL);
     for (const [parent, expected] of [["E:\\work", "E:\\work\\tool"], ["E:\\", "E:\\tool"], ["\\\\wsl.localhost\\Ubuntu\\home\\me", "\\\\wsl.localhost\\Ubuntu\\home\\me\\tool"]] as const) {
@@ -431,7 +431,26 @@ describe("Browse… for the parent folder", () => {
     }
     expect(r.pending("chooseCloneParent").args).toEqual([]);
     await type(urlField(), "git@host:team/other.git");
-    expect(destinationField().value).toBe("\\\\wsl.localhost\\Ubuntu\\home\\me\\tool");
+    expect(destinationField().value).toBe("\\\\wsl.localhost\\Ubuntu\\home\\me\\other");
+    await type(destinationField(), "E:\\mine");
+    await type(urlField(), URL);
+    expect(destinationField().value).toBe("E:\\mine");
+  });
+
+  test.each([
+    ["OK", picked("E:\\work")],
+    ["an error", { requestId: "p", state: "rejected", code: "PICKER_FAILED" }],
+    ["Cancel", { requestId: "p", state: "canceled" }],
+  ])("after %s the focus is on Browse…, but a field that the user is in keeps it", async (_name, response) => {
+    const r = await renderClone();
+    await click(browseButton());
+    await act(async () => (document.activeElement as HTMLElement).blur());
+    await reply(r, response);
+    expect(document.activeElement).toBe(browseButton());
+    await click(browseButton());
+    await act(async () => urlField().focus());
+    await reply(r, response);
+    expect(document.activeElement).toBe(urlField());
   });
 
   test("a parent before the URL stays, and the name follows the URL until the first edit", async () => {
@@ -448,7 +467,7 @@ describe("Browse… for the parent folder", () => {
     expect(destinationField().value).toBe("F:\\new\\other");
   });
 
-  test("while the picker is open, Browse… and Clone are unavailable with the reason, and then the focus is on Browse…", async () => {
+  test("while the picker is open, Browse… and Clone are unavailable with the reason", async () => {
     const r = await renderClone();
     await type(urlField(), URL);
     await click(browseButton());
@@ -456,12 +475,10 @@ describe("Browse… for the parent folder", () => {
     await click(browseButton());
     await click(cloneButton());
     expect(r.names()).toEqual(["readSyncSettings", "chooseCloneParent"]);
-    await act(async () => browseButton().blur());
     await reply(r, { requestId: "p", state: "canceled" });
     expect(destinationField().value).toBe("D:\\src\\tool");
     expect(panel().querySelector('[role="alert"]')).toBeNull();
     expect(browseButton().getAttribute("aria-disabled")).not.toBe("true");
-    expect(document.activeElement).toBe(browseButton());
   });
 
   test("a folder that the user types while the picker is open stays, and a new URL gives the name", async () => {

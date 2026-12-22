@@ -106,7 +106,7 @@ function pathReason(path: string, separator: "\\" | "/"): string | null {
   if (path.length > CHANNEL_PATH_UNITS) return "This path is too long.";
   if (isAbsolute(path)) return "This path has a character that Arbareto cannot use.";
   // The device prefixes that `isAbsoluteWindowsPath` leaves out.
-  if (separator === "\\" && /^[\\/]{2}[.?][\\/]/.test(path)) return "Arbareto cannot use a path that starts with \\\\?\\ or \\\\.\\. Enter the path without this start.";
+  if (separator === "\\" && /^[\\/]{2}[.?][\\/]/.test(path)) return "Arbareto cannot use a path that starts with \\\\?\\ or \\\\.\\. Enter a path that starts with a drive letter or \\\\server\\share.";
   return FULL_PATH;
 }
 const CANCEL_WAITS = "Cancel is available after the clone starts.";
@@ -121,7 +121,7 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
   const [url, setUrl] = useState("");
   // FR-054: null until the first destination edit. Then the destination stays.
   const [edited, setEdited] = useState<string | null>(null);
-  // A parent from Browse without a repository name. The name follows the URL in it until the first edit.
+  // The parent from Browse. The name follows the URL in it until the next edit.
   const [parent, setParent] = useState<string | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [browseError, setBrowseError] = useState<string | null>(null);
@@ -165,7 +165,7 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
 
   const browseReason = run !== null ? CLONE_RUNS : browsing ? PICKER_OPEN : null;
 
-  /** As in Add worktree: a parent with a repository name stays as after an edit. Cancel changes nothing. */
+  /** The picked parent replaces an earlier edit. Cancel changes nothing. */
   async function browse() {
     if (browseReason !== null) return;
     typed.current = false;
@@ -173,7 +173,8 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
     setBrowseError(null);
     const response = await bridge.chooseCloneParent();
     setBrowsing(false);
-    browseButton.current?.focus();
+    // A field that the user moved to keeps the focus.
+    if (document.activeElement === null || document.activeElement === document.body) browseButton.current?.focus();
     const path = response.state === "succeeded" && isObject(response.result) && typeof response.result.path === "string" ? response.result.path : null;
     if (path === null) {
       if (response.state !== "canceled") setBrowseError(response.state === "succeeded" ? unknownFormText("Browse") : browseRefusal(response.code ?? response.state));
@@ -181,10 +182,8 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
     }
     // A folder that the user typed after the click stays.
     if (typed.current) return;
-    // The field holds the present URL. The URL of this closure can be older.
-    const from = { url: urlField.current?.value ?? "", defaultCloneFolder: null, separator };
     setParent(path);
-    setEdited(suggestCloneName({ ...from, lastCloneParent: null }) === "" ? null : suggestCloneName({ ...from, lastCloneParent: path }));
+    setEdited(null);
   }
 
   async function start() {

@@ -1054,7 +1054,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       refreshHistory: () => void view!.refresh(),
     });
     // Feature 005 plan.md D15 "State": the commit changes, the selected file, the parent index, and the blame.
-    const newInspection = () =>
+    const newInspection = (ended?: (viewId: string) => boolean) =>
       createInspection(
         {
           readCommitChanges: (target, payload, onProgress) => bridge.readCommitChanges(target, payload, onProgress),
@@ -1065,8 +1065,12 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         },
         () => requests.target()!,
         requests.readsSettled,
+        ended,
       );
-    const inspection = newInspection();
+    const inspection = newInspection((viewId) => {
+      const now = view.getState();
+      return now.openFailure === null && now.view?.viewId !== viewId;
+    });
     // Feature 015 data-model §10: one inspection per stash view.
     const stashInspections = { working: newInspection(), staged: newInspection(), untracked: newInspection() };
     // Feature 005 plan.md D15 "State": the ignore editor of the Commit view.
@@ -1431,10 +1435,21 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   shownOperation.current = operation;
   // Git documents no exit status for a missing identity (contract §9), so a second read names what Git lacks.
   // Only the identity check gives a GIT_FAILED with `outputTail` and without `remedy`. After the handoff, a GIT_FAILED carries a remedy.
+  // The HEAD commit at the start of the running commit. The service refuses a commit after a HEAD move, so a created commit has this one as its parent, and an own Amend replaces it.
+  const commitFrom = useRef<string | null>(null);
   const onCommitOperation = (op: StatusOperation) => {
     setOperation(op);
+    if (op.response === null && op.progress === null) {
+      const head = requests.state().workspace?.head;
+      commitFrom.current = head === undefined || head.state === "unborn" ? null : head.oid;
+    }
     const result = op.response?.result as { outputTail?: unknown; remedy?: unknown } | undefined;
     const target = leftRepository() ? null : requests.target();
+    // 002 FR-005: an own commit opens a new view, as a sync does. Contract §9: the other states state no effect. A review refusal reports no operation.
+    if (target !== null && op.response !== null && ["succeeded", "completed-with-effects", "failed-with-effects", "unknown"].includes(op.response.state)) {
+      const created = (op.response.result as { commitOid?: unknown } | undefined)?.commitOid;
+      void historyView.refresh(commitFrom.current !== null && typeof created === "string" ? { from: commitFrom.current, to: created, amend: commitState.amend !== null } : undefined);
+    }
     if (op.response?.state !== "failed" || op.response.code !== "GIT_FAILED" || result?.outputTail === undefined || result.remedy !== undefined || target === null) return;
     void requests.review(target, (t) => bridge.readCommitIdentity(t)).then((response) => {
       const identity = identityText(response);

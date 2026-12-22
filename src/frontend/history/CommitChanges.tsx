@@ -37,7 +37,7 @@ import { bytesOf, strictText, type CommitTree } from "../state/commit-tree";
 import { readingLine as blameLineOf } from "./reading-line";
 import { TreeBrowser } from "./TreeBrowser";
 import { TreeFileView } from "./TreeFileView";
-import { textOf } from "../state/history-view";
+import { shownChanges, textOf } from "../state/history-view";
 import { READS_TRUST_TEXT } from "../trust/TrustChip";
 import { linuxPathOf } from "../../contracts/wsl-route";
 import { historyFileMenu, stashFileMenu, utf8Path, type FileTool, type HistoryMenuInput, type SortChoice, type ToolItem } from "./file-menu";
@@ -326,8 +326,9 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   useEffect(() => {
     if (viewId !== null) void inspection.readChanges(viewId, oid, index, attempt > 0);
   }, [inspection, viewId, oid, index, attempt]);
-  const read = state.changes !== null && state.changes.viewId === viewId && state.changes.oid === oid && state.changes.parent === index ? state.changes : null;
-  const result = read?.state === "loaded" ? read.result : null;
+  // During a Refresh, the listing of the ended view stays until the new view has read the commit (002 FR-008).
+  const read = state.changes !== null && state.changes.oid === oid && state.changes.parent === index && (state.changes.viewId === viewId || shownChanges(state.changes) !== null) ? state.changes : null;
+  const result = shownChanges(read);
   const sorted = useMemo(() => (result === null ? [] : treeOrder(result.files)), [result]);
   const file = state.file !== null && result !== null && state.file.changesId === result.changesId ? state.file : null;
   // The single 012 confirm slot and review lock of the listing: a file action and a line action never run at once.
@@ -433,7 +434,9 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   const { inspection, read, result, sorted, file, listing, index, reviewing, setConfirm, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu } = model;
   const { width, layout, order } = panes;
   const setLayout = (next: "tree" | "flat") => onPanes({ layout: next });
-  const keys = collapsed.id === result?.changesId ? collapsed.keys : EMPTY;
+  // A Refresh gives the same listing a new ID, so the folder state belongs to the commit and the parent.
+  const folderId = result === null ? null : `${result.oid}:${index}`;
+  const keys = collapsed.id === folderId ? collapsed.keys : EMPTY;
   const keep = query === "" ? undefined : (_: Entry, path: string) => matches(path, query);
   const rows = useMemo(() => commitRows(sorted, layout, keys, keep, order), [sorted, layout, keys, query, order]);
   const [renaming, setRenaming] = useState<{ entry: Entry; anchor: HTMLElement } | null>(null);
@@ -444,10 +447,10 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
 
   const toggle = (key: string, open?: boolean) =>
     setCollapsed(({ id, keys: current }) => {
-      const next = new Set(id === result?.changesId ? current : EMPTY);
+      const next = new Set(id === folderId ? current : EMPTY);
       if (open ?? next.has(key)) next.delete(key);
       else next.add(key);
-      return { id: result?.changesId ?? null, keys: next };
+      return { id: folderId, keys: next };
     });
   const onQuery = (next: string) => {
     setQuery(next);
@@ -877,7 +880,7 @@ export function ChangesDiff({ model, onBlame, revert, tools, line = null }: Chan
   return (
     <CommitDiff
       entry={selected}
-      file={file}
+      file={file?.state === "loading" ? (file.previous ?? file) : file}
       change={change}
       submodules={submodules}
       lineActions={revert === undefined || selected === null ? undefined : { reason: revert.reason, quiet: revert.quiet, onStatus: revert.onStatus, start: (action, request) => void startLines(action, request) }}
@@ -931,7 +934,7 @@ export function Note({ warning = false, children }: { warning?: boolean; childre
 
 /** Plan.md D3 texts above the tree: loading, failure, trust, root, shallow, limit, and the empty list. */
 function ListNotes({ read, result, root, onTrust }: { read: ReturnType<Inspection["getState"]>["changes"]; result: Changes | null; root: boolean; onTrust(): void }) {
-  if (read === null || read.state === "loading") return <p className="shrink-0 px-2 text-muted-text">{READING_FILES}</p>;
+  if (read === null || (read.state === "loading" && result === null)) return <p className="shrink-0 px-2 text-muted-text">{READING_FILES}</p>;
   if (read.state === "failed") {
     if (read.trust)
       return (

@@ -1002,7 +1002,7 @@ fn save_changed(stores: &Stores, change: impl FnOnce(&mut Settings)) -> Result<(
 }
 
 /// Feature 003 plan.md D12: the title of the `chooseCloneParent` picker.
-const CLONE_PARENT_TITLE: &str = "Select the folder for the clone";
+const CLONE_PARENT_TITLE: &str = "Select the parent folder for the clone";
 
 /// The native answer of `listRecentRepositories` and `removeRecentRepository` (contract §3). No folder check and no process.
 /// Feature 003 contract Δ3: the six settings operations. `Ok(None)` is a canceled picker.
@@ -1072,8 +1072,7 @@ fn answer(
     }
     // Feature 003 contract Δ3 `chooseCloneParent`. The picker shows without the settings lock.
     if operation == "chooseCloneParent" {
-        let start = lock(&stores.settings).sync.default_clone_folder.clone();
-        let chosen = dialogs::choose_folder(native, CLONE_PARENT_TITLE, start.as_deref())?;
+        let chosen = dialogs::choose_folder(native, CLONE_PARENT_TITLE)?;
         return Ok(chosen.map(|path| json!({ "path": path })));
     }
     if !matches!(
@@ -1363,7 +1362,7 @@ fn prepare(
             let entry = settings::catalog().entry(language).ok_or(INVALID)?;
             let title = format!("Choose the folder with the {} dictionary files", entry.name);
             // The service reads a WSL folder through its UNC path (feature 006 plan.md D6), so no route rule applies.
-            let Some(folder) = dialogs::choose_folder(native, &title, None)? else {
+            let Some(folder) = dialogs::choose_folder(native, &title)? else {
                 return Ok(None);
             };
             return Ok(Some(Prepared {
@@ -1812,12 +1811,12 @@ mod tests {
         fn pick_parent_folder(&self) -> Result<Option<PathBuf>, &'static str> {
             self.fake.pick_parent_folder()
         }
-        fn pick_titled_folder(
-            &self,
-            title: &str,
-            start: Option<&Path>,
-        ) -> Result<Option<PathBuf>, &'static str> {
-            self.fake.pick_titled_folder(title, start)
+        fn pick_titled_folder(&self, title: &str) -> Result<Option<PathBuf>, &'static str> {
+            assert!(
+                self.stores.settings.try_lock().is_ok(),
+                "the settings lock is free while the picker is open"
+            );
+            self.fake.pick_titled_folder(title)
         }
         fn pick_file(&self, kind: dialogs::FileKind) -> Result<Option<PathBuf>, &'static str> {
             let key = "k".repeat(64);
@@ -3305,27 +3304,31 @@ mod tests {
         );
     }
 
-    /// Contract Δ3 `chooseCloneParent`: the picker starts in the default clone folder, and the answer stores nothing.
+    /// Contract Δ3 `chooseCloneParent`: the picker shows without the settings lock, and the answer stores nothing.
     #[test]
-    fn the_clone_parent_picker_starts_in_the_default_clone_folder_and_stores_nothing() {
+    fn the_clone_parent_picker_holds_no_settings_lock_and_stores_nothing() {
         let shell = Shell::new();
-        let choose =
-            |native: &Fake| answer(&shell.stores, native, &[], "chooseCloneParent", &json!({}));
+        let choose = |native: &dyn Native| {
+            answer(&shell.stores, native, &[], "chooseCloneParent", &json!({}))
+        };
         for folder in [r"D:\src", r"\\wsl.localhost\Ubuntu\home\u"] {
-            let native = Fake {
-                folder: Some(PathBuf::from(folder)),
-                ..Fake::default()
+            let native = MoveDuringPick {
+                fake: Fake {
+                    folder: Some(PathBuf::from(folder)),
+                    ..Fake::default()
+                },
+                stores: &shell.stores,
+                remote: "",
+                to: None,
             };
             assert_eq!(choose(&native), Ok(Some(json!({ "path": folder }))));
-            assert_eq!(native.calls(), ["pick_titled_folder"]);
-            assert_eq!(*native.titles.borrow(), ["Select the folder for the clone"]);
-            assert_eq!(*native.starts.borrow(), [None]);
+            assert_eq!(native.fake.calls(), ["pick_titled_folder"]);
+            assert_eq!(
+                *native.fake.titles.borrow(),
+                ["Select the parent folder for the clone"]
+            );
         }
-        let clones = PathBuf::from(r"E:\clones");
-        lock(&shell.stores.settings).sync.default_clone_folder = Some(clones.clone());
-        let canceled = Fake::default();
-        assert_eq!(choose(&canceled), Ok(None));
-        assert_eq!(*canceled.starts.borrow(), [Some(clones)]);
+        assert_eq!(choose(&Fake::default()), Ok(None));
         let refused = Fake {
             folder: Some(PathBuf::from(r"\\?\D:\src")),
             ..Fake::default()

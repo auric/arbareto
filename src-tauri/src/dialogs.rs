@@ -24,7 +24,7 @@ use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FOS_NOREADONLYRETURN, FOS_OVERWRITEPROMPT,
     FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog,
-    IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, PostMessageW};
 use windows::core::{HRESULT, HSTRING, PCWSTR, w};
@@ -125,12 +125,8 @@ pub trait Native {
     fn pick_folder(&self) -> Result<Option<PathBuf>, &'static str>;
     /// The folder picker of `chooseWorktreeFolder`, with its own title. `Ok(None)` is Cancel.
     fn pick_parent_folder(&self) -> Result<Option<PathBuf>, &'static str>;
-    /// The folder picker with `title`, opened in `start`. `Ok(None)` is Cancel. `Err` is a picker call failure.
-    fn pick_titled_folder(
-        &self,
-        title: &str,
-        start: Option<&Path>,
-    ) -> Result<Option<PathBuf>, &'static str>;
+    /// The folder picker with `title`. `Ok(None)` is Cancel. `Err` is a picker call failure.
+    fn pick_titled_folder(&self, title: &str) -> Result<Option<PathBuf>, &'static str>;
     /// The file picker of one `FileKind`. `Ok(None)` is Cancel. `Err` is a picker call failure.
     fn pick_file(&self, kind: FileKind) -> Result<Option<PathBuf>, &'static str>;
     /// Feature 013 plan.md D7: the Save dialog with `name` preset. An empty `name` presets nothing. `Ok(None)` is Cancel.
@@ -327,7 +323,7 @@ pub fn choose_save_target(
     let picked = if files == 1 {
         native.pick_save_file(default_name)?
     } else {
-        native.pick_titled_folder(SAVE_FOLDER_TITLE, None)?
+        native.pick_titled_folder(SAVE_FOLDER_TITLE)?
     };
     let Some(path) = picked else {
         return Ok(None);
@@ -339,12 +335,8 @@ pub fn choose_save_target(
 
 /// Feature 006 contract Δ3 `importDictionary` and feature 003 contract Δ3 `chooseCloneParent`: the picked folder as a channel path.
 /// No route rule applies. `Ok(None)` is Cancel.
-pub fn choose_folder(
-    native: &dyn Native,
-    title: &str,
-    start: Option<&Path>,
-) -> Result<Option<String>, &'static str> {
-    let Some(folder) = native.pick_titled_folder(title, start)? else {
+pub fn choose_folder(native: &dyn Native, title: &str) -> Result<Option<String>, &'static str> {
+    let Some(folder) = native.pick_titled_folder(title)? else {
         return Ok(None);
     };
     let text = folder.to_str().ok_or(INVALID)?;
@@ -998,8 +990,8 @@ const PARENT_FOLDER_TITLE: PCWSTR = w!("Select the parent folder of the new work
 enum Picker {
     Folder,
     ParentFolder,
-    /// A folder picker with this title and start folder.
-    TitledFolder(HSTRING, Option<HSTRING>),
+    /// A folder picker with this title.
+    TitledFolder(HSTRING),
     Git,
     File(FileKind),
 }
@@ -1056,7 +1048,7 @@ fn show(
         unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }
             .map_err(at("CoCreateInstance"))?;
     let (picks, filter) = match &picker {
-        Picker::Folder | Picker::ParentFolder | Picker::TitledFolder(..) => (FOS_PICKFOLDERS, None),
+        Picker::Folder | Picker::ParentFolder | Picker::TitledFolder(_) => (FOS_PICKFOLDERS, None),
         Picker::Git => (FILEOPENDIALOGOPTIONS(0), Some((w!("Git"), w!("*.exe")))),
         Picker::File(kind) => (FILEOPENDIALOGOPTIONS(0), Some(kind.filter())),
     };
@@ -1075,23 +1067,12 @@ fn show(
     }
     let title = match &picker {
         Picker::ParentFolder => Some(PARENT_FOLDER_TITLE),
-        Picker::TitledFolder(title, _) => Some(PCWSTR(title.as_ptr())),
+        Picker::TitledFolder(title) => Some(PCWSTR(title.as_ptr())),
         _ => None,
     };
     if let Some(title) = title {
         // SAFETY: the dialog copies the title, and `picker` holds it until this call returns.
         unsafe { dialog.SetTitle(title) }.map_err(at("SetTitle"))?;
-    }
-    if let Picker::TitledFolder(_, Some(start)) = &picker {
-        // SAFETY: `start` is a null-terminated string that outlives the call, and the dialog holds its own reference to the item.
-        let set = unsafe {
-            SHCreateItemFromParsingName::<_, _, IShellItem>(start, None)
-                .and_then(|folder| dialog.SetFolder(&folder))
-        };
-        // The start folder can be gone. The picker then opens in the folder that Windows selects.
-        if let Err(error) = set {
-            failed("SetFolder", error.code());
-        }
     }
     result(&dialog, owner)
 }
@@ -1159,14 +1140,10 @@ impl Native for Dialogs {
         pick(self.owner_hwnd(), Picker::ParentFolder)
     }
 
-    fn pick_titled_folder(
-        &self,
-        title: &str,
-        start: Option<&Path>,
-    ) -> Result<Option<PathBuf>, &'static str> {
+    fn pick_titled_folder(&self, title: &str) -> Result<Option<PathBuf>, &'static str> {
         pick(
             self.owner_hwnd(),
-            Picker::TitledFolder(HSTRING::from(title), start.map(HSTRING::from)),
+            Picker::TitledFolder(HSTRING::from(title)),
         )
     }
 
@@ -1288,8 +1265,6 @@ pub(crate) mod tests {
         pub(crate) calls: RefCell<Vec<&'static str>>,
         /// The title of each `pick_titled_folder` call.
         pub(crate) titles: RefCell<Vec<String>>,
-        /// The start folder of each `pick_titled_folder` call.
-        pub(crate) starts: RefCell<Vec<Option<PathBuf>>>,
         /// The answer of `pick_save_file`, and the preset name of each call.
         pub(crate) save: Option<PathBuf>,
         pub(crate) names: RefCell<Vec<String>>,
@@ -1326,14 +1301,9 @@ pub(crate) mod tests {
             self.pick_failure.map_or(Ok(self.folder.clone()), Err)
         }
 
-        fn pick_titled_folder(
-            &self,
-            title: &str,
-            start: Option<&Path>,
-        ) -> Result<Option<PathBuf>, &'static str> {
+        fn pick_titled_folder(&self, title: &str) -> Result<Option<PathBuf>, &'static str> {
             self.calls.borrow_mut().push("pick_titled_folder");
             self.titles.borrow_mut().push(title.to_string());
-            self.starts.borrow_mut().push(start.map(Path::to_path_buf));
             self.pick_failure.map_or(Ok(self.folder.clone()), Err)
         }
 
@@ -2892,8 +2862,7 @@ pub(crate) mod tests {
     /// and a picker failure gives `PICKER_FAILED`. A path without a string form or outside the channel rule gives `INVALID_REQUEST`.
     #[test]
     fn the_titled_folder_picker_gives_a_channel_path_of_any_route() {
-        let start = Path::new(r"E:\clones");
-        let choose = |native: &Fake| choose_folder(native, "Title", Some(start));
+        let choose = |native: &Fake| choose_folder(native, "Title");
         let picked = |folder: PathBuf| Fake {
             folder: Some(folder),
             ..Fake::default()
@@ -2906,7 +2875,6 @@ pub(crate) mod tests {
             assert_eq!(choose(&native), Ok(Some(folder.to_string())));
             assert_eq!(native.calls(), ["pick_titled_folder"]);
             assert_eq!(*native.titles.borrow(), ["Title"]);
-            assert_eq!(*native.starts.borrow(), [Some(start.to_path_buf())]);
         }
         assert_eq!(choose(&Fake::default()), Ok(None));
         let failed = Fake {

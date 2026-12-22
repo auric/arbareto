@@ -209,6 +209,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   let pollDue = false;
   // Contract §11 "Change polling": the workbench runs that hold the change polls. No change poll starts while one holds them.
   let runs = 0;
+  // The revert runs among them. Feature 008 spec FR-036: their temporary files must not show, so no focus return read runs either on Windows.
+  let reverts = 0;
   // The reconcile read of each `run` response. `mutationEnded` with the same response sends no second read.
   const runReads = new WeakMap<BridgeResponse, Promise<string | null>>();
   let poll: { operationId: string | null; cancel: boolean } | null = null;
@@ -526,9 +528,12 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   // The Windows interval poll. A WSL workspace polls through `armPoll` instead (contract §11 "Change polling").
   // Without a snapshot, the location is unknown, and contract §11 forbids `changes` for WSL.
   function tick() {
-    if (!repository || !focused || pendingReads > 0 || paging !== null || runs > 0 || wsl()) return;
+    if (!repository || !focused || pendingReads > 0 || paging !== null || (!focusRead() && (runs > 0 || wsl()))) return;
     readWorkspace(false, fullDue || state.workspace === null ? "full" : "changes");
   }
+
+  // Contract §3: a focus return sends a full read, also during a workbench run. `tick` sends one at a time, and a full read clears `fullDue`.
+  const focusRead = () => fullDue && runs > 0 && reverts === 0;
 
   function onFocus(next: boolean) {
     const returned = next && !focused;
@@ -536,7 +541,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     if (!next) pollDue = false;
     if (!returned || !repository) return;
     fullDue = true;
-    if (wsl()) readWorkspace(false, "full");
+    if (wsl() && !focusRead()) readWorkspace(false, "full");
     else tick();
   }
 
@@ -611,6 +616,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     pollDue = false;
     poll = null;
     runs = 0;
+    reverts = 0;
     latest = null;
   }
 
@@ -679,14 +685,15 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       if (hunkId === null || hunks.some((h) => h.hunkId === hunkId)) set({ selectedHunk: hunkId });
     },
 
-    /** Contract §11 "Change polling": sends one `runWorkbench` and holds the change polls. Its end starts the reconcile read before the polls resume. */
-    async run(send: (onProgress: OnProgress) => Promise<BridgeResponse>, onProgress?: OnProgress): Promise<BridgeResponse> {
+    /** Contract §11 "Change polling": sends one `runWorkbench` and holds the change polls. Its end starts the reconcile read before the polls resume. `revert` marks a run of feature 008 or 012. */
+    async run(send: (onProgress: OnProgress) => Promise<BridgeResponse>, onProgress?: OnProgress, revert = false): Promise<BridgeResponse> {
       const e = epoch;
       let held = false;
       const hold = (next: boolean) => {
         if (next === held || e !== epoch) return;
         held = next;
         runs += next ? 1 : -1;
+        if (revert) reverts += next ? 1 : -1;
         if (!next) readEnded();
       };
       hold(true);

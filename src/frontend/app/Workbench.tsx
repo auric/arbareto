@@ -233,6 +233,8 @@ export type Staging = {
   /** A successful hunk action: the file as `category:pathBytes`, the ordinal of the acted hunk, and the patch that it replaced. */
   onHunkSucceeded(file: string, ordinal: number, patch: string): void;
   anchor: { file: string; ordinal: number; patch: string } | null;
+  /** `runWorkbench` for a revert run: a focus return on Windows sends no read during it (feature 008 spec FR-036). */
+  runRevert: Bridge["runWorkbench"];
   stepRef: RefObject<((direction: "next" | "previous") => void) | null>;
   /** A new object after each stage bar button success. */
   toolbarSuccess: { entryId: string } | null;
@@ -480,7 +482,7 @@ async function trackRevertRun(staging: Staging, ended: (operation: "runWorkbench
     const result = op.response === null ? undefined : outcome(op.response);
     staging.onOperation({ ...op, texts: [label, "Reverting", label], ...running, ...(result === undefined ? {} : { outcome: result.text, ...(result.lines.length === 0 ? {} : { lines: result.lines, opens: true }) }) });
   };
-  const response = await trackOperation("runWorkbench", undefined, (onProgress) => staging.bridge.runWorkbench({ repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
+  const response = await trackOperation("runWorkbench", undefined, (onProgress) => staging.runRevert({ repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
   ended("runWorkbench", response);
   return response;
 }
@@ -2370,6 +2372,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       requests.selectHunk(null);
     },
     anchor,
+    runRevert: (target, payload, onProgress) => requests.run((report) => shell.runWorkbench(target, payload, report), onProgress, true),
     stepRef,
     toolbarSuccess,
     onToolbarSuccess: (entryId) => setToolbarSuccess({ entryId }),

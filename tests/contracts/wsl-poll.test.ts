@@ -343,7 +343,7 @@ describe("WSL poll cancel", () => {
 describe("polls during a workbench run", () => {
   const reply = (state = "succeeded", code?: string) => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state, ...(code === undefined ? {} : { code }) }) as BridgeResponse;
   // One `runWorkbench` that stays open until the test ends it. `done` settles as the caller of the run sees it.
-  function held(o: Awaited<ReturnType<typeof opened>>) {
+  function held(o: Awaited<ReturnType<typeof opened>>, revert = false) {
     let end!: (response: BridgeResponse) => void;
     let fail!: (error: Error) => void;
     let progress!: OnProgress;
@@ -354,6 +354,7 @@ describe("polls during a workbench run", () => {
         return new Promise<BridgeResponse>((resolve, reject) => ((end = resolve), (fail = reject)));
       },
       (event) => seen.push(event),
+      revert,
     );
     const report = (fields: Record<string, unknown>) => progress({ requestId: "r", operationId: "o", state: "running", counters: {}, ...fields } as Parameters<OnProgress>[0]);
     return { done, end, fail, report, seen };
@@ -454,15 +455,16 @@ describe("polls during a workbench run", () => {
     o.requests.dispose();
   });
 
-  test("Refresh works during the run, and a focus return reads in full after it", async () => {
+  test("Refresh works during a revert run, and a focus return on Windows waits for the read at its end", async () => {
     const o = await opened(WINDOWS_ROOT);
-    const run = held(o);
+    const run = held(o, true);
     o.requests.refresh();
     expect(o.reads()).toHaveLength(2);
     expect(o.last("readWorkspace").payload).toEqual({ refresh: true, check: "full" });
     await o.answerRead();
     o.focus.set(false);
     o.focus.set(true);
+    await o.advance(3000);
     expect(o.reads()).toHaveLength(2);
     run.end(reply());
     await flush();
@@ -471,30 +473,65 @@ describe("polls during a workbench run", () => {
     o.requests.dispose();
   });
 
+  // Contract §3 "Focus return". A second return during the read gets its own read after that read ends.
+  for (const [name, root] of [["Windows", WINDOWS_ROOT], ["WSL", WSL_ROOT]] as const)
+    test(`${name}: a focus return during a run sends one full read at a time, and no poll follows`, async () => {
+      const o = await opened(root);
+      const run = held(o);
+      const back = () => (o.focus.set(false), o.focus.set(true));
+      back();
+      expect(o.reads()).toHaveLength(2);
+      expect(o.last("readWorkspace").payload).toEqual({ refresh: false, check: "full" });
+      back();
+      await o.advance(2000);
+      expect(o.reads()).toHaveLength(2);
+      await o.answerRead();
+      await o.advance(1000);
+      expect(o.reads()).toHaveLength(3);
+      expect(o.last("readWorkspace").payload).toEqual({ refresh: false, check: "full" });
+      await o.answerRead();
+      await o.advance(3000);
+      expect(o.reads()).toHaveLength(3);
+      run.end(reply());
+      await flush();
+      expect(o.reads()).toHaveLength(4);
+      o.requests.dispose();
+    });
+
+  test("WSL: a focus return during a revert run reads as before", async () => {
+    const o = await opened();
+    held(o, true);
+    o.focus.set(false);
+    o.focus.set(true);
+    expect(o.reads()).toHaveLength(2);
+    o.requests.dispose();
+  });
+
   for (const [name, waits, works] of [
     ["the merge tool phase", { phase: "mergetool" }, { state: "reconciling" }],
     ["the stall flag", { phase: "rebase", stalled: true }, { phase: "rebase", stalled: false }],
   ] as const)
-    test(`the polls run during ${name}, where the run can wait for a person, and stop after it`, async () => {
-      const o = await opened(WINDOWS_ROOT);
-      const run = held(o);
-      run.report({ state: "accepted" });
-      await o.advance(2000);
-      expect(o.reads()).toHaveLength(1);
-      run.report(waits);
-      run.report(waits);
-      await o.advance(1000);
-      expect(o.reads()).toHaveLength(2);
-      await o.answerRead();
-      run.report(works);
-      await o.advance(3000);
-      expect(o.reads()).toHaveLength(2);
-      expect(run.seen).toHaveLength(4);
-      run.end(reply());
-      await flush();
-      expect(o.reads()).toHaveLength(3);
-      o.requests.dispose();
-    });
+    for (const [host, root] of [["Windows", WINDOWS_ROOT], ["WSL", WSL_ROOT]] as const)
+      test(`${host}: the polls run during ${name}, where the run can wait for a person, and stop after it`, async () => {
+        const o = await opened(root);
+        const run = held(o);
+        run.report({ state: "accepted" });
+        await o.advance(2000);
+        expect(o.reads()).toHaveLength(1);
+        run.report(waits);
+        run.report(waits);
+        await o.advance(1000);
+        expect(o.reads()).toHaveLength(2);
+        await o.answerRead();
+        run.report(works);
+        await o.advance(3000);
+        expect(o.reads()).toHaveLength(2);
+        expect(run.seen).toHaveLength(4);
+        run.end(reply());
+        await flush();
+        expect(o.reads()).toHaveLength(3);
+        o.requests.dispose();
+      });
 });
 
 describe("Windows workspace", () => {

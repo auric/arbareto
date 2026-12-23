@@ -208,7 +208,7 @@ export function clampPanes(input: ClampInput): ClampResult {
     const comparison = Math.max(m.reducedPaneMin, rest - fileBand - tray);
     return { fileBand, tray, comparison, scrolls: fileBand + tray + comparison > rest + ROUNDING };
   }
-  const wide = profile === "wide";
+  const wide = commitViewProfile(profile, client.width) === "wide";
   const workArea = workAreaHeight(client, textScale, density);
   const trayBounds = paneBounds("tray", { width: client.width, available: workArea, density, textScale });
   const tray = clamp(input.tray, trayBounds.min, trayBounds.max);

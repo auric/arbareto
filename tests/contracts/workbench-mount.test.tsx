@@ -784,6 +784,31 @@ describe("recovery markers", () => {
     expect(section()).toBeNull();
   });
 
+  // The markers take window height that no floor reserves, so the diff gives its spare height before the work area scrolls.
+  test("with markers, the diff of the Commit view keeps only its profile minimum", async () => {
+    const happy = (window as unknown as { happyDOM: { setInnerWidth(n: number): void; setInnerHeight(n: number): void } }).happyDOM;
+    const before = [window.innerWidth, window.innerHeight] as const;
+    try {
+      for (const [width, height, rows] of [
+        [1280, 800, "minmax(240px, 1fr) 8px 168px"],
+        [960, 800, "minmax(220px, 1fr) 8px 168px"],
+        [1280, 640, "146px 0 minmax(220px, 1fr) 0 144px"],
+      ] as const) {
+        happy.setInnerWidth(width);
+        happy.setInnerHeight(height);
+        const double = await mount(succeeded(REGISTRATION), environment({ markers: [MARKER] }));
+        await resolve(double.pending("readWorkspace"), succeeded(snapshot()));
+        await act(async () => [...document.querySelectorAll<HTMLElement>("header button")].find((b) => b.textContent?.startsWith("Commit") || b.getAttribute("aria-label")?.startsWith("Commit"))!.click());
+        await settle();
+        expect(document.querySelector<HTMLElement>('[data-section="comparison"]')!.parentElement!.style.gridTemplateRows).toBe(rows);
+        for (const unmount of unmounts.splice(0)) await unmount();
+      }
+    } finally {
+      happy.setInnerWidth(before[0]);
+      happy.setInnerHeight(before[1]);
+    }
+  });
+
   test("no section shows without markers", async () => {
     await mount(succeeded(REGISTRATION), environment());
     expect(section()).toBeNull();

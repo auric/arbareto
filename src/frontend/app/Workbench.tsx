@@ -2311,8 +2311,10 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const markers = environment !== null && hasMarkers(environment);
   // The work area scrolls only when the constrained pane minima do not fit, or below the recovery markers, which no floor reserves.
   const scrolls = markers || (view === "commit" ? clamped.scrolls === true : history.scrolls);
-  // The flexible row keeps its computed height only while the work area scrolls. Otherwise it absorbs a shortfall, so the fixed panes stay in view.
-  const flexible = `minmax(${scrolls ? clamped.comparison : 0}px, 1fr)`;
+  // The flexible row keeps a minimum height only while the work area scrolls. Otherwise it absorbs a shortfall, so the fixed panes stay in view.
+  // The recovery markers first take the spare height of the diff above its profile minimum. So the Commit button stays in view.
+  const diffMin = Math.min(clamped.comparison, profile === "wide" ? m.wideComparisonMin : m.narrowComparisonMin);
+  const flexible = `minmax(${scrolls ? diffMin : 0}px, 1fr)`;
   const statusAreaMax = statusAreaHeight({ content: Number.POSITIVE_INFINITY, client, textScale, density: preferences.density, bandRows });
 
   // The states that block mutations (plan.md "Required visible states": Busy, State unknown, Conflicted/unfinished operation, Limited output).

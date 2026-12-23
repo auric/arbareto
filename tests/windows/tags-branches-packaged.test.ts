@@ -8,15 +8,15 @@
 // Control: TagActions.tsx `SYNC_ACTIONS` swaps "push-tag" and "delete-remote-tag". Push tag… then opens the remote delete, and the tag case turns red.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
+import { FIXED_TIMESTAMPS, fixtureDir, fixtureEnv, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, keyEvents, MOD, type Cdp } from "./cdp";
-import { appEnv, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, processRecords, readAppFolder, SETTLED, START_WAIT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
-import { close, ControlType, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
+import { close, ControlType, findWithin, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./stash-app.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/frontend/tags/TagActions.tsx", "../../src/frontend/tags/TagMenu.tsx", "../../src/frontend/tags/texts.ts", "../../src/frontend/branches/MergedBranchesPanel.tsx", "../../src/frontend/branches/UpstreamPanel.tsx", "../../src/frontend/branches/texts.ts"]) printOrigin(source, import.meta.dir);
@@ -87,6 +87,7 @@ async function rowItem(c: Cdp, row: string, menu: string, label: string): Promis
   await until<string | null>(c, menu, `(${MENU})?.getAttribute('aria-label') ?? null`, (v) => v === menu);
   for (let i = 0; i < WALK && !(await c.evaluate<boolean>(`document.activeElement === (${menuItem(label)})`)); i++) await press(c, "ArrowDown");
   await until<boolean>(c, `the focus on ${label}`, `document.activeElement === (${menuItem(label)})`, (v) => v);
+  await enabled(c, menuItem(label), label);
   await press(c, "Enter");
 }
 // The confirmation opens with Cancel focused. Tab moves to the confirm button, and Enter runs it.
@@ -130,8 +131,8 @@ describe.skipIf(process.platform !== "win32")("017 T045 packaged tags and branch
 
   const g = (cwd: string, args: string[]) => ownedGit(GIT!, FIXTURE_ROOT, cwd, args).toString("utf8");
   const refs = (repo: string, pattern: string) => g(repo, ["for-each-ref", "--format=%(refname) %(objectname) %(upstream)", pattern]);
-  const uia = async <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T): Promise<T> => {
-    const found = await find(pid, name, MAX_WAIT_MS, type);
+  const uia = async <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T, ms = MAX_WAIT_MS): Promise<T> => {
+    const found = await findWithin(pid, name, type, ms);
     try {
       return body(found);
     } finally {
@@ -175,7 +176,7 @@ describe.skipIf(process.platform !== "win32")("017 T045 packaged tags and branch
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await uia(app.pid, "Select Git", ControlType.Button, invoke, START_WAIT_MS);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await uia(app.pid, "Use this Git", undefined, invoke);
@@ -277,4 +278,195 @@ describe.skipIf(process.platform !== "win32")("017 T045 packaged tags and branch
     },
     CASE_MS,
   );
+
+  // ---- 015 FR-014 and FR-038, 010 FR-043, 004 FR-011 and FR-015, 003 FR-027: a file that Git ignores is in the way ----
+
+  const MINE = "mine\n";
+  const THEIRS = "theirs\n";
+  const IGNORED = "a.log";
+  const short = (oid: string) => oid.slice(0, 12);
+  const git = (repo: string, args: string[]) => Bun.spawnSync([GIT!, ...args], { cwd: repo, env: fixtureEnv(FIXED_TIMESTAMPS), stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode;
+  const userFile = (repo: string) => readFileSync(join(repo, IGNORED), "utf8");
+  const head = (repo: string) => g(repo, ["rev-parse", "HEAD"]).trim();
+
+  // main holds no a.log. feature, the remote main, and stash@{0} hold it. The local a.log of the user is ignored. The last fetch saw the old remote main.
+  function lossy(name: string): { repo: string; target: string; base: string } {
+    const root = fixtureDir(name);
+    const repo = join(root, "repo");
+    const remote = join(root, "remote.git");
+    mkdirSync(repo, { recursive: true });
+    g(root, ["init", "-q", "--bare", "-b", "main", remote]);
+    g(repo, ["init", "-q", "-b", "main"]);
+    for (const [key, value] of [["core.autocrlf", "false"], ["core.safecrlf", "false"]] as const) g(repo, ["config", key, value]);
+    writeFileSync(join(repo, ".git", "info", "exclude"), "*.log\n");
+    writeFileSync(join(repo, "a.txt"), "a1\n");
+    g(repo, ["add", "--", "a.txt"]);
+    g(repo, ["commit", "-q", "--no-verify", "-m", "base"]);
+    g(repo, ["remote", "add", REMOTE, remote]);
+    g(repo, ["push", "-q", REMOTE, "refs/heads/main:refs/heads/main"]);
+    g(repo, ["fetch", "-q", REMOTE]);
+    g(repo, ["branch", "-q", "--set-upstream-to=refs/remotes/origin/main", "main"]);
+    g(repo, ["switch", "-q", "-c", "feature"]);
+    writeFileSync(join(repo, IGNORED), THEIRS);
+    g(repo, ["add", "-f", "--", IGNORED]);
+    g(repo, ["commit", "-q", "--no-verify", "-m", "target"]);
+    g(repo, ["push", "-q", REMOTE, "refs/heads/feature:refs/heads/main"]);
+    g(repo, ["switch", "-q", "main"]);
+    g(repo, ["update-ref", "refs/remotes/origin/main", "refs/heads/main"]);
+    writeFileSync(join(repo, IGNORED), THEIRS);
+    g(repo, ["add", "-f", "--", IGNORED]);
+    g(repo, ["stash", "push", "-q"]);
+    writeFileSync(join(repo, IGNORED), MINE);
+    return { repo, target: g(repo, ["rev-parse", "refs/heads/feature"]).trim(), base: head(repo) };
+  }
+  // Pull fetches before it asks, so `refs/remotes` is not part of the state.
+  const state = (repo: string) => ({
+    head: head(repo),
+    branch: g(repo, ["symbolic-ref", "HEAD"]),
+    refs: refs(repo, "refs/heads") + refs(repo, "refs/stash"),
+    index: g(repo, ["ls-files", "--stage", "-z"]),
+    status: g(repo, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored"]),
+    bytes: userFile(repo),
+  });
+
+  // `plain`: the Git command of the action. `ask`: the keys up to the question. `moves`: the action moves HEAD to the target.
+  type Lossy = ReturnType<typeof lossy>;
+  type Loss = { action: string; plain: (r: Lossy) => string[]; ask: (c: Cdp, r: Lossy) => Promise<void>; title: (r: Lossy) => string; button: string; source: (r: Lossy) => string; branch: string; moves: boolean };
+  const merge = panel("Merge feature into main");
+  const historyRow = `(document.querySelector('[data-history-list] [role=option][aria-selected=true]')?.dataset.rowId ?? null)`;
+  const stashes = "document.querySelector('[data-slot=stashes-group] [role=listbox]')";
+  async function enter(c: Cdp, button: string, what: string): Promise<void> {
+    await enabled(c, button, what);
+    await focusOn(c, button, what);
+    await press(c, "Enter");
+  }
+  const LOSSES: Loss[] = [
+    {
+      action: "Switch",
+      plain: () => ["switch", "-q", "feature"],
+      ask: (c) => rowItem(c, branchRow("feature"), BRANCH_MENU("feature"), "Switch"),
+      title: () => "Switch to feature?",
+      button: "Switch",
+      source: () => "feature",
+      branch: "refs/heads/feature\n",
+      moves: true,
+    },
+    {
+      action: "Merge",
+      plain: () => ["merge", "-q", "feature"],
+      // Cancel closes the question and keeps the panel open.
+      ask: async (c) => {
+        if (!(await c.evaluate<boolean>(`!!(${merge})`))) await rowItem(c, branchRow("feature"), BRANCH_MENU("feature"), "Merge into current branch (main)…");
+        await enter(c, buttonIn(merge, "Merge (Ctrl+Enter)"), "Merge");
+      },
+      title: () => "Merge feature into main",
+      button: "Merge",
+      source: () => "feature",
+      branch: "refs/heads/main\n",
+      moves: true,
+    },
+    {
+      action: "Pull",
+      plain: () => ["pull", "-q", "--ff-only"],
+      ask: (c) => enter(c, "document.querySelector('[data-slot=pull-main]')", "Pull"),
+      title: () => "Pull",
+      button: "Pull",
+      source: () => `${REMOTE}/main`,
+      branch: "refs/heads/main\n",
+      moves: true,
+    },
+    {
+      action: "Stash apply",
+      plain: () => ["stash", "apply", "-q"],
+      ask: async (c) => {
+        await focusOn(c, stashes, "the Stashes list");
+        await press(c, "F10", MOD.Shift);
+        await until<string | null>(c, "the stash menu", `(${MENU})?.getAttribute('aria-label') ?? null`, (v) => v === "stash@{0}");
+        for (let i = 0; i < WALK && !(await c.evaluate<boolean>(`document.activeElement === (${menuItem("Apply")})`)); i++) await press(c, "ArrowDown");
+        await enter(c, menuItem("Apply"), "Apply");
+      },
+      title: () => "Apply stash@{0}",
+      button: "Apply (Ctrl+Enter)",
+      source: () => "the entry",
+      branch: "refs/heads/main\n",
+      moves: false,
+    },
+    {
+      action: "Hard reset",
+      plain: (r) => ["reset", "-q", "--hard", r.target],
+      ask: async (c, r) => {
+        await focusOn(c, "document.querySelector('[data-history-list]')", "the History list");
+        await press(c, "Home");
+        for (let i = 0; i < WALK && (await c.evaluate<string | null>(historyRow)) !== r.target; i++) await press(c, "ArrowDown");
+        await until<string | null>(c, "the selected target row", historyRow, (v) => v === r.target);
+        await press(c, "F10", MOD.Shift);
+        await until<string | null>(c, "the commit menu", `(${MENU})?.getAttribute('aria-label') ?? null`, (v) => v === `Actions for commit ${short(r.target)}`);
+        const item = menuItem("Reset current branch (main) to here…");
+        for (let i = 0; i < WALK && !(await c.evaluate<boolean>(`document.activeElement === (${item})`)); i++) await press(c, "ArrowDown");
+        await enter(c, item, "Reset");
+        const plan = titled(`Reset main to ${short(r.target)}?`);
+        await enabled(c, buttonIn(plan, "Reset"), "the Mixed plan");
+        // The Mixed radio has the first focus. Down checks Hard.
+        await press(c, "ArrowDown");
+        await enter(c, buttonIn(plan, "Reset hard…"), "Reset hard…");
+      },
+      title: (r) => `Reset main hard to ${short(r.target)}?`,
+      button: "Reset hard",
+      source: (r) => short(r.target),
+      branch: "refs/heads/main\n",
+      moves: true,
+    },
+  ];
+
+  // This case starts no app. It proves that each question of the cases below is about a real loss.
+  test.skipIf(GIT === null)(
+    "file loss fixture: a.log is ignored and in the way; each plain Git command replaces it, and without the ignore rule Git refuses and keeps it",
+    () => {
+      for (const loss of LOSSES) {
+        const id = loss.action.replaceAll(" ", "-");
+        const r = lossy(`plain-${id}`);
+        expect({ action: loss.action, ignored: git(r.repo, ["check-ignore", "-q", "--", IGNORED]), tracked: g(r.repo, ["ls-files", "--", IGNORED]), target: g(r.repo, ["show", `${r.target}:${IGNORED}`]), entry: g(r.repo, ["show", `stash@{0}:${IGNORED}`]), bytes: userFile(r.repo) }).toEqual({ action: loss.action, ignored: 0, tracked: "", target: THEIRS, entry: THEIRS, bytes: MINE });
+        expect({ action: loss.action, exit: git(r.repo, loss.plain(r)), bytes: userFile(r.repo), head: head(r.repo) }).toEqual({ action: loss.action, exit: 0, bytes: THEIRS, head: loss.moves ? r.target : r.base });
+        // git-reset(1): `--hard` also replaces an untracked file, so it has no control without the rule.
+        if (loss.action === "Hard reset") continue;
+        const kept = lossy(`kept-${id}`);
+        writeFileSync(join(kept.repo, ".git", "info", "exclude"), "");
+        expect({ action: loss.action, refused: git(kept.repo, loss.plain(kept)) !== 0, bytes: userFile(kept.repo), head: head(kept.repo) }).toEqual({ action: loss.action, refused: true, bytes: MINE, head: kept.base });
+      }
+    },
+    CASE_MS,
+  );
+
+  for (const loss of LOSSES)
+    test.skipIf(reason !== null)(
+      `file loss, ${loss.action}: with an ignored file in the way the app asks with Cancel focused; Cancel changes nothing; the confirm button runs the action`,
+      async () => {
+        const id = `loss-${loss.action.replaceAll(" ", "-")}`;
+        const r = lossy(id);
+        const { c } = await session(id, r.repo);
+        const before = state(r.repo);
+        expect(before.bytes).toBe(MINE);
+        const dialog = titled(loss.title(r));
+        const question = async () => {
+          await until<boolean>(c, "the end of the last operation", `![...document.querySelectorAll('[data-slot=status-region] footer button')].some((e) => e.textContent.trim() === 'Cancel') && ${SETTLED}`, (v) => v, ACTION_WAIT_MS);
+          await loss.ask(c, r);
+          await until<boolean>(c, "the question with Cancel focused", `!!(${dialog}) && document.activeElement === (${buttonIn(dialog, "Cancel")})`, (v) => v, ACTION_WAIT_MS);
+          const line = `Git replaces 1 ignored file with the file of ${loss.source(r)}.`;
+          await until<boolean>(c, line, `[...((${dialog})?.querySelectorAll('p, span') ?? [])].some((e) => e.textContent.trim() === ${js(line)})`, (v) => v, ACTION_WAIT_MS);
+        };
+        await question();
+        await press(c, "Enter");
+        await until<boolean>(c, "the closed question", `!(${dialog})`, (v) => v);
+        expect(state(r.repo)).toEqual(before);
+        // The second question comes after a new review, so a late effect of Cancel shows here.
+        await question();
+        expect(state(r.repo)).toEqual(before);
+        await confirm(c, dialog, loss.button);
+        for (const end = performance.now() + ACTION_WAIT_MS; userFile(r.repo) === MINE && performance.now() < end; ) await Bun.sleep(100);
+        await until<boolean>(c, "the end of the action", `![...document.querySelectorAll('[data-slot=status-region] footer button')].some((e) => e.textContent.trim() === 'Cancel') && ${SETTLED}`, (v) => v, ACTION_WAIT_MS);
+        const after = state(r.repo);
+        expect({ bytes: after.bytes, head: after.head, branch: after.branch }).toEqual({ bytes: THEIRS, head: loss.moves ? r.target : r.base, branch: loss.branch });
+      },
+      CASE_MS,
+    );
 });

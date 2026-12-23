@@ -45,6 +45,8 @@ export const HOOK_LIMIT_MS = 2 * WAIT_MS + PROBE_TIMEOUT_MS;
 // App texts that several packaged tests use.
 // `VIEW_OPTIONS` of src/frontend/app/Workbench.tsx: the buttons of the Views control. The Commit view holds the file lists and the message editor (plan.md D15). The History view leaves the UIA tree while it is hidden.
 export const HISTORY_VIEW = "History";
+// The first window of a cold app start on a loaded PC can take longer than one `find`.
+export const START_WAIT_MS = 60_000;
 export const COMMIT_VIEW = "Commit";
 // A page expression. src/frontend/app/Workbench.tsx `statusText`: the first status cell of the footer shows these texts while a read runs or the state is blocked.
 // T411: a reconcile block shows counts there. The Remote sync group then holds its reason (SyncToolbar.tsx `quietText`).

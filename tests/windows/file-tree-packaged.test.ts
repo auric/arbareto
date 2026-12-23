@@ -15,8 +15,8 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
-import { close, ControlType, find, findLiveRegions, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, type Element } from "./uia";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, START_WAIT_MS, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { close, ControlType, find, findWithin, findLiveRegions, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/frontend/history/TreeBrowser.tsx", "../../src/frontend/history/TreeFileView.tsx", "../../src/frontend/history/CommitChanges.tsx", "../../src/frontend/state/commit-tree.ts"]) printOrigin(source, import.meta.dir);
@@ -224,7 +224,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged File tree", () => {
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await use(findWithin(app.pid, "Select Git", ControlType.Button, START_WAIT_MS), invoke);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);
@@ -302,6 +302,44 @@ describe.skipIf(process.platform !== "win32")("T039 packaged File tree", () => {
       await revealed(s, w.c2);
       const content = await until<string[]>(s.c, "the content of b.txt", CONTENT_LINES, (v) => v.length > 0, ACTION_WAIT_MS);
       expect(content).toEqual(blobLines(w.repo, `${w.c2}:dir/b.txt`));
+    } finally {
+      await end(s);
+    }
+  }, caseTimeout(30));
+
+  test.skipIf(reason !== null)("after an outside commit and F5, the open file of the File tree stays open, and its focus and its scroll position stay", async () => {
+    const built = build("t-refresh");
+    // The file is longer than any window, so its view scrolls.
+    const long = Array.from({ length: 400 }, (_, i) => `long ${i + 1}\n`).join("");
+    const next = (path: string, text: string, day: number) => {
+      writeFileSync(join(built.repo, path), text);
+      const date = `2026-01-0${day}T00:00:00+0000`;
+      g(built.repo, ["add", "--", path]);
+      g(built.repo, ["commit", "-q", "--no-verify", "-m", `day ${day}`], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+      return rev(built.repo, "HEAD");
+    };
+    const w = { ...built, c2: next("dir/b.txt", long, 4) };
+    const s = await session("t-refresh", w);
+    try {
+      await toFile(s, w.c2, "b.txt");
+      await press(s.c, "t");
+      await revealed(s, w.c2);
+      const region = `document.querySelector('[data-slot=tree-file] [role=region][aria-label="File content"]')`;
+      await until<boolean>(s.c, "the scrollable content of b.txt", `(${region})?.scrollHeight > (${region})?.clientHeight + 1000`, (v) => v, ACTION_WAIT_MS);
+      await focusOn(s.c, region, "the file content");
+      await s.c.evaluate(`(${region}).scrollTop = 1000; true`);
+      await settle(s.c);
+      type View = { tab: string | null; commit: string | null; file: string | null; focused: boolean; top: number; lines: string[] };
+      const VIEW = `({ tab: ${SELECTED_TAB}, commit: ${selectedRow}, file: document.querySelector('[data-slot=tree-file] span')?.textContent ?? null, focused: !!(${region}) && document.activeElement === (${region}), top: (${region})?.scrollTop ?? -1, lines: ${CONTENT_LINES} })`;
+      const before = await s.c.evaluate<View>(VIEW);
+      expect({ tab: before.tab, commit: before.commit, focused: before.focused, scrolled: before.top > 0, lines: before.lines.length > 0 }).toEqual({ tab: "File tree", commit: w.c2, focused: true, scrolled: true, lines: true });
+      expect(before.file).toContain("b.txt");
+      const tip = next("a.txt", "outside\n", 5);
+      await press(s.c, "F5");
+      await until<string | null>(s.c, "the outside commit in History", headRow, (v) => v === tip, ACTION_WAIT_MS);
+      await until<boolean>(s.c, "a complete status read", `${SETTLED} && document.querySelector('[data-slot=tree-file][aria-busy]') === null`, (v) => v, ACTION_WAIT_MS);
+      await settle(s.c);
+      expect(await s.c.evaluate<View>(VIEW)).toEqual(before);
     } finally {
       await end(s);
     }

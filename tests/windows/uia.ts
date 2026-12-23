@@ -403,6 +403,17 @@ export function find(processId: number, name: string, timeoutMs: number, control
   return findFirst(TreeScope_Descendants, processId, name, timeoutMs, controlType);
 }
 
+/** `find` waits at most MAX_WAIT_MS, so a longer wait repeats it until `ms` passes. */
+export async function findWithin(pid: number, name: string, controlType: number | undefined, ms: number): Promise<Element> {
+  for (const end = performance.now() + ms; ; ) {
+    try {
+      return await find(pid, name, Math.max(0, Math.min(MAX_WAIT_MS, Math.ceil(end - performance.now()))), controlType);
+    } catch (error) {
+      if (!(error instanceof UiaError && error.code === "TIMEOUT") || performance.now() >= end) throw error;
+    }
+  }
+}
+
 // The top-level window of the process whose Name equals `name`.
 export function findWindow(processId: number, name: string, timeoutMs: number): Promise<Element> {
   return findFirst(TreeScope_Element, processId, name, timeoutMs, undefined);

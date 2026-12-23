@@ -4,6 +4,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { ReviewWorkbenchResult, RunWorkbenchResult, type ChangeEntry } from "../../src/contracts/envelope";
+import { dockBounds, metrics, workAreaHeight } from "../../src/frontend/layout/profiles";
+import { DEFAULT_PREFERENCES } from "../../src/frontend/state/preferences";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
@@ -297,20 +299,35 @@ describe("Skip (FR-044)", () => {
 
 // plan.md "Overflow": the band reserves one layout row for each shown notice row, at most two. The history list takes the rest.
 describe("band rows", () => {
-  // A wide window gives the history list a computed height (plan.md "Chosen layout, sizes, and DPI").
+  // A wide window has the dock splitter. The history list has no inline height: it is the flexible box beside the Dock height (012 T096).
+  const SIZE = { width: 1600, height: 1000 };
+  const DENSITY = DEFAULT_PREFERENCES.density;
+  const CAP = 2 * metrics(DENSITY, 1).bandRow;
   type SizedWindow = { happyDOM: { setInnerWidth(width: number): void; setInnerHeight(height: number): void } };
   const happy = () => (window as unknown as SizedWindow).happyDOM;
   let before = { width: 0, height: 0 };
   beforeEach(() => {
     before = { width: window.innerWidth, height: window.innerHeight };
-    happy().setInnerWidth(1600);
-    happy().setInnerHeight(1000);
+    happy().setInnerWidth(SIZE.width);
+    happy().setInnerHeight(SIZE.height);
   });
   afterEach(() => {
     happy().setInnerWidth(before.width);
     happy().setInnerHeight(before.height);
   });
-  const listHeight = () => Number.parseFloat(document.querySelector<HTMLElement>('[data-section="historyList"]')!.style.height);
+  const splitter = () => document.querySelector<HTMLElement>('[role="separator"][aria-label="Resize dock"]')!;
+  /** An absent value throws, so no comparison can pass with NaN on both sides. */
+  const number = (name: string, value: string | null, unit: string) => {
+    if (value === null || !/^\d+(\.\d+)?$/.test(value.slice(0, value.length - unit.length)) || !value.endsWith(unit)) throw new Error(`${name}: ${JSON.stringify(value)}`);
+    return Number.parseFloat(value);
+  };
+  const layout = () => ({
+    cap: number("band maxHeight", document.querySelector<HTMLElement>('[data-slot="notice-band"]')!.style.maxHeight, "px"),
+    dock: number("Dock height", document.querySelector<HTMLElement>('section[aria-label="Dock"]')!.style.height, "px"),
+    splitter: number("splitter aria-valuenow", splitter().getAttribute("aria-valuenow"), ""),
+    list: document.querySelector<HTMLElement>('[data-section="historyList"]')!.style.flex,
+  });
+  const expected = (dock: number) => ({ cap: CAP, dock, splitter: Math.round(dock), list: "1 1 0px" });
   const connectFailure = (action: string) => ({ requestId: fixtureId(201), operationId: fixtureId(202), state: "failed", code: "GIT_FAILED", result: { action, connectTarget: true } });
   async function failFetchWithConnect(double: Awaited<ReturnType<typeof mountWorkbench>>) {
     await click(button("Fetch", document.querySelector("header")!));
@@ -321,30 +338,36 @@ describe("band rows", () => {
   // 012 T096: one shown row reserves the band cap of two rows.
   test("the connect row joins the conflict row inside the two reserved rows", async () => {
     const { double } = await open("merging", [conflicted("a.txt")]);
-    const one = listHeight();
+    // Without a remembered height, the Dock takes its share of the work area less the two reserved rows.
+    const dock = dockBounds({ width: SIZE.width, available: workAreaHeight(SIZE, 1, DENSITY) - CAP, density: DENSITY, textScale: 1 }).default;
+    expect(layout()).toEqual(expected(dock));
     await failFetchWithConnect(double);
     expect(buttons("Connect in a terminal", band())).toHaveLength(1);
     expect(row()).not.toBeNull();
-    expect(listHeight()).toBe(one);
+    expect(layout()).toEqual(expected(dock));
   });
 
   test("a third row scrolls inside the two reserved rows", async () => {
     const double = await mountWorkbench(workbench, createWorld());
-    const none = listHeight();
+    // The key stores the Dock height. A remembered height does not follow the work area, so no notice row changes it.
+    await press(splitter(), "ArrowUp");
+    const { dock } = layout();
+    expect(layout()).toEqual(expected(dock));
     await click(document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!);
     await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode: null }, syncReviewToken: TOKEN }));
     await answer(double.pending("sync"), succeeded({ action: "pull", counts: { ahead: 2, behind: 3 }, integration: { state: "mode-required" }, modeSource: null }));
-    const one = listHeight();
-    expect(one).toBeLessThan(none);
+    expect(text(band())).toContain("Choose Rebase or Merge for this pull.");
+    expect(layout()).toEqual(expected(dock));
     await click(button("Push"));
     await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin"], destination: { remote: "origin", ref: "refs/heads/main", trackingRef: "refs/remotes/origin/main", url: "u", setUpstream: false, upstreamRebase: false, source: "push-default-branch" } }, syncReviewToken: TOKEN_2 }));
     await answer(double.pending("sync"), { requestId: fixtureId(203), operationId: fixtureId(204), state: "failed", code: "PUSH_REJECTED", result: { action: "push", push: { status: "rejected", oldObjectId: oid(9), newObjectId: oid(9), reasonText: "fetch first", lease: false, upstreamWritten: false, upstreamNotSet: false, outputTail: "" } } });
-    expect(listHeight()).toBe(one);
+    expect(text(band())).toContain("Push rejected.");
+    expect(layout()).toEqual(expected(dock));
     await failFetchWithConnect(double);
     expect(text(band())).toContain("Push rejected.");
     expect(text(band())).toContain("Choose Rebase or Merge for this pull.");
     expect(buttons("Connect in a terminal", band())).toHaveLength(1);
-    expect(listHeight()).toBe(one);
+    expect(layout()).toEqual(expected(dock));
   });
 });
 

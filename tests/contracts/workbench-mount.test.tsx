@@ -2281,6 +2281,25 @@ describe("keys in the tree mount", () => {
       });
   });
 
+  // 012 tasks.md T096: the recovery markers and a wrapped header take height that no budget reserves. happy-dom has no layout, so the case reads the flex rules.
+  test("T096: in the wide and narrow profiles, the History list takes the rest and shrinks to its minimum before the Dock gives up the splitter value", async () => {
+    printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+    const { metrics } = await import("../../src/frontend/layout/profiles");
+    const m = metrics("compact", 1);
+    for (const [width, height, profile] of [[1120, 710, "wide"], [960, 800, "narrow"]] as const)
+      await sized(width, height, async () => {
+        await listed();
+        expect(profileNow()).toBe(profile);
+        const style = (label: string) => document.querySelector<HTMLElement>(`section[aria-label="${label}"]`)!.style;
+        const splitter = document.querySelector('[role="separator"][aria-label="Resize dock"]')!;
+        const dock = style("Dock");
+        expect({ profile, history: [style("History").flex, style("History").height, style("History").minHeight], dock: [dock.flex, dock.minHeight] }).toEqual({ profile, history: ["1 1 0px", "", `${m.historyListMin}px`], dock: ["0 1 auto", `${splitter.getAttribute("aria-valuemin")}px`] });
+        // `aria-valuenow` is a whole number.
+        expect(Math.round(Number.parseFloat(dock.height))).toBe(Number(splitter.getAttribute("aria-valuenow")));
+        for (const unmount of unmounts.splice(0)) await unmount();
+      });
+  });
+
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {
     await sized(WIDE[0], WIDE[1], async () => {

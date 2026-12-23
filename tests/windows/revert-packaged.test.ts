@@ -23,7 +23,7 @@ import { missingCapability, uncPath, useWslFolder, wslHost, type WslCapability, 
 import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, showReferences, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
-import { close, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, UiaError, waitFocus, type Element } from "./uia";
+import { close, ControlType, find, findAll, findLiveRegions, findWithin, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, UiaError, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `APP` line names the installed binary and its SHA-256.
@@ -372,16 +372,6 @@ describe.skipIf(process.platform !== "win32")("T047 packaged revert", () => {
       return body(found);
     } finally {
       found.release();
-    }
-  }
-  // `uia.ts` `find` waits at most MAX_WAIT_MS, so a longer wait repeats it until `ms` passes.
-  async function findWithin(pid: number, name: string, type: number | undefined, ms: number): Promise<Element> {
-    for (const end = performance.now() + ms; ; ) {
-      try {
-        return await find(pid, name, Math.max(0, Math.min(MAX_WAIT_MS, Math.ceil(end - performance.now()))), type);
-      } catch (error) {
-        if (!(error instanceof UiaError && error.code === "TIMEOUT") || performance.now() >= end) throw error;
-      }
     }
   }
   const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T, ms = MAX_WAIT_MS) => use(findWithin(pid, name, type, ms), body);

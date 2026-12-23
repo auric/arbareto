@@ -20,12 +20,15 @@ import { fixtureDir, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { workingFileDigests } from "../git/git-oracle";
 import { buildHistory } from "../git/history-diff-fixtures";
+import { readIdentity } from "../git/win32";
+import { Marker } from "../../src/contracts/channel";
 import { clampPanes, headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMUM, type Density, type Size } from "../../src/frontend/layout/profiles";
 import { connectPage, freePort, holdIpc, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
 import { copyMr, ensureMr } from "./commit-menu-fixture";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
-import { close, ControlType, find, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
+import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, shellOwnerSkip, START_WAIT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appCopy } from "./stash-app";
+import { close, ControlType, expand, find, findWithin, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "../git/file-actions-fixtures.ts", "../git/history-diff-fixtures.ts", "./commit-menu-fixture.ts", "../../src/frontend/layout/profiles.ts"]) printOrigin(helper, import.meta.dir);
 
@@ -238,6 +241,11 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
+  // The cases of 001 T442, 012 T096, and 025 start only the app-folder copy, never the installed app.
+  // `appCopy` throws when ARBARETO_APP_DIR names the installed folder.
+  if (reason === null && process.env.ARBARETO_APP_DIR) appCopy(installed!);
+  const copyReason = reason ?? (process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder");
+  if (copyReason !== null) console.log(`SKIP app copy: ${copyReason}`);
   for (const line of MANUAL) console.log(`MANUAL ${TASK}: ${line}`);
 
   const git = (repo: string, args: string[]) => faGit(GIT!, repo, args).toString("utf8");
@@ -256,17 +264,18 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   }
   const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T) => use(find(pid, name, MAX_WAIT_MS, type), body);
 
-  // One app session on `repo`: Select Git, then the folder picker. The page then gets a CDP connection.
-  async function session(label: string, repo: string): Promise<{ app: OwnedProcess; c: Cdp }> {
+  // One app session on `repo`: Select Git, then the folder picker. The page then gets a CDP connection. `prepare` writes into the new profile root before the start.
+  async function session(label: string, repo: string, prepare?: (profile: string) => void): Promise<{ app: OwnedProcess; c: Cdp }> {
     if (repo === "" || !isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${JSON.stringify(repo)}`);
     const env = appEnv(fixtureDir(`${label}-app`), false);
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
+    prepare?.(env.set.ARBARETO_PROFILE_ROOT);
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await use(findWithin(app.pid, "Select Git", ControlType.Button, START_WAIT_MS), invoke);
     await uia(app.pid, "Use this Git", undefined, invoke);
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
@@ -746,6 +755,19 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
     caseTimeout(40),
   );
 
+  // The Commit view at one size: the whole Changes rows, the message field, and the Commit button (CommitTray.tsx).
+  const COMMIT_BUTTON = `[...document.querySelectorAll('[data-section=composer] button')].find((b) => b.textContent.trim() === 'Commit (Ctrl+Enter)')`;
+  const COMMIT_READ = `(() => {
+    const list = document.querySelector('[data-file-tree=changes]');
+    // A row counts only when its whole box is inside each ancestor that can clip it.
+    const clips = []; for (let e = list; e; e = e.parentElement) if (getComputedStyle(e).overflowY !== 'visible') { const top = e.getBoundingClientRect().top + e.clientTop; clips.push([top, top + e.clientHeight]); }
+    const inside = (e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && clips.every(([top, bottom]) => r.top >= top - 0.5 && r.bottom <= bottom + 0.5); };
+    const field = document.querySelector('[data-section=composer] textarea'); const css = getComputedStyle(field);
+    const whole = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); for (let a = e.parentElement; a; a = a.parentElement) if (getComputedStyle(a).overflowY !== 'visible') { const top = a.getBoundingClientRect().top + a.clientTop; if (r.top < top - 0.5 || r.bottom > top + a.clientHeight + 0.5) return false; } return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 0.5; };
+          return { commit: whole(${COMMIT_BUTTON}), w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, density: document.documentElement.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale')), rows: [...list.querySelectorAll('[role=treeitem]')].filter(inside).length, list: list.clientHeight, heading: Math.max(...[...document.querySelectorAll('[data-list-heading=Changes], [data-list-heading=Staged]')].map((e) => e.parentElement.getBoundingClientRect().height + e.parentElement.parentElement.offsetHeight - e.parentElement.parentElement.clientHeight)), field: field.clientHeight, line: Number.parseFloat(css.lineHeight) };
+  })()`;
+  type CommitRead = { commit: boolean; w: number; h: number; profile: string | null; density: Density; scale: number; rows: number; list: number; heading: number; field: number; line: number };
+
   test.skipIf(reason !== null)(
     "UX1: with one notice row, the Changes list of the Commit view shows three whole file rows at 1280x640 and 900x600 (at a larger text size, the whole rows that `clampPanes` leaves), and the message field keeps two lines",
     async () => {
@@ -763,21 +785,12 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await toCommitView(s.app.pid);
         await until<boolean>(c, "the submodule notice row", `!!document.querySelector('[data-slot="notice-band"] [data-slot=submodule-notice]')`, (v) => v, ACTION_WAIT_MS);
         await until<boolean>(c, "the ux1 rows", `!!(${changesRow(names[4]!)})`, (v) => v, ACTION_WAIT_MS);
-        const READ = `(() => {
-          const list = document.querySelector('[data-file-tree=changes]');
-          // A row counts only when its whole box is inside each ancestor that can clip it.
-          const clips = []; for (let e = list; e; e = e.parentElement) if (getComputedStyle(e).overflowY !== 'visible') { const top = e.getBoundingClientRect().top + e.clientTop; clips.push([top, top + e.clientHeight]); }
-          const inside = (e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && clips.every(([top, bottom]) => r.top >= top - 0.5 && r.bottom <= bottom + 0.5); };
-          const field = document.querySelector('[data-section=composer] textarea'); const css = getComputedStyle(field);
-          return { w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, density: document.documentElement.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale')), rows: [...list.querySelectorAll('[role=treeitem]')].filter(inside).length, list: list.clientHeight, heading: Math.max(...[...document.querySelectorAll('[data-list-heading=Changes], [data-list-heading=Staged]')].map((e) => e.parentElement.getBoundingClientRect().height + e.parentElement.parentElement.offsetHeight - e.parentElement.parentElement.clientHeight)), field: field.clientHeight, line: Number.parseFloat(css.lineHeight) };
-        })()`;
-        type Read = { w: number; h: number; profile: string | null; density: Density; scale: number; rows: number; list: number; heading: number; field: number; line: number };
         const checks: Record<string, unknown> = {};
         for (const [width, height] of [[1280, 640], [900, 600]] as const) {
           await c.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
-          await until<Read>(c, `the ${width}x${height} layout`, READ, (v) => v.w === width && v.h === height && v.profile === "constrained");
+          await until<CommitRead>(c, `the ${width}x${height} layout`, COMMIT_READ, (v) => v.w === width && v.h === height && v.profile === "constrained");
           await settle(c);
-          const read = await c.evaluate<Read>(READ);
+          const read = await c.evaluate<CommitRead>(COMMIT_READ);
           const m = metrics(read.density, read.scale);
           const { fileBand } = clampPanes({ client: { width, height }, textScale: read.scale, density: read.density, bandRows: 1, statusArea: 0, tray: 0, listHeading: read.heading });
           const want = read.scale === 1 ? 3 : Math.floor((fileBand! - 8 - m.button - Math.max(m.paneHeading, read.heading)) / m.row + 1e-3);
@@ -790,6 +803,233 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       }
     },
     caseTimeout(20),
+  );
+
+  // A commit with five changed files and one staged file.
+  function sixFiles(name: string): { repo: string; names: string[] } {
+    const repo = copyMr(GIT!, ensureMr(GIT!), name);
+    const names = Array.from({ length: 6 }, (_, i) => `gap-${i + 1}.txt`);
+    for (const file of names) write(repo, file, "old 1\nold 2\nold 3\n");
+    git(repo, ["--literal-pathspecs", "add", "--", ...names]);
+    git(repo, ["commit", "-q", "--no-verify", "-m", "gap base"]);
+    for (const file of names) write(repo, file, "new 1\nnew 2\nnew 3\n");
+    git(repo, ["add", "--", names[5]!]);
+    return { repo, names };
+  }
+
+  // 001 plan.md "Default sizes" and "Constrained sizes". Each size has its profile (profiles.ts `chooseProfile`). With a marker, the work area can scroll.
+  for (const marker of [false, true])
+    test.skipIf(copyReason !== null)(
+      `001 T442, ${marker ? "one recovery marker" : "no recovery marker"}: the Commit view at 1280x800, 960x884, 1280x640, and 900x600 shows three whole file rows outside the constrained profile, two message lines, and the whole Commit button${marker ? " after Tab" : ""}`,
+      async () => {
+        const { repo, names } = sixFiles(`t442-${marker}`);
+        const s = await session(`t442-${marker}`, repo, (profile) => {
+          if (!marker) return;
+          // Contract §6: a marker file that does not parse is a damaged marker. It blocks no action and stays until Dismiss.
+          mkdirSync(join(profile, "data", "recovery"), { recursive: true });
+          writeFileSync(join(profile, "data", "recovery", "broken.json"), "{");
+        });
+        try {
+          const c = s.c;
+          const markers = `document.querySelector('[data-slot="recovery-markers"]')?.textContent ?? null`;
+          if (marker) await until<string | null>(c, "the damaged marker", markers, (v) => v !== null && v.includes("broken.json"), ACTION_WAIT_MS);
+          else expect(await c.evaluate<string | null>(markers)).toBeNull();
+          await toCommitView(s.app.pid);
+          await until<boolean>(c, "the changed rows", `!!(${changesRow(names[4]!)}) && document.querySelectorAll('[data-file-tree=staged] [role=treeitem]').length > 0`, (v) => v, ACTION_WAIT_MS);
+          const field = "document.querySelector('[data-section=composer] textarea')";
+          await focusOn(c, field, "the message field");
+          await c.send("Input.insertText", { text: "t442" });
+          const checks: Record<string, unknown> = {};
+          const want: Record<string, unknown> = {};
+          for (const [width, height, profile] of [[1280, 800, "wide"], [960, 884, "narrow"], [1280, 640, "constrained"], [900, 600, "constrained"]] as const) {
+            await c.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
+            await until<CommitRead>(c, `the ${width}x${height} layout`, COMMIT_READ, (v) => v.w === width && v.h === height);
+            // The Tab walk of the size before can leave a scroll position.
+            await c.evaluate("for (let e = document.querySelector('[data-file-tree=changes]'); e; e = e.parentElement) e.scrollTop = 0; true");
+            await settle(c);
+            const read = await c.evaluate<CommitRead>(COMMIT_READ);
+            let commit = read.commit;
+            // A focus move scrolls the button into view, so the wide and narrow sizes also need it in view before Tab.
+            const before = commit || profile === "constrained";
+            if (marker) {
+              await focusOn(c, field, "the message field");
+              for (let i = 0; i < 20 && !(await c.evaluate<boolean>(`document.activeElement === (${COMMIT_BUTTON})`)); i++) await press(c, "Tab");
+              await settle(c);
+              commit = (await c.evaluate<boolean>(`document.activeElement === (${COMMIT_BUTTON})`)) && (await c.evaluate<CommitRead>(COMMIT_READ)).commit;
+            }
+            console.log(`T442_ROWS ${width}x${height} marker=${marker}: ${js(read)} commitAfterTab=${commit}`);
+            const key = `${width}x${height}`;
+            checks[key] = { profile: read.profile, rows: profile === "constrained" || read.rows >= 3, twoLines: read.field >= Math.floor(2 * read.line + 8), before, commit };
+            want[key] = { profile, rows: true, twoLines: true, before: true, commit: true };
+          }
+          expect(checks).toEqual(want);
+        } finally {
+          await end(s);
+        }
+      },
+      caseTimeout(30),
+    );
+
+  // A valid marker of this repository keeps the workspace unknown. The first Refresh gives the recovery row and removes the marker (contract §8, recovery.ts).
+  // `foreign`: the candidate files beside the index. Each gives one line of the row, so one row fills the band.
+  function pendingMarker(repo: string, foreign: number) {
+    const id = "00000000-0000-4000-8000-000000000096";
+    for (let i = 0; i < foreign; i++) writeFileSync(join(repo, ".git", `arbareto-candidate-t096-${i}`), "");
+    const value = { markerId: id, kind: "commit", startedAt: "2026-01-01T00:00:00Z", worktreeRoot: repo, commonDirectory: join(repo, ".git"), commonIdentity: readIdentity(join(repo, ".git")) };
+    return { name: `${id}.json`, value };
+  }
+
+  // This case starts no app.
+  test.skipIf(GIT === null)("012 T096 fixture: the recovery marker has the contract form", () => {
+    const { repo } = buildFiles(GIT!, "t096-marker");
+    expect(Marker.safeParse(pendingMarker(repo, 1).value).error).toBeUndefined();
+  });
+
+  test.skipIf(copyReason !== null)(
+    "012 T096: at 1120x710 and 960x800, with the Dock at its minimum and one recovery row that fills the notice band, the Dock keeps its minimum height and ends inside its column",
+    async () => {
+      const { repo } = sixFiles("t096");
+      const { name, value } = pendingMarker(repo, 6);
+      const s = await session("t096", repo, (profile) => {
+        mkdirSync(join(profile, "data", "recovery"), { recursive: true });
+        writeFileSync(join(profile, "data", "recovery", name), js(value));
+      });
+      try {
+        const c = s.c;
+        const list = `document.querySelector('[data-history-list]')`;
+        const band = `document.querySelector('[data-slot="notice-band"]')`;
+        // NoticeBand.tsx `recoverySentences`, reason `no-retained-request`.
+        const row = `!!${band}?.textContent.includes('because this Git service session has no record of its request.')`;
+        await until<boolean>(c, "the History list", `!!${list}`, (v) => v, ACTION_WAIT_MS);
+        if (!(await c.evaluate<boolean>(row))) {
+          await focusOn(c, list, "the History list");
+          await press(c, "F5");
+        }
+        await until<boolean>(c, "the recovery row", row, (v) => v, ACTION_WAIT_MS);
+        const separator = `document.querySelector('[role=separator][aria-label="Resize dock"]')`;
+        type Dock = { w: number; h: number; profile: string | null; now: number; min: number; height: number; bottom: number; column: number; band: number; markers: boolean; density: Density; scale: number };
+        const READ = `(() => { const sep = ${separator}; const dock = document.querySelector('section[aria-label="Dock"]'); const r = dock?.getBoundingClientRect(); const root = document.documentElement;
+          return { w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, now: Number(sep?.getAttribute('aria-valuenow') ?? NaN), min: Number(sep?.getAttribute('aria-valuemin') ?? NaN), height: r?.height ?? 0, bottom: r?.bottom ?? 0, column: Math.min(innerHeight, dock?.parentElement.getBoundingClientRect().bottom ?? 0), band: ${band}?.getBoundingClientRect().height ?? 0, markers: document.querySelector('[data-slot="recovery-markers"]') !== null, density: root.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(root).getPropertyValue('--text-scale')) }; })()`;
+        const checks: Record<string, unknown> = {};
+        const want: Record<string, unknown> = {};
+        const sizes = [[1120, 710, "wide"], [960, 800, "narrow"]] as const;
+        const resize = async (width: number, height: number, profile: string) => {
+          await c.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
+          await until<Dock>(c, `the ${width}x${height} layout`, READ, (v) => v.w === width && v.h === height && v.profile === profile, ACTION_WAIT_MS);
+          await settle(c);
+        };
+        // The profile is new, so the splitter has its default value. `aria-valuenow` is a whole number.
+        for (const [width, height, profile] of sizes) {
+          await resize(width, height, profile);
+          const g = await c.evaluate<Dock>(READ);
+          console.log(`T096_DEFAULT ${width}x${height}: ${js(g)}`);
+          const key = `${width}x${height} default`;
+          checks[key] = { row: await c.evaluate<boolean>(row), aboveMinimum: g.now > g.min, splitterValue: Math.abs(g.height - g.now) <= 1 };
+          want[key] = { row: true, aboveMinimum: true, splitterValue: true };
+        }
+        for (const [width, height, profile] of sizes) {
+          await resize(width, height, profile);
+          await focusOn(c, separator, "the Dock splitter");
+          await press(c, "Home");
+          await until<Dock>(c, "the Dock minimum", READ, (v) => v.now === v.min);
+          await settle(c);
+          const g = await c.evaluate<Dock>(READ);
+          console.log(`T096_DOCK ${width}x${height}: ${js(g)}`);
+          const key = `${width}x${height}`;
+          // The marker list stays until the next environment read (contract §6), so its height is a part of this state. The log line records it.
+          checks[key] = { row: await c.evaluate<boolean>(row), bandFull: Math.abs(g.band - 2 * metrics(g.density, g.scale).bandRow) <= 1, minimum: g.min > 0 && g.height >= g.min - 0.5, inside: g.bottom <= g.column + 0.5 };
+          want[key] = { row: true, bandFull: true, minimum: true, inside: true };
+        }
+        expect(checks).toEqual(want);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(25),
+  );
+
+  test.skipIf(copyReason !== null)(
+    "Appearance: with Interface and Code text size 20, no text line passes its row in History, the Changes list, the Staged list, and the diff",
+    async () => {
+      const { repo, names } = sixFiles("fonts20");
+      const s = await session("fonts20", repo);
+      try {
+        const c = s.c;
+        await c.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 1000, deviceScaleFactor: 0, mobile: false });
+        await uia(s.app.pid, "View", ControlType.MenuItem, expand);
+        await uia(s.app.pid, "Settings…", ControlType.MenuItem, invoke);
+        const tab = "[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.trim() === 'Appearance')";
+        const page = "document.querySelector('[data-slot=appearance]')";
+        await until<boolean>(c, "the Appearance tab", `!!(${tab})`, (v) => v, ACTION_WAIT_MS);
+        await c.evaluate(`(${tab}).click(); true`);
+        await until<boolean>(c, "the Appearance page", `!!${page}`, (v) => v, ACTION_WAIT_MS);
+        await until<boolean>(c, "the unmounted View menu", "document.querySelector('[role=menu]') === null", (v) => v);
+        for (const label of ["Interface text size", "Code text size"]) {
+          const select = `[...${page}.querySelectorAll('select')].find((e) => e.labels[0]?.querySelector('span')?.textContent === ${js(label)})`;
+          await until<boolean>(c, label, `!!(${select})`, (v) => v);
+          await c.evaluate(`(() => { const e = ${select}; e.value = '20'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+          await until<string>(c, `${label} 20`, `(${select}).value`, (v) => v === "20");
+        }
+        await focusOn(c, `[...${page}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Apply')`, "Apply");
+        await press(c, "Enter");
+        // layout/fonts.ts `applyFonts` writes the two sizes on the root element.
+        await until<string[]>(c, "the applied sizes", "['--font-ui', '--font-code'].map((n) => document.documentElement.style.getPropertyValue(n).trim())", (v) => js(v) === js(["20px", "20px"]), ACTION_WAIT_MS);
+        await press(c, "Escape");
+        await until<boolean>(c, "the closed Settings", `!${page}`, (v) => v, ACTION_WAIT_MS);
+
+        // Each text line box, against its row and each part of the row that clips. A range rectangle is the font box, and half of the leading is on each side of it (CSS 2.1 10.8.1).
+        // 1 px is the pixel rounding of the browser. A part of at most 1 px width is text for screen readers only.
+        const LINES = (rows: string) => `(() => {
+          const out = { rows: 0, texts: 0, size: 0, bad: [] };
+          for (const row of ${rows}) {
+            if (row.getBoundingClientRect().height === 0) continue;
+            out.rows++;
+            const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+            for (let n; (n = walk.nextNode()); ) {
+              if (n.data.trim() === '') continue;
+              const clips = []; let hidden = false;
+              for (let a = n.parentElement; ; a = a.parentElement) {
+                const b = a.getBoundingClientRect();
+                if (a === row || (getComputedStyle(a).overflowY !== 'visible' && a.clientHeight > 0)) { const top = b.top + a.clientTop; clips.push([top, a.clientHeight > 0 ? top + a.clientHeight : b.bottom]); if (b.width <= 1) hidden = true; }
+                if (a === row) break;
+              }
+              if (hidden) continue;
+              const css = getComputedStyle(n.parentElement); const range = document.createRange(); range.selectNodeContents(n);
+              for (const r of range.getClientRects()) {
+                if (r.width === 0) continue;
+                const line = Number.parseFloat(css.lineHeight); const half = (Number.isFinite(line) ? line : r.height) / 2; const mid = (r.top + r.bottom) / 2;
+                out.texts++; out.size = Math.max(out.size, Number.parseFloat(css.fontSize));
+                if (clips.some(([top, bottom]) => mid - half < top - 1 || mid + half > bottom + 1)) out.bad.push({ text: n.data.slice(0, 40), line: [mid - half, mid + half], clips });
+              }
+            }
+          }
+          return { ...out, bad: out.bad.slice(0, 5), scale: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale')) };
+        })()`;
+        type Lines = { rows: number; texts: number; size: number; scale: number; bad: unknown[] };
+        const checks: Record<string, unknown> = {};
+        const want: Record<string, unknown> = {};
+        const area = async (name: string, rows: string, least: number) => {
+          await until<Lines>(c, `the ${name} rows`, LINES(rows), (v) => v.rows >= least && v.texts >= least, ACTION_WAIT_MS);
+          await settle(c);
+          const v = await c.evaluate<Lines>(LINES(rows));
+          console.log(`FONTS_20 ${name}: ${js(v)}`);
+          checks[name] = { size: Math.abs(v.size - 20 * v.scale) < 0.1, bad: v.bad };
+          want[name] = { size: true, bad: [] };
+        };
+        await area("History", "document.querySelectorAll('[data-history-list] [role=option]')", 3);
+        await toCommitView(s.app.pid);
+        await area("Changes", "document.querySelectorAll('[data-file-tree=changes] [role=treeitem]')", 5);
+        await area("Staged", "document.querySelectorAll('[data-file-tree=staged] [role=treeitem]')", 1);
+        await focusOn(c, changesRow(names[0]!), names[0]!);
+        await press(c, "Enter");
+        // Three deleted and three added lines. Pierre renders them in the shadow root of its host.
+        await area("diff", "[...document.querySelectorAll('[data-section=comparison] *')].flatMap((e) => [...(e.shadowRoot?.querySelectorAll('[data-line]:not([data-column-number])') ?? [])])", 6);
+        expect(checks).toEqual(want);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
   );
 
   test.skipIf(reason !== null)(

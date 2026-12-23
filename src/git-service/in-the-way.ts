@@ -9,10 +9,10 @@ import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runn
 import { stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
-import { assumedOf, discardCandidates, GITLINK, ignoreRead, IN_THE_WAY_PATHS, inTheWay, leadingFolders, nestedVerdict, pathFacts, rawRecords, sortFacts, untrackedOf, type DiscardCandidates, type RawRecord } from "./switch-check";
+import { assumedOf, discardCandidates, GITLINK, ignoreRead, IN_THE_WAY_PATHS, inTheWay, isPath, leadingFolders, nestedVerdict, pathFacts, rawRecords, sortFacts, trackedOf, untrackedOf, type DiscardCandidates, type RawRecord } from "./switch-check";
 import { withoutCaseTwins } from "./sync-parsers";
-import { readOut, writtenTree } from "./sync-review";
-import { anyCaseArgs, assumedArgs, changedPathsArgs, pickedPathsArgs, stagesArgs } from "./workbench-commands";
+import { absentIn, readOut, writtenTree } from "./sync-review";
+import { anyCaseArgs, assumedArgs, changedPathsArgs, pickedPathsArgs, stagesArgs, trackedArgs } from "./workbench-commands";
 
 const MALFORMED = { code: "MALFORMED_GIT_OUTPUT" } as const;
 const LISTING_LIMIT = { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" } as const;
@@ -42,13 +42,16 @@ function batches(paths: readonly string[], ctx: ObserveContext, args: (list: str
   return out;
 }
 
+// A listing, or the arguments of the read that gives it.
+const listingOf = async (ctx: ObserveContext, listing: string[] | Uint8Array, input?: Uint8Array) => (listing instanceof Uint8Array ? { value: listing } : readOut(ctx, listing, STATUS_LISTING_BYTES, input));
+
 // Plan.md D3 and research.md R4: the untracked-in-the-way check of Discard and Stash. Paths stay byte strings (`latin1`) until an argv or a `fileFacts` entry needs text.
 // Each of `listings` reads candidates in the `--raw -z` form, and the check takes all of them (plan.md D3 notes of 2026-11-06 and 2026-12-05).
 // `ignored` counts the ignored files in the way, which Git replaces (feature 010 research.md R2 P4c). Without `countFolders`, an ignored folder counts as one.
-export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false): Promise<Fact<Ignored> | Refused> {
+export async function inTheWayCheck(ctx: ObserveContext, listings: readonly (string[] | Uint8Array)[], countFolders = false): Promise<Fact<Ignored> | Refused> {
   const w = ctx.workspace;
   // 001 contract §5 "Deadline outcomes": the reads run at once, so a deadline decides first. The last read gives the assume-unchanged entries (P19).
-  const reads = await Promise.all([...listings, assumedArgs()].map((args) => readOut(ctx, args, STATUS_LISTING_BYTES)));
+  const reads = await Promise.all([...listings, assumedArgs()].map((args) => listingOf(ctx, args)));
   const end = firstEnd(reads.map((r) => ("limited" in r ? LISTING_LIMIT : "value" in r ? null : r)), isDeadlineStop);
   if (end !== null) return end;
   const outputs = reads.map((r) => ("value" in r ? r.value : new Uint8Array()));
@@ -130,6 +133,61 @@ export async function outsideCheck(ctx: ObserveContext, paths: readonly string[]
   return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: present.slice(0, IN_THE_WAY_PATHS).map((path) => known.value.texts.get(path)!), more: Math.max(0, present.length - IN_THE_WAY_PATHS) } };
 }
 
+// With `sparse.expectFilesOutsideOfPatterns`, a file on the disk at a skip-worktree path of a conflict refuses. True: a merge driver of the user can solve that conflict.
+export async function conflictCheck(ctx: ObserveContext, { entries, solvable }: { entries: readonly string[]; solvable: boolean }): Promise<Fact<boolean> | Refused> {
+  if (entries.length === 0) return { value: false };
+  const conflicts = new Set(entries.map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+  const tags = await readOut(ctx, assumedArgs(), STATUS_LISTING_BYTES);
+  if ("limited" in tags) return LISTING_LIMIT;
+  if (!("value" in tags)) return tags;
+  const sparse = assumedOf(tags.value, "sS");
+  if (sparse === "malformed") return MALFORMED;
+  const outside = await outsideCheck(ctx, sparse.filter((path) => conflicts.has(path)));
+  if ("value" in outside) return { value: false };
+  return solvable && "refused" in outside ? { value: true } : outside;
+}
+
+// merge-ort.c `process_entry`: Git writes a file under another name only beside a folder, or beside an item of another type. `written` and `there`: the mode of each path.
+export function clashes(written: ReadonlyMap<string, string>, there: ReadonlyMap<string, string>): boolean {
+  const folders = new Set([...there.keys()].flatMap(leadingFolders));
+  const type = (mode: string) => mode.slice(0, 2);
+  return [...written].some(([path, mode]) => folders.has(path) || leadingFolders(path).some((folder) => there.has(folder)) || type(there.get(path) ?? mode) !== type(mode));
+}
+
+// The `--raw -z` listing of a computed step with the names that Git writes. merge-ort.c `unique_path`: `<path>~<label>`, where `_` replaces each `/` of the label. The computed step has a commit ID as the label.
+// `labels`: the label of each such ID, or null when it is not known. `trees`: the trees of the step. When one holds the name, Git adds `_0`, `_1`. `sure`: false when a name is not known.
+export async function namedListing(ctx: ObserveContext, args: string[], trees: readonly string[], labels: () => Promise<Fact<Record<string, string> | null>>): Promise<Fact<{ listing: Uint8Array; sure: boolean }> | Refused> {
+  const read = await readOut(ctx, args, STATUS_LISTING_BYTES);
+  if ("limited" in read) return LISTING_LIMIT;
+  if (!("value" in read)) return read;
+  // No other field of the listing holds a `~`.
+  const fields = latin1(read.value).split("\0");
+  const idOf = (field: string) => (field.includes("~") ? /~([0-9a-f]{40}|[0-9a-f]{64})$/.exec(field)?.[1] : undefined);
+  if (!fields.some((field) => idOf(field) !== undefined)) return { value: { listing: read.value, sure: true } };
+  const known = await labels();
+  if (!("value" in known)) return known;
+  const names: string[] = [];
+  let sure = true;
+  const listing = fields.map((field) => {
+    const id = idOf(field);
+    if (id === undefined) return field;
+    const label = known.value?.[id];
+    const name = label === undefined ? null : `${field.slice(0, -id.length)}${label.replaceAll("/", "_")}`;
+    if (name === null || !isPath(name)) {
+      sure = false;
+      return field;
+    }
+    names.push(name);
+    return name;
+  });
+  if (names.length > 0) {
+    const absent = await absentIn(ctx, trees, names);
+    if (!("value" in absent)) return absent;
+    if (!absent.value) sure = false;
+  }
+  return { value: { listing: Buffer.from(listing.join("\0"), "latin1"), sure } };
+}
+
 // Feature 003 FR-027 and feature 004 FR-022: what a merge of `theirs` into HEAD replaces with no word. merge-ort.c `checkout`: a merge checks out its result tree from HEAD, as a switch does.
 // `ancestor`: `theirs` holds each commit of HEAD, so its tree is the result. `fastForward`: Git honors `--no-overwrite-ignore` only then. `ort`: no configuration names another strategy, whose files no read gives.
 export async function mergeCheck(ctx: ObserveContext, head: string, theirs: { ref: string; oid: string }, ancestor: boolean, fastForward: boolean, ort: boolean): Promise<Fact<Ignored> | Refused> {
@@ -140,27 +198,10 @@ export async function mergeCheck(ctx: ObserveContext, head: string, theirs: { re
     const merged = await writtenTree(ctx, null, theirs.ref);
     if (!("value" in merged)) return merged;
     if (merged.value === null) return { value: { ...NONE_IGNORED, unchecked: true } };
-    const { tree, entries, contents } = merged.value;
-    if (entries.length > 0 || !contents) {
-      const conflicts = new Set(entries.map((entry) => entry.slice(entry.indexOf("\t") + 1)));
-      const tags = await readOut(ctx, assumedArgs(), STATUS_LISTING_BYTES);
-      if ("limited" in tags) return LISTING_LIMIT;
-      if (!("value" in tags)) return tags;
-      const sparse = assumedOf(tags.value, "sS");
-      if (sparse === "malformed") return MALFORMED;
-      // Without the contents, each changed file can be a conflict.
-      if (!contents && sparse.length > 0) {
-        const changed = await readOut(ctx, changedPathsArgs(head, tree, ctx.workspace.objectFormat), STATUS_LISTING_BYTES);
-        if ("limited" in changed) return LISTING_LIMIT;
-        if (!("value" in changed)) return changed;
-        const records = rawRecords(changed.value, ctx.workspace.objectFormat);
-        if (records === "malformed") return MALFORMED;
-        for (const { path } of records) conflicts.add(path);
-      }
-      const outside = await outsideCheck(ctx, sparse.filter((path) => conflicts.has(path)));
-      if (!("value" in outside)) return contents || !("refused" in outside) ? outside : { value: { ...NONE_IGNORED, unchecked: true } };
-    }
-    return keepCheck(ctx, head, tree, "ask");
+    const outside = await conflictCheck(ctx, merged.value);
+    if (!("value" in outside)) return outside;
+    if (outside.value) return { value: { ...NONE_IGNORED, unchecked: true } };
+    return keepCheck(ctx, head, merged.value.tree, "ask");
   })();
   // A bound of the check must not refuse a merge that Git can do.
   const bounded = ("code" in found && found.code === "OUTPUT_LIMIT") || ("refused" in found && found.refused !== "UNTRACKED_IN_WAY");
@@ -275,16 +316,21 @@ async function replacedAt(ctx: ObserveContext, all: DiscardCandidates, unmerged:
 // Feature 017 contract Δ4: what Git replaces with no stop. `step`: the `--raw -z` listing of the step that runs now. `commits`: the `diff-tree --stdin` lines of the commits that Git applies later.
 // `unsure`: the paths that only a changed file of a later commit names. When HEAD renamed that file, Git writes the new path.
 // At an untracked file of a later commit, Git stops and keeps the file, so this check gives no refusal for it.
-export async function replacedCheck(ctx: ObserveContext, step: string[] | null, commits: Uint8Array, unmerged: readonly string[]): Promise<Fact<{ sure: Replaced; unsure: Replaced }> | Refused> {
-  const listings: [string[], Uint8Array?][] = [...(step === null ? [] : [[assumedArgs()], [step]] as [string[]][]), ...(commits.length === 0 ? [] : [true, false].map((sure): [string[], Uint8Array] => [pickedPathsArgs(sure), commits]))];
-  const reads = await Promise.all(listings.map(([args, input]) => readOut(ctx, args, STATUS_LISTING_BYTES, input)));
+// No read gives the conflicts of a later commit. So `unsure` is undecided when Git can write another name there, or replace a file at a skip-worktree path.
+export async function replacedCheck(ctx: ObserveContext, step: string[] | Uint8Array | null, commits: Uint8Array, unmerged: readonly string[]): Promise<Fact<{ sure: Replaced; unsure: Replaced }> | Refused> {
+  const listings: [string[] | Uint8Array, Uint8Array?][] = [...(step === null ? [] : [[assumedArgs()], [step]] as [string[] | Uint8Array][]), ...(commits.length === 0 ? [] : [[trackedArgs()] as [string[]], ...(["AT", "M", "D"] as const).map((statuses): [string[], Uint8Array] => [pickedPathsArgs(statuses), commits])])];
+  const reads = await Promise.all(listings.map(([args, input]) => listingOf(ctx, args, input)));
   const end = firstEnd(reads.map((r) => ("limited" in r ? LISTING_LIMIT : "value" in r ? null : r)), isDeadlineStop);
   if (end !== null) return end;
   const outputs = reads.map((r) => ("value" in r ? r.value : new Uint8Array()));
   const assumed = step === null ? [] : assumedOf(outputs.shift()!);
   if (assumed === "malformed") return MALFORMED;
-  const changed = commits.length === 0 ? new Uint8Array() : outputs.pop()!;
-  const [a, m] = [discardCandidates(Buffer.concat(outputs), ctx.workspace.objectFormat, assumed), discardCandidates(changed, ctx.workspace.objectFormat)] as [ReturnType<typeof discardCandidates>, ReturnType<typeof discardCandidates>];
+  const none = new Uint8Array();
+  const [entries, added, changed, deleted] = commits.length === 0 ? [none, none, none, none] : (outputs.splice(-4) as [Uint8Array, Uint8Array, Uint8Array, Uint8Array]);
+  const tracked = trackedOf(entries);
+  const [now, later] = [rawRecords(Buffer.concat(outputs), ctx.workspace.objectFormat), rawRecords(Buffer.concat([added, changed, deleted]), ctx.workspace.objectFormat)];
+  if (tracked === "malformed" || now === "malformed" || later === "malformed") return MALFORMED;
+  const [a, m] = [discardCandidates(Buffer.concat([...outputs, added]), ctx.workspace.objectFormat, assumed), discardCandidates(changed, ctx.workspace.objectFormat)] as [ReturnType<typeof discardCandidates>, ReturnType<typeof discardCandidates>];
   if (a === "malformed" || m === "malformed") return MALFORMED;
   if (a === "limit" || m === "limit") return unavailable("limit");
   const own = new Set(a.paths);
@@ -292,5 +338,16 @@ export async function replacedCheck(ctx: ObserveContext, step: string[] | null, 
   const sure = await replacedAt(ctx, a, gone);
   if (!("value" in sure)) return sure;
   const unsure = await replacedAt(ctx, { paths: m.paths.filter((path) => !own.has(path)), writes: m.writes }, gone);
-  return "value" in unsure ? { value: { sure: sure.value, unsure: unsure.value } } : unsure;
+  if (!("value" in unsure)) return unsure;
+  const modes = (records: readonly RawRecord[]) => new Map(records.filter((x) => x.status !== "D").map((x) => [x.path, x.dstMode]));
+  const written = modes(later);
+  const outside = await outsideCheck(ctx, tracked.sparse.filter((path) => written.has(path)));
+  if (!("value" in outside) && !("refused" in outside)) return outside;
+  // Git deletes a path, or changes its type, with no conflict when each commit has the tracked file as the old one.
+  const kept = new Map(tracked.modes);
+  const clean = (x: RawRecord) => (x.status === "D" || x.status === "T") && tracked.modes.get(x.path) === `${x.srcMode} ${x.src}` && !gone.has(x.path);
+  const changes = Map.groupBy([...now, ...later], (x) => x.path);
+  for (const [path, records] of changes) if (records.every(clean)) kept.delete(path);
+  const undecided = unsure.value.undecided || "refused" in outside || clashes(written, kept) || clashes(written, modes([...now, ...later]));
+  return { value: { sure: sure.value, unsure: { ...unsure.value, undecided } } };
 }

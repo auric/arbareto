@@ -74,6 +74,8 @@ export const CONCURRENT_READS_GLOBAL = 4;
 export const PENDING_READS_GLOBAL = 64;
 export const MUTATIONS_PER_COMMON_REPOSITORY = 1;
 export const READ_DEADLINE_MS = 30 * SECOND_MS;
+// The `git merge-tree` of a review that needs only the paths. READ_DEADLINE_MS ends the whole review, so the reads after this step need the rest.
+export const MERGE_CHECK_DEADLINE_MS = 10 * SECOND_MS;
 export const COMMIT_PROCESS_DEADLINE_MS = 120 * SECOND_MS;
 export const GIT_PROCESS_DEADLINE_MS = 30 * SECOND_MS;
 export const SUBMODULE_UPDATE_INACTIVITY_MS = 300 * SECOND_MS;

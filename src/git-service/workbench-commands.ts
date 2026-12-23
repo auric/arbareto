@@ -200,10 +200,9 @@ export function mergeCountsArgs(source: string, objectFormat: ObjectFormat): str
   return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`);
 }
 
-// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. `sure`: the paths that the commits add or give another type, or else the paths that they change.
-// A path that a commit deletes has no write.
-export function pickedPathsArgs(sure: boolean): string[] {
-  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", `--diff-filter=${sure ? "AT" : "M"}`, "--ignore-submodules=dirty");
+// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. `statuses`: the paths that the commits add or give another type, the paths that they change, or the paths that they delete.
+export function pickedPathsArgs(statuses: "AT" | "M" | "D"): string[] {
+  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", `--diff-filter=${statuses}`, "--ignore-submodules=dirty");
 }
 
 export function ancestorArgs(commit: string, of: string, objectFormat: ObjectFormat): string[] {
@@ -281,6 +280,11 @@ export function resetCandidatesArgs(target: string, objectFormat: ObjectFormat):
 }
 
 // Research.md R2 P19: `-v` gives a lowercase tag to an entry with the assume-unchanged bit (git-ls-files(1), git-update-index(1)).
+// Each index entry with its tag of `ls-files -v`, its mode, and its path.
+export function trackedArgs(): string[] {
+  return read("ls-files", "-z", "-v", "--stage");
+}
+
 export function assumedArgs(): string[] {
   return read("ls-files", "-z", "-v");
 }
@@ -610,7 +614,16 @@ export function unpublishedArgs(base: string, head: string, objectFormat: Object
   return read("rev-list", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--not", "--remotes");
 }
 
-// Research.md R6: the commits that Git's autosquash resolves for the `fixup!` names. Stdin holds one query and NUL per name.
+// The label facts of sequencer.c `get_message`: the short ID, and the message, whose first line that is not blank is the subject.
+export function pickLabelArgs(commit: string, objectFormat: ObjectFormat): string[] {
+  return read("log", "-1", "--no-show-signature", "--no-color", "--encoding=UTF-8", "--format=%h%x00%B", oid(commit, objectFormat), "--");
+}
+
+export function commitEncodingArgs(): string[] {
+  return read("config", "get", "i18n.commitEncoding");
+}
+
+// Research.md R6: the commits that Git's autosquash resolves for the `fixup!` names, and the objects at the names of a tree. Stdin holds one query and NUL per name.
 export function autosquashNamesArgs(): string[] {
   return read("cat-file", "--batch-check", "-Z");
 }

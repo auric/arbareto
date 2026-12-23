@@ -535,6 +535,9 @@ interface View {
   identityPath: (path: string) => string | null;
 }
 
+// The path of a root as the Git of the workspace takes it. A WSL root holds the `wslIdentityPath` form `\\\\wsl.localhost\\<distro>\\<name>…`.
+export const gitPathOnHost = (w: Pick<Workspace, "wsl">, path: string): string => (w.wsl === undefined ? path : `/${path.split("\\").slice(4).join("/")}`);
+
 // Contract §11 "Trust and environment": a WSL workspace lists with the POSIX rules on the Linux paths of its distro, because Linux Git prints those.
 // Its roots hold the `wslIdentityPath` form `\\wsl.localhost\<distro>\<name>…`, so the Linux path is `/` and the names after the distro.
 // The bare-name rule takes the `PATH` of the Git probe. The probe reads no `HOME`, so a `~/` value stays unresolved.
@@ -542,7 +545,7 @@ function viewOf(w: Workspace, environment: ServiceEnvironment): View {
   const roots = { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory };
   if (w.wsl === undefined) return { rules: NATIVE, roots, path: environmentValue(environment, "PATH"), home: environmentValue(environment, "HOME"), identityPath: (path) => path };
   const { distro, pathEnv } = w.wsl;
-  const linux = (unc: string) => `/${unc.split("\\").slice(4).join("/")}`;
+  const linux = (unc: string) => gitPathOnHost(w, unc);
   return {
     rules: PATH_RULES.posix,
     roots: { worktreeRoot: linux(roots.worktreeRoot), gitDirectory: linux(roots.gitDirectory), commonDirectory: linux(roots.commonDirectory) },

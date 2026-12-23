@@ -254,11 +254,17 @@ export function stopStatusArgs(): string[] {
 
 // git-merge-tree(1): the merge of `theirs` into HEAD without the index and the files, with the merge base of a cherry-pick or a revert.
 // It prints the tree and the stages of each conflicted path. It writes unreferenced objects, as the review of feature 012, and `git gc` removes them. A custom merge driver runs as in the real step, and the sync trust covers it.
-// `drivers`: the names of the configured drivers, for a read that needs only the paths. Each driver gets a command that ends at once, and its file then holds the bytes of `theirs`.
+// `drivers`: the names of the configured drivers, for a read that needs only the paths. Each driver gets a command that ends at once, and its file is then a conflict.
+// `apart`: the Git directory, for the temporary files of the drivers (merge-ll.c `create_temp` writes them into the current folder). `--git-dir` keeps `safe.directory` and `safe.bareRepository` out, and the reads before this one obey them. Git reads no `.gitattributes` file there, so the tree of HEAD gives the attributes.
 // The attributes stay: `diff` changes the similarity of a rename (diffcore-delta.c `hash_chars`).
-export function stepAgainArgs(base: string | null, theirs: string, noReplace = false, drivers: readonly string[] = []): string[] {
-  const neutral = drivers.flatMap((name) => ["-c", `merge.${name}.driver=cat %B >%A`]);
-  return read(...(noReplace ? ["--no-replace-objects"] : []), ...neutral, "merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), "HEAD", item(theirs));
+export function stepAgainArgs(base: string | null, theirs: string, o: { ours?: string; noReplace?: boolean; drivers?: readonly string[]; apart?: string | null } = {}): string[] {
+  const neutral = (o.drivers ?? []).flatMap((name) => ["-c", `merge.${name}.driver=exit 1`]);
+  return read(...(o.noReplace ? ["--no-replace-objects"] : []), ...(o.apart ? ["-C", item(o.apart), "--git-dir=.", "--attr-source=HEAD"] : []), ...neutral, "merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), item(o.ours ?? "HEAD"), item(theirs));
+}
+
+// The `.gitattributes` files that differ from the tree of HEAD. A record that ends with `/` is a folder without tracked files.
+export function attributesStatusArgs(): string[] {
+  return read("status", "--porcelain=v2", "-z", "--untracked-files=normal", "--ignored", "--ignore-submodules=all", "--no-show-stash", "--no-renames", "--", ":(glob,icase)**/.gitattributes");
 }
 
 // git-config(1) `get --regexp`: the programs that a merge can run. The section and the variable are in lower case. Exit 1: no such key.

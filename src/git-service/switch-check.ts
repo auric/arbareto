@@ -37,6 +37,15 @@ export async function pathFacts(ctx: ObserveContext, paths: readonly string[], t
   return { value: { texts, facts } };
 }
 
+// A byte path that `pathFacts` can carry.
+export function isPath(path: string): boolean {
+  try {
+    return strict.decode(Buffer.from(path, "latin1")).split("/").every(isComponent);
+  } catch {
+    return false;
+  }
+}
+
 // NUL-ended fields. Null when the output does not end with NUL.
 function fields(stdout: Uint8Array): string[] | null {
   const raw = latin1(stdout);
@@ -152,6 +161,21 @@ export function assumedOf(stdout: Uint8Array, marks = "h"): string[] | "malforme
     if (marks.includes(record[0]!)) out.push(record.slice(2));
   }
   return out;
+}
+
+// The mode and the object of each index path, and the paths with the skip-worktree bit. `stdout`: `ls-files -z -v --stage`.
+export function trackedOf(stdout: Uint8Array): { modes: Map<string, string>; sparse: string[] } | "malformed" {
+  const records = fields(stdout);
+  if (records === null) return "malformed";
+  const modes = new Map<string, string>();
+  const sparse: string[] = [];
+  for (const record of records) {
+    const m = /^([^]) ([0-7]{6} [0-9a-f]+) [0-3]\t([^]+)$/.exec(record);
+    if (m === null || !INDEX_TAGS.includes(m[1]!)) return "malformed";
+    modes.set(m[3]!, m[2]!);
+    if ("sS".includes(m[1]!)) sparse.push(m[3]!);
+  }
+  return { modes, sparse };
 }
 
 // `facts` holds one `fileFacts` reply for `<folder>/.git` per nested folder. A file or a folder there marks a repository (gitrepository-layout(5)).

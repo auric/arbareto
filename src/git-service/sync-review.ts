@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import type { FileFact } from "../contracts/channel";
 import type { ServiceRequest } from "../contracts/envelope";
 import type { ErrorCode, SyncUnavailableReason, WorkbenchUnavailableReason } from "../contracts/errors";
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REBASE_STATE_LINE_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MERGE_CHECK_DEADLINE_MS, REBASE_STATE_LINE_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { wslIdentityPath } from "../contracts/wsl-route";
@@ -27,11 +27,11 @@ import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
 import { parseIndexListing, type WorkspaceReader } from "./status";
 import { GITLINK, IN_THE_WAY_PATHS, pathFacts } from "./switch-check";
-import { commitParentsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, mergeBasesArgs, mergeProgramsArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stdinConfigArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
+import { attributesStatusArgs, commitParentsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, mergeBasesArgs, mergeProgramsArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stdinConfigArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
 import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasNoUpstream, holdsExec, invalidRemoteValue, mergeFfEntry, mergesWithOrt, optionWords, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PullDecision, type PushDestination } from "./sync-parsers";
 import { count } from "./sync-integrate";
-import { applyHooks, parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
-import { indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
+import { applyHooks, gitPathOnHost, parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
+import { autosquashNamesArgs, indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
 import { parseTrackedStatus, statusRecords, unstagedRecords } from "./workbench-parsers";
 
 // Feature 010 plan.md D6: the sync reads also take the marker facts of the reader, for the `sequence` refusal.
@@ -578,9 +578,19 @@ async function replacedFiles(ctx: ObserveContext, reset: { target: string | null
 }
 
 // The tree that a merge, a cherry-pick, or a revert on HEAD gives, and its `<mode> <object> <stage> TAB <path>` entries of the conflicts. Null: Git cannot compute it.
-async function stepTree(ctx: ObserveContext, args: string[]): Promise<Fact<{ tree: string; entries: string[] } | null>> {
+// True: no tree of `trees` holds one of `paths`, which are byte strings.
+export async function absentIn(ctx: ObserveContext, trees: readonly string[], paths: readonly string[]): Promise<Fact<boolean>> {
+  if (paths.length === 0) return { value: true };
+  const names = trees.flatMap((tree) => paths.map((path) => `${latin1(Buffer.from(tree))}:${path}`));
+  const read = await readOut(ctx, autosquashNamesArgs(), STATUS_LISTING_BYTES, Buffer.from(names.map((name) => `${name}\0`).join(""), "latin1"));
+  if ("limited" in read) return { code: "OUTPUT_LIMIT" };
+  // git-cat-file(1) BATCH OUTPUT: `<object> SP missing`.
+  return "value" in read ? { value: latin1(read.value) === names.map((name) => `${name} missing\0`).join("") } : read;
+}
+
+async function stepTree(ctx: ObserveContext, args: string[], deadlineMs?: number): Promise<Fact<{ tree: string; entries: string[] } | null>> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
-  const step = await stepOf(ctx, args, out);
+  const step = await stepOf(ctx, args, out, undefined, deadlineMs);
   if (!("exit" in step)) return step;
   if (out.limited) return { code: "OUTPUT_LIMIT" };
   // git-merge-tree(1) EXIT STATUS: 0 clean, 1 with conflicts. Another status gives no result.
@@ -591,8 +601,8 @@ async function stepTree(ctx: ObserveContext, args: string[]): Promise<Fact<{ tre
 }
 
 // For a check that needs only the paths: a tree with each path that the merge writes. It runs no merge driver and no filter, because such a program can take any time. Null: no such read gives the paths, or it met its deadline.
-// `contents`: false when a file with a driver holds the bytes of `theirs`, and a conflict in such a file is no entry.
-export async function writtenTree(ctx: ObserveContext, base: string | null, theirs: string, noReplace = false): Promise<Fact<{ tree: string; entries: string[]; contents: boolean } | null>> {
+// `ours`: the name of HEAD in the names of conflicts. `solvable`: a merge driver of the user can solve a conflict of `entries`.
+export async function writtenTree(ctx: ObserveContext, base: string | null, theirs: string, o: { ours?: string; noReplace?: boolean } = {}): Promise<Fact<{ tree: string; entries: string[]; solvable: boolean } | null>> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
   const read = await stepOf(ctx, mergeProgramsArgs(), out);
   if (!("exit" in read)) return isDeadlineStop(read) ? { value: null } : read;
@@ -602,27 +612,36 @@ export async function writtenTree(ctx: ObserveContext, base: string | null, thei
   const renormalize = config.findLast(([key]) => key === "merge.renormalize");
   const cleans = renormalize !== undefined && (renormalize[1] === undefined || parseMaybeBool(renormalize[1]) !== 0);
   const names = [...new Set(config.flatMap(([key]) => (key.startsWith("merge.") && key.endsWith(".driver") ? [key.slice("merge.".length, -".driver".length)] : [])))];
-  const contents = names.length === 0 && !(cleans && config.some(([key]) => key.startsWith("filter.")));
-  let args = stepAgainArgs(base, theirs, noReplace);
-  if (!contents) {
-    // merge-ort.c `blob_unchanged`: with `merge.renormalize`, the bytes decide whether a deleted file stays. git(1) `-c` ends a key at its first `=`.
-    if (cleans || names.some((name) => name.includes("="))) return { value: null };
+  // merge-ort.c `blob_unchanged`: with `merge.renormalize`, the bytes decide whether a deleted file stays.
+  if (cleans && config.some(([key]) => key.startsWith("filter.") || key.endsWith(".driver"))) return { value: null };
+  let args = stepAgainArgs(base, theirs, o);
+  if (names.length > 0) {
+    // git(1) `-c` ends a key at its first `=`.
+    if (names.some((name) => name.includes("="))) return { value: null };
     let drivers: string[];
     try {
       drivers = names.map((name) => exact.decode(Buffer.from(name, "latin1")));
     } catch {
       return { value: null };
     }
-    args = stepAgainArgs(base, theirs, noReplace, drivers);
-    if (stepUnits(ctx, "read", args) > WINDOWS_COMMAND_LINE_UNITS) return { value: null };
     // Git merges several merge bases first. Their content decides the renames.
     const bases = base === null ? await readOut(ctx, mergeBasesArgs(theirs), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM) : null;
     if (bases !== null && "stop" in bases && !isDeadlineStop(bases)) return bases;
     if (bases !== null && (!("value" in bases) || latin1(bases.value).split("\n").length !== 2)) return { value: null };
+    const files = await readOut(ctx, attributesStatusArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+    if ("stop" in files && !isDeadlineStop(files)) return files;
+    const records = "value" in files ? latin1(files.value).split("\0").slice(0, -1) : [];
+    const differs = !("value" in files) || records.some((record) => !record.endsWith("/"));
+    // `? <folder>/` or `! <folder>/`. Its attributes file counts only for a path of a tree of the step.
+    const folders = differs ? { value: true } : await absentIn(ctx, ["HEAD", theirs, base ?? latin1((bases as { value: Uint8Array }).value).trimEnd()], records.map((record) => record.slice(2, -1)));
+    if (!("value" in folders) && !isDeadlineStop(folders)) return folders;
+    const apart = !differs && "value" in folders && folders.value ? gitPathOnHost(ctx.workspace, ctx.workspace.gitDirectory) : null;
+    args = stepAgainArgs(base, theirs, { ...o, drivers, apart });
+    if (stepUnits(ctx, "read", args) > WINDOWS_COMMAND_LINE_UNITS) return { value: null };
   }
-  const step = await stepTree(ctx, args);
+  const step = await stepTree(ctx, args, MERGE_CHECK_DEADLINE_MS);
   if (!("value" in step)) return isDeadlineStop(step) ? { value: null } : step;
-  return { value: step.value === null ? null : { ...step.value, contents } };
+  return { value: step.value === null ? null : { ...step.value, solvable: names.length > 0 } };
 }
 
 // Git's own work of the stopped step: the step once more on HEAD, as Git computes it without the index and the files. Null: Git cannot compute it.

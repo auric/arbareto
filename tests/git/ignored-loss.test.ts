@@ -12,7 +12,7 @@ import { createSwitchArgs, detachArgs, mergeArgs, switchArgs, trackArgs } from "
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { fc, gitOut, gitRun, importStream, type GitHost } from "./remote-fixtures";
-import { caseTest, deadlineAfterExit, type RegistrationResult, type Service } from "./service-harness";
+import { caseTest, deadlineAfterExit, endOf, type RegistrationResult, type Service } from "./service-harness";
 import { hostFor, INTEGRATE_ENV, native, refreshIndex, register, reviewSync, sendSync, TIMEOUT_MS, withSync } from "./sync-harness";
 
 for (const module of ["in-the-way", "switch", "switch-check", "stash", "commit-actions", "branch-ops", "merge-rebase", "sync-review", "sync-integrate"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -408,27 +408,38 @@ caseTest("T035", "the review of a step runs no merge driver and no filter, and c
   expect(got).toEqual(expected);
 }, TIMEOUT_MS);
 
-// diffcore-delta.c `hash_chars`: the `diff` attribute decides whether the CR counts, so `a.log` is no rename here. Control: add `--attr-source=<empty tree>` to `stepAgainArgs` (sync-commands.ts).
-caseTest("T035", "the review with a driver finds the same renames as Git", SHELL, async () => {
+// diffcore-delta.c `hash_chars`: the `diff` attribute decides whether the CR counts, so the moved file is no rename here.
+// Controls: write `--attr-source=<empty tree>` in `stepAgainArgs` (sync-commands.ts), and use `apart` without its `differs` and its `folders` condition in `writtenTree` (sync-review.ts).
+caseTest("T035", "the review with a driver finds the same renames as Git, also with attributes that no commit holds", SHELL, async () => {
   const h = hostFor("ignored-loss-rename");
-  const { repo, git } = copyWith(h, template(h), "*.log", []);
+  const from = template(h);
+  const got: Record<string, string> = {};
   const lines = Array.from({ length: 30 }, (_, i) => `line ${i}\n`).join("");
-  h.write(`${repo}/.gitattributes`, "*.log -diff\n");
-  h.write(`${repo}/a.log`, lines);
-  git("add", "-f", ".gitattributes", "a.log");
-  git("commit", "-q", "-m", "log");
-  git("checkout", "-q", "-B", "target");
-  h.write(`${repo}/a.log`, `${lines}more\n`);
-  git("commit", "-q", "-a", "-m", "theirs");
-  git("checkout", "-q", "main");
-  git("rm", "-q", "a.log");
-  h.write(`${repo}/new.log`, lines.replaceAll("\n", "\r\n"));
-  git("add", "-f", "new.log");
-  git("commit", "-q", "-m", "ours");
-  git("config", "merge.x.driver", "exit 0");
-  h.write(`${repo}/a.log`, "mine\n");
-  const said = await reviewAndRun(repo, MERGING()(), () => {}, (service, r) => service.approveTrust(r.repositoryId));
-  expect(`${said}, ${h.read(`${repo}/a.log`)?.toString() === "mine\n" ? "kept" : "LOST"}`).toBe("failed-with-effects, counts 1, LOST");
+  const windows = lines.replaceAll("\n", "\r\n");
+  // After the move, `vendor` has no tracked file, and `git status` names only the folder.
+  for (const [key, path, before, after, folder] of [["committed", "a.log", lines, windows, ""], ["not committed", "a.log", lines, windows, ""], ["ignored folder", "vendor/a.log", windows, lines, "vendor/"]] as const) {
+    const { repo, git } = copyWith(h, from, "*.log\nvendor/", []);
+    const attributes = () => h.write(`${repo}/${folder}.gitattributes`, "*.log -diff\n");
+    if (key === "committed") attributes();
+    h.write(`${repo}/${path}`, before);
+    git("add", "-f", ".", path);
+    git("commit", "-q", "-m", "log");
+    git("checkout", "-q", "-B", "target");
+    h.write(`${repo}/${path}`, `${before}more\n`);
+    git("commit", "-q", "-a", "-m", "theirs");
+    git("checkout", "-q", "main");
+    git("rm", "-q", path);
+    h.write(`${repo}/new.log`, after);
+    git("add", "-f", "new.log");
+    git("commit", "-q", "-m", "ours");
+    git("config", "merge.x.driver", "exit 0");
+    attributes();
+    h.write(`${repo}/${path}`, "mine\n");
+    const said = await reviewAndRun(repo, MERGING()(), () => {}, (service, r) => service.approveTrust(r.repositoryId));
+    got[key] = `${said}, ${h.read(`${repo}/${path}`)?.toString() === "mine\n" ? "kept" : "LOST"}`;
+  }
+  const said = "failed-with-effects, counts 1, LOST";
+  expect(got).toEqual({ committed: said, "not committed": said, "ignored folder": said });
 }, TIMEOUT_MS);
 
 // Several merge bases: Git merges them first, and the content of that merge decides the renames.
@@ -446,6 +457,151 @@ caseTest("T035", "a merge with a driver and two merge bases says that Arbareto c
     got[String(driver)] = (await reviewAndRun(repo, MERGING()(), () => {}, (service, r) => service.approveTrust(r.repositoryId))).split(", ").slice(1).join(", ");
   }
   expect(got).toEqual({ false: "", true: "unchecked" });
+}, TIMEOUT_MS);
+
+// merge-ort.c `unique_path`: Git writes the file `g` as `g~<label>` beside the folder `g`. sequencer.c `get_message` and builtin/stash.c `do_apply_stash` give the label.
+// Controls: return the listing without names in `namedListing`, drop the `missing` check there, drop `clashes` in `replacedCheck` (in-the-way.ts) and in `writtenFiles` (stash.ts).
+caseTest("T035", "a pick, a revert and a stash count an ignored file at the conflict name that Git writes", SHELL, async () => {
+  const h = hostFor("ignored-loss-names");
+  const from = template(h);
+  const got: Record<string, string> = {};
+  const pick = (commits: string[]) => ({ action: "cherry-pick", commits, mainline: null, recordOrigin: false });
+  type Row = { subject?: string; name: (short: string) => string; config?: Record<string, string>; tracked?: true; payload: (git: (...args: string[]) => string, commit: string) => object };
+  const stash = (action: string): Row => ({ name: () => "g~Stashed changes", payload: (git) => ({ action, stash: git("rev-parse", "refs/stash"), restoreIndex: false }) });
+  const rows: Record<string, Row> = {
+    pick: { subject: "topic/one  change\n more", name: (short) => `g~${short} (topic_one  change)`, payload: (_, commit) => pick([commit]) },
+    "pick, core.abbrev": { subject: "Übung", config: { "core.abbrev": "13" }, name: (short) => `g~${short} (Übung)`, payload: (_, commit) => pick([commit]) },
+    "pick, taken name": { subject: "one", tracked: true, name: (short) => `g~${short} (one)_0`, payload: (_, commit) => pick([commit]) },
+    "pick, other encoding": { subject: "one", config: { "i18n.commitEncoding": "ISO-8859-1" }, name: (short) => `g~${short} (one)`, payload: (_, commit) => pick([commit]) },
+    "pick, no name of Windows": { subject: "fix: one", name: () => "other.log", payload: (_, commit) => pick([commit]) },
+    "pick, second commit": { subject: "one", name: (short) => `g~${short} (one)`, payload: (git, commit) => pick([git("rev-parse", "first"), commit]) },
+    revert: { subject: "one", name: (short) => `g~parent of ${short} (one)`, payload: (_, commit) => ({ action: "revert-commit", commit, mainline: null }) },
+    "stash apply": stash("stash-apply"),
+    "stash pop": stash("stash-pop"),
+  };
+  for (const [key, { subject, name, config = {}, tracked, payload }] of Object.entries(rows)) {
+    const { repo, git } = copyWith(h, from, "*~*\n*.log", []);
+    for (const [k, value] of Object.entries(config)) git("config", k, value);
+    const first = () => (h.write(`${repo}/first.txt`, "1\n"), git("add", "-A"), git("commit", "-q", "-m", "first"));
+    let commit = "";
+    if (subject === undefined) {
+      h.write(`${repo}/g`, "g\n");
+      git("add", "g");
+      git("stash", "push", "-q");
+    } else if (key === "revert") {
+      h.write(`${repo}/g`, "g\n");
+      git("add", "g");
+      git("commit", "-q", "-m", "add");
+      git("rm", "-q", "g");
+      git("commit", "-q", "-m", subject);
+      commit = git("rev-parse", "HEAD");
+    } else {
+      git("checkout", "-q", "-b", "topic");
+      first();
+      git("branch", "first");
+      h.write(`${repo}/g`, "g\n");
+      git("add", "g");
+      git("commit", "-q", "-m", subject);
+      commit = git("rev-parse", "HEAD");
+      git("checkout", "-q", "main");
+    }
+    const at = name(commit === "" ? "" : git("rev-parse", "--short", commit));
+    h.write(`${repo}/g/a.txt`, "a\n");
+    if (tracked) h.write(`${repo}/${at.slice(0, -2)}`, "tracked\n");
+    git("add", "-f", ".");
+    git("commit", "-q", "-m", "ours");
+    h.write(`${repo}/${at}`, "mine\n");
+    const said = await reviewAndRun(repo, payload(git, commit), () => {});
+    got[key] = `${said}, ${h.read(`${repo}/${at}`)?.toString() === "mine\n" ? "kept" : "LOST"}`;
+  }
+  const [counted, asked] = ["failed-with-effects, counts 1, LOST", "failed-with-effects, unchecked, LOST"];
+  expect(got).toEqual({ pick: counted, "pick, core.abbrev": counted, "pick, taken name": asked, "pick, other encoding": asked, "pick, no name of Windows": "failed, unchecked, kept", "pick, second commit": asked, revert: counted, "stash apply": counted, "stash pop": counted });
+}, TIMEOUT_MS);
+
+// Controls: drop `conflictCheck` in `pickWay` (commit-actions.ts), the sparse rule of `replacedCheck` (in-the-way.ts), and the one of `writtenFiles` (stash.ts). The rows with a file must then lose it.
+caseTest("T035", "a file at a skip-worktree path of a conflict refuses a pick and a stash", SHELL, async () => {
+  const h = hostFor("ignored-loss-sparse-pick");
+  const from = template(h);
+  const got: Record<string, string> = {};
+  for (const action of ["pick", "pick, second commit", "stash apply"]) for (const there of [true, false]) {
+    const { repo, git } = copyWith(h, from, "", []);
+    const body = (text: string) => `${text}${Array.from({ length: 20 }, (_, i) => `${i}\n`).join("")}`;
+    const path = action === "stash apply" ? "moved.txt" : "f.txt";
+    h.write(`${repo}/f.txt`, body(""));
+    git("commit", "-q", "-a", "-m", "base");
+    if (action === "stash apply") {
+      h.write(`${repo}/f.txt`, body("theirs\n"));
+      git("stash", "push", "-q");
+      git("mv", "f.txt", path);
+    } else {
+      git("checkout", "-q", "-b", "topic");
+      h.write(`${repo}/first.txt`, "1\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "first");
+      h.write(`${repo}/f.txt`, body("theirs\n"));
+      git("commit", "-q", "-a", "-m", "second");
+      git("checkout", "-q", "main");
+    }
+    h.write(`${repo}/${path}`, body("ours\n"));
+    git("commit", "-q", "-a", "-m", "ours");
+    git("config", "core.sparseCheckout", "true");
+    git("config", "sparse.expectFilesOutsideOfPatterns", "true");
+    h.write(`${repo}/.git/info/sparse-checkout`, `/*\n!/${path}\n`);
+    git("read-tree", "-mu", "HEAD");
+    if (there) h.write(`${repo}/${path}`, "mine\n");
+    const oid = (rev: string) => git("rev-parse", rev);
+    const payload = action === "stash apply" ? { action: "stash-apply", stash: oid("refs/stash"), restoreIndex: false } : { action: "cherry-pick", commits: action === "pick" ? [oid("topic")] : [oid("topic~1"), oid("topic")], mainline: null, recordOrigin: false };
+    const said = await reviewAndRun(repo, payload, () => {});
+    got[`${action}, ${there ? "file" : "no file"}`] = `${said}, ${h.read(`${repo}/${path}`)?.toString() === "mine\n" ? "kept" : "of Git"}`;
+  }
+  expect(got).toEqual({
+    "pick, file": "refused f.txt, kept",
+    "pick, no file": "failed-with-effects, of Git",
+    "pick, second commit, file": "failed-with-effects, unchecked, of Git",
+    "pick, second commit, no file": "failed-with-effects, of Git",
+    "stash apply, file": "refused moved.txt, kept",
+    "stash apply, no file": "failed-with-effects, of Git",
+  });
+}, TIMEOUT_MS);
+
+// The real timers: read-scheduler.ts ends a review after READ_DEADLINE_MS, and MERGE_CHECK_DEADLINE_MS ends `git merge-tree` before that. A fast PC can end the merge in time, and then the pull merges at once.
+// Control: use GIT_PROCESS_DEADLINE_MS for the step in `writtenTree` (sync-review.ts).
+caseTest("T035", "a merge and a pull with a driver for 1000 changed files work, and leave no file in the working folder", SHELL, async () => {
+  const h = hostFor("ignored-loss-many");
+  const from = `${h.root}/many`;
+  gitRun(h, h.root, ["init", "-q", "-b", "main", "--", from]);
+  gitRun(h, from, ["config", "core.autocrlf", "false"]);
+  const files = (text: string) => ({ ".gitattributes": "* merge=x\n", ...Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`f${i}.txt`, `${text}\n${i}\n`])) });
+  importStream(h, from, [fc({ mark: 1, message: "base\n", files: files("b") }), fc({ mark: 2, ref: "refs/heads/ours", message: "ours\n", files: files("o") }), fc({ mark: 3, ref: "refs/heads/target", message: "theirs\n", files: files("t") })]);
+  for (const name of ["ours", "target"]) gitRun(h, from, ["update-ref", `refs/heads/${name}`, gitOut(h, from, ["commit-tree", `${name}^{tree}`, "-p", "main", "-m", name]).trim()]);
+  const got: Record<string, unknown> = {};
+  for (const action of ["merge", "pull"]) {
+    const repo = `${h.root}/copy-${++copies}`;
+    h.copy(from, repo);
+    const git = (...args: string[]) => gitOut(h, repo, args, { env: INTEGRATE_ENV }).trim();
+    if (action === "pull") behind(git);
+    git("update-ref", "refs/heads/main", "ours");
+    git("reset", "-q", "--hard");
+    git("config", "merge.x.driver", "exit 0");
+    await withSync(`ignored-loss-${copies}`, async (service) => {
+      const r = await register(service, repo);
+      await service.approveTrust(r.repositoryId);
+      const at = performance.now();
+      let review: { state: string; result?: unknown };
+      if (action === "pull") {
+        const pull = await service.response<{ integration?: { state: string } }>(sendSync(service, r, (await reviewSync(service, r, { action, mode: "merge" })).result!.syncReviewToken!));
+        review = pull.result?.integration?.state !== "review-required" ? pull : await reviewSync(service, r, { action: "integrate", mode: "merge" });
+      } else review = await service.request<Review>("reviewWorkbench", MERGING()(), { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
+      const slow = service.runner.calls.some((call) => call.arguments.includes("merge-tree") && endOf(call) === "deadline");
+      console.log(`1000 files, ${action}: ${Math.round(performance.now() - at)} ms, deadline ${slow}`);
+      const token = (review.result as unknown as Record<string, string>)[action === "pull" ? "syncReviewToken" : "workbenchToken"];
+      const run = token === undefined ? null : await service.response(action === "pull" ? sendSync(service, r, token) : service.send("runWorkbench", { workbenchToken: token, start: true }, { repositoryId: r.repositoryId }));
+      console.log(`1000 files, ${action} run: ${Math.round(performance.now() - at)} ms`);
+      got[action] = { state: review.state, run: (run ?? review).state, asks: words((review.result as Review).plan) === (slow ? ", unchecked" : ""), files: git("status", "--porcelain") };
+    });
+  }
+  const reviewed = { state: "succeeded", run: "succeeded", asks: true, files: "" };
+  expect(got).toEqual({ merge: reviewed, pull: reviewed });
 }, TIMEOUT_MS);
 
 // 001 contract §5 "Deadline outcomes". Control: return the deadline of the last read in `writtenTree` (sync-review.ts).

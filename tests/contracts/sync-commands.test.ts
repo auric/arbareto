@@ -53,9 +53,11 @@ const READS: [string, string[], string[]][] = [
   ["stopped cherry-pick again", sync.stepAgainArgs("CHERRY_PICK_HEAD^1", "CHERRY_PICK_HEAD"), [...R, "merge-tree", "--write-tree", "-z", "--no-messages", "--merge-base=CHERRY_PICK_HEAD^1", "HEAD", "CHERRY_PICK_HEAD"]],
   [
     "paths of a merge without its drivers",
-    sync.stepAgainArgs(null, "refs/heads/topic", false, ["a.b c", "Übung"]),
-    [...R, "-c", "merge.a.b c.driver=cat %B >%A", "-c", "merge.Übung.driver=cat %B >%A", "merge-tree", "--write-tree", "-z", "--no-messages", "HEAD", "refs/heads/topic"],
+    sync.stepAgainArgs(null, "refs/heads/topic", { drivers: ["a.b c", "Übung"], apart: "C:/repo/.git" }),
+    [...R, "-C", "C:/repo/.git", "--git-dir=.", "--attr-source=HEAD", "-c", "merge.a.b c.driver=exit 1", "-c", "merge.Übung.driver=exit 1", "merge-tree", "--write-tree", "-z", "--no-messages", "HEAD", "refs/heads/topic"],
   ],
+  ["the pick again with the names of a stash", sync.stepAgainArgs("a", "b", { ours: "c", noReplace: true }), [...R, "--no-replace-objects", "merge-tree", "--write-tree", "-z", "--no-messages", "--merge-base=a", "c", "b"]],
+  ["attributes that HEAD does not hold", sync.attributesStatusArgs(), [...R, "status", "--porcelain=v2", "-z", "--untracked-files=normal", "--ignored", "--ignore-submodules=all", "--no-show-stash", "--no-renames", "--", ":(glob,icase)**/.gitattributes"]],
   ["programs of a merge", sync.mergeProgramsArgs(), [...R, "config", "get", "--all", "--show-names", "-z", "--regexp", "^(merge\\.(.*\\.driver|renormalize)|filter\\..*\\.(clean|smudge|process))$"]],
   ["merge bases", sync.mergeBasesArgs("refs/heads/topic"), [...R, "merge-base", "--all", "HEAD", "refs/heads/topic"]],
   ["index changes against a tree", sync.indexChangesArgs("a".repeat(40), "sha1"), [...R, "diff-index", "--cached", "-z", "--name-only", "--no-renames", "--ignore-submodules=dirty", "a".repeat(40), "--"]],

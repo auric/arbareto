@@ -3279,7 +3279,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             data-section="historyList"
             tabIndex={-1}
             className="flex min-h-0 flex-col"
-            style={docked ? { flex: "1 1 0", minHeight: m.historyListMin } : { flex: "0 0 auto", height: Math.max(listHeight, m.historyListMin) }}
+            style={docked ? { flex: "1 1 0", minHeight: m.historyListMin } : { flex: "0 1 auto", height: Math.max(listHeight, m.historyListMin), minHeight: m.historyListMin }}
             onKeyDown={onHistoryKey}
             onDoubleClick={onHistoryDoubleClick}
           >
@@ -3289,7 +3289,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
               </HistoryBar>
             </HistoryListSlot>
           </section>
-          {/* The dock splitter sets the height of the dock content. A docked panel takes its own height, so the splitter hides. */}
+          {/* The dock splitter sets the height of the dock content. A docked panel takes its own height, so the splitter hides.
+              012 T096: `listHeight` does not know the recovery markers or a second header row, so the list shrinks before the Dock passes its minimum. */}
           <Splitter
             ref={dockSplitter}
             label="Resize dock"
@@ -3302,7 +3303,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             onCommit={keepPane("detailsDock")}
             className={docked ? "hidden" : undefined}
           />
-          <section aria-label="Dock" className={`flex min-h-0 flex-col ${docked ? "border-t border-divider" : "flex-1"}`} style={docked ? { flex: "0 0 auto", maxHeight: dockedMax } : undefined}>
+          <section aria-label="Dock" className={`flex min-h-0 flex-col ${docked ? "border-t border-divider" : "flex-1"}`} style={docked ? { flex: "0 0 auto", maxHeight: dockedMax } : { minHeight: detailsBounds.min }}>
             {dock}
           </section>
         </div>

@@ -917,8 +917,9 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           const g = await c.evaluate<Dock>(READ);
           console.log(`T096_DOCK ${width}x${height}: ${js(g)}`);
           const key = `${width}x${height}`;
-          checks[key] = { row: await c.evaluate<boolean>(row), markers: g.markers, bandFull: Math.abs(g.band - 2 * metrics(g.density, g.scale).bandRow) <= 1, minimum: g.min > 0 && g.height >= g.min - 0.5, inside: g.bottom <= g.column + 0.5 };
-          want[key] = { row: true, markers: false, bandFull: true, minimum: true, inside: true };
+          // The marker list stays until the next environment read (contract §6), so its height is a part of this state. The log line records it.
+          checks[key] = { row: await c.evaluate<boolean>(row), bandFull: Math.abs(g.band - 2 * metrics(g.density, g.scale).bandRow) <= 1, minimum: g.min > 0 && g.height >= g.min - 0.5, inside: g.bottom <= g.column + 0.5 };
+          want[key] = { row: true, bandFull: true, minimum: true, inside: true };
         }
         expect(checks).toEqual(want);
       } finally {

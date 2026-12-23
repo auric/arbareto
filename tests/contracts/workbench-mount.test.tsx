@@ -2281,6 +2281,22 @@ describe("keys in the tree mount", () => {
       });
   });
 
+  // 012 tasks.md T096: the recovery markers and a wrapped header take height that no budget reserves. happy-dom has no layout, so the case reads the flex rules.
+  test("T096: in the wide and narrow profiles, the History list shrinks to its minimum before the Dock passes the minimum of its splitter", async () => {
+    printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+    const { metrics } = await import("../../src/frontend/layout/profiles");
+    const m = metrics("compact", 1);
+    for (const [width, height, profile] of [[1120, 710, "wide"], [960, 800, "narrow"]] as const)
+      await sized(width, height, async () => {
+        await listed();
+        expect(profileNow()).toBe(profile);
+        const style = (label: string) => document.querySelector<HTMLElement>(`section[aria-label="${label}"]`)!.style;
+        const min = document.querySelector('[role="separator"][aria-label="Resize dock"]')!.getAttribute("aria-valuemin");
+        expect({ profile, history: [style("History").flex, style("History").minHeight], dock: style("Dock").minHeight }).toEqual({ profile, history: ["0 1 auto", `${m.historyListMin}px`], dock: `${min}px` });
+        for (const unmount of unmounts.splice(0)) await unmount();
+      });
+  });
+
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {
     await sized(WIDE[0], WIDE[1], async () => {

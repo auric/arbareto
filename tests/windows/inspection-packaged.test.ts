@@ -27,6 +27,7 @@ import { connectPage, freePort, holdIpc, keyEvents, MOD, showReferences, watchIp
 import { copyMr, ensureMr } from "./commit-menu-fixture";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, shellOwnerSkip, START_WAIT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appCopy } from "./stash-app";
 import { close, ControlType, expand, find, findWithin, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "../git/file-actions-fixtures.ts", "../git/history-diff-fixtures.ts", "./commit-menu-fixture.ts", "../../src/frontend/layout/profiles.ts"]) printOrigin(helper, import.meta.dir);
@@ -241,6 +242,8 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
   // The cases of 001 T442, 012 T096, and 025 start only the app-folder copy, never the installed app.
+  // `appCopy` throws when ARBARETO_APP_DIR names the installed folder.
+  if (reason === null && process.env.ARBARETO_APP_DIR) appCopy(installed!);
   const copyReason = reason ?? (process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder");
   if (copyReason !== null) console.log(`SKIP app copy: ${copyReason}`);
   for (const line of MANUAL) console.log(`MANUAL ${TASK}: ${line}`);
@@ -846,6 +849,8 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
             await settle(c);
             const read = await c.evaluate<CommitRead>(COMMIT_READ);
             let commit = read.commit;
+            // A focus move scrolls the button into view, so the wide and narrow sizes also need it in view before Tab.
+            const before = commit || profile === "constrained";
             if (marker) {
               await focusOn(c, field, "the message field");
               for (let i = 0; i < 20 && !(await c.evaluate<boolean>(`document.activeElement === (${COMMIT_BUTTON})`)); i++) await press(c, "Tab");
@@ -854,8 +859,8 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
             }
             console.log(`T442_ROWS ${width}x${height} marker=${marker}: ${js(read)} commitAfterTab=${commit}`);
             const key = `${width}x${height}`;
-            checks[key] = { profile: read.profile, rows: profile === "constrained" || read.rows >= 3, twoLines: read.field >= Math.floor(2 * read.line + 8), commit };
-            want[key] = { profile, rows: true, twoLines: true, commit: true };
+            checks[key] = { profile: read.profile, rows: profile === "constrained" || read.rows >= 3, twoLines: read.field >= Math.floor(2 * read.line + 8), before, commit };
+            want[key] = { profile, rows: true, twoLines: true, before: true, commit: true };
           }
           expect(checks).toEqual(want);
         } finally {
@@ -907,9 +912,23 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           return { w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, now: Number(sep?.getAttribute('aria-valuenow') ?? NaN), min: Number(sep?.getAttribute('aria-valuemin') ?? NaN), height: r?.height ?? 0, bottom: r?.bottom ?? 0, column: Math.min(innerHeight, dock?.parentElement.getBoundingClientRect().bottom ?? 0), band: ${band}?.getBoundingClientRect().height ?? 0, markers: document.querySelector('[data-slot="recovery-markers"]') !== null, density: root.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(root).getPropertyValue('--text-scale')) }; })()`;
         const checks: Record<string, unknown> = {};
         const want: Record<string, unknown> = {};
-        for (const [width, height, profile] of [[1120, 710, "wide"], [960, 800, "narrow"]] as const) {
+        const sizes = [[1120, 710, "wide"], [960, 800, "narrow"]] as const;
+        const resize = async (width: number, height: number, profile: string) => {
           await c.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
           await until<Dock>(c, `the ${width}x${height} layout`, READ, (v) => v.w === width && v.h === height && v.profile === profile, ACTION_WAIT_MS);
+          await settle(c);
+        };
+        // The profile is new, so the splitter has its default value. `aria-valuenow` is a whole number.
+        for (const [width, height, profile] of sizes) {
+          await resize(width, height, profile);
+          const g = await c.evaluate<Dock>(READ);
+          console.log(`T096_DEFAULT ${width}x${height}: ${js(g)}`);
+          const key = `${width}x${height} default`;
+          checks[key] = { row: await c.evaluate<boolean>(row), aboveMinimum: g.now > g.min, splitterValue: Math.abs(g.height - g.now) <= 1 };
+          want[key] = { row: true, aboveMinimum: true, splitterValue: true };
+        }
+        for (const [width, height, profile] of sizes) {
+          await resize(width, height, profile);
           await focusOn(c, separator, "the Dock splitter");
           await press(c, "Home");
           await until<Dock>(c, "the Dock minimum", READ, (v) => v.now === v.min);

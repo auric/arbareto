@@ -2282,7 +2282,7 @@ describe("keys in the tree mount", () => {
   });
 
   // 012 tasks.md T096: the recovery markers and a wrapped header take height that no budget reserves. happy-dom has no layout, so the case reads the flex rules.
-  test("T096: in the wide and narrow profiles, the History list shrinks to its minimum before the Dock passes the minimum of its splitter", async () => {
+  test("T096: in the wide and narrow profiles, the History list takes the rest and shrinks to its minimum before the Dock gives up the splitter value", async () => {
     printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
     const { metrics } = await import("../../src/frontend/layout/profiles");
     const m = metrics("compact", 1);
@@ -2291,8 +2291,11 @@ describe("keys in the tree mount", () => {
         await listed();
         expect(profileNow()).toBe(profile);
         const style = (label: string) => document.querySelector<HTMLElement>(`section[aria-label="${label}"]`)!.style;
-        const min = document.querySelector('[role="separator"][aria-label="Resize dock"]')!.getAttribute("aria-valuemin");
-        expect({ profile, history: [style("History").flex, style("History").minHeight], dock: style("Dock").minHeight }).toEqual({ profile, history: ["0 1 auto", `${m.historyListMin}px`], dock: `${min}px` });
+        const splitter = document.querySelector('[role="separator"][aria-label="Resize dock"]')!;
+        const dock = style("Dock");
+        expect({ profile, history: [style("History").flex, style("History").height, style("History").minHeight], dock: [dock.flex, dock.minHeight] }).toEqual({ profile, history: ["1 1 0px", "", `${m.historyListMin}px`], dock: ["0 1 auto", `${splitter.getAttribute("aria-valuemin")}px`] });
+        // `aria-valuenow` is a whole number.
+        expect(Math.round(Number.parseFloat(dock.height))).toBe(Number(splitter.getAttribute("aria-valuenow")));
         for (const unmount of unmounts.splice(0)) await unmount();
       });
   });

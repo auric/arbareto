@@ -2305,7 +2305,6 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const resizable = profile !== "constrained";
   // Feature 004 plan.md D15: the commit workspace lives in the Commit view, so every History dock content takes the details height.
   const dockHeight = Math.min(Math.max(panes.detailsDock ?? detailsBounds.default, detailsBounds.min), detailsBounds.max);
-  const listHeight = content - m.splitter - dockHeight;
   const sideBounds = profile === "constrained" ? null : sidebarBounds(profile, client.width);
   const sideWidth = sideBounds === null ? 0 : Math.min(Math.max(panes.sidebar, sideBounds.min), sideBounds.max);
   const markers = environment !== null && hasMarkers(environment);
@@ -3279,7 +3278,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             data-section="historyList"
             tabIndex={-1}
             className="flex min-h-0 flex-col"
-            style={docked ? { flex: "1 1 0", minHeight: m.historyListMin } : { flex: "0 1 auto", height: Math.max(listHeight, m.historyListMin), minHeight: m.historyListMin }}
+            style={{ flex: "1 1 0", minHeight: m.historyListMin }}
             onKeyDown={onHistoryKey}
             onDoubleClick={onHistoryDoubleClick}
           >
@@ -3290,7 +3289,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             </HistoryListSlot>
           </section>
           {/* The dock splitter sets the height of the dock content. A docked panel takes its own height, so the splitter hides.
-              012 T096: `listHeight` does not know the recovery markers or a second header row, so the list shrinks before the Dock passes its minimum. */}
+              012 T096: no budget knows the recovery markers or a second header row. The list takes the rest, so it shrinks to its minimum before the Dock gives up the splitter value. */}
           <Splitter
             ref={dockSplitter}
             label="Resize dock"
@@ -3303,7 +3302,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             onCommit={keepPane("detailsDock")}
             className={docked ? "hidden" : undefined}
           />
-          <section aria-label="Dock" className={`flex min-h-0 flex-col ${docked ? "border-t border-divider" : "flex-1"}`} style={docked ? { flex: "0 0 auto", maxHeight: dockedMax } : { minHeight: detailsBounds.min }}>
+          <section aria-label="Dock" className={`flex min-h-0 flex-col ${docked ? "border-t border-divider" : ""}`} style={docked ? { flex: "0 0 auto", maxHeight: dockedMax } : { flex: "0 1 auto", height: dockHeight, minHeight: detailsBounds.min }}>
             {dock}
           </section>
         </div>

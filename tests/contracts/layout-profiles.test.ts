@@ -196,6 +196,8 @@ describe("density metrics and section minima", () => {
       expect(m.commitDetailsMin).toBe(both(58, 70)(density));
       expect(m.constrainedListMin).toBe(220);
       expect(m.reducedPaneMin).toBe(both(58, 70)(density));
+      // 012 T097: the details heading and the 32 px tab row, or the reduced pane when it is larger.
+      expect(m.constrainedDockMin).toBe(both(64, 70)(density));
       expect(m.splitter).toBe(8);
     }
   });
@@ -490,10 +492,10 @@ describe("constrained sizes", () => {
   test("commit details: the details keep the reduced pane minimum, and the list keeps 220 DIPs, then shrinks to one row", () => {
     for (const [width, height, scale, density, bandRows, expected] of [
       [720, 480, TEXT_100, "compact", 0, { listMin: 220, scrolls: false }],
-      [720, 480, TEXT_100, "compact", 2, { listMin: 180, scrolls: false }],
+      [720, 480, TEXT_100, "compact", 2, { listMin: 174, scrolls: false }],
       // The third band row of a rebase stop with a message that may be missing.
-      [720, 480, TEXT_100, "compact", 3, { listMin: 148, scrolls: false }],
-      [720, 480, TEXT_225, "compact", 0, { listMin: 86.5, scrolls: false }],
+      [720, 480, TEXT_100, "compact", 3, { listMin: 142, scrolls: false }],
+      [720, 480, TEXT_225, "compact", 0, { listMin: 80.5, scrolls: false }],
       [720, 480, TEXT_225, "comfortable", 0, { listMin: 59, scrolls: true }],
     ] as const) {
       const result = historyFit(input(width, height, scale, density, bandRows));
@@ -501,9 +503,18 @@ describe("constrained sizes", () => {
       expect(result.scrolls).toBe(expected.scrolls);
     }
     // 012 T091: the expanded references section takes the reduced pane minimum, so the list minimum gives up the rest of it.
-    expect(historyFit({ ...input(720, 480, TEXT_100, "compact"), referencesShown: true })).toEqual({ listMin: 219, scrolls: false });
+    expect(historyFit({ ...input(720, 480, TEXT_100, "compact"), referencesShown: true })).toEqual({ listMin: 213, scrolls: false });
     // 012 T093: one notice row takes the band cap of two band rows, and the collapsed references section adds its 1 px border.
-    expect(historyFit(input(720, 480, TEXT_100, "compact", 1))).toEqual({ listMin: 180, scrolls: false });
+    expect(historyFit(input(720, 480, TEXT_100, "compact", 1))).toEqual({ listMin: 174, scrolls: false });
+  });
+
+  test("012 T097: the constrained Dock minimum holds the details heading and the tab row at every text size", () => {
+    for (const density of DENSITIES)
+      for (const scale of [TEXT_100, 1.5, TEXT_225]) {
+        const m = metrics(density, scale);
+        expect(m.constrainedDockMin).toBeGreaterThanOrEqual(m.paneHeading + m.dockTabRow);
+        expect(m.constrainedDockMin).toBeGreaterThanOrEqual(m.reducedPaneMin);
+      }
   });
 
   test("the wide and narrow profiles never scroll the work area, and the history list keeps one row below its heading", () => {

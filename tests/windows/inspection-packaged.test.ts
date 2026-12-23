@@ -687,7 +687,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
             const want = Math.max(oneRow, Math.min(top, g.column.height - m.changesDockMin));
             const lines = (g.vz?.height ?? 0) / m.diffLine;
             console.log(`T090_GEOMETRY ${size.width}x${size.height} ${name}: ${js(g)} floor=${top} oneRow=${oneRow} want=${want} lines=${lines.toFixed(2)}`);
-            const ok: Record<string, boolean> = { history: Math.abs(g.hist.height - want) <= 1, dockMin: g.dock.height >= m.reducedPaneMin - 0.5, dockInWindow: inWindow(g).dockInWindow, noDocumentScroll: !inWindow(g).documentScrolls };
+            const ok: Record<string, boolean> = { history: Math.abs(g.hist.height - want) <= 1, dockMin: g.dock.height >= m.constrainedDockMin - 0.5, dockInWindow: inWindow(g).dockInWindow, noDocumentScroll: !inWindow(g).documentScrolls };
             if (size === NATIVE_MINIMUM) Object.assign(ok, { oneRow: Math.abs(g.hist.height - oneRow) <= 1, threeLines: lines >= 3 });
             else ok.fiveLines = lines >= 5;
             if (size.height === between) ok.between = g.hist.height > oneRow + 1 && g.hist.height < top - 1;

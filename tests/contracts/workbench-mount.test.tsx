@@ -1280,21 +1280,30 @@ describe("single view", () => {
     expect(reads.sort()).toEqual(["readCommitChanges ", "readHistoryRows details"]);
   });
 
-  test("the History-ready, Commit-panel-ready, and Details-ready marks follow their states once each", async () => {
+  test("the History-ready and Details-ready marks follow their states, and Commit-panel-ready comes once for each opening of the Commit view", async () => {
     const mark = spyOn(performance, "mark");
     try {
       const double = await opened();
       const count = (name: string) => mark.mock.calls.filter(([n]) => n === name).length;
       expect(count("arbareto:history-painted")).toBe(1);
       expect(count("arbareto:commit-panel-ready")).toBe(0);
+      // Feature 004 plan.md D15: the row docks a summary. Enter on it opens the Commit view.
       await selectRow("working-directory");
+      expect(count("arbareto:commit-panel-ready")).toBe(0);
+      const list = document.querySelector<HTMLElement>('section[aria-label="History"] [data-history-list]')!;
+      await act(async () => void list.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true })));
+      await settle();
+      expect(document.querySelector(COMMIT_VIEW)!.closest("[hidden]")).toBeNull();
       expect(count("arbareto:commit-panel-ready")).toBe(1);
+      await switchView("History");
       await selectRow(HEAD);
       // The Details-ready mark waits for the details read.
       expect(count("arbareto:details-ready")).toBe(0);
       await serveHistory(double);
       expect(count("arbareto:details-ready")).toBe(1);
       await selectRow("index");
+      expect(count("arbareto:commit-panel-ready")).toBe(1);
+      await openCommitView();
       expect(count("arbareto:commit-panel-ready")).toBe(2);
     } finally {
       mark.mockRestore();
@@ -2105,7 +2114,7 @@ describe("keys in the tree mount", () => {
         const dock = document.querySelector<HTMLElement>('section[aria-label="Dock"]')!.style;
         return { history: [history.flex, history.height, history.minHeight, history.maxHeight], dock: [dock.flex, dock.minHeight] };
       };
-      const reduced = `${m.reducedPaneMin}px`;
+      const reduced = `${m.constrainedDockMin}px`;
       // 012 T090: the list shrinks toward one row so the Dock keeps 5 diff lines below a file list at its 50% cap.
       expect(m.changesDockMin).toBe(1 + m.paneHeading + m.dockTabRow + 2 * (m.paneHeading + 5 * m.diffLine));
       const oneRow = `${m.paneHeading + m.row}px`;
@@ -2227,6 +2236,26 @@ describe("keys in the tree mount", () => {
       });
     expect({ collapsed: stacks.collapsed! <= column, expanded: stacks.expanded! <= column }).toEqual({ collapsed: true, expanded: true });
   }, 30_000);
+
+  // 012 tasks.md T096: the wide and narrow profiles reserve the band cap, so the Dock keeps its splitter minimum.
+  test("T096: with one notice row in the wide and narrow profiles, the band cap, the History minimum, the splitter, and the Dock fit the work area", async () => {
+    printOrigin("../../src/frontend/layout/profiles", import.meta.dir);
+    const { metrics, workAreaHeight } = await import("../../src/frontend/layout/profiles");
+    const m = metrics("compact", 1);
+    for (const [width, height, profile] of [[1120, 710, "wide"], [960, 800, "narrow"]] as const)
+      await sized(width, height, async () => {
+        const double = await mount(succeeded(REGISTRATION));
+        await serveHistory(double);
+        await resolve(double.pending("readWorkspace"), succeeded(snapshot({ submoduleNotice: { count: 1, paths: ["s"], filter: "applied" } })));
+        expect(profileNow()).toBe(profile);
+        const band = Number.parseFloat(document.querySelector<HTMLElement>('[data-slot="notice-band"]')!.style.maxHeight);
+        const splitter = document.querySelector<HTMLElement>('[role="separator"][aria-label="Resize dock"]')!;
+        const dockMax = Number(splitter.getAttribute("aria-valuemax"));
+        expect(band).toBe(2 * m.bandRow);
+        expect({ profile, used: band + m.historyListMin + m.splitter + dockMax }).toEqual({ profile, used: workAreaHeight({ width, height }, 1, "compact") });
+        for (const unmount of unmounts.splice(0)) await unmount();
+      });
+  });
 
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {

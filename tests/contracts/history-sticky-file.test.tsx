@@ -59,15 +59,18 @@ async function mount(files: Spec[], filterPaths: string[] = []) {
       calls.push({ operation, payload, resolve });
       queueMicrotask(() => onProgress?.({ requestId: "r", operationId: fixtureId(0x3000 + ++seq), state: "accepted", counters: {} } as never));
     });
-  const bridge = contractChecked({ readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), readBlame: call("readBlame"), readCompareChanges: call("readCompareChanges"), readTree: call("readTree"), readTreeFile: call("readTreeFile"), cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse) });
+  const bridge = contractChecked({ readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), readBlame: call("readBlame"), readCompareChanges: call("readCompareChanges"), readTree: call("readTree"), readTreeFile: call("readTreeFile"), cancel: (payload: Record<string, unknown>) => (calls.push({ operation: "cancel", payload, resolve: () => {} }), Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse)) });
   const inspection = createInspection(bridge, TARGET);
   const tree = createCommitTree(bridge, TARGET);
   const statuses: string[] = [];
   const paths: [string[], string][] = [];
+  let show: (next: Partial<Pick<Props, "profile" | "oid">>) => void = () => {};
   function Host() {
+    const [at, setAt] = useState<Pick<Props, "profile" | "oid">>({ profile: "wide", oid: fakeOid(2) });
+    show = (next) => setAt((a) => ({ ...a, ...next }));
     const [panes, setPanes] = useState(HISTORY_PANES);
     const pathTools: Props["paths"] = { filterPaths, tree, onStatus: (t) => void statuses.push(t), onPaths: (p, tool) => void paths.push([p, tool]) };
-    return <CommitChanges inspection={inspection} view={view} oid={fakeOid(2)} profile="wide" panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} onTrust={async () => true} onBlame={() => {}} paths={pathTools} revert={REVERT} />;
+    return <CommitChanges inspection={inspection} view={view} {...at} panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} onTrust={async () => true} onBlame={() => {}} paths={pathTools} revert={REVERT} />;
   }
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -77,7 +80,7 @@ async function mount(files: Spec[], filterPaths: string[] = []) {
     host.remove();
   });
   await settle();
-  const listing = {
+  const listingOf = (files: Spec[]) => ({
     changesId: fixtureId(0x5000 + ++seq),
     viewId: view.getState().view!.viewId,
     oid: fakeOid(2),
@@ -85,11 +88,19 @@ async function mount(files: Spec[], filterPaths: string[] = []) {
     base: { kind: "parent", index: 0, oid: P1 },
     files: files.map((f, i) => ({ fileId: i, status: f.status ?? "modified", ...(f.old === undefined ? {} : { score: 90, oldPathBytes: b64(f.old) }), pathBytes: b64(f.path), kind: "file" })),
     completeness: { state: "complete" },
+  });
+  const list = async (next: Spec[]) => {
+    await act(async () => calls.filter((c) => c.operation === "readCommitChanges").at(-1)!.resolve({ requestId: "r", state: "succeeded", result: listingOf(next) } as BridgeResponse));
+    await settle();
   };
-  await act(async () => calls.find((c) => c.operation === "readCommitChanges")!.resolve({ requestId: "r", state: "succeeded", result: listing } as BridgeResponse));
-  await settle();
+  await list(files);
+  /** A Refresh of the same commit: the new listing has a new ID. */
+  const refresh = async (next: Spec[]) => {
+    await act(async () => void inspection.readChanges(view.getState().view!.viewId, fakeOid(2), 0, true));
+    await list(next);
+  };
   const selected = () => calls.filter((c) => c.operation === "readCommitFile").at(-1)?.payload.fileId;
-  return { host, calls, statuses, paths, selected };
+  return { host, calls, statuses, paths, selected, inspection, refresh, show: (next: Parameters<typeof show>[0]) => act(async () => show(next)), select: (n: number) => act(async () => (view.select(fakeOid(n), n, "full"), show({ oid: fakeOid(n) }))) };
 }
 const row = (host: Element, label: string) => [...host.querySelectorAll<HTMLElement>('[data-slot="changed-files"] [role="treeitem"]')].find((e) => (e.getAttribute("aria-label") ?? "").startsWith(label))!;
 
@@ -120,6 +131,149 @@ describe("the sticky file (spec FR-020)", () => {
   test("with no file in the filter, the 005 first-file rule applies", async () => {
     expect((await mount(FILES, ["other.txt"])).selected()).toBe(0);
     expect(stickyFile([], ["a"])).toBeNull();
+  });
+});
+
+describe("one preview read per held keyboard range (012 plan.md, T101)", () => {
+  const NAMES = Array.from({ length: 200 }, (_, i) => `f${String(i).padStart(3, "0")}.txt`);
+  type Mounted = Awaited<ReturnType<typeof mount>>;
+  const reads = (m: Mounted) => m.calls.filter((c) => c.operation === "readCommitFile").map((c) => c.payload.fileId);
+  const cancels = (m: Mounted) => m.calls.filter((c) => c.operation === "cancel").length;
+  const press = (type: "keydown" | "keyup", k: string, init: KeyboardEventInit = {}) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent(type, { key: k, keyCode: latinKeyCode(k), bubbles: true, cancelable: true, ...init })));
+  const answer = async (m: Mounted) => {
+    const read = m.calls.filter((c) => c.operation === "readCommitFile").at(-1)!;
+    const { changesId, fileId } = read.payload as { changesId: string; fileId: number };
+    const name = NAMES[fileId]!;
+    const patch = `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-old\n+new\n`;
+    await act(async () => read.resolve({ requestId: "r", state: "succeeded", result: { changesId, fileId, facts: {}, binary: false, patch: b64(patch), completeness: { state: "complete" } } } as BridgeResponse));
+    await settle();
+  };
+  /** Row 0 shows its diff and has the focus. */
+  const ready = async () => {
+    const m = await mount(NAMES.map((path) => ({ path })));
+    await answer(m);
+    await act(async () => row(m.host, NAMES[0]!).focus());
+    expect(reads(m)).toEqual([0]);
+    return m;
+  };
+  const focused = () => document.activeElement?.getAttribute("aria-label") ?? "";
+  /** One press and `rows - 1` repeats. The focus and the mark follow each key at once. */
+  const hold = async (rows: number) => {
+    for (let i = 1; i <= rows; i++) {
+      await press("keydown", "ArrowDown", { shiftKey: true, repeat: i > 1 });
+      expect(focused().startsWith(NAMES[i]!)).toBe(true);
+      expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
+    }
+    await settle();
+  };
+
+  for (const [name, k, init] of [["the arrow key", "ArrowDown", { shiftKey: true }], ["Shift", "Shift", {}]] as const)
+    test(`a held key over 200 rows reads the first and the last row; the keyup of ${name} ends the range`, async () => {
+      const m = await ready();
+      await hold(199);
+      expect(reads(m)).toEqual([0, 1]);
+      expect(cancels(m)).toBe(0);
+      await press("keyup", k, init);
+      await settle();
+      expect(reads(m)).toEqual([0, 1, 199]);
+      // The read of the first press was still in flight.
+      expect(cancels(m)).toBe(1);
+      await answer(m);
+      expect(m.host.querySelector('[data-slot="patch-double"]')?.textContent ?? "").toContain(NAMES[199]!);
+      // The keyup of the other key sends nothing.
+      await press("keyup", k === "Shift" ? "ArrowDown" : "Shift");
+      await settle();
+      expect(reads(m)).toEqual([0, 1, 199]);
+      expect(cancels(m)).toBe(1);
+    }, 30_000);
+
+  test("a window blur ends the range, so a lost keyup still loads the last row", async () => {
+    const m = await ready();
+    await hold(5);
+    await act(async () => void window.dispatchEvent(new Event("blur")));
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 5]);
+    await press("keyup", "ArrowDown", { shiftKey: true });
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 5]);
+  });
+
+  test("the focus that leaves the list ends the range", async () => {
+    const m = await ready();
+    await hold(5);
+    await act(async () => m.host.querySelector<HTMLElement>('input[aria-label="Filter files"]')!.focus());
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 5]);
+  });
+
+  test("a keyup without a held move sends nothing, and each single press previews at once", async () => {
+    const m = await ready();
+    await press("keyup", "ArrowDown", { shiftKey: true });
+    await press("keyup", "Shift");
+    await settle();
+    expect(reads(m)).toEqual([0]);
+    for (const i of [1, 2]) {
+      await press("keydown", "ArrowDown", { shiftKey: true });
+      expect(reads(m).at(-1)).toBe(i);
+      await press("keyup", "ArrowDown", { shiftKey: true });
+    }
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 2]);
+  });
+
+  test("a profile change during the hold ends the range before the list unmounts", async () => {
+    const m = await ready();
+    await hold(5);
+    await m.show({ profile: "constrained" });
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 5]);
+    expect(m.inspection.getState().file?.fileId).toBe(5);
+  });
+
+  test("a commit change during the hold drops the read of the old commit and never shows it", async () => {
+    const m = await ready();
+    await hold(5);
+    await m.select(3);
+    await settle();
+    expect(m.calls.filter((c) => c.operation === "readCommitChanges").at(-1)!.payload.oid).toBe(fakeOid(3));
+    // The old read got its cancel. Its late answer changes nothing.
+    expect(reads(m)).toEqual([0, 1, 5]);
+    expect(cancels(m)).toBe(2);
+    expect(m.inspection.getState().file).toBeNull();
+    await answer(m);
+    expect(m.inspection.getState().file).toBeNull();
+    expect(m.host.querySelector('[data-slot="patch-double"]') === null).toBe(true);
+  });
+
+  test("a refresh before the keyup: the focused path loads from the new listing", async () => {
+    const m = await ready();
+    await hold(5);
+    await m.refresh([{ path: "a.txt" }, ...NAMES.slice(0, -1).map((path) => ({ path }))]);
+    expect(focused().startsWith(NAMES[5]!)).toBe(true);
+    await press("keyup", "ArrowDown", { shiftKey: true });
+    await settle();
+    expect(reads(m).at(-1)).toBe(6);
+    expect(m.inspection.getState().file?.fileId).toBe(6);
+  });
+
+  test("a refresh before the keyup that drops the path loads nothing, also when a rename holds it as the old path", async () => {
+    const m = await ready();
+    await hold(5);
+    await m.refresh([...NAMES.filter((n) => n !== NAMES[5]).map((path) => ({ path })), { path: "z.txt", status: "renamed", old: NAMES[5]! }]);
+    const before = reads(m);
+    // The focus can fall to the page body, so the blur of the window ends the range.
+    await act(async () => void window.dispatchEvent(new Event("blur")));
+    await settle();
+    expect(reads(m)).toEqual(before);
+  });
+
+  test("a Shift+click during the hold replaces the pending row", async () => {
+    const m = await ready();
+    await hold(5);
+    await act(async () => void row(m.host, NAMES[8]!).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true })));
+    await press("keyup", "ArrowDown", { shiftKey: true });
+    await settle();
+    expect(reads(m)).toEqual([0, 1, 8]);
   });
 });
 

@@ -42,6 +42,8 @@ export function metrics(density: Density, textScale: number) {
   const reducedPaneMin = bar + row;
   // The tab list of src/frontend/components/ui/tabs.tsx.
   const dockTabRow = 32 + g;
+  // 012 T097: the constrained Dock holds the details heading and the tab row.
+  const constrainedDockMin = Math.max(reducedPaneMin, bar + dockTabRow);
   const diffLine = diffLineHeight(textScale);
   return {
     header: (c ? 40 : 44) + g,
@@ -80,6 +82,7 @@ export function metrics(density: Density, textScale: number) {
     // The rows region of the history list while the commit details are docked in the constrained profile.
     constrainedListMin: 220,
     reducedPaneMin,
+    constrainedDockMin,
     dockTabRow,
     diffLine,
     // 005 plan.md D3 "Layout" (012 T090): the constrained Changes tab Dock that keeps 5 diff lines below a file list at its 50% cap.
@@ -232,18 +235,20 @@ export function clampPanes(input: ClampInput): ClampResult {
   return { list, dock, fileBand, tray, comparison: room - fileBand - tray };
 }
 
+/** The band rows to reserve. 012 T093 and T096: a shown band can take its wrapper cap of two band rows, or three (Workbench.tsx `notice-band`), its border and wrapped rows included. */
+export const reservedBandRows = (bandRows: number) => (bandRows > 0 ? Math.max(bandRows, 2) : 0);
+
 /**
  * The rows region minimum of the history list while the commit details are docked.
- * plan.md "Constrained sizes": the details keep the reduced pane minimum, and the list keeps 220 DIPs, then shrinks to one row.
+ * plan.md "Constrained sizes": the details keep `constrainedDockMin`, and the list keeps 220 DIPs, then shrinks to one row.
  */
 export function historyFit(input: FitInput): { listMin: number; scrolls: boolean } {
   const m = metrics(input.density, input.textScale);
   if (chooseProfile(input.client, input.textScale, input.density) !== "constrained") return { listMin: m.row, scrolls: false };
-  // 012 T093: a shown band can take its wrapper cap of two band rows, or three (Workbench.tsx `notice-band`), its border and wrapped rows included.
-  const content = constrainedContent({ ...input, bandRows: input.bandRows > 0 ? Math.max(input.bandRows, 2) : 0 }, m);
+  const content = constrainedContent({ ...input, bandRows: reservedBandRows(input.bandRows) }, m);
   // 012 T091: the 1 is the header bottom border (`border-b` in Workbench.tsx). The expanded references section takes at most `reducedPaneMin`, its border included.
   // 012 T093: the collapsed references section is its heading row plus its 1 px `border-b`.
-  const fixed = 1 + (input.referencesShown ? m.reducedPaneMin : m.referencesCollapsed + 1) + m.paneHeading + m.commitDetailsMin;
+  const fixed = 1 + (input.referencesShown ? m.reducedPaneMin : m.referencesCollapsed + 1) + m.paneHeading + m.constrainedDockMin;
   const listMin = clamp(content - fixed, m.row, m.constrainedListMin);
   return { listMin, scrolls: fixed + listMin > content };
 }

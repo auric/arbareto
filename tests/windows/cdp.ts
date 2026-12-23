@@ -74,6 +74,8 @@ export function freePort(): number {
 
 export interface Cdp {
   url: string;
+  // `matchMedia` of `prefers-reduced-motion: reduce` in the page at the connection.
+  reducedMotion: boolean;
   // `sessionId` names a flat session of an attached target (CDP `Target.setAutoAttach` with `flatten`). `ms` bounds the reply wait (default CALL_MS).
   send(method: string, params?: object, sessionId?: string, ms?: number): Promise<Record<string, unknown>>;
   evaluate<T>(expression: string): Promise<T>;
@@ -292,6 +294,8 @@ export async function showReferences(c: Pick<Cdp, "poll" | "evaluate" | "send">,
 // index.css gives the root `height: 100%` and `overflow: hidden`, so the root rectangle is the exact viewport.
 export const INSIDE_WINDOW = "const inside = (b) => { const w = document.documentElement.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= w.right && b.bottom <= w.bottom; };";
 
+export const REDUCED_MOTION = "matchMedia('(prefers-reduced-motion: reduce)').matches";
+
 export async function connectPage(port: number, ms: number): Promise<Cdp> {
   let url: string | undefined;
   let socketUrl: string | undefined;
@@ -376,5 +380,15 @@ export async function connectPage(port: number, ms: number): Promise<Cdp> {
       throw new Error(`the page on port ${port} is not at ${PAGE_ORIGIN} within ${ms} ms: ${String(state)}`);
     }
   }
-  return { url: url!, send, evaluate, poll, key, on, close: () => ws.close() };
+  // T434: the value goes into the record of each run. A page that gives none fails the run.
+  let reducedMotion: unknown;
+  try {
+    reducedMotion = await evaluate<unknown>(REDUCED_MOTION);
+    if (typeof reducedMotion !== "boolean") throw new Error(`the page on port ${port} gave no prefers-reduced-motion value: ${JSON.stringify(reducedMotion)}`);
+  } catch (error) {
+    ws.close();
+    throw error;
+  }
+  console.log(`RECORD page on port ${port}: prefers-reduced-motion=${reducedMotion ? "reduce" : "no-preference"}`);
+  return { url: url!, reducedMotion, send, evaluate, poll, key, on, close: () => ws.close() };
 }

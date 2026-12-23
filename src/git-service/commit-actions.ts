@@ -19,9 +19,10 @@ import { inTheWayCheck, NONE_IGNORED, replacedCheck, type Ignored } from "./in-t
 import { detachCommit, detachCommits, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
+import { parseAheadBehind } from "./sync-parsers";
 import { copyRefs, indexMatches, indexState, readOut, refKey, trackedChanges, writtenTree } from "./sync-review";
 import { lastBool, type ConfigEntry } from "./trust";
-import { changedPathsArgs, cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, independentArgs, parentsArgs, pickGraphArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
+import { changedPathsArgs, cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, independentArgs, mergeCountsArgs, parentsArgs, pickGraphArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
 
 type Branch = Extract<Head, { state: "branch" }>;
@@ -64,31 +65,49 @@ interface ResetBound {
   tracked: string;
 }
 
+// git-rev-list(1) `--left-right --count`: the commits of HEAD that the target does not hold, then the commits of the target that HEAD does not hold.
+async function resetCounts(ctx: ObserveContext, target: string): Promise<Fact<{ leave: number; gain: number }>> {
+  const out = await readOut(ctx, mergeCountsArgs(target, ctx.workspace.objectFormat), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+  if ("limited" in out) return { code: "MALFORMED_GIT_OUTPUT" };
+  if (!("value" in out)) return out;
+  const counts = parseAheadBehind(out.value);
+  return counts === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: { leave: counts.ahead, gain: counts.behind } };
+}
+
 registerWorkbenchAction<"reset", ResetBound>("reset", {
   precheck: (p, w) => objectPrecheck(p.target, w.objectFormat),
   async observe(ctx, p, { head, listing }) {
     const of = ctx.workspace.objectFormat;
     const branch = onBranch(head);
     if ("refused" in branch) return branch;
-    const [index, target, tracking, status] = await Promise.all([conflicted(ctx), detachCommit(ctx, p.target), trackingRefOf(ctx, branch, listing.entries), trackedStatus(ctx)]);
-    if (!("value" in index) || !("value" in target) || isDeadlineStop(tracking) || isDeadlineStop(status)) return fault([index, target, tracking, status])!;
-    const t = target.value;
-    const [leave, gain, reflogOnly, kept] = await Promise.all([
-      revCount(ctx, rewrittenCountArgs(t, of)),
-      revCount(ctx, gainCountArgs(t, of)),
-      revCount(ctx, reflogOnlyCountArgs(t, branch.target.slice(HEADS.length), of)),
-      "value" in tracking && tracking.value !== null ? revCount(ctx, forceNoteCountArgs(t, tracking.value, of)) : null,
+    // SC-010b: at most 4 review reads run at once. The two counts take the places of the two `start` reads, and the force note count follows the tracking ref reads.
+    const start = Promise.all([conflicted(ctx), detachCommit(ctx, p.target)]);
+    const upstream = trackingRefOf(ctx, branch, listing.entries);
+    const counted = async <T>(read: (target: string) => Promise<T>): Promise<T | null> => {
+      const [i, c] = await start;
+      return "value" in i && "value" in c ? read(c.value) : null;
+    };
+    const [[index, target], counts, reflogOnly, tracking, kept, status] = await Promise.all([
+      start,
+      counted((c) => resetCounts(ctx, c)),
+      counted((c) => revCount(ctx, reflogOnlyCountArgs(c, branch.target.slice(HEADS.length), of))),
+      upstream,
+      upstream.then((u) => ("value" in u && u.value !== null ? counted((c) => revCount(ctx, forceNoteCountArgs(c, u.value!, of))) : null)),
+      trackedStatus(ctx),
     ]);
-    if (!("value" in leave) || !("value" in gain) || !("value" in reflogOnly) || !("value" in tracking) || (kept !== null && !("value" in kept)) || !("value" in status)) return fault([leave, gain, reflogOnly, tracking, kept, status])!;
-    const forceNote = kept !== null && kept.value < leave.value ? { trackingRef: tracking.value! } : null;
+    if (!("value" in index) || !("value" in target) || counts === null || !("value" in counts) || reflogOnly === null || !("value" in reflogOnly) || !("value" in tracking) || (kept !== null && !("value" in kept)) || !("value" in status)) return fault([index, target, counts, reflogOnly, tracking, kept, status])!;
+    const t = target.value;
+    const { leave, gain } = counts.value;
+    const forceNote = kept !== null && kept.value < leave ? { trackingRef: tracking.value! } : null;
     // Research.md R2 P4, P15, and P17: Git overwrites an untracked file in the way. The listing names a path that `git rm --cached` removed and a changed working file.
+    // No other read runs beside this check, so it stays the last review read before the reset.
     let ignored = NONE_IGNORED;
     if (p.mode === "hard") {
       const way = await inTheWayCheck(ctx, [resetCandidatesArgs(t, of)], true);
       if (!("value" in way)) return way;
       ignored = way.value;
     }
-    const plan: ResetPlan = { target: t, mode: p.mode, branch: branch.target, from: branch.oid, leave: leave.value, gain: gain.value, reflogOnly: reflogOnly.value, forceNote, trackedChanges: status.value.count, ignoredReplaced: ignored.ignored };
+    const plan: ResetPlan = { target: t, mode: p.mode, branch: branch.target, from: branch.oid, leave, gain, reflogOnly: reflogOnly.value, forceNote, trackedChanges: status.value.count, ignoredReplaced: ignored.ignored };
     return { bound: { plan, ignored, tracked: status.value.digest }, plan };
   },
   started: () => "reset",
@@ -97,22 +116,23 @@ registerWorkbenchAction<"reset", ResetBound>("reset", {
     const end = await r.step(resetArgs(plan.target, p.mode, r.ctx.workspace.objectFormat), "reset");
     const settled = await r.reconcile([end]);
     if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action: "reset" });
-    const [observed, status] = await Promise.all([observe(r.q, killed([end])), trackedStatus(r.q)]);
-    // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
-    if (!("value" in observed) || !("value" in status)) return r.unknown(firstEnd([observed, status].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action: "reset" });
+    const exited = end.exit?.exitCode === 0;
+    // Only the intended facts of Mixed and Hard use `same`.
+    const [observed, status, same] = await Promise.all([observe(r.q, killed([end])), trackedStatus(r.q), exited && p.mode !== "soft" ? indexMatches(r.q, plan.target) : null]);
+    // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads.
+    if (!("value" in observed) || !("value" in status)) return r.unknown(firstEnd([observed, status, same].map((f) => (f === null || "value" in f ? null : f)), isDeadlineStop)!, { action: "reset" });
     const o = observed.value;
     const result = { action: "reset", mode: p.mode, head: o.head, refs: changedRefs(r.before.refs, o.refs), trackedChanges: status.value.count };
     const expected = copyRefs(r.before.refs);
     expected.oids.set(refKey(head.target), plan.target);
-    const exited = end.exit?.exitCode === 0;
     let intended = exited && !o.lock && o.state === "normal" && Bun.deepEquals(o.head, { state: "branch", target: head.target, oid: plan.target }, true) && changes(expected, o.refs).length === 0;
     // Data-model §4: Soft keeps the index. Mixed and Hard write the target tree into the index, and Hard also into the tracked files.
     if (intended && p.mode === "soft") intended = o.index.fingerprint === r.before.index.fingerprint;
-    else if (intended) {
-      const same = await indexMatches(r.q, plan.target);
+    else if (intended && same !== null) {
       if (!("value" in same)) return r.unknown(same, result);
       intended = same.value;
-      if (intended && p.mode === "hard") {
+      // git-status(1): `--ignore-submodules=all` of `trackedChanges` hides more than the `dirty` of `trackedStatus`. So no record there means no record here.
+      if (intended && p.mode === "hard" && status.value.count > 0) {
         const dirty = await trackedChanges(r.q);
         if (!("value" in dirty)) return r.unknown(dirty, result);
         intended = !dirty.value;

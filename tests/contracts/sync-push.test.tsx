@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -131,6 +131,26 @@ describe("push flow (FR-014 to FR-016)", () => {
     expect(document.querySelector('section[aria-label="Commit view"]')).not.toBeNull();
     expect(panel()!.contains(document.activeElement)).toBe(true);
     expectChromiumFocus(document.activeElement);
+  });
+
+  test("the push panel hides the commit panel, so the Commit-panel-ready mark waits until the panel closes (001 plan.md \"Marker and frame source\")", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    const mark = spyOn(performance, "mark");
+    try {
+      const count = () => mark.mock.calls.filter(([name]) => name === "arbareto:commit-panel-ready").length;
+      await click(button("Push"));
+      await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+      await click(document.querySelector<HTMLElement>('header button[aria-label^="Commit:"]')!);
+      await settle();
+      expect(count()).toBe(0);
+      await press(document.activeElement!, "Escape");
+      await settle();
+      expect(panel()).toBeNull();
+      expect(count()).toBe(1);
+    } finally {
+      mark.mockRestore();
+    }
   });
 
   test("Rejected by the remote shows the remote message as plain text and offers no pull or force choice", async () => {

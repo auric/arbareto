@@ -534,7 +534,7 @@ function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, h
   if (rebased !== null) return { lead: rebased, tail: "" };
   // Data-model §8: `mode-required` is a `succeeded` pull that integrated nothing.
   if (response.state === "succeeded" && outcome.integration === "mode-required") return { lead: MODE_REQUIRED_TEXT, tail: "" };
-  // A fetch that also moved another ref ends as `completed-with-effects`.
+  // A pull whose first step also moved another ref ends as `completed-with-effects`.
   if (outcome.integration === "review-required") return { lead: REVIEW_REQUIRED_TEXT, tail: "" };
   const source = response.state === "succeeded" && typeof outcome.modeSource === "string" ? MODE_SOURCE[outcome.modeSource]?.(head) : null;
   if (source) return { lead: `${name} completed. ${source} selected the mode.`, tail: "" };

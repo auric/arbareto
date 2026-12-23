@@ -6,9 +6,10 @@
 
 import { branchNameRefusal } from "../contracts/branch-name";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM } from "../contracts/limits";
-import { headRefExistsArgs, isObjectId, isRefName } from "./commands";
+import { EMPTY_TREE, headRefExistsArgs, isObjectId, isRefName } from "./commands";
 import { createCollector } from "./git-runner";
 import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
+import { asks, ignoredPlan, keepCheck, NONE_IGNORED, type Ignored } from "./in-the-way";
 import { deleteFacts, heldElsewhere, readWorktrees, refTarget, unavailable, unresolvedRefusal, type DeleteFacts, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { changedRefs, changes } from "./sync";
@@ -78,20 +79,23 @@ export async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], e
 
 // ---- Create branch here ----
 
-registerWorkbenchAction("create-branch", {
+registerWorkbenchAction<"create-branch", { absent: true; ignoredReplaced: Ignored }>("create-branch", {
   precheck: (p, w) => nameRefusal(p.name) ?? (isObjectId(p.start, w.objectFormat) ? null : { refused: "INVALID_REQUEST" }),
-  async observe(ctx, p) {
+  async observe(ctx, p, { head }) {
     const fresh = await newName(ctx, p.name);
     if (!("value" in fresh)) return fresh;
+    // FR-015: the checkout of the new branch keeps the changes, as Switch with Keep does.
+    const way = p.switchTo ? await keepCheck(ctx, head.state === "unborn" ? EMPTY_TREE[ctx.workspace.objectFormat] : head.oid, p.start, "guard") : { value: NONE_IGNORED };
+    if (!("value" in way)) return way;
     // Data-model §2: the name, the start object ID, and the absent target ref.
-    return { bound: { absent: true }, plan: { name: p.name, start: p.start, switchTo: p.switchTo } };
+    return { bound: { absent: true, ignoredReplaced: way.value }, plan: { name: p.name, start: p.start, switchTo: p.switchTo, ...ignoredPlan(way.value) } };
   },
   started: () => "create-branch",
-  async run(r, p) {
+  async run(r, p, b) {
     const of = r.ctx.workspace.objectFormat;
     const ref = `${HEADS}${p.name}`;
     // git-branch(1) `branch.autoSetupMerge`: an object ID start point gets no upstream.
-    const end = await r.step(p.switchTo ? createSwitchArgs(p.name, p.start, of) : createArgs(p.name, p.start, of), "branch");
+    const end = await r.step(p.switchTo ? createSwitchArgs(p.name, p.start, of, false, !asks(b.ignoredReplaced)) : createArgs(p.name, p.start, of), "branch");
     const refs = copyRefs(r.before.refs);
     refs.oids.set(refKey(ref), p.start);
     await settle(r, "create-branch", [end], { refs, head: p.switchTo ? { state: "branch", target: ref, oid: p.start } : r.common.head });

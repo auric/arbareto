@@ -128,6 +128,7 @@ import { useStashActions } from "../stash/StashActions";
 import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
 import { useBranchActions } from "../branches/BranchActions";
+import { ReplaceConfirm } from "../branches/ReplaceConfirm";
 import { BisectBar } from "../history/BisectBar";
 import { useTagActions } from "../tags/TagActions";
 import { useCommitActions } from "../history/CommitActions";
@@ -1406,7 +1407,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const pushNoticeShown = sync.notice !== null;
   const [aboutOpen, setAboutOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const modalOpen = sync.confirm !== null || sync.conflictConfirm !== null || aboutOpen || shortcutsOpen;
+  const modalOpen = sync.confirm !== null || sync.conflictConfirm !== null || sync.replaceConfirm !== null || aboutOpen || shortcutsOpen;
   const switcher = useRef<HTMLDivElement>(null);
   const menubar = useRef<HTMLDivElement>(null);
   const beforeMenu = useRef<HTMLElement | null>(null);
@@ -3715,6 +3716,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         )}
         {sync.conflictConfirm === null ? null : (
           <ConflictConfirm action={sync.conflictConfirm.action} plan={sync.conflictConfirm.plan} rebase={workspace?.rebase} onConfirm={sync.confirmConflict} onCancel={sync.cancelConflict} />
+        )}
+        {sync.replaceConfirm === null ? null : (
+          <ReplaceConfirm title={SYNC_NAMES.integrate} name={sync.replaceConfirm.name} plan={sync.replaceConfirm.plan} button={SYNC_NAMES.integrate} onConfirm={sync.confirmReplace} onCancel={sync.cancelReplace} />
         )}
         {shortcutsOpen ? (
           <HelpBoundary name="Keyboard shortcuts" onClose={() => setShortcutsOpen(false)}>

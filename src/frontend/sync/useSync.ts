@@ -4,6 +4,7 @@
 import { useRef, useState } from "react";
 import type { SYNC_ACTIONS } from "../../contracts/channel";
 import { pushNoticeText, type PushNotice } from "../app/NoticeBand";
+import { asks } from "../branches/ReplaceConfirm";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { branchName } from "../history/HistoryView";
 import { shortRef } from "../refs/ReferencesSidebar";
@@ -28,6 +29,8 @@ type Plan = {
   remotes: string[];
   destination?: { remote: string; ref: string; trackingRef: string | null };
   lease?: ForcePlan["lease"];
+  upstream?: { ref: string };
+  mode?: "rebase" | "merge" | null;
   needsDestination?: NeedsDestination;
   /** Feature 011 data-model §3: the local branch of the combined remote branch delete. */
   local?: { ref: string; oid: string; reflogKeeps: boolean };
@@ -99,6 +102,8 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   const [modeChoice, setModeChoice] = useState<{ oid: string | null } | null>(null);
   // FR-042, FR-044: the reviewed Abort, Skip, or Continue that waits for its confirmation.
   const [conflictConfirm, setConflictConfirm] = useState<{ action: Confirmed; plan: Plan & { operationState: Stopped }; token: string } | null>(null);
+  // FR-027: the reviewed pull that waits for the question about ignored files.
+  const [replaceConfirm, setReplaceConfirm] = useState<{ plan: Plan; name: string; token: string } | null>(null);
   // The repository IDs with a sync that runs. The service refuses an overlap in one common directory with BUSY.
   const busy = useRef(new Set<string>());
   const [shownFor, setShownFor] = useState({ repositoryId, worktreeKey });
@@ -109,6 +114,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     setConfirm(null);
     setModeChoice(null);
     setConflictConfirm(null);
+    setReplaceConfirm(null);
   }
   const head = useRef(headTarget);
   head.current = headTarget;
@@ -120,10 +126,10 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   const oid = useRef(headOid);
   oid.current = headOid;
 
-  /** Resolves with true when a stale Skip or Abort of a cherry-pick sequence needs a new review. */
-  async function start(action: SyncAction, plan: Plan, token: string): Promise<boolean> {
+  /** Resolves with the next review: of a stale Skip or Abort of a cherry-pick sequence, or of the integration of a pull that would replace files. Null: none. */
+  async function start(action: SyncAction, plan: Plan, token: string): Promise<ReviewPayload | null> {
     const t = target();
-    if (t === null) return false;
+    if (t === null) return null;
     let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan), ...(rebaseBranch === undefined ? {} : { rebaseBranch: branchName(rebaseBranch) }) }, ...(plan.quit === true ? { texts: QUIT.texts } : {}), progress: null, response: null };
     // The branch and the repository can change outside the app while the action runs.
     const branch = head.current;
@@ -155,11 +161,13 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       if (integrated) setNotice((n) => (n === null ? n : { ...n, kind: "pulled", stopped: undefined }));
       else if (integration?.state === "stopped") setNotice((n) => (n === null ? n : { ...n, kind: "rejected", stopped: integration.operation }));
     }
-    if (left) return false;
+    if (left) return null;
     // Data-model §7: only `mode-required` asks. Its outcome is `succeeded`, and no integration ran.
     if (action === "pull" && response.state === "succeeded" && result.integration?.state === "mode-required" && oid.current !== undefined) setModeChoice({ oid: oid.current });
     onEnded(response);
-    return response.code === "STALE_REVIEW" && plan.sequence === true && (action === "skip" || action === "abort");
+    // The same mode gives the decision of the pull.
+    if (action === "pull" && integration?.state === "review-required") return { action: "integrate", ...(plan.mode == null ? {} : { mode: plan.mode }) };
+    return response.code === "STALE_REVIEW" && plan.sequence === true && (action === "skip" || action === "abort") ? { action } : null;
   }
 
   const sendReview = (payload: ReviewPayload) => reviewHere(target, (t) => bridge.reviewSync(t, payload), syncTrust(payload.action, operationState), askTrust);
@@ -200,6 +208,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         quit !== (plan.quit === true) ||
         !losesFit(plan) ||
         (force && (plan.destination === undefined || plan.lease === undefined)) ||
+        (payload.action === "integrate" && asks(plan) && plan.upstream === undefined) ||
         (confirmed !== null && (plan.operationState === undefined || (confirmed === "skip" && plan.skippedCommit === undefined)));
       if (incomplete) {
         onRefused(`${quit ? QUIT.button : SYNC_NAMES[payload.action]} did not start: the review is incomplete.`);
@@ -220,9 +229,14 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         setConflictConfirm({ action: confirmed, plan: plan as Plan & { operationState: Stopped }, token });
         return null;
       }
-      if (!(await start(payload.action, plan, token))) return null;
+      if (payload.action === "integrate" && asks(plan)) {
+        setReplaceConfirm({ plan, name: shortRef(plan.upstream!.ref), token });
+        return null;
+      }
+      const next = await start(payload.action, plan, token);
+      if (next === null) return null;
       busy.current.delete(t.repositoryId);
-      return await run(payload, true);
+      return await run(next, true);
     } finally {
       busy.current.delete(t.repositoryId);
     }
@@ -233,8 +247,8 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     const id = target()?.repositoryId;
     if (id === undefined || busy.current.has(id)) return;
     busy.current.add(id);
-    const again = await start(action, plan, token).finally(() => busy.current.delete(id));
-    if (again) await run({ action } as ReviewPayload, true);
+    const next = await start(action, plan, token).finally(() => busy.current.delete(id));
+    if (next !== null) await run(next, true);
   }
 
   return {
@@ -261,6 +275,13 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       void startOnce(conflictConfirm.action, conflictConfirm.plan, conflictConfirm.token);
     },
     cancelConflict: () => setConflictConfirm(null),
+    replaceConfirm,
+    confirmReplace: () => {
+      if (replaceConfirm === null) return;
+      setReplaceConfirm(null);
+      void startOnce("integrate", replaceConfirm.plan, replaceConfirm.token);
+    },
+    cancelReplace: () => setReplaceConfirm(null),
     panel,
     push: (choice: PushChoice) => {
       setPanel(null);

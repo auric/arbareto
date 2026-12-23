@@ -164,15 +164,18 @@ export function upstreamArgs(branch: string, remote: string, dst: string, rebase
   return rebase ? [...writes, [L, "config", "--local", "--", `branch.${branch}.rebase`, "true"]] : writes;
 }
 
-export function fastForwardArgs(upstreamRef: string): string[] {
-  return [L, "merge", "--ff-only", "--no-autostash", ref(upstreamRef)];
+// git-merge(1) `--no-overwrite-ignore`: a fast-forward stops at an ignored file that it would replace. Git ignores the option in a real merge.
+const keepIgnored = (guard: boolean) => (guard ? ["--no-overwrite-ignore"] : []);
+
+export function fastForwardArgs(upstreamRef: string, guard = false): string[] {
+  return [L, "merge", "--ff-only", "--no-autostash", ...keepIgnored(guard), ref(upstreamRef)];
 }
 
 // Plan.md D6: the `pull.ff` option that Git's pull passes, or none.
 // O-3 and feature 004 plan.md D5: `--no-log -m` passes the `fmt-merge-msg` preview, because `merge.log` appends a shortlog to an explicit message. Null: Git's own default message.
-export function mergeArgs(upstreamRef: string, ff: "--ff" | "--no-ff" | null, message: string | null): string[] {
+export function mergeArgs(upstreamRef: string, ff: "--ff" | "--no-ff" | null, message: string | null, guard = false): string[] {
   if (ff !== null && ff !== "--ff" && ff !== "--no-ff") throw new TypeError("ff option refused");
-  return [L, "merge", "--no-edit", "--no-autostash", ...(ff === null ? [] : [ff]), ...(message === null ? [] : ["--no-log", "-m", item(message)]), ref(upstreamRef)];
+  return [L, "merge", "--no-edit", "--no-autostash", ...keepIgnored(guard), ...(ff === null ? [] : [ff]), ...(message === null ? [] : ["--no-log", "-m", item(message)]), ref(upstreamRef)];
 }
 
 // Feature 004 plan.md D5: stdin holds the `merge_name` line of builtin/merge.c for the merged ref.
@@ -251,8 +254,21 @@ export function stopStatusArgs(): string[] {
 
 // git-merge-tree(1): the merge of `theirs` into HEAD without the index and the files, with the merge base of a cherry-pick or a revert.
 // It prints the tree and the stages of each conflicted path. It writes unreferenced objects, as the review of feature 012, and `git gc` removes them. A custom merge driver runs as in the real step, and the sync trust covers it.
-export function stepAgainArgs(base: string | null, theirs: string, noReplace = false): string[] {
-  return read(...(noReplace ? ["--no-replace-objects"] : []), "merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), "HEAD", item(theirs));
+// `drivers`: the names of the configured drivers, for a read that needs only the paths. Each driver gets a command that ends at once, and its file then holds the bytes of `theirs`.
+// The attributes stay: `diff` changes the similarity of a rename (diffcore-delta.c `hash_chars`).
+export function stepAgainArgs(base: string | null, theirs: string, noReplace = false, drivers: readonly string[] = []): string[] {
+  const neutral = drivers.flatMap((name) => ["-c", `merge.${name}.driver=cat %B >%A`]);
+  return read(...(noReplace ? ["--no-replace-objects"] : []), ...neutral, "merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), "HEAD", item(theirs));
+}
+
+// git-config(1) `get --regexp`: the programs that a merge can run. The section and the variable are in lower case. Exit 1: no such key.
+export function mergeProgramsArgs(): string[] {
+  return read("config", "get", "--all", "--show-names", "-z", "--regexp", "^(merge\\.(.*\\.driver|renormalize)|filter\\..*\\.(clean|smudge|process))$");
+}
+
+// The merge bases that a merge without `--merge-base` takes.
+export function mergeBasesArgs(theirs: string): string[] {
+  return read("merge-base", "--all", "HEAD", item(theirs));
 }
 
 // The paths whose index entry differs from `tree`.

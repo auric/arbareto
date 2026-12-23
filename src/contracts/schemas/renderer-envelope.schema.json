@@ -2157,8 +2157,7 @@
                 }
               },
               "required": [
-                "action",
-                "mode"
+                "action"
               ],
               "additionalProperties": false,
               "title": "ReviewIntegrate"

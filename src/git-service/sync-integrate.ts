@@ -12,11 +12,12 @@ import { createCollector, firstEnd, isDeadlineStop, type Collector } from "./git
 import { captureHead } from "./history";
 import { HEADER_BYTES, parseCommitObjects } from "./history-parser";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { asks } from "./in-the-way";
 import type { Head, OperationState } from "./snapshot";
 import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, quitArgs, rebaseArgs, rewordArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
 import { missingMessages, notedReword, noteReword, openOffers, rebaseFacts, removePlan, runningPlans, settleOffers, type PlanMeta, type RebaseFacts } from "./rebase-state";
-import { copyRefs, gitPathExists, gitPathOf, indexState, listRefs, refKey, sequencerMarker, stopCommit, todoDigest, todoFacts, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
+import { copyRefs, gitPathExists, gitPathOf, indexState, listRefs, pullCheck, refKey, sequencerMarker, stopCommit, todoDigest, todoFacts, type IndexState, type RefListing, type SyncBinding, type SyncContext } from "./sync-review";
 import { ancestorArgs, mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
 import type { ConfigEntry } from "./trust";
@@ -58,7 +59,8 @@ const exact = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // Data-model §7.
 type Integration =
-  | { state: "none" | "up-to-date" | "mode-required" | "done" }
+  // `review-required`: Git would replace files of the user, so the pull stopped before its integrate step. The review of `integrate` asks or refuses.
+  | { state: "none" | "up-to-date" | "mode-required" | "review-required" | "done" }
   | { state: "stopped"; operation: IntegrationKind; unmerged: number; outputTail?: string }
   | { state: "refused"; outputTail: string };
 
@@ -148,9 +150,9 @@ async function mergeMessage(ctx: ObserveContext, ref: string, oid: string): Prom
 }
 
 // The integrate step of a decision (plan.md D6 step 5).
-function integrateStep(d: Extract<PullDecision, { kind: "fast-forward" | "merge" | "rebase" }>, ref: string, message: string | null): { args: string[]; phase: StepPhase } {
-  if (d.kind === "fast-forward") return { args: fastForwardArgs(ref), phase: "sync-merge" };
-  if (d.kind === "merge") return { args: mergeArgs(ref, d.ff, message), phase: "sync-merge" };
+function integrateStep(d: Extract<PullDecision, { kind: "fast-forward" | "merge" | "rebase" }>, ref: string, message: string | null, guard: boolean): { args: string[]; phase: StepPhase } {
+  if (d.kind === "fast-forward") return { args: fastForwardArgs(ref, guard), phase: "sync-merge" };
+  if (d.kind === "merge") return { args: mergeArgs(ref, d.ff, message, guard), phase: "sync-merge" };
   return { args: rebaseArgs(ref, d.rebaseMerges), phase: "sync-rebase" };
 }
 
@@ -217,6 +219,7 @@ async function runPull(s: SyncSteps): Promise<void> {
   // Why no integrate step started: a refusal reason, a read failure code, or a cancel.
   let stop: { reason?: SyncUnavailableReason; code?: ErrorCode; canceled?: true } | null = null;
   let integrateEnd: StepEnd | null = null;
+  let review = false;
   let indexBefore: IndexState | null = null;
   let remedy: Remedy | undefined;
   const fail = (f: Failure | Stop) => {
@@ -241,13 +244,21 @@ async function runPull(s: SyncSteps): Promise<void> {
           decision = decidePull({ ...counts, branch, mode, config: s.entries });
           if (decision.kind === "refused") stop = { reason: decision.reason };
           else if (decision.kind !== "up-to-date" && decision.kind !== "mode-required") {
-            const [index, message] = await Promise.all([indexState(ctx), decision.kind === "merge" ? mergeMessage(ctx, upstream.ref, u) : { value: null }]);
+            // The review of `integrate` ran the check again at the start of this run.
+            const { ahead } = counts;
+            const d = decision;
+            const check = (now: boolean) => (action === "pull" && now ? pullCheck(ctx, d, ahead, head.oid, { ref: upstream.ref, oid: u }, branch, s.entries) : null);
+            const [index, message, early] = await Promise.all([indexState(ctx), d.kind === "merge" ? mergeMessage(ctx, upstream.ref, u) : { value: null }, check(ahead === 0)]);
+            // `git merge-tree` can meet its deadline and leave an answer. That deadline closes the Job of a read beside it.
+            const way = early ?? ("value" in index && "value" in message ? await check(ahead > 0) : null);
             // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
-            if (!("value" in index) || !("value" in message)) fail(firstEnd([index, message].map((f) => ("value" in f ? null : f)), isDeadlineStop)!);
+            if (!("value" in index) || !("value" in message)) fail(firstEnd([index, message, way !== null && !("refused" in way) ? way : null].map((f) => (f === null || "value" in f ? null : f)), isDeadlineStop)!);
+            else if (way !== null && !("value" in way) && !("refused" in way)) fail(way);
             else if (signal.aborted) stop = { canceled: true };
+            else if (way !== null && ("refused" in way || asks(way.value))) review = true;
             else {
               indexBefore = index.value;
-              const { args, phase } = integrateStep(decision, upstream.ref, message.value);
+              const { args, phase } = integrateStep(decision, upstream.ref, message.value, b.ignoredReplaced === undefined && b.laterUnchecked === undefined);
               remedy = stepRemedy(s, args, upstream.ref);
               integrateEnd = await s.step(args, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate");
               ends.push(integrateEnd);
@@ -293,8 +304,8 @@ async function runPull(s: SyncSteps): Promise<void> {
 
   if (integrateEnd === null) {
     const halted = stop as { reason?: SyncUnavailableReason; code?: ErrorCode; canceled?: true } | null;
-    if (halted === null && decision !== null && (decision.kind === "up-to-date" || decision.kind === "mode-required")) {
-      return s.finish(moved || (fetch?.observed.length ?? 0) > 0 ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, resultOf({ state: decision.kind }));
+    if (halted === null && decision !== null && (review || decision.kind === "up-to-date" || decision.kind === "mode-required")) {
+      return s.finish(moved || (fetch?.observed.length ?? 0) > 0 ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, resultOf({ state: review ? "review-required" : (decision.kind as "up-to-date" | "mode-required") }));
     }
     const reason = halted?.reason;
     // Contract Δ9 `SYNC_UNAVAILABLE`: no process starts after the fetch. SyncResult holds no field for the reason (contract gap), so it goes beside the fields.

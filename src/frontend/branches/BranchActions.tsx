@@ -22,10 +22,12 @@ import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { AddSelection } from "../worktrees/AddWorktreePanel";
 import { CHECKOUT_BUTTON, CHECKOUT_DISCARD_BUTTON, CHECKOUT_TITLE, CMP } from "../history/commit-texts";
 import type { CompareRequest } from "../state/history-view";
+import { UNCHECKED } from "../sync/conflict-texts";
 import type { useSync } from "../sync/useSync";
 import { LeaseCommits } from "../sync/ForcePushConfirm";
 import { MergedBranchesPanel } from "./MergedBranchesPanel";
 import { RemoteDeleteConfirm, type RemoteDeletePlan } from "./RemoteDeleteConfirm";
+import { asks, ReplaceConfirm, type Replaces } from "./ReplaceConfirm";
 import { MERGED, OUTCOME, RD, refusalText, remoteRefusalText, STASH, T, UPSTREAM } from "./texts";
 import { UpstreamPanel } from "./UpstreamPanel";
 
@@ -36,9 +38,9 @@ type Target = { repositoryId: string; repositoryGeneration: number };
 type Choice = "keep" | "stash" | "discard";
 type SwitchTarget = { ref: string } | { track: { ref: string; name: string } } | { detach: string };
 /** Data-model §3: the plan fields that the confirmation reads. */
-type SwitchPlan = { trackedChanges: number; unreachable: string | null; choice: Choice; ignoredReplaced?: number };
+type SwitchPlan = { trackedChanges: number; unreachable: string | null; choice: Choice } & Replaces;
 /** Spec FR-009 and FR-011: the plan holds nothing that the user must confirm. */
-const runsAtOnce = (plan: SwitchPlan) => plan.trackedChanges === 0 && plan.unreachable === null && plan.ignoredReplaced === undefined;
+const runsAtOnce = (plan: SwitchPlan) => plan.trackedChanges === 0 && plan.unreachable === null && !asks(plan);
 /** Data-model §4. */
 type DeletePlan = { oid: string; onlyHere: number; reflogKeeps: boolean };
 /** Feature 011 data-model §3: the plan of a combined delete has `local`. */
@@ -53,6 +55,8 @@ type Overlay =
   | { kind: "switch"; anchor: Element | null; display: string; target: SwitchTarget; heldBy: string | null; preset: Choice | null; choice: Choice; plan: SwitchPlan | null; token: string | null; error: string | null; commit?: true }
   | { kind: "remote"; anchor: Element | null; entry: BranchEntry; mode: "track" | "detach"; name: string; error: string | null; existing?: string }
   | { kind: "create"; anchor: Element | null; start: string; name: string; switchTo: boolean; error: string | null; commit?: true }
+  // Spec FR-015: the reviewed branch that waits for the question about ignored files.
+  | { kind: "replace"; anchor: Element | null; start: string; name: string; plan: Replaces; token: string; commit?: true }
   | { kind: "rename"; anchor: Element | null; entry: BranchEntry; name: string; error: string | null }
   | { kind: "delete"; entry: BranchEntry; plan: DeletePlan | null; token: string | null; error: string | null; remote: RemotePart | null }
   | { kind: "remote-delete"; entry: BranchEntry; plan: SyncDeletePlan; token: string };
@@ -245,7 +249,7 @@ export function useBranchActions(options: BranchActionsOptions) {
         if (isRefused(response) || reviewed === null) return setOverlay({ ...o, error: refusalText(response, o.display) });
         // The run needs the facts that the confirmation showed. Other facts show first, and the next confirm runs that plan.
         const plan = reviewed.plan as SwitchPlan;
-        if (o.plan === null || plan.trackedChanges !== o.plan.trackedChanges || plan.unreachable !== o.plan.unreachable || (plan.ignoredReplaced !== undefined && plan.ignoredReplaced !== o.plan.ignoredReplaced)) return setOverlay({ ...o, plan, token: reviewed.token, error: null });
+        if (o.plan === null || plan.trackedChanges !== o.plan.trackedChanges || plan.unreachable !== o.plan.unreachable || (plan.ignoredReplaced !== undefined && plan.ignoredReplaced !== o.plan.ignoredReplaced) || (plan.laterUnchecked && !o.plan.laterUnchecked)) return setOverlay({ ...o, plan, token: reviewed.token, error: null });
         token = reviewed.token;
       }
       setOverlay(null);
@@ -295,6 +299,8 @@ export function useBranchActions(options: BranchActionsOptions) {
       if (response === null) return;
       const reviewed = reviewedOf(response);
       if (isRefused(response) || reviewed === null) return setOverlay({ ...o, error: refusalText(response, o.kind === "rename" ? o.entry.name : o.name) });
+      const plan = reviewed.plan as Replaces;
+      if (o.kind === "create" && asks(plan)) return setOverlay({ kind: "replace", anchor: o.anchor, start: o.start, name: o.name, plan, token: reviewed.token, ...(o.commit ? { commit: true as const } : {}) });
       setOverlay(null);
       await run(reviewed.token, payload.action, o.name);
     });
@@ -612,6 +618,20 @@ export function useBranchActions(options: BranchActionsOptions) {
           {overlay.error === null ? null : <p role="alert">{overlay.error}</p>}
         </ConfirmPopover>
       ) : null}
+      {overlay?.kind === "replace" ? (
+        <ReplaceConfirm
+          title={T.createTitle(overlay.start)}
+          name={overlay.name}
+          plan={overlay.plan}
+          button={T.create}
+          finalFocus={overlay.commit ? listFocus(overlay.anchor) : () => (overlay.anchor as HTMLElement | null) ?? true}
+          onConfirm={() => {
+            setOverlay(null);
+            void once(() => run(overlay.token, "create-branch", overlay.name));
+          }}
+          onCancel={() => setOverlay(null)}
+        />
+      ) : null}
       {overlay?.kind === "delete" ? (
         <DeleteConfirm
           overlay={overlay}
@@ -751,6 +771,7 @@ function SwitchConfirm({ overlay: o, unborn, onChange, onConfirm, onCancel }: { 
       {o.error === null && o.heldBy === null && plan === null ? <p className="text-muted-text">Loading…</p> : null}
       {plan?.unreachable ? <p>{T.unreachable(plan.unreachable)}</p> : null}
       {plan?.ignoredReplaced !== undefined ? <p>{T.ignoredReplaced(plan.ignoredReplaced, o.display)}</p> : null}
+      {plan?.laterUnchecked ? <p>{UNCHECKED}</p> : null}
       {plan !== null && plan.trackedChanges > 0 ? (
         <>
           <fieldset className="flex flex-col gap-2">

@@ -8,13 +8,14 @@ import type { z } from "zod";
 import type { ReviewWorkbenchResult } from "../../contracts/envelope";
 import { MERGE_MESSAGE_BYTES } from "../../contracts/limits";
 import { codeText, unknownFormText } from "../app/RepositoryStates";
+import { asks, ReplaceConfirm, type Replaces } from "../branches/ReplaceConfirm";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { DockedPanel } from "../components/docked-panel";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { leftRepository, reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { staleText, stoppedConflicts, TEXTS, type ConfigSource } from "./texts";
+import { inTheWayText, staleText, stoppedConflicts, TEXTS, type ConfigSource } from "./texts";
 
 // Feature 004 spec FR-021 to FR-028, plan.md D5, D6, D15 "Docked panel", contract Δ3 `reviewWorkbench` and `runWorkbench` merge and rebase.
 
@@ -68,6 +69,9 @@ function refusalText(review: Review, action: "Merge" | "Rebase", current: string
   if (review.response?.state === "succeeded") return unknownFormText(action);
   const stale = review.response === null ? null : staleText(review.response);
   if (stale !== null) return stale;
+  // "switch" also names a submodule.
+  const inTheWay = review.response === null ? null : inTheWayText(review.response, "switch");
+  if (inTheWay !== null) return inTheWay;
   if (review.code === "TRUST_REQUIRED" || review.code === "TRUST_CHANGED") return TEXTS.trust;
   if (review.code === "CONFLICTED" && review.unmerged !== null) return TEXTS.conflicted(review.unmerged);
   if (review.code === "OPERATION_IN_PROGRESS") return TEXTS.operationInProgress;
@@ -149,6 +153,8 @@ export function IntegratePanel(props: IntegratePanelProps) {
   const [autosquash, setAutosquash] = useState(false);
   const [running, setRunning] = useState(false);
   const [failure, setFailure] = useState<ReactNode>(null);
+  // Spec FR-022: the reviewed merge that waits for the question about ignored files.
+  const [replace, setReplace] = useState<{ token: string; plan: Replaces } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   // The plan of the newest review. A refusal before the counts holds no plan, so the panel then states no facts.
   const [review, setReview] = useState<Keyed | null>(null);
@@ -185,7 +191,7 @@ export function IntegratePanel(props: IntegratePanelProps) {
       : TEXTS.rebaseRuns
     : (blockedReason ?? (shown === null ? TEXTS.pending : shown.token === null ? refusalText(shown, action, current, request.name, shownPlan) : messageReason));
 
-  async function run() {
+  async function start() {
     if (target === null) return;
     setRunning(true);
     setFailure(null);
@@ -203,7 +209,18 @@ export function IntegratePanel(props: IntegratePanelProps) {
       setReview({ key, value: again });
       return;
     }
-    const token = again.token;
+    const plan = again.plan as Replaces | null;
+    if (plan !== null && asks(plan)) {
+      setRunning(false);
+      setReplace({ token: again.token, plan });
+      return;
+    }
+    await run(again.token);
+  }
+
+  async function run(token: string) {
+    if (target === null) return;
+    setRunning(true);
     const texts = merge ? TEXTS.runMerge : TEXTS.runRebase;
     const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: target.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts, ...stopOutcome(op.response) }));
     onEnded(response);
@@ -220,7 +237,7 @@ export function IntegratePanel(props: IntegratePanelProps) {
       title={merge ? TEXTS.mergeTitle(request.name, current) : TEXTS.rebaseTitle(current, request.name)}
       icon={merge ? GitMergeIcon : GitCompareArrowsIcon}
       closeLabel={merge ? TEXTS.closeMerge : TEXTS.closeRebase}
-      primary={{ label: action, reason, quiet: running || operationRunning, onRun: () => void run() }}
+      primary={{ label: action, reason, quiet: running || operationRunning, onRun: () => void start() }}
       opener={opener}
       onClose={onClose}
     >
@@ -293,6 +310,19 @@ export function IntegratePanel(props: IntegratePanelProps) {
             <Option type="checkbox" label={TEXTS.autosquash} note={TEXTS.autosquashNote} checked={autosquash} onChange={(event) => setAutosquash(event.target.checked)} />
             <Option type="checkbox" label={TEXTS.interactive} reason={TEXTS.interactiveReason} checked={false} readOnly />
           </>
+        )}
+        {replace === null ? null : (
+          <ReplaceConfirm
+            title={TEXTS.mergeTitle(request.name, current)}
+            name={request.name}
+            plan={replace.plan}
+            button={action}
+            onConfirm={() => {
+              setReplace(null);
+              void run(replace.token);
+            }}
+            onCancel={() => setReplace(null)}
+          />
         )}
         {failure === null ? null : (
           <p role="alert" className="text-removed">

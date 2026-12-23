@@ -9,12 +9,11 @@ import { nameRefusal, newName, refExists } from "./branch-ops";
 import { batchCommandArgs, EMPTY_TREE, isObjectId, isOneLevelRefName, isRefName } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop } from "./git-runner";
 import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
-import { inTheWayCheck, replacedBy, type Ignored } from "./in-the-way";
+import { asks, ignoredPlan, inTheWayCheck, keepCheck, type Ignored } from "./in-the-way";
 import { latin1 } from "./read-steps";
 import { heldElsewhere, readWorktrees, unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { stashList } from "./stash";
-import { GITLINK, rawRecords } from "./switch-check";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
 import { copyRefs, indexState, readOut, readWave, refKey } from "./sync-review";
@@ -192,17 +191,6 @@ export async function detachCommits(ctx: ObserveContext, oids: readonly string[]
   return { value: commits };
 }
 
-// Spec FR-011 and plan.md D3, Keep. git-read-tree(1) "Two Tree Merge": Git refuses each changed file that HEAD holds. So only a path that HEAD does not hold as a file is a candidate.
-// `from` is HEAD, or the empty tree without a commit (builtin/checkout.c `merge_working_tree`).
-async function keepCheck(ctx: ObserveContext, from: string, target: string): Promise<Fact<Ignored> | Refused> {
-  const of = ctx.workspace.objectFormat;
-  const read = await readOut(ctx, [...changedPathsArgs(from, target, of), "--diff-filter=AT"], STATUS_LISTING_BYTES);
-  if ("limited" in read) return LISTING_LIMIT;
-  if (!("value" in read)) return read;
-  const records = rawRecords(read.value, of);
-  return records === "malformed" ? MALFORMED : replacedBy(ctx, records.filter((x) => x.srcMode === "000000" || x.srcMode === GITLINK));
-}
-
 registerWorkbenchAction("switch", {
   precheck(p, w) {
     const t = p.target;
@@ -228,7 +216,7 @@ registerWorkbenchAction("switch", {
     const aim = async () => {
       const target = "detach" in t ? await detachCommit(ctx, t.detach) : await refCommit(ctx, "ref" in t ? t.ref : t.track.ref);
       if (!("value" in target)) return target;
-      const kept = p.choice === "keep" ? await keepCheck(ctx, from, target.value) : null;
+      const kept = p.choice === "keep" ? await keepCheck(ctx, from, target.value, "guard") : null;
       return kept !== null && isStop(kept) ? kept : { value: { oid: target.value, kept } };
     };
     const first = await readWave([trackedStatus(ctx), aim()]);
@@ -267,7 +255,7 @@ registerWorkbenchAction("switch", {
     const ignoredReplaced = way.value;
     const bound: SwitchBound = { target: target.value.oid, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, unreachable, ignoredReplaced };
     const shown = "ref" in t ? { local: t.ref } : "track" in t ? { track: t.track } : { detach: t.detach };
-    return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...(ignoredReplaced.ignored === 0 ? {} : { ignoredReplaced: ignoredReplaced.ignored }) } };
+    return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...ignoredPlan(ignoredReplaced) } };
   },
 
   started: () => "switch",
@@ -306,8 +294,8 @@ registerWorkbenchAction("switch", {
       }
     }
     if (proceed) {
-      // Without a counted file, Git refuses an ignored file that came after the review.
-      const guard = b.ignoredReplaced.ignored === 0;
+      // Without a question, Git refuses an ignored file that came after the review.
+      const guard = !asks(b.ignoredReplaced);
       const checkout = await step("ref" in t ? switchArgs(name!, guard) : "track" in t ? trackArgs(t.track.name, t.track.ref, guard) : detachArgs(b.target, of, guard), "switch-checkout");
       const ok = checkout.exit?.exitCode === 0;
       if (!ok) failed = checkout;

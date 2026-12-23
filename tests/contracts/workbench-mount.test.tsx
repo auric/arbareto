@@ -792,7 +792,7 @@ describe("recovery markers", () => {
       for (const [width, height, rows] of [
         [1280, 800, "minmax(240px, 1fr) 8px 168px"],
         [960, 800, "minmax(220px, 1fr) 8px 168px"],
-        [1280, 640, "146px 0 minmax(220px, 1fr) 0 144px"],
+        [1280, 640, "146px 0 minmax(58px, 1fr) 0 144px"],
       ] as const) {
         happy.setInnerWidth(width);
         happy.setInnerHeight(height);

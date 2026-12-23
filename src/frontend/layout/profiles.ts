@@ -146,14 +146,6 @@ export function paneBounds(kind: PaneKind, input: PaneInput): Bounds {
   return { min: m.commitBandMin, max, default: clamp(128, m.commitBandMin, max) };
 }
 
-/**
- * Feature 004 plan.md D16 "Geometry": the Commit view has no references sidebar, so its width is the client width.
- * Outside the constrained profile, the lists sit left of the diff when that width holds the lane minimum, the splitter, and the diff minimum.
- */
-export function commitViewProfile(profile: Profile, width: number): Profile {
-  return profile === "narrow" && width >= FILE_LANE.min + SPLITTER + DIFF_MIN ? "wide" : profile;
-}
-
 /** plan.md "References sidebar": the sidebar width in the wide and narrow profiles. */
 export function sidebarBounds(profile: "wide" | "narrow", width: number): Bounds {
   const max = Math.max(SIDEBAR.min, Math.min(SIDEBAR.max, width - SIDEBAR_REST[profile] - SPLITTER));
@@ -176,8 +168,8 @@ export type FitInput = { client: Size; textScale: number; density: Density; band
 /**
  * `conflicts` is true while the Changes list shows its Conflicted group. `listHeading` is the measured height of the taller Changes or Staged heading with the horizontal scrollbar of its list. It exceeds the pane heading when its buttons wrap.
  */
-export type ClampInput = FitInput & { fileBand: number; tray: number; conflicts?: boolean; listHeading?: number };
-/** `fileBand` exists in the narrow and constrained profiles. `scrolls` is true only when the constrained work area cannot hold the pane minima. The tray stops at `trayFieldMin`, the comparison at `reducedPaneMin`, and the file band at one row in each group. */
+export type ClampInput = FitInput & { tray: number; conflicts?: boolean; listHeading?: number };
+/** `fileBand` exists only in the constrained profile. `scrolls` is true only when the constrained work area cannot hold the pane minima. The tray stops at `trayFieldMin`, the comparison at `reducedPaneMin`, and the file band at one row in each group. */
 export type ClampResult = { fileBand?: number; tray: number; comparison: number; scrolls?: boolean };
 
 /** The constrained pane height: the work area less the band rows and the status area. */
@@ -188,7 +180,7 @@ function constrainedContent(input: FitInput, m: Metrics): number {
 /**
  * Clamps the remembered commit panel sizes to the space that the profile leaves (plan.md "Default sizes do not always fit").
  * The Commit view shows no references section, no history list, and no panel heading, so they take no height here.
- * The file band and then the tray shrink in the narrow profile, and the tray in the wide profile.
+ * Outside the constrained profile, the lists sit beside the comparison, so only the tray shrinks.
  */
 export function clampPanes(input: ClampInput): ClampResult {
   const { client, textScale, density } = input;
@@ -208,21 +200,12 @@ export function clampPanes(input: ClampInput): ClampResult {
     const comparison = Math.max(m.reducedPaneMin, rest - fileBand - tray);
     return { fileBand, tray, comparison, scrolls: fileBand + tray + comparison > rest + ROUNDING };
   }
-  const wide = commitViewProfile(profile, client.width) === "wide";
   const workArea = workAreaHeight(client, textScale, density);
   const trayBounds = paneBounds("tray", { width: client.width, available: workArea, density, textScale });
   const tray = clamp(input.tray, trayBounds.min, trayBounds.max);
-  const content = workArea - input.bandRows * m.bandRow - input.statusArea;
-  if (wide) {
-    const room = content - m.splitter;
-    const fit = clamp(room - Math.max(m.wideComparisonMin, m.wideLaneMin), m.trayMin, tray);
-    return { tray: fit, comparison: room - fit };
-  }
-  const band = paneBounds("fileBand", { width: client.width, available: workArea, density, textScale });
-  const room = content - 2 * m.splitter;
-  const fileBand = clamp(room - m.narrowComparisonMin - tray, band.min, clamp(input.fileBand, band.min, band.max));
-  const fit = clamp(room - m.narrowComparisonMin - fileBand, m.trayMin, tray);
-  return { fileBand, tray: fit, comparison: room - fileBand - fit };
+  const room = workArea - input.bandRows * m.bandRow - input.statusArea - m.splitter;
+  const fit = clamp(room - Math.max(m.wideComparisonMin, m.wideLaneMin), m.trayMin, tray);
+  return { tray: fit, comparison: room - fit };
 }
 
 /** The band rows to reserve. 012 T093 and T096: a shown band can take its wrapper cap of two band rows, or three (Workbench.tsx `notice-band`), its border and wrapped rows included. */

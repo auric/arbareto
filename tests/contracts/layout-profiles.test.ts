@@ -329,17 +329,17 @@ describe("dock region", () => {
 describe("clamping", () => {
   // T442: the Commit view shows no history list, no dock splitter, and no commit panel heading. They take no height in any profile.
   test("at 960x884 comfortable with both reserves in use, the default tray fits beside the lane", () => {
-    const result = clampPanes({ client: { width: 960, height: 884 }, textScale: TEXT_100, density: "comfortable", bandRows: 2, statusArea: 104, fileBand: 128, tray: 192 });
+    const result = clampPanes({ client: { width: 960, height: 884 }, textScale: TEXT_100, density: "comfortable", bandRows: 2, statusArea: 104, tray: 192 });
     expect(result).toEqual({ tray: 192, comparison: 428 });
   });
 
   test("at the wide floor with both reserves in use, the tray keeps its default", () => {
-    const result = clampPanes({ client: { width: 1120, height: 710 }, textScale: TEXT_100, density: "compact", bandRows: 2, statusArea: 84, fileBand: 128, tray: 168 });
+    const result = clampPanes({ client: { width: 1120, height: 710 }, textScale: TEXT_100, density: "compact", bandRows: 2, statusArea: 84, tray: 168 });
     expect(result).toEqual({ tray: 168, comparison: 314 });
   });
 
   test("a remembered tray shrinks only when the comparison reaches its minimum", () => {
-    const at = { client: { width: 1120, height: 710 }, textScale: TEXT_100, density: "compact", bandRows: 2, statusArea: 84, fileBand: 128 } as const;
+    const at = { client: { width: 1120, height: 710 }, textScale: TEXT_100, density: "compact", bandRows: 2, statusArea: 84 } as const;
     expect(clampPanes({ ...at, tray: 200 })).toEqual({ tray: 200, comparison: 282 });
     // The tray maximum is 35% of the 638 DIP work area.
     expect(clampPanes({ ...at, tray: 400 }).tray).toBeCloseTo(223.3, 6);
@@ -349,7 +349,7 @@ describe("clamping", () => {
   // 004 plan.md D16 "Geometry": a narrow window shows the lists beside the diff, so no file band takes height.
   test("in a narrow window with three notice rows, the tray reaches its splitter maximum", () => {
     const client = { width: 960, height: 800 };
-    const result = clampPanes({ client, textScale: TEXT_100, density: "compact", bandRows: 3, statusArea: 0, fileBand: 160, tray: 400 });
+    const result = clampPanes({ client, textScale: TEXT_100, density: "compact", bandRows: 3, statusArea: 0, tray: 400 });
     expect(result.tray).toBeCloseTo(paneBounds("tray", { width: 960, available: 728, density: "compact", textScale: TEXT_100 }).max, 6);
     expect(result.fileBand).toBeUndefined();
   });
@@ -365,7 +365,7 @@ describe("clamping", () => {
           const m = metrics(density, scale);
           const height = layoutFloor(profile, scale, density, headerRows(width, scale));
           if (chooseProfile({ width, height }, scale, density) !== profile) throw new Error(`${profile} ${density} ${percent}`);
-          for (const remembered of [{ fileBand: 102, tray: 144 }, { fileBand: 160, tray: 1000 }]) {
+          for (const remembered of [{ tray: 144 }, { tray: 1000 }]) {
             const result = clampPanes({ client: { width, height }, textScale: scale, density, bandRows: 2, statusArea: m.statusAreaMin, ...remembered });
             const content = workAreaHeight({ width, height }, scale, density) - 2 * m.bandRow - m.statusAreaMin;
             expect(result.tray).toBeGreaterThanOrEqual(m.trayMin - 1e-6);
@@ -414,7 +414,7 @@ describe("constrained sizes", () => {
       [720, 480, TEXT_225, "comfortable", 0, { fileBand: 189, tray: 166, comparison: 120, scrolls: true }],
     ] as const) {
       expect(chooseProfile({ width, height }, scale, density)).toBe("constrained");
-      for (const remembered of [{ fileBand: 128, tray: 192 }, { fileBand: 160, tray: 400 }]) {
+      for (const remembered of [{ tray: 192 }, { tray: 400 }]) {
         const result = clampPanes({ ...input(width, height, scale, density, bandRows), ...remembered });
         expect(result.fileBand).toBeCloseTo(expected.fileBand, 6);
         expect(result.tray).toBeCloseTo(expected.tray, 6);
@@ -432,7 +432,7 @@ describe("constrained sizes", () => {
         const m = metrics(density, scale);
         for (let height = 480; height <= 1100; height++) {
           const area = workAreaHeight({ width: 900, height }, scale, density);
-          const result = clampPanes({ ...input(900, height, scale, density), fileBand: 128, tray: 192 });
+          const result = clampPanes({ ...input(900, height, scale, density), tray: 192 });
           const rows = (result.fileBand! - 8 - m.button - m.paneHeading) / m.row;
           expect(rows).toBeGreaterThanOrEqual(1 - 1e-6);
           if (rows < 3 - 1e-6) expect(result.comparison).toBeCloseTo(m.reducedPaneMin, 6);
@@ -451,7 +451,7 @@ describe("constrained sizes", () => {
       [720, 480, 1, 193, 85, 58],
       [720, 480, 2, 161, 85, 58],
     ] as const) {
-      const result = clampPanes({ ...input(width, height, TEXT_100, "compact", bandRows), fileBand: 128, tray: 168, conflicts: true });
+      const result = clampPanes({ ...input(width, height, TEXT_100, "compact", bandRows), tray: 168, conflicts: true });
       expect(result).toEqual({ fileBand, tray, comparison, scrolls: false });
     }
   });
@@ -461,7 +461,7 @@ describe("constrained sizes", () => {
       for (const scale of [TEXT_100, 1.5, TEXT_225]) {
         const m = metrics(density, scale);
         for (let height = 480; height <= 1100; height++) {
-          const result = clampPanes({ ...input(900, height, scale, density, 1), fileBand: 128, tray: 192, conflicts: true });
+          const result = clampPanes({ ...input(900, height, scale, density, 1), tray: 192, conflicts: true });
           expect(result.fileBand!).toBeGreaterThanOrEqual(m.commitBandFloor + m.conflictedFloor - 1e-6);
           if (result.fileBand! < m.commitBandMin + m.conflictedGroup - 1e-6) expect(result.comparison).toBeCloseTo(m.reducedPaneMin, 6);
           if (result.comparison < m.constrainedRegionMin - 1e-6) expect(result.tray).toBeCloseTo(m.trayFieldMin, 6);
@@ -471,7 +471,7 @@ describe("constrained sizes", () => {
   });
 
   test("a wrapped list heading adds its extra height and one pixel to the file band", () => {
-    const base = { ...input(1280, 800, TEXT_225, "compact"), fileBand: 128, tray: 168 };
+    const base = { ...input(1280, 800, TEXT_225, "compact"), tray: 168 };
     expect(clampPanes({ ...base, listHeading: 54.5 })).toEqual(clampPanes(base));
     expect(clampPanes({ ...base, listHeading: 104.5 }).fileBand).toBeCloseTo(clampPanes(base).fileBand! + 51, 6);
   });
@@ -479,14 +479,14 @@ describe("constrained sizes", () => {
   test("a floating-point error in the sum does not scroll the work area", () => {
     const pinned = input(1000, 775, 1.03, "compact");
     expect(chooseProfile(pinned.client, 1.03, "compact")).toBe("constrained");
-    expect(clampPanes({ ...pinned, fileBand: 128, tray: 192 }).scrolls).toBe(false);
+    expect(clampPanes({ ...pinned, tray: 192 }).scrolls).toBe(false);
     for (let percent = 100; percent <= 225; percent++) {
       for (let height = 480; height <= 1100; height += 5) {
         const at = input(1000, height, percent / 100, "compact");
         if (chooseProfile(at.client, at.textScale, "compact") !== "constrained") continue;
         const m = metrics("compact", percent / 100);
         const fits = workAreaHeight(at.client, at.textScale, "compact") > m.commitBandFloor + m.trayFieldMin + m.reducedPaneMin + 0.001;
-        if (fits) expect({ percent, height, scrolls: clampPanes({ ...at, fileBand: 128, tray: 192 }).scrolls }).toEqual({ percent, height, scrolls: false });
+        if (fits) expect({ percent, height, scrolls: clampPanes({ ...at, tray: 192 }).scrolls }).toEqual({ percent, height, scrolls: false });
       }
     }
   });
@@ -521,7 +521,7 @@ describe("constrained sizes", () => {
 
   test("the wide and narrow profiles never scroll the work area, and the history list keeps one row below its heading", () => {
     for (const density of DENSITIES) {
-      expect(clampPanes({ ...input(1280, 800, TEXT_100, density, 2), statusArea: metrics(density, TEXT_100).statusAreaMin, fileBand: 128, tray: 192 }).scrolls).toBeFalsy();
+      expect(clampPanes({ ...input(1280, 800, TEXT_100, density, 2), statusArea: metrics(density, TEXT_100).statusAreaMin, tray: 192 }).scrolls).toBeFalsy();
       expect(historyFit(input(1280, 800, TEXT_100, density, 2))).toEqual({ listMin: metrics(density, TEXT_100).row, scrolls: false });
     }
   });

@@ -268,6 +268,16 @@ describe("Apply and Pop: replaced ignored files (FR-038)", () => {
   });
 });
 
+test("a folder that Git cannot check shows its sentence in the Apply popover", async () => {
+  const a = actions();
+  await render(<a.Harness repositoryId="A" />);
+  await select(a.state.api!, "Apply");
+  await answer(a.reviews.at(-1)!, reviewed({ selector: "stash@{0}", message: "m", localChanges: false, laterUnchecked: true }));
+  expect(text()).toContain("Arbareto could not check all files. Git can delete files that it does not track. This includes nested repositories and submodules.");
+  expect(text()).not.toContain("ignored file");
+  expect(a.runs.length).toBe(0);
+});
+
 // ---- StashPanel ----
 
 function panel() {

@@ -110,6 +110,10 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -158,6 +162,15 @@
                 },
                 "switchTo": {
                   "type": "boolean"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -421,6 +434,15 @@
                   ],
                   "additionalProperties": false,
                   "title": "MergeFacts"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -3278,6 +3300,10 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -3326,6 +3352,10 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -3414,6 +3444,10 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -4989,6 +5023,15 @@
                   ],
                   "additionalProperties": false,
                   "title": "MergeFacts"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [

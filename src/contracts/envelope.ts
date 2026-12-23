@@ -382,7 +382,8 @@ const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("fetch"), remote: RemoteName.optional() }).meta({ title: "ReviewFetch" }),
   z.strictObject({ action: z.literal("fetch-all") }).meta({ title: "ReviewFetchAll" }),
   z.strictObject({ action: z.literal("pull"), mode: SyncMode.optional() }).meta({ title: "ReviewPull" }),
-  z.strictObject({ action: z.literal("integrate"), mode: SyncMode }).meta({ title: "ReviewIntegrate" }),
+  // FR-027: without `mode`, the configuration decides, as in a pull.
+  z.strictObject({ action: z.literal("integrate"), mode: SyncMode.optional() }).meta({ title: "ReviewIntegrate" }),
   z.strictObject({ action: z.literal("push"), destination: PushDestinationChoice.optional() }).meta({ title: "ReviewPush" }),
   z.strictObject({ action: z.literal("force-push") }).meta({ title: "ReviewForcePush" }),
   // Feature 017 contract Δ4: `quit` acts only in state `sequencer-active`. Git forgets the sequence and keeps HEAD, the index, and the files.
@@ -1993,9 +1994,9 @@ export const SyncPlan = z
     sequence: z.literal(true).optional(),
     // Feature 017 contract Δ4, Skip and Abort: the tracked paths with local changes that the action discards. Absent without such a path.
     discards: StashPaths.optional(),
-    // Feature 010 FR-044: the ignored files that Skip, Abort, or Continue replaces. Absent without such a file.
+    // Feature 010 FR-044 and FR-027: the ignored files that Skip, Abort, Continue, or `integrate` replaces. Absent without such a file.
     ignoredReplaced: Count.min(1).optional(),
-    // Feature 017 contract Δ4, Skip, Abort, and Continue: Arbareto cannot name all files that the action or the later steps write, so they can replace files that `ignoredReplaced` does not count.
+    // Feature 017 contract Δ4, Skip, Abort, and Continue, and FR-027, `integrate`: Arbareto cannot name all files that the action or the later steps write, so they can replace files that `ignoredReplaced` does not count.
     laterUnchecked: z.literal(true).optional(),
     quit: z.literal(true).optional(),
     needsDestination: NeedsDestination.optional(),
@@ -2022,8 +2023,8 @@ export const ReviewSyncResult = z
           (r.plan?.skippedCommit !== undefined) === (r.action === "skip") &&
           (r.plan?.sequence === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan?.operationState === "cherry-picking")) &&
           (r.plan?.discards === undefined || (r.plan.discards.count > 0 && (r.action === "skip" || r.action === "abort") && r.plan.operationState !== undefined)) &&
-          (r.plan?.ignoredReplaced === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan.operationState !== undefined)) &&
-          (r.plan?.laterUnchecked === undefined || (CONFLICT_ACTIONS.includes(r.action) && (r.action === "abort" ? r.plan.operationState !== undefined : r.plan.operationState === "rebasing" || r.plan.sequence === true))) &&
+          (r.plan?.ignoredReplaced === undefined || r.action === "integrate" || (CONFLICT_ACTIONS.includes(r.action) && r.plan.operationState !== undefined)) &&
+          (r.plan?.laterUnchecked === undefined || r.action === "integrate" || (CONFLICT_ACTIONS.includes(r.action) && (r.action === "abort" ? r.plan.operationState !== undefined : r.plan.operationState === "rebasing" || r.plan.sequence === true))) &&
           (r.plan?.quit === undefined || (r.action === "abort" && r.plan.operationState === undefined)) &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
           (r.action !== "delete-remote-branch" || (r.plan?.destination !== undefined && r.plan?.lease !== undefined)) &&
@@ -2094,6 +2095,8 @@ export const Integration = z
     z.strictObject({ state: z.literal("none") }).meta({ title: "IntegrationNone" }),
     z.strictObject({ state: z.literal("up-to-date") }).meta({ title: "IntegrationUpToDate" }),
     z.strictObject({ state: z.literal("mode-required") }).meta({ title: "IntegrationModeRequired" }),
+    // FR-027: a pull stopped after its fetch, because its integration would replace files that Git does not track. The review of `integrate` asks or refuses.
+    z.strictObject({ state: z.literal("review-required") }).meta({ title: "IntegrationReviewRequired" }),
     z.strictObject({ state: z.literal("done") }).meta({ title: "IntegrationDone" }),
     z.strictObject({ state: z.literal("stopped"), operation: z.enum(STOPPED_STATES), unmerged: Count, outputTail: OutputTail.optional() }).meta({ title: "IntegrationStopped" }),
     z.strictObject({ state: z.literal("refused"), outputTail: OutputTail }).meta({ title: "IntegrationRefused" }),
@@ -2352,6 +2355,9 @@ const RefObject = z.strictObject({ ref: FullRef, oid: ObjectId }).meta({ title: 
 // Data-model §5: the configuration entry that gives a value, or Git's default.
 const ConfigSource = z.union([z.literal("default"), z.strictObject({ scope: ConfigScope, origin: z.string() }).meta({ title: "ConfigOrigin" })]);
 
+// The ignored files that the step replaces. Absent for none. `laterUnchecked`: the step, or a later step of a sequence, can replace files that the count does not hold.
+const ignoredFields = { ignoredReplaced: Count.min(1).optional(), laterUnchecked: z.literal(true).optional() };
+
 // Data-model §3. A branch that another worktree holds and a path in the way refuse the review, so the plan holds neither.
 const SwitchPlan = z
   .strictObject({
@@ -2365,11 +2371,10 @@ const SwitchPlan = z
     heldBy: z.null(),
     choice: z.enum(["keep", "stash", "discard"]),
     inTheWay: z.null(),
-    // The ignored files that Git replaces. Absent: none.
-    ignoredReplaced: Count.min(1).optional(),
+    ...ignoredFields,
   })
   .meta({ title: "SwitchPlan" });
-const CreateBranchPlan = z.strictObject({ name: Text.min(1), start: ObjectId, switchTo: z.boolean() }).meta({ title: "CreateBranchPlan" });
+const CreateBranchPlan = z.strictObject({ name: Text.min(1), start: ObjectId, switchTo: z.boolean(), ...ignoredFields }).meta({ title: "CreateBranchPlan" });
 const RenameBranchPlan = z.strictObject({ ref: FullRef, oid: ObjectId, name: Text.min(1) }).meta({ title: "RenameBranchPlan" });
 // Data-model §4. The current branch and a branch that another worktree holds refuse the review.
 const DeleteBranchPlan = z.strictObject({ ref: FullRef, oid: ObjectId, onlyHere: Count, reflogKeeps: z.boolean(), heldBy: z.null(), current: z.literal(false) }).meta({ title: "DeleteBranchPlan" });
@@ -2383,6 +2388,7 @@ const MergePlan = z
     preview: z.string().nullable(),
     message: z.string().nullable(),
     facts: z.strictObject({ ahead: Count, behind: Count, fastForward: z.boolean(), mergeFf: z.strictObject({ value: z.enum(["true", "false", "only"]), source: ConfigSource }) }).meta({ title: "MergeFacts" }),
+    ...ignoredFields,
   })
   .meta({ title: "MergePlan" });
 const ForceNote = z.strictObject({ trackingRef: FullRef }).meta({ title: "ForceNote" });
@@ -2559,17 +2565,15 @@ const CreateTagPlan = z
   .meta({ title: "CreateTagPlan" });
 // The parents of `rev-list --parents -n 1` in Git's order. `subject` is null for a commit object above HISTORY_COMMIT_OBJECT_BYTES.
 const CommitParent = z.strictObject({ oid: ObjectId, subject: z.string().nullable() }).meta({ title: "CommitParent" });
-// Feature 017: the ignored files that the picks or the revert replace. Absent for none. `laterUnchecked`: as in the plan of Skip, for a commit after the first.
-const pickIgnored = { ignoredReplaced: Count.min(1).optional(), laterUnchecked: z.literal(true).optional() };
 // Data-model §6: a merge names a mainline up to its parent count. A commit with one or no parent names none.
 const pickPlan = (title: string) =>
   z
-    .strictObject({ commit: ObjectId, parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef, ...pickIgnored })
+    .strictObject({ commit: ObjectId, parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef, ...ignoredFields })
     .refine((p) => Array.isArray(p.parents) && (p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
     .meta({ title });
 // Feature 017 data-model §5 and research.md D-2: only a single commit names its parents.
 const CherryPickPlan = z
-  .strictObject({ commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS), parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef, ...pickIgnored })
+  .strictObject({ commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS), parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef, ...ignoredFields })
   .refine((p) => Array.isArray(p.parents) && Array.isArray(p.commits) && (p.commits.length > 1 ? p.parents.length === 0 && p.mainline === null : p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
   .meta({ title: "CherryPickPlan" });
 // Feature 017 data-model §1: `onlyHere` counts the commits that only this tag holds, and `commits` holds the first of them.
@@ -2611,9 +2615,9 @@ const RevertRefusedFile = z
 // Feature 015 data-model §6. No plan holds a position. Pop takes the Apply plan form.
 const StashPushPlan = z.strictObject({ submodules: z.boolean(), ignoredReplaced: Count }).meta({ title: "StashPushPlan" });
 // Apply, Pop, and Create branch: `ignoredReplaced` is absent when Git replaces no ignored file.
-const StashApplyPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), localChanges: z.boolean(), ignoredReplaced: Count.min(1).optional() }).meta({ title: "StashApplyPlan" });
+const StashApplyPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), localChanges: z.boolean(), ...ignoredFields }).meta({ title: "StashApplyPlan" });
 const StashDropPlan = z.strictObject({ selector: z.string().min(1), message: z.string() }).meta({ title: "StashDropPlan" });
-const StashBranchPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), start: ObjectId, ignoredReplaced: Count.min(1).optional() }).meta({ title: "StashBranchPlan" });
+const StashBranchPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), start: ObjectId, ...ignoredFields }).meta({ title: "StashBranchPlan" });
 // Feature 023 contract Δ3: the summary counts of a reviewed interactive rebase.
 const InteractiveRebasePlan = z
   .strictObject({

@@ -858,6 +858,34 @@ describe("branch dialogs (FR-015 to FR-019)", () => {
     expect(double.count("runWorkbench")).toBe(0);
   });
 
+  test("a new branch asks before Git replaces ignored files, and Cancel has the first focus", async () => {
+    const double = await mountWorkbench(workbench, branchWorld(() => reviewed("create-branch", { name: "topic", start: oid(1), switchTo: true, ignoredReplaced: 2 })));
+    const create = async () => {
+      await openList();
+      await click(options().at(-1)!);
+      await type(document.querySelector<HTMLInputElement>('input[aria-label="Branch name"]')!, "topic");
+      await click(button("Create"));
+      await settle();
+      return document.querySelector<HTMLElement>('[role="dialog"]:has(.danger-button)')!;
+    };
+    const dialog = await create();
+    expect(text(dialog)).toContain("Git replaces 2 ignored files with the files of topic.");
+    expect(text(document.activeElement!)).toBe("Cancel");
+    await click(button("Cancel", dialog));
+    expect(double.count("runWorkbench")).toBe(0);
+    await click(button("Create", await create()));
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
+  test("a new branch with nothing in the way runs with no question", async () => {
+    const double = await mountWorkbench(workbench, branchWorld(() => reviewed("create-branch", { name: "topic", start: oid(1), switchTo: true })));
+    await openList();
+    await click(options().at(-1)!);
+    await type(document.querySelector<HTMLInputElement>('input[aria-label="Branch name"]')!, "topic");
+    await click(button("Create"));
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
   test("F2 opens Rename with the current name", async () => {
     const double = await mountWorkbench(workbench, branchWorld(() => reviewed("rename-branch", { ref: "refs/heads/login-form", oid: oid(4), name: "login-ui" })));
     const row = await sidebarRow("login-form");

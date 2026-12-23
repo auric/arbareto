@@ -502,6 +502,7 @@ const MODE_SOURCE: Record<string, (head: Head | null) => string | null> = {
   "pull-ff": () => "pull.ff",
 };
 export const MODE_REQUIRED_TEXT = "Pull fetched. Choose Rebase or Merge for this pull.";
+export const REVIEW_REQUIRED_TEXT = "Pull fetched. The current branch did not change.";
 
 const PULL_REFUSED = "Git refused the pull. Its message is below.";
 const FAILED_STATES: readonly string[] = ["failed", "failed-with-effects"];
@@ -533,12 +534,14 @@ function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, h
   if (rebased !== null) return { lead: rebased, tail: "" };
   // Data-model §8: `mode-required` is a `succeeded` pull that integrated nothing.
   if (response.state === "succeeded" && outcome.integration === "mode-required") return { lead: MODE_REQUIRED_TEXT, tail: "" };
+  // A fetch that also moved another ref ends as `completed-with-effects`.
+  if (outcome.integration === "review-required") return { lead: REVIEW_REQUIRED_TEXT, tail: "" };
   const source = response.state === "succeeded" && typeof outcome.modeSource === "string" ? MODE_SOURCE[outcome.modeSource]?.(head) : null;
   if (source) return { lead: `${name} completed. ${source} selected the mode.`, tail: "" };
   const forceRefusal = name === SYNC_NAMES["force-push"] && outcome.reason !== undefined ? FORCE_PUSH_REFUSALS.get(outcome.reason) : undefined;
   const refusal = response.code === "SYNC_UNAVAILABLE" && outcome.reason !== undefined ? (forceRefusal ?? REFUSAL_TEXT.get(outcome.reason)) : undefined;
   if (refusal !== undefined) return { lead: refusal, tail: "" };
-  const refused = inTheWayText(response) ?? (sync?.action === "abort" || sync?.action === "continue" || sync?.action === "skip" ? conflictRefusal(name, response) : null);
+  const refused = inTheWayText(response, isPull(sync) ? "switch" : "step") ?? (sync?.action === "abort" || sync?.action === "continue" || sync?.action === "skip" ? conflictRefusal(name, response) : null);
   if (refused !== null) return { lead: refused, tail: "" };
   if (response.state === "canceled" && (name === SYNC_NAMES.push || name === SYNC_NAMES["force-push"])) return { lead: `${name} canceled. ${PUSH_CANCELED}`, tail: "" };
   const failed = FAILED_STATES.includes(response.state);

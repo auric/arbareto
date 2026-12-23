@@ -146,6 +146,38 @@ describe("Merge panel (FR-021, FR-022, plan D5)", () => {
     expect(input("Don't commit").checked).toBe(false);
   });
 
+  test("Merge asks before Git replaces ignored files, and Cancel has the first focus", async () => {
+    const UNCHECKED = "Arbareto could not check all files. Git can delete files that it does not track. This includes nested repositories and submodules.";
+    for (const [fields, lines] of [
+      [{ ignoredReplaced: 2 }, ["Git replaces 2 ignored files with the files of feature/login."]],
+      [{ laterUnchecked: true }, [UNCHECKED]],
+      [{ ignoredReplaced: 1, laterUnchecked: true }, ["Git replaces 1 ignored file with the file of feature/login.", UNCHECKED]],
+    ] as const) {
+      const { double } = await mount("merge");
+      await answer(double.pending("reviewWorkbench"), reviewed("merge", mergePlan(fields)));
+      for (const end of ["Cancel", "Merge"]) {
+        await press(primary("Merge"), "Enter", { ctrlKey: true });
+        await answer(double.pending("reviewWorkbench"), reviewed("merge", mergePlan(fields)));
+        await settle();
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+        expect([...dialog.querySelectorAll("p")].map((p) => text(p))).toEqual([...lines]);
+        expect(text(document.activeElement!)).toBe("Cancel");
+        expect(double.of("runWorkbench").length).toBe(0);
+        await click(button(end, dialog));
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+      }
+      expect(double.of("runWorkbench").length).toBe(1);
+      for (const unmount of roots.splice(0)) await unmount();
+    }
+  });
+
+  test("a submodule in the way of a merge shows its folder", async () => {
+    const { double } = await mount("merge");
+    await answer(double.pending("reviewWorkbench"), refused("UNTRACKED_IN_WAY", { reason: "untracked-in-way", paths: ["lib/sub"], more: 0 }));
+    expect(text(panel())).toContain("lib/sub");
+    expect(double.of("runWorkbench").length).toBe(0);
+  });
+
   test("a possible fast-forward and merge.ff from a file", async () => {
     const { double } = await mount("merge");
     await answer(double.pending("reviewWorkbench"), reviewed("merge", mergePlan({ facts: facts({ ahead: 0, fastForward: true, mergeFf: { value: "only", source: { scope: "global", origin: "file:C:/Users/a/.gitconfig" } } }) })));

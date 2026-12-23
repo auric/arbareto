@@ -104,6 +104,7 @@ An invalid value gives refusal `invalid-config`. The `sync` result names the sou
 | `none` | No integration started. |
 | `up-to-date` | Behind was 0. |
 | `mode-required` | The renderer must ask. |
+| `review-required` | Only `pull`. The fetch ended, and the merge would replace ignored files or refuse. The renderer sends `reviewSync {action: "integrate"}` with the mode of the pull. |
 | `done` | Git exited 0, and the §8 checks hold. |
 | `stopped` | A merge or rebase is in progress. `operation` and `unmerged` count follow. |
 | `refused` | Git exited non-zero, and the state is normal. `outputTail` follows. |
@@ -120,7 +121,7 @@ A killed integrate process has no exit status. When the reconciliation then find
 |---|---|---|---|---|---|
 | fetch, fetch-all | Every process exit 0, and the listing diff equals the lines. | Exit 0, and the diff has more changes. | A process failed, and no ref changed. | A process failed or a limit fired, and a ref changed. | Cancel, and no ref changed. |
 | push | Status `pushed`, `forced`, `created`, or `up-to-date`, also with `upstreamNotSet`. | Success, and another local change is observed. | `PUSH_REJECTED` with its reason, or no line and no change. | A limit or Cancel, and a local ref or config changed. | Cancel, and no local change. The remote can hold the push. |
-| pull, integrate | Integration `up-to-date` or `done`, or `mode-required`. | `done`, and an observed value differs from the expected one. | No effect. | The fetch changed refs, and the integration is `stopped`, `refused`, or not started. | Cancel, and no change. |
+| pull, integrate | Integration `up-to-date` or `done`, or `mode-required` or `review-required`. | `done`, and an observed value differs from the expected one. | No effect. | The fetch changed refs, and the integration is `stopped`, `refused`, or not started. | Cancel, and no change. |
 | abort, continue, skip | State `normal` after abort; Git exit 0 and state `normal` after continue or skip. | Another observed change. | Git refused, and nothing changed. | `stopped` again, or a partial change. | Cancel, and no change. |
 | clone | Exit 0 and registration. | Not used. | A refusal before the start, a failure, or a limit. After the start, the result holds `{exists, empty}`, or the code only without a fact (contract Δ3 `clone` step 6). | Not used. Clone is no mutation. | Cancel. The result holds `{exists, empty}`, or the code only without a fact. |
 

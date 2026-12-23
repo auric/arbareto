@@ -23,7 +23,7 @@ Each section names its source. Field names are contract names. "001 data-model Â
 - `bound`: the values that `runWorkbench` re-reads. A difference gives `STALE_REVIEW`.
   - always: the HEAD target and OID, the operation markers, the trust state and class flag, the repository generation;
   - `switch`: the target ref and OID, the tracked status digest, `refs/stash`, the choice, and for Discard the in-the-way result;
-  - `create-branch`, `rename-branch`: the name, the start OID, the absent target ref;
+  - `create-branch`, `rename-branch`: the name, the start OID, the absent target ref. Amended (2026-12-22): `create-branch` with `switchTo`, and `merge`, also bind the count and the digest of the ignored files in the way;
   - `delete-branch`: the ref and OID, the unmerged count, the worktree list digest, and whether the local file holds a `branch.<name>` key;
   - `merge`, `rebase`: the source ref and OID, the counts, the options, the message digest;
   - `choose-side`, `mergetool`: the path, its index stages with modes and OIDs, the working file identity and SHA-256, the operation state;

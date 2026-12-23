@@ -9,13 +9,13 @@ import { dirname, join } from "node:path";
 import type { FileFact } from "../contracts/channel";
 import type { ServiceRequest } from "../contracts/envelope";
 import type { ErrorCode, SyncUnavailableReason, WorkbenchUnavailableReason } from "../contracts/errors";
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REBASE_STATE_LINE_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REBASE_STATE_LINE_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import type { Approvals } from "./approvals";
 import { batchCommandArgs, indexEntryArgs, isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
-import { createCollector, firstEnd, isChannelPath, isDeadlineStop, settleSteps, type GitRunner, type WslRunner } from "./git-runner";
+import { createCollector, firstEnd, isChannelPath, isDeadlineStop, settleSteps, stepUnits, type GitRunner, type WslRunner } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
@@ -27,8 +27,8 @@ import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
 import { parseIndexListing, type WorkspaceReader } from "./status";
 import { GITLINK, IN_THE_WAY_PATHS, pathFacts } from "./switch-check";
-import { commitParentsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stdinConfigArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
-import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasNoUpstream, holdsExec, invalidRemoteValue, mergeFfEntry, mergesWithOrt, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PullDecision, type PushDestination } from "./sync-parsers";
+import { commitParentsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, mergeBasesArgs, mergeProgramsArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stdinConfigArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
+import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasNoUpstream, holdsExec, invalidRemoteValue, mergeFfEntry, mergesWithOrt, optionWords, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PullDecision, type PushDestination } from "./sync-parsers";
 import { count } from "./sync-integrate";
 import { applyHooks, parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
 import { indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
@@ -578,9 +578,9 @@ async function replacedFiles(ctx: ObserveContext, reset: { target: string | null
 }
 
 // The tree that a merge, a cherry-pick, or a revert on HEAD gives, and its `<mode> <object> <stage> TAB <path>` entries of the conflicts. Null: Git cannot compute it.
-export async function stepTree(ctx: ObserveContext, base: string | null, theirs: string, noReplace = false): Promise<Fact<{ tree: string; entries: string[] } | null>> {
+async function stepTree(ctx: ObserveContext, args: string[]): Promise<Fact<{ tree: string; entries: string[] } | null>> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
-  const step = await stepOf(ctx, stepAgainArgs(base, theirs, noReplace), out);
+  const step = await stepOf(ctx, args, out);
   if (!("exit" in step)) return step;
   if (out.limited) return { code: "OUTPUT_LIMIT" };
   // git-merge-tree(1) EXIT STATUS: 0 clean, 1 with conflicts. Another status gives no result.
@@ -590,10 +590,45 @@ export async function stepTree(ctx: ObserveContext, base: string | null, theirs:
   return text.endsWith("\0") && isObjectId(tree, ctx.workspace.objectFormat) ? { value: { tree, entries } } : { code: "MALFORMED_GIT_OUTPUT" };
 }
 
+// For a check that needs only the paths: a tree with each path that the merge writes. It runs no merge driver and no filter, because such a program can take any time. Null: no such read gives the paths, or it met its deadline.
+// `contents`: false when a file with a driver holds the bytes of `theirs`, and a conflict in such a file is no entry.
+export async function writtenTree(ctx: ObserveContext, base: string | null, theirs: string, noReplace = false): Promise<Fact<{ tree: string; entries: string[]; contents: boolean } | null>> {
+  const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
+  const read = await stepOf(ctx, mergeProgramsArgs(), out);
+  if (!("exit" in read)) return isDeadlineStop(read) ? { value: null } : read;
+  if (out.limited || (read.exit.exitCode !== 0 && read.exit.exitCode !== 1)) return { value: null };
+  // `<key> LF <value>`. A key without a value is true.
+  const config = latin1(out.take()).split("\0").slice(0, -1).map((record) => record.split(/\n([^]*)/) as [string, string?]);
+  const renormalize = config.findLast(([key]) => key === "merge.renormalize");
+  const cleans = renormalize !== undefined && (renormalize[1] === undefined || parseMaybeBool(renormalize[1]) !== 0);
+  const names = [...new Set(config.flatMap(([key]) => (key.startsWith("merge.") && key.endsWith(".driver") ? [key.slice("merge.".length, -".driver".length)] : [])))];
+  const contents = names.length === 0 && !(cleans && config.some(([key]) => key.startsWith("filter.")));
+  let args = stepAgainArgs(base, theirs, noReplace);
+  if (!contents) {
+    // merge-ort.c `blob_unchanged`: with `merge.renormalize`, the bytes decide whether a deleted file stays. git(1) `-c` ends a key at its first `=`.
+    if (cleans || names.some((name) => name.includes("="))) return { value: null };
+    let drivers: string[];
+    try {
+      drivers = names.map((name) => exact.decode(Buffer.from(name, "latin1")));
+    } catch {
+      return { value: null };
+    }
+    args = stepAgainArgs(base, theirs, noReplace, drivers);
+    if (stepUnits(ctx, "read", args) > WINDOWS_COMMAND_LINE_UNITS) return { value: null };
+    // Git merges several merge bases first. Their content decides the renames.
+    const bases = base === null ? await readOut(ctx, mergeBasesArgs(theirs), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM) : null;
+    if (bases !== null && "stop" in bases && !isDeadlineStop(bases)) return bases;
+    if (bases !== null && (!("value" in bases) || latin1(bases.value).split("\n").length !== 2)) return { value: null };
+  }
+  const step = await stepTree(ctx, args);
+  if (!("value" in step)) return isDeadlineStop(step) ? { value: null } : step;
+  return { value: step.value === null ? null : { ...step.value, contents } };
+}
+
 // Git's own work of the stopped step: the step once more on HEAD, as Git computes it without the index and the files. Null: Git cannot compute it.
 // The computed step can differ from the real one, for example after `-X`. The caller then finds more local work, never less: it hides only content that Git makes from commits.
 async function stepAgain(ctx: ObserveContext, base: string | null, theirs: string): Promise<Fact<{ differs: Set<string>; conflicts: Map<string, string[]> } | null>> {
-  const again = await stepTree(ctx, base, theirs);
+  const again = await stepTree(ctx, stepAgainArgs(base, theirs));
   if (!("value" in again) || again.value === null) return again as Fact<null>;
   const { tree, entries } = again.value;
   // The fields `<m1> <m2> <m3> <h1> <h2> <h3>` of a `u` status record.
@@ -762,9 +797,9 @@ const MODE_KEYS = (branch: string) => ["pull.ff", "pull.rebase", `branch.${branc
 // FR-027: what the integrate step of `d` replaces with no word. A rebase gets no check.
 export async function pullCheck(ctx: ObserveContext, d: PullDecision, ahead: number, head: string, theirs: { ref: string; oid: string }, branch: string, entries: readonly ConfigEntry[]): Promise<Awaited<ReturnType<typeof mergeCheck>>> {
   if (d.kind !== "fast-forward" && d.kind !== "merge") return { value: NONE_IGNORED };
-  // builtin/merge.c: without an option of the pull, `merge.ff` and `branch.<name>.mergeoptions` can ask for a real merge.
+  // builtin/merge.c: without an option of the pull, `merge.ff` and `--no-ff` in `branch.<name>.mergeoptions` can ask for a real merge.
   const mergeOptions = `branch.${branch}.mergeoptions`;
-  const own = parseMaybeBool(mergeFfEntry(entries)?.value ?? "true") === 0 || entries.some((e) => e.key === mergeOptions);
+  const own = parseMaybeBool(mergeFfEntry(entries)?.value ?? "true") === 0 || entries.some((e) => e.key === mergeOptions && optionWords(e.value).includes("--no-ff"));
   return mergeCheck(ctx, head, theirs, ahead === 0, d.kind === "fast-forward" || (ahead === 0 && (d.ff === "--ff" || (d.ff === null && !own))), mergesWithOrt(entries, mergeOptions));
 }
 

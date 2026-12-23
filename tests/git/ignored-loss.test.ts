@@ -6,13 +6,13 @@
 // Control: list the folders in `replacedAt` (in-the-way.ts) without `icase`. The rows `upper`, `repository`, and `ignored submodule` must fail.
 
 import { expect } from "bun:test";
-import { mkdirSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, utimesSync } from "node:fs";
 import { fastForwardArgs, mergeArgs as pullMergeArgs } from "../../src/git-service/sync-commands";
 import { createSwitchArgs, detachArgs, mergeArgs, switchArgs, trackArgs } from "../../src/git-service/workbench-commands";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { fc, gitOut, gitRun, importStream, type GitHost } from "./remote-fixtures";
-import { caseTest, type RegistrationResult, type Service } from "./service-harness";
+import { caseTest, deadlineAfterExit, type RegistrationResult, type Service } from "./service-harness";
 import { hostFor, INTEGRATE_ENV, native, refreshIndex, register, reviewSync, sendSync, TIMEOUT_MS, withSync } from "./sync-harness";
 
 for (const module of ["in-the-way", "switch", "switch-check", "stash", "commit-actions", "branch-ops", "merge-rebase", "sync-review", "sync-integrate"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -136,10 +136,11 @@ async function pullAndIntegrate(service: Service, r: RegistrationResult, payload
 }
 
 // The review of the action, then `between`, then the run.
-async function reviewAndRun(repo: string, payload: object, between: () => void): Promise<string> {
+async function reviewAndRun(repo: string, payload: object, between: () => void, prepare: (service: Service, r: RegistrationResult) => unknown = () => {}): Promise<string> {
   let said = "";
   await withSync(`ignored-loss-${copies}`, async (service: Service) => {
     const r: RegistrationResult = await register(service, repo);
+    await prepare(service, r);
     if ("action" in payload && payload.action === "pull") {
       said = await pullAndIntegrate(service, r, payload, between);
       return;
@@ -312,9 +313,7 @@ caseTest("T035", "a file at a skip-worktree path refuses Apply, Pop, and Create 
 }, TIMEOUT_MS);
 
 // `ours` is HEAD and `theirs` is the branch and the upstream. Both change `f.txt`, `ours` renames `old`, and `g` is a folder in `ours` and a file in `theirs`.
-// Control: pass the object ID to `stepTree` in `mergeCheck` (in-the-way.ts). The count must then miss the file `g~<ref>`.
-caseTest("T035", "a merge with conflicts counts each ignored file that Git replaces", SHELL, async () => {
-  const h = hostFor("ignored-loss-conflicts");
+function conflicts(h: GitHost): string {
   const from = `${h.root}/conflicts`;
   gitRun(h, h.root, ["init", "-q", "-b", "main", "--", from]);
   for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, from, ["config", key, value]);
@@ -325,6 +324,13 @@ caseTest("T035", "a merge with conflicts counts each ignored file that Git repla
     fc({ mark: 3, ref: "refs/heads/target", message: "theirs\n", files: { "f.txt": "theirs\n", ...inside("old"), "old/extra.log": "theirs\n", g: "theirs\n" } }),
   ]);
   for (const name of ["ours", "target"]) gitRun(h, from, ["update-ref", `refs/heads/${name}`, gitOut(h, from, ["commit-tree", `${name}^{tree}`, "-p", "main", "-m", name]).trim()]);
+  return from;
+}
+
+// Control: pass the object ID to `writtenTree` in `mergeCheck` (in-the-way.ts). The count must then miss the file `g~<ref>`.
+caseTest("T035", "a merge with conflicts counts each ignored file that Git replaces", SHELL, async () => {
+  const h = hostFor("ignored-loss-conflicts");
+  const from = conflicts(h);
   const got: Record<string, string> = {};
   for (const action of ["merge", "pull, diverged"]) {
     const repo = `${h.root}/copy-${++copies}`;
@@ -343,13 +349,153 @@ caseTest("T035", "a merge with conflicts counts each ignored file that Git repla
   expect(got).toEqual({ merge: said, "pull, diverged": said });
 }, TIMEOUT_MS);
 
-// Control: drop the `outsideCheck` of `mergeCheck` (in-the-way.ts). The rows with a file must then lose it.
+// The actions whose review reads the result of a merge. HEAD is `ours`, and each step takes the change of `target`.
+const COMPUTED = ["merge", "pull, diverged", "cherry-pick", "stash apply"] as const;
+function computed(h: GitHost, from: string, action: (typeof COMPUTED)[number]): { repo: string; git: (...args: string[]) => string; payload: object } {
+  const repo = `${h.root}/copy-${++copies}`;
+  h.copy(from, repo);
+  const git = (...args: string[]) => gitOut(h, repo, args, { env: INTEGRATE_ENV }).trim();
+  if (action === "pull, diverged") behind(git);
+  if (action === "stash apply") {
+    git("reset", "-q", "--hard", "main");
+    git("read-tree", "-mu", "HEAD", "target");
+    git("stash", "push", "-q");
+  }
+  git("update-ref", "refs/heads/main", "ours");
+  git("reset", "-q", "--hard");
+  h.write(`${repo}/.git/info/exclude`, "*.log\n");
+  h.write(`${repo}/new/extra.log`, "mine\n");
+  const oid = (rev: string) => git("rev-parse", "--verify", rev);
+  return { repo, git, payload: action === "cherry-pick" ? { action, commits: [oid("target")], mainline: null, recordOrigin: false } : ACTIONS[action]!.payload(oid) };
+}
+
+// gitattributes(5) "Defining a custom merge driver". Controls: drop `neutral` in `stepAgainArgs` (sync-commands.ts), and each of the conditions of `writtenTree` (sync-review.ts).
+caseTest("T035", "the review of a step runs no merge driver and no filter, and counts the same files", SHELL, async () => {
+  const h = hostFor("ignored-loss-driver");
+  const from = conflicts(h);
+  const got: Record<string, string> = {};
+  const expected: Record<string, string> = {};
+  for (const action of COMPUTED) {
+    const log = `${h.root}/runs-${copies}`;
+    const run = `echo run >>'${log}'; exit 0`;
+    const named = (name: string) => ({ [`merge.${name}.driver`]: run, "merge.default": name });
+    const cases: [string, Record<string, string>, string, "counts 1" | "unchecked"][] = [
+      ["no driver", {}, "", "counts 1"],
+      ["attribute", { "merge.x.driver": run, "merge.x.recursive": "y", "merge.y.driver": run }, "* merge=x\n", "counts 1"],
+      ["a.b c", named("a.b c"), "", "counts 1"],
+      ["Übung", named("Übung"), "", "counts 1"],
+      ["binary", named("binary"), "* merge=binary\n", "counts 1"],
+      ["a=b", named("a=b"), "* merge=a=b\n", "unchecked"],
+      ["textconv and filter", { "diff.d.textconv": run, "filter.f.smudge": "cat" }, "* diff=d filter=f\n", "counts 1"],
+      ["renormalize", { "merge.renormalize": "true", "filter.f.clean": `echo run >>'${log}'; cat` }, "* filter=f\n", "unchecked"],
+    ];
+    for (const [name, config, attributes, said] of cases) {
+      const { repo, git, payload } = computed(h, from, action);
+      for (const [key, value] of Object.entries(config)) git("config", key, value);
+      h.write(`${repo}/.git/info/attributes`, attributes);
+      // `git status` runs the clean filter for each file that is as new as the index.
+      for (const path of git("ls-files", "-z").split("\0").filter(Boolean)) utimesSync(native(`${repo}/${path}`), 1_000_000_000, 1_000_000_000);
+      refreshIndex(h, repo);
+      rmSync(native(log), { force: true });
+      const files = () => readdirSync(native(repo)).sort().join(" ");
+      const before = files();
+      let review = "";
+      const end = await reviewAndRun(repo, payload, () => (review = `${h.read(log) === null ? "no run" : "RUNS"}, ${files() === before ? "clean" : files()}`), (service, r) => service.approveTrust(r.repositoryId));
+      got[`${action}, ${name}`] = `${end.split(", ").slice(1).join(", ")}, ${review}`;
+      expected[`${action}, ${name}`] = `${said}, no run, clean`;
+    }
+  }
+  expect(got).toEqual(expected);
+}, TIMEOUT_MS);
+
+// diffcore-delta.c `hash_chars`: the `diff` attribute decides whether the CR counts, so `a.log` is no rename here. Control: add `--attr-source=<empty tree>` to `stepAgainArgs` (sync-commands.ts).
+caseTest("T035", "the review with a driver finds the same renames as Git", SHELL, async () => {
+  const h = hostFor("ignored-loss-rename");
+  const { repo, git } = copyWith(h, template(h), "*.log", []);
+  const lines = Array.from({ length: 30 }, (_, i) => `line ${i}\n`).join("");
+  h.write(`${repo}/.gitattributes`, "*.log -diff\n");
+  h.write(`${repo}/a.log`, lines);
+  git("add", "-f", ".gitattributes", "a.log");
+  git("commit", "-q", "-m", "log");
+  git("checkout", "-q", "-B", "target");
+  h.write(`${repo}/a.log`, `${lines}more\n`);
+  git("commit", "-q", "-a", "-m", "theirs");
+  git("checkout", "-q", "main");
+  git("rm", "-q", "a.log");
+  h.write(`${repo}/new.log`, lines.replaceAll("\n", "\r\n"));
+  git("add", "-f", "new.log");
+  git("commit", "-q", "-m", "ours");
+  git("config", "merge.x.driver", "exit 0");
+  h.write(`${repo}/a.log`, "mine\n");
+  const said = await reviewAndRun(repo, MERGING()(), () => {}, (service, r) => service.approveTrust(r.repositoryId));
+  expect(`${said}, ${h.read(`${repo}/a.log`)?.toString() === "mine\n" ? "kept" : "LOST"}`).toBe("failed-with-effects, counts 1, LOST");
+}, TIMEOUT_MS);
+
+// Several merge bases: Git merges them first, and the content of that merge decides the renames.
+caseTest("T035", "a merge with a driver and two merge bases says that Arbareto could not check", SHELL, async () => {
+  const h = hostFor("ignored-loss-bases");
+  const got: Record<string, string> = {};
+  for (const driver of [false, true]) {
+    const { repo, git } = copyWith(h, template(h), "*.log", ["a.log"]);
+    diverged(git);
+    const [ours, theirs] = [git("rev-parse", "main"), git("rev-parse", "target")];
+    git("update-ref", "refs/heads/target", git("commit-tree", "target^{tree}", "-p", theirs, "-p", ours, "-m", "cross"));
+    git("update-ref", "refs/heads/main", git("commit-tree", "main^{tree}", "-p", ours, "-p", theirs, "-m", "cross"));
+    h.write(`${repo}/a.log`, "mine\n");
+    if (driver) git("config", "merge.x.driver", "exit 0");
+    got[String(driver)] = (await reviewAndRun(repo, MERGING()(), () => {}, (service, r) => service.approveTrust(r.repositoryId))).split(", ").slice(1).join(", ");
+  }
+  expect(got).toEqual({ false: "", true: "unchecked" });
+}, TIMEOUT_MS);
+
+// 001 contract §5 "Deadline outcomes". Control: return the deadline of the last read in `writtenTree` (sync-review.ts).
+// The pull has no ignored file in the way, so only the deadline stops it after its fetch.
+caseTest("T035", "a review whose merge meets its deadline asks, and the step can run", SHELL, async () => {
+  const h = hostFor("ignored-loss-deadline");
+  const from = conflicts(h);
+  const got: Record<string, string> = {};
+  for (const action of COMPUTED) {
+    const { repo, payload } = computed(h, from, action);
+    if (action === "pull, diverged") rmSync(`${repo}/new/extra.log`);
+    let asked = false;
+    const releases: (() => void)[] = [];
+    let arm = () => {};
+    // The run reads again and meets the same deadline. The pull met it after its fetch.
+    const said = await reviewAndRun(repo, payload, () => (asked = true) && action !== "pull, diverged" && arm(), (service) => {
+      arm = () => void releases.push(deadlineAfterExit(service, (call) => call.arguments.includes("merge-tree"), (call) => call.arguments.includes("--regexp")));
+      arm();
+    });
+    for (const release of releases) release();
+    got[action] = `${asked ? "review" : "no review"}, ${said}, ${h.read(`${repo}/new/extra.log`)?.toString().trim() ?? "none"}`;
+  }
+  expect(got).toEqual({
+    merge: "review, failed-with-effects, unchecked, theirs",
+    "pull, diverged": "review, failed-with-effects, theirs",
+    "cherry-pick": "review, failed-with-effects, unchecked, theirs",
+    "stash apply": "review, failed-with-effects, unchecked, theirs",
+  });
+}, TIMEOUT_MS);
+
+// Control: ask for all paths at once in `replacedAt` (in-the-way.ts).
+caseTest("T035", "a merge that adds a new folder reads no file fact below it", SHELL, async () => {
+  const h = hostFor("ignored-loss-new-folder");
+  const { repo } = copyWith(h, template(h), "*.log", [...Array.from({ length: 200 }, (_, i) => `new folder/in/${i}.txt`), "a.log"]);
+  h.write(`${repo}/a.log`, "mine\n");
+  let calls: Service["runner"]["fileFactCalls"] = [];
+  expect(await reviewAndRun(repo, MERGING()(), () => {}, (service) => (calls = service.runner.fileFactCalls))).toBe("succeeded, counts 1");
+  const asked = new Set(calls.flatMap((call) => call.files.map((file) => file.path.join("/"))));
+  expect([...asked].filter((path) => path.startsWith("new folder") || path === "a.log").sort()).toEqual(["a.log", "new folder", "new folder/in"]);
+}, TIMEOUT_MS);
+
+// Controls: drop the `outsideCheck` of `mergeCheck` (in-the-way.ts), and the `changed` read there. The rows with a file must then lose it.
 caseTest("T035", "a file at a skip-worktree path of a conflict refuses a merge and a pull", SHELL, async () => {
   const h = hostFor("ignored-loss-sparse-merge");
   const from = template(h);
   const got: Record<string, string> = {};
-  for (const action of ["merge", "pull, diverged"]) for (const there of [true, false]) {
+  for (const action of ["merge", "pull, diverged"]) for (const there of [true, false]) for (const driver of [false, true]) {
     const { repo, git } = copyWith(h, from, "", ["f.txt"]);
+    // The driver of the user leaves the conflict to Git. The review runs no driver, so it knows no conflict and says less.
+    if (driver) for (const [key, value] of [["merge.x.driver", "cat %B >>%A; exit 1"], ["merge.default", "x"]] as const) git("config", key, value);
     if (action !== "merge") behind(git);
     h.write(`${repo}/f.txt`, "ours\n");
     git("commit", "-q", "-a", "-m", "ours");
@@ -358,10 +504,18 @@ caseTest("T035", "a file at a skip-worktree path of a conflict refuses a merge a
     h.write(`${repo}/.git/info/sparse-checkout`, "/*\n!/f.txt\n");
     git("read-tree", "-mu", "HEAD");
     if (there) h.write(`${repo}/f.txt`, "mine\n");
-    const said = await reviewAndRun(repo, ACTIONS[action]!.payload((rev) => git("rev-parse", "--verify", rev)), () => {});
-    got[`${action}, ${there ? "file" : "no file"}`] = `${said}, ${h.read(`${repo}/f.txt`)?.toString() === "mine\n" ? "kept" : "of Git"}`;
+    const said = await reviewAndRun(repo, ACTIONS[action]!.payload((rev) => git("rev-parse", "--verify", rev)), () => {}, (service, r) => driver && service.approveTrust(r.repositoryId));
+    got[`${action}, ${there ? "file" : "no file"}, ${driver}`] = `${said}, ${h.read(`${repo}/f.txt`)?.toString() === "mine\n" ? "kept" : "of Git"}`;
   }
-  expect(got).toEqual(Object.fromEntries(["merge", "pull, diverged"].flatMap((action) => [[`${action}, file`, "refused f.txt, kept"], [`${action}, no file`, "failed-with-effects, of Git"]])));
+  expect(got).toEqual(
+    Object.fromEntries(
+      ["merge", "pull, diverged"].flatMap((action) => [
+        [`${action}, file, false`, "refused f.txt, kept"],
+        [`${action}, file, true`, "failed-with-effects, unchecked, of Git"],
+        ...[false, true].map((driver) => [`${action}, no file, ${driver}`, "failed-with-effects, of Git"]),
+      ]),
+    ),
+  );
 }, TIMEOUT_MS);
 
 // builtin/merge.c: these values turn a fast-forward into a real merge, which does not honor `--no-overwrite-ignore`. Git cannot list the folder `p/é`.
@@ -380,6 +534,11 @@ caseTest("T035", "a configuration that asks for a real merge turns the guard off
     ["pull", { "merge.ff": "false" }, asked],
     ["pull", { "pull.ff": "false" }, asked],
     ["pull", { "branch.main.mergeoptions": "--no-ff" }, asked],
+    ["pull", { "branch.main.mergeoptions": "--no-edit" }, FETCHED],
+    ["pull", { "branch.main.mergeoptions": " --stat\t--no-commit  --signoff" }, FETCHED],
+    ["pull", { "branch.main.mergeoptions": "--no-edit --no-ff" }, asked],
+    // Git takes the quotes away. The service does not parse them.
+    ["pull", { "branch.main.mergeoptions": "'--no-edit'" }, "succeeded, unchecked, LOST"],
     ["pull", { "pull.ff": "true", "branch.main.mergeoptions": "--no-ff" }, FETCHED],
     ["pull", { "pull.ff": "only", "branch.main.mergeoptions": "-s subtree" }, added],
   ];

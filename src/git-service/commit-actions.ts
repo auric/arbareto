@@ -19,7 +19,7 @@ import { inTheWayCheck, NONE_IGNORED, replacedCheck, type Ignored } from "./in-t
 import { detachCommit, detachCommits, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
-import { copyRefs, indexMatches, indexState, readOut, refKey, stepTree, trackedChanges } from "./sync-review";
+import { copyRefs, indexMatches, indexState, readOut, refKey, trackedChanges, writtenTree } from "./sync-review";
 import { lastBool, type ConfigEntry } from "./trust";
 import { changedPathsArgs, cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, independentArgs, parentsArgs, pickGraphArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
@@ -304,9 +304,9 @@ async function pickGraph(ctx: ObserveContext, commits: string[]): Promise<Fact<{
 // At a later commit, Git stops and keeps an untracked file, but it deletes a submodule or a nested repository with no stop.
 // shortcut: the plan has no field for `unsure`, so the count includes it; add one when a user meets a wrong count.
 async function pickWay(ctx: ObserveContext, head: string, base: string, theirs: string, later: readonly string[]): Promise<Fact<Pick<PickPlan, "ignoredReplaced" | "laterUnchecked">> | Refused> {
-  const step = await stepTree(ctx, base, theirs);
+  const step = await writtenTree(ctx, base, theirs);
   if (!("value" in step)) return step;
-  if (step.value === null) return { code: "GIT_FAILED" };
+  if (step.value === null) return { value: { laterUnchecked: true } };
   const listing = changedPathsArgs(head, step.value.tree, ctx.workspace.objectFormat);
   const way = await inTheWayCheck(ctx, [listing], true);
   if (!("value" in way)) return way;

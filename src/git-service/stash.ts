@@ -20,7 +20,7 @@ import { stashOf, stashValue } from "./switch";
 import { assumedOf, GITLINK, IN_THE_WAY_PATHS, INDEX_TAGS, leadingFolders, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
 import { changedRefs } from "./sync";
 import { observe, type Observed } from "./sync-integrate";
-import { gitPathFound, indexState, readWave, refKey, stepTree } from "./sync-review";
+import { gitPathFound, indexState, readWave, refKey, writtenTree } from "./sync-review";
 import { assumedArgs, changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashIndexTreeArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
@@ -527,8 +527,8 @@ const isStaged = (x: StatusRecord) => (x.kind === "1" || x.kind === "2") && x.re
 
 // Plan.md D6 step 9: the files that the merge of Apply and Pop writes. Git moves an added file into the new folder when the other side renamed its folder.
 // merge-ort.c `dirs_removed`: only a folder that the other side empties can have a new name. So other entries cost no merge, and L1 holds each written path.
-// `git merge-tree` reads HEAD, and Git's merge reads the index. No read gives the tree of the index, so a staged change refuses here.
-async function writtenFiles(ctx: ObserveContext, l: Listings, [w, h]: readonly [string, string], tags: Uint8Array, staged: boolean): Promise<Fact<RawRecord[]> | Refused> {
+// `git merge-tree` reads HEAD, and Git's merge reads the index. No read gives the tree of the index, so a staged change refuses here. Null: no read gives the paths.
+async function writtenFiles(ctx: ObserveContext, l: Listings, [w, h]: readonly [string, string], tags: Uint8Array, staged: boolean): Promise<Fact<RawRecord[] | null> | Refused> {
   const of = ctx.workspace.objectFormat;
   const emptied = (adds: readonly RawRecord[], other: readonly RawRecord[], kept: () => readonly string[]) => {
     if (!other.some((x) => x.status === "A")) return false;
@@ -552,9 +552,9 @@ async function writtenFiles(ctx: ObserveContext, l: Listings, [w, h]: readonly [
   if (isStop(head) || "code" in head) return head;
   if ("failed" in head) return { code: head.failed };
   if (head.state === "unborn") return { code: "GIT_FAILED" };
-  const step = await stepTree(ctx, h, w, true);
+  const step = await writtenTree(ctx, h, w, true);
   if (!("value" in step)) return step;
-  if (step.value === null) return { code: "GIT_FAILED" };
+  if (step.value === null) return { value: null };
   const read = await listing(ctx, changedPathsArgs(head.oid, step.value.tree, of, true));
   if (!("value" in read)) return read;
   const records = rawRecords(read.value, of);
@@ -646,7 +646,8 @@ async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): 
   // Without a Create branch checkout check, the review refuses already.
   const written = create ? { value: l.hw } : await writtenFiles(ctx, l, [e.oid, e.parents[0]!], reads.value[5] ?? new Uint8Array(), status.value.records.some(isStaged));
   if (isStop(written)) return written;
-  const replaced = create && (way === null || !("value" in way)) ? { value: NONE_IGNORED } : "value" in written ? await replacedCount(ctx, l, written.value, seen, new Set(sparse)) : written;
+  const counted = create && (way === null || !("value" in way)) ? { value: NONE_IGNORED } : "value" in written ? await replacedCount(ctx, l, written.value ?? l.hw, seen, new Set(sparse)) : written;
+  const replaced = "value" in counted && "value" in written && written.value === null ? { value: { ...counted.value, unchecked: true as const } } : counted;
   return { value: { entry: e, ...status.value, way, replaced } };
 }
 

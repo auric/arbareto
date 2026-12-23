@@ -245,11 +245,12 @@ async function runPull(s: SyncSteps): Promise<void> {
           if (decision.kind === "refused") stop = { reason: decision.reason };
           else if (decision.kind !== "up-to-date" && decision.kind !== "mode-required") {
             // The review of `integrate` ran the check again at the start of this run.
-            const [index, message, way] = await Promise.all([
-              indexState(ctx),
-              decision.kind === "merge" ? mergeMessage(ctx, upstream.ref, u) : { value: null },
-              action === "pull" ? pullCheck(ctx, decision, counts.ahead, head.oid, { ref: upstream.ref, oid: u }, branch, s.entries) : null,
-            ]);
+            const { ahead } = counts;
+            const d = decision;
+            const check = (now: boolean) => (action === "pull" && now ? pullCheck(ctx, d, ahead, head.oid, { ref: upstream.ref, oid: u }, branch, s.entries) : null);
+            const [index, message, early] = await Promise.all([indexState(ctx), d.kind === "merge" ? mergeMessage(ctx, upstream.ref, u) : { value: null }, check(ahead === 0)]);
+            // `git merge-tree` can meet its deadline and leave an answer. That deadline closes the Job of a read beside it.
+            const way = early ?? ("value" in index && "value" in message ? await check(ahead > 0) : null);
             // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
             if (!("value" in index) || !("value" in message)) fail(firstEnd([index, message, way !== null && !("refused" in way) ? way : null].map((f) => (f === null || "value" in f ? null : f)), isDeadlineStop)!);
             else if (way !== null && !("value" in way) && !("refused" in way)) fail(way);

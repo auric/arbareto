@@ -11,7 +11,7 @@ import { latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import { assumedOf, discardCandidates, GITLINK, ignoreRead, IN_THE_WAY_PATHS, inTheWay, leadingFolders, nestedVerdict, pathFacts, rawRecords, sortFacts, untrackedOf, type DiscardCandidates, type RawRecord } from "./switch-check";
 import { withoutCaseTwins } from "./sync-parsers";
-import { readOut, stepTree } from "./sync-review";
+import { readOut, writtenTree } from "./sync-review";
 import { anyCaseArgs, assumedArgs, changedPathsArgs, pickedPathsArgs, stagesArgs } from "./workbench-commands";
 
 const MALFORMED = { code: "MALFORMED_GIT_OUTPUT" } as const;
@@ -137,19 +137,28 @@ export async function mergeCheck(ctx: ObserveContext, head: string, theirs: { re
   const found = await (async (): Promise<Fact<Ignored> | Refused> => {
     if (ancestor) return keepCheck(ctx, head, theirs.oid, guarded ? "guard" : "ask");
     // merge-ort.c `unique_path`: the name of a file beside a folder holds the ref of the argv, so this read takes the same ref.
-    const merged = await stepTree(ctx, null, theirs.ref);
+    const merged = await writtenTree(ctx, null, theirs.ref);
     if (!("value" in merged)) return merged;
     if (merged.value === null) return { value: { ...NONE_IGNORED, unchecked: true } };
-    const { tree, entries } = merged.value;
-    if (entries.length > 0) {
+    const { tree, entries, contents } = merged.value;
+    if (entries.length > 0 || !contents) {
       const conflicts = new Set(entries.map((entry) => entry.slice(entry.indexOf("\t") + 1)));
       const tags = await readOut(ctx, assumedArgs(), STATUS_LISTING_BYTES);
       if ("limited" in tags) return LISTING_LIMIT;
       if (!("value" in tags)) return tags;
       const sparse = assumedOf(tags.value, "sS");
       if (sparse === "malformed") return MALFORMED;
+      // Without the contents, each changed file can be a conflict.
+      if (!contents && sparse.length > 0) {
+        const changed = await readOut(ctx, changedPathsArgs(head, tree, ctx.workspace.objectFormat), STATUS_LISTING_BYTES);
+        if ("limited" in changed) return LISTING_LIMIT;
+        if (!("value" in changed)) return changed;
+        const records = rawRecords(changed.value, ctx.workspace.objectFormat);
+        if (records === "malformed") return MALFORMED;
+        for (const { path } of records) conflicts.add(path);
+      }
       const outside = await outsideCheck(ctx, sparse.filter((path) => conflicts.has(path)));
-      if (!("value" in outside)) return outside;
+      if (!("value" in outside)) return contents || !("refused" in outside) ? outside : { value: { ...NONE_IGNORED, unchecked: true } };
     }
     return keepCheck(ctx, head, tree, "ask");
   })();
@@ -172,12 +181,21 @@ interface Replaced extends Ignored {
 // The files that Git does not track, and the repositories, at the candidates.
 // Without case in the file system, Git finds a folder also under a name in another case, so these reads take any case.
 // shortcut: on a file system with case, a second folder that differs only in case also counts, read `core.ignoreCase` when a user meets this.
-async function replacedAt(ctx: ObserveContext, c: DiscardCandidates, unmerged: ReadonlySet<string>): Promise<Fact<Replaced> | Refused> {
-  if (c.paths.length === 0) return { value: { ...NONE_IGNORED, untracked: null, repositories: null, undecided: false, undecidedAt: null } };
-  const known = await pathFacts(ctx, c.paths);
+async function replacedAt(ctx: ObserveContext, all: DiscardCandidates, unmerged: ReadonlySet<string>): Promise<Fact<Replaced> | Refused> {
+  if (all.paths.length === 0) return { value: { ...NONE_IGNORED, untracked: null, repositories: null, undecided: false, undecidedAt: null } };
+  // An absent folder holds nothing, so the paths below it cost no read.
+  const outer = all.paths.filter((path) => !all.writes.has(path));
+  const above = await pathFacts(ctx, outer);
+  if (!("value" in above)) return above;
+  const texts = above.value.texts;
+  const at = new Map(outer.map((path, i) => [path, above.value.facts[i]!]));
+  const inside = all.paths.filter((path) => all.writes.has(path) && !leadingFolders(path).some((folder) => at.get(folder)?.kind === "absent"));
+  const known = await pathFacts(ctx, inside);
   if (!("value" in known)) return known;
-  const { texts, facts } = known.value;
-  const sorted = sortFacts(c, facts);
+  for (const [i, path] of inside.entries()) at.set(path, known.value.facts[i]!);
+  for (const [path, text] of known.value.texts) texts.set(path, text);
+  const c = { paths: all.paths.filter((path) => at.has(path)), writes: all.writes };
+  const sorted = sortFacts(c, c.paths.map((path) => at.get(path)!));
   if (sorted === "unknown") return unavailable("unreadable");
   const { entries, folders } = sorted;
   const each = async (list: readonly string[], args: (batch: string[]) => string[], keep: (batch: string[], stdout: Uint8Array) => boolean): Promise<Refused | Failure | Stop | null> => {

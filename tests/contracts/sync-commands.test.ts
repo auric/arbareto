@@ -51,6 +51,13 @@ const READS: [string, string[], string[]][] = [
   ["stop tracked status", sync.stopStatusArgs(), [...R, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash", "--no-renames"]],
   ["stopped merge again", sync.stepAgainArgs(null, "MERGE_HEAD"), [...R, "merge-tree", "--write-tree", "-z", "--no-messages", "HEAD", "MERGE_HEAD"]],
   ["stopped cherry-pick again", sync.stepAgainArgs("CHERRY_PICK_HEAD^1", "CHERRY_PICK_HEAD"), [...R, "merge-tree", "--write-tree", "-z", "--no-messages", "--merge-base=CHERRY_PICK_HEAD^1", "HEAD", "CHERRY_PICK_HEAD"]],
+  [
+    "paths of a merge without its drivers",
+    sync.stepAgainArgs(null, "refs/heads/topic", false, ["a.b c", "Übung"]),
+    [...R, "-c", "merge.a.b c.driver=cat %B >%A", "-c", "merge.Übung.driver=cat %B >%A", "merge-tree", "--write-tree", "-z", "--no-messages", "HEAD", "refs/heads/topic"],
+  ],
+  ["programs of a merge", sync.mergeProgramsArgs(), [...R, "config", "get", "--all", "--show-names", "-z", "--regexp", "^(merge\\.(.*\\.driver|renormalize)|filter\\..*\\.(clean|smudge|process))$"]],
+  ["merge bases", sync.mergeBasesArgs("refs/heads/topic"), [...R, "merge-base", "--all", "HEAD", "refs/heads/topic"]],
   ["index changes against a tree", sync.indexChangesArgs("a".repeat(40), "sha1"), [...R, "diff-index", "--cached", "-z", "--name-only", "--no-renames", "--ignore-submodules=dirty", "a".repeat(40), "--"]],
   ["hand edits in unmerged files", sync.conflictEditsArgs(), [...R, "diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=dirty", "AUTO_MERGE", "--"]],
   ["IDs and parents of the todo commits", sync.commitParentsArgs(), [...R, "rev-list", "--no-walk=unsorted", "--parents", "--stdin"]],

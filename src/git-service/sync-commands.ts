@@ -254,8 +254,21 @@ export function stopStatusArgs(): string[] {
 
 // git-merge-tree(1): the merge of `theirs` into HEAD without the index and the files, with the merge base of a cherry-pick or a revert.
 // It prints the tree and the stages of each conflicted path. It writes unreferenced objects, as the review of feature 012, and `git gc` removes them. A custom merge driver runs as in the real step, and the sync trust covers it.
-export function stepAgainArgs(base: string | null, theirs: string, noReplace = false): string[] {
-  return read(...(noReplace ? ["--no-replace-objects"] : []), "merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), "HEAD", item(theirs));
+// `drivers`: the names of the configured drivers, for a read that needs only the paths. Each driver gets a command that ends at once, and its file then holds the bytes of `theirs`.
+// The attributes stay: `diff` changes the similarity of a rename (diffcore-delta.c `hash_chars`).
+export function stepAgainArgs(base: string | null, theirs: string, noReplace = false, drivers: readonly string[] = []): string[] {
+  const neutral = drivers.flatMap((name) => ["-c", `merge.${name}.driver=cat %B >%A`]);
+  return read(...(noReplace ? ["--no-replace-objects"] : []), ...neutral, "merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), "HEAD", item(theirs));
+}
+
+// git-config(1) `get --regexp`: the programs that a merge can run. The section and the variable are in lower case. Exit 1: no such key.
+export function mergeProgramsArgs(): string[] {
+  return read("config", "get", "--all", "--show-names", "-z", "--regexp", "^(merge\\.(.*\\.driver|renormalize)|filter\\..*\\.(clean|smudge|process))$");
+}
+
+// The merge bases that a merge without `--merge-base` takes.
+export function mergeBasesArgs(theirs: string): string[] {
+  return read("merge-base", "--all", "HEAD", item(theirs));
 }
 
 // The paths whose index entry differs from `tree`.

@@ -584,9 +584,16 @@ export function decidePull(input: PullInput): PullDecision {
 export const mergeFfEntry = <T extends ConfigValue>(config: readonly T[]): T | undefined => config.findLast((e) => e.key === "merge.ff" && (parseMaybeBool(e.value) >= 0 || e.value === "only"));
 
 // builtin/merge.c `cmd_merge`: `ours` and `subtree` make a real merge also with `--ff-only`, and `git merge-tree` always runs `ort`. `recursive` is `ort` since Git 2.50.
-// `mergeOptions`: the key `branch.<name>.mergeoptions`. The fast-forward options choose no strategy.
+// `mergeOptions`: the key `branch.<name>.mergeoptions`, with only options of the list below.
 export const mergesWithOrt = (config: readonly ConfigValue[], mergeOptions: string): boolean =>
-  config.every((e) => (e.key === "pull.twohead" ? e.value === "ort" || e.value === "recursive" : e.key !== mergeOptions || (e.value ?? "").split(" ").every((option) => ["--ff", "--no-ff", "--ff-only"].includes(option))));
+  config.every((e) => (e.key === "pull.twohead" ? e.value === "ort" || e.value === "recursive" : e.key !== mergeOptions || optionWords(e.value).every((option) => PATHLESS_OPTIONS.has(option))));
+
+// Contract `sync`, git-merge(1) of Git 2.55: these options change no strategy and no path.
+const PATHLESS_OPTIONS: ReadonlySet<string> = new Set(
+  "--ff --no-ff --ff-only --commit --no-commit --edit -e --no-edit --cleanup=strip --cleanup=whitespace --cleanup=verbatim --cleanup=scissors --cleanup=default --log --no-log --signoff --no-signoff --stat -n --no-stat --compact-summary --summary --no-summary --verify --no-verify --verify-signatures --no-verify-signatures --gpg-sign -S --no-gpg-sign --quiet -q --verbose -v --progress --no-progress --rerere-autoupdate --no-rerere-autoupdate".split(" "),
+);
+// alias.c `split_cmdline` splits at white space. It also removes quotes and backslashes, so a word that holds one is not in the list.
+export const optionWords = (value: string | null | undefined): string[] => (value ?? "").split(/[ \t\n\r]+/).filter((word) => word !== "");
 
 // Git finds a file with `core.ignoreCase`, so on a file system without case a tracked file answers for a path that differs only in ASCII case (name-hash.c `index_file_exists`). Such a path is no untracked file.
 // `stdout`: `ls-files -z -t --cached --others` of `entries` in any case. `?` marks an untracked file, which counts, as on a file system with case.

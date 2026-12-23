@@ -52,7 +52,6 @@ import { isObject } from "../lib/utils";
 import {
   chooseProfile,
   clampPanes,
-  commitViewProfile,
   dockBounds,
   historyFit,
   metrics,
@@ -2297,11 +2296,11 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   // The status area is an empty slot until T138, so it takes no rows here.
   const fit = { client, textScale, density: preferences.density, bandRows, statusArea: 0 };
   const [listHeading, setListHeading] = useState(0);
-  const remembered = { ...fit, fileBand: panes.fileBand ?? band.default, tray: panes.tray ?? tray.default };
-  const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined, conflicts: conflicted > 0, listHeading });
+  const remembered = { ...fit, tray: panes.tray ?? tray.default };
+  const clamped = clampPanes({ ...remembered, conflicts: conflicted > 0, listHeading });
   const history = historyFit({ ...fit, referencesShown });
   const content = workArea - reservedBandRows(bandRows) * m.bandRow;
-  const detailsBounds = dockBounds("details", { width: client.width, available: content, density: preferences.density, textScale });
+  const detailsBounds = dockBounds({ width: client.width, available: content, density: preferences.density, textScale });
   const resizable = profile !== "constrained";
   // Feature 004 plan.md D15: the commit workspace lives in the Commit view, so every History dock content takes the details height.
   const dockHeight = Math.min(Math.max(panes.detailsDock ?? detailsBounds.default, detailsBounds.min), detailsBounds.max);
@@ -2311,8 +2310,10 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const markers = environment !== null && hasMarkers(environment);
   // The work area scrolls only when the constrained pane minima do not fit, or below the recovery markers, which no floor reserves.
   const scrolls = markers || (view === "commit" ? clamped.scrolls === true : history.scrolls);
-  // The flexible row keeps its computed height only while the work area scrolls. Otherwise it absorbs a shortfall, so the fixed panes stay in view.
-  const flexible = `minmax(${scrolls ? clamped.comparison : 0}px, 1fr)`;
+  // The flexible row keeps a minimum height only while the work area scrolls. Otherwise it absorbs a shortfall, so the fixed panes stay in view.
+  // The recovery markers first take the spare height of the diff above its profile minimum. So the Commit button stays in view.
+  const diffMin = Math.min(clamped.comparison, profile === "wide" ? m.wideComparisonMin : profile === "narrow" ? m.narrowComparisonMin : m.reducedPaneMin);
+  const flexible = `minmax(${scrolls ? diffMin : 0}px, 1fr)`;
   const statusAreaMax = statusAreaHeight({ content: Number.POSITIVE_INFINITY, client, textScale, density: preferences.density, bandRows });
 
   // The states that block mutations (plan.md "Required visible states": Busy, State unknown, Conflicted/unfinished operation, Limited output).
@@ -2856,7 +2857,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     submodules: { reader: submoduleReader, work: submoduleWork, change: submoduleChange, current: submoduleCurrent, extra: extraRow, selectExtra: setExtraRow },
   };
   // Feature 004 plan.md D16 "Geometry": the Commit view holds the commit workspace without the references sidebar.
-  const commitProfile = commitViewProfile(profile, client.width);
+  // The narrow profile starts at 960 DIPs, so the lists always fit beside the diff there.
+  const commitProfile = profile === "constrained" ? "constrained" : "wide";
   const laneBounds = paneBounds("fileLane", { width: client.width, available: workArea, density: preferences.density, textScale });
   const lane = Math.min(Math.max(panes.fileLane, laneBounds.min), laneBounds.max);
   const trayHeight = clamped.tray;
@@ -2868,17 +2870,11 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           gridTemplateRows: `${flexible} ${m.splitter}px ${trayHeight}px`,
           gridTemplateAreas: '"lane laneSplit comparison" "lane laneSplit traySplit" "lane laneSplit tray"',
         }
-      : commitProfile === "narrow"
-        ? {
-            gridTemplateColumns: "minmax(0, 1fr)",
-            gridTemplateRows: `${bandHeight}px ${m.splitter}px ${flexible} ${m.splitter}px ${trayHeight}px`,
-            gridTemplateAreas: '"lane" "laneSplit" "comparison" "traySplit" "tray"',
-          }
-        : {
-            gridTemplateColumns: "minmax(0, 1fr)",
-            gridTemplateRows: `${bandHeight}px 0 ${flexible} 0 ${trayHeight}px`,
-            gridTemplateAreas: '"lane" "laneSplit" "comparison" "traySplit" "tray"',
-          };
+      : {
+          gridTemplateColumns: "minmax(0, 1fr)",
+          gridTemplateRows: `${bandHeight}px 0 ${flexible} 0 ${trayHeight}px`,
+          gridTemplateAreas: '"lane" "laneSplit" "comparison" "traySplit" "tray"',
+        };
 
   // plan.md "Status area": the status bar text is the live region, so a start shows there too.
   // Spec FR-048: the Commit view states the counts of a fully loaded status read.

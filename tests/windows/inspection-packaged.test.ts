@@ -779,7 +779,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           await settle(c);
           const read = await c.evaluate<Read>(READ);
           const m = metrics(read.density, read.scale);
-          const { fileBand } = clampPanes({ client: { width, height }, textScale: read.scale, density: read.density, bandRows: 1, statusArea: 0, fileBand: 0, tray: 0, listHeading: read.heading });
+          const { fileBand } = clampPanes({ client: { width, height }, textScale: read.scale, density: read.density, bandRows: 1, statusArea: 0, tray: 0, listHeading: read.heading });
           const want = read.scale === 1 ? 3 : Math.floor((fileBand! - 8 - m.button - Math.max(m.paneHeading, read.heading)) / m.row + 1e-3);
           console.log(`UX1_ROWS ${width}x${height}: ${js(read)} want=${want}`);
           checks[`${width}x${height}`] = { wholeRows: read.rows >= want, twoLines: read.field >= Math.floor(2 * read.line + 8) };

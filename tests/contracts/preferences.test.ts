@@ -10,15 +10,15 @@ printOrigin("../../src/frontend/state/preferences.ts", import.meta.dir);
 
 // plan.md "Compact token system" and "Chosen layout, sizes, and DPI": the wide file lane is 240 to 400 DIPs, 280 by default.
 // plan.md "References sidebar": the sidebar is 180 to 420 DIPs, 240 by default. Null keeps the layout default of a height pane.
-const PANES: Panes = { fileLane: 280, sidebar: 240, fileBand: null, tray: null, commitDock: null, detailsDock: null };
+const PANES: Panes = { fileLane: 280, sidebar: 240, fileBand: null, tray: null, detailsDock: null };
 // Feature 016 data-model §2: Show all whitespace, 3 context lines, Show entire file off, Word diff off.
 const DIFF: Preferences["diffView"] = { whitespace: "all", context: 3, entireFile: false, words: false };
 const DEFAULTS: Preferences = { theme: "system", darkPalette: "graphite", density: "compact", panes: PANES, keyHintsOpen: true, diffView: DIFF };
 // The stored bounds over both densities and the contract text scales 1 to 2.25. Heights have no plan.md DIP maximum.
-const STORED: Panes = { fileLane: 333, sidebar: 300, fileBand: 150, tray: 200, commitDock: 500, detailsDock: 240 };
-const BELOW: Panes = { fileLane: 239, sidebar: 179, fileBand: 101, tray: 143, commitDock: 423, detailsDock: 57 };
-const LOWEST: Panes = { fileLane: 240, sidebar: 180, fileBand: 102, tray: 144, commitDock: 424, detailsDock: 58 };
-const ABOVE: Partial<Panes> = { fileLane: 401, sidebar: 421, fileBand: 219 };
+const STORED: Panes = { fileLane: 333, sidebar: 300, fileBand: 150, tray: 200, detailsDock: 240 };
+const BELOW: Panes = { fileLane: 239, sidebar: 179, fileBand: 101, tray: 143, detailsDock: 57 };
+const LOWEST: Panes = { fileLane: 240, sidebar: 180, fileBand: 102, tray: 144, detailsDock: 58 };
+const ABOVE: Partial<Panes> = { fileLane: 401, sidebar: 421, fileBand: 308 };
 
 class MemoryStorage {
   readonly items = new Map<string, string>();
@@ -105,6 +105,8 @@ describe("preferences", () => {
   test("each remembered pane size survives a reload", () => {
     expect(readPreferences(stored({ panes: STORED })).panes).toEqual(STORED);
     expect(readPreferences(stored({ panes: LOWEST })).panes).toEqual(LOWEST);
+    // T442: the grown file band minimum of comfortable density at 225% text.
+    expect(readPreferences(stored({ panes: { ...STORED, fileBand: 307 } })).panes.fileBand).toBe(307);
     for (const key of Object.keys(STORED) as (keyof Panes)[]) {
       const panes = { ...PANES, [key]: STORED[key] };
       expect(readPreferences(stored({ panes })).panes).toEqual(panes);
@@ -122,6 +124,12 @@ describe("preferences", () => {
         expect(readPreferences(storage).panes).toEqual({ ...STORED, [key]: PANES[key] });
       }
     }
+  });
+
+  test("a 0.1.8 profile with the removed commit dock height keeps every other pane size", () => {
+    const storage = new MemoryStorage();
+    storage.setItem("arbareto.preferences.v1", JSON.stringify({ ...DEFAULTS, panes: { ...STORED, commitDock: 500 } }));
+    expect(readPreferences(storage).panes).toEqual(STORED);
   });
 
   test("Reset pane sizes stores every default", () => {

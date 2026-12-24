@@ -16,7 +16,7 @@ import { GIT } from "../git/git-binary";
 import { gitExit } from "../git/history-diff-fixtures";
 import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import type { JobAccounting } from "../git/win32";
-import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, selectGit, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { markParts, marksShown, movedTwins, otherRepo, replyMarks, sameMarks } from "./submodule-tree-fixture";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
@@ -168,7 +168,7 @@ describe.skipIf(process.platform !== "win32")("T154 packaged Update submodules s
   async function session(label: string, repo: string): Promise<Session> {
     const { app, port } = launch(label);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await uia(app.pid, "Use this Git", undefined, invoke);
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     await pickFolder(app.pid, repo);

@@ -15,7 +15,7 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -243,7 +243,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await uia(app.pid, "Use this Git", undefined, invoke);

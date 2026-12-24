@@ -15,7 +15,7 @@ import { fixtureGitPath, GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, heapAfterGc, heapByConstructor, keyEvents, MOD, watchIpc, type Cdp, type HeapUsage, type IpcLog, type KeyEvent } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, powershellJson, processRecords, readAppFolder, START_WAIT_MS, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, powershellJson, processRecords, readAppFolder, selectGit, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
 import { KINDS, median, mib, splitText, type Kind, type Sample } from "./perf-memory";
 import { close, ControlType, findWithin, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
@@ -402,7 +402,7 @@ export function packaged() {
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke, START_WAIT_MS);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = network ? await watchIpc(c, undefined, NETWORK_BUFFERS) : null;

@@ -15,7 +15,7 @@ import { fixtureDir, fixturePath, FIXTURE_ROOT, useFixtureRoot } from "../git/fi
 import { buildF02 } from "../git/fixtures";
 import { GIT } from "../git/git-binary";
 import { connectPage, freePort, MOD, showReferences, type Cdp } from "./cdp";
-import { appEnv, findInstalledApp, HOOK_LIMIT_MS, processRecords, startInstalledApp, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, processRecords, selectGit, startInstalledApp, type OwnedProcess } from "./installed-app";
 import { close, ControlType, expand, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "../git/fixtures.ts", "../git/fixture-root.ts", "../../src/frontend/keyboard/shortcuts.ts", "../../src/frontend/keyboard/shortcut-list.ts"]) printOrigin(helper, import.meta.dir);
@@ -91,7 +91,7 @@ describe.skipIf(process.platform !== "win32")("T124 packaged keys through CDP", 
     console.log(`STARTED ${TASK}: ${app.pid} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     const pid = app.pid;
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(pid);
     await uia(pid, "Use this Git", undefined, invoke);
     await uia(pid, OPEN_FOLDER, undefined, invoke);
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.

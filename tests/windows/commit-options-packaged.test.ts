@@ -14,7 +14,7 @@ import { FIXED_IDENTITY, fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } fr
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, keyEvents, MOD, type Cdp } from "./cdp";
-import { appEnv, COMMIT_VIEW, findInstalledApp, HOOK_LIMIT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, findInstalledApp, HOOK_LIMIT_MS, processRecords, readAppFolder, selectGit, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
 import { close, ControlType, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
@@ -134,7 +134,7 @@ describe.skipIf(process.platform !== "win32")("020 T040 packaged commit options"
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await uia(app.pid, "Use this Git", undefined, invoke);

@@ -97,7 +97,7 @@ export function appendGlobal(env: AppEnv, text: string): void {
 
 // Git Credential Manager of the Git installation under test: `<prefix>/bin` beside the exec path `<prefix>/libexec/git-core`. Null: the capability `gcm` is absent.
 export function gcmPath(git: string): string | null {
-  const proc = Bun.spawnSync([git, "--exec-path"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawnSync([git, "--exec-path"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
   if (proc.exitCode !== 0) return null;
   const exe = resolve(proc.stdout.toString().trim(), "..", "..", "bin", "git-credential-manager.exe");
   return existsSync(exe) ? exe : null;

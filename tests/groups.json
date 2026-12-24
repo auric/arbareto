@@ -50,6 +50,7 @@
     "tests/git/tree-memory.test.ts": "measures the heap of 100 readTree calls of a 100,000-entry root",
     "tests/git/workbench-facts.test.ts": "builds or reads the 100,000-file untracked fixture",
     "tests/wsl/autofetch.test.ts": "WSL background fetch in the distro",
+    "tests/wsl/bisect-wsl.test.ts": "WSL bisect in the distro",
     "tests/wsl/commit-actions-wsl.test.ts": "WSL commit actions in the distro",
     "tests/wsl/commit-options-wsl.test.ts": "WSL commit options in the distro",
     "tests/wsl/file-tools-facts.test.ts": "runs Git fact cases inside the distro",

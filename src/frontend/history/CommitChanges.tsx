@@ -26,7 +26,8 @@ import { DiffToolbar, viewBlocks, VIEW_TEXT, WhitespaceOnly } from "../changes/D
 import { WordRows } from "../changes/WordRows";
 import { SubmodulePreview, useSubmoduleChange, type ChangeRead, type SubmoduleReader } from "../changes/SubmodulePreview";
 import { markIds } from "../changes/file-tree";
-import { changeRows, decodePatch, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
+import { changeRows, decodePatch, firstChange, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
+import { useLineKeeper } from "../changes/line-keeper";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS, REVERT_UNAVAILABLE } from "../changes/revert-text";
@@ -1364,6 +1365,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
     return blameLineOf(body, { words: result?.words, rows: patch === null ? null : patchRows(patch).rows, range, hunk: at, old: entry?.status === "deleted", starts: hunks?.patch === patch ? hunks.list : [] });
   }
   useImperativeHandle(readingLine, () => blameAt);
+  const keeper = useLineKeeper(file === null ? null : `${file.changesId}:${file.fileId}`, () => (at === null || patch === null ? null : firstChange(patchRows(patch).rows, at)));
   const loaded = file?.state === "loaded" ? file.result : null;
   /** Spec FR-032 and FR-062: the reason that blocks every hunk and line action of this file, or null. */
   function linesBlock(action: LinesAction): string | null {
@@ -1449,7 +1451,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
         {file.result.whitespaceOnly === true ? <WhitespaceOnly /> : null}
         {file.result.patch === null ? null : file.result.words !== undefined ? (
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
-            <WordRows words={file.result.words} />
+            <WordRows words={file.result.words} keeper={keeper} />
           </div>
         ) : patch === null ? (
           <p className="p-2">{failureText("The diff", "DISPLAY_MAPPING_FAILED")}</p>
@@ -1457,10 +1459,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
             <Suspense fallback={<p className="p-2 text-muted-text">{READING_DIFF}</p>}>
               {lineActions === undefined ? (
-                <PatchView patch={patch} selected={null} anchor={anchor} />
+                <PatchView patch={patch} selected={null} anchor={anchor} keeper={keeper} />
               ) : (
                 // Plan D10: the stepped hunk is the selected hunk of R and S.
-                <PatchView patch={patch} selected={anchor} anchor={anchor} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
+                <PatchView patch={patch} selected={anchor} anchor={anchor} keeper={keeper} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
               )}
             </Suspense>
           </div>

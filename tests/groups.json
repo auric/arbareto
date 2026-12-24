@@ -123,6 +123,7 @@
     "tests/contracts/commit-tree-tab.test.tsx",
     "tests/contracts/compare-contract.test.ts",
     "tests/contracts/compare-dom.test.tsx",
+    "tests/contracts/diff-line-keep.test.tsx",
     "tests/contracts/diff-toolbar-dom.test.tsx",
     "tests/contracts/patch-pool-ready.test.tsx",
     "tests/contracts/comparison-view.test.tsx",

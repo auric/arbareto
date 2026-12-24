@@ -137,12 +137,15 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options s
   type World = { repo: string; c1: string };
   let builds = 0;
   // p0 adds w.txt with 20 lines. c1 changes the text of line 5 and only the inner whitespace of line 14. Lines 6 to 13 stay, so 3 context lines give two hunks and 4 give one.
-  function build(name: string): World {
+  const SMALL = (edit: boolean) => Array.from({ length: 20 }, (_, i) => (edit && i + 1 === 5 ? "LINE 5" : edit && i + 1 === 14 ? "line  14" : `line ${i + 1}`));
+  // T043: 1,000 lines. c1 changes each 40th line, so 3 context lines give 25 hunks.
+  const LONG = (edit: boolean) => Array.from({ length: 1000 }, (_, i) => (edit && (i + 1) % 40 === 0 ? `LINE ${i + 1}` : `line ${i + 1}`));
+  function build(name: string, lines = SMALL): World {
     const repo = join(fixtureDir(`${name}-${++builds}`), "repo");
     mkdirSync(repo, { recursive: true });
     g(repo, ["init", "-q", "-b", "main"]);
     for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"]] as const) g(repo, ["config", key, value]);
-    const text = (edit: boolean) => Array.from({ length: 20 }, (_, i) => (edit && i + 1 === 5 ? "LINE 5" : edit && i + 1 === 14 ? "line  14" : `line ${i + 1}`)).join("\n") + "\n";
+    const text = (edit: boolean) => `${lines(edit).join("\n")}\n`;
     let day = 0;
     const commit = (edit: boolean, message: string) => {
       writeFileSync(join(repo, "w.txt"), text(edit));
@@ -270,5 +273,57 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options s
       }
     },
     caseTimeout(40),
+  );
+
+  // T043, plan.md D4. This case has never run. It needs a packaged build that holds T043.
+  // Control mutation: `src/frontend/changes/line-keeper.ts` `enter` returns null. The case must turn red.
+  test.skipIf(reason !== null)(
+    "D4: the first changed line of the selected hunk keeps its place over More, Show entire file, and Word diff in a long diff; the diff shows no other rows between, and the History list and the window do not scroll",
+    async () => {
+      const LINE = 480;
+      const PLACE = 40;
+      // The place comes back after a write of `scrollTop`, which WebView2 rounds to device pixels.
+      const near = (v: number | null) => v !== null && Math.abs(v - PLACE) <= 2;
+      const BOX = `document.querySelector('[data-section=historyDiff] [data-slot=diff-body] .overflow-auto')`;
+      const LINES = `[...(${BOX}?.querySelectorAll('*') ?? [])].map((e) => e.shadowRoot).find((r) => r?.querySelector('[data-line-type]'))`;
+      const ROW = `(${LINES}?.querySelector('[data-line="${LINE}"][data-line-type="change-deletion"]') ?? [...(${BOX}?.querySelectorAll('[data-slot=word-row]') ?? [])].find((e) => e.textContent.includes('LINE') && e.textContent.includes('${LINE}')) ?? null)`;
+      const TOP = `(() => { const row = ${ROW}; return row === null ? null : row.getBoundingClientRect().top - ${BOX}.getBoundingClientRect().top; })()`;
+      const w = build("keep-line", LONG);
+      expect(oracle(w.repo, w.c1, ["-U3"]).hunks).toBe(25);
+      const s = await session("keep-line", w);
+      try {
+        await focusOn(s.c, historyList, "the History list");
+        await press(s.c, "Home");
+        for (let i = 0; i < 4 && (await s.c.evaluate<string | null>(selectedRow)) !== w.c1; i++) await press(s.c, "ArrowDown");
+        await until<string | null>(s.c, "the selected c1", selectedRow, (v) => v === w.c1);
+        await until<string | null>(s.c, "25 hunks", HUNK_TEXT, (v) => v === hunks(25), ACTION_WAIT_MS);
+        const next = `[...document.querySelectorAll('[data-section=historyDiff] [data-slot=diff-header] button')].find((b) => b.getAttribute('aria-label') === 'Next hunk')`;
+        await until<boolean>(s.c, "the Next hunk button", `!!(${next})`, (v) => v);
+        for (let i = 0; i < LINE / 40; i++) await s.c.evaluate(`(${next}).click(); true`);
+        // Pierre renders only the rows near the viewport, so the page scrolls down until the row stands.
+        await until<boolean>(s.c, `the row of line ${LINE}`, `(() => { if (${ROW} !== null) return true; if (${BOX}) ${BOX}.scrollTop += 200; return false; })()`, (v) => v, ACTION_WAIT_MS);
+        await until<number | null>(s.c, "the place of the row", `(() => { const top = ${TOP}; if (top !== null && Math.abs(top - ${PLACE}) > 1) ${BOX}.scrollTop += top - ${PLACE}; return top; })()`, near);
+        const still = `({ list: ${historyList}.scrollTop, x: window.scrollX, y: window.scrollY })`;
+        const before = await s.c.evaluate<unknown>(still);
+        // One sample per frame, at most 1,200: the place of the row while the region shows rows.
+        const SAMPLE = `(() => { const id = (window.__t043 = (window.__t043 ?? 0) + 1); const out = (window.__t043Out = []); const step = () => { if (window.__t043 !== id || out.length >= 1200) return; const box = ${BOX}; out.push(box && (${LINES} || box.querySelector('[data-slot=word-row]')) ? { top: ${TOP}, scroll: box.scrollTop } : null); requestAnimationFrame(step); }; requestAnimationFrame(step); return true; })()`;
+        // Item 2 is More, 3 is Show entire file, and 4 is Word diff. The word step runs without the entire file: its rows have no line numbers.
+        for (const [what, index, options] of [["4 context lines", 2, ["-U4"]], ["the entire file", 3, ["-U20000"]], ["4 context lines again", 3, ["-U4"]], ["the word diff", 4, null], ["no word diff", 4, ["-U4"]]] as const) {
+          await s.c.evaluate(SAMPLE);
+          await s.c.evaluate(`(${item(index)}).click(); true`);
+          if (options === null) await until<boolean>(s.c, what, `!!${BOX}?.querySelector('[data-slot=word-row]')`, (v) => v, ACTION_WAIT_MS);
+          else await until<string | null>(s.c, what, HUNK_TEXT, (v) => v === hunks(oracle(w.repo, w.c1, [...options]).hunks), ACTION_WAIT_MS);
+          await until<number | null>(s.c, `the place of the row with ${what}`, TOP, near, ACTION_WAIT_MS);
+          const samples = await s.c.evaluate<({ top: number | null; scroll: number } | null)[]>("(window.__t043 = 0, window.__t043Out)");
+          console.log(`KEEP ${TASK}: ${what}: ${js(samples.filter((x, i) => js(x) !== js(samples[i - 1])))}`);
+          expect(samples.length).toBeGreaterThan(0);
+          expect(samples.filter((x) => x !== null && !near(x.top))).toEqual([]);
+          expect(await s.c.evaluate<unknown>(still)).toEqual(before);
+        }
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(60),
   );
 });

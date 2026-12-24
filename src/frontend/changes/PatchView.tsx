@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { DEFAULT_VIRTUAL_FILE_METRICS, setLanguageOverride, type DiffLineAnnotation, type Hunk, type SelectedLineRange } from "@pierre/diffs";
+import { DEFAULT_VIRTUAL_FILE_METRICS, setLanguageOverride, type DiffLineAnnotation, type Hunk, type SelectedLineRange, type VirtualizedFileDiff } from "@pierre/diffs";
 import { FileDiff, Virtualizer, useWorkerPool } from "@pierre/diffs/react";
-import { use, useMemo, useRef, type ReactNode } from "react";
+import { use, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { diffLanguage } from "../highlight/language";
 import { useDiffLine } from "../layout/fonts";
-import { singularPatch } from "./hunk-mapping";
+import { patchRows, rowOf, singularPatch, type LinePoint } from "./hunk-mapping";
 import { DIFF_THEME } from "../highlight/set";
+import { scrollLineTo, topInBox, type LineKeeper, type LinePlace } from "./line-keeper";
 import { PATCH_CSS } from "./patch-css";
 import PatchPool from "./PatchPool";
 import { useDiffThemeType } from "./theme-type";
@@ -25,7 +26,68 @@ export type PatchViewProps = {
   onLines?(range: SelectedLineRange | null): void;
   /** Spec FR-037: the Stage hunk or Unstage hunk button of the hunk with this index. */
   hunkAction?(index: number): ReactNode;
+  /** Feature 016 plan.md D4: keeps a line in view over a change of the view options. */
+  keeper?: LineKeeper;
 };
+
+/** The rendered row of a line. `known`: a hunk of the patch holds the line. Pierre 1.5.1 renders the rows in a shadow root, and only the rows near the viewport. */
+function renderedRow(host: HTMLElement, patch: string, { lineNumber, side }: LinePoint): { known: boolean; element: HTMLElement | null } {
+  const { rows } = patchRows(patch);
+  const row = rows[rowOf(rows, lineNumber, side)];
+  if (row === undefined) return { known: false, element: null };
+  // `data-line` is the old number only on a `change-deletion` row.
+  const line = row.type === "-" ? `[data-line="${row.old}"][data-line-type="change-deletion"]` : `[data-line="${row.new}"]:not([data-line-type="change-deletion"])`;
+  return { known: true, element: host.shadowRoot?.querySelector<HTMLElement>(line) ?? null };
+}
+const boxOf = (host: HTMLElement) => host.closest<HTMLElement>(".overflow-auto")!;
+
+/** Puts the kept line back after Pierre renders, and gives the line of this diff back when the view goes away. */
+function useKeptLine(patch: string, keeper: LineKeeper | undefined) {
+  const latest = useRef({ patch, keeper });
+  const host = useRef<HTMLElement | null>(null);
+  // `undefined`: the diff did not render yet. Null: no line waits for its place. `written` is the scroll offset after the last own write.
+  const place = useRef<(LinePlace & { written: number }) | null | undefined>(undefined);
+  const mounted = useRef(false);
+  const putBack = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    latest.current = { patch, keeper };
+  });
+  useLayoutEffect(() => {
+    mounted.current = true;
+    // Pierre queued its first render at the new offset in this commit, so this frame callback runs after it and before the paint.
+    const frame = requestAnimationFrame(() => putBack.current());
+    return () => {
+      cancelAnimationFrame(frame);
+      latest.current.keeper?.leave((point) => {
+        if (place.current) return place.current.top;
+        return host.current === null ? null : topInBox(boxOf(host.current), renderedRow(host.current, latest.current.patch, point).element);
+      });
+    };
+  }, []);
+  return function afterRender(node: HTMLElement, linePosition: (point: LinePoint) => { top: number; height: number } | undefined) {
+    host.current = node;
+    putBack.current = () => afterRender(node, linePosition);
+    const box = boxOf(node);
+    if (place.current === undefined) {
+      const to = keeper?.enter() ?? null;
+      place.current = to === null ? null : { ...to, written: box.scrollTop };
+    }
+    const to = place.current;
+    if (to === null) return;
+    const { known, element } = renderedRow(node, patch, to.point);
+    const estimate = element === null && known ? linePosition(to.point) : undefined;
+    // Another scroll offset than the written one: the user scrolled, so the line stays where it is.
+    if (box.scrollTop !== to.written || (element === null && estimate === undefined)) {
+      place.current = null;
+      return;
+    }
+    const { top, height } = element?.getBoundingClientRect() ?? { top: node.getBoundingClientRect().top + estimate!.top, height: estimate!.height };
+    scrollLineTo(box, top, height, to.top);
+    to.written = box.scrollTop;
+    // Pierre estimates the height of a row until it renders it. A row that stands after the commit phase gives the real place.
+    if (element !== null && mounted.current) place.current = null;
+  };
+}
 
 /** The first and last unified row of a hunk. A change block lists its deletions before its additions. */
 function hunkRange(h: Hunk): SelectedLineRange {
@@ -57,7 +119,7 @@ function PoolReady({ children }: { children: ReactNode }) {
 
 type Mark = "selected" | "anchor" | { hunk: number; selected: boolean };
 
-export default function PatchView({ patch, selected, anchor = null, lines = null, onLines, hunkAction }: PatchViewProps) {
+export default function PatchView({ patch, selected, anchor = null, lines = null, onLines, hunkAction, keeper }: PatchViewProps) {
   // FileDiff takes the parsed file, so the language override can apply.
   const fileDiff = useMemo(() => {
     const file = singularPatch(patch);
@@ -66,6 +128,7 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
   }, [patch]);
   const themeType = useDiffThemeType();
   const lineHeight = useDiffLine();
+  const keepLine = useKeptLine(patch, keeper);
   const range = selected ? hunkRange(selected) : null;
   // Each hunk start carries its hunk button. The selected hunk adds its label there.
   const annotations: DiffLineAnnotation<Mark>[] =
@@ -122,6 +185,10 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
               enableLineSelection: onLines !== undefined,
               controlledSelection: true,
               onLineSelectionEnd: (next) => onLines?.(next),
+              onPostRender: (node, instance, phase) => {
+                // The `Virtualizer` above makes each instance a `VirtualizedFileDiff`.
+                if (phase !== "unmount") keepLine(node, ({ lineNumber, side }) => (instance as VirtualizedFileDiff<Mark>).getLinePosition(lineNumber, side));
+              },
             }}
           />
         </Virtualizer>

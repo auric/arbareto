@@ -14,7 +14,8 @@ import { isEditable, scopedAction } from "../keyboard/shortcuts";
 import { readingLine } from "../history/reading-line";
 import { DiffToolbar, viewBlocks, WhitespaceOnly } from "./DiffToolbar";
 import { WordRows } from "./WordRows";
-import { decodePatch, mapHunks, patchRows, stepRange, type HunkMapping, type LineRange, type Patch } from "./hunk-mapping";
+import { decodePatch, firstChange, mapHunks, patchRows, stepRange, type HunkMapping, type LineRange, type Patch } from "./hunk-mapping";
+import { useLineKeeper, type LineKeeper } from "./line-keeper";
 
 // plan.md "Long text" (comparison heading), "Required visible states", and "Selection, scroll, and stored context".
 
@@ -157,10 +158,11 @@ type DiffProps = {
   hunkAction?(index: number): ReactNode;
   /** S, U, Shift+Up, and Shift+Down of the diff body. */
   onKeyDown(event: KeyboardEvent<HTMLDivElement>): void;
+  keeper: LineKeeper;
 };
 
 /** A supported, complete comparison: the mapped diff, or `DISPLAY_MAPPING_FAILED` with every hunk action disabled. */
-function Diff({ mapped, view, selectedHunk, onRefresh, reset, lines, onLines, hunkAction, onKeyDown }: DiffProps) {
+function Diff({ mapped, view, selectedHunk, onRefresh, reset, lines, onLines, hunkAction, onKeyDown, keeper }: DiffProps) {
   if (mapped === null || !mapped.mapping.ok) return <ErrorState code="DISPLAY_MAPPING_FAILED" result={undefined} onRefresh={onRefresh} />;
   const { patch, mapping } = mapped;
   const index = selectedHunk === null ? -1 : mapping.hunkIds.indexOf(selectedHunk);
@@ -183,6 +185,7 @@ function Diff({ mapped, view, selectedHunk, onRefresh, reset, lines, onLines, hu
             lines={lines}
             onLines={onLines}
             hunkAction={hunkAction}
+            keeper={keeper}
           />
         </Suspense>
       </div>
@@ -204,7 +207,7 @@ function Body({ result, ...diff }: { result: ReadComparisonResult } & DiffProps)
     if (showsDiff(result) && result.words !== undefined)
       return (
         <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={diff.onKeyDown}>
-          <WordRows words={result.words} />
+          <WordRows words={result.words} keeper={diff.keeper} />
         </div>
       );
     if (showsDiff(result)) return <Diff {...diff} />;
@@ -265,6 +268,10 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLin
   const action = useRef<LineState["action"]["current"]>(null);
   const revert = useRef<LineState["revert"]["current"]>(null);
   const lineState: LineState = { range, patch: rows, clear: () => onLines(null), action, revert };
+  const keeper = useLineKeeper(entry === null ? null : `${entry.category}:${entry.pathBytes}`, () => {
+    const hunk = selectedHunk === null || mapped === null || !mapped.mapping.ok ? -1 : mapped.mapping.hunkIds.indexOf(selectedHunk);
+    return rows === null ? null : firstChange(rows.rows, hunk);
+  });
   const region = useRef<HTMLDivElement>(null);
   useImperativeHandle(blameLineRef, () => () => {
     // Blame shows HEAD. The old side of an unstaged diff is the index, which equals HEAD only without a staged change (porcelain v2 X is `.`).
@@ -328,6 +335,7 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLin
           lines={range}
           onLines={viewBlocked ? undefined : onLines}
           onKeyDown={onKeyDown}
+          keeper={keeper}
           hunkAction={hunkAction === undefined || !("comparisonId" in result) ? undefined : (index) => (
             <span data-hunk-index={index} className="contents">
               {hunkAction(result as Comparison, false, index, lineState)}

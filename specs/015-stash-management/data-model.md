@@ -82,9 +82,9 @@ The service never stores the carried field with the token. Step 2 observes the r
 | Action | Bound (checked again at the run) | Plan (shown in the confirmation) |
 |---|---|---|
 | `stash-push` | {stash: `refs/stash` value P, digest of the status bytes, ignoredReplaced} | {submodules, ignoredReplaced} |
-| `stash-apply`, `stash-pop` | {oid, restoreIndex, digest, ignoredReplaced} | {selector, message, localChanges, ignoredReplaced?} |
+| `stash-apply`, `stash-pop` | {oid, restoreIndex, digest, ignoredReplaced} | {selector, message, localChanges, ignoredReplaced?, laterUnchecked?} |
 | `stash-drop` | {oid} | {selector, message} |
-| `stash-branch` | {oid, start, digest, ignoredReplaced} | {selector, message, start, ignoredReplaced?} |
+| `stash-branch` | {oid, start, digest, ignoredReplaced} | {selector, message, start, ignoredReplaced?, laterUnchecked?} |
 
 A position is never part of a bound or a plan (plan D2). The run reads the list again before a removal (plan D8).
 
@@ -102,12 +102,14 @@ Plan field types (tasks T075 and T076). Each plan is a strict object, as every r
 | | `message` | string | `StashEntry.message` (§1). The entry line reads it. |
 | | `localChanges` | boolean | Plan D6 step 7 status bytes: true when a record is not a `?` record (`parseWorktreeStatus`, `tracked` above 0). Plan D7 reads the same records for `local-changes`. Only the popover information line reads it (plan D6 step 6). |
 | | `ignoredReplaced` | Count above 0, optional | Plan D6 step 9: the ignored files that Git replaces with files of the entry. Absent: none. The bound always holds the number and a digest of the paths, so another file gives `STALE_REVIEW`. The same holds for `stash-push` and `stash-branch`. |
+| | `laterUnchecked` | `true`, optional | Plan D6 step 9: Git can replace files that the count does not hold. Absent: the check is complete. The popover shows the 017 G60 sentence. |
 | `stash-drop` | `selector` | string, at least 1 character | `StashEntry.selector` (§1). |
 | | `message` | string | `StashEntry.message` (§1). |
 | `stash-branch` | `selector` | string, at least 1 character | As Apply. |
 | | `message` | string | As Apply. |
 | | `start` | ObjectId | Parent 1, H (plan D7). The information line and the outcome read it. Pattern: 004 `CreateBranchPlan.start`. |
 | | `ignoredReplaced` | Count above 0, optional | As Apply. The candidates also hold the paths of the checkout. |
+| | `laterUnchecked` | `true`, optional | Plan D6 step 9: Git can replace files that the count does not hold. Absent: the check is complete. The popover shows the 017 G60 sentence. |
 
 The `nothing-to-stash` refusal carries the push plan, as the `worktree-remove` refusal carries its plan (`envelope.ts:1915-1916`; O-20). So the panel note of FR-037 shows for a gitlink-only tree. In that plan `ignoredReplaced` is 0: Git stops before its reset when it finds no change to save (`builtin/stash.c` `do_push_stash`, source read; task T040 tests it).
 

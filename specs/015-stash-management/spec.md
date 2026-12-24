@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft
+**Status**: Shipped in 0.1.6; open verification tasks in tasks.md (status updated 2026-12-24)
 
 **Input**: User description (2026-12-03): stash management as feature 015. Create, list, show, apply, pop, drop, and branch from a stash entry. Git Extensions offers most of these actions. Inputs: the gap analysis of 2026-12-02, brief section "A. Stash management" (local scratch), the Git Extensions comparison rows for stash (local scratch), and `docs/project-brief.md`.
 

@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 020 T039: the commit options through the distro Git (spec User Story 7). `Local: WSL`, alone.
+// The oracle is the distro Git's own `commit` on a `cp -a` copy. The Windows files hold the bounds and the refused forms.
+// `readCommitTemplate` has no read route for a WSL template file (research.md, R7 on WSL), so only its answers without a file are here.
+// Controls: drop `--signoff` and the author from the arguments of the commit, and give `--fixup` the target `HEAD`.
+// Accept each fixup target in commit-review.ts, and load each template scope in commit-options.ts.
+
+import { describe, expect } from "bun:test";
+import { printOrigin } from "../origin";
+import { AUTHOR, commit, printOrigins, read, review, reviewOk } from "../git/commit-options-harness";
+import { outcome, readOk, SUCCEEDED } from "../git/hunk-harness";
+import { fc, gitOut, gitRun, importStream, type GitHost } from "../git/remote-fixtures";
+import { ANY_EXIT, sendSync } from "../git/sync-harness";
+import { hostOf, open, request, RESPONSE_MS, useWorkbenchWsl, W, withWsl } from "./workbench-wsl-harness";
+import type { WslHost } from "./wsl-host";
+
+printOrigins();
+printOrigin("./commit-options-wsl.test.ts", import.meta.dir);
+useWorkbenchWsl();
+
+const VALUE = `${AUTHOR.name} <${AUTHOR.email}>`;
+
+let builds = 0;
+// `base`, then `second`, then one staged change. `other` holds a commit that `main` does not hold.
+function build(w: WslHost): { h: GitHost; repo: string; git: (...args: string[]) => string } {
+  const h = hostOf(w);
+  const repo = `${h.root}/t039-${++builds}`;
+  gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
+  importStream(h, repo, [
+    fc({ mark: 1, message: "base\n", files: { "a.txt": "one\n" } }),
+    fc({ mark: 2, message: "second subject\n\nsecond body\n", from: 1, files: { "a.txt": "two\n" } }),
+    fc({ mark: 3, ref: "refs/heads/other", message: "other\n", from: 1, files: { "b.txt": "b\n" } }),
+  ]);
+  gitRun(h, repo, ["reset", "-q", "--hard", "main"]);
+  h.write(`${repo}/a.txt`, "three\n");
+  gitRun(h, repo, ["add", "--", "a.txt"]);
+  return { h, repo, git: (...args) => gitOut(h, repo, args).trim() };
+}
+// The times differ per run.
+const facts = (h: GitHost, repo: string, rev = "HEAD") => gitOut(h, repo, ["log", "-1", "--format=%T%n%P%n%an <%ae>%n%cn <%ce>%n%B", rev, "--"]);
+
+const CASES: Record<string, { options: (target: string) => object; message: string; own: (target: string) => string[] }> = {
+  "sign-off": { options: () => ({ signoff: true }), message: "Subject\n\nBody\n", own: () => ["--file=-", "--signoff"] },
+  "another author": { options: () => ({ author: AUTHOR }), message: "Subject\n", own: () => ["--file=-", `--author=${VALUE}`] },
+  "a fixup": { options: (oid) => ({ fixup: { kind: "fixup", oid } }), message: "", own: (oid) => ["--no-edit", `--fixup=${oid}`] },
+  "a squash with sign-off and author": {
+    options: (oid) => ({ signoff: true, author: AUTHOR, fixup: { kind: "squash", oid } }),
+    message: "extra text\n",
+    own: (oid) => [`--squash=${oid}`, "--file=-", "--signoff", `--author=${VALUE}`],
+  },
+};
+
+describe("020 T039 commit options in the distro", () => {
+  for (const [name, c] of Object.entries(CASES)) {
+    W(`a commit with ${name} equals the distro Git's own commit on a copy`, async (w) => {
+      const { h, repo, git } = build(w);
+      const oracle = `${repo}-oracle`;
+      h.copy(repo, oracle);
+      gitRun(h, oracle, ["update-index", "-q", "--refresh"], { allowExit: ANY_EXIT });
+      const target = git("rev-parse", "HEAD~1");
+      await withWsl(w, `t039-${builds}`, async (s) => {
+        const { repositoryId } = await open(s, w, repo);
+        const payload = { options: c.options(target) };
+        expect(outcome(await commit(s, repositoryId, await reviewOk(s, repositoryId, payload), c.message, payload))).toEqual(SUCCEEDED);
+      });
+      gitRun(h, oracle, ["commit", "-q", ...c.own(target)], { input: Buffer.from(c.message) });
+      expect(facts(h, repo)).toBe(facts(h, oracle));
+      expect(git("rev-list", "--count", "HEAD")).toBe("3");
+    });
+  }
+
+  W("a fixup target outside HEAD refuses with FIXUP_NOT_CONTAINED, and the earlier messages are the own messages of the distro Git's log", async (w) => {
+    const { h, repo, git } = build(w);
+    for (const args of [["--author", VALUE, "-m", "another author"], ["-m", "second subject", "-m", "second body"]]) git("commit", "-q", "--allow-empty", ...args);
+    h.write(`${repo}/a.txt`, "four\n");
+    git("add", "--", "a.txt");
+    await withWsl(w, `t039-${builds}`, async (s) => {
+      const { repositoryId } = await open(s, w, repo);
+      for (const [rev, contained] of [["HEAD~1", true], ["other", false]] as const) {
+        const oid = git("rev-parse", rev);
+        const { generation } = await readOk(s, repositoryId);
+        const found = await read<{ contained: boolean }>(s, "readFixupTarget", repositoryId, generation, { oid });
+        expect({ rev, result: found.result }).toEqual({ rev, result: { contained } });
+        const asked = await review(s, repositoryId, { options: { fixup: { kind: "fixup", oid } } });
+        expect({ rev, ...outcome(asked.response) }).toEqual({ rev, ...(contained ? SUCCEEDED : { state: "failed", code: "FIXUP_NOT_CONTAINED" }) });
+      }
+      const email = git("config", "user.email");
+      const own = gitOut(h, repo, ["log", "-z", "--format=%H%x00%ae%x00%B", "HEAD", "--"]).split("\0");
+      const entries: { oid: string; text: string }[] = [];
+      for (let i = 0; i + 2 < own.length; i += 3) if (own[i + 1] === email && !entries.some((e) => e.text === own[i + 2])) entries.push({ oid: own[i]!, text: own[i + 2]! });
+      const { generation } = await readOk(s, repositoryId);
+      const earlier = await read<{ state: string; entries: object[]; scanned: number }>(s, "readEarlierMessages", repositoryId, generation);
+      expect(earlier.result).toMatchObject({ state: "listed", entries, scanned: 4 });
+      expect(entries.length).toBe(2);
+    });
+  });
+
+  W("Commit and push refuses an amend of a pushed commit, and the sign-off and the author reach the remote", async (w) => {
+    const { h, repo, git } = build(w);
+    const bare = `${repo}.git`;
+    gitRun(h, h.root, ["init", "-q", "--bare", "-b", "main", "--", bare]);
+    git("remote", "add", "origin", bare);
+    git("push", "-q", "-u", "origin", "main");
+    await withWsl(w, `t039-${builds}`, async (s) => {
+      const r = await open(s, w, repo);
+      const id = r.repositoryId;
+      const refused = await review(s, id, { amend: true, push: true });
+      expect({ ...outcome(refused.response), result: refused.response.result, token: refused.token }).toEqual({ state: "failed", code: "AMEND_PUSH_REFUSED", result: { rewritesUpstream: true }, token: undefined });
+      const options = { signoff: true, author: AUTHOR };
+      expect(outcome(await commit(s, id, await reviewOk(s, id, { push: true, options }), "With options\n", { options }))).toEqual(SUCCEEDED);
+      const { generation } = await readOk(s, id);
+      const reviewed = await request<{ syncReviewToken?: string }>(s, "reviewSync", { action: "push" }, { repositoryId: id, repositoryGeneration: generation });
+      expect(outcome(reviewed)).toEqual(SUCCEEDED);
+      expect(outcome(await s.response(sendSync(s, { ...r, generation }, reviewed.result!.syncReviewToken!), RESPONSE_MS))).toEqual(SUCCEEDED);
+    });
+    expect(gitOut(h, bare, ["log", "-1", "--format=%an <%ae>%n%(trailers:key=Signed-off-by,valueonly)", "main", "--"]).trim()).toBe(`${VALUE}\n${git("log", "-1", "--format=%cn <%ce>")}`);
+  });
+
+  W("commit.template: an unset key gives unset, and a Linux path of the repository settings waits for the user", async (w) => {
+    const { repo, git } = build(w);
+    await withWsl(w, `t039-${builds}`, async (s) => {
+      const { repositoryId } = await open(s, w, repo);
+      const template = async () => read<object>(s, "readCommitTemplate", repositoryId, (await readOk(s, repositoryId)).generation);
+      expect((await template()).result).toEqual({ state: "unset" });
+      git("config", "commit.template", "/home/u/t.txt");
+      expect((await template()).result).toEqual({ state: "repositoryScoped", path: "/home/u/t.txt", scope: "local" });
+    });
+  });
+});

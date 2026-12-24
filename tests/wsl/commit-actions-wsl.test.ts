@@ -212,7 +212,7 @@ W("T016 SC-006: a cherry-pick conflict stops as the distro Git does; Abort, and 
       const at = s.runner.calls.length;
       const done = await s.response(sendSync(s, { ...r, generation }, reviewed.result!.syncReviewToken!), RESPONSE_MS);
       expect({ finish, ...outcome(done) }).toEqual({ finish, ...SUCCEEDED });
-      expect({ finish, steps: steps(s, at) }).toEqual({ finish, steps: [[L, "cherry-pick", `--${finish}`]] });
+      expect({ finish, steps: steps(s, at) }).toEqual({ finish, steps: [[L, ...(finish === "abort" ? ["-c", "submodule.recurse=false"] : []), "cherry-pick", `--${finish}`]] });
     });
     own(w, o, ["cherry-pick", `--${finish}`]);
     expect({ finish, ...full(w, f.repo) }).toEqual({ finish, ...full(w, o) });
@@ -244,7 +244,7 @@ W("T016 FR-020: Check out this commit gives a detached HEAD and equals the distr
     const from = s.runner.calls.length;
     const response = await runToken(s, r, rv.workbenchToken);
     expect({ ...outcome(response), head: response.result!.head }).toEqual({ ...SUCCEEDED, head: { state: "detached", oid: f.c.m2 } });
-    expect(steps(s, from).filter((a) => a[1] === "checkout")).toEqual([[L, "checkout", "--no-recurse-submodules", "--detach", `${f.c.m2}^{commit}`, "--"]]);
+    expect(steps(s, from).filter((a) => a[1] === "checkout")).toEqual([[L, "checkout", "--no-recurse-submodules", "--no-overwrite-ignore", "--detach", `${f.c.m2}^{commit}`, "--"]]);
   });
   own(w, o, ["checkout", "-q", "--no-recurse-submodules", "--detach", f.c.m2, "--"]);
   expect(full(w, f.repo)).toEqual(full(w, o));

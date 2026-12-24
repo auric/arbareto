@@ -52,8 +52,7 @@ export interface Gate {
 
 export function appGate(task: string): Gate {
   if (process.platform !== "win32") return { installed: null, reason: "the app copy exists only on Windows" };
-  const missing = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = missing === null ? findInstalledApp(readAppFolder) : { skip: missing };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
   if (installed !== null) console.log(`APP ${task}: exe=${installed.exe} sha256=${installed.sha256}`);
   const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
@@ -180,11 +179,14 @@ export function appRequest<R>(c: Cdp, operation: string, payload: object, target
 
 // Feature 018 data-model §1 `CommandRecord`. `startedAt` is `Date.now()` of the service (src/git-service/command-log.ts).
 export type CommandRecord = { sequence: number; startedAt: number; arguments: string[]; policy: string; end: string; exitCode: number | null; durationMs: number | null; repository: string | null };
-export async function commandLog(c: Cdp): Promise<CommandRecord[]> {
-  const reply = await appRequest<{ records: CommandRecord[] }>(c, "readCommandLog", { after: 0 });
+// `networkFacts`: the time of the last network facts request of the background gate.
+type LogRead = { records: CommandRecord[]; networkFacts?: { startedAt: number; durationMs: number } };
+export async function readLog(c: Cdp): Promise<LogRead> {
+  const reply = await appRequest<LogRead>(c, "readCommandLog", { after: 0 });
   if (reply.state !== "succeeded") throw new Error(`readCommandLog: ${js(reply)}`);
-  return reply.result!.records.toSorted((a, b) => a.sequence - b.sequence);
+  return { ...reply.result!, records: reply.result!.records.toSorted((a, b) => a.sequence - b.sequence) };
 }
+export const commandLog = async (c: Cdp): Promise<CommandRecord[]> => (await readLog(c)).records;
 
 // ---- Command lines (CommandLineToArgvW) and the Git subcommand ----
 

@@ -118,7 +118,7 @@ export function StashPanel({ bridge, target, liveTarget, blockedReason, operatio
   // The open review sends no message, so typing sends no review. Stash sends the message.
   const payload: Push = { action: "stash-push", message: null, includeUntracked, keepIndex, staged };
   const key = JSON.stringify(payload);
-  const send = (p: Push) => reviewHere(liveTarget, (t) => bridge.reviewWorkbench(t, p), WORKBENCH_TRUST["stash-push"], askTrust);
+  const send = (p: Push) => reviewHere(liveTarget, (t) => bridge.reviewWorkbench(t, p), WORKBENCH_TRUST["stash-push"], askTrust, () => alive.current);
   // Latest wins: each option change sends one review, and an older response is dropped.
   const seq = useRef(0);
   const latest = useRef(send);

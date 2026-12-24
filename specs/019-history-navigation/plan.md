@@ -167,7 +167,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 - History heading: Back and Forward icon buttons, the Go to commit icon button, the 002 filter box, the Filter options button, the chip row (scope, first parent, 014 path, author, committer, date), and the find indicator. Approved 2026-12-11 (late batch): the chips go on their own second heading row, which wraps. Chip dates use the ISO form (2026-11-01).
 - Filter options popover: four fields, Apply, Clear. Inline refusal text under the field that caused it. Accepted default, approved 2026-12-14: the popover closes when the search of Apply finishes. A refused, failed, or stopped search keeps it open.
-- WSL refusal (2026-12-16): a `WSL_UNSUPPORTED` refusal shows in the note below all fields. Each field points to that note with `aria-describedby`.
+- WSL refusal (2026-12-16): a `WSL_UNSUPPORTED` refusal shows in the note below all fields. Each field points to that note with `aria-describedby`. Note 2026-12-24: removed, because T022 is built.
 - Menu icons (004 rule: each menu item has a 16 px icon from `@hugeicons/core-free-icons`), approved 2026-12-14: `ListFilterIcon` on "Show only this branch's history" and on the 002 current-branch item, `ListPlusIcon` on "Add to shown history", `ListMinusIcon` on "Remove from shown history". "Show only this tag's history" also takes `ListFilterIcon` (orchestrator default; waits for the user's approval, tasks.md T062).
 - History label menus: accepted default, approved 2026-12-14. A History branch label keeps the 019 items, because 004 FR-014 makes it the sidebar menu (spec FR-051).
 - Go to popover states: idle, resolving (spinner and Cancel), refused (text under the field), closed after a selection. Approved 2026-12-11 (late batch): the popover closes at `found`; the existing 002 load row with Cancel shows a long load.
@@ -257,7 +257,7 @@ All texts are ASD-STE100. Placeholders are in angle brackets.
 - Tooltip of Author and Committer: "Matches the name and the email address."
 - "The start date is after the end date."
 - "Git on this computer does not give exact date filters. Arbareto cannot filter by date."
-- WSL_UNSUPPORTED of an author, committer, or date search: "Filter options are not available for WSL repositories yet." (approved by the user 2026-12-16)
+- WSL_UNSUPPORTED of an author, committer, or date search: "Filter options are not available for WSL repositories yet." (approved by the user 2026-12-16) Note 2026-12-24: removed, because T022 is built.
 - Chips: "Author: <text> ✕", "Committer: <text> ✕", "Committed: <from> to <to> ✕", "Committed: on or after <from> ✕", "Committed: on or before <to> ✕", "First parent only ✕", "Branches: <name> ✕", "Branches: <n> ✕".
 - "No commit matches the filter."
 - "First parent only" (View menu).

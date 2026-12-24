@@ -368,8 +368,7 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
   }, 3 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =

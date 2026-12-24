@@ -143,7 +143,7 @@ async function reviewAndRun(repo: string, payload: object, between: () => void, 
   await withSync(`ignored-loss-${copies}`, async (service: Service) => {
     const r: RegistrationResult = await register(service, repo);
     await prepare(service, r);
-    if ("action" in payload && ["pull", "integrate", "skip"].includes(payload.action as string)) {
+    if ("action" in payload && ["pull", "integrate", "continue", "skip"].includes(payload.action as string)) {
       said = await pullAndIntegrate(service, r, payload, between);
       return;
     }
@@ -634,6 +634,34 @@ caseTest("T035", "Skip asks when a renamed folder of HEAD can move a file of a l
   }
   const [asked, quiet] = ["failed-with-effects, unchecked, LOST", "succeeded, kept"];
   expect(got).toEqual({ "cherry-pick, renamed folder": asked, "cherry-pick, the same folder": quiet, "rebase, renamed folder": asked, "rebase, the same folder": quiet });
+}, TIMEOUT_MS);
+
+// Git reads the ignore rules again for each commit, so a file that is only untracked at the review can be ignored, and lost, at a later commit.
+// Control: drop `exposed` in `replacedCheck` (in-the-way.ts); the three rows with a rule must then give no question.
+caseTest("T035", "a pick, Continue, and Skip ask when a later commit adds an ignore rule for an untracked file", SHELL, async () => {
+  const h = hostFor("ignored-loss-rule");
+  const from = template(h);
+  const got: Record<string, string> = {};
+  for (const action of ["cherry-pick", "continue", "skip"]) for (const ruled of [true, false]) {
+    const { repo, git } = copyWith(h, from, "*.log", []);
+    const commit = (path: string, text: string | null) => {
+      if (text === null) git("rm", "-q", "--", path);
+      else (h.write(`${repo}/${path}`, text), git("add", "-f", "--", path));
+      git("commit", "-q", "-m", path);
+      return git("rev-parse", "HEAD");
+    };
+    git("checkout", "-q", "-b", "topic");
+    const commits = [commit("f.txt", "theirs\n"), commit(ruled ? ".gitignore" : "rule.txt", "*.tmp\n"), commit("notes.tmp", "theirs\n"), commit("notes.tmp", null)];
+    git("checkout", "-q", "main");
+    commit("f.txt", "ours\n");
+    if (action !== "cherry-pick") expect(h.run(repo, ["cherry-pick", ...commits], { env: INTEGRATE_ENV }).exitCode).toBe(1);
+    if (action === "continue") (h.write(`${repo}/f.txt`, "both\n"), git("add", "--", "f.txt"));
+    h.write(`${repo}/notes.tmp`, "mine\n");
+    const said = await reviewAndRun(repo, action === "cherry-pick" ? { action, commits: commits.slice(1), mainline: null, recordOrigin: false } : { action }, () => {});
+    got[`${action}, ${ruled ? "a rule" : "no rule"}`] = `${said}, ${h.read(`${repo}/notes.tmp`)?.toString() === "mine\n" ? "kept" : "LOST"}`;
+  }
+  const [asked, quiet] = ["succeeded, unchecked, LOST", "failed-with-effects, kept"];
+  expect(got).toEqual({ "cherry-pick, a rule": asked, "cherry-pick, no rule": quiet, "continue, a rule": asked, "continue, no rule": quiet, "skip, a rule": asked, "skip, no rule": quiet });
 }, TIMEOUT_MS);
 
 // The stash entry does not exist at the review, so the review knows only the paths of both sides, and it asks without a count.

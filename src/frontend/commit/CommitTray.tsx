@@ -104,8 +104,8 @@ export type CommitTrayProps = {
   /** A terminal `commit` response, or a refused `reviewCommit`. The read after it reconciles the view (contract §3). It can resolve when that read ends. */
   onEnded?(response: BridgeResponse): void | Promise<unknown>;
   fieldRef?: Ref<HTMLTextAreaElement>;
-  /** Feature 003 FR-038: Commit and push runs this after a `succeeded` commit. Without it, the tray shows no Commit and push. */
-  onPush?(): void;
+  /** Feature 003 FR-038: Commit and push runs this after a `succeeded` commit, with the HEAD ref of the press. Without it, the tray shows no Commit and push. */
+  onPush?(branch: string | undefined): void;
   /** Why Push cannot run, or null (feature 003 FR-017). */
   pushReason?: string | null;
   operationState?: WorkspaceSnapshot["operationState"];
@@ -585,7 +585,7 @@ export function CommitTray(props: CommitTrayProps) {
       // The reconcile read advances the generation after the new HEAD (contract §8), so the push review waits for it.
       if (push && response.state === "succeeded") {
         await reconciled;
-        if (live.current.target?.repositoryId === target.repositoryId) live.current.onPush?.();
+        if (live.current.target?.repositoryId === target.repositoryId) live.current.onPush?.(head === null || head.state === "detached" ? undefined : head.target);
       }
     } finally {
       running.current = false;

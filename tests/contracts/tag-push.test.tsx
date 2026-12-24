@@ -81,6 +81,14 @@ describe("017 T021 Push tag review (FR-010, FR-012, FR-013, FR-017, plan D3)", (
     expect(text(footer())).toContain(G58);
   });
 
+  test("a trust refusal of the remote review after Cancel asks nothing", async () => {
+    const double = await opened();
+    const call = double.pending("reviewSync")!;
+    await click(button("Cancel", popover()!));
+    await answer(call, { requestId: crypto.randomUUID(), state: "rejected", code: "TRUST_REQUIRED" });
+    expect(double.count("approveTrust")).toBe(0);
+  });
+
   test("during a merge, G1 still starts the review (FR-017)", async () => {
     const double = await mountWorkbench(workbench, tagWorld({ operationState: "merging" }));
     await tagItem("v1.0", G1);

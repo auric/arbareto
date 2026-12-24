@@ -11,7 +11,7 @@ import { GIT } from "../git/git-binary";
 import { createSuspended, ownTree, processCreationTime, type JobAccounting, type ProcessTree } from "../git/win32";
 import { ControlType, findWithin, invoke } from "./uia";
 
-export type RefusalCode = "ENTRY_INVALID" | "OUTSIDE_LOCALAPPDATA" | "BAD_ROOT" | "ANOTHER_INSTANCE";
+export type RefusalCode = "ENTRY_INVALID" | "OUTSIDE_LOCALAPPDATA" | "BAD_ROOT" | "ANOTHER_INSTANCE" | "APP_ABSENT";
 
 export class InstalledAppRefusal extends Error {
   constructor(
@@ -154,20 +154,26 @@ if ($null -eq $k) { 'null' } else { ConvertTo-Json -Compress -InputObject @{ ins
 }
 
 // Feature 012 T044: `ARBARETO_APP_DIR` names a copied app folder (research.md R7 T041). It holds `arbareto.exe` and its `arbareto-git.exe` sidecar, as the installer does.
-export function readAppFolder(env: Record<string, string | undefined> = process.env): UninstallEntry | null {
+// Without it, only `ARBARETO_INSTALLED_APP=1` names the installed app. Set that variable only in Windows Sandbox. Null means that no app is under test.
+export function readAppFolder(env: Record<string, string | undefined> = process.env, readEntry = readUninstallEntry): UninstallEntry | null {
   const dir = env.ARBARETO_APP_DIR;
-  return dir ? { installLocation: `"${dir}"`, mainBinaryName: "arbareto.exe" } : readUninstallEntry();
+  if (dir) return { installLocation: `"${dir}"`, mainBinaryName: "arbareto.exe" };
+  if (env.ARBARETO_INSTALLED_APP !== "1") return null;
+  const entry = readEntry();
+  // A requested app that is absent fails, so a release run never passes by a skip.
+  if (entry === null) throw new InstalledAppRefusal("APP_ABSENT", `no uninstall entry HKCU\\...\\Uninstall\\${tauri.productName}`);
+  return entry;
 }
 
 const fold = (path: string) => path.toLowerCase();
 const sha256 = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 
 // The template writes `InstallLocation` as `"$INSTDIR"` and `MainBinaryName` as `${MAINBINARYNAME}.exe`.
-// The default honors `ARBARETO_APP_DIR`, so no packaged test starts the installed app while it is set (T086).
-export function findInstalledApp(read: () => UninstallEntry | null = readAppFolder, localAppData = process.env.LOCALAPPDATA): Discovery {
+// `findInstalledApp` without the hash, so a cold run does not read the executable before its start.
+export function locateInstalledApp(read: () => UninstallEntry | null = readAppFolder, localAppData = process.env.LOCALAPPDATA): Discovery {
   if (process.platform !== "win32") return { skip: "the installed package exists only on Windows" };
   const entry = read();
-  if (entry === null) return { skip: `no uninstall entry HKCU\\...\\Uninstall\\${tauri.productName}` };
+  if (entry === null) return { skip: "no app under test: set ARBARETO_APP_DIR to a copied app folder (012 research.md R7 T041), or ARBARETO_INSTALLED_APP=1 in Windows Sandbox" };
   const { installLocation: location, mainBinaryName: name } = entry;
   if (typeof location !== "string" || location.length < 3 || !location.startsWith('"') || !location.endsWith('"')) {
     throw new InstalledAppRefusal("ENTRY_INVALID", `InstallLocation is not a quoted path: ${JSON.stringify(location)}`);
@@ -177,14 +183,21 @@ export function findInstalledApp(read: () => UninstallEntry | null = readAppFold
   }
   const exe = join(location.slice(1, -1), name);
   if (!isAbsolute(exe)) throw new InstalledAppRefusal("ENTRY_INVALID", `InstallLocation is not absolute: ${location}`);
-  if (!existsSync(exe) || !statSync(exe).isFile()) return { skip: `the uninstall entry names a missing file: ${exe}` };
+  if (!existsSync(exe) || !statSync(exe).isFile()) throw new InstalledAppRefusal("APP_ABSENT", `no app at ${exe}`);
   if (!localAppData) throw new InstalledAppRefusal("OUTSIDE_LOCALAPPDATA", "LOCALAPPDATA is not set");
   const real = realpathSync.native(exe);
   // Windows paths ignore case.
   if (!fold(real).startsWith(fold(realpathSync.native(localAppData) + sep))) {
     throw new InstalledAppRefusal("OUTSIDE_LOCALAPPDATA", `${real} is outside ${localAppData}`);
   }
-  const app = { exe: real, mainBinaryName: name, sha256: sha256(real) };
+  return { app: { exe: real, mainBinaryName: name, sha256: "not hashed before the cold run" } };
+}
+
+// The default honors `ARBARETO_APP_DIR`, so no packaged test starts the installed app while it is set (T086).
+export function findInstalledApp(read: () => UninstallEntry | null = readAppFolder, localAppData = process.env.LOCALAPPDATA): Discovery {
+  const found = locateInstalledApp(read, localAppData);
+  if ("skip" in found) return found;
+  const app = { ...found.app, sha256: sha256(found.app.exe) };
   console.log(`ORIGIN ${app.exe} sha256=${app.sha256}`);
   return { app };
 }

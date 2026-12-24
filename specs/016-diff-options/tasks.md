@@ -267,8 +267,10 @@ Source: the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md
 - [ ] T042 Ask the user to decide three points. Record each answer and its date. Waits for the user. Target: 0.1.9.
   - FR-017: Word diff shows its state only by its pressed icon button. The other option is the text "Word diff" next to the icon.
   - Plan.md "VIEW_BLOCK_R note": the code shows "Revert 1 line is unavailable.". The table has "Revert line is unavailable.".
-  - Plan.md D4 scroll rule (T043): build the rule, or change D4.
+  - Plan.md D4 scroll rule (T043): build the rule, or change D4. Note 2026-12-24: the rule is built (0cb6af2e), so this point needs no answer.
+  - Status 2026-12-24: one more point waits. Word diff in History and Compare now shows the hunk count and the hunk buttons (plan.md D4).
 - [ ] T043 [US1] Plan.md D4 scroll rule. After an option change, the first changed line of the selected hunk stays in view. If the hunk no longer exists, the diff shows its top. A code search of 2026-12-24 found no code and no test for this rule. Check the result in the packaged app first. Then build the rule, or amend D4 after a user decision (T042). Target: 0.1.9.
+  - Status 2026-12-24: the rule is built (0cb6af2e, ac20c602, 55e0e35d; merge 5e8f206b). `diff-line-keep.test.tsx` gives 37 pass, and its controls are red. A check with the real diff component in Edge keeps the line in place. Open: the packaged case in `diff-options-packaged.test.ts`. It never ran against an app.
 
 ---
 

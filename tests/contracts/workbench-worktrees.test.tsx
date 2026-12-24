@@ -651,6 +651,18 @@ describe("the ask of the worktree actions (FR-069, plan D12 \"Ask\", O-20)", () 
     expect(double.calls.filter((c) => c.operation === "runWorkbench").map((c) => c.args[1])).toEqual([{ workbenchToken: TOKEN, start: true }]);
   });
 
+  test("a trust refusal of the Remove review after Cancel asks nothing", async () => {
+    const world = askWorld([]);
+    world.answers.reviewWorkbench = undefined;
+    const double = await mountWorkbench(workbench, world);
+    await rowMenu("repo-hotfix");
+    await click(menuItem("Remove worktree…")!);
+    const call = double.pending("reviewWorkbench")!;
+    await click(button("Cancel", dialog()!));
+    await answer(call, refused("TRUST_REQUIRED"));
+    expect(approvals(double)).toEqual([]);
+  });
+
   test("a repeated Remove refusal after the approval keeps the text that names this repository and the target worktree", async () => {
     const double = await mountWorkbench(workbench, askWorld([refused("TRUST_REQUIRED"), refused("TRUST_REQUIRED")]));
     await rowMenu("repo-hotfix");
@@ -769,6 +781,27 @@ describe("Prune missing worktrees (FR-057)", () => {
     expect(reviews(double)).toEqual([{ action: "worktree-prune" }]);
     expect(double.count("runWorkbench")).toBe(1);
     expect(text(document.body)).toContain("Removed the records of 1 missing worktree.");
+  });
+
+  test("a second Prune during the review states the wait and sends nothing, and the refusal replaces the text", async () => {
+    const world = worktreeWorld(ALL, () => refused("GIT_FAILED"));
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    const prune = async () => {
+      await rowMenu("repo-hotfix");
+      await click(menuItem("Prune missing worktrees")!);
+    };
+    await prune();
+    const call = double.pending("reviewWorkbench")!;
+    expect(text(document.body)).not.toContain("Arbareto reads the Git facts.");
+    await prune();
+    expect(double.count("reviewWorkbench")).toBe(1);
+    expect(text(document.body)).toContain("Arbareto reads the Git facts.");
+    world.answers.reviewWorkbench = reviewWorkbench;
+    await answer(call, refused("GIT_FAILED"));
+    expect(text(document.body)).not.toContain("Arbareto reads the Git facts.");
+    expect(double.count("runWorkbench")).toBe(0);
   });
 });
 

@@ -9,6 +9,7 @@ import type { BridgeResponse, createBridge } from "../bridge";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { DockedPanel } from "../components/docked-panel";
 import { RUNNING_REASON } from "../components/running-tooltip";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -97,12 +98,13 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
   const list = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
+  const mounted = useShownForm(true);
   const latest = useRef({ target, askTrust });
   latest.current = { target, askTrust };
   const repositoryId = target()?.repositoryId ?? null;
 
   const send = (payload: Parameters<MergedBranchesPanelProps["bridge"]["reviewWorkbench"]>[1]) =>
-    reviewHere(() => latest.current.target(), (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST["delete-merged-branches"], latest.current.askTrust);
+    reviewHere(() => latest.current.target(), (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST["delete-merged-branches"], latest.current.askTrust, () => mounted.current !== null);
 
   // Plan.md D5: the open review gives the rows and no token. The newest request wins.
   useEffect(() => {

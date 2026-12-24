@@ -1790,6 +1790,13 @@ describe("Cancel, Escape, or an edit during the review of a branch action runs n
         expect(buttons("Cancel")).toHaveLength(0);
       }, 30_000);
 
+    test(`${flow.name}: a trust refusal after Cancel asks nothing`, async () => {
+      const { double, call } = await hold(flow);
+      await click(button("Cancel"));
+      await answer(call, { requestId: fixtureId(0x533), state: "rejected", code: "TRUST_REQUIRED" });
+      expect(double.count("approveTrust")).toBe(0);
+    }, 30_000);
+
     test(`${flow.name}: an edit runs nothing, and the next confirm runs the edited form`, async () => {
       const { double, call, reply } = await hold(flow);
       await flow.edit();
@@ -1801,6 +1808,19 @@ describe("Cancel, Escape, or an edit during the review of a branch action runs n
       expect(JSON.stringify(last) === JSON.stringify(call.args[1])).toBe(false);
     }, 30_000);
   }
+
+  for (const name of ["Merge", "Rebase"])
+    for (const closed of [false, true])
+      test(`${name}: a trust refusal of the open review ${closed ? "after Cancel asks nothing" : "asks once"}`, async () => {
+        const world = branchWorld();
+        world.answers.reviewWorkbench = undefined;
+        const double = await mountWorkbench(workbench, world);
+        await FLOWS.find((f) => f.name === name)!.open();
+        const call = double.pending("reviewWorkbench")!;
+        if (closed) await click(button("Cancel"));
+        await answer(call, { requestId: fixtureId(0x533), state: "rejected", code: "TRUST_REQUIRED" });
+        expect(double.count("approveTrust")).toBe(closed ? 0 : 1);
+      }, 30_000);
 
   test("Merge: an edit of the message runs nothing, and the next confirm sends the new message", async () => {
     const { double, call, reply } = await hold(FLOWS.find((f) => f.name === "Merge")!);
@@ -1815,6 +1835,30 @@ describe("Cancel, Escape, or an edit during the review of a branch action runs n
     expect(reviews(double).at(-1)!.message).toBe("Another message");
     expect(double.count("runWorkbench")).toBe(1);
   }, 30_000);
+
+  // Control: drop `expectBranch` from the payload of IntegratePanel, and both cases turn red.
+  for (const name of ["Merge", "Rebase"])
+    test(`${name}: a branch switch outside Arbareto runs nothing and names the new branch, and the next confirm runs`, async () => {
+      const flow = FLOWS.find((f) => f.name === name)!;
+      let head = "refs/heads/main";
+      const world = branchWorld((p) => (p.expectBranch === head ? respond(p) : { requestId: fixtureId(0x532), state: "failed", code: "STALE_REVIEW" }));
+      const double = await mountWorkbench(workbench, world);
+      await flow.open();
+      const runs = () => double.count("runWorkbench");
+      head = "refs/heads/login-page";
+      await click(button(flow.confirm));
+      expect(runs()).toBe(0);
+      const panel = () => button(flow.confirm).closest("section")!;
+      expect(text(panel())).toContain("The repository changed before the action started. Arbareto changed nothing.");
+      world.head = { state: "branch", target: head, oid: oid(1) };
+      world.branches = [...world.branches.map((b) => ({ ...b, current: false })), { name: "login-page", objectId: oid(1), upstream: null, upstreamObjectId: null, track: { state: "none" }, current: true }];
+      await press(window, "F5");
+      const title = text(panel().querySelector("h2")!);
+      expect([title.includes("login-page"), title.includes("main")]).toEqual([true, false]);
+      await click(button(flow.confirm));
+      expect(runs()).toBe(1);
+      expect(reviews(double).at(-1)!.expectBranch).toBe(head);
+    }, 30_000);
 
   for (const name of ["Create branch", "Add worktree"])
     test(`${name}: after Cancel, the next action of the same kind runs before the old reply, and the old reply changes nothing`, async () => {
@@ -1894,6 +1938,47 @@ describe("Cancel, Escape, or an edit during the review of a branch action runs n
     const shown = text(popup()!);
     await answer(call, { requestId: fixtureId(0x5ff), state: "failed", code: "GIT_FAILED" });
     expect(text(popup()!)).toBe(shown);
+  }, 30_000);
+
+  test("the late reply of a canceled switch confirmation does not fill a new confirmation of the same branch", async () => {
+    const world = branchWorld(respond);
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    const reply = (call: { args: unknown[] }) => respond(call.args[1] as Record<string, unknown>);
+    await doubleClick(await sidebarRow("login-form"));
+    const first = double.pending("reviewWorkbench")!;
+    await click(button("Cancel"));
+    await doubleClick(await sidebarRow("login-form"));
+    const second = double.calls.filter((c) => c.operation === "reviewWorkbench").at(-1)!;
+    expect(first === second).toBe(false);
+    await answer(first, reply(first));
+    expect(text(popup()!)).toContain("Loading…");
+    await answer(second, reply(second));
+    await click(radio("Discard changes")!);
+    world.answers.reviewWorkbench = reviewWorkbench;
+    await click(button("Discard and switch"));
+    expect(double.count("runWorkbench")).toBe(1);
+  }, 30_000);
+
+  const WAITS = "Arbareto reads the Git facts.";
+  const footer = () => text(document.querySelector("footer")!);
+  test("a Confirm during the review of a switch without a dialog states the wait, and the end of that review clears the text", async () => {
+    const world = branchWorld(respond);
+    const double = await mountWorkbench(workbench, world);
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    await fromMenu("login-form", "Switch");
+    const call = double.pending("reviewWorkbench")!;
+    world.answers.reviewWorkbench = reviewWorkbench;
+    const create = FLOWS.find((f) => f.name === "Create branch")!;
+    await create.open();
+    expect(footer()).not.toContain(WAITS);
+    await click(button("Create"));
+    expect(double.count("reviewWorkbench")).toBe(1);
+    expect(footer()).toContain(WAITS);
+    await answer(call, respond(call.args[1] as Record<string, unknown>));
+    expect(footer()).not.toContain(WAITS);
   }, 30_000);
 
   test("a refusal after Cancel does not open the form again", async () => {

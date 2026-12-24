@@ -51,7 +51,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T006, T007, T008, T009, T010, T023, T
   - Status 2026-12-20: the post-release analyze (local scratch analyze-0118/018-tools-integration.md) checked the documents and found record defects only. The 2026-12-20 record batch fixed them. Not ticked: no task-run record names this check. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [ ] T002 Add the new test files of this feature to `tests/groups.json`: `tests/git/command-log.test.ts`, `tests/git/pull-request.test.ts`, `tests/git/git-settings-proxy.test.ts`, `tests/git/update-check.test.ts`, `tests/contracts/tools-contracts.test.ts`, `tests/contracts/pull-request-vectors.test.ts`, the DOM tests of Phases 4 to 9, `tests/windows/tools-packaged.test.ts`, and `tests/wsl/tools-wsl.test.ts`.
   - Open 2026-12-11: `tests/groups.json` lists only the files that exist. The pull-request, DOM, packaged, and WSL test files do not exist.
-  - Status 2026-12-24: only `tests/windows/tools-packaged.test.ts` and `tests/wsl/tools-wsl.test.ts` do not exist.
+  - Status 2026-12-24: only `tests/windows/tools-packaged.test.ts` and `tests/wsl/tools-wsl.test.ts` do not exist. Update: the first file exists now (22f79e0d).
 - [x] T003 Add the dated notes of plan.md D10: `specs/003-remote-sync/spec.md` FR-041, `specs/004-workbench-ux/spec.md` FR-060, `specs/007-first-release/spec.md` FR-005, and `specs/001-desktop-qualification/contracts/operations.md` §7. Remove no earlier text.
   - Open 2026-12-11: the notes in the earlier specs are not written.
   - Status 2026-12-20: the 0.1.8 parts (004 spec.md FR-060, 001 contracts/operations.md §7) are still not written. They go into specs outside 018, so the 2026-12-20 record batch did not write them. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -250,9 +250,10 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Open 2026-12-11: frontend work is not built.
   - Status 2026-12-24: the page, the notice, and the About row are built (2805d286, 2e773cdb). Open: the next-start text of T049, and the run and control records.
   - Record 2026-12-24: `updates.test.tsx` is green (19 pass, 0 fail). Controls: a notice for every succeeded check turns 4 cases red. An About row that does not read again turns the "Checking…" case red. Each file came back by SHA-256. Open: the next-start text and the text approvals of T049.
-- [ ] T051 [US6] Change `tests/windows/no-network.test.ts`: the update check is the second service `fetch` call site, and the run with the setting off and the local-build run count zero update requests (SC-008). Depends on T046.
+- [x] T051 [US6] Change `tests/windows/no-network.test.ts`: the update check is the second service `fetch` call site, and the run with the setting off and the local-build run count zero update requests (SC-008). Depends on T046.
   - Open 2026-12-11: `tests/windows/no-network.test.ts` is not changed. It needs a packaged run.
   - Status 2026-12-24: `tests/windows/no-network.test.ts` is changed (1bf95485, 1b6fb522). It counts connections in Windows Sandbox. Open: the packaged run.
+  - Done 2026-12-24: the test is green in the Windows Sandbox on an app copy (1 pass). It counts 0 connections for the off start and for the local-build start. The merged file (merge 1d5cdbef) equals the file of that run.
 
 ## Phase 10: Packaged runs (`Local: package`)
 
@@ -262,12 +263,15 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 
 - [ ] T052 [US2] Packaged terminal cases: each of the four choices starts its program for a disposable repository. The CIM `Win32_Process` record shows the image path, the command line, and the parent. A missing program gives `PROGRAM_MISSING` within 1 s. End each process by PID (SC-004). Depends on T030.
   - Open 2026-12-11: needs a packaged run.
+  - Status 2026-12-24: `tests/windows/tools-packaged.test.ts` holds the cases (22f79e0d). PowerShell and Git Bash are green in the Windows Sandbox, app copy of 1d5cdbef. The missing-program case is red. Open: that case, Windows Terminal, and PowerShell 7. The Sandbox does not have the last two programs.
 - [ ] T053 [US2] Packaged Open in Explorer case: a new Explorer window for the folder, closed by PID or window handle after the check. Depends on T030.
   - Open 2026-12-11: needs a packaged run.
+  - Status 2026-12-24: the case is in `tests/windows/tools-packaged.test.ts` (22f79e0d). It skips in the Windows Sandbox, because the desktop shell belongs to another user. Open: an attended run.
 - [ ] T054 [US3] Packaged font cases through CDP `getComputedStyle`: message box, diff line, ID cell, after Apply and after a restart (SC-005). Add the full IME evidence of constitution VI for the font name field: an `Input.imeSetComposition` composition with Enter applies nothing until the composition ends. Control mutation: apply on any Enter keydown. Depends on T034.
   - Open 2026-12-11: needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): the IME evidence for the font name field. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The font cases stay open.
   - Correction 2026-12-20: no 0.1.8 waiver is needed for the font name field. US3 is 0.1.9, so the field does not ship in 0.1.8. The waiver under T055 covers the shipped panel. Target: 0.1.9.
+  - Status 2026-12-24: the cases are in `tests/windows/tools-packaged.test.ts` (22f79e0d). The font case is red in the Windows Sandbox, app copy of 1d5cdbef. The cause has no record here. Open: the cause, a green run, and the control.
 - [ ] T055 [US1] Packaged command log case: panel with 1,000 records, first paint budget, status refresh at the 001 SC-005 targets with the panel open, Save as… to a scratch path, and no new file in the profile folder (SC-002, SC-003). Depends on T022.
   - Open 2026-12-11: needs a packaged run.
   - Note 2026-12-11 (save size): add a packaged Save as… of a 2 to 8 MiB text. Compare the saved file bytes with the sent UTF-8 bytes, and measure the time from Save to the done text. Depends on the T020 request bound.
@@ -277,10 +281,12 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-20: the 1,000-record panel, the first paint budget, the status refresh, and Save as… did not run before the 0.1.8 release. Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
   - Open 2026-12-11: needs a packaged run.
+  - Status 2026-12-24: the T051 test is green in the Windows Sandbox on an app copy. This task waits for T050.
 - [ ] T057 Packaged accessibility run for every new control: keyboard, names, contrast, forced colors, both densities, both themes (SC-009). Depends on T022, T030, T034, T037, T044, T050.
   - Open 2026-12-11: needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): contrast, forced colors, both densities, and both themes. Keyboard and names stay open.
   - Status 2026-12-20: the moved checks follow the user decision 2026-12-16, commit 8a773c2d (forced colors, themes, densities, contrast for 016 to 027). Keyboard and names did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: the access case of `tests/windows/tools-packaged.test.ts` (22f79e0d) is green in the Windows Sandbox, app copy of 1d5cdbef. This task waits for T030, T044, and T050.
 - [ ] T058 Packaged budget run for every row of plan.md "Budgets". Record misses as failures. Depends on T052 to T056.
   - Open 2026-12-11: needs a packaged run.
   - Decided 2026-12-11: the user approved the plan.md "Budgets" values as stated. The packaged run is still needed.

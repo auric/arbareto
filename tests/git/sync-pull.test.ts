@@ -263,6 +263,31 @@ describeGit("sync pull and integrate (T044)", () => {
     expect({ head: after.head, shape: after.shape, index: after.index, files: after.files }).toEqual({ head: before.head, shape: before.shape, index: before.index, files: before.files });
   }, TIMEOUT_MS);
 
+  // Control mutation: drop the `expectBranch` compare of `observeSync`, and this case turns red.
+  // The branch `other` has the same commit and the same upstream, so only its name differs.
+  caseTest(TASK, "contract Δ3 expectBranch: another branch or a detached HEAD at the same commit gives STALE_REVIEW and no token, for pull, integrate, push, and force-push", SHELL, async () => {
+    const { h } = pullFixture();
+    const repo = rowCopy({ branch: "p-diverged", config: [["branch.other.remote", "origin"], ["branch.other.merge", "refs/heads/p-diverged"], ["push.default", "upstream"]] });
+    const head = revParse(h, repo, "HEAD");
+    await withSync("t044-expect-branch", async (service) => {
+      const r = await register(service, repo);
+      for (const [at, args, expected] of [
+        ["the expected branch", [], { state: "succeeded", code: undefined }],
+        ["another branch", ["checkout", "-q", "-b", "other"], { state: "failed", code: "STALE_REVIEW" }],
+        ["a detached HEAD", ["checkout", "-q", "--detach"], { state: "failed", code: "STALE_REVIEW" }],
+      ] as const) {
+        if (args.length > 0) gitRun(h, repo, [...args]);
+        expect(revParse(h, repo, "HEAD")).toBe(head);
+        for (const payload of [{ action: "pull", mode: "merge" }, { action: "integrate", mode: "rebase" }, { action: "push" }, { action: "force-push" }]) {
+          const response = await reviewSync(service, r, { ...payload, expectBranch: "refs/heads/p-diverged" });
+          expect({ at, ...payload, ...outcome(response), token: typeof response.result?.syncReviewToken }).toEqual({ at, ...payload, ...expected, token: expected.state === "succeeded" ? "string" : "undefined" });
+        }
+      }
+      expect(remoteCalls(service)).toEqual([]);
+      expect(integrateCalls(service)).toEqual([]);
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "data-model §2 modeConfig: a merge.ff, branch.<name>.rebase, pull.rebase, or pull.ff value that changes after the review gives STALE_REVIEW; no remote or integrate process starts", SHELL, async () => {
     const { h } = pullFixture();
     const repo = rowCopy({ branch: "p-diverged", config: [] });

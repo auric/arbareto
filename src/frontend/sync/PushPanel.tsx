@@ -3,7 +3,7 @@
 
 import { Cancel01Icon, Upload04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import type { SyncPlan } from "../../contracts/envelope";
 import { IconButton } from "../components/icon-button";
@@ -24,28 +24,39 @@ export type PushPanelProps = {
   /** The explicit start. It sends `reviewSync {action: "push", destination}`. */
   onPush(choice: PushChoice): void;
   onCancel(): void;
+  /** Runs after a close when the opener left and no element has the focus. */
+  onFocusLost?(): void;
 };
 
 /**
  * The docked push panel. Plan.md D4 step 1: without a prefill, the remote is `origin` when `git remote` lists it, as git-push(1) documents.
  * Otherwise the user chooses.
  */
-export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
+export function PushPanel({ branch, plan, onPush, onCancel, onFocusLost }: PushPanelProps) {
   const ids = { heading: useId(), branch: useId(), full: useId(), note: useId(), reason: useId() };
   const [remote, setRemote] = useState<string | null>(plan.prefill?.remote ?? (plan.remotes.includes("origin") ? "origin" : null));
   const [name, setName] = useState(plan.prefill?.ref.startsWith("refs/heads/") ? branchName(plan.prefill.ref) : branch);
   const [upstream, setUpstream] = useState(plan.setUpstream);
   const reason = remote === null ? "Choose a remote." : name.trim() === "" ? "Enter the remote branch name." : null;
   const section = useRef<HTMLElement>(null);
+  const lost = useRef(onFocusLost);
+  lost.current = onFocusLost;
+  const opener = useRef<Element | null>(null);
   // Focus moves into the panel at open and back to the opener at close.
   useLayoutEffect(() => {
-    const opener = document.activeElement;
+    opener.current = document.activeElement;
     const radios = [...(section.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [])];
     (radios.find((r) => r.checked) ?? radios[0])?.focus();
-    return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
   }, []);
+  // The panel can close by itself, so a focus outside it stays. The passive cleanup runs after the commit workspace shows again.
+  useEffect(
+    () => () => {
+      const gone = () => document.activeElement === null || document.activeElement === document.body || !document.activeElement.isConnected;
+      if (gone() && opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+      if (gone()) lost.current?.();
+    },
+    [],
+  );
   return (
     <section
       ref={section}

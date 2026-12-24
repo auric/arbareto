@@ -95,16 +95,30 @@ describe("push flow (FR-014 to FR-016)", () => {
     const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
     const double = await mountWorkbench(workbench, world);
     await click(button("Push"));
-    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push" });
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", expectBranch: "refs/heads/feature/x" });
     await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
     expect(panel()).not.toBeNull();
     expect(double.count("sync")).toBe(0);
     await click(button("Push", panel()!));
-    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", destination: { remote: "origin", branch: "feature/x", setUpstream: true } });
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", destination: { remote: "origin", branch: "feature/x", setUpstream: true }, expectBranch: "refs/heads/feature/x" });
     const destination = { remote: "origin", ref: "refs/heads/feature/x", trackingRef: null, url: "u", setUpstream: true, source: "panel" };
     await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin"], destination }, syncReviewToken: fixtureId(0x101) }));
     expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: fixtureId(0x101), start: true });
     expect(panel()).toBeNull();
+  });
+
+  // Control: drop `expectBranch` in `sendReview` of `useSync`, and this case turns red.
+  test("a branch switch outside Arbareto while the panel is open: the refusal shows the stale text, and no push runs", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    await click(button("Push"));
+    await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+    await click(button("Push", panel()!));
+    const review = double.pending("reviewSync")!;
+    expect((review.args[1] as { expectBranch?: string }).expectBranch).toBe("refs/heads/feature/x");
+    await answer(review, { requestId: fixtureId(0x532), state: "failed", code: "STALE_REVIEW" });
+    expect(double.count("sync")).toBe(0);
+    expect(text(document.querySelector("footer")!)).toContain("The repository changed before the action started. Arbareto changed nothing.");
   });
 
   test("focus moves into the panel when it opens, and back to the opener when it closes", async () => {
@@ -121,6 +135,86 @@ describe("push flow (FR-014 to FR-016)", () => {
     await press(document.activeElement!, "Escape");
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  // Control: drop the `headTarget` check of the panel in `useSync`, and both cases turn red.
+  // The focus call on a hidden element does nothing in Chromium.
+  for (const view of ["History", "Commit"])
+    test(`${view} view: the panel closes when the app reads another branch, sends no push, and keeps the focus on a shown control`, async () => {
+      const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+      const double = await mountWorkbench(workbench, world);
+      const inCommitView = view === "Commit";
+      if (inCommitView) await click(document.querySelector<HTMLElement>('header button[aria-label^="Commit:"]')!);
+      const opener = inCommitView ? document.querySelector("textarea")! : button("Push");
+      await act(async () => opener.focus());
+      // `click` moves no focus here, so the opener keeps it.
+      await click(button("Push"));
+      await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+      expect(panel()!.contains(document.activeElement)).toBe(true);
+      const hidden: Element[] = [];
+      const focus = HTMLElement.prototype.focus;
+      const spy = spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+        if (this.closest("[hidden]") === null) focus.call(this, options);
+        else hidden.push(this);
+      });
+      try {
+        world.head = { state: "branch", target: "refs/heads/main", oid: oid(1) };
+        world.branches = [{ ...NO_UPSTREAM, current: false }, { ...NO_UPSTREAM, name: "main" }];
+        await press(window, "F5");
+        await settle();
+      } finally {
+        spy.mockRestore();
+      }
+      expect(panel() === null).toBe(true);
+      expect(double.count("reviewSync")).toBe(1);
+      expect([hidden.length, document.activeElement === opener]).toEqual([0, true]);
+      expectChromiumFocus(document.activeElement);
+    });
+
+  // Control: drop the `head.current` compare before `setPanel` in `useSync`, and this case turns red.
+  test("a branch switch that the app reads during the push review: no panel opens, and the stale text shows", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    await click(button("Push"));
+    const review = double.pending("reviewSync");
+    world.head = { state: "branch", target: "refs/heads/main", oid: oid(1) };
+    world.branches = [{ ...NO_UPSTREAM, current: false }, { ...NO_UPSTREAM, name: "main" }];
+    await press(window, "F5");
+    await settle();
+    await answer(review, succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+    expect([panel() === null, double.count("sync")]).toEqual([true, 0]);
+    expect(text(document.querySelector("footer")!)).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+  });
+
+  test("the panel that closes by itself takes no focus from another control", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    await act(async () => button("Push").focus());
+    await click(button("Push"));
+    await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+    const other = button("Fetch");
+    await act(async () => other.focus());
+    world.head = { state: "detached", oid: oid(1) } as never;
+    world.branches = [{ ...NO_UPSTREAM, current: false }];
+    await press(window, "F5");
+    await settle();
+    expect([panel() === null, document.activeElement === other]).toEqual([true, true]);
+  });
+
+  test("the panel closes by itself after its opener left: the focus goes to the repository menu", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    const opener = document.body.appendChild(document.createElement("button"));
+    await click(button("Push"));
+    await act(async () => opener.focus());
+    await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+    opener.remove();
+    world.head = { state: "branch", target: "refs/heads/main", oid: oid(1) };
+    world.branches = [{ ...NO_UPSTREAM, current: false }, { ...NO_UPSTREAM, name: "main" }];
+    await press(window, "F5");
+    await settle();
+    expect(panel() === null).toBe(true);
+    expectChromiumFocus(document.activeElement);
   });
 
   // T121 (001 FR-005): the Commit view hides the commit workspace while the push panel shows, so focus stays in the panel.
@@ -366,7 +460,7 @@ describe("a push that ends after another repository opened", () => {
     await click(button("Push options"));
     await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => text(i).startsWith("Force push with lease"))!);
     const review = double.pending("reviewSync")!;
-    expect(review.args[1]).toEqual({ action: "force-push" });
+    expect(review.args[1]).toEqual({ action: "force-push", expectBranch: "refs/heads/main" });
     await openOther(double, fixtureId(77), "b".repeat(64));
     await answer(review, succeeded({ action: "force-push", plan: { remotes: ["origin"], destination: DESTINATION, lease: { trackingRef: "refs/remotes/origin/main", expect: oid(9), count: 1, commits: [{ objectId: oid(9), subject: "Sample" }] } }, syncReviewToken: fixtureId(0x103) }));
     expect(document.querySelector('[role="dialog"], [role="alertdialog"]') === null).toBe(true);

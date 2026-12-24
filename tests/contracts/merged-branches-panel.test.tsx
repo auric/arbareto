@@ -139,6 +139,14 @@ describe("Merged branches panel (T029, FR-030 to FR-039)", () => {
     expect(asked).toEqual(["branch"]);
   });
 
+  test("a trust refusal after the panel closed asks nothing", async () => {
+    const asked: string[] = [];
+    const { double } = await mount(async (action) => (asked.push(action), false));
+    for (const unmount of roots.splice(0)) await unmount();
+    await answer(double.pending("reviewWorkbench"), refused("TRUST_REQUIRED", { trustGate: "repository" }));
+    expect(asked).toEqual([]);
+  });
+
   test("rows start as the plan checks them; the default row states G32; the worktree row is unavailable with the 004 reason (FR-031, FR-032)", async () => {
     const { double } = await mount();
     await answer(double.pending("reviewWorkbench"), reviewed(ROWS));

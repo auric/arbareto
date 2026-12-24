@@ -75,7 +75,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
   async function review(payload: Payload): Promise<BridgeResponse | null> {
     if (target() === null) return null;
     const mine = ++seq.current;
-    const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust, () => mine === seq.current);
     return mine === seq.current && target() !== null ? response : null;
   }
 

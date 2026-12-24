@@ -147,7 +147,7 @@ export interface GitCall {
   // Feature 023 plan.md D13: the plan ID of a `rebase` policy run. No other policy takes it.
   planId?: string;
   // Feature 002 contract Δ6, feature 005 contract Δ6: the shell runs its fixed WSL script, and `arguments` are the script arguments.
-  script?: "matchingProbe" | "submoduleWork";
+  script?: "matchingProbe" | "submoduleWork" | "grepProbe";
   limits: ProcessLimits;
   stdout: Collector;
   stderr: Collector;
@@ -535,6 +535,8 @@ export function checkCall(call: GitCall): void {
   if (clone && (policy !== "remote" || args.length !== 7 || !CLONE_PREFIX.every((arg, i) => args[i] === arg))) refuse("clone");
   if (call.script === "submoduleWork") {
     checkWorkScript(call);
+  } else if (call.script === "grepProbe") {
+    checkGrepScript(call);
   } else if (call.script !== undefined) {
     checkProbeScript(call);
   } else if (context.contextKind === "gitProbe") {
@@ -565,33 +567,39 @@ export function checkCall(call: GitCall): void {
 }
 
 // Feature 002 contract Δ6: the checks of src-tauri/src/wsl.rs `matching_probe_command` and the `run` route of the shell.
-// The script evaluates `$((2 * count))`, and a bash `/bin/sh` runs a command in an array subscript there, so the run length holds only digits.
+// The script evaluates `$(($# % count))`, and a bash `/bin/sh` runs a command in an array subscript there, so the run length holds only digits.
+const ownedProbeFolder = (folder: string) => folder.startsWith(MATCHING_PROBE_WSL_FOLDER) && isIdentifier(folder.slice(MATCHING_PROBE_WSL_FOLDER.length));
 function checkProbeScript(call: GitCall): void {
   const [folder = "", tip = "", length = "", ...runs] = call.arguments;
   const count = /^[1-9][0-9]*$/.test(length) ? Number(length) : 0;
-  const owned = folder.startsWith(MATCHING_PROBE_WSL_FOLDER) && isIdentifier(folder.slice(MATCHING_PROBE_WSL_FOLDER.length));
   const valid =
     call.script === "matchingProbe" &&
     call.context.contextKind === "registeredOperation" &&
     call.environmentPolicy === "search" &&
-    owned &&
+    ownedProbeFolder(folder) &&
     /^[0-9a-f]{40}$/.test(tip) &&
     count >= 1 &&
-    runs.length === 2 * count &&
-    runs[0] === "--no-lazy-fetch" &&
-    runs[count] === "--no-lazy-fetch";
+    runs.length >= count &&
+    runs.length % count === 0 &&
+    runs.every((item, i) => i % count !== 0 || item === "--no-lazy-fetch");
   if (!valid) refuse("matchingProbe");
+}
+
+// Feature 026 contract Δ3: the checks of src-tauri/src/wsl.rs `grep_probe_command` and the `run` route of the shell.
+function checkGrepScript(call: GitCall): void {
+  const [folder = "", first, gitDir] = call.arguments;
+  const valid = call.context.contextKind === "registeredOperation" && call.environmentPolicy === "search" && ownedProbeFolder(folder) && first === "--no-lazy-fetch" && gitDir === `--git-dir=${folder}`;
+  if (!valid) refuse("grepProbe");
 }
 
 // Feature 005 contract Δ6 (T115): the checks of src-tauri/src/wsl.rs `submodule_work_command` and the `run` route of the shell.
 // The script evaluates `$((bound + 1))`, so the bound holds only digits, as the probe run length does.
 function checkWorkScript(call: GitCall): void {
   const [folder = "", phase = "", bound = "", ...targets] = call.arguments;
-  const owned = folder.startsWith(MATCHING_PROBE_WSL_FOLDER) && isIdentifier(folder.slice(MATCHING_PROBE_WSL_FOLDER.length));
   const valid =
     call.context.contextKind === "registeredOperation" &&
     call.environmentPolicy === "read" &&
-    owned &&
+    ownedProbeFolder(folder) &&
     (phase === "a" || phase === "b") &&
     /^[1-9][0-9]*$/.test(bound) &&
     Number(bound) <= STATUS_LISTING_BYTES &&

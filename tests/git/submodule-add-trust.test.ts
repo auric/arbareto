@@ -44,6 +44,12 @@ describe("T018 Add and parent programs", () => {
           const response = await review(service, r, payload);
           expect<unknown>({ ...outcome(response), result: response.result }).toEqual({ state: "failed", code: "TRUST_REQUIRED", result: { trustGate: "repository" } });
           expect(stepsOf(service, from)).toEqual([]);
+          // The trust check itself reads the settings and the hooks path. No other Git process starts, and none of them reads the working tree.
+          expect(service.runner.calls.slice(from).map((c) => c.arguments.filter((a) => !a.startsWith("--no-") && a !== "--literal-pathspecs").slice(0, 3))).toEqual([
+            ["config", "list", "--show-scope"],
+            ["rev-parse", "--git-path", "hooks"],
+            ["rev-parse", "--is-bare-repository", "--is-inside-git-dir"],
+          ]);
         },
         {},
         false,

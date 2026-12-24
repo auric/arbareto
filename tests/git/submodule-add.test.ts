@@ -102,6 +102,8 @@ describe("T015 Add input refusals start no Git process", () => {
     ["a path with ..", (w) => add(w.solo.url, "libs/../x"), refused("path"), SHELL],
     ["a path part .git", (w) => add(w.solo.url, "libs/.GIT"), refused("path"), SHELL],
     ["a reserved Windows name", (w) => add(w.solo.url, "con/x"), refused("path-name", { part: "con" }), WINDOWS_PATHS],
+    // T051: `git submodule add` reads its path as a pathspec, so pathspec magic must not reach Git.
+    ["a path that starts with pathspec magic", (w) => add(w.solo.url, ":(glob)libs/new"), refused("path-name", { part: ":(glob)libs" }), WINDOWS_PATHS],
     ["a branch that starts with -", (w) => add(w.solo.url, NEW, "-x"), refused("branch"), SHELL],
   ];
   for (const [label, payload, expected, needs] of cases) {

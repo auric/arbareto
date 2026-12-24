@@ -20,7 +20,7 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 
 ## Δ3 Private process requests
 
-- Service → shell `networkFacts {}` → data-model §5. The request carries only `callId`. The reply group has `NetworkFactsResult`, `NetworkFactsUnsupported`, and `NetworkFactsFailed`. The service bounds the call with `READ_DEADLINE_MS`.
+- Service → shell `networkFacts {}` → data-model §5. The request carries only `callId`. The reply group has `NetworkFactsResult`, `NetworkFactsUnsupported`, and `NetworkFactsFailed`. The service bounds the call with `READ_DEADLINE_MS`. Since 2026-12-24 (T062), the service keeps the start and the duration of the last request in the 018 `readCommandLog` result (018 contract Δ1).
 - Shell → service `windowShown {}`: the window became visible and not minimized. The service runs a waiting entry (data-model §2).
 - Sender (orchestrator default 2026-12-14): the shell sends `windowShown` only when the operating system window state changes from not shown to shown. It reads the start state when the window handle binds (tasks.md T055).
 - Signal frame (2026-12-11): the shell sends `windowShown`, `yield`, and `backgroundSettings` as `{ "kind": "signal", "signal": { "type": … } }` of schema file `signal.schema.json`. The frame has no `callId` and gets no reply. The service never sends a `signal` frame. A signal outside the schema gives `INVALID_REQUEST` and changes no state.

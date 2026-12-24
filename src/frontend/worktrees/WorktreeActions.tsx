@@ -12,8 +12,9 @@ import type { BridgeResponse, createBridge } from "../bridge";
 import { OUTCOME, T as B } from "../branches/texts";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
+import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { splitPath, WINDOWS_SEPARATORS } from "../lib/path";
-import { useOneStep } from "../lib/shown-form";
+import { useOneStep, useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
@@ -98,8 +99,9 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   const [list, setList] = useState<List | null>(null);
   const [remove, setRemove] = useState<RemoveOverlay | null>(null);
   const [add, setAdd] = useState<{ repositoryId: string; opener: Element | null; initial?: AddSelection } | null>(null);
+  const shownRemove = useShownForm(remove);
   const seq = useRef(0);
-  const { once, hold } = useOneStep();
+  const { once, hold, reviewed } = useOneStep((waits) => onNotice(waits ? INTEGRATE.pending : null));
 
   // Latest wins, and a response for another repository is dropped. The rule for an older generation is that of `readBranches` (`workbench.ts`).
   function read(retried = false) {
@@ -147,8 +149,8 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   /** True when a menu item shows `reason` only in the tooltip and the accessible description. */
   const quiet = (reason: string | null) => blockedRunning && reason !== null && reason === blockedReason;
 
-  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]) {
-    return reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1], open?: () => boolean) {
+    return reviewed(reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust, open));
   }
 
   /** Runs one reviewed token and reports it in the status bar. It gives the response. `worktree` is the record path of a remove, else null. */
@@ -177,7 +179,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   /** Each change of a check box needs a new review, because the token binds `force` and `deleteBranch` (contract Δ3). */
   async function reviewRemove(o: RemoveOverlay) {
     setRemove({ ...o, token: null, pending: true, error: null });
-    const response = await review({ action: "worktree-remove", worktree: o.entry.path, force: o.force, deleteBranch: o.deleteBranch });
+    const response = await review({ action: "worktree-remove", worktree: o.entry.path, force: o.force, deleteBranch: o.deleteBranch }, () => shownRemove.current?.entry.path === o.entry.path);
     if (response === null) return;
     const plan = planOf(response) as RemovePlan | null;
     // Plan D15 "Malformed result": a token without a plan never makes Remove available.
@@ -241,7 +243,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   async function submitAdd(request: AddRequest, unchanged: () => boolean): Promise<string | null> {
     let error: string | null = null;
     await once(async () => {
-      const response = await review({ action: "worktree-add", branch: request.branch, path: request.path });
+      const response = await review({ action: "worktree-add", branch: request.branch, path: request.path }, unchanged);
       if (response === null || !unchanged()) return;
       const token = tokenOf(response);
       const plan = planOf(response);

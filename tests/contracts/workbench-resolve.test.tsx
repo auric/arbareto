@@ -299,6 +299,16 @@ describe("Choose ours and Choose theirs (FR-091, FR-092)", () => {
       expect(m.double.of("runWorkbench")).toHaveLength(0);
     });
 
+  test("Open in merge tool: a review that ends after the view closed starts no tool", async () => {
+    const m = await mount();
+    await answerReviews(m.double, chosen("ours"), chosen("theirs"), tooled());
+    await click(button("Open in merge tool"));
+    const call = m.double.pending("reviewWorkbench")!;
+    await roots.pop()!();
+    await answer(call as never, tooled());
+    expect(m.double.of("runWorkbench")).toHaveLength(0);
+  });
+
   test("an open confirmation and its outcome keep the path of their token when the selection changes", async () => {
     const m = await mount();
     await answerReviews(m.double, chosen("ours"), chosen("theirs"), tooled());

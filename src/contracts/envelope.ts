@@ -378,14 +378,16 @@ const RemoteRef = refUnder("refs/remotes/");
 const BranchRef = refUnder("refs/heads/", "refs/remotes/");
 // Feature 017 data-model §1: a full tag ref. The service checks it with `isRefName`.
 const TagRef = refUnder("refs/tags/");
+// The renderer sends the full ref of the HEAD that it shows. Another HEAD gives STALE_REVIEW.
+const ExpectBranch = refUnder("refs/").optional();
 const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("fetch"), remote: RemoteName.optional() }).meta({ title: "ReviewFetch" }),
   z.strictObject({ action: z.literal("fetch-all") }).meta({ title: "ReviewFetchAll" }),
-  z.strictObject({ action: z.literal("pull"), mode: SyncMode.optional() }).meta({ title: "ReviewPull" }),
+  z.strictObject({ action: z.literal("pull"), mode: SyncMode.optional(), expectBranch: ExpectBranch }).meta({ title: "ReviewPull" }),
   // FR-027: without `mode`, the configuration decides, as in a pull.
-  z.strictObject({ action: z.literal("integrate"), mode: SyncMode.optional() }).meta({ title: "ReviewIntegrate" }),
-  z.strictObject({ action: z.literal("push"), destination: PushDestinationChoice.optional() }).meta({ title: "ReviewPush" }),
-  z.strictObject({ action: z.literal("force-push") }).meta({ title: "ReviewForcePush" }),
+  z.strictObject({ action: z.literal("integrate"), mode: SyncMode.optional(), expectBranch: ExpectBranch }).meta({ title: "ReviewIntegrate" }),
+  z.strictObject({ action: z.literal("push"), destination: PushDestinationChoice.optional(), expectBranch: ExpectBranch }).meta({ title: "ReviewPush" }),
+  z.strictObject({ action: z.literal("force-push"), expectBranch: ExpectBranch }).meta({ title: "ReviewForcePush" }),
   // Feature 017 contract Δ4: `quit` acts only in state `sequencer-active`. Git forgets the sequence and keeps HEAD, the index, and the files.
   z.strictObject({ action: z.literal("abort"), quit: z.literal(true).optional() }).meta({ title: "ReviewAbort" }),
   z.strictObject({ action: z.literal("continue") }).meta({ title: "ReviewContinue" }),
@@ -516,10 +518,10 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("delete-branch"), ref: LocalRef }).meta({ title: "ReviewDeleteBranch" }),
     // Data-model §5: Squash disables No fast-forward and Don't commit, and sends no message (plan D5, research R21 F30).
     z
-      .strictObject({ action: z.literal("merge"), ref: BranchRef, result: z.enum(["merge", "squash"]), noFastForward: z.boolean(), noCommit: z.boolean(), message: MergeMessage.nullable() })
+      .strictObject({ action: z.literal("merge"), ref: BranchRef, result: z.enum(["merge", "squash"]), noFastForward: z.boolean(), noCommit: z.boolean(), message: MergeMessage.nullable(), expectBranch: ExpectBranch })
       .refine((p) => p.result !== "squash" || (p.noFastForward === false && p.noCommit === false && p.message === null))
       .meta({ title: "ReviewMerge" }),
-    z.strictObject({ action: z.literal("rebase"), ref: BranchRef, autostash: z.boolean(), autosquash: z.boolean() }).meta({ title: "ReviewRebase" }),
+    z.strictObject({ action: z.literal("rebase"), ref: BranchRef, autostash: z.boolean(), autosquash: z.boolean(), expectBranch: ExpectBranch }).meta({ title: "ReviewRebase" }),
     z.strictObject({ action: z.literal("choose-side"), ...shownEntry, side: z.enum(["ours", "theirs"]) }).meta({ title: "ReviewChooseSide" }),
     z.strictObject({ action: z.literal("mergetool"), ...shownEntry }).meta({ title: "ReviewMergetool" }),
     add,

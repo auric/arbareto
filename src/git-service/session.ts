@@ -1143,7 +1143,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     const seams = background!;
     const emit = (r: Omit<BackgroundResult, "repositoryId" | "at">) => seams.emit({ repositoryId, at: new Date().toISOString(), ...r });
     if (!registrations.has(repositoryId)) return "done";
-    const pause = pauseOf(await seams.networkFacts().catch((): NetworkFacts => ({ failed: true })));
+    const pause = pauseOf(await commandLog.timeNetworkFacts(() => seams.networkFacts()).catch((): NetworkFacts => ({ failed: true })));
     if (pause === "hidden") return "hidden";
     if (pause !== null) {
       emit({ outcome: "paused", reason: pause });

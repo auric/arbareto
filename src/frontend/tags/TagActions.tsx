@@ -111,14 +111,14 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
       const mine = ++seq.current;
       onNotice(null);
       if (action === "delete") {
-        const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, { action: "delete-tag", ref: tagRef(entry) }), WORKBENCH_TRUST["delete-tag"], askTrust);
+        const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, { action: "delete-tag", ref: tagRef(entry) }), WORKBENCH_TRUST["delete-tag"], askTrust, () => mine === seq.current);
         if (response === null || mine !== seq.current) return;
         const reviewed = deleteReviewedOf(response);
         if (reviewed === null) return onNotice(tagRefusal(response) ?? refusalText(response, entry.name));
         return setOverlay({ kind: "delete", entry, anchor, ...reviewed });
       }
       const kind = SYNC_ACTIONS[action];
-      const response = await sync.review({ action: kind, ref: tagRef(entry) });
+      const response = await sync.review({ action: kind, ref: tagRef(entry) }, () => mine === seq.current);
       if (response === null || mine !== seq.current) return;
       const choice = choiceOf(response);
       if (choice === null) return onNotice(tagRefusal(response) ?? refusalText(response, entry.name));
@@ -133,7 +133,7 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
     const mine = ++seq.current;
     const chosen = (o: Overlay | null): o is Extract<Overlay, { kind: TagSyncAction }> => o !== null && o.kind === kind && o.entry.name === entry.name;
     setOverlay((o) => (chosen(o) ? { ...o, pick: { ...o.pick, remote, ready: false, error: null }, plan: null, token: null } : o));
-    const response = await sync.review({ action: kind, ref: tagRef(entry), remote });
+    const response = await sync.review({ action: kind, ref: tagRef(entry), remote }, () => mine === seq.current);
     if (response === null || mine !== seq.current) return;
     const reviewed = syncReviewedOf(response);
     const error = reviewed === null ? (remoteRefusal(response, remote) ?? tagRefusal(response) ?? refusalText(response, entry.name)) : null;

@@ -61,7 +61,7 @@ type LogRecord = {
   startedAt: number;
   repository: string | null;
   wslDistro: string | null;
-  script: "matchingProbe" | "submoduleWork" | null;
+  script: "matchingProbe" | "submoduleWork" | "grepProbe" | null;
   arguments: string[];
   hiddenArguments: number;
   hiddenCharacters: number[];

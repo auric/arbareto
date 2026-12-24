@@ -1537,11 +1537,17 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const kept = row.repository === state.repository && historySelected ? row.id : null;
   // The row epoch whose details read returned. The Details-ready mark waits for it.
   const [detailsRead, setDetailsRead] = useState(-1);
-  if (row.repository !== state.repository) setRow({ repository: state.repository, id: null, epoch: row.epoch });
+  // Feature 026 plan.md D5: the "Show diff" target of a search match. Its use, another row, or another repository drops it.
+  const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
+  if (row.repository !== state.repository) {
+    setRow({ repository: state.repository, id: null, epoch: row.epoch });
+    setDiffTarget(null);
+  }
   const panel = panelOf(kept);
   // A row selection docks its panel at once (plan.md "Change the docked panel"). The history list reports each new selection once.
   // Feature 016 spec FR-033: a History row selection ends the comparison, also the selection of the selected row.
   const onSelectRow = useLatest((id: string) => {
+    setDiffTarget((t) => (t?.oid === id ? t : null));
     setStashShown(null);
     setComparison(null);
     setRow((r) => (r.repository === state.repository && r.id === id ? r : { repository: state.repository, id, epoch: r.epoch + 1 }));
@@ -1790,7 +1796,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const workspace = state.workspace;
   const loading = workspace === null || state.entries.length < workspace.entryCount;
   const currentHead = workspace?.head ?? null;
-  const pushBranch = currentHead !== null && currentHead.state !== "detached" ? branchName(currentHead.target) : null;
+  const headRef = currentHead !== null && currentHead.state !== "detached" ? currentHead.target : null;
+  const pushBranch = headRef === null ? null : branchName(headRef);
   const path = workspace?.identity.worktreeRoot ?? null;
   // plan.md "Header layout": status texts and the window title name the repository by its last folder name.
   useEffect(() => {
@@ -1997,8 +2004,6 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   findSelected.current = () => openFind(searchScope);
 
   // Feature 026 plan.md D5: the targets of a search match.
-  const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
-  const diffSeq = useRef(0);
   function matchOf(ref: MatchRef) {
     const run = fileSearch.getState().run;
     const group = run.state === "done" ? run.result.groups[ref.group] : undefined;
@@ -2046,7 +2051,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     if (viewId === null) return;
     if (action === "showMatchDiff") {
       commitTree.setTab("changed");
-      return setDiffTarget({ seq: ++diffSeq.current, oid, pathBytes: m.group.pathBytes, line: m.line, onAbsent: (complete) => setPaneStatus(complete ? TARGET_TEXT.notChanged : TARGET_TEXT.limited) });
+      const target: DiffTarget = { oid, pathBytes: m.group.pathBytes, line: m.line, onAbsent: (complete) => setPaneStatus(complete ? TARGET_TEXT.notChanged : TARGET_TEXT.limited), onUsed: () => setDiffTarget((t) => (t === target ? null : t)) };
+      return setDiffTarget(target);
     }
     const path = bytesOf(m.group.pathBytes);
     if (!treeShows(oid, path)) {
@@ -2897,7 +2903,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const statusText = starting !== null ? wslStartingText(starting.distro) : busyLine !== null ? busyLine.text : state.refreshing ? "Refreshing…" : state.blocked && stateBlocked !== "reconciling" ? "State unknown" : (notice ?? (state.repository === null && !restoring ? NO_REPOSITORY : counts));
   const gitVersion = wslGit?.version ?? environment?.detectedVersion ?? null;
 
-  const pushPanel = sync.panel !== null && pushBranch !== null ? <PushPanel branch={pushBranch} plan={sync.panel} onPush={sync.push} onCancel={sync.closePanel} /> : null;
+  const pushPanel = sync.panel !== null && pushBranch !== null ? <PushPanel branch={pushBranch} plan={sync.panel} onPush={sync.push} onCancel={sync.closePanel} onFocusLost={() => repositoryTrigger.current?.focus()} /> : null;
   // Feature 004 spec FR-029 and plan.md D15 "Commit view layout": the lists on the left, the diff on the right, and the message editor below the diff.
   const commitPanel = (
     <div ref={commitPanelRef} hidden={pushPanel !== null} className="flex h-full min-h-0 flex-col">
@@ -2946,7 +2952,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             onEnded={(response) => onEnded("commit", response)}
             fieldRef={messageField}
             commitRef={commitButton}
-            onPush={() => sync.run({ action: "push" })}
+            onPush={(expectBranch) => sync.run({ action: "push", expectBranch })}
             pushReason={commitPushReason}
             operationState={workspace?.operationState}
             editStop={editStop}
@@ -3010,7 +3016,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     if (id === WORKING_ROW || id === INDEX_ROW) openCommitView();
   };
   // Plan D15 "Docked panel": a docked panel takes its content height, at most 60% of the work area.
-  const integrateDocked = integrate !== null && integrate.key === viewKey && pushBranch !== null;
+  const integrateDocked = integrate !== null && integrate.key === viewKey && headRef !== null;
   const stashDocked = stash !== null && stash.key === viewKey;
   // Plan.md D4: no read while the log is not shown. The Settings view, the clone panel, and the Commit view hide the dock without an unmount.
   const historyShown = view === "history" && mainPanel === null;
@@ -3049,7 +3055,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           <IntegratePanel
             askTrust={askTrust}
             request={integrate.request}
-            current={pushBranch}
+            branch={headRef}
             liveTarget={requests.target}
             bridge={actionBridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
@@ -3209,7 +3215,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           <>
             <WorktreesGroup actions={worktrees} rowHeight={m.row} />
             {constrained ? submodulesGroup : null}
-            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => (historyView.takeTurn(), setComparison(null), setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position }))} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
+            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => (historyView.takeTurn(), setComparison(null), setDiffTarget(null), setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position }))} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
           </>
         )
       }
@@ -3726,8 +3732,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             {gitVersion === null ? null : <GitSegment version={gitVersion} distro={wslGit === null ? null : distro} scope={environment?.platformScope} />}
           </OperationStatus>
         </div>
-        {sync.confirm === null || pushBranch === null ? null : (
-          <ForcePushConfirm plan={sync.confirm.plan} branch={pushBranch} onConfirm={sync.confirmForce} onCancel={sync.cancelForce} />
+        {sync.confirm === null ? null : (
+          <ForcePushConfirm plan={sync.confirm.plan} branch={sync.confirm.branch} onConfirm={sync.confirmForce} onCancel={sync.cancelForce} />
         )}
         {sync.conflictConfirm === null ? null : (
           <ConflictConfirm action={sync.conflictConfirm.action} plan={sync.conflictConfirm.plan} rebase={workspace?.rebase} onConfirm={sync.confirmConflict} onCancel={sync.cancelConflict} />

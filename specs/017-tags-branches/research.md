@@ -175,7 +175,7 @@ Sources: Git 2.56.0 documentation, githooks(5) and git-push(1). Service code at 
 
 ## Post-release records (2026-12-20)
 
-- 2026-12-20, SC-008 not verified in 0.1.8: stories 1 to 5 shipped in 0.1.8, but `tests/windows/tags-branches-perf.test.ts` does not exist. SC-008a to SC-008d and SC-008f were never measured, and no waiver exists for 017. T044 and T046 have Target 0.1.9 (user decision 2026-12-20). The WSL check (T043) is also not verified in 0.1.8.
+- 2026-12-20, SC-008 not verified in 0.1.8: stories 1 to 5 shipped in 0.1.8, but `tests/windows/tags-branches-perf.test.ts` does not exist. SC-008a to SC-008d and SC-008f were never measured, and no waiver exists for 017. T044 and T046 have Target 0.1.9 (user decision 2026-12-20). The WSL check (T043) is also not verified in 0.1.8. Update 2026-12-24: the perf file exists (14a730c3). It has no run against an app.
 - 2026-12-20, US6 service in 0.1.8: commit 4d0157c0 shipped `PICK_COMMITS`, `merge-in-selection`, the widened `cherry-pick` with `commits`, and the Skip step. No 0.1.8 screen calls them. The US6 UI stays 0.1.9 (tasks.md header correction 2026-12-20).
 - 2026-12-20, post-release review (orchestrator default 2026-12-20). Report in local scratch review-0118/017-022.md.
   - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 017 parts (merge ace0905d; 5cb95e70, 0fa2582e, 8f8d11f8, af2dd3bc, 2d116045, and the 017 parts of later fixes). Static review with safety scrutiny of the delete and push actions, no runs.

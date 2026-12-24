@@ -26,7 +26,8 @@ import { DiffToolbar, viewBlocks, VIEW_TEXT, WhitespaceOnly } from "../changes/D
 import { WordRows } from "../changes/WordRows";
 import { SubmodulePreview, useSubmoduleChange, type ChangeRead, type SubmoduleReader } from "../changes/SubmodulePreview";
 import { markIds } from "../changes/file-tree";
-import { changeRows, decodePatch, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
+import { changeRows, decodePatch, firstChange, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
+import { useLineKeeper, wordChange } from "../changes/line-keeper";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { BLOCKED_TEXT } from "../changes/HunkControls";
@@ -1433,29 +1434,30 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   const [pool, setPool] = useState(false);
   if (!pool && patch !== null) setPool(true);
   // Pierre hunks give the anchor of Previous hunk and Next hunk. A patch that Pierre cannot parse gives no hunk steps.
-  const [hunks, setHunks] = useState<{ patch: string; list: readonly PierreHunk[] } | null>(null);
-  const [step, setStep] = useState<{ patch: string | null; index: number | null }>({ patch, index: null });
-  const at = step.patch === patch ? step.index : null;
-  useEffect(() => {
-    if (patch === null) return;
-    let list: readonly PierreHunk[];
+  // They stand in the same render as the patch, so a returned hunk selection is no hunk step for `PatchView`.
+  const hunks = useMemo((): readonly PierreHunk[] | null => {
+    if (patch === null) return null;
     try {
-      list = singularPatch(patch).hunks;
+      return singularPatch(patch).hunks;
     } catch {
-      return;
+      return null;
     }
-    setHunks({ patch, list });
   }, [patch]);
-  const total = patch === null || hunks?.patch !== patch ? 0 : hunks.list.length;
+  const [step, setStep] = useState<{ patch: string | null; index: number | null }>({ patch, index: null });
+  // Contract Δ2: the `words` form has hunks without a line patch.
+  const words = result?.words;
+  const stepKey = words === undefined ? patch : result!.patch;
+  const at = step.patch === stepKey ? step.index : null;
+  const total = words !== undefined ? words.length : (hunks?.length ?? 0);
   // Feature 026 plan.md D5: the hunk header range `+start,count` holds the new-side line. Without such a hunk, the diff does not move.
   const lineSeq = useRef(0);
   useEffect(() => {
-    if (line === null || line.seq === lineSeq.current || entry?.fileId !== line.fileId || patch === null || hunks?.patch !== patch) return;
+    if (line === null || line.seq === lineSeq.current || entry?.fileId !== line.fileId || patch === null || hunks === null) return;
     lineSeq.current = line.seq;
-    const index = hunks.list.findIndex((h) => line.line >= h.additionStart && line.line < h.additionStart + h.additionCount);
+    const index = hunks.findIndex((h) => line.line >= h.additionStart && line.line < h.additionStart + h.additionCount);
     if (index >= 0) setStep({ patch, index });
   }, [line, entry, patch, hunks]);
-  const move = (direction: 1 | -1) => total > 0 && setStep({ patch, index: Math.min(total - 1, Math.max(0, (at ?? (direction === 1 ? -1 : total)) + direction)) });
+  const move = (direction: 1 | -1) => total > 0 && setStep({ patch: stepKey, index: Math.min(total - 1, Math.max(0, (at ?? (direction === 1 ? -1 : total)) + direction)) });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const action = scopedAction(event.nativeEvent, "diff");
     if (action !== "previousHunk" && action !== "nextHunk") return;
@@ -1463,7 +1465,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
     move(action === "nextHunk" ? 1 : -1);
   };
   const path = entry === null ? null : textOf(entry.pathBytes);
-  const anchor = at === null || hunks?.patch !== patch ? null : (hunks.list[at] ?? null);
+  const anchor = at === null ? null : (hunks?.[at] ?? null);
   // Data-model §10: the line selection belongs to the shown patch. A new patch clears it.
   const rows = useMemo(() => (patch === null || lineActions === undefined ? null : patchRows(patch)), [patch, lineActions === undefined]);
   const [lineSel, setLineSel] = useState<{ patch: string | null; range: LineRange | null }>({ patch, range: null });
@@ -1473,9 +1475,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   function blameAt(): number {
     const body = region.current?.querySelector('[data-slot="diff-body"]') ?? null;
     // Contract Δ3 `readBlame`: a deleted file blames the parent. Every other file, also a renamed one, blames the commit.
-    return blameLineOf(body, { words: result?.words, rows: patch === null ? null : patchRows(patch).rows, range, hunk: at, old: entry?.status === "deleted", starts: hunks?.patch === patch ? hunks.list : [] });
+    return blameLineOf(body, { words: result?.words, rows: patch === null ? null : patchRows(patch).rows, range, hunk: at, old: entry?.status === "deleted", starts: hunks ?? [] });
   }
   useImperativeHandle(readingLine, () => blameAt);
+  const keeper = useLineKeeper(file === null ? null : `${file.changesId}:${file.fileId}`, () => (at === null ? null : words !== undefined ? wordChange(words[at]!) : patch === null ? null : firstChange(patchRows(patch).rows, at)));
   const loaded = file?.state === "loaded" ? file.result : null;
   /** Spec FR-032 and FR-062: the reason that blocks every hunk and line action of this file, or null. */
   function linesBlock(action: LinesAction): string | null {
@@ -1561,7 +1564,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
         {file.result.whitespaceOnly === true ? <WhitespaceOnly /> : null}
         {file.result.patch === null ? null : file.result.words !== undefined ? (
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
-            <WordRows words={file.result.words} />
+            <WordRows words={file.result.words} keeper={keeper} selected={at} />
           </div>
         ) : patch === null ? (
           <p className="p-2">{failureText("The diff", "DISPLAY_MAPPING_FAILED")}</p>
@@ -1569,10 +1572,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
             <Suspense fallback={<p className="p-2 text-muted-text">{READING_DIFF}</p>}>
               {lineActions === undefined ? (
-                <PatchView patch={patch} selected={null} anchor={anchor} />
+                <PatchView patch={patch} selected={null} anchor={anchor} keeper={keeper} />
               ) : (
                 // Plan D10: the stepped hunk is the selected hunk of R and S.
-                <PatchView patch={patch} selected={anchor} anchor={anchor} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
+                <PatchView patch={patch} selected={anchor} anchor={anchor} keeper={keeper} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
               )}
             </Suspense>
           </div>

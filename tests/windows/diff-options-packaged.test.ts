@@ -218,6 +218,8 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options a
   type World = { repo: string; p0: string; c1: string };
   let builds = 0;
   // p0 adds w.txt with 20 lines. c1 changes the text of line 5 and only the inner whitespace of line 14. Lines 6 to 13 stay, so 3 context lines give two hunks and 4 give one.
+  // T043: 1,000 lines. c1 changes each 40th line, so 3 context lines give 25 hunks.
+  const LONG = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [(i + 1) * 40, `LINE ${(i + 1) * 40}`]));
   // Another case gives its own edited lines and line count.
   function build(name: string, edits: Record<number, string> = { 5: "LINE 5", 14: "line  14" }, length = 20): World {
     const repo = join(fixtureDir(`${name}-${++builds}`), "repo");
@@ -657,4 +659,57 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options a
       }
     }, caseTimeout(40));
   }
+
+  // T043, plan.md D4 and the hunk steps. This case has never run. It needs a packaged build that holds T043.
+  // Control mutation: `src/frontend/changes/line-keeper.ts` `enter` returns null. The case must turn red.
+  test.skipIf(reason !== null)(
+    "D4: the first changed line of the selected hunk keeps its place over More, Show entire file, and Word diff in a long diff; no frame shows the line at another place, and the History list and the window do not scroll",
+    async () => {
+      const LINE = 480;
+      const PLACE = 40;
+      // The place comes back after a write of `scrollTop`, which WebView2 rounds to device pixels.
+      const near = (v: number | null) => v !== null && Math.abs(v - PLACE) <= 2;
+      const BOX = `document.querySelector('[data-section=historyDiff] [data-slot=diff-body] .overflow-auto')`;
+      const LINES = `[...(${BOX}?.querySelectorAll('*') ?? [])].map((e) => e.shadowRoot).find((r) => r?.querySelector('[data-line-type]'))`;
+      const ROW = `(${LINES}?.querySelector('[data-line="${LINE}"][data-line-type="change-deletion"]') ?? [...(${BOX}?.querySelectorAll('[data-slot=word-row]') ?? [])].find((e) => e.textContent.includes('LINE') && e.textContent.includes('${LINE}')) ?? null)`;
+      const TOP = `(() => { const row = ${ROW}; return row === null ? null : row.getBoundingClientRect().top - ${BOX}.getBoundingClientRect().top; })()`;
+      const w = build("keep-line", LONG, 1000);
+      expect(oracle(w.repo, w.c1, ["-U3"]).hunks).toBe(25);
+      const s = await session("keep-line", w);
+      try {
+        await focusOn(s.c, historyList, "the History list");
+        await press(s.c, "Home");
+        for (let i = 0; i < 4 && (await s.c.evaluate<string | null>(selectedRow)) !== w.c1; i++) await press(s.c, "ArrowDown");
+        await until<string | null>(s.c, "the selected c1", selectedRow, (v) => v === w.c1);
+        await until<string | null>(s.c, "25 hunks", HUNK_TEXT, (v) => v === hunks(25), ACTION_WAIT_MS);
+        const next = `[...document.querySelectorAll('[data-section=historyDiff] [data-slot=diff-header] button')].find((b) => b.getAttribute('aria-label') === 'Next hunk')`;
+        await until<boolean>(s.c, "the Next hunk button", `!!(${next})`, (v) => v);
+        for (let i = 0; i < LINE / 40; i++) await s.c.evaluate(`(${next}).click(); true`);
+        // Each hunk step brings its hunk into view.
+        await until<boolean>(s.c, `the row of line ${LINE} in view`, `(() => { const top = ${TOP}; return top !== null && top >= 0 && top < ${BOX}.clientHeight; })()`, (v) => v, ACTION_WAIT_MS);
+        await until<number | null>(s.c, "the place of the row", `(() => { const top = ${TOP}; if (top !== null && Math.abs(top - ${PLACE}) > 1) ${BOX}.scrollTop += top - ${PLACE}; return top; })()`, near);
+        const still = `({ list: ${historyList}.scrollTop, x: window.scrollX, y: window.scrollY })`;
+        const before = await s.c.evaluate<unknown>(still);
+        // One sample per frame, at most 1,200: the place of the row, and whether the region shows no row. Pierre 1.5.1 renders its old window in the first frame, so the region can be blank for 2 frames. The sample before the first frame is blank too.
+        const SAMPLE = `(() => { const id = (window.__t043 = (window.__t043 ?? 0) + 1); const out = (window.__t043Out = []); const step = () => { if (window.__t043 !== id || out.length >= 1200) return; const box = ${BOX}; if (box) { const { top, bottom } = box.getBoundingClientRect(); const blank = ![...(${LINES}?.querySelectorAll('[data-line]') ?? box.querySelectorAll('[data-slot=word-row]'))].some((e) => { const r = e.getBoundingClientRect(); return r.bottom > top && r.top < bottom; }); out.push({ top: ${TOP}, blank }); } requestAnimationFrame(step); }; requestAnimationFrame(step); return true; })()`;
+        // Item 2 is More, 3 is Show entire file, and 4 is Word diff. The word step runs without the entire file: its rows have no line numbers.
+        for (const [what, index, options] of [["4 context lines", 2, ["-U4"]], ["the entire file", 3, ["-U20000"]], ["4 context lines again", 3, ["-U4"]], ["the word diff", 4, null], ["no word diff", 4, ["-U4"]]] as const) {
+          await s.c.evaluate(SAMPLE);
+          await s.c.evaluate(`(${item(index)}).click(); true`);
+          if (options === null) await until<boolean>(s.c, what, `!!${BOX}?.querySelector('[data-slot=word-row]')`, (v) => v, ACTION_WAIT_MS);
+          else await until<string | null>(s.c, what, HUNK_TEXT, (v) => v === hunks(oracle(w.repo, w.c1, [...options]).hunks), ACTION_WAIT_MS);
+          await until<number | null>(s.c, `the place of the row with ${what}`, TOP, near, ACTION_WAIT_MS);
+          const samples = await s.c.evaluate<{ top: number | null; blank: boolean }[]>("(window.__t043 = 0, window.__t043Out)");
+          console.log(`KEEP ${TASK}: ${what}: ${js(samples.filter((x, i) => js(x) !== js(samples[i - 1])))}`);
+          expect(samples.length).toBeGreaterThan(0);
+          expect(samples.filter((x) => !x.blank && !near(x.top))).toEqual([]);
+          expect(samples.filter((x) => x.blank).length).toBeLessThanOrEqual(3);
+          expect(await s.c.evaluate<unknown>(still)).toEqual(before);
+        }
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(60),
+  );
 });

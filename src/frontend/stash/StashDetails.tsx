@@ -28,12 +28,14 @@ export type StashDetailsProps = {
   tools?: CommitChangesProps["tools"];
   /** Parent 1 is a 005 commit link: it selects the commit in History. */
   onCommit(oid: string): void;
+  /** As `CommitChangesProps.shown`. */
+  shown?: boolean;
 };
 
 const CAPTIONS = [DETAILS.parent1, DETAILS.parent2, DETAILS.parent3];
 const NO_SUBSCRIBE = () => () => undefined;
 /** Plan.md D5: a stash part reads through a constant view ID. Null sends no read. */
-const constant = (viewId: string | null): ViewSource => ({ subscribe: NO_SUBSCRIBE, readView: () => viewId });
+const constant = (viewId: string | null, shown: boolean): ViewSource => ({ subscribe: NO_SUBSCRIBE, readView: () => viewId, viewFailed: () => !shown });
 /** A loaded listing without files. A shallow base gives no count, so it is not empty. */
 const empty = (model: CommitChangesModel) => model.result !== null && model.result.base.kind !== "shallow" && model.result.files.length === 0;
 
@@ -52,14 +54,14 @@ function EmptyPart({ heading, text }: { heading: string; text: string }) {
   );
 }
 
-export function StashDetails({ entry, views, inspections, profile, panes, onPanes, onTrust, onBlame, onCommit, tools }: StashDetailsProps) {
+export function StashDetails({ entry, views, inspections, profile, panes, onPanes, onTrust, onBlame, onCommit, tools, shown = true }: StashDetailsProps) {
   const titleId = useId();
   // Data-model §3: only an entry with 2 or more parents has parts. Parent 3 is optional.
   const stashLike = entry.parents.length >= 2;
   const untracked = stashLike ? (entry.parents[2] ?? null) : null;
-  const working = useCommitChanges(inspections.working, constant(stashLike ? views.working : null), entry.oid);
-  const staged = useCommitChanges(inspections.staged, constant(stashLike ? views.staged : null), entry.parents[1] ?? "");
-  const added = useCommitChanges(inspections.untracked, constant(untracked === null ? null : views.untracked), untracked ?? "");
+  const working = useCommitChanges(inspections.working, constant(stashLike ? views.working : null, shown), entry.oid);
+  const staged = useCommitChanges(inspections.staged, constant(stashLike ? views.staged : null, shown), entry.parents[1] ?? "");
+  const added = useCommitChanges(inspections.untracked, constant(untracked === null ? null : views.untracked, shown), untracked ?? "");
   const models = { working, staged, untracked: added };
   // The shared diff shows the selection of the list whose tree got the focus last.
   // Boards 02 and 03 start on the working list. An empty working list starts on the next list with files in board order: staged, then untracked.

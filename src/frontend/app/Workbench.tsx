@@ -3013,7 +3013,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const integrateDocked = integrate !== null && integrate.key === viewKey && pushBranch !== null;
   const stashDocked = stash !== null && stash.key === viewKey;
   // Plan.md D4: no read while the log is not shown. The Settings view, the clone panel, and the Commit view hide the dock without an unmount.
-  const commandLogShown = commandLog !== null && view === "history" && mainPanel === null;
+  const historyShown = view === "history" && mainPanel === null;
+  const commandLogShown = commandLog !== null && historyShown;
   const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown || branches.panel !== null || rebase.panel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
@@ -3104,6 +3105,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           entry={stashEntry}
           views={stashViews}
           inspections={stashInspections}
+          shown={historyShown}
           profile={profile}
           panes={historyPanes}
           onPanes={onHistoryPanes}
@@ -3141,6 +3143,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                 panes={historyPanes}
                 onPanes={onHistoryPanes}
                 onTrust={() => approveTrust("read")}
+                shown={historyShown}
                 submodules={view === "history" ? submoduleReader : undefined}
                 revert={historyRevert}
                 tools={historyTools}

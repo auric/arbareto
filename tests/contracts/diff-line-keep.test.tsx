@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { FileDiffMetadata } from "@pierre/diffs";
 import { act, useLayoutEffect, useRef, type ReactNode } from "react";
 import { patchRows, rowOf, type LineRow } from "../../src/frontend/changes/hunk-mapping";
 import { registerDom } from "../dom";
@@ -25,57 +26,100 @@ const BOX_TOP = 100;
 const BOX_HEIGHT = 200;
 // A hunk action row. Pierre knows its height only after it renders the row, so `getLinePosition` leaves it out.
 const ACTION = 30;
-type Shown = { rows: LineRow[]; at: number; tops: number[] };
+type Shown = { rows: LineRow[]; at: number; tops: number[]; height: number; measured: Set<number> };
+const opensHunk = (rows: LineRow[], i: number) => i === 0 || rows[i - 1]!.hunk !== rows[i]!.hunk;
+/** The place of row `i` with the measured heights only. */
+const estimateOf = (measured: Set<number>, i: number) => i * ROW + [...measured].filter((m) => m < i).length * ACTION;
 const shownOf = new WeakMap<Element, Shown>();
 const boxOf = (e: Element) => e.closest<HTMLElement>(".overflow-auto")!;
 /** Runs after the commit phase of a diff mount and before the first Pierre frame. */
 let beforeFrame: ((box: HTMLElement) => void) | null = null;
 
-/** Renders the rows near the viewport, as Pierre does. The rows before the window count with their estimated height. */
-function paint(host: HTMLElement, patch: string) {
+/** Renders the rows near the offset `at`, as Pierre does. The rows out of the window count with their measured height, else with their estimated height. */
+function paint(host: HTMLElement, patch: string, at: number) {
   const { rows } = patchRows(patch);
-  const from = Math.max(0, Math.floor(boxOf(host).scrollTop / ROW) - 12);
-  const to = Math.min(rows.length, from + 36);
+  const from = Math.max(0, Math.floor(at / ROW) - 6);
+  const to = Math.min(rows.length, from + 22);
   const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
   root.replaceChildren();
-  const shown: Shown = { rows, at: from, tops: [] };
-  let top = from * ROW;
+  const measured = shownOf.get(host)?.measured ?? new Set<number>();
+  const shown: Shown = { rows, at: from, tops: [], height: 0, measured };
+  let top = estimateOf(measured, from);
   for (let i = from; i < to; i++) {
     const row = rows[i]!;
     shown.tops.push(top);
-    top += ROW + (i === 0 || rows[i - 1]!.hunk !== row.hunk ? ACTION : 0);
+    top += ROW + (opensHunk(rows, i) ? ACTION : 0);
+    if (opensHunk(rows, i)) measured.add(i);
     const cell = document.createElement("div");
     cell.dataset.line = String(row.type === "-" ? row.old : row.new);
     cell.dataset.lineType = row.type === "-" ? "change-deletion" : row.type === "+" ? "change-addition" : "context";
     cell.dataset.at = String(i);
     root.append(cell);
   }
+  shown.height = top + estimateOf(measured, rows.length) - estimateOf(measured, to);
   shownOf.set(host, shown);
 }
 type Post = (node: HTMLElement, instance: unknown, phase: string) => void;
-function FileDiffModel({ fileDiff, options }: { fileDiff: { cacheKey?: string }; options: { onPostRender?: Post } }) {
-  void fileDiff;
+/**
+ * The frame order of Pierre 1.5.1 `Virtualizer.computeRenderRangeAndEmit`. The first frame still renders the window of the mount.
+ * Each later frame remembers an anchor, renders with `onPostRender`, and then restores the offset of the anchor (`scrollFix`).
+ */
+function FileDiffModel({ fileDiff, options }: { fileDiff: FileDiffMetadata; options: { onPostRender?: Post } }) {
   const host = useRef<HTMLDivElement>(null);
-  const post = useRef<Post | undefined>(undefined);
-  post.current = options.onPostRender;
-  useLayoutEffect(() => {
+  const state = useRef({ frames: 0, window: 0, request: null as number | null });
+  const render = (phase: string) => {
     const node = host.current!;
-    const patch = latestPatch;
-    const instance = {
+    const patch = patchOf(fileDiff);
+    paint(node, patch, state.current.window);
+    options.onPostRender?.(node, {
       getLinePosition: (line: number, side: "deletions" | "additions") => {
         const at = rowOf(patchRows(patch).rows, line, side);
-        return at < 0 ? undefined : { top: at * ROW, height: ROW };
+        return at < 0 ? undefined : { top: estimateOf(shownOf.get(node)!.measured, at), height: ROW };
       },
+    }, phase);
+  };
+  const latest = useRef(render);
+  useLayoutEffect(() => {
+    const first = latest.current === render;
+    latest.current = render;
+    render(first ? "mount" : "update");
+  });
+  useLayoutEffect(() => {
+    const s = state.current;
+    const box = boxOf(host.current!);
+    const offsetOf = (row: HTMLElement) => row.getBoundingClientRect().top - BOX_TOP;
+    const frame = () => {
+      s.request = null;
+      const rows = () => [...host.current!.shadowRoot!.querySelectorAll<HTMLElement>("[data-at]")];
+      const line = s.frames === 0 ? undefined : rows().find((r) => offsetOf(r) >= 0);
+      const before = { at: line?.dataset.at, offset: line === undefined ? -box.scrollTop : offsetOf(line) };
+      if (s.frames++ > 0) s.window = box.scrollTop;
+      else schedule();
+      latest.current("update");
+      if (s.frames === 1) return;
+      const after = before.at === undefined ? undefined : rows().find((r) => r.dataset.at === before.at);
+      tops.set(box, box.scrollTop + (after === undefined ? (before.at === undefined ? -box.scrollTop - before.offset : 0) : offsetOf(after) - before.offset));
     };
-    const render = (phase: string) => (paint(node, patch), post.current?.(node, instance, phase));
-    repaint = () => render("update");
-    render("mount");
-    queueMicrotask(() => beforeFrame?.(boxOf(node)));
-    const frame = requestAnimationFrame(() => render("update"));
-    return () => cancelAnimationFrame(frame);
+    const schedule = () => void (s.request ??= requestAnimationFrame(frame));
+    scrolled.set(box, schedule);
+    repaint = () => {
+      if (s.request !== null) cancelAnimationFrame(s.request);
+      frame();
+    };
+    schedule();
+    queueMicrotask(() => beforeFrame?.(box));
+    return () => {
+      scrolled.delete(box);
+      if (s.request !== null) cancelAnimationFrame(s.request);
+    };
   }, []);
   return <div ref={host} data-slot="file-diff" />;
 }
+/** The frame request of each region, for the scroll event. */
+const scrolled = new WeakMap<Element, () => void>();
+const patches = new Map<string, string>();
+/** The patch text that `answerOf` made for the parsed file. */
+const patchOf = (file: FileDiffMetadata) => patches.get(JSON.stringify(file.hunks.map((h) => [h.deletionStart, h.deletionCount, h.additionStart, h.additionCount])))!;
 let latestPatch = "";
 let repaint: () => void = () => {};
 
@@ -95,7 +139,7 @@ const isBox = (e: Element) => e.matches('[data-slot="diff-body"] .overflow-auto'
 const wordRows = (box: Element) => [...box.querySelectorAll('[data-slot="word-row"], [data-slot="word-hunk"] > :first-child')];
 const heightOf = (box: Element) => {
   const host = box.querySelector('[data-slot="file-diff"]');
-  return ROW * (host === null ? wordRows(box).length : (shownOf.get(host)?.rows.length ?? 0));
+  return host === null ? ROW * wordRows(box).length : (shownOf.get(host)?.height ?? 0);
 };
 const tops = new WeakMap<Element, number>();
 /** Every scroll write of the page: the diff region, or another element. */
@@ -113,7 +157,10 @@ beforeAll(() => {
     get(this: Element) { return isBox(this) ? (tops.get(this) ?? 0) : top.get!.call(this); },
     set(this: Element, value: number) {
       writes.push({ diff: isBox(this), value });
-      if (isBox(this)) tops.set(this, Math.max(0, Math.min(value, heightOf(this) - BOX_HEIGHT)));
+      if (isBox(this)) {
+        tops.set(this, Math.max(0, Math.min(value, heightOf(this) - BOX_HEIGHT)));
+        scrolled.get(this)?.();
+      }
       else top.set!.call(this, value);
     },
   });
@@ -129,6 +176,10 @@ beforeAll(() => {
     }
     const box = this.closest('[data-slot="diff-body"] .overflow-auto');
     if (box !== null && this.dataset.slot === "file-diff") return new DOMRect(0, BOX_TOP - box.scrollTop, 500, heightOf(box));
+    if (box !== null && this.dataset.slot === "word-hunk") {
+      const from = wordRows(box).indexOf(this.firstElementChild!);
+      return new DOMRect(0, BOX_TOP + from * ROW - box.scrollTop, 500, this.children.length * ROW);
+    }
     if (box !== null && this.dataset.slot === "word-row") return new DOMRect(0, BOX_TOP + wordRows(box).indexOf(this) * ROW - box.scrollTop, 500, ROW);
     return rect.call(this);
   };
@@ -186,7 +237,10 @@ function answerOf(view: View, path: string, extra = 0) {
     text.push(`@@ -${r.oldStart},${r.oldCount} +${r.newStart},${r.newCount} @@`, ...rows.map((row) => row.type + row.text));
   }
   const words = list.map((rows) => ({ ...rangeOf(rows), rows: rows.filter((r) => r.type !== "-").map((r) => [{ kind: r.type === "+" ? "added" : "same", text: r.text }]) }));
-  if (view?.words !== true) latestPatch = `${text.join("\n")}\n`;
+  if (view?.words !== true) {
+    latestPatch = `${text.join("\n")}\n`;
+    patches.set(JSON.stringify(list.map((rows) => Object.values(rangeOf(rows)))), latestPatch);
+  }
   return {
     ...(view === undefined ? {} : { view }),
     ...(view?.words === true ? { words, patch: b64("@@ words @@\n") } : { patch: b64(latestPatch) }),
@@ -196,7 +250,7 @@ function answerOf(view: View, path: string, extra = 0) {
 
 // ---- The two surfaces ----
 
-const wait = () => act(async () => new Promise((r) => setTimeout(r, 60)));
+const wait = () => act(async () => new Promise((r) => setTimeout(r, 120)));
 type Surface = { scope(): HTMLElement; done(): Promise<void>; hold(): void; pending(): Call | { args: unknown[] }; answer(call: { args: unknown[] }): Promise<void> };
 async function commitSurface(): Promise<Surface> {
   const first = answerOf(undefined, "login.ts");
@@ -253,6 +307,12 @@ const lineOf = (text: string) => (text === "+added" ? 51 : Number(text.split(" "
 async function select(s: Surface, hunk: number) {
   for (let i = 0; i <= hunk; i++) await click(button("Next hunk", s.scope()));
   await wait();
+}
+async function alt(target: Element, key: string) {
+  // happy-dom reports AltGraph for every Alt key. A real Alt key has no AltGraph state (UI Events getModifierState).
+  const down = new KeyboardEvent("keydown", { key, code: key, altKey: true, bubbles: true, cancelable: true });
+  Object.defineProperty(down, "getModifierState", { value: () => false });
+  await act(async () => void target.dispatchEvent(down));
 }
 async function scroll(s: Surface, top: number) {
   await act(async () => {
@@ -332,6 +392,48 @@ for (const [name, open] of [["Commit view", commitSurface], ["History", historyS
       expect(topOf(s, "-line 150")).toBe(60);
     });
 
+    test("Next hunk: the selected hunk comes into view, also when Pierre did not render its rows", async () => {
+      const s = await open();
+      writes = [];
+      await select(s, 0);
+      // The first hunk is in view as a whole, so nothing scrolls.
+      expect(writes).toEqual([]);
+      const next = button("Next hunk", s.scope());
+      next.focus();
+      const focus = document.activeElement;
+      for (let i = 0; i < 4; i++) await click(next);
+      await wait();
+      for (const line of ["-line 350", "+line 353"]) expect(topOf(s, line)).toBeGreaterThanOrEqual(0);
+      expect(document.activeElement).toBe(focus);
+      expect(writes.filter((w) => !w.diff)).toEqual([]);
+    });
+
+    test("Alt+Down and Alt+Up in the diff: the selected hunk comes into view", async () => {
+      const s = await open();
+      const body = s.scope().querySelector<HTMLElement>('[data-slot="diff-body"]')!;
+      await act(async () => body.focus());
+      const focus = document.activeElement;
+      for (let i = 0; i < 5; i++) await alt(body, "ArrowDown");
+      await wait();
+      expect(topOf(s, "-line 350")).toBeGreaterThanOrEqual(0);
+      for (let i = 0; i < 4; i++) await alt(body, "ArrowUp");
+      await wait();
+      expect(topOf(s, "-line 10")).toBeGreaterThanOrEqual(0);
+      expect(document.activeElement).toBe(focus);
+    });
+
+    test("Word diff: Next hunk brings the word hunk into view, and the hunk stays in view without the option", async () => {
+      const s = await open();
+      await OPTIONS["Word diff"]!(s);
+      await s.done();
+      expect(topOf(s, "-line 350")).toBeNull();
+      await select(s, 4);
+      expect(topOf(s, "-line 350")).toBeGreaterThanOrEqual(0);
+      await OPTIONS["Word diff"]!(s);
+      await s.done();
+      expect(topOf(s, "-line 350")).toBeGreaterThanOrEqual(0);
+    });
+
     test("no selected hunk: the diff shows its top", async () => {
       const s = await open();
       await scroll(s, 300);
@@ -347,7 +449,8 @@ for (const [name, open] of [["Commit view", commitSurface], ["History", historyS
       await OPTIONS["Show entire file"]!(s);
       await s.done();
       await scroll(s, 6000);
-      await OPTIONS["Show entire file"]!(s);
+      // This view has another patch than the first one. In History, the first patch brings its hunk selection back.
+      await OPTIONS["More context lines"]!(s);
       await s.done();
       expect(box(s).scrollTop).toBe(0);
     });
@@ -423,9 +526,9 @@ describe("the Commit view diff without an option change (016 plan D4)", () => {
     const { show, surface, end } = await mount();
     await show({ path: "a.txt", selected: true });
     await bring(surface, "-line 150", 60);
-    await show({ path: "a.txt", extra: 2 });
-    expect(box(surface).scrollTop).toBe(0);
+    // The hunk selection returns with the external change. That is no step.
     await show({ path: "a.txt", extra: 2, selected: true });
+    expect(box(surface).scrollTop).toBe(0);
     await bring(surface, "-line 150", 60);
     await show({ path: "a.txt", whitespace: "eol", pending: true });
     await show({ path: "a.txt", whitespace: "eol", extra: 2 });
@@ -452,4 +555,19 @@ describe("the Commit view diff without an option change (016 plan D4)", () => {
     expect(box(surface).scrollTop).toBe(0);
     await end();
   });
+});
+
+test("Compare: Next hunk brings the selected hunk into view without a hunk action", async () => {
+  const { CommitDiff } = await import("../../src/frontend/history/CommitChanges");
+  const { createRoot } = await import("react-dom/client");
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const file = { changesId: "c", fileId: 0, state: "loaded", result: { fileId: 0, facts: {}, binary: false, completeness: { state: "complete" }, ...answerOf(undefined, "a.txt") } };
+  await act(async () => root.render(<CommitDiff entry={{ fileId: 0, pathBytes: b64("a.txt"), status: "modified", kind: "file" } as never} file={file as never} change={null} submodules={undefined} />));
+  await wait();
+  const s = { scope: () => host } as unknown as Surface;
+  await select(s, 4);
+  for (const line of ["-line 350", "+line 353"]) expect(topOf(s, line)).toBeGreaterThanOrEqual(0);
+  await act(async () => root.unmount());
+  host.remove();
 });

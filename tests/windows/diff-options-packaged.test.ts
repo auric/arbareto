@@ -275,10 +275,10 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options s
     caseTimeout(40),
   );
 
-  // T043, plan.md D4. This case has never run. It needs a packaged build that holds T043.
+  // T043, plan.md D4 and the hunk steps. This case has never run. It needs a packaged build that holds T043.
   // Control mutation: `src/frontend/changes/line-keeper.ts` `enter` returns null. The case must turn red.
   test.skipIf(reason !== null)(
-    "D4: the first changed line of the selected hunk keeps its place over More, Show entire file, and Word diff in a long diff; the diff shows no other rows between, and the History list and the window do not scroll",
+    "D4: the first changed line of the selected hunk keeps its place over More, Show entire file, and Word diff in a long diff; no frame shows the line at another place, and the History list and the window do not scroll",
     async () => {
       const LINE = 480;
       const PLACE = 40;
@@ -300,13 +300,13 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options s
         const next = `[...document.querySelectorAll('[data-section=historyDiff] [data-slot=diff-header] button')].find((b) => b.getAttribute('aria-label') === 'Next hunk')`;
         await until<boolean>(s.c, "the Next hunk button", `!!(${next})`, (v) => v);
         for (let i = 0; i < LINE / 40; i++) await s.c.evaluate(`(${next}).click(); true`);
-        // Pierre renders only the rows near the viewport, so the page scrolls down until the row stands.
-        await until<boolean>(s.c, `the row of line ${LINE}`, `(() => { if (${ROW} !== null) return true; if (${BOX}) ${BOX}.scrollTop += 200; return false; })()`, (v) => v, ACTION_WAIT_MS);
+        // Each hunk step brings its hunk into view.
+        await until<boolean>(s.c, `the row of line ${LINE} in view`, `(() => { const top = ${TOP}; return top !== null && top >= 0 && top < ${BOX}.clientHeight; })()`, (v) => v, ACTION_WAIT_MS);
         await until<number | null>(s.c, "the place of the row", `(() => { const top = ${TOP}; if (top !== null && Math.abs(top - ${PLACE}) > 1) ${BOX}.scrollTop += top - ${PLACE}; return top; })()`, near);
         const still = `({ list: ${historyList}.scrollTop, x: window.scrollX, y: window.scrollY })`;
         const before = await s.c.evaluate<unknown>(still);
-        // One sample per frame, at most 1,200: the place of the row while the region shows rows.
-        const SAMPLE = `(() => { const id = (window.__t043 = (window.__t043 ?? 0) + 1); const out = (window.__t043Out = []); const step = () => { if (window.__t043 !== id || out.length >= 1200) return; const box = ${BOX}; out.push(box && (${LINES} || box.querySelector('[data-slot=word-row]')) ? { top: ${TOP}, scroll: box.scrollTop } : null); requestAnimationFrame(step); }; requestAnimationFrame(step); return true; })()`;
+        // One sample per frame, at most 1,200: the place of the row, and whether the region shows no row. Pierre 1.5.1 renders its old window in the first frame, so the region can be blank for 2 frames. The sample before the first frame is blank too.
+        const SAMPLE = `(() => { const id = (window.__t043 = (window.__t043 ?? 0) + 1); const out = (window.__t043Out = []); const step = () => { if (window.__t043 !== id || out.length >= 1200) return; const box = ${BOX}; if (box) { const { top, bottom } = box.getBoundingClientRect(); const blank = ![...(${LINES}?.querySelectorAll('[data-line]') ?? box.querySelectorAll('[data-slot=word-row]'))].some((e) => { const r = e.getBoundingClientRect(); return r.bottom > top && r.top < bottom; }); out.push({ top: ${TOP}, blank }); } requestAnimationFrame(step); }; requestAnimationFrame(step); return true; })()`;
         // Item 2 is More, 3 is Show entire file, and 4 is Word diff. The word step runs without the entire file: its rows have no line numbers.
         for (const [what, index, options] of [["4 context lines", 2, ["-U4"]], ["the entire file", 3, ["-U20000"]], ["4 context lines again", 3, ["-U4"]], ["the word diff", 4, null], ["no word diff", 4, ["-U4"]]] as const) {
           await s.c.evaluate(SAMPLE);
@@ -314,10 +314,11 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options s
           if (options === null) await until<boolean>(s.c, what, `!!${BOX}?.querySelector('[data-slot=word-row]')`, (v) => v, ACTION_WAIT_MS);
           else await until<string | null>(s.c, what, HUNK_TEXT, (v) => v === hunks(oracle(w.repo, w.c1, [...options]).hunks), ACTION_WAIT_MS);
           await until<number | null>(s.c, `the place of the row with ${what}`, TOP, near, ACTION_WAIT_MS);
-          const samples = await s.c.evaluate<({ top: number | null; scroll: number } | null)[]>("(window.__t043 = 0, window.__t043Out)");
+          const samples = await s.c.evaluate<{ top: number | null; blank: boolean }[]>("(window.__t043 = 0, window.__t043Out)");
           console.log(`KEEP ${TASK}: ${what}: ${js(samples.filter((x, i) => js(x) !== js(samples[i - 1])))}`);
           expect(samples.length).toBeGreaterThan(0);
-          expect(samples.filter((x) => x !== null && !near(x.top))).toEqual([]);
+          expect(samples.filter((x) => !x.blank && !near(x.top))).toEqual([]);
+          expect(samples.filter((x) => x.blank).length).toBeLessThanOrEqual(3);
           expect(await s.c.evaluate<unknown>(still)).toEqual(before);
         }
       } finally {

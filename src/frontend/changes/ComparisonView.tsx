@@ -15,7 +15,7 @@ import { readingLine } from "../history/reading-line";
 import { DiffToolbar, viewBlocks, WhitespaceOnly } from "./DiffToolbar";
 import { WordRows } from "./WordRows";
 import { decodePatch, firstChange, mapHunks, patchRows, stepRange, type HunkMapping, type LineRange, type Patch } from "./hunk-mapping";
-import { useLineKeeper, type LineKeeper } from "./line-keeper";
+import { useLineKeeper, wordChange, type LineKeeper } from "./line-keeper";
 
 // plan.md "Long text" (comparison heading), "Required visible states", and "Selection, scroll, and stored context".
 
@@ -207,7 +207,7 @@ function Body({ result, ...diff }: { result: ReadComparisonResult } & DiffProps)
     if (showsDiff(result) && result.words !== undefined)
       return (
         <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={diff.onKeyDown}>
-          <WordRows words={result.words} keeper={diff.keeper} />
+          <WordRows words={result.words} keeper={diff.keeper} selected={diff.selectedHunk === null ? null : result.hunks.findIndex((h) => h.hunkId === diff.selectedHunk)} />
         </div>
       );
     if (showsDiff(result)) return <Diff {...diff} />;
@@ -240,11 +240,11 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLin
   const file = entry === null ? null : `${entry.category}:${entry.pathBytes}:${applied === undefined ? "" : JSON.stringify(applied)}`;
   // Contract Δ2: the `words` form sends the porcelain word diff as `patch`, so it maps to no line hunks.
   const patch = showsDiff(result) && (result as Comparison).words === undefined ? (result as Comparison).patch : null;
-  const [shown, setShown] = useState({ file, patch, reset: false, key: patch });
-  if (shown.file !== file) setShown({ file, patch, reset: false, key: patch });
+  const [shown, setShown] = useState({ file, patch, reset: false, key: patch, own: false });
+  if (shown.file !== file) setShown({ file, patch, reset: false, key: patch, own: false });
   else if (patch !== null && patch !== shown.patch) {
     const own = shown.patch !== null && shown.patch === anchor?.patch;
-    setShown({ file, patch, reset: shown.patch !== null && !own, key: own ? shown.key : patch });
+    setShown({ file, patch, reset: shown.patch !== null && !own, key: own ? shown.key : patch, own });
   }
   const hunks = patch === null ? null : (result as Comparison).hunks;
   // plan.md "Task flow and command placement": the surviving hunk with the same ordinal, or the last hunk when fewer remain.
@@ -269,6 +269,12 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLin
   const revert = useRef<LineState["revert"]["current"]>(null);
   const lineState: LineState = { range, patch: rows, clear: () => onLines(null), action, revert };
   const keeper = useLineKeeper(entry === null ? null : `${entry.category}:${entry.pathBytes}`, () => {
+    // Contract Δ2: each word hunk has the ranges of the hunk with the same index.
+    const words = showsDiff(result) ? (result as Comparison).words : undefined;
+    if (words !== undefined) {
+      const word = words[(result as Comparison).hunks.findIndex((h) => h.hunkId === selectedHunk)];
+      return word === undefined ? null : wordChange(word);
+    }
     const hunk = selectedHunk === null || mapped === null || !mapped.mapping.ok ? -1 : mapped.mapping.hunkIds.indexOf(selectedHunk);
     return rows === null ? null : firstChange(rows.rows, hunk);
   });
@@ -328,7 +334,7 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLin
         <Body
           result={result}
           mapped={mapped}
-          view={{ key: shown.key, anchored }}
+          view={{ key: shown.key, anchored: shown.own ? anchored : null }}
           selectedHunk={selectedHunk}
           onRefresh={onRefresh}
           reset={shown.reset}

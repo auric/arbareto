@@ -19,7 +19,7 @@ export type LineKeeper = {
 };
 
 /**
- * `file` names the shown file without its view options. `selected` gives the first changed line of the selected hunk.
+ * `file` names the shown file without its view options. `selected` gives the first changed line of the selected hunk, or the line of `wordChange`.
  * An option change drops the hunk selection (contract §8). So the kept line also serves the next change while it is in view.
  */
 export function useLineKeeper(file: string | null, selected: () => LinePoint | null): LineKeeper {
@@ -61,14 +61,27 @@ export function topInBox(box: Element, row: Element | null): number | null {
   return bottom <= outer.top || top >= outer.top + box.clientHeight ? null : Math.max(0, top - outer.top);
 }
 
+/** True when `box` shows the content from `top` to `bottom` (client coordinates) as a whole. */
+export function fits(box: Element, top: number, bottom: number): boolean {
+  const outer = box.getBoundingClientRect().top;
+  return top >= outer && bottom <= outer + box.clientHeight;
+}
+
 /** Puts the content line at `at` (client coordinates) `top` pixels below the top edge of `box`. It scrolls only `box`. */
 export function scrollLineTo(box: Element, at: number, height: number, top: number): void {
   box.scrollTop += at - box.getBoundingClientRect().top - Math.max(0, Math.min(top, box.clientHeight - height));
 }
 
+type WordHunk = NonNullable<Comparison["words"]>[number];
+const firstChangedRow = (h: WordHunk) => h.rows.findIndex((r) => r.some((s) => s.kind !== "same"));
+
+/** The new line at the first changed row of a word hunk. Git prints unchanged words from the new text, so each row before the first change is one new line. Later rows have no proven number (research.md G2). */
+export const wordChange = (h: WordHunk): LinePoint =>
+  h.newCount === 0 ? { side: "deletions", lineNumber: h.oldStart } : { side: "additions", lineNumber: h.newStart + Math.min(Math.max(0, firstChangedRow(h)), h.newCount - 1) };
+
 /** Word rows have no line numbers (research.md G2). So the place is the first changed row of the word hunk that holds the line. */
-export function wordRowOf(words: NonNullable<Comparison["words"]>, { side, lineNumber }: LinePoint): { hunk: number; row: number } | null {
+export function wordRowOf(words: readonly WordHunk[], { side, lineNumber }: LinePoint): { hunk: number; row: number } | null {
   const hunk = words.findIndex((h) => (side === "deletions" ? lineNumber >= h.oldStart && lineNumber < h.oldStart + h.oldCount : lineNumber >= h.newStart && lineNumber < h.newStart + h.newCount));
-  const row = words[hunk]?.rows.findIndex((r) => r.some((s) => s.kind !== "same")) ?? -1;
+  const row = hunk < 0 ? -1 : firstChangedRow(words[hunk]!);
   return row < 0 ? null : { hunk, row };
 }

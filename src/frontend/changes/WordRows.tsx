@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { Comparison } from "../../contracts/envelope";
 import { VIEW_TEXT } from "./DiffToolbar";
 import type { LinePoint } from "./hunk-mapping";
-import { scrollLineTo, topInBox, wordRowOf, type LineKeeper } from "./line-keeper";
+import { fits, scrollLineTo, topInBox, wordRowOf, type LineKeeper } from "./line-keeper";
 
 type WordHunk = NonNullable<Comparison["words"]>[number];
 
@@ -13,7 +13,7 @@ type WordHunk = NonNullable<Comparison["words"]>[number];
  * Plan.md D4 "Word rows" and mockup board M4: rows without line numbers (research.md G2). A mark and a text decoration carry each change, not color alone.
  * In forced colors, the marks and the decorations stay, and the colors map to the `Mark` and `Highlight` system colors.
  */
-export function WordRows({ words, keeper }: { words: WordHunk[]; keeper?: LineKeeper }) {
+export function WordRows({ words, keeper, selected = null }: { words: WordHunk[]; keeper?: LineKeeper; /** The index of the selected hunk. A new one comes into view. */ selected?: number | null }) {
   const region = useRef<HTMLDivElement>(null);
   const latest = useRef({ words, keeper });
   useLayoutEffect(() => {
@@ -33,6 +33,16 @@ export function WordRows({ words, keeper }: { words: WordHunk[]; keeper?: LineKe
     }
     return () => latest.current.keeper?.leave((point) => topInBox(box, rowOf(point)));
   }, []);
+  const shown = useRef(selected);
+  useLayoutEffect(() => {
+    if (shown.current === selected) return;
+    shown.current = selected;
+    const box = region.current!;
+    const hunk = selected === null ? undefined : box.children[selected];
+    if (hunk === undefined) return;
+    const { top, bottom } = hunk.getBoundingClientRect();
+    if (!fits(box, top, bottom)) scrollLineTo(box, top, 0, 0);
+  }, [selected]);
   return (
     <div ref={region} data-slot="word-rows" className="min-h-0 flex-1 overflow-auto font-mono select-text">
       {words.map((hunk, h) => (

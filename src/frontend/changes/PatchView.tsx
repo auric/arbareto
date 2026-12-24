@@ -8,7 +8,7 @@ import { diffLanguage } from "../highlight/language";
 import { useDiffLine } from "../layout/fonts";
 import { patchRows, rowOf, singularPatch, type LinePoint } from "./hunk-mapping";
 import { DIFF_THEME } from "../highlight/set";
-import { scrollLineTo, topInBox, type LineKeeper, type LinePlace } from "./line-keeper";
+import { fits, scrollLineTo, topInBox, type LineKeeper, type LinePlace } from "./line-keeper";
 import { PATCH_CSS } from "./patch-css";
 import PatchPool from "./PatchPool";
 import { useDiffThemeType } from "./theme-type";
@@ -18,7 +18,7 @@ export type PatchViewProps = {
   patch: string;
   /** The mapped Pierre hunk of the selected service hunk. */
   selected: Hunk | null;
-  /** The mapped Pierre hunk that an own hunk action anchors the viewport to. Anchoring selects nothing and shows no notice. */
+  /** The mapped Pierre hunk that an own hunk action or a History hunk step anchors the viewport to. Anchoring selects nothing and shows no notice. */
   anchor?: Hunk | null;
   /** Feature 004 plan.md D15 "Line selection": the controlled line selection. It replaces the hunk mark while it holds lines. */
   lines?: SelectedLineRange | null;
@@ -41,21 +41,53 @@ function renderedRow(host: HTMLElement, patch: string, { lineNumber, side }: Lin
 }
 const boxOf = (host: HTMLElement) => host.closest<HTMLElement>(".overflow-auto")!;
 
-/** Puts the kept line back after Pierre renders, and gives the line of this diff back when the view goes away. */
-function useKeptLine(patch: string, keeper: LineKeeper | undefined) {
+type Place = LinePlace & { written: number; end?: LinePoint };
+
+/**
+ * Scrolls the diff to a line: the kept line of `keeper` after a mount, and the hunk `step` after a step of the hunk selection.
+ * `stepOnMount`: a hunk that is selected before the diff mounts also comes into view.
+ */
+function useLinePlace(patch: string, keeper: LineKeeper | undefined, step: { start: LinePoint; end: LinePoint } | null, stepOnMount: boolean) {
   const latest = useRef({ patch, keeper });
   const host = useRef<HTMLElement | null>(null);
+  const position = useRef<(point: LinePoint) => { top: number; height: number } | undefined>(() => undefined);
   // `undefined`: the diff did not render yet. Null: no line waits for its place. `written` is the scroll offset after the last own write.
-  const place = useRef<(LinePlace & { written: number }) | null | undefined>(undefined);
-  const mounted = useRef(false);
-  const putBack = useRef<() => void>(() => {});
+  // `end`: the last line of a step. A hunk that is in view as a whole stays where it is.
+  const place = useRef<Place | null | undefined>(undefined);
+  const framed = useRef(false);
+  const stepped = useRef(false);
+  const align = () => {
+    const node = host.current;
+    const to = place.current;
+    if (!to || node === null || !node.isConnected) return;
+    const box = boxOf(node);
+    const { known, element } = renderedRow(node, latest.current.patch, to.point);
+    const estimate = element === null && known ? position.current(to.point) : undefined;
+    // Another scroll offset than the written one: the user scrolled, so the line stays where it is.
+    if (box.scrollTop !== to.written || (element === null && estimate === undefined)) {
+      place.current = null;
+      return;
+    }
+    const { top, height } = element?.getBoundingClientRect() ?? { top: node.getBoundingClientRect().top + estimate!.top, height: estimate!.height };
+    const last = to.end === undefined || element === null ? null : renderedRow(node, latest.current.patch, to.end).element;
+    if (last !== null && fits(box, top, last.getBoundingClientRect().bottom)) {
+      place.current = null;
+      return;
+    }
+    scrollLineTo(box, top, height, to.top);
+    to.written = box.scrollTop;
+    // Pierre estimates the height of a row until it renders it. A row that stands after the first frame gives the real place.
+    if (element !== null && framed.current) place.current = null;
+  };
   useLayoutEffect(() => {
     latest.current = { patch, keeper };
   });
   useLayoutEffect(() => {
-    mounted.current = true;
-    // Pierre queued its first render at the new offset in this commit, so this frame callback runs after it and before the paint.
-    const frame = requestAnimationFrame(() => putBack.current());
+    // Pierre queued its first frame in this commit, so this callback runs after it. That frame still renders the rows of the old offset: the diff can be blank for up to 2 frames.
+    const frame = requestAnimationFrame(() => {
+      framed.current = true;
+      align();
+    });
     return () => {
       cancelAnimationFrame(frame);
       latest.current.keeper?.leave((point) => {
@@ -64,28 +96,23 @@ function useKeptLine(patch: string, keeper: LineKeeper | undefined) {
       });
     };
   }, []);
-  return function afterRender(node: HTMLElement, linePosition: (point: LinePoint) => { top: number; height: number } | undefined) {
+  useLayoutEffect(() => {
+    const mount = !stepped.current;
+    stepped.current = true;
+    if (step === null || host.current === null || (mount && (!stepOnMount || place.current))) return;
+    place.current = { point: step.start, end: step.end, top: 0, written: boxOf(host.current).scrollTop };
+    queueMicrotask(align);
+  }, [step === null ? null : `${step.start.side}:${step.start.lineNumber}:${patch}`]);
+  return (node: HTMLElement, linePosition: typeof position.current, phase: "mount" | "update") => {
     host.current = node;
-    putBack.current = () => afterRender(node, linePosition);
-    const box = boxOf(node);
+    position.current = linePosition;
     if (place.current === undefined) {
       const to = keeper?.enter() ?? null;
-      place.current = to === null ? null : { ...to, written: box.scrollTop };
+      place.current = to === null ? null : { ...to, written: boxOf(node).scrollTop };
     }
-    const to = place.current;
-    if (to === null) return;
-    const { known, element } = renderedRow(node, patch, to.point);
-    const estimate = element === null && known ? linePosition(to.point) : undefined;
-    // Another scroll offset than the written one: the user scrolled, so the line stays where it is.
-    if (box.scrollTop !== to.written || (element === null && estimate === undefined)) {
-      place.current = null;
-      return;
-    }
-    const { top, height } = element?.getBoundingClientRect() ?? { top: node.getBoundingClientRect().top + estimate!.top, height: estimate!.height };
-    scrollLineTo(box, top, height, to.top);
-    to.written = box.scrollTop;
-    // Pierre estimates the height of a row until it renders it. A row that stands after the commit phase gives the real place.
-    if (element !== null && mounted.current) place.current = null;
+    // Pierre 1.5.1 `Virtualizer.scrollFix` restores the old offset after an "update" render in a frame. A microtask runs after it and before the paint.
+    if (phase === "update") queueMicrotask(align);
+    else align();
   };
 }
 
@@ -117,7 +144,7 @@ function PoolReady({ children }: { children: ReactNode }) {
   return children;
 }
 
-type Mark = "selected" | "anchor" | { hunk: number; selected: boolean };
+type Mark = "selected" | { hunk: number; selected: boolean };
 
 export default function PatchView({ patch, selected, anchor = null, lines = null, onLines, hunkAction, keeper }: PatchViewProps) {
   // FileDiff takes the parsed file, so the language override can apply.
@@ -128,8 +155,10 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
   }, [patch]);
   const themeType = useDiffThemeType();
   const lineHeight = useDiffLine();
-  const keepLine = useKeptLine(patch, keeper);
   const range = selected ? hunkRange(selected) : null;
+  const step = anchor ? hunkRange(anchor) : range;
+  // Only an anchor scrolls a new view: the hunk selection can return with an external change, and the diff then shows its top.
+  const afterRender = useLinePlace(patch, keeper, step && { start: { lineNumber: step.start, side: step.side! }, end: { lineNumber: step.end, side: step.endSide! } }, anchor !== null);
   // Each hunk start carries its hunk button. The selected hunk adds its label there.
   const annotations: DiffLineAnnotation<Mark>[] =
     hunkAction === undefined
@@ -140,16 +169,6 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
           const start = hunkRange(h);
           return { side: start.side!, lineNumber: start.start, metadata: { hunk: i, selected: selected !== null && h.deletionStart === selected.deletionStart && h.additionStart === selected.additionStart } };
         });
-  const anchorRange = anchor ? hunkRange(anchor) : null;
-  if (anchorRange) annotations.push({ side: anchorRange.side!, lineNumber: anchorRange.start, metadata: "anchor" });
-  // Each anchor scrolls once, when Pierre first renders its row.
-  const anchored = useRef<string | null>(null);
-  const anchorKey = anchorRange ? `${anchorRange.side}:${anchorRange.start}:${patch}` : null;
-  const scrollOnce = (element: HTMLElement | null) => {
-    if (element === null || anchorKey === null || anchored.current === anchorKey) return;
-    anchored.current = anchorKey;
-    element.scrollIntoView({ block: "nearest" });
-  };
   // Pierre reads its pool from the nearest provider. The workbench keeps one more provider mounted, so the pool outlives this view.
   return (
     <PatchPool>
@@ -165,7 +184,6 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
             lineAnnotations={annotations}
             renderAnnotation={(annotation) => {
               const mark = annotation.metadata;
-              if (mark === "anchor") return <span ref={scrollOnce} aria-hidden="true" className="block h-0" />;
               if (mark === "selected") return <span className="block border-l-3 border-accent-role px-2 font-semibold">Selected hunk</span>;
               return (
                 <span className={`flex items-center justify-end gap-2 px-2 ${mark.selected ? "border-l-3 border-accent-role" : ""}`}>
@@ -187,7 +205,7 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
               onLineSelectionEnd: (next) => onLines?.(next),
               onPostRender: (node, instance, phase) => {
                 // The `Virtualizer` above makes each instance a `VirtualizedFileDiff`.
-                if (phase !== "unmount") keepLine(node, ({ lineNumber, side }) => (instance as VirtualizedFileDiff<Mark>).getLinePosition(lineNumber, side));
+                if (phase !== "unmount") afterRender(node, ({ lineNumber, side }) => (instance as VirtualizedFileDiff<Mark>).getLinePosition(lineNumber, side), phase);
               },
             }}
           />

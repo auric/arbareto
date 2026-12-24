@@ -5,6 +5,7 @@
 // `workbench-review.ts` loads this module through `sync-review.ts`, so it must not load a module that registers an action.
 
 import { STATUS_LISTING_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { isObjectId, type ObjectFormat } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { latin1 } from "./read-steps";
@@ -12,7 +13,7 @@ import { unavailable, type Refused } from "./ref-facts";
 import { assumedOf, discardCandidates, GITLINK, ignoreRead, IN_THE_WAY_PATHS, inTheWay, isPath, leadingFolders, nestedVerdict, pathFacts, rawRecords, sortFacts, trackedOf, untrackedOf, type DiscardCandidates, type RawRecord } from "./switch-check";
 import { withoutCaseTwins } from "./sync-parsers";
 import { absentIn, readOut, writtenTree } from "./sync-review";
-import { anyCaseArgs, assumedArgs, changedPathsArgs, pickedPathsArgs, stagesArgs, trackedArgs } from "./workbench-commands";
+import { anyCaseArgs, assumedArgs, autosquashNamesArgs, changedPathsArgs, pickedPathsArgs, stagesArgs, trackedArgs } from "./workbench-commands";
 
 const MALFORMED = { code: "MALFORMED_GIT_OUTPUT" } as const;
 const LISTING_LIMIT = { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" } as const;
@@ -313,12 +314,62 @@ async function replacedAt(ctx: ObserveContext, all: DiscardCandidates, unmerged:
   return verdict === "malformed" ? MALFORMED : { value: { ...value, repositories: there.length === 0 ? null : verdict } };
 }
 
+// The `--raw` records of each later commit that changes a path, in the order that Git applies them. `stdout`: `pickedPathsArgs`.
+type Later = { commit: string; records: RawRecord[] }[];
+function laterRecords(stdout: Uint8Array, objectFormat: ObjectFormat): Later | "malformed" {
+  const fields = latin1(stdout).split("\0").slice(0, -1);
+  const out: Later = [];
+  for (let at = 0; at < fields.length; ) {
+    const commit = fields[at++]!;
+    const from = at;
+    while (fields[at]?.startsWith(":")) at += 2;
+    const records = rawRecords(Buffer.from(fields.slice(from, at).map((field) => `${field}\0`).join(""), "latin1"), objectFormat);
+    if (!isObjectId(commit, objectFormat) || records === "malformed") return "malformed";
+    out.push({ commit, records });
+  }
+  return out;
+}
+
+// merge-ort.c `check_for_directory_rename`: when one side renamed a folder, Git moves a file that the other side adds there into the new folder. No record names that path.
+// True: a later commit adds a file to a folder that its parent has and HEAD does not, or it takes a folder away where HEAD has a file of its own. `now` and the commits before change the files of HEAD first.
+async function movesFiles(ctx: ObserveContext, tracked: Iterable<string>, now: readonly RawRecord[], later: Later, commits: Uint8Array): Promise<Fact<boolean>> {
+  const parents = new Map(latin1(commits).split("\n").slice(0, -1).map((line) => [line.split(" ")[0]!, line.split(" ")[1]]));
+  // The number of files of HEAD below each folder that a later commit names.
+  const held = new Map(later.flatMap(({ records }) => records.flatMap((x) => leadingFolders(x.path))).map((folder) => [folder, 0]));
+  const files = new Set<string>();
+  const count = (path: string, n: 1 | -1) => {
+    if (n === 1 ? files.has(path) : !files.has(path)) return;
+    if (n === 1) files.add(path);
+    else files.delete(path);
+    for (const folder of leadingFolders(path)) if (held.has(folder)) held.set(folder, held.get(folder)! + n);
+  };
+  for (const path of tracked) count(path, 1);
+  for (const x of now) count(x.path, x.status === "D" ? -1 : 1);
+  // The name of each folder in question, and whether Git moves a file when the tree has that folder or when it does not.
+  const names = new Map<string, boolean>();
+  for (const { commit, records } of later) {
+    const [added, deleted] = ["A", "D"].map((status) => records.filter((x) => x.status === status).map((x) => x.path)) as [string[], string[]];
+    for (const folder of added.flatMap(leadingFolders)) if (held.get(folder) === 0) names.set(`${parents.get(commit) ?? `${commit}^`}:${folder}`, true);
+    for (const path of deleted) count(path, -1);
+    if (added.length > 0) for (const folder of deleted.flatMap(leadingFolders)) if (held.get(folder)! > 0) names.set(`${commit}:${folder}`, false);
+    for (const path of added) count(path, 1);
+  }
+  if (names.size === 0) return { value: false };
+  const read = await readOut(ctx, autosquashNamesArgs(), STATUS_LISTING_BYTES, Buffer.from([...names.keys()].map((name) => `${name}\0`).join(""), "latin1"));
+  if ("limited" in read) return LISTING_LIMIT;
+  if (!("value" in read)) return read;
+  // git-cat-file(1) BATCH OUTPUT: `<object> SP <type> SP <size>`, or `<name> SP missing`.
+  const answers = latin1(read.value).split("\0").slice(0, -1);
+  if (answers.length !== names.size) return MALFORMED;
+  return { value: [...names.values()].some((moves, i) => /^[0-9a-f]+ tree \d+$/.test(answers[i]!) === moves) };
+}
+
 // Feature 017 contract Δ4: what Git replaces with no stop. `step`: the `--raw -z` listing of the step that runs now. `commits`: the `diff-tree --stdin` lines of the commits that Git applies later.
 // `unsure`: the paths that only a changed file of a later commit names. When HEAD renamed that file, Git writes the new path.
 // At an untracked file of a later commit, Git stops and keeps the file, so this check gives no refusal for it.
 // No read gives the conflicts of a later commit. So `unsure` is undecided when Git can write another name there, or replace a file at a skip-worktree path.
 export async function replacedCheck(ctx: ObserveContext, step: string[] | Uint8Array | null, commits: Uint8Array, unmerged: readonly string[]): Promise<Fact<{ sure: Replaced; unsure: Replaced }> | Refused> {
-  const listings: [string[] | Uint8Array, Uint8Array?][] = [...(step === null ? [] : [[assumedArgs()], [step]] as [string[] | Uint8Array][]), ...(commits.length === 0 ? [] : [[trackedArgs()] as [string[]], ...(["AT", "M", "D"] as const).map((statuses): [string[], Uint8Array] => [pickedPathsArgs(statuses), commits])])];
+  const listings: [string[] | Uint8Array, Uint8Array?][] = [...(step === null ? [] : [[assumedArgs()], [step]] as [string[] | Uint8Array][]), ...(commits.length === 0 ? [] : ([[trackedArgs()], [pickedPathsArgs(), commits]] as [string[], Uint8Array?][]))];
   const reads = await Promise.all(listings.map(([args, input]) => listingOf(ctx, args, input)));
   const end = firstEnd(reads.map((r) => ("limited" in r ? LISTING_LIMIT : "value" in r ? null : r)), isDeadlineStop);
   if (end !== null) return end;
@@ -326,10 +377,13 @@ export async function replacedCheck(ctx: ObserveContext, step: string[] | Uint8A
   const assumed = step === null ? [] : assumedOf(outputs.shift()!);
   if (assumed === "malformed") return MALFORMED;
   const none = new Uint8Array();
-  const [entries, added, changed, deleted] = commits.length === 0 ? [none, none, none, none] : (outputs.splice(-4) as [Uint8Array, Uint8Array, Uint8Array, Uint8Array]);
+  const [entries, listed] = commits.length === 0 ? [none, none] : (outputs.splice(-2) as [Uint8Array, Uint8Array]);
   const tracked = trackedOf(entries);
-  const [now, later] = [rawRecords(Buffer.concat(outputs), ctx.workspace.objectFormat), rawRecords(Buffer.concat([added, changed, deleted]), ctx.workspace.objectFormat)];
-  if (tracked === "malformed" || now === "malformed" || later === "malformed") return MALFORMED;
+  const [now, picks] = [rawRecords(Buffer.concat(outputs), ctx.workspace.objectFormat), laterRecords(listed, ctx.workspace.objectFormat)];
+  if (tracked === "malformed" || now === "malformed" || picks === "malformed") return MALFORMED;
+  const later = picks.flatMap((pick) => pick.records);
+  const listing = (statuses: string) => Buffer.from(later.filter((x) => statuses.includes(x.status)).map((x) => `:${x.srcMode} ${x.dstMode} ${x.src} ${x.dst} ${x.status}\0${x.path}\0`).join(""), "latin1");
+  const [added, changed] = [listing("AT"), listing("M")];
   const [a, m] = [discardCandidates(Buffer.concat([...outputs, added]), ctx.workspace.objectFormat, assumed), discardCandidates(changed, ctx.workspace.objectFormat)] as [ReturnType<typeof discardCandidates>, ReturnType<typeof discardCandidates>];
   if (a === "malformed" || m === "malformed") return MALFORMED;
   if (a === "limit" || m === "limit") return unavailable("limit");
@@ -348,6 +402,9 @@ export async function replacedCheck(ctx: ObserveContext, step: string[] | Uint8A
   const clean = (x: RawRecord) => (x.status === "D" || x.status === "T") && tracked.modes.get(x.path) === `${x.srcMode} ${x.src}` && !gone.has(x.path);
   const changes = Map.groupBy([...now, ...later], (x) => x.path);
   for (const [path, records] of changes) if (records.every(clean)) kept.delete(path);
-  const undecided = unsure.value.undecided || "refused" in outside || clashes(written, kept) || clashes(written, modes([...now, ...later]));
+  const known = unsure.value.undecided || "refused" in outside || clashes(written, kept) || clashes(written, modes([...now, ...later]));
+  const moves = known || picks.length === 0 ? { value: known } : await movesFiles(ctx, tracked.modes.keys(), now, picks, commits);
+  if (!("value" in moves)) return moves;
+  const undecided = moves.value;
   return { value: { sure: sure.value, unsure: { ...unsure.value, undecided } } };
 }

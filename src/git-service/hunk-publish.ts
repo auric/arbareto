@@ -195,6 +195,8 @@ export interface ObserveContext {
   signal: AbortSignal;
   workspace: Workspace;
   installation: ReadInstallation;
+  // The merges of the review that gave no tree (`writtenTree` in sync-review.ts).
+  noTree?: Set<string>;
 }
 
 // The context of a publication. Its runner also sends the `wslFiles` walks of a WSL repository.

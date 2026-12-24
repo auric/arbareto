@@ -200,9 +200,9 @@ export function mergeCountsArgs(source: string, objectFormat: ObjectFormat): str
   return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`);
 }
 
-// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. `statuses`: the paths that the commits add or give another type, the paths that they change, or the paths that they delete.
-export function pickedPathsArgs(statuses: "AT" | "M" | "D"): string[] {
-  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", `--diff-filter=${statuses}`, "--ignore-submodules=dirty");
+// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. The ID of the commit comes before its records, and a commit without a change gives nothing.
+export function pickedPathsArgs(): string[] {
+  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty");
 }
 
 export function ancestorArgs(commit: string, of: string, objectFormat: ObjectFormat): string[] {

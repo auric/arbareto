@@ -474,8 +474,9 @@ describe("content and Blame (spec FR-026, FR-027, FR-034)", () => {
       expect(reads("readBlame").length).toBe(0);
     });
 
-  test("submodule: nothing read beyond the entry, Blame unavailable with the 005 submodule reason", async () => {
-    const { content, blame } = await pick(withFile("submodule", { reason: "submodule" }), "vendor, submodule");
+  test("submodule: the short ID of its commit as selectable text in the live region, nothing read beyond the entry, Blame unavailable with the 005 submodule reason", async () => {
+    const { content, blame } = await pick(withFile("submodule", { reason: "submodule", oid: "0123456789abcdef".repeat(4).slice(0, 40) }), "vendor, submodule");
+    expect([...content.querySelectorAll('[role="status"] .select-text')].map(text)).toEqual(["Submodule at 0123456789ab"]);
     expect(content.querySelector('[role="region"]')).toBeNull();
     expect(text(document.getElementById(blame.getAttribute("aria-describedby")!))).toBe("This path is a submodule. Open the submodule to blame its files.");
   });

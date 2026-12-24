@@ -113,6 +113,7 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 | `content` | base64, at most 4 MiB | Stored blob bytes. Absent with a reason. |
 | `lines` | integer | At most 100,000 (`BLAME_FILE_LINES`). |
 | `reason` | `binary`, `size`, `lines`, `path`, `submodule` | Why no content shows. The size comes from `cat-file --batch-check` of the blob OID, before any content read. Its `<object> SP missing` line takes the 005 missing-object rule instead (`hasPromisor`): `OBJECT_MISSING` with the remedy in a promisor repository, else `GIT_FAILED`. `path`: the entry path is not valid UTF-8, or the contract Δ3 "Path names" rule refuses it, so no pathspec argv item can carry it. The text is "This path name is not supported.". The WSL route checks only `repoPathRefusal`. |
+| `oid` | object ID | The commit that the submodule entry records. Present only for a submodule. It comes from the retained listing (§4). |
 
 ## 7. Blame source (changes 005 dm §10)
 

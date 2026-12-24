@@ -3654,7 +3654,7 @@ const FileTreeRefused = z.strictObject({ reason: z.literal("FILE_TREE_REVEAL_DEP
 export const ReadTreeResult = z.union([FileTree, InspectionObjectMissing, FileTreeRefused]).meta({ title: "ReadTreeResult" });
 export type FileTree = z.infer<typeof FileTree>;
 
-// Data-model §6: `content` holds the stored blob bytes. A reason replaces the content and the line count.
+// Data-model §6: `content` holds the stored blob bytes. A reason replaces the content and the line count. Only a submodule has `oid`, its recorded commit.
 export const TreeFile = z
   .strictObject({
     commit: ObjectId,
@@ -3666,8 +3666,9 @@ export const TreeFile = z
       .optional(),
     lines: Count.max(BLAME_FILE_LINES).optional(),
     reason: z.enum(TREE_FILE_REASONS).optional(),
+    oid: ObjectId.optional(),
   })
-  .refine((f) => (f.content !== undefined) === (f.lines !== undefined) && (f.content !== undefined) !== (f.reason !== undefined) && (f.kind === "submodule") === (f.reason === "submodule"))
+  .refine((f) => (f.content !== undefined) === (f.lines !== undefined) && (f.content !== undefined) !== (f.reason !== undefined) && (f.kind === "submodule") === (f.reason === "submodule") && (f.kind === "submodule") === (f.oid !== undefined))
   .meta({ title: "TreeFile" });
 export const ReadTreeFileResult = z.union([TreeFile, InspectionObjectMissing]).meta({ title: "ReadTreeFileResult" });
 export type TreeFile = z.infer<typeof TreeFile>;

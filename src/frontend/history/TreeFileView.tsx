@@ -11,12 +11,13 @@ import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import type { CommitTree } from "../state/commit-tree";
 import { contentText, type Inspection } from "../state/history-view";
+import { shortId } from "../status/OperationStatus";
 import { firstVisible } from "./reading-line";
 import { readFailureText, TREE_LOADING } from "./TreeBrowser";
 
 // Feature 014 plan.md D5 "Content" and D9 texts, spec FR-026, FR-027, FR-034. The lines follow `BlameView.tsx`.
 
-/** Plan.md D9 "Content": the reason that replaces the content. A submodule has no text here: the contract carries no gitlink ID (report, contract gap). */
+/** Plan.md D9 "Content": the reason that replaces the content. A submodule shows its recorded commit instead. */
 export const CONTENT_TEXT: Record<Exclude<TreeFileReason, "submodule">, string> = {
   binary: "Binary file. Arbareto shows no content.",
   size: "This file is larger than 4 MiB. Arbareto shows no content.",
@@ -52,7 +53,7 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
   };
   // A second UNKNOWN_TARGET fails the tree and leaves the file read in the loading state.
   const loading = file?.state === "loading" && state.status === "loaded";
-  const message = file?.state === "failed" ? readFailureText("The file", file) : loaded?.reason === undefined || loaded.reason === "submodule" ? null : CONTENT_TEXT[loaded.reason];
+  const message = file?.state === "failed" ? readFailureText("The file", file) : loaded?.reason === undefined ? null : loaded.reason === "submodule" ? `Submodule at ${shortId(loaded.oid!)}` : CONTENT_TEXT[loaded.reason];
   return (
     <section ref={region} aria-label="Content of the selected file" data-slot="tree-file" data-section="historyDiff" tabIndex={-1} aria-busy={loading || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
@@ -81,7 +82,7 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
       </div>
       {/* The live region stays mounted, also without a selection, so a screen reader speaks each new text. */}
       <div key="status" role="status" className="shrink-0">
-        {message === null ? null : <p className="p-2">{message}</p>}
+        {message === null ? null : <p className="p-2 select-text">{message}</p>}
       </div>
       {loading ? <p className="p-2 text-muted-text">{TREE_LOADING}</p> : null}
       {loaded === null || loaded.reason !== undefined ? null : <Lines result={loaded} mark={mark} slot="tree-content" />}

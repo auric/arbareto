@@ -66,6 +66,7 @@ interface TreeFile {
   content?: string;
   lines?: number;
   reason?: string;
+  oid?: string;
   remedy?: { text: string };
 }
 
@@ -518,7 +519,7 @@ describe("readTreeFile (FR-026, data-model §6)", () => {
       const from = service.runner.calls.length;
       const sub = await readFile(service, v, entryAt(tree, root(tree), "lib"));
       fits(ReadTreeFileResult, sub.result);
-      expect({ state: sub.state, result: sub.result }).toEqual({ state: "succeeded", result: { commit: built.oids.tip!, pathBytes: b64("lib"), kind: "submodule", reason: "submodule" } });
+      expect({ state: sub.state, result: sub.result }).toEqual({ state: "succeeded", result: { commit: built.oids.tip!, pathBytes: b64("lib"), kind: "submodule", reason: "submodule", oid: "1".repeat(40) } });
       const binary = await readFile(service, v, entryAt(tree, root(tree), "bin.dat"));
       expect(binary.result!.reason).toBe("binary");
       expect(calls(service, from).filter(isBlob)).toEqual([]);

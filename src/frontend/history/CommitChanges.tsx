@@ -258,7 +258,7 @@ export type CommitChangesProps = {
 };
 export type DiffTarget = { oid: string; pathBytes: string; line: number; onAbsent(complete: boolean): void; onUsed(): void };
 /** Feature 026 plan.md D5: the diff scrolls to the first hunk whose new-side range holds `line`. */
-export type DiffLine = { changesId: string; fileId: number; line: number };
+export type DiffLine = { oid: string; pathBytes: string; line: number };
 /** Feature 013 data-model §1. The renderer sends listing IDs, never a path. `path` gives only the result texts. */
 export type FileTools = {
   /** Spec FR-062: a stash entry part. The menu has no variants, no keys, and read-only Rename and Stop tracking. */
@@ -426,8 +426,8 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
   const listed = useCommitChanges(inspection, view, oid, submodules, paths?.filterPaths);
   const model = shown ? listed : { ...listed, failed: true };
   const [diffLine, setDiffLine] = useState<DiffLine | null>(null);
-  // A `fileId` belongs to one listing. Another listing or another file drops the line.
-  if (diffLine !== null && (diffLine.changesId !== model.result?.changesId || (model.file !== null && model.file.fileId !== diffLine.fileId))) setDiffLine(null);
+  // Another commit or another file drops the line. A Refresh gives a new listing of the same commit, so the line stays.
+  if (diffLine !== null && (diffLine.oid !== oid || (model.selected !== null && model.selected.pathBytes !== diffLine.pathBytes))) setDiffLine(null);
   useEffect(() => {
     const { result, sorted } = model;
     if (diffTarget === null || diffTarget.oid !== oid || result === null || model.ended) return;
@@ -436,7 +436,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     // A limited listing does not prove that the commit leaves the file unchanged.
     if (entry === undefined) return void diffTarget.onAbsent(result.completeness.state === "complete");
     if (model.file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
-    setDiffLine({ changesId: result.changesId, fileId: entry.fileId, line: diffTarget.line });
+    setDiffLine({ oid, pathBytes: entry.pathBytes, line: diffTarget.line });
   }, [diffTarget, model.result, model.ended, oid]);
   const tree = paths?.tree;
   const tab = useSyncExternalStore(tree?.subscribe ?? noSubscribe, () => tree?.getState().tab ?? "changed", () => tree?.getState().tab ?? "changed");
@@ -1454,7 +1454,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   // Feature 026 plan.md D5: the hunk header range `+start,count` holds the new-side line. Without such a hunk, the diff does not move.
   useEffect(() => {
     const ranges = words?.map((h) => [h.newStart, h.newCount] as const) ?? hunks?.map((h) => [h.additionStart, h.additionCount] as const);
-    if (line === null || entry?.fileId !== line.fileId || ranges === undefined) return;
+    if (line === null || entry?.pathBytes !== line.pathBytes || ranges === undefined) return;
     onLineUsed?.();
     const index = ranges.findIndex(([start, count]) => line.line >= start && line.line < start + count);
     if (index >= 0) setStep({ patch: stepKey, index });

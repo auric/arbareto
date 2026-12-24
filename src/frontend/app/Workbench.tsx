@@ -2051,7 +2051,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     if (viewId === null) return;
     if (action === "showMatchDiff") {
       commitTree.setTab("changed");
-      return setDiffTarget({ oid, pathBytes: m.group.pathBytes, line: m.line, onAbsent: (complete) => setPaneStatus(complete ? TARGET_TEXT.notChanged : TARGET_TEXT.limited), onUsed: () => setDiffTarget(null) });
+      const target: DiffTarget = { oid, pathBytes: m.group.pathBytes, line: m.line, onAbsent: (complete) => setPaneStatus(complete ? TARGET_TEXT.notChanged : TARGET_TEXT.limited), onUsed: () => setDiffTarget((t) => (t === target ? null : t)) };
+      return setDiffTarget(target);
     }
     const path = bytesOf(m.group.pathBytes);
     if (!treeShows(oid, path)) {
@@ -3214,7 +3215,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           <>
             <WorktreesGroup actions={worktrees} rowHeight={m.row} />
             {constrained ? submodulesGroup : null}
-            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => (historyView.takeTurn(), setComparison(null), setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position }))} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
+            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => (historyView.takeTurn(), setComparison(null), setDiffTarget(null), setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position }))} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
           </>
         )
       }

@@ -3,7 +3,7 @@
 
 // 002 FR-008 (2026-12-24): after a Refresh, the rows of the ended listing stay until the new listing arrives. An action on such a row waits for it.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import type { BridgeResponse, OnProgress } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
@@ -123,7 +123,7 @@ async function mounted() {
   };
   await list(["a.txt", "b.txt", "c.txt"]);
   await diff("a.txt");
-  return { host, view, inspection, open, sent, statuses, reviews, pending, list, diff, refresh, subs, show, fake };
+  return { host, view, tree, inspection, open, sent, statuses, reviews, pending, list, diff, refresh, subs, show, fake };
 }
 type Mounted = Awaited<ReturnType<typeof mounted>>;
 const row = (m: Mounted, name: string) => [...m.host.querySelectorAll<HTMLElement>('[data-slot="changed-files"] [role="treeitem"]')].find((e) => e.getAttribute("aria-label")!.startsWith(name))!;
@@ -341,11 +341,104 @@ describe("a file action on a kept row", () => {
   });
 });
 
+describe("the diff line of a Show diff (026 spec US3-3)", () => {
+  const hunks = (path: string) => `diff --git a/${path} b/${path}\nindex 1111111..2222222 100644\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,2 @@\n-old\n+new\n same\n@@ -50,2 +50,2 @@\n-old2\n+new2\n same2\n`;
+  const wordHunk = (n: number) => ({ oldStart: n, oldCount: 2, newStart: n, newCount: 2, rows: [[{ kind: "removed", bytes: b64("old") }, { kind: "added", bytes: b64("new") }], [{ kind: "same", bytes: b64("same") }]] });
+  /** Answers the pending diff read of `path` with two hunks at the lines 1 and 50. */
+  const answer = async (path: string, words = false) => {
+    const { payload, resolve } = m.pending("readCommitFile");
+    await act(async () => resolve(succeeded({ ...payload, patchId: fixtureId(0x7800 + ++seq), facts: {}, binary: false, patch: b64(words ? `words ${path}` : hunks(path)), ...(words ? { words: [wordHunk(1), wordHunk(50)] } : {}), completeness: { state: "complete" } })));
+    await settle();
+  };
+  const click = async (name: string) => {
+    await act(async () => void row(m, name).click());
+    await settle();
+  };
+  const wordDiff = async (words: boolean) => {
+    await act(async () => void m.inspection.setView({ whitespace: "all", context: 3, words } as never));
+    await settle();
+  };
+  let used = 0;
+  beforeEach(() => void (used = 0));
+  const showDiff = (path: string) => m.show(fakeOid(2), { oid: fakeOid(2), pathBytes: b64(path), line: 50, onAbsent: () => {}, onUsed: () => void used++ });
+  const other = async () => {
+    await act(async () => m.view.select(fakeOid(3), 3, "full"));
+    await m.show(fakeOid(3));
+  };
+  /** The hunk that R reviews in the shown diff, else the status text. */
+  const reviewed = async () => {
+    await key(body(m), "r");
+    return m.reviews.at(-1)?.hunk ?? m.statuses.at(-1);
+  };
+  const NO_HUNK = "No hunk is selected.";
+
+  test("it selects the hunk of its own file, and the target is used once", async () => {
+    await showDiff("b.txt");
+    await answer("b.txt");
+    expect([await reviewed(), used]).toEqual([1, 1]);
+  });
+
+  // Control: drop the `changesId` compare of `diffLine` in `CommitChanges`, and this case turns red.
+  test("another commit before the diff arrives: no hunk of its file is selected", async () => {
+    await showDiff("b.txt");
+    await other();
+    // The first shown file has the `fileId` of the target, so only the listing tells them apart.
+    await m.list(["y.txt", "x.txt"]);
+    expect(m.pending("readCommitFile").payload.fileId).toBe(1);
+    await answer("x.txt");
+    expect(await reviewed()).toBe(NO_HUNK);
+  });
+
+  // Control: drop the `fileId` compare of `diffLine` in `CommitChanges`, and this case turns red.
+  test("another file before the diff arrives: a later click on the file selects no hunk", async () => {
+    await showDiff("b.txt");
+    await click("c.txt");
+    await answer("c.txt");
+    await click("b.txt");
+    await answer("b.txt");
+    expect(await reviewed()).toBe(NO_HUNK);
+  });
+
+  // Control: drop the `words` ranges of the line effect in `CommitDiff`, and this case turns red.
+  test("in Word diff it goes to the hunk of the line, and no later line diff selects a hunk", async () => {
+    await wordDiff(true);
+    await answer("a.txt", true);
+    // `stubLayout` gives this box no scroll range.
+    const box = m.host.querySelector('[data-slot="word-rows"]')!;
+    Object.defineProperty(box, "scrollTop", { value: 0, writable: true });
+    // The second hunk starts 1000 px below the top of the box.
+    const real = Element.prototype.getBoundingClientRect;
+    const rect = spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.matches('[data-slot="word-hunk"]:nth-child(2)') ? new DOMRect(0, 1000, 100, 40) : real.call(this);
+    });
+    try {
+      await showDiff("a.txt");
+      expect(box.scrollTop).toBe(1000);
+    } finally {
+      rect.mockRestore();
+    }
+    await wordDiff(false);
+    await answer("a.txt");
+    expect(await reviewed()).toBe(NO_HUNK);
+  });
+
+  // Control: drop `onLineUsed` in `CommitDiff`, and this case turns red.
+  test("the File tree tab and back: the used line selects no hunk again", async () => {
+    await showDiff("b.txt");
+    await answer("b.txt");
+    await act(async () => m.tree.setTab("tree"));
+    await settle();
+    await act(async () => m.tree.setTab("changed"));
+    await settle();
+    expect(await reviewed()).toBe(NO_HUNK);
+  });
+});
+
 describe("other uses of the ended listing", () => {
   test("Show diff of a search match waits, so an absent file is judged by the new listing", async () => {
     await m.refresh();
     const absent: boolean[] = [];
-    await m.show(fakeOid(2), { seq: 1, oid: fakeOid(2), pathBytes: b64("d.txt"), line: 1, onAbsent: (complete) => void absent.push(complete) });
+    await m.show(fakeOid(2), { oid: fakeOid(2), pathBytes: b64("d.txt"), line: 1, onAbsent: (complete) => void absent.push(complete), onUsed: () => {} });
     expect(absent).toEqual([]);
     await m.list(["a.txt", "d.txt"]);
     expect([absent, m.pending("readCommitFile").payload.fileId]).toEqual([[], 1]);

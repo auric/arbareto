@@ -1,0 +1,8 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"delete-merged-branches\",\"plan\":{\"target\":\"refs/heads/main\",\"targetOid\":\"0123456789abcdef0123456789abcdef01234567\",\"rows\":[{\"ref\":\"refs/heads/feature/a\",\"oid\":\"0123456789abcdef0123456789abcdef01234567\",\"available\":true,\"reason\":\"invalid-name\",\"worktree\":null,\"checked\":false,\"defaultOf\":null}]}}",
+  "repair": {
+    "plan.rows.0.available": false
+  }
+}

@@ -518,6 +518,7 @@
     "tests/git/tag-delete.test.ts",
     "tests/git/tag-push.test.ts",
     "tests/git/tags-branches-probes.test.ts",
+    "tests/git/tags-perf-fixture.test.ts",
     "tests/git/tracking.test.ts",
     "tests/git/trust.test.ts",
     "tests/git/update-check.test.ts",

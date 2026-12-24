@@ -294,6 +294,18 @@ describe("golden vectors", () => {
     expect(texts("valid", "event").some((t) => Array.isArray(t.skipped) && t.skipped.some((s: Record<string, unknown>) => s.reason === "helper" && typeof s.value === "string"))).toBe(true);
   });
 
+  // Feature 017 T008, contract Δ1 to Δ3 and Δ6: the payload vectors of each new action, and each reason of a merged row.
+  test("each feature 017 action has its payload vectors, and each merged row reason has a vector", () => {
+    const texts = (kind: string, schema: string) => vectors.filter((v) => v.kind === kind && v.vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
+    const payloads = (kind: string) => texts(kind, "renderer-envelope").filter((t) => t.operation === "reviewWorkbench" || t.operation === "reviewSync").map((t) => t.payload as { action: string; commits?: string[] });
+    for (const kind of ["valid", "invalid"]) {
+      expect(payloads(kind).map((p) => p.action)).toEqual(expect.arrayContaining(["delete-tag", "delete-merged-branches", "set-upstream", "unset-upstream", "push-tag", "delete-remote-tag"]));
+      expect(payloads(kind).some((p) => p.action === "cherry-pick" && (p.commits?.length ?? 0) > 1)).toBe(true);
+    }
+    const rows = texts("valid", "review-workbench-result").filter((t) => t.action === "delete-merged-branches").flatMap((t) => (t.plan as { rows: { reason: string | null }[] }).rows);
+    expect(rows.map((r) => r.reason)).toEqual(expect.arrayContaining(["other-worktree", "head-unresolved", "config-in-include", "invalid-name"]));
+  });
+
   const faulted = vectors.filter(({ kind, vector }) => kind === "invalid" && FAULT_SCHEMAS.includes(vector.schema));
   test("each invalid vector of a fault schema carries its repair", () => {
     expect(faulted.filter(({ vector }) => vector.repair === undefined).map(({ name }) => name)).toEqual([]);

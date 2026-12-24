@@ -585,6 +585,23 @@ describe("Continue and Skip of a rebase (plan.md D9)", () => {
     }),
     TIMEOUT_MS,
   );
+
+  // Without `amend`, the plan.md D8 kind is `stopped` in place of `edit`. HEAD, the index, the files, and the todo stay the same.
+  for (const action of ["continue", "skip"] as const) {
+    caseTest(TASK, `a kind change between the ${action} review and its run gives STALE_REVIEW and runs no Git step`, SHELL, () =>
+      withService({ name: `f023-kind-${action}` }, async (service) => {
+        const t = twin(`kind-${action}`, files(["a", "b", "c"]));
+        const [a, b, c] = t.ids as [string, string, string];
+        expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "pick" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }]))).toBe("edit");
+        const r = await target(service, t.app);
+        const { syncReviewToken } = await reviewed(service, r, { action });
+        rmSync(join(gitText(t.app, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]).trim(), "amend"));
+        const run = await service.response<Record<string, unknown>>(sendSync(service, r, syncReviewToken));
+        expect({ code: run.code, rebasing: rebasing(t.app) }).toEqual({ code: "STALE_REVIEW", rebasing: true });
+      }),
+      TIMEOUT_MS,
+    );
+  }
 });
 
 describe("Edit-stop staging (plan.md D10, FR-043)", () => {

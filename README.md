@@ -40,8 +40,9 @@ These features work on the `main` branch today.
 - Recovery from a rejected push, with force push with lease after a confirmation.
 - Clone a repository.
 - Branches: switch, create, rename, delete, merge, and rebase. A merge or a rebase with conflicts lists the conflicted files first and offers Resolve conflicts. Resolve a conflicted file, or open it in your merge tool.
+- Interactive rebase: the commit menu in History opens an editor for the commits after the selected commit. Reword, edit, squash, fix up, drop, or reorder the commits. "Autosquash" and "Rebase merges" are available.
 - Delete a remote branch from its menu, after a confirmation. The local branch Delete dialog can also delete its remote branch. Git refuses the delete when the remote branch changed since the last fetch.
-- A commit menu in History: check out a commit, create a branch or a tag, and copy the commit ID. Reset the current branch to a commit: Soft, Mixed, or Hard. Hard asks for a confirmation first. Cherry-pick a commit or revert it. Abort or continue a stopped cherry-pick or revert.
+- A commit menu in History: check out a commit, create a branch or a tag, and copy the commit ID. Reset the current branch to a commit: Soft, Mixed, or Hard. Hard asks for a confirmation first. "Undo last commit…" returns the changes of the last commit to the staged changes. Cherry-pick one commit or up to 100 selected commits, or revert a commit. Abort or continue a stopped cherry-pick or revert. "Skip commit" leaves one commit out of a cherry-pick of several commits.
 - File actions in History: "Revert this commit's change…" and "Cherry-pick this commit's change…" act on the selected files, a hunk, or selected lines. "Reset file to the version before this commit…" and "Reset file to the version in this commit…" set the selected files to that version. The confirmation names each file whose local edits get lost.
 - File tools in History: the file list of a commit opens a change in your diff tool, compares a version with your working file, and opens or saves the version of the commit. It also edits or opens the working file, renames or moves a file, stops tracking a file, opens the blame, copies paths, and shows the file in Explorer. "Find file…" finds a file in the list. "Sort and group by" sorts the list by path, extension, or status, as a tree or flat.
 - In the Commit view, the change lists open a change in your diff tool and open the file. The files of a stash entry open in your diff tool, open, save, and show in Explorer.
@@ -55,16 +56,18 @@ These features work on the `main` branch today.
 - View ▸ "Git command log" shows the Git commands that Arbareto ran, with their exit codes and durations. You can save the log to a file.
 - "Go to commit" (Ctrl+Shift+G) selects a commit by its ID or by a reference. Back (Alt+Left) and Forward (Alt+Right) go through the commits that you looked at. Type text in the History list to select the next row whose subject starts with that text.
 - "Filter options" filters History by author, committer, and commit date. View ▸ "First parent only" shows only the first-parent history. The branch and tag menus show only the history of one branch. They also add a branch to the shown history or remove it.
-- In the Commit view, "Earlier messages" lists your recent commit messages. "Commit options" has "Add Signed-off-by", "Set author…", and "Start from template".
+- In the Commit view, "Earlier messages" lists your recent commit messages. "Commit options" has "Add Signed-off-by", "Set author…", and "Start from template". In History, the commit menu has "Create fixup commit" and "Create squash commit".
 - Settings ▸ Remotes lists each remote with its fetch and push URLs. Add, rename, or remove a remote, change its URL, set a push URL, and set the default push remote. Credentials in a URL do not show. "Prune…" deletes the remote-tracking branches whose remote branches no longer exist, after a confirmation.
 - Bisect: start it from the commit menu, then mark commits as Good, Bad, or Skip. History shows the bisect marks. At the end, Arbareto shows the first bad commit. "Stop bisect…" returns to the start or stays at the current commit.
-- Submodules: add a submodule, remove it, synchronize the submodule URLs, and initialize a submodule that is not active. Before Arbareto removes a submodule, it makes sure that the submodule has no local changes and no unpushed commits.
+- Submodules: add a submodule, remove it, synchronize the submodule URLs, and initialize a submodule that is not active. Before Arbareto removes a submodule, it makes sure that the submodule has no local changes and no unpushed commits. After a failed add, "Remove leftovers…" removes the folders that it left.
 - "Find in files…" (Ctrl+Shift+F) finds text in the files of a commit or in the working tree. It has "Match case", "Regular expression", and "Include untracked files". Select a match to see the file at that line.
 - Background fetch fetches the remotes every 5 to 1,440 minutes. It is off by default. It shows no prompt and no window. It pauses on a metered connection and while the window is hidden or minimized.
 - Stash: stash the current changes, with or without untracked files, or only the staged changes. The Stashes group lists the entries and shows the changes of each entry. Apply, pop, or drop an entry, or create a branch from it. Drop asks for a confirmation first.
 - A sidebar with branches, remote-tracking branches, tags, worktrees, and submodules. Add and remove worktrees. Update submodules.
 - Submodules show as a folder tree. Each checked-out submodule shows its branch, or "no branch" for a detached HEAD. A branch with an upstream shows its ahead and behind counts. Update submodules works with up to 1,024 submodules. Open a submodule as a repository, and go back to its parent. A changed submodule shows its new and removed commits in the preview, and its local edits in the Commit view.
-- Git settings by scope: system, global, and local.
+- Git settings by scope: system, global, and local, also the HTTP proxy.
+- App settings: the text sizes, the code font, the terminal, and an update check at start. The update check is off by default, and it installs nothing.
+- The Repository menu has "Open terminal", "Open in Explorer", and "Create pull request". "Create pull request" opens the page on github.com in your browser.
 - Repositories inside WSL 2 distros, through the Git of the distro.
 - A repository trust prompt before Arbareto runs programs that the repository configures.
 - Keyboard shortcuts and keyboard focus for the main actions.
@@ -124,8 +127,7 @@ Arbareto has applied for free code signing by [SignPath Foundation](https://sign
 - While some long actions run, keys typed into the History filter can respond late. In the packaged tests, 95% of the keys responded within 104 to 136 ms. The target is 100 ms. The cases are the first Soft reset, Create branch from a stash, and a revert of 1 MiB, 1,000 files, or 1 GiB of working changes.
 - In History, a revert of one file right after Refresh (F5) shows its confirmation after a median of about 0.55 s. The target is 0.5 s. 30 s after a revert of 10,000 files, 35.2 MiB of memory stays in use. The target is 32 MiB.
 - When you start a Git action during a background fetch, Arbareto stops the fetch. Git can then leave a lock file in `.git/refs/remotes`. Fetch and Pull then fail until you delete that file. The failure details name the file. Close other Git programs before you delete it.
-- The Git command log shows the text of a Find in files search. Save as writes that text to the file.
-- In a rebase stop, Continue can disappear after Git refuses it for unstaged changes. Stage or revert the file, then run `git rebase --continue` in a terminal.
+- Rebase, Pull with rebase, and Bisect can replace ignored files without a question. This is the default behavior of Git. Copy the ignored files that you need before you start one of these actions.
 - In WSL repositories, "Filter options" (author, committer, and date) and "Find in files…" are not available yet. Arbareto shows the reason.
 - Settings ▸ Remotes, Bisect, and submodule Add, Remove, Synchronize URL, and Initialize are not yet tested in WSL repositories.
 

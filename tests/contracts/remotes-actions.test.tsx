@@ -141,7 +141,7 @@ describe("URL forms (FR-007, FR-009 to FR-011)", () => {
     await click(tool("Change URL…"));
     await type(field("URL"), "https://git.example.invalid/n.git");
     await click(button("Change URL", page()));
-    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-change", plan: {}, workbenchToken: fixtureId(0x78) }));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-change", plan: plan("set-url", "origin"), workbenchToken: fixtureId(0x78) }));
     await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "STALE_REVIEW", result: { action: "remote-change", view: THREE(), reason } });
     expect(text(page())).toContain(expected);
     expect(mounted.operations.at(-1)!.outcome).toBe(expected);
@@ -320,6 +320,33 @@ describe("a remote helper URL shows its program before the change runs (FR-008, 
     expect(double.of("runWorkbench")).toEqual([]);
   });
 
+  // Control mutation: drop the `newestForm` check after the review in `send`.
+  test.each(["Cancel", "edit", "close of the page"])("a review without notes: %s during the review runs nothing", async (step) => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    const first = await submitAdd(double, "backup", "https://git.example.invalid/b.git");
+    if (step === "Cancel") await click(button("Cancel", form()!));
+    else if (step === "edit") await type(field("URL"), "https://git.example.invalid/c.git");
+    else await fake.unmountPages();
+    await answer(first, withToken(0x81, plan("add", "backup")));
+    expect(double.of("runWorkbench")).toEqual([]);
+    if (step === "Cancel") expect(form()).toBeNull();
+    if (step === "edit") expect(field("URL").value).toBe("https://git.example.invalid/c.git");
+  });
+
+  // Control mutation: `notesOf` gives `[]` for a plan without `url`.
+  test.each(KINDS)("$kind: a review without the URL facts is a refusal, not a URL without a helper", async (k) => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool(k.open));
+    if (k.kind === "add") await type(field("Name"), k.subject);
+    await type(field(k.label), "https://git.example.invalid/b.git");
+    await click(button(k.submit, form()!));
+    await answer(double.pending("reviewWorkbench"), withToken(0x81, plan(k.kind, k.subject, { url: undefined })));
+    expect(double.of("runWorkbench")).toEqual([]);
+    expect(text(form()!)).toContain("The action did not complete: the result has an unknown form.");
+  });
+
   test.each(["APPROVAL_EXPIRED", "UNKNOWN_TARGET"])("a second press that ends with %s starts a new review and stops again", async (code) => {
     const { double, mounted } = await stopped(KINDS[1]!);
     await click(button("Change URL", form()!));
@@ -470,6 +497,15 @@ describe("Remove confirmation (FR-015, FR-016)", () => {
       expect(all).toContain(line);
     expect(text(document.activeElement!)).toBe("Cancel");
     expect(buttons("Remove remote", d).length).toBe(1);
+  });
+
+  test("a Remove review that ends after another repository opened asks nothing there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool("Remove…"));
+    await mounted.rerender({ target: { repositoryId: fixtureId(77), repositoryGeneration: 1 } });
+    await answer(double.pending("reviewWorkbench"), reviewed(plan("remove", "origin")));
+    expect(dialog()).toBeNull();
   });
 
   test.each(SCOPES)("the modal names each scope of %j that still names the remote", async (scopes) => {

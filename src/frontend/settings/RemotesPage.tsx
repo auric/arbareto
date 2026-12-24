@@ -177,12 +177,14 @@ const tokenOf = (response: BridgeResponse): string | null => {
 const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
 /** Spec FR-016: one sentence for each scope outside the repository configuration that names the remote. Only these scopes have a text. */
 const stillPushDefault = (plan: Record<string, unknown>) => (["system", "global", "worktree"] as const).filter((scope) => strings(plan.otherPushDefault).includes(scope)).map(T.stillPushDefault);
-/** The lines that a form shows before its change runs: the remote helper program (spec FR-008) and the default push remote of a Rename (FR-016). */
-function notesOf(response: BridgeResponse, kind: FormKind): string[] {
+/** The lines that a form shows before its change runs: the remote helper program (spec FR-008) and the default push remote of a Rename (FR-016). Null: the plan has an unknown form. */
+function notesOf(response: BridgeResponse, kind: FormKind): string[] | null {
   const plan = resultOf(response).plan;
-  if (!isObject(plan)) return [];
+  if (!isObject(plan)) return null;
   if (kind === "rename") return stillPushDefault(plan);
-  return isObject(plan.url) && typeof plan.url.helper === "string" ? [T.helper(plan.url.helper)] : [];
+  if (!isObject(plan.url)) return null;
+  const { helper } = plan.url;
+  return helper === null ? [] : typeof helper === "string" ? [T.helper(helper)] : null;
 }
 
 /** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. For a rename, M can be the renamed remote (service `overlaps`).
@@ -221,7 +223,13 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   const ids = { heading: useId(), list: useId(), tool: useId() };
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
-  const [form, setForm] = useState<Form | null>(null);
+  const [form, showForm] = useState<Form | null>(null);
+  // The newest form, also before its render. A review answer compares it with the form that it reviewed.
+  const newestForm = useRef<Form | null>(null);
+  const setForm = (next: Form | null) => {
+    newestForm.current = next;
+    showForm(next);
+  };
   const [notice, setNotice] = useState<Notice | null>(null);
   const [prune, setPrune] = useState<Prune | null>(null);
   const [removal, setRemoval] = useState<Removal | null>(null);
@@ -349,8 +357,6 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   }
 
   async function send(f: Form): Promise<void> {
-    // An edit or a close during the review wins over its answer.
-    const settle = (patch: Partial<Form>) => setForm((now) => (now === f ? { ...f, ...patch } : now));
     let token = f.reviewed?.token ?? null;
     if (token === null) {
       // The contract needs a name and a URL of 1 byte or more, so the empty fields refuse before any request.
@@ -363,20 +369,23 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
           ? { action: "remote-change" as const, change: { kind: "add" as const, name: f.name, url: f.url } }
           : change(current!, f.kind === "rename" ? { kind: "rename", name: f.name } : { kind: f.kind, url: f.url });
       const reviewed = await review(payload);
+      // An edit, a close, or another repository during the review ends this change.
+      if (newestForm.current !== f || shownFor.current !== repositoryId) return;
       token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return settle({ refusal: refusalOf(reviewed, names, f.name, f.kind === "rename" ? undefined : f.url, f.kind === "rename" ? f.remote!.name : null), output: null });
+        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.kind === "rename" ? undefined : f.url, f.kind === "rename" ? f.remote!.name : null), output: null });
       }
       const notes = notesOf(reviewed, f.kind);
-      if (notes.length > 0) return settle({ refusal: null, output: null, reviewed: { token, notes } });
+      if (notes === null) return setForm({ ...f, refusal: fallbackText(reviewed, ""), output: null });
+      if (notes.length > 0) return setForm({ ...f, refusal: null, output: null, reviewed: { token, notes } });
     }
     setForm(null);
     const subject = f.kind === "add" ? f.name : f.remote!.name;
     // The service forgets an old expired token, so a late press can also get UNKNOWN_TARGET.
     const expired = (r: BridgeResponse) => f.reviewed !== null && (r.code === "APPROVAL_EXPIRED" || r.code === "UNKNOWN_TARGET");
     const response = await run(token, T.changeName, subject, T.changing(subject), (r) => (expired(r) ? EXPIRED(FORM_BUTTON[f.kind]) : f.kind === "rename" && r.state === "canceled" ? T.renameCanceled : undefined));
-    if (expired(response) && shownFor.current === repositoryId) {
+    if (expired(response) && newestForm.current === null && shownFor.current === repositoryId) {
       const again = { ...f, reviewed: null };
       setForm(again);
       return send(again);
@@ -402,6 +411,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     guarded(async () => {
       setNotice(null);
       const reviewed = await review(change(r, { kind: "remove" }));
+      if (shownFor.current !== repositoryId) return;
       const token = tokenOf(reviewed);
       const plan = resultOf(reviewed).plan;
       if (token === null || !isObject(plan)) {

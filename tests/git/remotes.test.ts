@@ -311,6 +311,24 @@ describeGit("remote-change: Add, URLs, default push remote (T009)", () => {
     });
   }, TIMEOUT_MS);
 
+  // transport.c `transport_get`: `remote.<name>.vcs` selects the helper for any URL. Control mutation: drop `vcs` from the plan in `remotes.ts`.
+  caseTest("T009", "spec FR-008: the URL plan names the helper of remote.<name>.vcs, the last value", SHELL, async () => {
+    const f = fixture("t009-vcs");
+    git(f, ["remote", "add", "--", "a", "https://example.invalid/a.git"]);
+    git(f, ["remote", "add", "--", "b", "https://example.invalid/b.git"]);
+    git(f, ["config", "--add", "remote.a.vcs", "first"]);
+    git(f, ["config", "--add", "remote.a.vcs", "sample"]);
+    await withSync("t009-vcs", async (service) => {
+      const r = await register(service, f.repo);
+      const v = await list(service, r);
+      for (const kind of ["set-url", "set-push-url"])
+        for (const [remote, expected] of [["a", { text: "", hasUserInfo: false, helper: "sample" }], ["b", { text: "https://example.invalid/n.git", hasUserInfo: false, helper: null }]] as const) {
+          const response = await review(service, r, { action: "remote-change", remote, token: rowOf(v, remote).token, change: { kind, url: "https://example.invalid/n.git" } });
+          expect(response.result!.plan.url).toEqual(expected);
+        }
+    });
+  }, TIMEOUT_MS);
+
   caseTest("T009", "spec FR-008: the Add plan names the helper program and shows only the redacted URL", SHELL, async () => {
     const f = fixture("t009-plan");
     await withSync("t009-plan", async (service) => {

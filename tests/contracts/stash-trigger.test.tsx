@@ -13,13 +13,14 @@ import { fixtureId } from "./bridge-contract";
 import { TOKEN } from "./commit-menu-fake";
 import { statusBar } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, mountWorkbench, press, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, mountWorkbench, press, settle, succeeded, text, unmountAll, type World, warmWorkbench } from "./sync-fake";
 
 printOrigin("../../src/frontend/state/requests.ts", import.meta.dir);
 printOrigin("../../src/frontend/stash/StashPanel.tsx", import.meta.dir);
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));

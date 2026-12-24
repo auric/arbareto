@@ -824,6 +824,8 @@ function RemoteForm({ form, onChange, onSubmit, onCancel }: { form: Form; onChan
       }}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
+        // This Escape ends the composition. The Settings view must not take it as Close.
+        if (event.nativeEvent.isComposing) return event.stopPropagation();
         event.preventDefault();
         event.stopPropagation();
         onCancel();

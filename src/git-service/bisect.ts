@@ -328,6 +328,6 @@ async function runBisect(r: WorkbenchRun, before: BisectState, action: "bisect-s
   const known = freshFact.value.state !== "unknown";
   const changed = o.lock || result.refs.length > 0 || headChanged || o.index.fingerprint !== r.before.index.fingerprint || o.state !== r.before.state || (known && !Bun.deepEquals(freshFact.value, before, true));
   const done = intended === null ? headChanged : intended(freshFact.value, o.refs.oids, o.head);
-  if (!done && !changed && !known) return r.unknown({ code: "GIT_FAILED" }, result);
+  if (!done && !changed && !known && before.state !== "unknown") return r.unknown({ code: "GIT_FAILED" }, result);
   conclude(r, { done, intended: intended !== null, changed, canceled: settledEnd.canceled, failed }, result);
 }

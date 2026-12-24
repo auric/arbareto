@@ -32,17 +32,21 @@ export async function typeInto(c: Cdp, field: string, text: string): Promise<voi
 // ---- Names ----
 
 const NAMED_ROLES = ["button", "checkbox", "textbox", "radio", "radiogroup", "tab", "listbox", "option", "toolbar", "menuitem", "alertdialog", "dialog"];
-// The roles under `root` that have no accessible name. The browser computes the names (CDP `Accessibility.queryAXTree`).
+// The roles under `root` that have no accessible name. A `root` without any node of these roles proves nothing, so it fails. The browser computes the names (CDP `Accessibility.queryAXTree`).
 export async function unnamed(c: Cdp, root: string): Promise<string[]> {
   await c.send("Accessibility.enable");
   const handle = (await c.send("Runtime.evaluate", { expression: root, returnByValue: false })) as { result: { objectId?: string } };
   const objectId = handle.result.objectId;
   if (objectId === undefined) throw new Error("no element for " + root);
   const missing: string[] = [];
+  let seen = 0;
   for (const role of NAMED_ROLES) {
     const { nodes } = (await c.send("Accessibility.queryAXTree", { objectId, role })) as { nodes: { name?: { value?: string }; ignored?: boolean }[] };
-    for (const node of nodes) if (!node.ignored && (node.name?.value ?? "").trim() === "") missing.push(role);
+    const shown = nodes.filter((node) => !node.ignored);
+    seen += shown.length;
+    for (const node of shown) if ((node.name?.value ?? "").trim() === "") missing.push(role);
   }
+  if (seen === 0) throw new Error("the accessibility tree has no node with a checked role under " + root);
   return missing;
 }
 

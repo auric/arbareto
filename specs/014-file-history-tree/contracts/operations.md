@@ -139,3 +139,4 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Git documents no output order for a path-limited `rev-list` in default mode. The unordered merge does not depend on one.
 - 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (research R2 P4). `BlameTreeFile` does not run step 1 (Δ3 `readBlame`). The 005 sources keep the gap. Feature 005 owns the follow-up (tasks.md T048). Closed 2026-12-10 by 005 T137: step 1 runs `ls-tree -z` without `-l`, and `cat-file --batch-check` gives the size.
 - The 005 known limits of Windows path names (005 contracts/operations.md:371 to :373, 005 research.md R19) apply here too. The blame limits reach `BlameTreeFile`, because blame steps 2 to 6 run unchanged.
+- Open (2026-12-24): the `readTreeFile` result with reason `submodule` carries no gitlink ID. So the content pane cannot show the FR-026 text. T078 closes this gap.

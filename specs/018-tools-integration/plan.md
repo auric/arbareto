@@ -107,8 +107,8 @@ contracts/operations.md lists each new operation and process request with its fi
 
 ### D5 Open terminal and Open in Explorer (FR-010 to FR-016)
 
-- Renderer → service `openTerminal { repositoryId }` or `openRepositoryFolder { repositoryId }`. The service checks the registration and sends the process request `openTerminal` or `openFolder` with the top-level folder, the kind (`windows` or `wsl`), the distro and Linux path for WSL, and the selected Git installation root for Windows.
-- `src-tauri/src/terminal.rs` resolves the program by research R2, checks that the folder is a directory by a stat fact, and starts it with `CREATE_NEW_CONSOLE` and the working folder. It returns `started`, `programMissing { program, searched }`, `folderMissing`, or `startFailed { code }`. A test-injected `Start` records each call, as `TerminalStart` does in `process_requests.rs:166`.
+- Renderer → service `openTerminal { repositoryId }` or `openRepositoryFolder { repositoryId }`. The service checks the registration and sends the process request `openTerminal` or `openFolder` with the top-level folder, the kind (`windows` or `wsl`), the distro and Linux path for WSL, and the selected Git installation root for Windows. Changed (2026-12-24): the request holds no Git root. The shell derives it from the selected Git file (contract Δ2).
+- `src-tauri/src/terminal.rs` resolves the program by research R2, checks that the folder is a directory by a stat fact, and starts it with `CREATE_NEW_CONSOLE` and the working folder. It returns `started`, `programMissing { program, searched }`, `folderMissing`, or `startFailed { code }`. A test-injected `Start` records each call, as `TerminalStart` does in `process_requests.rs:166`. Added (2026-12-24): `folderRefused { program }`. `folder_open.rs` also returns `folderRefused` (contract Δ2).
 - `src-tauri/src/folder_open.rs` calls `ShellExecuteExW` with the verb `explore` on the STA thread pattern of `links.rs`. A false result of `ShellExecuteExW` gives `startFailed` with its `GetLastError` code.
 - The terminal gets the shell's own start environment (research R2).
 
@@ -126,15 +126,15 @@ contracts/operations.md lists each new operation and process request with its fi
 ### D8 Update check (FR-030 to FR-035)
 
 - Shell settings entry `updateCheck: bool`, default false.
-- After the main window shows, the renderer calls the shell command `checkForUpdate`. The shell returns `skipped { reason: "off" | "local" }` without a service call, or forwards `{ owner, repository, version, preview }` from its build facts (`release_link.rs`, 007 FR-002) to the service operation `checkUpdate`. The shell keeps the result for About.
+- After the main window shows, the renderer calls the shell command `checkForUpdate`. The shell returns `skipped { reason: "off" | "local" }` without a service call, or forwards `{ owner, repository, version, preview }` from its build facts (`release_link.rs`, 007 FR-002) to the service operation `checkForUpdate`. The shell keeps the result for About.
 - `src/git-service/update-check.ts` takes an injected `fetch` like `dictionaries.ts`. It sends one GET to `https://api.github.com/repos/<owner>/<repository>/releases?per_page=100`, with `redirect: "manual"`, a 10-second abort, and a streamed body read that stops above 4 MiB. It parses JSON with a schema, applies the compare of FR-033, and returns `upToDate`, `available { version }`, or `failed { code }`. Amended (2026-12-22, T065): the page size of 100 and the 4 MiB bound. A list with a next page and no newer version on the read page gives `TOO_LARGE`, never `upToDate`.
-- Release page: the 007 `openReleaseLink` gets a target `tag` with a version that the shell checks against `^\d+\.\d+\.\d+$`.
+- Release page: the 007 `openReleaseLink` gets a target `tag` with a version that the shell checks against `^\d+\.\d+\.\d+$`. Changed (2026-12-24): the check also refuses a leading zero (contract version pattern).
 - Note 2026-12-11: the service operation is `checkForUpdate` (the saveFiles pattern), not `checkUpdate`. The shell guard and the payload replacement keep the renderer from calling it without the guard.
 - Note 2026-12-11: The 018 update check (`update-check.ts`) is the second network site. It is opt-in and off by default (user decision 2026-12-10).
 
 ### D9 `http.proxy` (FR-021 to FR-023)
 
-- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value that holds an `@` is read-only (contract Δ6) in its scope with the reason `credentials-in-value`. Save refuses such a new value with `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }`, as for the 004 reasons `multi-value` and `included`, before Git runs.
+- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value that holds an `@` is read-only (contract Δ6) in its scope with the reason `credentials-in-value`. Save refuses such a new value with `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }`, as for the 004 reasons `multi-value` and `included`, before Git runs. Changed (2026-12-24): `%40` and `%2540` count too. A `%2540` in an IPv6 zone does not count (FR-023, contract Δ6).
 
 ### D10 Earlier spec notes
 
@@ -226,6 +226,10 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Action: "Terminal settings"
 - Refusal `FOLDER_MISSING`: "The folder {path} does not exist."
 - Refusal `START_FAILED`: "{program} did not start. Windows error {code}."
+- Refusal `FOLDER_REFUSED`, terminal: "{program} did not start. The path {path} has a character that can change its command." For `wt.exe` it adds "Select another terminal in Settings > Tools." Waits for the user's approval (2026-12-24).
+- Refusal `FOLDER_REFUSED`, Explorer: "Explorer did not open {path}. Windows shows a special view for this folder, not its files." Waits for the user's approval (2026-12-24).
+- `PROGRAM_MISSING` without a searched path: {searched} is "the folders of PATH". Waits for the user's approval (2026-12-24).
+- Each other failure: "{item} did not complete: {code}." {item} is the menu item or "Release page" (pattern of 001 plan.md). Waits for the user's approval (2026-12-24).
 
 ### Fonts
 
@@ -256,7 +260,10 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - `DETACHED`: "HEAD is not on a branch."
 - `NO_PUSH_TARGET`: "This branch has no push target. Push it first."
 - `NOT_PUSHED`: "This branch is not on {remote}. Push it first."
+- `NOT_PUSHED` without a remote name: "This branch has no named push remote. Set a push remote first." Waits for the user's approval (2026-12-24).
 - `NOT_A_BRANCH`: "The push target {ref} is not a branch."
+- `NOT_A_BRANCH` without a reference: "The push target is not a branch." Waits for the user's approval (2026-12-24).
+- Without a remote name, {remote} is "the push remote". `NO_REMOTE_HEAD` shows no command without a remote name, or when the name is not plain. `UNKNOWN_HOST` without a remote name or a host shows only its first sentence. Waits for the user's approval (2026-12-24).
 - `NO_REMOTE_HEAD`: "Arbareto does not know the default branch of {remote}. Run this command: git remote set-head {remote} --auto"
 - `SAME_BRANCH`: "This branch is the default branch of {remote}."
 - `UNKNOWN_HOST`: "Arbareto opens pull requests only on github.com. {remote} is on {host}."

@@ -6,7 +6,7 @@
 
 **Created**: 2026-11-25
 
-**Status**: Draft
+**Status**: Shipped in 0.1.6; open verification tasks in tasks.md (status updated 2026-12-24)
 
 **Input**: User description (2026-11-25): "Revert from History" as feature 012. In the History commit view, the user removes the change of one commit from selected files, hunks, or lines. The user can also reset selected files to their version before that commit. The result goes into the working files and the index. Inputs: the user decisions of 2026-11-25 and three reports of 2026-11-25 (local scratch). The reports are the Git Extensions research, the Arbareto facts, and the Git probes.
 

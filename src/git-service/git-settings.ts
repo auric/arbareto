@@ -123,7 +123,7 @@ export async function listing(c: Runs, context: ProcessContext, args = configLis
   const out = await read(c, context, args, TRUST_INPUT_BYTES, stderr);
   if (!("value" in out)) return out;
   if (out.value.exit.exitCode !== 0) return { code: "GIT_FAILED" };
-  const entries = parseConfigListing(out.value.bytes, false);
+  const entries = parseConfigListing(out.value.bytes, false, "repositoryId" in context ? context.repositoryId : null);
   return entries === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: entries };
 }
 

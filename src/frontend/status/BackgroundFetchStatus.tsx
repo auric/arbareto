@@ -35,6 +35,7 @@ const REMOTE_SKIPS: Record<string, (remote: string) => string> = {
   "ssh-program": (remote) => `Background fetch skipped ${remote}. A custom SSH program can ask for input.`,
   putty: (remote) => `Background fetch skipped ${remote}. PuTTY can ask for a key passphrase.`,
   "git-proxy": (remote) => `Background fetch skipped ${remote}. A Git proxy program can ask for input.`,
+  connection: (remote) => `Background fetch skipped ${remote}. Check its URL and connection settings, then select Fetch.`,
 };
 
 const isText = (value: unknown): value is string => typeof value === "string";

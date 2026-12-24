@@ -73,7 +73,8 @@ export interface DiscoveryTarget {
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // Contract §9 "Commit failure output": a ring buffer that keeps the last 16 KiB of raw stderr bytes. `progress` adds the §12 "Output tail" change.
-export function createTailCollector(mode: "progress" | "plain") {
+// `owner`: the `repositoryId` of the output, or null outside a repository (`hideProxies`).
+export function createTailCollector(mode: "progress" | "plain", owner: string | null) {
   let kept = new Uint8Array(0);
   let bytes = 0;
   return {
@@ -91,7 +92,7 @@ export function createTailCollector(mode: "progress" | "plain") {
     get limited() {
       return bytes > kept.length;
     },
-    outputTail: (): string => buildSubmoduleOutputTail(kept, bytes > kept.length, mode, hideProxies),
+    outputTail: (): string => buildSubmoduleOutputTail(kept, bytes > kept.length, mode, (text, cut) => hideProxies(text, owner, cut)),
   };
 }
 
@@ -158,7 +159,7 @@ export async function discoverRepository(runner: GitRunner, target: DiscoveryTar
   const profiles = discoveryProfiles();
   const [flagsArgs, symbolicArgs, headArgs] = [profiles[0]!, profiles[7]!, profiles[8]!];
 
-  const tail = createTailCollector("progress");
+  const tail = createTailCollector("progress", null);
   const flags = await query(runner, target, flagsArgs, signal, tail);
   if (isRefusal(flags)) return fail(flags);
   if (flags.exitCode !== 0) return fail({ ...unavailable(target.directory), outputTail: tail.outputTail() });

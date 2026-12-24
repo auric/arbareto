@@ -107,7 +107,7 @@ export function createCloner(o: ClonerOptions) {
       if (state === "running" || state === "cancel-requested") registry.progress(operationId, "clone", percent === undefined ? {} : { percent });
     };
     report();
-    const stderr = stepStderr((next) => {
+    const stderr = stepStderr(null, (next) => {
       if (next === percent) return;
       percent = next;
       report();
@@ -137,7 +137,7 @@ export function createCloner(o: ClonerOptions) {
     // A listing that fails, as on a broken configuration file, gives its own output. `config list` prints no value there.
     const outputTail = async () => {
       if (signal.aborted || stderr.outputTail() === "") return "";
-      const own = createTailCollector("plain");
+      const own = createTailCollector("plain", null);
       const listed = await listing({ runner, operationId, signal }, { contextKind: "globalConfig", gitInstallationId: git.gitInstallationId }, configListArgs(), own);
       return ("value" in listed ? stderr : own).outputTail();
     };

@@ -24,22 +24,23 @@ export function commandSource(workspace: (repositoryId: string) => { worktreeRoo
 }
 
 // The record fields of one process start.
-type Started = Pick<GitCall, "arguments" | "environmentPolicy" | "script">;
+type Started = Pick<GitCall, "arguments" | "environmentPolicy" | "script"> & Partial<Pick<GitCall, "context">>;
 
 // Plan.md D2: redact first, then cut. A cut never splits a surrogate pair.
 // Feature 026 FR-028 and plan.md D7: a `search` call shows each `-e` value as "(search text)". Options end at the first `--`.
 // User decision 2026-12-21 (026 T047): the History filter items of `historySearchArgs` and the History probes (`probeSearchArgs`, `probeFieldArgs`, `probeScriptArgs`) show their values the same way.
 const SEARCH_TEXT = "(search text)";
 const FILTER_OPTIONS = ["--grep=", "--author=", "--committer="] as const;
-function cutArguments(args: readonly string[], policy: GitCall["environmentPolicy"]): Pick<CommandRecord, "arguments" | "hiddenArguments" | "hiddenCharacters"> {
+function cutArguments({ arguments: args, environmentPolicy: policy, context }: Started): Pick<CommandRecord, "arguments" | "hiddenArguments" | "hiddenCharacters"> {
   const kept: string[] = [];
   const hidden: number[] = [];
   let total = 0;
   let options = policy === "search";
+  const owner = context !== undefined && "repositoryId" in context ? context.repositoryId : null;
   let value = false;
   for (const [i, arg] of args.entries()) {
     const filter = options && !value ? FILTER_OPTIONS.find((o) => arg.startsWith(o)) : undefined;
-    const shown = value ? SEARCH_TEXT : filter !== undefined ? filter + SEARCH_TEXT : redactUrlUserInfo(hideProxies(arg));
+    const shown = value ? SEARCH_TEXT : filter !== undefined ? filter + SEARCH_TEXT : redactUrlUserInfo(hideProxies(arg, owner));
     if (!value && arg === "--") options = false;
     value = options && !value && arg === "-e";
     let cut = shown.slice(0, COMMAND_ARGUMENT_UNITS);
@@ -63,7 +64,7 @@ export function createCommandLog(now: () => number = Date.now, clock: () => numb
         repository: source.repository,
         wslDistro: source.wslDistro,
         script: call.script ?? null,
-        ...cutArguments(call.arguments, call.environmentPolicy),
+        ...cutArguments(call),
         policy: call.environmentPolicy,
         end: "running",
         exitCode: null,

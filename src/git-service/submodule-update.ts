@@ -150,8 +150,8 @@ function remoteNames(entries: readonly ConfigEntry[]): string[] {
 }
 
 // Contract §12 "Progress" and "Output tail": one collector feeds the tail and the counter. A segment ends at CR or LF, also across chunks.
-export function stepStderr(onPercent: (percent: number) => void): Collector & { outputTail(): string } {
-  const tail = createTailCollector("progress");
+export function stepStderr(owner: string | null, onPercent: (percent: number) => void): Collector & { outputTail(): string } {
+  const tail = createTailCollector("progress", owner);
   const text = new TextDecoder("utf-8", { ignoreBOM: true });
   let open = "";
   return {
@@ -478,7 +478,7 @@ export function createSubmoduleUpdater(o: SubmoduleUpdaterOptions) {
       let last = counters(r);
       const report = (now: typeof last) => progress.report(phase, (last = now), r.p.row.path);
       report(last);
-      const stderr = stepStderr((percent) => report(counters(r, percent)));
+      const stderr = stepStderr(w.repositoryId, (percent) => report(counters(r, percent)));
       const stall = trackStall(registry, operationId, () => report(last), () => {
         const built = buildSubmoduleRemedy(remedy);
         return built.command === null ? { text: built.text } : { command: built.command, text: built.text };

@@ -17,6 +17,7 @@ import { describeGit } from "./git-binary";
 import { gitOut, gitRun, nativeEnv } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
 import { hideProxies, noteProxySetting } from "../../src/git-service/proxy-output";
+import { parseConfigListing } from "../../src/git-service/trust";
 import { hostFor, native, register, reviewed, run, strings, TIMEOUT_MS, withSync } from "./sync-harness";
 
 printOrigin("../../src/contracts/submodules.ts", import.meta.dir);
@@ -36,33 +37,63 @@ test.each([
   [`u:${LONG}%21%40p.invalid:x`, `in 'u:${LONG.slice(0, 225)}\n`, "in '<redacted>\n"],
   [`u:${LONG}%21%40p.invalid:x`, `in 'u:${LONG}!@p.invalid:x'`, "in '<redacted>@p.invalid:x'"],
 ])("the proxy value %p: the output %p shows as %p", (value, output, shown) => {
-  noteProxySetting("http.proxy", value);
-  expect(hideProxies(output)).toBe(shown);
+  noteProxySetting("http.proxy", value, null);
+  expect(hideProxies(output, null)).toBe(shown);
 });
 
 // Control mutation: drop the test of `EMPTY_USER_INFO`.
 test("a value with an empty user name and an empty password hides nothing", () => {
-  for (const value of ["@", ":@", "%40", "http://@", "http://:@", "@@"]) noteProxySetting("http.proxy", value);
+  for (const value of ["@", ":@", "%40", "http://@", "http://:@", "@@"]) noteProxySetting("http.proxy", value, null);
   const output = "To git@h.invalid:r\nAuthor: me@example.invalid, x:@y, http://@z, a%40b, c@@d\n";
-  expect(hideProxies(output)).toBe(output);
+  expect(hideProxies(output, null)).toBe(output);
 });
 
+const tailOf = (owner: string | null, text: string) => {
+  const t = createTailCollector("plain", owner);
+  t.push(new TextEncoder().encode(text));
+  return t.outputTail();
+};
+
 test("no cut of the output leaves a part of a value", () => {
-  noteProxySetting("remote.a.b.proxy", "u:SAMPLEk\nSAMPLEl/x@p.invalid");
-  const tail = (text: string) => {
-    const t = createTailCollector("plain");
-    t.push(new TextEncoder().encode(text));
-    return t.outputTail();
-  };
+  noteProxySetting("remote.a.b.proxy", "u:SAMPLEk\nSAMPLEl/x@p.invalid", "cut");
+  const tail = (text: string) => tailOf("cut", text);
   const printed = "u:SAMPLEk\nSAMPLEl/x@p.invalid\n";
   for (const kept of [printed.length, printed.length - 1, 20, 5]) expect(tail(`x${printed}${"y".repeat(COMMIT_OUTPUT_TAIL_BYTES - kept - 1)}\n`)).not.toContain("SAMPLE");
   expect(tail(printed)).toBe("<redacted>@p.invalid\n");
 });
 
+// Control mutation: give each repository the values of every repository.
+test("a value with a line feed empties a cut output of its own repository only", () => {
+  noteProxySetting("http.proxy", "u:SAMPLEm\nx@p.invalid", "line-feed");
+  const long = `${"y".repeat(COMMIT_OUTPUT_TAIL_BYTES)}\nlast line\n`;
+  expect(tailOf("line-feed", long)).toBe("");
+  expect(tailOf("other", long)).toBe("last line\n");
+  expect(tailOf(null, long)).toBe("last line\n");
+});
+
+// Control mutations: remove the cap, or give the text above the cap.
+test("above the cap of values, the complete output of that repository is hidden", () => {
+  const value = (i: number) => `u:SAMPLEn${i}@p.invalid:x`;
+  for (let i = 0; i < 64; i++) noteProxySetting("http.proxy", value(i), "capped");
+  expect(tailOf("capped", `in '${value(63)}'\n`)).toBe("in '<redacted>@p.invalid:x'\n");
+  for (let i = 0; i < 8_000; i++) noteProxySetting("http.proxy", value(i), "capped");
+  for (const i of [0, 64, 7_999]) expect(tailOf("capped", `in '${value(i)}'\n`)).toBe("<redacted>");
+  expect(tailOf("capped", "")).toBe("");
+  expect(tailOf("other", "text\n")).toBe("text\n");
+});
+
+test("a listing gives its local values to its repository, and its user values to each repository", () => {
+  const record = (scope: string, value: string) => `${scope}\0file:x\0http.proxy\n${value}\0`;
+  parseConfigListing(new TextEncoder().encode(record("global", "u:SAMPLEo@p.invalid") + record("local", "u:SAMPLEp@p.invalid") + record("worktree", "u:SAMPLEq@p.invalid")), false, "listed");
+  const text = "u:SAMPLEo@p.invalid u:SAMPLEp@p.invalid u:SAMPLEq@p.invalid";
+  expect(hideProxies(text, "listed")).toBe("<redacted>@p.invalid <redacted>@p.invalid <redacted>@p.invalid");
+  expect(hideProxies(text, "other")).toBe("<redacted>@p.invalid u:SAMPLEp@p.invalid u:SAMPLEq@p.invalid");
+});
+
 test("a value without user information and a key of another setting stay", () => {
-  noteProxySetting("http.proxy", "plain.invalid:3128");
-  noteProxySetting("http.proxyauthmethod", "u:SAMPLEz@other.invalid");
-  expect(hideProxies("plain.invalid:3128 u:SAMPLEz@other.invalid")).toBe("plain.invalid:3128 u:SAMPLEz@other.invalid");
+  noteProxySetting("http.proxy", "plain.invalid:3128", null);
+  noteProxySetting("http.proxyauthmethod", "u:SAMPLEz@other.invalid", null);
+  expect(hideProxies("plain.invalid:3128 u:SAMPLEz@other.invalid", null)).toBe("plain.invalid:3128 u:SAMPLEz@other.invalid");
 });
 
 type Row = { name: string; fetchUrls: { text: string; hasUserInfo: boolean }[] };

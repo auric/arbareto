@@ -180,7 +180,7 @@ export function parseTrackingRefs(bytes: Uint8Array): TrackingRef[] | null {
 async function configRead(ctx: ObserveContext, args: string[]): Promise<Fact<ConfigEntry[]>> {
   const out = await readBytes(ctx, args, TRUST_INPUT_BYTES);
   if (!("value" in out)) return out;
-  const entries = parseConfigListing(out.value, false);
+  const entries = parseConfigListing(out.value, false, ctx.workspace.repositoryId);
   return entries === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: entries };
 }
 

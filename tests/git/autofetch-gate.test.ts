@@ -7,6 +7,7 @@
 
 import { expect, test } from "bun:test";
 import { SYNC_FETCH_LISTED_REFS } from "../../src/contracts/limits";
+import { isWindows } from "../../src/contracts/native-path";
 import { RunnerRefusal, type MutationStarted, type StartedReply } from "../../src/git-service/git-runner";
 import type { BackgroundResult, BackgroundSettings, NetworkFacts } from "../../src/git-service/background-fetch";
 import { backgroundLine } from "../../src/frontend/status/BackgroundFetchStatus";
@@ -561,6 +562,52 @@ caseTest(TASK, "`remote-helper`, `scheme`, `ssh-program`, `putty`, and `git-prox
   await gateCase("t027-git-ssh-command", { env: { GIT_SSH_COMMAND: "ssh -v" }, setup: ssh }, noFetch("ssh-program"));
   await gateCase("t027-putty", { settings: { sshClient: "plink" }, setup: ssh }, noFetch("putty"));
   await gateCase("t027-git-proxy", { global: "[core]\n\tgitProxy = proxy-program\n", setup: (h, clone) => gitRun(h, clone, ["remote", "set-url", "origin", "git://127.0.0.1:1/r.git"]) }, noFetch("git-proxy"));
+}, 600_000);
+
+// Control mutation: remove the `connection` rule from `remoteSkip`. The first control below shows that this fixture reaches the server with the stored password.
+caseTest(TASK, "`connection`: a connection setting of the repository sends no stored password in the background", ["shell-double"], async () => {
+  const seen: string[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      seen.push(request.headers.get("authorization") ?? "none");
+      return new Response("", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="other"' } });
+    },
+  });
+  try {
+    const at = `stored.invalid:${server.port}`;
+    // The user has a stored password for `stored.invalid`. No name server knows that host.
+    const home = `${hostFor("t027-connection-home").root}/home`;
+    const stored = (name: string, scope: "local" | "global", key: string, value: string, body: (ran: Ran) => void) =>
+      gateCase(
+        name,
+        {
+          env: { HOME: native(home), USERPROFILE: native(home), XDG_CONFIG_HOME: native(`${home}/.config`) },
+          global: `[credential]\n\thelper = store\n${scope === "global" ? `[http]\n\t${key.slice("http.".length)} = ${value}\n` : ""}`,
+          setup: (h, clone) => {
+            h.write(`${home}/.git-credentials`, `http://fake:FAKE@${at.replace(":", "%3a")}\n`);
+            gitRun(h, clone, ["remote", "set-url", "origin", `http://${at}/x.git`]);
+            if (scope === "local") gitRun(h, clone, ["config", key, value]);
+          },
+        },
+        body,
+      );
+    const resolve = `${at}:127.0.0.1`;
+    const proxy = `http://127.0.0.1:${server.port}`;
+    await stored("t027-connection-user", "global", "http.curloptResolve", resolve, ({ fetches }) => expect(fetches).toHaveLength(1));
+    expect(seen).toContain(`Basic ${btoa("fake:FAKE")}`);
+    seen.length = 0;
+    await stored("t027-connection-resolve", "local", "http.curloptResolve", resolve, noFetch("connection"));
+    await stored("t027-connection-proxy", "local", "http.proxy", proxy, noFetch("connection"));
+    await stored("t027-connection-url", "local", `http.http://${at}/.proxy`, proxy, noFetch("connection"));
+    await stored("t027-connection-remote", "local", "remote.origin.proxy", proxy, noFetch("connection"));
+    expect(seen).toEqual([]);
+  } finally {
+    server.stop(true);
+  }
+  // Port 445 of the loopback address answers on Windows, so the URL is the only fact here.
+  if (isWindows) await gateCase("t027-connection-unc", { setup: (h, clone) => gitRun(h, clone, ["remote", "set-url", "origin", "file://127.0.0.1/none/r.git"]) }, noFetch("connection"));
 }, 600_000);
 
 // ---- T035: pauses ----

@@ -54,6 +54,7 @@ const LINES: [name: string, event: unknown, line: string | null][] = [
   ["skip ssh-program", event({ outcome: "skipped", remote: "origin", reason: "ssh-program" }), "Background fetch skipped origin. A custom SSH program can ask for input."],
   ["skip putty", event({ outcome: "skipped", remote: "origin", reason: "putty" }), "Background fetch skipped origin. PuTTY can ask for a key passphrase."],
   ["skip git-proxy", event({ outcome: "skipped", remote: "daemon", reason: "git-proxy" }), "Background fetch skipped daemon. A Git proxy program can ask for input."],
+  ["skip connection", event({ outcome: "skipped", remote: "origin", reason: "connection" }), "Background fetch skipped origin. Check its URL and connection settings, then select Fetch."],
   [
     "all skipped, 2 remotes",
     event({ outcome: "skipped", remote: "hg", reason: "remote-helper", skipped: [{ remote: "hg", reason: "remote-helper" }, { remote: "old", reason: "scheme" }] }),

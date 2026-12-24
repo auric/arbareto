@@ -294,7 +294,7 @@ export function createFilePublisher(o: FilePublisherOptions) {
     // Contract §4 steps 4 to 6.
     registry.progress(operationId, "candidate-verification");
     const owned = ownedCandidate({ runner: rec, operationId, signal, workspace: w, rawIndexDigest: binding.index.rawIndexDigest });
-    const tail = createTailCollector("plain");
+    const tail = createTailCollector("plain", w.repositoryId);
     let staged = null as string | null;
     const prepared = await owned.settle(async () => {
       const canonical = (await owned.copy()) ?? owned.parse((await owned.readCandidate()).bytes);

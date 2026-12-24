@@ -215,6 +215,7 @@ function interpolatePath(value: string, home: string | undefined): string | null
 // ---- Listing ----
 
 const SCOPES: ReadonlySet<string> = new Set(["system", "global", "local", "worktree", "command", "submodule", "unknown"]);
+const SESSION_SCOPES: ReadonlySet<string> = new Set(["system", "global", "command"]);
 // Git `config.c` `config_origin_type_name`.
 const ORIGIN_TYPES = ["file:", "blob:", "standard input:", "submodule-blob:", "command line:"];
 
@@ -244,7 +245,8 @@ const decode = (bytes: Uint8Array): { text: string; exact: boolean } => {
 
 // `config list --show-scope --show-origin -z`: scope NUL origin NUL key, then LF and the value when it has one, then NUL (builtin/config.c).
 // `truncated` drops an incomplete last entry. Null: the output is not that format.
-export function parseConfigListing(bytes: Uint8Array, truncated: boolean): ConfigEntry[] | null {
+// `owner`: the `repositoryId` of the listing, or null outside a repository. It takes the proxy values of the repository scopes.
+export function parseConfigListing(bytes: Uint8Array, truncated: boolean, owner: string | null): ConfigEntry[] | null {
   const entries: ConfigEntry[] = [];
   let at = 0;
   while (at < bytes.length) {
@@ -266,7 +268,7 @@ export function parseConfigListing(bytes: Uint8Array, truncated: boolean): Confi
     const key = lf < 0 ? keyValue.text : keyValue.text.slice(0, lf);
     if (!SCOPES.has(scope) || !ORIGIN_TYPES.some((type) => origin.text.startsWith(type)) || key === "") return null;
     const value = lf < 0 ? null : keyValue.text.slice(lf + 1);
-    noteProxySetting(key, value);
+    noteProxySetting(key, value, SESSION_SCOPES.has(scope) ? null : owner);
     entries.push({
       scope: scope as ConfigScope,
       origin: origin.text,
@@ -301,6 +303,7 @@ export function valueShown(p: KeyParts): boolean {
   if (section === "filter") return subsection !== null && (variable === "clean" || variable === "process" || variable === "smudge");
   if (section === "core") return subsection === null && ["fsmonitor", "hookspath", "sshcommand", "gitproxy", "askpass"].includes(variable);
   if (section === "hook") return subsection !== null && variable === "command";
+  if (section === "gc") return subsection === null && variable === "recentobjectshook";
   // Feature 013 contract Δ6 adds `diff.guitool`, `merge.guitool`, `difftool.<x>.cmd`, and `difftool.<x>.path`.
   if (section === "diff") return subsection === null ? variable === "external" || variable === "guitool" : variable === "textconv" || variable === "command";
   if (section === "gpg") return variable === "program" || (subsection === "ssh" && variable === "defaultkeycommand");
@@ -375,8 +378,17 @@ interface ProgramKey {
 // Feature 013 plan.md D2: the keys that can name the diff tool, besides `merge.tool`.
 const DIFF_TOOL_KEYS: ReadonlySet<string> = new Set(["diff.guitool", "merge.guitool", "diff.tool"]);
 
-// The classes of a transport program: only `sync` (feature 003 plan.md D11).
+// The classes of a transport program that only Git's own fetch and push run: `sync` (feature 003 plan.md D11).
 const TRANSPORT = { reads: false, commit: false, sync: true, workbench: false, mergetool: false, difftool: false, revision: false } as const;
+// Each action that runs a clean filter, and each action that runs a smudge filter. Only `git status` and `git commit` run clean and not smudge.
+const CLEAN = { reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: false } as const;
+const SMUDGE = { reads: false, commit: false, sync: true, workbench: true, mergetool: true, difftool: true, revision: true } as const;
+// Automatic maintenance (git-maintenance(1) `--auto`) runs after a commit, a fetch, a merge, and a rebase.
+const MAINTENANCE = { reads: false, commit: true, sync: true, workbench: true, mergetool: false, difftool: false, revision: false } as const;
+// Git Credential Manager v2.9.1 `AuthenticationBase.TryFindHelperCommand` runs the value of these keys for a sign-in. It is the default helper of Git for Windows.
+const MANAGER_HELPERS: ReadonlySet<string> = new Set(["uihelper", "githubhelper", "bitbuckethelper", "gitlabhelper"]);
+// credential.c and transport-helper.c start `git credential-<name>` and `git remote-<name>`. git.c `run_argv` takes an alias when no such program exists.
+const HELPER_ALIAS = /^(?:credential|remote)-/i;
 // Feature 004 plan.md D12: a merge tool key takes the class `mergetool`. Feature 013 plan.md D4: git-mergetool--lib reads `merge.tool` and falls back
 // to `mergetool.<x>.cmd` and `mergetool.<x>.path` in diff mode too (lib:283-292, :487-490), so they take the class `difftool` as well.
 const MERGE_TOOL = { reads: false, commit: false, sync: false, workbench: false, mergetool: true, difftool: true, revision: false } as const;
@@ -387,11 +399,24 @@ const DIFF_TOOL = { reads: false, commit: false, sync: false, workbench: false, 
 // git-config(1): Git runs `core.sshCommand` and `remote.<name>.uploadpack` through the shell.
 export function programKey(p: KeyParts): ProgramKey | null {
   const { section, subsection, variable } = p;
-  if (section === "core" && subsection === null && variable === "sshcommand") return { form: "shell", ...TRANSPORT };
-  if (section === "core" && subsection === null && variable === "askpass") return { form: "direct", ...TRANSPORT };
+  // The LFS smudge filter downloads files (git-lfs-smudge(1)) with `core.sshCommand`, `core.askPass`, and the credential helpers. Git for Windows installs that filter by default.
+  if (section === "core" && subsection === null && variable === "sshcommand") return { form: "shell", ...SMUDGE };
+  if (section === "core" && subsection === null && variable === "askpass") return { form: "direct", ...SMUDGE };
   if (section === "core" && subsection === null && variable === "gitproxy") return { form: "proxy", ...TRANSPORT };
   if (section === "remote" && subsection !== null && (variable === "uploadpack" || variable === "receivepack")) return { form: "shell", ...TRANSPORT };
-  if (section === "credential" && variable === "helper") return { form: "credential", ...TRANSPORT };
+  if (section === "credential" && variable === "helper") return { form: "credential", ...SMUDGE };
+  if (section === "credential" && MANAGER_HELPERS.has(variable)) return { form: "direct", ...SMUDGE };
+  // An alias value takes the `!` form of a credential helper.
+  if (section === "alias" && HELPER_ALIAS.test(subsection ?? variable) && (subsection === null || variable === "command")) return { form: "credential", ...SMUDGE };
+  // git-lfs-config(5). The LFS filter runs the extensions, and its download runs the transfer program. git-lfs compares the key without case.
+  if (section === "lfs" && subsection !== null) {
+    const group = subsection.toLowerCase();
+    if (group.startsWith("extension.") && variable === "clean") return { form: "shell", ...CLEAN };
+    if (group.startsWith("extension.") && variable === "smudge") return { form: "shell", ...SMUDGE };
+    if (group.startsWith("customtransfer.") && variable === "path") return { form: "direct", ...SMUDGE };
+  }
+  // git-config(1): "use the shell to execute the specified command(s)".
+  if (section === "gc" && subsection === null && variable === "recentobjectshook") return { form: "shell", ...MAINTENANCE };
   // Feature 003 plan.md D11: a remote helper. Only an entry that `selectsHelper` becomes a program.
   if ((section === "remote" && subsection !== null && (variable === "vcs" || variable === "url" || variable === "pushurl")) || (section === "url" && subsection !== null && (variable === "insteadof" || variable === "pushinsteadof"))) {
     return { form: "helper", ...TRANSPORT };
@@ -412,15 +437,17 @@ export function programKey(p: KeyParts): ProgramKey | null {
   // Research.md R9: the mergetool script runs `checkout-index` and `git add`, so each filter and the monitor can run there.
   // Feature 013 plan.md D4: the diff tool sides run each filter and the monitor (R3 B4, probe P3). `cat-file --filters` runs smudge and process only.
   if (section === "filter" && subsection !== null) {
-    if (variable === "clean") return { form: "shell", reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: false };
+    if (variable === "clean") return { form: "shell", ...CLEAN };
     if (variable === "process") return { form: "shell", reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: true };
-    if (variable === "smudge") return { form: "shell", reads: false, commit: false, sync: true, workbench: true, mergetool: true, difftool: true, revision: true };
+    if (variable === "smudge") return { form: "shell", ...SMUDGE };
   }
   if (section === "core" && subsection === null && variable === "fsmonitor") return { form: "monitor", reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: false };
   if (section === "hook" && subsection !== null && variable === "command") return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: false, revision: false };
   // Feature 013 probe P1 (research.md R8): `git difftool` runs `diff.<x>.command` in place of the named tool.
   if (section === "diff" && subsection !== null && variable === "command") return { form: "shell", ...DIFF_TOOL };
-  if (section === "diff" && (subsection === null ? variable === "external" : variable === "textconv")) return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: false, revision: false };
+  // wt-status.c `wt_longstatus_print_verbose` runs textconv for the message file of `commit.verbose`: Continue and an interactive rebase. `git commit --file=-` writes no such file.
+  if (section === "diff" && subsection !== null && variable === "textconv") return { form: "shell", reads: false, commit: false, sync: true, workbench: true, mergetool: false, difftool: false, revision: false };
+  if (section === "diff" && subsection === null && variable === "external") return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: false, revision: false };
   if (section === "gpg" && variable === "program") return { form: "pathname", reads: false, commit: true, sync: true, workbench: true, mergetool: false, difftool: false, revision: false };
   if (section === "gpg" && subsection === "ssh" && variable === "defaultkeycommand") return { form: "split", reads: false, commit: true, sync: true, workbench: true, mergetool: false, difftool: false, revision: false };
   return null;
@@ -1207,7 +1234,7 @@ export async function listTrust(runner: ListingRunner, target: ListingTarget, en
   const inputLimited = config.stdout.limited || hooks.stdout.limited || config.stdout.bytes + hooks.stdout.bytes > TRUST_INPUT_BYTES;
   if (!config.stdout.limited && config.exit.exitCode !== 0) return { ok: false, code: "GIT_FAILED" };
   if (!hooks.stdout.limited && hooks.exit.exitCode !== 0) return { ok: false, code: "GIT_FAILED" };
-  const entries = parseConfigListing(config.stdout.take(), config.stdout.limited);
+  const entries = parseConfigListing(config.stdout.take(), config.stdout.limited, workspace.repositoryId);
   if (entries === null) return { ok: false, code: "MALFORMED_GIT_OUTPUT" };
   let hooksText: string | null = null;
   if (!hooks.stdout.limited) {
@@ -1290,7 +1317,8 @@ async function buildListing(
     const kind = parts && programKey(parts);
     // Git runs every `credential.helper` value in order (credential.c), so each one counts. The `core.gitProxy` entry that matches the host decides, so each one counts too.
     // Each remote URL, `vcs`, and `insteadOf` entry counts. An empty value of the `helper` form can still count (`selectsHelper`).
-    const each = kind !== null && (kind.form === "credential" || kind.form === "proxy" || kind.form === "helper");
+    // Git runs every `gc.recentObjectsHook` (git-config(1)). remote.c `handle_config` takes the first `uploadpack` and `receivepack`, not the last.
+    const each = kind !== null && (kind.form === "credential" || kind.form === "proxy" || kind.form === "helper" || parts!.section === "gc" || parts!.section === "remote");
     if (!kind || (!each && last.get(entry.key) !== entry) || entry.value === null || (entry.value === "" && kind.form !== "helper")) continue;
     if (kind.form === "proxy" && proxyCommand(entry.value) === "") continue;
     if (kind.form === "helper" && !selectsHelper(parts!, entry.value)) continue;
@@ -1596,7 +1624,7 @@ function programNames(
     else if (subsection === null && (section === "merge" || section === "diff") && (variable === "tool" || variable === "guitool")) add("mergeTools", { tool: redactUrlUserInfo(entry.value ?? ""), scope }, exact);
     else if (section === "mergetool" || section === "difftool") add("mergeTools", { tool: redactUrlUserInfo(subsection!), scope }, exact);
     else if (section === "gpg") add("signing", { key: redactUrlUserInfo(key), scope }, exact);
-    // A `hook.<name>.command` program shows as its hooks. A program of no class needs no approval, such as `diff.<driver>.textconv`.
+    // A `hook.<name>.command` program shows as its hooks. A program of no class needs no approval, such as `diff.external`.
     else if (section !== "hook" && (reads || commit || sync || workbench || difftool || revision)) add("other", { key: redactUrlUserInfo(key), scope }, exact);
   }
   for (const entry of keys) add("other", { key: redactUrlUserInfo(entry.key), scope: entry.scope }, entry.exact);

@@ -11,9 +11,9 @@ import * as trust from "../../src/git-service/trust";
 printOrigin("../../src/git-service/trust.ts", import.meta.dir);
 
 // Every section, subsection form, and variable that `programKey` names. A new program key there needs its words here.
-const SECTIONS = ["core", "remote", "credential", "url", "merge", "mergetool", "filter", "hook", "diff", "gpg"];
-const SUBSECTIONS = [null, "x", "ssh", "https://example.invalid/"];
-const VARIABLES = ["sshcommand", "askpass", "gitproxy", "uploadpack", "receivepack", "helper", "vcs", "url", "pushurl", "insteadof", "pushinsteadof", "alternaterefscommand", "driver", "tool", "cmd", "path", "clean", "process", "smudge", "fsmonitor", "command", "external", "textconv", "program", "defaultkeycommand"];
+const SECTIONS = ["core", "remote", "credential", "url", "merge", "mergetool", "filter", "hook", "diff", "gpg", "alias", "gc", "lfs"];
+const SUBSECTIONS = [null, "x", "ssh", "https://example.invalid/", "credential-x", "extension.x", "customtransfer.x"];
+const VARIABLES = ["sshcommand", "askpass", "gitproxy", "uploadpack", "receivepack", "helper", "vcs", "url", "pushurl", "insteadof", "pushinsteadof", "alternaterefscommand", "driver", "tool", "cmd", "path", "clean", "process", "smudge", "fsmonitor", "command", "external", "textconv", "program", "defaultkeycommand", "recentobjectshook", "uihelper", "githubhelper", "bitbuckethelper", "gitlabhelper", "credential-x", "remote-x"];
 
 const keys = SECTIONS.flatMap((section) => SUBSECTIONS.flatMap((sub) => VARIABLES.map((variable) => (sub === null ? `${section}.${variable}` : `${section}.${sub}.${variable}`))));
 

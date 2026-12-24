@@ -4012,3 +4012,56 @@ Vite writes asset URLs from `/`. Bun writes them relative to the page (`./`).
 **Closing decision** (main session, 2026-10-05): The four open checks above do not run. The Bun way already fails the R9 worker rule, so no switch follows. The packaged Vite build is already qualified through T008. Open this comparison again only when a Bun release bundles worker modules and the Tailwind plugin follows the locked Tailwind version. The R15 recommendation stays unchanged.
 
 Sources: the Bun documentation in `bun-types` `1.4.2` (`docs/bundler/html-static.mdx`, `docs/bundler/executables.mdx`), the `bun-plugin-tailwind` `0.1.2` file `index.mjs`, the `@tailwindcss/vite` `4.3.3` file `dist/index.mjs`, [bun-plugin-tailwind 0.1.2](https://registry.npmjs.org/bun-plugin-tailwind/0.1.2), [Tailwind Vite plugin 4.3.3](https://registry.npmjs.org/@tailwindcss/vite/4.3.3). The raw logs and scripts stayed in the session scratch directory. They were not kept.
+
+## R16. Configuration keys that start a program (2026-12-24)
+
+Sources: the installed git-config(1) of Git 2.56.0.windows.2 with its linked pages, and the git-config page for 2.55.0 on git-scm.com. Each program key of the 2.55 page is also in the 2.56 page. Git 2.56 adds no key that starts a program. "Listed" means that `programKey` in `src/git-service/trust.ts` returns the key. "Case" names a test in `tests/git/program-keys.test.ts` that runs the program with a real Git. "Probe" means a one-time run of Git 2.56.0.windows.2 with a canary program.
+
+The classes are the trust classes of contract §7: `reads`, `commit`, `sync`, `workbench`, `mergetool`, `difftool`, and `revision`.
+
+### Listed keys
+
+| Key | Git commands of Arbareto that reach it | Classes and notes |
+|---|---|---|
+| `filter.<driver>.clean`, `.smudge`, `.process` | `status`, `commit`, `checkout`, `merge`, `rebase`, `stash`, `cat-file --filters` | As before. |
+| `core.fsmonitor` | Each command that refreshes the index | As before. |
+| `core.hooksPath`, `hook.<name>.command` | `commit`, `merge`, `rebase`, `push`, `checkout` | The hook rules of contract §7. `hook.<name>.command` has no class of its own. |
+| `gc.recentObjectsHook` | `commit`, `fetch`, `merge`, and `rebase`: `git maintenance run --auto` with `maintenance.strategy=gc` | **New.** `commit`, `sync`, `workbench`. Git runs each value, so an empty last value hides nothing. Case. |
+| `core.sshCommand`, `core.askPass`, `credential.helper`, `credential.<url>.helper` | `fetch`, `push`, `ls-remote`, and submodule updates. Also each smudge run of the LFS filter, because it downloads files | `sync` as before. **New:** the classes of `filter.<driver>.smudge`. Cases with a branch switch. |
+| `remote.<name>.uploadpack`, `.receivepack` | `fetch`, `push` | `sync`. **Changed:** each value counts. Git uses the first value (`remote.c` `handle_config`), and the service read the last one. Cases. |
+| `alias.credential-<name>`, `alias.remote-<name>`, and both `.command` forms | `fetch`, `push`, when a user setting names a helper program that is not installed. `git.c` then takes the alias | **New.** The classes of `credential.helper`. Cases. |
+| `core.gitProxy`, `core.alternateRefsCommand`, `remote.<name>.vcs`, and a helper URL in `remote.<name>.url`, `.pushurl`, `url.<base>.insteadOf`, `.pushInsteadOf` | `fetch`, `push`, `ls-remote` | `sync`, as before. |
+| `merge.<driver>.driver` | `merge`, `rebase`, `cherry-pick`, `revert`, `stash` | `sync`, `workbench`, as before. `merge-tree` runs with a neutral driver value. |
+| `diff.<driver>.textconv` | Continue of a merge or a rebase with `commit.verbose` (`wt-status.c` `wt_longstatus_print_verbose`) | **New:** `sync`, `workbench`. Case. The diff and blame reads pass `--no-textconv`, and `git commit --file=-` does not run it (probe). |
+| `diff.external` | None. The diff reads pass `--no-ext-diff`, and Continue with `commit.verbose` does not run it (probe) | Listed with no class. |
+| `diff.<driver>.command`, `diff.tool`, `diff.guitool`, `merge.tool`, `merge.guitool`, `difftool.<tool>.cmd`, `.path`, `mergetool.<tool>.cmd`, `.path` | `difftool`, `mergetool` | `difftool`, `mergetool`, as before. |
+| `gpg.program`, `gpg.<format>.program`, `gpg.ssh.defaultKeyCommand` | A signed `commit`, `merge`, `rebase`, or `tag`, and `merge.verifySignatures` | `commit`, `sync`, `workbench`, as before. `log.showSignature` makes `git log` run the program in a read. Each `git log` of Arbareto now passes `--no-show-signature`. Case for the interactive rebase list, which did not. |
+| `lfs.extension.<name>.clean`, `.smudge` | Each command that runs the LFS filter, `status` included | **New.** The classes of the filter keys. Source: git-lfs-config(5), git-lfs 3.8.0. Case for `clean`. The probe did not see `smudge` run. |
+| `lfs.customtransfer.<name>.path` | Each command that runs the LFS smudge filter | **New.** Source: git-lfs-config(5). Case. |
+| `credential[.<url>].uiHelper`, `.gitHubHelper`, `.bitbucketHelper`, `.gitLabHelper` | `fetch`, `push`, when `credential.helper` is Git Credential Manager, the default of Git for Windows | **New.** The classes of `credential.helper`. Source: `AuthenticationBase.TryFindHelperCommand`, version 2.9.1. Case for `uiHelper`. |
+
+### Keys that need no entry
+
+| Key | Reason |
+|---|---|
+| `submodule.<name>.update` with `!` | The submodule review shows each local value that Git did not write, before the update. |
+| `include.path`, `includeIf.<condition>.path` | They start no program. The listing holds each entry of an included file with its scope, so the rules above see it. |
+| `core.editor`, `sequence.editor` | The environment policies set `GIT_EDITOR`, and the rebase policy also sets `GIT_SEQUENCE_EDITOR`. `commit --file=-` starts no editor. |
+| `core.pager`, `pager.<cmd>` | Git starts a pager only for a terminal. The service gives Git a pipe. |
+| `uploadpack.packObjectsHook` | Git reads it only from protected configuration, not from the repository (git-config(1)). |
+| `trailer.<token>.command`, `.cmd` | Only `interpret-trailers` and `--trailer` run them. Arbareto uses neither. A probe of `commit --signoff`, `revert`, `cherry-pick -x`, and `log` with `%(trailers)` ran no canary. |
+| `maintenance.<task>.*`, `maintenance.strategy` | They select Git tasks and hold no command. The `prefetch` task does not run with `--auto`: a probe with `maintenance.prefetch.enabled=true` started no fetch after a commit. |
+| `init.templateDir` | Only `init` and `clone` copy hooks from it. A probe of a local value with `submodule update --init` and `worktree add` ran no hook. `clone` reads no repository configuration. |
+| Other `alias.<name>` | Git runs no alias in place of a builtin command. Arbareto starts builtin commands only. |
+| `submodule.recurse` | A probe with `merge`, `reset`, `rebase`, `stash`, and `cherry-pick` ran no program of the submodule configuration. |
+| `rebase` todo `exec` lines | Not a key. The review of Continue refuses them with `rebase-exec` (probe). |
+| `receive.*`, `transfer.*`, and hooks of the push target | They belong to the other repository. Constitution V exempts its hooks. |
+| `interactive.diffFilter` | Only `add -p` and its relatives run it. |
+| `browser.<tool>.*`, `web.browser`, `man.<tool>.*`, `help.*`, `instaweb.*`, `gitweb.*`, `gitcvs.*`, `gui.*`, `guitool.<name>.*`, `imap.tunnel`, `sendemail.*`, `tar.<format>.command` | Arbareto does not start `help`, `web--browse`, `instaweb`, `cvsserver`, `gui`, `imap-send`, `send-email`, or `archive`. |
+| `http.sslCert`, `http.sslKey` | They start no program. A `pkcs11:` value needs an OpenSSL engine, and Git for Windows installs none. |
+
+### Keys that change the connection
+
+These keys start no program, so `programKey` does not list them. The background fetch skips a remote with the reason `connection` when a local or worktree entry holds one of them: `http.*`, `http.<url>.*`, `remote.<name>.proxy`, `remote.<name>.proxyAuthMethod`, `fetch.bundleURI`, and each `credential` key other than `helper`, `username`, `useHttpPath`, `sanitizePrompt`, and `interactive`. It also skips a `file://<host>` URL and a UNC path of a Windows Git, because Windows can send sign-in data to that host. `url.<base>.insteadOf` is already a `sync` trust item.
+
+Open: an explicit Fetch, Pull, or Push asks no trust question for these keys. A probe with `http.curloptResolve`, `http.proxy`, and `remote.<name>.proxy` sent a stored test password to a second local server for each of the three actions. A mapped drive letter also names a host, and no Git output shows that.

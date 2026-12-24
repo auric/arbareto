@@ -606,7 +606,7 @@ export function rangeCountArgs(base: string, head: string, objectFormat: ObjectF
 
 // `%s` is Git's `format_subject`. With `-z`, NUL ends each field and each record. `%B` holds no NUL.
 export function rangeLogArgs(base: string, head: string, objectFormat: ObjectFormat): string[] {
-  return read("log", "-z", "--reverse", "--topo-order", "--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--");
+  return read("log", "-z", "--no-show-signature", "--reverse", "--topo-order", "--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--");
 }
 
 // The range commits that no remote-tracking ref holds, one ID and LF each.

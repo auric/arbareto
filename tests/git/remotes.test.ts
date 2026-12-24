@@ -130,7 +130,7 @@ describe("refspec and URL rules (research.md R1, R2, R5)", () => {
 
   // Text pack 3 `editable.source` for the scopes that the real-repository case cannot build: the fixture sets GIT_CONFIG_NOSYSTEM=1, and the service gets no `-c`.
   test("editable.source: a system file entry gives system, a system include gives include, the command scope gives other", () => {
-    const listing = (records: [string, string, string][]) => parseConfigListing(new TextEncoder().encode(records.map((r) => r.join("\0") + "\0").join("")), false)!;
+    const listing = (records: [string, string, string][]) => parseConfigListing(new TextEncoder().encode(records.map((r) => r.join("\0") + "\0").join("")), false, null)!;
     const entries = listing([
       ["system", "file:sys.gitconfig", "remote.s.url\nhttps://example.invalid/s.git"],
       ["system", "file:sys-inc.gitconfig", "remote.si.url\nhttps://example.invalid/si.git"],

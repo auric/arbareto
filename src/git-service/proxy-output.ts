@@ -11,9 +11,21 @@ const CUT_UNITS = 64;
 // Only marks and `:`, so the user name and the password are empty. Such a text, for example `@`, holds no secret and stands in much other output.
 const EMPTY_USER_INFO = /^(?:[@:]|%(?:25)*(?:40|3a))*$/i;
 
-// The printed text and its replacement, longest first, so no form hides only a part of a longer one.
-let forms: [string, string][] = [];
-const seen = new Set<string>();
+// Each value adds up to 9 forms, and each output searches every form. Above the cap, the service hides the complete output.
+const PROXY_VALUES = 64;
+
+// `forms`: the printed text and its replacement, longest first, so no form hides only a part of a longer one.
+interface Noted {
+  seen: Set<string>;
+  forms: [string, string][];
+  full: boolean;
+}
+const noted = (): Noted => ({ seen: new Set(), forms: [], full: false });
+// The values of the environment and of the system, global, and command scopes. They count for each repository.
+const session = noted();
+// The local and worktree values, by `repositoryId`. A repository must not change the output of another one.
+const repositories = new Map<string, Noted>();
+const longestFirst = (forms: Iterable<[string, string]>) => [...forms].sort(([a], [b]) => b.length - a.length);
 
 // url.c `url_decode_internal`: `%00` stays.
 const percentDecode = (text: string): string => text.replace(/(?:%(?!00)[\da-f]{2})+/gi, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString("utf8"));
@@ -23,34 +35,46 @@ function decodeMem(text: string): string {
   return text.slice(0, colon) + percentDecode(text.slice(colon));
 }
 
-function noteProxy(value: string | null | undefined): void {
-  if (value === null || value === undefined || seen.has(value) || !proxyHasUserInfo(value)) return;
-  seen.add(value);
+function noteProxy(value: string | null | undefined, owner: string | null): void {
+  if (value === null || value === undefined || !proxyHasUserInfo(value)) return;
+  let own = owner === null ? session : repositories.get(owner);
+  if (own === undefined) repositories.set(owner!, (own = noted()));
+  if (own.full || own.seen.has(value)) return;
+  if (own.seen.size === PROXY_VALUES) {
+    own.full = true;
+    return;
+  }
+  own.seen.add(value);
   // http.c `get_curl_handle` and credential.c `credential_from_url_1`: Git prints the value, or gives curl the decoded host. The host starts after the first `@` in front of the first `/`, `?`, or `#`.
   const rest = value.slice(value.indexOf("://") < 0 ? 0 : value.indexOf("://") + 3);
   const authority = /^[^/?#]*/.exec(rest)![0];
   const texts = [value, rest, authority.slice(authority.indexOf("@") + 1)].flatMap((text) => [text, percentDecode(text), decodeMem(text)]);
   // usage.c `vfreportf`: a control character other than TAB and LF prints as `?`.
-  const all = new Map(forms);
+  const all = new Map(own.forms);
   for (const text of texts.map((t) => t.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "?"))) {
     const found = proxyUserInfo(text);
     if (found !== null && !EMPTY_USER_INFO.test(text.slice(found.start, found.end))) all.set(text, redactProxy(text));
   }
-  forms = [...all].sort(([a], [b]) => b.length - a.length);
+  own.forms = longestFirst(all);
 }
 
 // git-config(1): `http.proxy`, `http.<url>.proxy`, and `remote.<name>.proxy`. `key` is the key as Git prints it.
-export function noteProxySetting(key: string, value: string | null): void {
-  if (/^(?:http\.(?:.*\.)?|remote\..*\.)proxy$/s.test(key)) noteProxy(value);
+// `owner`: the `repositoryId` of a repository value. Null: a value of the session.
+export function noteProxySetting(key: string, value: string | null, owner: string | null): void {
+  if (/^(?:http\.(?:.*\.)?|remote\..*\.)proxy$/s.test(key)) noteProxy(value, owner);
 }
 
 // http.c `get_curl_handle` and curl read these variables, in both cases.
 export function noteProxyEnvironment(environment: Readonly<Record<string, string | undefined>>): void {
-  for (const [name, value] of Object.entries(environment)) if (/^(?:https?|all)_proxy$/i.test(name)) noteProxy(value);
+  for (const [name, value] of Object.entries(environment)) if (/^(?:https?|all)_proxy$/i.test(name)) noteProxy(value, null);
 }
 
+// `owner`: the `repositoryId` of the output, or null outside a repository.
 // `cut`: bytes before `text` are gone. Then a value with a line feed can have lost its start, and no whole line shows that.
-export function hideProxies(text: string, cut = false): string {
+export function hideProxies(text: string, owner: string | null, cut = false): string {
+  const own = owner === null ? undefined : repositories.get(owner);
+  if (text !== "" && (session.full || own?.full)) return "<redacted>";
+  const forms = own === undefined ? session.forms : longestFirst(new Map([...session.forms, ...own.forms]));
   if (cut && forms.some(([form]) => form.includes("\n"))) return "";
   let out = text;
   for (const [form, shown] of forms) out = out.replaceAll(form, () => shown);

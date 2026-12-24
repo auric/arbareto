@@ -26,12 +26,14 @@ import { DiffToolbar, viewBlocks, VIEW_TEXT, WhitespaceOnly } from "../changes/D
 import { WordRows } from "../changes/WordRows";
 import { SubmodulePreview, useSubmoduleChange, type ChangeRead, type SubmoduleReader } from "../changes/SubmodulePreview";
 import { markIds } from "../changes/file-tree";
-import { changeRows, decodePatch, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
+import { changeRows, decodePatch, firstChange, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
+import { useLineKeeper, wordChange } from "../changes/line-keeper";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
+import { BLOCKED_TEXT } from "../changes/HunkControls";
 import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS, REVERT_UNAVAILABLE } from "../changes/revert-text";
 import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
-import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
+import type { BlameRequest, ChangesRead, HistoryView, Inspection } from "../state/history-view";
 import { HISTORY_FILTER_PATH_BYTES, HISTORY_FILTER_PATHS, REPO_PATH_BYTES } from "../../contracts/limits";
 import { repoPathRefusal } from "../../contracts/repo-path";
 import { bytesOf, strictText, type CommitTree } from "../state/commit-tree";
@@ -44,6 +46,7 @@ import { linuxPathOf } from "../../contracts/wsl-route";
 import { historyFileMenu, stashFileMenu, utf8Path, type FileTool, type HistoryMenuInput, type SortChoice, type ToolItem } from "./file-menu";
 import { FILE_TOOL_TEXT } from "./file-tools-text";
 import { RenameDialog } from "./RenameDialog";
+import { TARGET_TEXT } from "./SearchView";
 
 // Feature 005 plan.md D3 (layout, selection, parent picker, texts, diff header) and D15 "History view" and "Changed files keys".
 // Spec FR-005 to FR-014, FR-017, FR-068.
@@ -248,6 +251,8 @@ export type CommitChangesProps = {
   paths?: PathTools;
   /** Feature 026 spec FR-002: "Find in files…" in the row menu opens the search view for this commit. */
   onFindInFiles?(): void;
+  /** False while another view covers History, which stays mounted. A waiting action then drops. */
+  shown?: boolean;
   /** Feature 026 plan.md D5: Show diff of a search match. A new `seq` selects the file of `pathBytes`. Without that file in the listing, `onAbsent` runs with the listing completeness. */
   diffTarget?: DiffTarget | null;
 };
@@ -314,7 +319,8 @@ export type HistoryPanes = { width: number; layout: "tree" | "flat"; order: Orde
 export const HISTORY_PANES: HistoryPanes = { width: 288, layout: "tree", order: "path" };
 
 /** Feature 015 plan.md D5: the view ID source of the parts. History passes its view, and a stash part passes a constant. */
-export type ViewSource = Pick<HistoryView, "subscribe" | "readView">;
+export type ViewSource = Pick<HistoryView, "subscribe" | "readView"> & Partial<Pick<HistoryView, "viewFailed">>;
+const neverFails = () => false;
 
 /** Feature 015 plan.md D5: the listing read and the 012 confirm slot that the list part and the diff part share. One instance serves one listing. */
 export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: string, submodules?: SubmoduleReader, filterPaths: readonly string[] = []) {
@@ -330,12 +336,17 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   // During a Refresh, the listing of the ended view stays until the new view has read the commit (002 FR-008).
   const read = state.changes !== null && state.changes.oid === oid && state.changes.parent === index && (state.changes.viewId === viewId || shownChanges(state.changes) !== null) ? state.changes : null;
   const result = shownChanges(read);
+  const ended = useSyncExternalStore(view.subscribe, inspection.listingEnded, inspection.listingEnded);
+  const viewFailed = view.viewFailed ?? neverFails;
+  const failed = useSyncExternalStore(view.subscribe, viewFailed, viewFailed);
   const sorted = useMemo(() => (result === null ? [] : treeOrder(result.files)), [result]);
   const file = state.file !== null && result !== null && state.file.changesId === result.changesId ? state.file : null;
   // The single 012 confirm slot and review lock of the listing: a file action and a line action never run at once.
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   if (confirm !== null && confirm.changesId !== result?.changesId) setConfirm(null);
   const reviewing = useRef(false);
+  // The last review press that waits for a new listing, in the list or in the diff.
+  const heldReview = useRef<object | null>(null);
   const listRef = useRef<HTMLElement>(null);
   // The diff sets it while it shows: the blame line of `CommitDiff`.
   const readingLine = useRef<(() => number) | null>(null);
@@ -355,26 +366,77 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   const selected = file === null ? null : (sorted.find((e) => e.fileId === file.fileId) ?? null);
   // Contract Δ3 `readSubmoduleChange`: `record` is the `fileId` of the retained listing of this view, commit, and parent.
   const source = selected?.kind === "submodule" && result !== null ? { kind: "commit" as const, viewId: result.viewId, oid: result.oid, parent: index, record: selected.fileId } : null;
-  const change = useSubmoduleChange(submodules, source, null);
-  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, listRef, readingLine, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules, viewId };
+  const submoduleRead = useSubmoduleChange(submodules, source, null);
+  // As `selectFile`: an UNKNOWN_TARGET of the ended listing is no result. The new listing reads again.
+  const change = ended && submoduleRead !== null && submoduleRead !== "pending" && submoduleRead.code === "UNKNOWN_TARGET" ? "pending" : submoduleRead;
+  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, heldReview, listRef, readingLine, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules, viewId, ended, failed };
 }
 export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
 
+/** The entry with the same path bytes. `byPath` also holds the old path of a rename. */
+const entryNow = (listing: Listing, pathBytes: string): Entry | undefined => {
+  const now = listing.byPath.get(pathBytes);
+  return now?.pathBytes === pathBytes ? now : undefined;
+};
+type FailedRead = Extract<ChangesRead, { state: "failed" }>;
+const readFailureText = (read: FailedRead) => (read.trust ? READS_TRUST_TEXT : read.remedy?.text ?? failureText("The changed files", read.code));
+/** A limited listing does not prove that the commit leaves the file unchanged. */
+const goneText = (result: Changes) => (result.completeness.state === "limited" ? limitText(result.completeness.shown) : TARGET_TEXT.notChanged);
+/**
+ * 002 FR-008: the listing ID of a kept row is void. An action on that row waits here for the new listing. It then runs once on the entries with the same path bytes.
+ * `api` gives the functions of the last render. Another commit, parent, or repository shows no kept rows, so the action drops. It also drops after a failed read. The text of that read shows.
+ * `drop` gets the text of a failed listing read, else null. Only the last press of a `review` action runs, because one confirmation shows at a time.
+ * The returned function answers true when the action waits.
+ */
+function useHeld<A>(model: CommitChangesModel, api: A, onStatus: ((text: string) => void) | undefined, waits = model.ended) {
+  const { inspection, read, result, listing, failed, heldReview } = model;
+  const held = useRef(new Map<string, { oid: string; paths: string[]; review: boolean; run(api: A, entries: Entry[]): void; drop?(api: A, text: string | null): void }>());
+  useEffect(() => {
+    if (held.current.size === 0 || (result !== null && !failed && waits)) return;
+    const actions = [...held.current.values()];
+    held.current.clear();
+    for (const action of actions) {
+      const { oid, paths, review, run, drop } = action;
+      if (review && heldReview.current !== action) continue;
+      if (result === null || failed || result.oid !== oid) {
+        drop?.(api, read?.state === "failed" ? readFailureText(read) : null);
+        continue;
+      }
+      const entries = paths.flatMap((path) => entryNow(listing, path) ?? []);
+      if (entries.length === paths.length) run(api, entries);
+      else onStatus?.(goneText(result));
+    }
+  });
+  return (name: string, entries: readonly Entry[], run: (api: A, entries: Entry[]) => void, { wait = inspection.listingEnded(), review = false, drop }: { wait?: boolean; review?: boolean; drop?(api: A, text: string | null): void } = {}): boolean => {
+    if (!wait || result === null) return false;
+    const paths = entries.map((e) => e.pathBytes);
+    const action = { oid: result.oid, paths, review, run, drop };
+    const key = [name, ...paths].join("\n");
+    // A second press during the wait replaces the first one. A deleted key goes to the end, so the actions run in the order of the last presses.
+    held.current.delete(key);
+    held.current.set(key, action);
+    if (review) heldReview.current = action;
+    inspection.listAgain();
+    return true;
+  };
+}
+
 /** The Changed files and diff regions of the selected commit (spec FR-005). Wide and narrow: side by side with a splitter. Constrained: the list above the diff. */
-export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths, onFindInFiles, diffTarget = null }: CommitChangesProps) {
-  const model = useCommitChanges(inspection, view, oid, submodules, paths?.filterPaths);
+export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths, onFindInFiles, diffTarget = null, shown = true }: CommitChangesProps) {
+  const listed = useCommitChanges(inspection, view, oid, submodules, paths?.filterPaths);
+  const model = shown ? listed : { ...listed, failed: true };
   const [diffLine, setDiffLine] = useState<DiffLine | null>(null);
   const targetSeq = useRef(0);
   useEffect(() => {
     const { result, sorted } = model;
-    if (diffTarget === null || diffTarget.seq === targetSeq.current || diffTarget.oid !== oid || result === null) return;
+    if (diffTarget === null || diffTarget.seq === targetSeq.current || diffTarget.oid !== oid || result === null || model.ended) return;
     targetSeq.current = diffTarget.seq;
     const entry = sorted.find((e) => e.pathBytes === diffTarget.pathBytes);
     // A limited listing does not prove that the commit leaves the file unchanged.
     if (entry === undefined) return void diffTarget.onAbsent(result.completeness.state === "complete");
     setDiffLine({ seq: diffTarget.seq, fileId: entry.fileId, line: diffTarget.line });
     if (model.file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
-  }, [diffTarget, model.result, oid]);
+  }, [diffTarget, model.result, model.ended, oid]);
   const tree = paths?.tree;
   const tab = useSyncExternalStore(tree?.subscribe ?? noSubscribe, () => tree?.getState().tab ?? "changed", () => tree?.getState().tab ?? "changed");
   const { viewId } = model;
@@ -440,7 +502,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   const keys = collapsed.id === folderId ? collapsed.keys : EMPTY;
   const keep = query === "" ? undefined : (_: Entry, path: string) => matches(path, query);
   const rows = useMemo(() => commitRows(sorted, layout, keys, keep, order), [sorted, layout, keys, query, order]);
-  const [renaming, setRenaming] = useState<{ entry: Entry; anchor: HTMLElement } | null>(null);
+  const [renaming, setRenaming] = useState<{ entry: Entry; anchor: HTMLElement; waiting: boolean } | null>(null);
   // The final focus of a closing row menu: an element, `false` for a dialog that takes the focus, or null for the anchor.
   const focusAfter = useRef<HTMLElement | false | null>(null);
   const marks = marked !== null && marked.changesId === result?.changesId ? marked : null;
@@ -470,23 +532,26 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
 
   // Spec FR-022a: the marks apply only when the target row is one of 2 or more marked rows. The set keeps the tree order.
   const targetSet = (entry: Entry): Entry[] => (marks !== null && marks.ids.size > 1 && marks.ids.has(entry.fileId) ? sorted.filter((e) => marks.ids.has(e.fileId)) : [entry]);
+  const setOf = (row: ChangeRow): Entry[] => (row.kind === "file" ? targetSet(row.entry) : []);
+  // A new listing clears the marks, so a waiting action keeps its own set.
+  const hold = useHeld(model, { startFile, runTool, onPathTool, renameTo, renaming }, (tools ?? revert ?? paths)?.onStatus);
+  const rowNow = (row: ChangeRow, entries: Entry[]): ChangeRow => (row.kind === "file" ? { ...row, entry: entries.find((e) => e.pathBytes === row.entry.pathBytes)! } : row);
   /** Plan D12 unavailable states. The renderer refuses submodule, link, and type rows from the listing (plan D7). */
-  function fileReason(action: FileAction, row: ChangeRow): string | null {
+  function fileReason(action: FileAction, row: ChangeRow, set = setOf(row)): string | null {
     if (row.kind === "folder") return folderReason(action);
     if (revert === undefined) return null;
     if (revert.reason !== null) return revert.reason;
-    const set = targetSet(row.entry);
     if (set.length > MULTI_FILE_ACTION_FILES) return APPROVED.limit;
     const first = set.find((e) => rowLimit(e) !== null);
     if (first === undefined) return null;
     return set.length > 1 ? blockedBy(textOf(first.pathBytes), rowLimit(first)!) : LIMITATION_TEXT[rowLimit(first)!];
   }
-  async function startFile(action: FileAction, row: ChangeRow, anchor: HTMLElement) {
-    if (revert === undefined || result === null || reviewing.current) return;
-    const why = fileReason(action, row);
+  async function startFile(action: FileAction, row: ChangeRow, anchor: HTMLElement, set = setOf(row)): Promise<void> {
+    if (revert === undefined || result === null || reviewing.current || model.confirm !== null) return;
+    const why = fileReason(action, row, set);
     if (why !== null) return void (why === revert.reason && revert.quiet ? undefined : revert.onStatus(why));
-    if (row.kind !== "file") return;
-    const set = targetSet(row.entry);
+    if (row.kind !== "file" || hold(action, set, (now, entries) => void now.startFile(action, rowNow(row, entries), anchor, entries), { review: true })) return;
+    model.heldReview.current = null;
     const fileIds = set.map((e) => e.fileId);
     const label = actionName(fileItem(action, set.length));
     const only = set.length === 1 ? set[0]! : null;
@@ -508,11 +573,11 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     setConfirm({ action, texts: filesConfirm(action, plan, display), token: review.token, label, anchor, changesId, outcome: (response) => historyFilesOutcome(action, response, plan.commit, fileIds, listing) });
   }
   /** Feature 013 plan.md D11 groups 1 to 4 from the typed listing facts. */
-  function toolGroups(row: ChangeRow): ToolItem[][] {
+  function toolGroups(row: ChangeRow, set = setOf(row)): ToolItem[][] {
     if (tools === undefined || result === null || (row.kind === "folder" && row.group)) return [];
     const input: HistoryMenuInput = {
       row: row.kind === "file" ? { kind: "file", entry: row.entry } : { kind: "folder" },
-      set: row.kind === "file" ? targetSet(row.entry) : [],
+      set,
       base: result.base.kind,
       parents: result.parents.length,
       parent: index,
@@ -529,14 +594,17 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     return historyFileMenu(paths === undefined ? input : { ...input, paths: { showInTree: reason("showInTree"), filterFiles: reason("filterFiles"), fileHistory: reason("fileHistory") } });
   }
   /** Feature 013 plan.md D10 and D11: one tool of a row, from the menu or a key. An unavailable tool shows its reason. */
-  function runTool(tool: FileTool, row: ChangeRow, anchor: HTMLElement) {
+  function runTool(tool: FileTool, row: ChangeRow, anchor: HTMLElement, set = setOf(row)): void {
     if (tools === undefined || result === null) return;
-    const item = toolGroups(row)
+    const item = toolGroups(row, set)
       .flat()
       .flatMap((i) => [i, ...(i.items ?? [])])
       .find((i) => i.tool === tool);
     if (item === undefined) return;
     if (item.reason !== null) return void (item.blocked === true && tools.quiet ? undefined : tools.onStatus(item.reason));
+    // Copy, Find file, F, and H need no listing ID. The Rename dialog waits when it sends.
+    const free = tool.startsWith("copy-") || tool === "find" || tool === "filter-files" || tool === "file-history" || tool === "rename";
+    if (!free && hold(row.kind === "folder" ? `${tool}\n${row.key}` : tool, set, (now, entries) => now.runTool(tool, rowNow(row, entries), anchor, entries))) return;
     if (tool === "show-in-tree" || tool === "filter-files" || tool === "file-history") {
       // The closing menu sets the final focus: H gives it to the History list (spec FR-017). T focuses the tree when the reveal ends (spec FR-024). F keeps it on the row (spec FR-006).
       if (tool === "file-history") focusAfter.current = paths?.historyList?.() ?? false;
@@ -549,13 +617,13 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       const folder = row.pathBytes!;
       const prefix = `${atob(folder)}${SLASH}`;
       const below = sorted.find((e) => atob(e.pathBytes).startsWith(prefix));
-      if (tool === "reveal" && below !== undefined) tools.reveal({ changesId, fileId: below.fileId }, row.path, folder);
+      if (tool === "reveal" && below === undefined) return tools.onStatus(goneText(result));
+      if (tool === "reveal") tools.reveal({ changesId, fileId: below!.fileId }, row.path, folder);
       if (tool.startsWith("copy-")) copyPaths(tool, [row.path]);
       if (tool === "find") focusAfter.current = filterRef?.current ?? null;
       return;
     }
     const entry = row.entry;
-    const set = targetSet(entry);
     const fileIds = set.map((e) => e.fileId);
     const source = { changesId, fileId: entry.fileId };
     switch (tool) {
@@ -594,10 +662,36 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
         return;
       case "rename":
         focusAfter.current = false;
-        return setRenaming({ entry, anchor });
+        return setRenaming({ entry, anchor, waiting: false });
       case "stop-tracking":
         return tools.stopTracking(source, textOf(entry.pathBytes));
     }
+  }
+  /** The dialog can outlive its listing, so the send finds the file again. Null closes the dialog, and a canceled wait answers nothing. */
+  function renameTo(entry: Entry, to: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      if (tools === undefined || result === null) return resolve(read?.state === "failed" ? readFailureText(read) : null);
+      const setWaiting = (waiting: boolean) => setRenaming((r) => r && { ...r, waiting });
+      const waits = hold(
+        "rename",
+        [],
+        (now) => {
+          if (now.renaming?.waiting !== true) return;
+          setWaiting(false);
+          resolve(now.renameTo(entry, to));
+        },
+        {
+          drop: (now, text) => {
+            if (now.renaming?.waiting !== true) return;
+            setWaiting(false);
+            resolve(text);
+          },
+        },
+      );
+      if (waits) return setWaiting(true);
+      const now = entryNow(listing, entry.pathBytes);
+      resolve(now === undefined ? goneText(result) : tools.rename({ changesId: result.changesId, fileId: now.fileId }, textOf(now.pathBytes), to));
+    });
   }
   /** Plan D10: distinct paths joined with a line feed. */
   function copyPaths(tool: FileTool, rowPaths: string[]) {
@@ -668,9 +762,9 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
             if (!held && next.ids.has(entry.fileId) && file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
           },
           onRangeEnd: (entry) => {
-            // A refresh gives new file IDs and clears the marks. `byPath` also holds the old path of a rename.
-            const now = listing.byPath.get(entry.pathBytes);
-            if (now?.pathBytes === entry.pathBytes) void inspection.selectFile(now.fileId);
+            // A refresh gives new file IDs and clears the marks.
+            const now = entryNow(listing, entry.pathBytes);
+            if (now !== undefined) void inspection.selectFile(now.fileId);
           },
           onAction: (action, row, element) => void startFile(action, row, element),
           onMenu: (row, anchor, byKey) => {
@@ -697,11 +791,12 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     const distinct = [...new Set(wanted as string[])];
     return distinct.length > HISTORY_FILTER_PATHS ? { reason: PATH_LIMIT } : (filterBytesReason(distinct) ?? { paths: distinct });
   }
-  function onPathTool(tool: PathTool, row: ChangeRow) {
+  function onPathTool(tool: PathTool, row: ChangeRow): void {
     if (paths === undefined || result === null) return;
     const plan = pathPlan(tool, row);
     if ("reason" in plan) return paths.onStatus(plan.reason);
     if ("reveal" in plan) {
+      if (hold(`${tool}\n${row.key}`, row.kind === "file" ? [row.entry] : [], (now, entries) => now.onPathTool(tool, rowNow(row, entries)))) return;
       paths.tree.setTab("tree");
       return void paths.tree.open(result.viewId, result.oid, plan.reveal, { focus: true });
     }
@@ -833,13 +928,14 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       {menu === null || menuRow === null ? null : (
         <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => focusAfter.current ?? menu.anchor} width={ROW_MENU_WIDTH} />
       )}
-      {renaming === null || tools === undefined || result === null ? null : (
+      {renaming === null || tools === undefined || (result === null && read?.state !== "failed") ? null : (
         <RenameDialog
           from={textOf(renaming.entry.pathBytes)}
+          waiting={renaming.waiting}
           finalFocus={() => (renaming.anchor.isConnected ? renaming.anchor : null)}
           onCancel={() => setRenaming(null)}
           onRename={async (to) => {
-            const refusal = await tools.rename({ changesId: result.changesId, fileId: renaming.entry.fileId }, textOf(renaming.entry.pathBytes), to);
+            const refusal = await renameTo(renaming.entry, to);
             if (refusal === null) setRenaming(null);
             return refusal;
           }}
@@ -854,20 +950,42 @@ export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "revert" | "
 /** Feature 015 plan.md D5: the diff region of the selected file. Without `revert`, the diff has no hunk action and no line selection. */
 export function ChangesDiff({ model, onBlame, revert, tools, line = null }: ChangesDiffProps) {
   const { result, file, selected, listing, reviewing, setConfirm, change, submodules, index } = model;
+  const shown = file?.state === "loading" ? (file.previous ?? file) : file;
+  // The hunk and line actions also need the new diff.
+  const hold = useHeld(model, { difftool, blame, linesAgain }, (tools ?? revert)?.onStatus, model.ended || file?.state === "loading");
   // Feature 013 plan.md D11: F3 in the diff body opens Parent → this commit for the shown file. A stash part has no keys.
   const onDifftool =
     tools === undefined || tools.stash || result === null || selected === null
       ? undefined
-      : () => {
-          const item = historyFileMenu({ row: { kind: "file", entry: selected }, set: [selected], base: result.base.kind, parents: result.parents.length, parent: index, wsl: tools.wsl, block: tools.block, running: tools.quiet })[0]![0]!;
-          if (item.reason !== null) return tools.onStatus(item.reason);
-          tools.difftool({ changesId: result.changesId, fileIds: [selected.fileId] }, "parent-commit");
-        };
+      : () => difftool(selected);
+  function difftool(entry: Entry): void {
+    if (tools === undefined || result === null) return;
+    const item = historyFileMenu({ row: { kind: "file", entry }, set: [entry], base: result.base.kind, parents: result.parents.length, parent: index, wsl: tools.wsl, block: tools.block, running: tools.quiet })[0]![0]!;
+    if (item.reason !== null) return tools.onStatus(item.reason);
+    if (hold("difftool", [entry], (now, [e]) => now.difftool(e!))) return;
+    tools.difftool({ changesId: result.changesId, fileIds: [entry.fileId] }, "parent-commit");
+  }
+  function blame(entry: Entry, line: number): void {
+    if (result === null || hold("blame", [entry], (now, [e]) => now.blame(e!, line))) return;
+    // Plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
+    const oid = entry.status === "deleted" && result.base.kind === "parent" ? result.base.oid : result.oid;
+    onBlame({ source: { changesId: result.changesId, fileId: entry.fileId }, path: textOf(entry.pathBytes), oid }, line);
+  }
+  /** The hunk and the lines are positions in `patch`. Git names both blobs in its `index` line, so an equal patch has the same content. */
+  function linesAgain(action: LinesAction, request: Parameters<LineActions["start"]>[1], entry: Entry, patch: string | null): void {
+    if (revert === undefined || selected?.fileId !== entry.fileId || file?.state !== "loaded") return;
+    if (revert.reason !== null) return revert.quiet ? undefined : revert.onStatus(revert.reason);
+    if (file.result.patch !== patch) return revert.onStatus(BLOCKED_TEXT.stale);
+    void startLines(action, request);
+  }
   async function startLines(action: LinesAction, request: { hunk: number; lines: number[] | null; opener: HTMLElement; clear(): void }) {
-    if (revert === undefined || result === null || selected === null || file?.state !== "loaded" || reviewing.current) return;
+    if (revert === undefined || result === null || selected === null || shown?.state !== "loaded" || reviewing.current || model.confirm !== null) return;
+    const { patch } = shown.result;
+    if (hold(action, [selected], (now, [e]) => now.linesAgain(action, request, e!, patch), { wait: model.inspection.listingEnded() || file?.state === "loading", review: true })) return;
+    model.heldReview.current = null;
     const label = actionName(hunkItem(action, request.lines === null ? null : request.lines.length));
     const changesId = result.changesId;
-    const payload: HistoryReviewPayload = { action, changesId, fileId: selected.fileId, patchId: file.result.patchId, hunk: request.hunk, ...(request.lines === null ? {} : { lines: request.lines }) };
+    const payload: HistoryReviewPayload = { action, changesId, fileId: selected.fileId, patchId: shown.result.patchId, hunk: request.hunk, ...(request.lines === null ? {} : { lines: request.lines }) };
     reviewing.current = true;
     let review: Awaited<ReturnType<HistoryRevert["review"]>>;
     try {
@@ -885,19 +1003,14 @@ export function ChangesDiff({ model, onBlame, revert, tools, line = null }: Chan
   return (
     <CommitDiff
       entry={selected}
-      file={file?.state === "loading" ? (file.previous ?? file) : file}
+      file={shown}
       change={change}
       submodules={submodules}
       lineActions={revert === undefined || selected === null ? undefined : { reason: revert.reason, quiet: revert.quiet, onStatus: revert.onStatus, start: (action, request) => void startLines(action, request) }}
       onDifftool={onDifftool}
       line={line}
       readingLine={model.readingLine}
-      onBlame={(line) => {
-        if (selected === null || result === null) return;
-        // Plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
-        const oid = selected.status === "deleted" && result.base.kind === "parent" ? result.base.oid : result.oid;
-        onBlame({ source: { changesId: result.changesId, fileId: selected.fileId }, path: textOf(selected.pathBytes), oid }, line);
-      }}
+      onBlame={(line) => selected !== null && blame(selected, line)}
     />
   );
 }
@@ -950,7 +1063,7 @@ function ListNotes({ read, result, root, onTrust }: { read: ReturnType<Inspectio
           </Button>
         </div>
       );
-    return <p className="shrink-0 p-2">{read.remedy?.text ?? failureText("The changed files", read.code)}</p>;
+    return <p className="shrink-0 p-2">{readFailureText(read)}</p>;
   }
   const r = result!;
   if (r.base.kind === "shallow") return <Note warning>{SHALLOW_TEXT}</Note>;
@@ -1321,29 +1434,30 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   const [pool, setPool] = useState(false);
   if (!pool && patch !== null) setPool(true);
   // Pierre hunks give the anchor of Previous hunk and Next hunk. A patch that Pierre cannot parse gives no hunk steps.
-  const [hunks, setHunks] = useState<{ patch: string; list: readonly PierreHunk[] } | null>(null);
-  const [step, setStep] = useState<{ patch: string | null; index: number | null }>({ patch, index: null });
-  const at = step.patch === patch ? step.index : null;
-  useEffect(() => {
-    if (patch === null) return;
-    let list: readonly PierreHunk[];
+  // They stand in the same render as the patch, so a returned hunk selection is no hunk step for `PatchView`.
+  const hunks = useMemo((): readonly PierreHunk[] | null => {
+    if (patch === null) return null;
     try {
-      list = singularPatch(patch).hunks;
+      return singularPatch(patch).hunks;
     } catch {
-      return;
+      return null;
     }
-    setHunks({ patch, list });
   }, [patch]);
-  const total = patch === null || hunks?.patch !== patch ? 0 : hunks.list.length;
+  const [step, setStep] = useState<{ patch: string | null; index: number | null }>({ patch, index: null });
+  // Contract Δ2: the `words` form has hunks without a line patch.
+  const words = result?.words;
+  const stepKey = words === undefined ? patch : result!.patch;
+  const at = step.patch === stepKey ? step.index : null;
+  const total = words !== undefined ? words.length : (hunks?.length ?? 0);
   // Feature 026 plan.md D5: the hunk header range `+start,count` holds the new-side line. Without such a hunk, the diff does not move.
   const lineSeq = useRef(0);
   useEffect(() => {
-    if (line === null || line.seq === lineSeq.current || entry?.fileId !== line.fileId || patch === null || hunks?.patch !== patch) return;
+    if (line === null || line.seq === lineSeq.current || entry?.fileId !== line.fileId || patch === null || hunks === null) return;
     lineSeq.current = line.seq;
-    const index = hunks.list.findIndex((h) => line.line >= h.additionStart && line.line < h.additionStart + h.additionCount);
+    const index = hunks.findIndex((h) => line.line >= h.additionStart && line.line < h.additionStart + h.additionCount);
     if (index >= 0) setStep({ patch, index });
   }, [line, entry, patch, hunks]);
-  const move = (direction: 1 | -1) => total > 0 && setStep({ patch, index: Math.min(total - 1, Math.max(0, (at ?? (direction === 1 ? -1 : total)) + direction)) });
+  const move = (direction: 1 | -1) => total > 0 && setStep({ patch: stepKey, index: Math.min(total - 1, Math.max(0, (at ?? (direction === 1 ? -1 : total)) + direction)) });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const action = scopedAction(event.nativeEvent, "diff");
     if (action !== "previousHunk" && action !== "nextHunk") return;
@@ -1351,7 +1465,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
     move(action === "nextHunk" ? 1 : -1);
   };
   const path = entry === null ? null : textOf(entry.pathBytes);
-  const anchor = at === null || hunks?.patch !== patch ? null : (hunks.list[at] ?? null);
+  const anchor = at === null ? null : (hunks?.[at] ?? null);
   // Data-model §10: the line selection belongs to the shown patch. A new patch clears it.
   const rows = useMemo(() => (patch === null || lineActions === undefined ? null : patchRows(patch)), [patch, lineActions === undefined]);
   const [lineSel, setLineSel] = useState<{ patch: string | null; range: LineRange | null }>({ patch, range: null });
@@ -1361,9 +1475,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   function blameAt(): number {
     const body = region.current?.querySelector('[data-slot="diff-body"]') ?? null;
     // Contract Δ3 `readBlame`: a deleted file blames the parent. Every other file, also a renamed one, blames the commit.
-    return blameLineOf(body, { words: result?.words, rows: patch === null ? null : patchRows(patch).rows, range, hunk: at, old: entry?.status === "deleted", starts: hunks?.patch === patch ? hunks.list : [] });
+    return blameLineOf(body, { words: result?.words, rows: patch === null ? null : patchRows(patch).rows, range, hunk: at, old: entry?.status === "deleted", starts: hunks ?? [] });
   }
   useImperativeHandle(readingLine, () => blameAt);
+  const keeper = useLineKeeper(file === null ? null : `${file.changesId}:${file.fileId}`, () => (at === null ? null : words !== undefined ? wordChange(words[at]!) : patch === null ? null : firstChange(patchRows(patch).rows, at)));
   const loaded = file?.state === "loaded" ? file.result : null;
   /** Spec FR-032 and FR-062: the reason that blocks every hunk and line action of this file, or null. */
   function linesBlock(action: LinesAction): string | null {
@@ -1449,7 +1564,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
         {file.result.whitespaceOnly === true ? <WhitespaceOnly /> : null}
         {file.result.patch === null ? null : file.result.words !== undefined ? (
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
-            <WordRows words={file.result.words} />
+            <WordRows words={file.result.words} keeper={keeper} selected={at} />
           </div>
         ) : patch === null ? (
           <p className="p-2">{failureText("The diff", "DISPLAY_MAPPING_FAILED")}</p>
@@ -1457,10 +1572,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
             <Suspense fallback={<p className="p-2 text-muted-text">{READING_DIFF}</p>}>
               {lineActions === undefined ? (
-                <PatchView patch={patch} selected={null} anchor={anchor} />
+                <PatchView patch={patch} selected={null} anchor={anchor} keeper={keeper} />
               ) : (
                 // Plan D10: the stepped hunk is the selected hunk of R and S.
-                <PatchView patch={patch} selected={anchor} anchor={anchor} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
+                <PatchView patch={patch} selected={anchor} anchor={anchor} keeper={keeper} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
               )}
             </Suspense>
           </div>

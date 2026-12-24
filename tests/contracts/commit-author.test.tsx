@@ -125,6 +125,17 @@ describe("author field (FR-007, FR-008, plan.md D8)", () => {
     expect(t.callsOf("commit")[0]!.payload.options).toBeUndefined();
   });
 
+  for (const key of ["Escape", "Enter"]) {
+    test(`${key} during an IME composition keeps the author field open with its text`, async () => {
+      const t = await mountTray({ draft: "Fix the parser" });
+      const field = (await openField(t))!;
+      await typeInto(field, VALUE);
+      await pressKey(field, key, { isComposing: true });
+      expect(authorField() === field).toBe(true);
+      expect(field.value).toBe(VALUE);
+    });
+  }
+
   test("T048: Escape on a typed value keeps the earlier applied author", async () => {
     const t = await mountTray({ draft: "Fix the parser" });
     await applyAuthor(t);

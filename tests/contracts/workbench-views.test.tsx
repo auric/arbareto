@@ -263,7 +263,7 @@ describe("constrained sidebar (plan.md D15 P2 regions, T112)", () => {
 
 describe("switcher popover (plan.md D15)", () => {
   const ITEMS = ["main", "feature/Login", "fix.x", "fixAx", "release"];
-  function Switcher({ onPick, startOpen = true }: { onPick(item: string): void; startOpen?: boolean }) {
+  function Switcher({ onPick, onEscape, startOpen = true }: { onPick(item: string): void; onEscape?: () => boolean; startOpen?: boolean }) {
     const [open, setOpen] = useState(startOpen);
     return (
       <SwitcherPopover
@@ -279,6 +279,7 @@ describe("switcher popover (plan.md D15)", () => {
         itemKey={(item) => item}
         itemText={(item) => item}
         renderItem={(item) => item}
+        onEscape={onEscape}
         onPick={(item) => {
           onPick(item);
           setOpen(false);
@@ -315,6 +316,16 @@ describe("switcher popover (plan.md D15)", () => {
     await press(filter(), "Escape");
     expect(document.querySelector('[role="listbox"]')).toBeNull();
     expect(accessibleName(document.activeElement!)).toBe("Branch main. Switch branch");
+  });
+
+  test("during an IME composition, Escape does not reach the caller or close the popover, and Enter picks nothing", async () => {
+    const log: string[] = [];
+    await render(<Switcher onPick={(item) => log.push(item)} onEscape={() => log.push("escape") > 0} />);
+    await press(filter(), "Escape", { isComposing: true });
+    expect(log).toEqual([]);
+    await press(filter(), "Enter", { isComposing: true });
+    expect(log).toEqual([]);
+    expect(filter()).not.toBeNull();
   });
 });
 
@@ -694,6 +705,14 @@ describe("docked panel (plan.md D15)", () => {
     await click(button("Merge…"));
     await press(document.querySelector('input[aria-label="Message"]')!, "Enter", { ctrlKey: true, isComposing: true });
     expect(log).toEqual(["mount 1"]);
+  });
+
+  test("Escape during an IME composition keeps the panel open", async () => {
+    await render(<Dock log={[]} />);
+    await click(button("Merge…"));
+    const field = document.querySelector('input[aria-label="Message"]')!;
+    await press(field, "Escape", { isComposing: true });
+    expect(field.isConnected).toBe(true);
   });
 });
 

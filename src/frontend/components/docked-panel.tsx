@@ -79,7 +79,7 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
       aria-labelledby={ids.heading}
       className="flex max-h-full min-h-0 flex-col"
       onKeyDown={(event) => {
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
         if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
           event.preventDefault();
           close();

@@ -115,6 +115,9 @@ describe("push flow (FR-014 to FR-016)", () => {
     await click(opener);
     await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
     expect(panel()!.contains(document.activeElement)).toBe(true);
+    // This Escape ends an IME composition in the branch field.
+    await press(panel()!.querySelector('input[name="remoteBranch"]')!, "Escape", { isComposing: true });
+    expect(panel() !== null).toBe(true);
     await press(document.activeElement!, "Escape");
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(opener);

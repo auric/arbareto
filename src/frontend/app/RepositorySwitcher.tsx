@@ -144,6 +144,8 @@ export function RecentList({ bridge, busy, onOpenFolder, onOpened, onClose, popu
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    // During an IME composition every key goes to the IME.
+    if (event.nativeEvent.isComposing) return;
     const input = event.currentTarget;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();

@@ -83,7 +83,13 @@ z.discriminatedUnion("state", [
 
 - `ConfigScope` exists in `src/contracts/operations.ts`. `ShownPath` is new: `z.string().max(4096)` without C0 or C1 control characters. `TemplateText` is new: well-formed UTF-16, no NUL, at most `COMMIT_MESSAGE_BYTES` UTF-8 bytes, blank allowed. A blank template inserts nothing.
 - A `\\.\` device path, or a `\\?\` path other than `\\?\<drive>:\` and `\\?\UNC\`, refuses with `TEMPLATE_NOT_FILE` before any open.
-- A path with a control character or over 4096 characters fails with `WORKBENCH_UNAVAILABLE`. A WSL repository fails a `load` with `WORKBENCH_UNAVAILABLE` (research.md gap, T039).
+- A path with a control character or over 4096 characters fails with `WORKBENCH_UNAVAILABLE`.
+- WSL (amended 2026-12-24, T039): after the scope rule, the service sends the `wslFiles` mode `template` (001 contract §6 "WSL file work"). The request names no path. The shell asks the approved Git for `commit.template` again. It reads that file once in the distro. It returns the path with the bytes or a refusal.
+  - The service compares the returned path with the value that the scope rule accepted. Another path, or an unset key, fails with `REPOSITORY_CHANGED`. The renderer then reads once more, as for each repository review.
+  - `missing` gives `TEMPLATE_MISSING`, `not-file` gives `TEMPLATE_NOT_FILE`, and `too-large` gives `TEMPLATE_TOO_LARGE`. The UTF-8 and NUL checks are the Windows checks.
+  - Another file error gives `TEMPLATE_READ_FAILED`. `errno` is `EACCES` for `access-denied` and `EIO` for `io-error`. `other-error` has no `errno`.
+  - A failed walk or a failed Git call gives `GIT_FAILED`.
+  - The shown path of a relative value is the Linux worktree root, `/`, and the value. It keeps each `..`, because `..` after a link leaves the target of the link (POSIX.1-2024 XBD 4.16).
 - Failures: `GIT_FAILED` for a `config get` exit other than 0 and 1, `MALFORMED_GIT_OUTPUT` for an output other than three NUL-terminated fields.
 
 ## Δ7 `readFixupTarget` (new read)

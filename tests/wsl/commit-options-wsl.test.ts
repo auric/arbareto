@@ -3,9 +3,9 @@
 
 // Feature 020 T039: the commit options through the distro Git (spec User Story 7). `Local: WSL`, alone.
 // The oracle is the distro Git's own `commit` on a `cp -a` copy. The Windows files hold the bounds and the refused forms.
-// `readCommitTemplate` has no read route for a WSL template file (research.md, R7 on WSL), so only its answers without a file are here.
 // Controls: drop `--signoff` and the author from the arguments of the commit, and give `--fixup` the target `HEAD`.
 // Accept each fixup target in commit-review.ts, and load each template scope in commit-options.ts.
+// For the template file: refuse a link in the `template` text, drop its `chdir`, and skip the path compare in wsl-files.ts.
 
 import { describe, expect } from "bun:test";
 import { printOrigin } from "../origin";
@@ -13,6 +13,8 @@ import { AUTHOR, commit, printOrigins, read, review, reviewOk } from "../git/com
 import { outcome, readOk, SUCCEEDED } from "../git/hunk-harness";
 import { fc, gitOut, gitRun, importStream, type GitHost } from "../git/remote-fixtures";
 import { ANY_EXIT, sendSync } from "../git/sync-harness";
+import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
+import { sh } from "./fixtures";
 import { hostOf, open, request, RESPONSE_MS, useWorkbenchWsl, W, withWsl } from "./workbench-wsl-harness";
 import type { WslHost } from "./wsl-host";
 
@@ -126,6 +128,85 @@ describe("020 T039 commit options in the distro", () => {
       expect((await template()).result).toEqual({ state: "unset" });
       git("config", "commit.template", "/home/u/t.txt");
       expect((await template()).result).toEqual({ state: "repositoryScoped", path: "/home/u/t.txt", scope: "local" });
+      git("config", "commit.template", "sub/../t.txt");
+      expect((await template()).result).toEqual({ state: "repositoryScoped", path: `${repo}/sub/../t.txt`, scope: "local" });
     });
   });
+
+  W("commit.template: the distro reads the file that its Git names, with the bound and the refusals of Windows", async (w) => {
+    const { h, repo, git } = build(w);
+    const dir = `${repo}-t`;
+    const TEXT = "Subject \u0457\n\n# Describe the change.\n";
+    const max = "x".repeat(COMMIT_MESSAGE_BYTES);
+    // `wsl.exe` sets `HOME` to the home of the distro user, and the owned folder lies below it.
+    const below = dir.slice(w.home.length + 1);
+    h.write(`${dir}/t.txt`, TEXT);
+    h.write(`${repo}/sub/t.txt`, TEXT);
+    h.write(`${dir}/empty`, "");
+    h.write(`${dir}/max`, max);
+    h.write(`${dir}/over`, `${max}x`);
+    h.write(`${dir}/utf8`, new Uint8Array([0x61, 0xff, 0x0a]));
+    h.write(`${dir}/nul`, new Uint8Array([0x61, 0x00, 0x0a]));
+    h.write(`${dir}/closed`, TEXT);
+    sh(w, 'mkdir "$1/folder" && ln -s t.txt "$1/link" && ln -s none "$1/broken" && mkfifo "$1/pipe" && chmod 000 "$1/closed"', [dir]);
+    const loaded = (text: string) => ({ state: "loaded", scope: "local", origin: "file:.git/config", text });
+    const refused = (reason: string, errno?: string) => ({ state: "refused", scope: "local", reason, ...(errno === undefined ? {} : { errno }) });
+    await withWsl(w, `t039-${builds}`, async (s) => {
+      const { repositoryId } = await open(s, w, repo);
+      const { generation } = await readOk(s, repositoryId);
+      const walks: string[] = [];
+      s.runner.inject.holdWalk = async (kind) => void (kind === "wslFiles" && walks.push(kind));
+      for (const [value, path, want] of [
+        [`${dir}/t.txt`, null, loaded(TEXT)],
+        ["sub/t.txt", `${repo}/sub/t.txt`, loaded(TEXT)],
+        [`~/${below}/t.txt`, `${dir}/t.txt`, loaded(TEXT)],
+        [`${dir}/link`, null, loaded(TEXT)],
+        [`${dir}/empty`, null, loaded("")],
+        [`${dir}/max`, null, loaded(max)],
+        [`${dir}/over`, null, refused("TEMPLATE_TOO_LARGE")],
+        [`${dir}/none`, null, refused("TEMPLATE_MISSING")],
+        [`${dir}/t.txt/none`, null, refused("TEMPLATE_MISSING")],
+        [`${dir}/broken`, null, refused("TEMPLATE_MISSING")],
+        [`${dir}/folder`, null, refused("TEMPLATE_NOT_FILE")],
+        [`${dir}/pipe`, null, refused("TEMPLATE_NOT_FILE")],
+        ["/dev/null", null, refused("TEMPLATE_NOT_FILE")],
+        [`${dir}/utf8`, null, refused("TEMPLATE_NOT_TEXT")],
+        [`${dir}/nul`, null, refused("TEMPLATE_NOT_TEXT")],
+        [`${dir}/closed`, null, refused("TEMPLATE_READ_FAILED", "EACCES")],
+        [`:(optional)${dir}/t.txt`, `${dir}/t.txt`, loaded(TEXT)],
+        [`:(optional)${dir}/none`, null, { state: "unset" }],
+      ] as const) {
+        git("config", "commit.template", value);
+        walks.length = 0;
+        const response = await read<object>(s, "readCommitTemplate", repositoryId, generation, { load: true });
+        const unset = want.state === "unset";
+        expect({ value, ...outcome(response), result: response.result, walks }).toEqual({
+          value,
+          ...SUCCEEDED,
+          result: unset ? want : { path: path ?? value, ...want },
+          walks: unset ? [] : ["wslFiles"],
+        });
+      }
+
+      // The repository scope waits for the user, so no walk starts.
+      walks.length = 0;
+      git("config", "commit.template", `${dir}/t.txt`);
+      const waiting = await read<object>(s, "readCommitTemplate", repositoryId, generation);
+      expect({ result: waiting.result, walks }).toEqual({ result: { state: "repositoryScoped", path: `${dir}/t.txt`, scope: "local" }, walks: [] });
+
+      // The settings change between the review of the path and the walk.
+      for (const change of [["config", "commit.template", `${dir}/max`], ["config", "--unset", "commit.template"]]) {
+        git("config", "commit.template", `${dir}/t.txt`);
+        s.runner.inject.holdWalk = async (kind) => void (kind === "wslFiles" && git(...change));
+        const changed = await read<object>(s, "readCommitTemplate", repositoryId, generation, { load: true });
+        expect({ change, ...outcome(changed), result: changed.result }).toEqual({ change, state: "failed", code: "REPOSITORY_CHANGED", result: undefined });
+      }
+      s.runner.inject.holdWalk = null;
+
+      // The user's own settings load without the action.
+      h.write(h.globalConfig, `${h.read(h.globalConfig)!.toString("utf8")}[commit]\n\ttemplate = ${dir}/t.txt\n`);
+      const own = await read<object>(s, "readCommitTemplate", repositoryId, generation);
+      expect(own.result).toEqual({ ...loaded(TEXT), path: `${dir}/t.txt`, scope: "global", origin: `file:${h.globalConfig}` });
+    });
+  }, ["non-root-user"]);
 });

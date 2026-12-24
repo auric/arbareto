@@ -71,7 +71,7 @@ Each section gives the authoritative Git signal for one operation: the exact arg
 ## R7 Commit template file read
 
 - Windows: the 005 bounded read (`readBounded`, `src/git-service/read-steps.ts`, and the no-follow file fact as `src/git-service/ignore.ts` uses them, contract Δ6). The file fact must say "regular file". The size must be at most 64 KiB before and after the read.
-- WSL: the 005 WSL file fact with its bytes (contract Δ11), on the distro path that Git printed. The same type and size rules apply.
+- WSL: the `wslFiles` mode `template` in the distro (amended 2026-12-24, contract Δ6). The same type and size rules apply.
 - Typed reasons: `TEMPLATE_MISSING` (OS "not found"), `TEMPLATE_NOT_FILE` (file type other than regular), `TEMPLATE_TOO_LARGE`, `TEMPLATE_NOT_TEXT` (strict UTF-8 decode failure or NUL), `TEMPLATE_READ_FAILED` (every other OS error, with its error number).
 - Line ends: the text goes into a textarea, which keeps LF. CRLF becomes LF, as for typed text. The unchanged-template check (FR-027) compares the editor text with the text after that same conversion.
 
@@ -134,6 +134,10 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
 ### Contract gaps found during implementation
 
 - R7 on WSL: the shell serves `fileFacts` only below the registered roots, and a template path can lie anywhere in the distro. `readCommitTemplate` returns `unset` and `repositoryScoped` for a WSL repository, and refuses a load with `WORKBENCH_UNAVAILABLE`. T039 needs a distro read route for one file with its bytes.
+  - Closed 2026-12-24: the `wslFiles` mode `template` reads the file in the distro (contract Δ6). The request names no path, so the service cannot read another file.
+  - The mode has its own Perl text. The `wslFiles` text with `perlHead` holds 29,379 of the 32,767 command-line units. More text there would leave less room for the three root paths of each mode.
+  - Probe 2026-12-24, Git 2.55.0 in `Ubuntu-26.04` and Git for Windows 2.56.0: `:(optional)t.txt` gives exit 1 without output when the file is absent, and `t.txt` when it exists. The result is the same with and without `--show-scope --show-origin`. So an absent optional template is `unset` on both platforms.
+  - A template below `/mnt` can be read. It is one bounded read of a file that Git itself opens.
 - R7 on Windows: a template outside the registered roots has no no-follow shell fact either. The service opens the file once and takes the type and size from that handle (`fstat`), as Git follows a link too. A `\\.\` device path, or a `\\?\` path other than `\\?\<drive>:\` and `\\?\UNC\`, refuses with `TEMPLATE_NOT_FILE` before any open. Microsoft Learn "File path formats on Windows systems": those two `\\?\` forms name ordinary files.
 - Δ5 and Δ6 name `UNKNOWN_FORM`. No such code exists in `src/contracts/errors.ts`, so the reads use the existing `MALFORMED_GIT_OUTPUT`.
 - Δ5: a blank own message (only space, tab, CR, or LF) fails `CommitMessage`, so the picker leaves it out without a count. FR-021 counts only large and non-UTF-8 messages.

@@ -67,6 +67,8 @@ const INVALID: Code = Code::InvalidRequest;
 const STATUS_LISTING_BYTES: usize = 32 * 1024 * 1024;
 /// Feature 005 contract Δ6: `src/contracts/limits.ts` `SUBMODULE_WORK_PAGE`, the most `submoduleWork` targets.
 const SUBMODULE_WORK_PAGE: usize = 16;
+/// Feature 020 contract Δ6: `src/contracts/limits.ts` `COMMIT_MESSAGE_BYTES`, the most bytes of a commit template.
+const TEMPLATE_BYTES: usize = 64 * 1024;
 /// The registration key of the WSL distros (contract §11 "Distro checks").
 const LXSS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
 
@@ -85,6 +87,8 @@ pub struct Texts {
     pub wsl_files: String,
     /// Feature 023 contract Δ6: the Perl text of the `wslFiles` modes `rebasePlan` and `rebasePlanRemove`.
     pub rebase_plan: String,
+    /// Feature 020 contract Δ6: the Perl text of the `wslFiles` mode `template`. Its own text keeps the `wslFiles` command line below its limit.
+    pub template: String,
     /// Feature 002 contract Δ3 "Matching probe": the `/bin/sh` probe text with the Git path and the probe arguments.
     pub matching_probe: String,
     /// Feature 005 contract Δ11: the `/bin/sh` text of the two-phase `submoduleWork` script.
@@ -117,6 +121,7 @@ pub fn texts() -> &'static Texts {
             file_facts: perl("fileFacts"),
             wsl_files: perl("wslFiles"),
             rebase_plan: perl("rebasePlan"),
+            template: perl("template"),
             matching_probe: text("matchingProbe"),
             submodule_work: text("submoduleWork"),
         }
@@ -1548,6 +1553,18 @@ pub fn wsl_files_command(
     if matches!(request.mode, "rebasePlan" | "rebasePlanRemove") {
         return plan_command(installation, unit, request, base);
     }
+    if request.mode == "template" {
+        return wrapped(
+            installation,
+            Mode::Probe,
+            unit,
+            None,
+            PERL,
+            &strings(&["-e", &texts().template, "--", &roots[0], &installation.git]),
+            base,
+            Stdin::Closed,
+        );
+    }
     let mut tokens = vec![request.bound.bytes().to_string()];
     for entry in &request.entries {
         tokens.push(entry.root.to_string());
@@ -1786,6 +1803,21 @@ fn files_result(records: &mut Records, request: &FilesRequest, at: usize) -> Opt
         ("tool", "toolFile") => Some(FileResult::ToolFile {
             regular: records.flag()?,
         }),
+        ("template", "template") => {
+            let length = records.number()?;
+            let path = std::str::from_utf8(records.raw(length)?).ok()?;
+            let file = match records.token()? {
+                "data" => {
+                    let length = records.number().filter(|&n| n <= TEMPLATE_BYTES)?;
+                    Ok(records.raw(length)?)
+                }
+                state @ ("missing" | "not-file" | "too-large" | "access-denied" | "io-error"
+                | "other-error") => Err(state),
+                _ => return None,
+            };
+            reply::wsl_template(path, file)
+        }
+        ("template", "absent") => Some(FileResult::Absent),
         ("rebasePlan", "written") => {
             let length: usize = records.number()?;
             if !(1..=LINK_TARGET_BYTES).contains(&length) {

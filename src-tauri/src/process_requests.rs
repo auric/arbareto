@@ -14886,6 +14886,82 @@ pub(crate) mod tests {
         );
     }
 
+    /// Feature 020 contract Δ6: `template` names no file. The shell sends the worktree root and the approved Git to its own text.
+    #[test]
+    fn the_template_mode_runs_its_own_text_without_a_path_and_maps_each_file_state() {
+        let wsl = wsl_harness(true);
+        let (git, repository) = wsl_repository(&wsl);
+        let big = "x".repeat(65_536);
+        let error = json!({ "kind": "error", "component": 0, "code": "other-error" });
+        let state = |refused: &str| json!({ "kind": "template", "path": "/home/u/\u{457} t", "refused": refused });
+        let record = |rest: &str| format!("Stemplate\x0012\0/home/u/\u{457} t{rest}").into_bytes();
+        for (records, expected) in [
+            (
+                record("data\x003\0a\0\n"),
+                json!({ "kind": "template", "path": "/home/u/\u{457} t", "bytes": "YQAK" }),
+            ),
+            (
+                record("data\x000\0"),
+                json!({ "kind": "template", "path": "/home/u/\u{457} t", "bytes": "" }),
+            ),
+            (
+                record(&format!("data\x0065536\0{big}")),
+                json!({ "kind": "template", "path": "/home/u/\u{457} t", "bytes": encode(big.as_bytes()) }),
+            ),
+            (record("missing\0"), state("missing")),
+            (record("not-file\0"), state("not-file")),
+            (record("too-large\0"), state("too-large")),
+            (record("access-denied\0"), state("access-denied")),
+            (record("io-error\0"), state("io-error")),
+            (record("other-error\0"), state("other-error")),
+            (b"Sabsent\0".to_vec(), json!({ "kind": "absent" })),
+            (
+                b"Serror\x000\0io-error\0".to_vec(),
+                json!({ "kind": "error", "component": 0, "code": "io-error" }),
+            ),
+            // Broken records: no path, a path that is no UTF-8, bytes above the bound, short bytes, an unknown state, trailing bytes, and another mode.
+            (b"Stemplate\x000\0missing\0".to_vec(), error.clone()),
+            (b"Stemplate\x001\0\xffmissing\0".to_vec(), error.clone()),
+            (record(&format!("data\x0065537\0{big}x")), error.clone()),
+            (record("data\x003\0ab"), error.clone()),
+            (record("gone\0"), error.clone()),
+            (record("missing\0missing\0"), error.clone()),
+            (b"StoolFile\x001\0".to_vec(), error.clone()),
+        ] {
+            wsl.host.push(0, &records);
+            let call = uuid();
+            wsl.harness.send(wsl_files_body(
+                &call,
+                &git,
+                &repository,
+                json!({ "mode": "template" }),
+            ));
+            assert_eq!(wsl.harness.reply(&call)["results"], json!([expected]));
+            let probe = wsl.host.commands().last().expect("Perl text").clone();
+            assert!(probe.arguments.ends_with(&[
+                "/usr/bin/perl".to_string(),
+                "-e".to_string(),
+                wsl::texts().template.clone(),
+                "--".to_string(),
+                "/home/u/repo".to_string(),
+                "/usr/bin/git".to_string(),
+            ]));
+            assert!(matches!(probe.stdin, wsl::Stdin::Closed));
+        }
+        let before = wsl.host.commands().len();
+        for extra in [
+            json!({ "mode": "template", "path": "/home/u/t" }),
+            json!({ "mode": "template", "name": "t" }),
+            json!({ "mode": "template", "bound": "COMPARED_RAW_VERSION_BYTES" }),
+        ] {
+            let call = uuid();
+            wsl.harness
+                .send(wsl_files_body(&call, &git, &repository, extra));
+            assert_eq!(wsl.harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        }
+        assert_eq!(wsl.host.commands().len(), before);
+    }
+
     /// Feature 023 contract Δ6: the plan modes send the plan ID and the files. The shell adds `editor.sh` first.
     #[test]
     fn the_rebase_plan_modes_run_their_own_text_and_a_file_outside_the_list_is_refused() {

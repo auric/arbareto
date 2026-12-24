@@ -347,6 +347,8 @@ pub(crate) fn wsl_files_request<'a>(
             }
             files("tool", FileBound::Compared, vec![], vec![name])
         }
+        // Feature 020 contract Δ6: the frame names no file, and the text of the mode takes no token.
+        G::Template { .. } => files("template", FileBound::Compared, vec![], vec![]),
         // Feature 023 contract Δ6: the plan modes have no bound token. The schema pattern admits only the names of the service files.
         G::RebasePlan {
             plan_id,

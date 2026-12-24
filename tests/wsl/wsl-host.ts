@@ -12,6 +12,7 @@ import { join } from "node:path";
 import rebaseEditor from "../../src/contracts/rebase-editor.json";
 import wslProcess from "../../src/contracts/wsl-process.json";
 import { WSL_FILE_BOUNDS, type WslFileResult, type WslFilesCall, type WslIndexPart, type WslIndexResult } from "../../src/contracts/channel";
+import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 
 printOrigin("../../src/contracts/wsl-process.json", import.meta.dir);
@@ -108,7 +109,7 @@ export function parseProbe(text: string): ProbeFacts {
 // ---- The `fileFacts` Perl probe (gaps.md W3) ----
 
 // The Perl texts start with the shared `perlHead` lines, as `texts` in `src-tauri/src/wsl.rs` joins them.
-export const perlText = (name: "fileFacts" | "wslFiles" | "rebasePlan"): string => [...wslProcess.perlHead, ...wslProcess[name]].join("\n");
+export const perlText = (name: "fileFacts" | "wslFiles" | "template" | "rebasePlan"): string => [...wslProcess.perlHead, ...wslProcess[name]].join("\n");
 export const FACTS_TEXT: string = perlText("fileFacts");
 export const IDENTITY_TEXT: string = wslProcess.identity.join("\n");
 
@@ -258,6 +259,7 @@ const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
 
 // Stdin of the text: the bound in bytes, then the entries and the mode fields, each ended by NUL.
 export function wslFilesInput(request: WslFilesCall): Uint8Array {
+  if (request.mode === "template") return new Uint8Array();
   if (request.mode === "rebasePlanRemove") return new TextEncoder().encode(`${request.planId}\0`);
   if (request.mode === "rebasePlan") {
     // `editor.sh` comes from the shell. Each file is its name, its size, and its raw bytes.
@@ -402,6 +404,19 @@ function modeRecord(r: Records, request: WslFilesCall, i: number): WslFileResult
       if (kind === "error") return errorRecord(r, 0);
       const regular = r.flag();
       return kind === "toolFile" && regular !== null ? { kind, regular } : null;
+    }
+    case "template": {
+      if (kind === "absent") return { kind };
+      if (kind === "error") return errorRecord(r, 0);
+      const length = count(r.number());
+      const path = kind === "template" && length !== null && length >= 1 ? r.raw(BigInt(length)) : null;
+      const state = r.token();
+      if (path === null || !isUtf8(path)) return null;
+      const result = { kind: "template" as const, path: Buffer.from(path).toString("utf8") };
+      if (state === "missing" || state === "not-file" || state === "too-large" || code(state) !== null) return { ...result, refused: state as "missing" | "not-file" | "too-large" | PosixCode };
+      const size = state === "data" ? count(r.number()) : null;
+      const data = size !== null && size <= COMMIT_MESSAGE_BYTES ? r.raw(BigInt(size)) : null;
+      return data === null ? null : { ...result, bytes: data.toBase64() };
     }
     case "rebasePlan": {
       if (kind === "error") return errorRecord(r, 0);

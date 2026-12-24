@@ -165,6 +165,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [ ] T030 [US2] Implement the menu items, the refusals, and Settings > Tools. Depends on T005, T026, T029.
   - Open 2026-12-11: frontend work is not built.
   - Status 2026-12-24: the code is built (cd6e3898), and `open-tools.test.tsx` covers it. Open: a control record for the menu items and the refusals. The new refusal texts of plan.md "Texts" wait for the user approval.
+  - Record 2026-12-24: `open-tools.test.tsx` is green (14 pass, 0 fail). Controls: Open in Explorer that sends `openTerminal` turns 4 cases red. A missing program without the Terminal settings action turns 3 cases red. A failed save that counts as saved turns the Settings page case red. Each file came back by SHA-256. Open: the user approval of the refusal texts.
 
 ## Phase 6: User Story 3 — Font settings (P2)
 
@@ -243,9 +244,11 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Text requirement 2026-12-11: the Settings > Updates note must say that a change takes effect at the next start. The text needs user approval (plan.md "Texts").
   - User decision 2026-12-11: a check that ends without a service result shows "Check failed (NO_RESULT)", never "Not checked" (data-model §4). The `NO_RESULT` code is not in the contract enums yet. Add it to `src/contracts/update-check.ts` and the shell status before or with this task. No user decision blocks T049.
   - Status 2026-12-24: `updates.test.tsx` covers the note, the reason, the notice, the failures, and the About values. Open: the text for the next start, its user approval, the user approval of "Checking…", and the control record.
+  - Record 2026-12-24: `updates.test.tsx` is green (19 pass, 0 fail). Control: a local-build checkbox without its reason in the description turns the local-build case red. The file came back by SHA-256. Open: the text for the next start, its user approval, and the user approval of "Checking…".
 - [ ] T050 [US6] Implement the Updates page, the notice, and the About row. Depends on T005, T048, T049.
   - Open 2026-12-11: frontend work is not built.
   - Status 2026-12-24: the page, the notice, and the About row are built (2805d286, 2e773cdb). Open: the next-start text of T049, and the run and control records.
+  - Record 2026-12-24: `updates.test.tsx` is green (19 pass, 0 fail). Controls: a notice for every succeeded check turns 4 cases red. An About row that does not read again turns the "Checking…" case red. Each file came back by SHA-256. Open: the next-start text and the text approvals of T049.
 - [ ] T051 [US6] Change `tests/windows/no-network.test.ts`: the update check is the second service `fetch` call site, and the run with the setting off and the local-build run count zero update requests (SC-008). Depends on T046.
   - Open 2026-12-11: `tests/windows/no-network.test.ts` is not changed. It needs a packaged run.
   - Status 2026-12-24: `tests/windows/no-network.test.ts` is changed (1bf95485, 1b6fb522). It counts connections in Windows Sandbox. Open: the packaged run.

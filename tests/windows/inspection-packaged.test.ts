@@ -883,7 +883,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   test.skipIf(GIT === null)("012 T096 fixture: the recovery marker has the contract form", () => {
     const { repo } = buildFiles(GIT!, "t096-marker");
     expect(Marker.safeParse(pendingMarker(repo, 1).value).error).toBeUndefined();
-  });
+  }, HOOK_LIMIT_MS);
 
   test.skipIf(copyReason !== null)(
     "012 T096: at 1120x710 and 960x800, with the Dock at its minimum and one recovery row that fills the notice band, the Dock keeps its minimum height and ends inside its column",

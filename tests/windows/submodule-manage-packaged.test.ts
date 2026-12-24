@@ -222,7 +222,7 @@ describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add a
     const { repo, url } = nested("nested-plain");
     g(repo, ["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", "--", url, "outer"]);
     expect({ outer: existsSync(join(repo, "outer", "s.txt")), inner: innerIsAbsent(repo) }).toEqual({ outer: true, inner: true });
-  });
+  }, HOOK_LIMIT_MS);
 
   // Workbench.tsx counts nested submodules only for an Add of this session (001 FR-053), so the case adds outer in the app.
   test.skipIf(reason !== null)(

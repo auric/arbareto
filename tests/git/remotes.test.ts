@@ -318,11 +318,13 @@ describeGit("remote-change: Add, URLs, default push remote (T009)", () => {
     git(f, ["remote", "add", "--", "b", "https://example.invalid/b.git"]);
     git(f, ["config", "--add", "remote.a.vcs", "first"]);
     git(f, ["config", "--add", "remote.a.vcs", "sample"]);
+    git(f, ["config", "remote.c.url", "https://example.invalid/c.git"]);
+    git(f, ["config", "remote.c.vcs", "https://u:secretpw@example.invalid/x"]);
     await withSync("t009-vcs", async (service) => {
       const r = await register(service, f.repo);
       const v = await list(service, r);
       for (const kind of ["set-url", "set-push-url"])
-        for (const [remote, expected] of [["a", { text: "", hasUserInfo: false, helper: "sample" }], ["b", { text: "https://example.invalid/n.git", hasUserInfo: false, helper: null }]] as const) {
+        for (const [remote, expected] of [["a", { text: "", hasUserInfo: false, helper: "sample" }], ["b", { text: "https://example.invalid/n.git", hasUserInfo: false, helper: null }], ["c", { text: "", hasUserInfo: false, helper: "https://<redacted>@example.invalid/x" }]] as const) {
           const response = await review(service, r, { action: "remote-change", remote, token: rowOf(v, remote).token, change: { kind, url: "https://example.invalid/n.git" } });
           expect(response.result!.plan.url).toEqual(expected);
         }

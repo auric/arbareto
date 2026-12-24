@@ -457,7 +457,7 @@ export async function observeChange(ctx: ObserveContext, p: ChangePayload): Prom
     kind: c.kind,
     remote: target,
     ...(c.kind === "rename" ? { name: c.name } : {}),
-    ...("url" in c ? { url: vcs ? { ...shownUrl(c.url), text: "", helper: vcs } : shownUrl(c.url) } : {}),
+    ...("url" in c ? { url: vcs ? { ...shownUrl(c.url), text: "", helper: redactUrlUserInfo(vcs) } : shownUrl(c.url) } : {}),
     trackingCount: c.kind === "add" ? 0 : trackingOf(s, target).length,
     ...facts,
   };

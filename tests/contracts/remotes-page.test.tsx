@@ -284,6 +284,7 @@ describe("Settings view entry (FR-001)", () => {
             operationRunning={false}
             onOperation={() => {}}
             onEnded={() => {}}
+            askTrust={async () => false}
             page="Remotes"
             onClose={() => void (closed.count += 1)}
           />,

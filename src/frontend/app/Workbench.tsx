@@ -3638,6 +3638,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                   store.ended("runWorkbench", response);
                   store.readRemotes();
                 }}
+                askTrust={askTrust}
                 onSettings={(response) => setSyncSettings(settingsOf(response))}
                 page={store.settingsPage(viewKey)}
                 remoteStart={remoteStart}

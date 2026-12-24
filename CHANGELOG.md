@@ -14,6 +14,7 @@ A preview release for Windows 11 x64.
 - When some commits are already on a remote-tracking branch, select "Rewrite published commits" before you start.
 - At an Edit stop, stage your changes in the Commit view, then select Continue. Git adds the staged changes to the stopped commit.
 - Interactive rebase also works in WSL repositories.
+- "Find in files…" and the author, committer, and date filters of History now also work in WSL repositories.
 - In History, select up to 100 commits with Ctrl+click, Shift+click, Shift+Up, or Shift+Down. The commit menu then has "Cherry-pick N commits…" and "Copy commit IDs".
 - When a cherry-pick of several commits stops, "Skip commit" leaves out the current commit. Abort removes all commits that this cherry-pick made.
 - The cherry-pick confirmation has the option "Add a "cherry picked from" line".
@@ -54,11 +55,12 @@ A preview release for Windows 11 x64.
 
 ### Fixed
 
-- In 0.1.8, several actions replaced ignored files without a question, and the old content was lost. Arbareto now tells you first and asks. This applies to Switch, Create branch, Merge, Squash, Pull, Cherry-pick, Revert, Apply, Pop, and "Create branch from stash…". Rebase, Pull with rebase, and Bisect do not ask yet. Git can still replace ignored files there.
+- In 0.1.8, several actions replaced ignored files without a question, and the old content was lost. Arbareto now tells you first and asks. This applies to Switch, Create branch, Merge, Squash, Pull, Cherry-pick, Revert, Continue, Skip, Abort, Apply, Pop, and "Create branch from stash…". Rebase, Pull with rebase, and Bisect do not ask yet. Git can still replace ignored files there.
 - In 0.1.8, Skip and Abort could discard your changes without naming the files. Now the confirmation lists the files that lose changes. Arbareto also asks when it cannot check all files.
 - In 0.1.8, "Stash and reapply" in a branch switch could use a stash entry that another program just made. Now it uses only its own entry.
-- In 0.1.8, Cancel, Escape, or a change of the form during a check did not always stop the action. Switch with "Discard changes" could then delete your uncommitted work. Now the action does not run.
+- In 0.1.8, Cancel, Escape, or a change of the form during a check did not always stop the action. Switch with "Discard changes" could then delete your uncommitted work. Now the action does not run. A merge tool also no longer starts for a file that you left.
 - In 0.1.8, "Choose ours" and "Choose theirs" could name one file and replace another. This occurred when you selected another file during the check. Now Arbareto replaces only the file that the question names.
+- In 0.1.8, Push, Pull, Merge, and Rebase could act on another branch than the shown one. This occurred when another program switched the branch. Now they run only on the branch that Arbareto shows. The push panel closes after a branch switch.
 - In 0.1.8, a branch or a tag could have a commit ID as its name. An action could then use the wrong commit. This applied to "Check out this commit (detached HEAD)…", Create branch, "Add worktree…", and "Push tag…". Now Arbareto always uses the commit or the tag that you selected.
 - In 0.1.8, some rebases could run hooks of the repository without the trust question. This applied only when Git used the "apply" rebase backend. Now Arbareto asks first.
 - In 0.1.8, a commit template with a relative path could put the text of a private file into the message box. Now it loads only when you select "Start from template".
@@ -78,6 +80,7 @@ A preview release for Windows 11 x64.
 - "Open in merge tool", "Choose ours", and "Choose theirs" now work at once after you approve the trust question.
 - A double click on Stage or Unstage no longer acts on the next file too.
 - "Next hunk" and "Previous hunk" now scroll to each hunk, also in long diffs. In History and in a comparison of commits, they now also work in the word diff.
+- After "Show diff" in "Find in files…", the diff of another file no longer jumps to the line of the match. Back from Blame also keeps your selected file.
 - Escape and Enter of an input method, for example for Japanese, no longer close or submit a form.
 - Escape now closes a panel also when the focus is on a button that is not available.
 - In small windows and with large text, the Commit view keeps its file lists and the message field in view.

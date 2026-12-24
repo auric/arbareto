@@ -48,7 +48,7 @@ These features work on the `main` branch today.
 - In the Commit view, the change lists open a change in your diff tool and open the file. The files of a stash entry open in your diff tool, open, save, and show in Explorer.
 - "File history" (H) shows only the commits that change one file. "Filter file in grid" (F) shows only the commits that change the selected files. "Show all files" (Ctrl+Shift+H) removes the filter.
 - The files of a commit have a "File tree" tab. It shows all files of the commit as a tree and the content of the selected file. "Show in File tree" (T) opens the selected file there.
-- File history, the file filter, and the File tree also work in WSL repositories.
+- File history, the file filter, "Filter options", "Find in files…", and the File tree also work in WSL repositories.
 - "Diff view options" ignore whitespace changes or show all whitespace. They show more or fewer context lines, the entire file, or a word diff. With these options, the hunk and line actions are not available. "Default view" sets the default view again.
 - Compare two commits: "Mark for comparison" on one commit, then "Compare with marked commit" on a second commit. "Compare with working tree" compares a commit with the files on disk. The branch menu has "Compare with current branch".
 - Tags: delete a local tag, push one tag to a remote, and delete a remote tag. Arbareto deletes a remote tag only when it points to the same object as the local tag. The tag menu is in the sidebar and on the tag labels in History.
@@ -128,8 +128,6 @@ Arbareto has applied for free code signing by [SignPath Foundation](https://sign
 - In History, a revert of one file right after Refresh (F5) shows its confirmation after a median of about 0.55 s. The target is 0.5 s. 30 s after a revert of 10,000 files, 35.2 MiB of memory stays in use. The target is 32 MiB.
 - When you start a Git action during a background fetch, Arbareto stops the fetch. Git can then leave a lock file in `.git/refs/remotes`. Fetch and Pull then fail until you delete that file. The failure details name the file. Close other Git programs before you delete it.
 - Rebase, Pull with rebase, and Bisect can replace ignored files without a question. This is the default behavior of Git. Copy the ignored files that you need before you start one of these actions.
-- In WSL repositories, "Filter options" (author, committer, and date) and "Find in files…" are not available yet. Arbareto shows the reason.
-- Settings ▸ Remotes, Bisect, and submodule Add, Remove, Synchronize URL, and Initialize are not yet tested in WSL repositories.
 
 ## Requirements
 

@@ -28,9 +28,10 @@
 
 ## Phase 1: Setup — plan notes, mockup, and user review
 
-- [ ] T001 Append the plan.md D9 notes "Changed by 025 (2026-12-10): …" at the end of the cited requirement lines in `specs/001-desktop-qualification/spec.md` (FR-051), `specs/003-remote-sync/spec.md` (FR-041), `specs/004-workbench-ux/spec.md` (FR-081), and `specs/005-inspection-file-actions/spec.md` (FR-021, FR-048, FR-073). Change no other line.
+- [x] T001 Append the plan.md D9 notes "Changed by 025 (2026-12-10): …" at the end of the cited requirement lines in `specs/001-desktop-qualification/spec.md` (FR-051), `specs/003-remote-sync/spec.md` (FR-041), `specs/004-workbench-ux/spec.md` (FR-081), and `specs/005-inspection-file-actions/spec.md` (FR-021, FR-048, FR-073). Change no other line.
   - Open 2026-12-11: no test covers this task. The four specs hold no "Changed by 025" note.
   - Status (2026-12-20): 0.1.8 shipped 025, and the 001, 003, 004, and 005 specs still hold no "Changed by 025" note. The record batch of 2026-12-20 edits only 022 to 027. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-24: the notes are in 001 FR-051, 003 FR-041, 004 FR-081, and 005 FR-021, FR-048, and FR-073.
 - [x] T002 Build the static HTML mockup for boards M1 to M7 of `specs/025-submodule-add-remove/plan.md` "Mockup boards" through the `arbareto-ux` skill, in local scratch `f025-mockup`. Use only marked sample data and only the plan.md texts. Cover light, dark, forced colors, compact and comfortable density.
   - Open 2026-12-11: needs the mockup work. The test queue does not cover it.
   - Done 2026-12-11 (late batch): the local scratch mockup holds boards M1 to M7 with light, dark, both densities, 225% text, and simulated forced colors. The user approved it (T003).
@@ -68,6 +69,7 @@
 - [ ] T009 Add the names, payloads, reasons, and result shapes to `src/contracts/channel.ts` and `src/contracts/submodules.ts`. Run `bun run export:schemas`, `bun run export:schemas --check`, `bun run typecheck`, and `bun run test:contracts`. Control mutation: drop `submodule-remove` from `WORKBENCH_STARTED_ACTIONS`; T008 turns red. Depends on T008.
   - Open 2026-12-11: control c1 (drop `submodule-remove` from `WORKBENCH_STARTED_ACTIONS`) red in queue run r1. The queue did not run `typecheck`, `export:schemas --check`, or the full `test:contracts`.
   - Status (2026-12-20): 0.1.8 ships the names, payloads, and schemas. The G2 `test:all` at 2c5d2eae ran the contract tests (007 research.md "v0.1.8 pre-tag verification"). Open: T008, and a recorded typecheck and schema check. Target: 0.1.9.
+  - Status 2026-12-24: T008 is ticked. `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). One run of `export:schemas --check` and `typecheck` closes this task.
 - [x] T010 Read 005 contract Δ6 and 005 plan.md D7, then write the tree-mode design into `specs/025-submodule-add-remove/contracts/operations.md` Δ6 and plan.md D7. Write failing tests in `src-tauri/src/schema.rs` (phase and started-action lists), `src-tauri/src/close.rs` (the 5 names), and `src-tauri/src/file_delete.rs` (the tree mode accepts only a folder that the request names below the worktree or below the repository Git folder, with the reviewed identity; it refuses a junction, a path outside, and a changed identity). Depends on T009.
   - Open 2026-12-11: needs the Rust shell. The test queue does not run `cargo test`.
   - Status (2026-12-20): not in 0.1.8. The tree mode serves Remove leftovers (FR-019), which 0.1.8 does not build and hides (plan.md D7). Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -177,9 +179,10 @@
 
 ### Implementation
 
-- [ ] T027 [US2] Implement the `submodule-remove` handler in `src/git-service/submodule-manage.ts` (plan.md D4, research.md R3 and R4). Make T023 to T026 green. Control mutations: (a) drop the `?` record from the local-changes check; T023 turns red; (b) skip the re-check before step 2; T025 turns red.
+- [x] T027 [US2] Implement the `submodule-remove` handler in `src/git-service/submodule-manage.ts` (plan.md D4, research.md R3 and R4). Make T023 to T026 green. Control mutations: (a) drop the `?` record from the local-changes check; T023 turns red; (b) skip the re-check before step 2; T025 turns red.
   - Open 2026-12-11: controls c3 (control a) and c4 (control b) red in queue run r4. T023, T024, and T025 have gaps.
-  - Status (2026-12-20): 0.1.8 ships the Remove handler. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T023, T024, and T025. Target: 0.1.9.
+  - Status (2026-12-20): 0.1.8 ships the Remove handler. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Amended 2026-12-24: T023, T024, and T025 are ticked.
+  - Done 2026-12-24: T023 to T026 are ticked. Controls a and b are red (queue run r4).
 
 ### Frontend (after the T003 gate)
 
@@ -188,9 +191,10 @@
   - Unblocked 2026-12-11 (late batch): T003 is done. Add these cases: `removeStoredStays` shows above the change list; a step with the state "Unknown" gets its copy command; each refusal line shows under its row with the path in its accessible name; the danger group label `dangerGroup`; the `programs` and `folderNotEmpty` refusal lines.
   - Status (2026-12-20): `tests/contracts/submodule-remove-confirm.test.tsx` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The "No DOM test exists" note above is stale. Open: no recorded run of the named control. Target: 0.1.9.
   - Done 2026-12-22: `submodule-remove-confirm.test.tsx` is green. Control of T029: the danger button before Cancel turns "Cancel has the first focus and comes before Remove submodule" red. Each file came back by SHA-256.
-- [ ] T029 [US2] Implement `src/frontend/submodules/SubmoduleConfirm.tsx` (Remove variant) and the row menu items and result lines in `src/frontend/submodules/SubmodulesGroup.tsx` with the `frontend-implementer` agent. Make T028 green. Control mutation: render the confirm button before Cancel in tab order; T028 turns red. Depends on T027, T028.
-  - Open 2026-12-11: waits for T028.
+- [x] T029 [US2] Implement `src/frontend/submodules/SubmoduleConfirm.tsx` (Remove variant) and the row menu items and result lines in `src/frontend/submodules/SubmodulesGroup.tsx` with the `frontend-implementer` agent. Make T028 green. Control mutation: render the confirm button before Cancel in tab order; T028 turns red. Depends on T027, T028.
+  - Amended 2026-12-24: T028 is ticked.
   - Status (2026-12-20): 0.1.8 ships the Remove confirmation and the row items. The G2 `test:all` at 2c5d2eae ran their tests. Open: T027 and T028. Target: 0.1.9.
+  - Done 2026-12-24: T028 is green. Its control (the confirm button before Cancel) is red (T028).
 
 **Checkpoint**: US1 and US2 work.
 
@@ -211,9 +215,10 @@
   - Unblocked 2026-12-11 (late batch): T003 is done. Use board M6 and the approved `remoteConfig` text.
   - Status (2026-12-20): `tests/contracts/submodule-sync-confirm.test.tsx` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The "No DOM test exists" note above is stale. Open: no recorded run of the named control. Target: 0.1.9.
   - Done 2026-12-22: `submodule-sync-confirm.test.tsx` is green. Control: the row note from equal URLs turns "a row whose only difference is the submodule remote" red. Each file came back by SHA-256.
-- [ ] T033 [US3] Implement the Sync variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the repository menu item, and the row item with the `frontend-implementer` agent. Make T032 green. Control mutation: show "No change." when only the remote URL differs; T032 turns red. Depends on T029, T031, T032.
-  - Open 2026-12-11: waits for T032.
+- [x] T033 [US3] Implement the Sync variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the repository menu item, and the row item with the `frontend-implementer` agent. Make T032 green. Control mutation: show "No change." when only the remote URL differs; T032 turns red. Depends on T029, T031, T032.
+  - Amended 2026-12-24: T032 is ticked.
   - Status (2026-12-20): 0.1.8 ships the Sync variant and its menu items. The G2 `test:all` at 2c5d2eae ran their tests. Open: T029, T031, and T032. Target: 0.1.9.
+  - Done 2026-12-24: T032 is green. Its control ("No change." from equal settings URLs) is red (T032).
 
 ---
 
@@ -228,9 +233,10 @@
   - Unblocked 2026-12-11 (late batch): T003 is done. Use board M7 and the approved `activeValue` and `updateMode` texts. Initialize shows no program dialog.
   - Status (2026-12-20): `tests/contracts/submodule-init-confirm.test.tsx` exists, and the G2 `test:all` at 2c5d2eae ran it (007 research.md "v0.1.8 pre-tag verification"). The "No DOM test exists" note above is stale. Open: no recorded run of the named control. Target: 0.1.9.
   - Done 2026-12-22: `submodule-init-confirm.test.tsx` is green. Control: Initialize for an active row turns "an active row has no Initialize" red. Each file came back by SHA-256.
-- [ ] T037 [US4] Implement the Init variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the row item, and the changed texts in `src/frontend/changes/SubmodulePreview.tsx`, `src/frontend/submodules/SubmodulesGroup.tsx`, and `src/frontend/changes/file-actions.ts` with the `frontend-implementer` agent. Make T036 green and keep `tests/contracts/submodule-preview.test.tsx` and `tests/contracts/inspection-delete.test.tsx` green after their text updates. Control mutation: show Initialize on an active row; T036 turns red. Depends on T033, T035, T036.
-  - Open 2026-12-11: waits for T036.
+- [x] T037 [US4] Implement the Init variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the row item, and the changed texts in `src/frontend/changes/SubmodulePreview.tsx`, `src/frontend/submodules/SubmodulesGroup.tsx`, and `src/frontend/changes/file-actions.ts` with the `frontend-implementer` agent. Make T036 green and keep `tests/contracts/submodule-preview.test.tsx` and `tests/contracts/inspection-delete.test.tsx` green after their text updates. Control mutation: show Initialize on an active row; T036 turns red. Depends on T033, T035, T036.
+  - Amended 2026-12-24: T036 is ticked.
   - Status (2026-12-20): 0.1.8 ships the Init variant and the changed texts. The G2 `test:all` at 2c5d2eae ran their tests. Open: T033 and T036. Target: 0.1.9.
+  - Done 2026-12-24: T036 is green. Its control (Initialize on an active row) is red (T036). `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). That run holds the two other named files.
 
 ---
 
@@ -272,6 +278,7 @@
 - [ ] T043 Run `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, the 025 `tests/git` files, and `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Record counts.
   - Open 2026-12-11: the queue ran the 025 `tests/git` files and two contract files only. It did not run `typecheck`, `export:schemas --check`, the full `test:contracts`, or `cargo test`.
   - Status (2026-12-20): the 0.1.8 release record names the G2 `test:all` at 2c5d2eae and the Linux `cargo check` (007 research.md "v0.1.8 pre-tag verification"). It names no typecheck, no schema check, and no `cargo test` count for this feature. Target: 0.1.9.
+  - Status 2026-12-24: `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). `cargo test --locked` is green on 463e877d (922 pass, 0 fail, 2026-12-24). The parallel Git files, with the 025 files, are green on d8d823dd (3,763 pass, 0 fail). One run of `typecheck` and `export:schemas --check` closes this task.
 - [x] T044 Add the user-visible CHANGELOG lines for Add, Synchronize, Initialize, and Remove (one version section, set at release time) and the README feature bullet.
   - Open 2026-12-11: the version section is set at release time.
   - Done (0.1.8, 2026-12-20): `CHANGELOG.md` section [0.1.8] has the Add, Remove, and Synchronize entries, with Initialize, and `README.md` "Features" has the Submodules bullet. "Remove leftovers…" (FR-019) has no entry, because 0.1.8 does not ship it.
@@ -307,6 +314,7 @@ Source: the post-release review 2026-12-20 (research.md "Post-release review 202
   - Done (2026-12-22, commit 86b85a79): a refusal with a field gives the focus to that field. A refusal with no field goes to a live region. The DOM case is green, and its control is red.
 - [x] T054 FR-003. Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-B.md)): `run` in `src/frontend/submodules/manage.tsx:101-102` calls `setLines([line])` without a repository check, and `ParentButton` (`Workbench.tsx:3071`) has no busy gate. If the service allows `openRecentRepository` during a run, the outcome line of a submodule shows in the group of the parent. Probe it first. Smallest fix if it holds: skip `setLines` when `target()?.repositoryId !== t.repositoryId`. Target: 0.1.9.
   - Done 2026-12-22: the service refuses another repository with `BUSY`, but a linked worktree opens during a run. The line and the Add panel now stay with their own repository. Controls red: each repository check removed.
+- [ ] T055 FR-063. Ask the user to approve the texts of plan.md "Texts" that wait. Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
 
 ---
 

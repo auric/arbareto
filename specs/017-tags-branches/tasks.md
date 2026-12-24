@@ -60,7 +60,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
 - [ ] T010 Add the tag menu shell in src/frontend/tags/TagMenu.tsx with G1 to G4 and the Del key on a focused tag row in src/frontend/refs/ReferencesSidebar.tsx and on a History tag label. Depends on T002.
   - Update 2026-12-14 (user decision): G4 is unavailable with G4b for a tag name that is not valid UTF-8 (spec FR-002). `tests/contracts/tag-menu.test.tsx` checks G4 unavailable with G4b for such a name and available for a valid name. Control: G4 reason set to `null` in TagMenu.tsx turns the test red.
   - Open 2026-12-11: frontend work is not built. It needs T002.
-  - Status 2026-12-20: the "not built" line is stale. Commit 0fa2582e built `src/frontend/tags/TagMenu.tsx`, and 0.1.8 ships it (CHANGELOG.md 0.1.8). Not ticked: no recorded check of the History tag label Del key. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-20: the "not built" line is stale. Commit 0fa2582e built `src/frontend/tags/TagMenu.tsx`, and 0.1.8 ships it (CHANGELOG.md 0.1.8). Not ticked: a History tag label opens no tag menu, and the Del key does nothing there. `hasMenu` in `src/frontend/history/HistoryList.tsx` accepts only `branch` and `remote` labels. FR-001 needs this code. A developer builds it now (2026-12-24). Target: 0.1.9 (orchestrator default 2026-12-20).
   - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
   - Note 2026-12-11 (late batch): the menu also uses G4a as its accessible name and G56 as the reason while another Git action runs (plan.md D12). G56 waits for the open text choice (research.md "Mockup review (T002)").
   - Note 2026-12-11 (user decision): G56 is `RUNNING_REASON` (plan.md D12). The text choice is closed.
@@ -245,15 +245,17 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Open 2026-12-11: needs a packaged build.
   - Decided 2026-12-11: the user approved the budgets SC-008a to SC-008f as stated (PQ-5). The packaged build is still needed.
   - Status 2026-12-20: `tests/windows/tags-branches-perf.test.ts` does not exist. SC-008a to SC-008d and SC-008f are not verified in 0.1.8 (research.md "Post-release records"). All of T046 moves to 0.1.9. Target: 0.1.9 (user decision 2026-12-20).
-- [ ] T047 Add the dated notes of plan D14 to specs/010-commit-menu/spec.md, specs/010-commit-menu/plan.md, specs/004-workbench-ux/spec.md, specs/001-desktop-qualification/spec.md, and specs/002-full-history/spec.md.
+- [x] T047 Add the dated notes of plan D14 to specs/010-commit-menu/spec.md, specs/010-commit-menu/plan.md, specs/004-workbench-ux/spec.md, specs/001-desktop-qualification/spec.md, and specs/002-full-history/spec.md.
   - Open 2026-12-11: the notes in the earlier specs are not written.
   - Status 2026-12-20: 017 stories 1 to 5 shipped in 0.1.8, and the notes are still not written. They go into specs outside 017, so the 2026-12-20 record batch did not write them. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-24: the notes are in 010 spec.md and plan.md, 004 FR-014, 001 FR-057, and 002 "Scope Boundaries". 010 FR-060 and FR-062 have their notes since 2026-12-22.
 - [x] T048 Add the user-visible items to README.md "Features" and to the changelog of the next version.
   - (closed) Open 2026-12-11: README.md and the changelog are not changed.
   - Done 2026-12-20 (record): CHANGELOG.md 0.1.8 lines 17 to 20 and README.md lines 53 and 54 list stories 1 to 5 (post-release analyze, local scratch analyze-0118/017-tags-branches.md, M7). US6 items go in with the 0.1.9 UI.
 - [ ] T049 Run the README "Development" typecheck, schema check, and groups test. Record the results.
   - Open 2026-12-11: the queue does not run the typecheck, the schema check, or the groups test.
   - Status 2026-12-20: the 0.1.8 release gate ran `test:all` (G2), which holds the groups test. No record names a typecheck or a schema check run for this task. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24) and holds `groups.test.ts`. One run of `bun run typecheck` and `bun run export:schemas --check` closes this task.
 - [ ] T050 Dispatch `reviewer` for the batch, with explicit safety scrutiny of the delete and push actions (constitution Delivery Gates).
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 with safety scrutiny of the delete and push actions ran (research.md "Post-release records"; report in local scratch review-0118/017-022.md). Its reviewed-file list does not name these shipped 017 files: `src/frontend/tags/TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, `src/frontend/branches/UpstreamPanel.tsx`, the shell entries of 2d116045 and af2dd3bc (`schema.rs`, `close.rs`, `dialogs.rs`), and the test bodies. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -275,6 +277,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Done 2026-12-22: (1) the filter field has `aria-activedescendant`, and `ids.keys` is gone. Control: no `aria-activedescendant` turns the T057 case of `upstream-panel.test.tsx` red. (2) The comment in `BranchActions.tsx` names X1 and G20 in the plan D1 order. The unchanged DOM files are green on c653c7b0 (19 files, 522 pass, 0 fail). Each file came back by SHA-256.
 - [x] T058 [US5] Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-B.md)): `selected` in `src/frontend/branches/UpstreamPanel.tsx:87` can name a remote-tracking ref that a newer `readBranches` dropped. Set upstream then targets a row that the list does not show. The service review refuses an absent ref, so the review expects no wrong write. Prove or refute it with a DOM test that drops the selected ref. Spec: FR-040, FR-041. Target: 0.1.9.
   - Done 2026-12-22: a dropped pick selects no row, and Set upstream is unavailable with G55a. Control: a fallback to the current upstream or the first row turns the T058 case of `upstream-panel.test.tsx` red. The unchanged DOM files are green on c653c7b0 (19 files, 522 pass, 0 fail). Each file came back by SHA-256.
+- [ ] T059 Ask the user to approve the texts of plan.md D12 that wait (G49, G60 to G85). Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
 
 ## Dependencies and order
 

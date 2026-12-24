@@ -44,7 +44,7 @@ Four facts drive the design (research R2 to R4):
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28", before research and again after Phase 1.
+Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28", before research and again after Phase 1. Version 4.2.1 is in force since 2026-12-14. This check is not repeated yet.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
@@ -52,7 +52,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | II. TypeScript/Bun | The search, the parser, the probe, and the UI are TypeScript. Rust adds two thin command wrappers (D6). | Pass |
 | III. Validated boundaries | Two new read operations with zod schemas (contract Δ1, Δ2). The service validates the scope, the text, and the flags before any Git process. Each read has a bound, a deadline, and Cancel. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own `git grep -z -n --column -I` in real disposable repositories (D8). | Pass |
-| V. Untrusted repositories | Fixed flags override color, submodule recursion, textconv, and pattern type (research R2). The commit search reads raw blobs. The working-tree search ran a `core.fsmonitor` canary (research R2), so it needs the trust approval of the `reads` class first (`src/git-service/trust.ts`). Paths and lines show as plain text. Stderr shows as plain text without classification. | Not verified (v0.1.8). Note (2026-12-20): 0.1.8 breaks FR-028. The 018 command log keeps the grep argv with the search text, and Save as writes it to a file (T047, 0.1.9 first item). README.md "Known issues" records it (added 2026-12-20). Target: 0.1.9 (orchestrator default 2026-12-20). |
+| V. Untrusted repositories | Fixed flags override color, submodule recursion, textconv, and pattern type (research R2). The commit search reads raw blobs. The working-tree search ran a `core.fsmonitor` canary (research R2), so it needs the trust approval of the `reads` class first (`src/git-service/trust.ts`). Paths and lines show as plain text. Stderr shows as plain text without classification. | Not verified (v0.1.8). Note (2026-12-20): 0.1.8 breaks FR-028. The 018 command log keeps the grep argv with the search text, and Save as writes it to a file (T047). README.md "Known issues" records it (added 2026-12-20). Amended 2026-12-24: T047 fixed this on the trunk for 0.1.9. |
 | VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). WSL tests on `Ubuntu-26.04` (WP7). Ctrl+Shift+F acts only on a non-editable focus: T035 records the CDP evidence of constitution VI, and T037 checks it. The text field is editable: T036 keeps the full IME evidence for Enter. Note (2026-12-20): 0.1.8 refuses WSL repositories with `WSL_UNSUPPORTED` (user decision 2026-12-16), so the WP7 WSL tests (T040, T043) move to 0.1.9. The IME evidence of T035 and T036 is waived for 0.1.8 (user decision 2026-12-16). | Not verified (v0.1.8): open T035 to T037, T040, T043. Target: 0.1.9 |
 | VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 are approved by the user 2026-12-11 (T005), before any measurement. Note (2026-12-20): no B1 to B7 measurement ran, and fixture T100K is not built (T017, T038, T039 open). | Not verified (v0.1.8): open T038, T039. Target: 0.1.9 (user decision 2026-12-20) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
@@ -90,7 +90,7 @@ src/frontend/history/SearchView.tsx  # search view (new)
 src/frontend/state/file-search.ts  # renderer state (new)
 src/frontend/keyboard/shortcuts.ts # Ctrl+Shift+F, B, D in the results scope
 src-tauri/src/                     # two command wrappers
-tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/windows/file-search-packaged.test.ts, tests/wsl/file-search.test.ts
+tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/windows/file-search-packaged.test.ts, tests/wsl/file-search-wsl.test.ts
 ```
 
 ## Design

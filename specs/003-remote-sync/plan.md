@@ -259,6 +259,7 @@ Each phase writes its tests first. P0.2 and P0.3 are the riskiest proofs and run
 - Continue:
   - merging: `commit --quiet`. With `GIT_EDITOR=:`, Git takes `MERGE_MSG` and strips the comment lines (research R4).
   - rebasing: `rebase --continue`.
+  - Note (2026-12-24, feature 023, from 0.1.9): Continue and Skip of an Arbareto interactive rebase use the `rebase` environment policy, not `GIT_EDITOR=:`. A rebase that another tool started keeps this decision (023 plan.md D8).
   - The review and `sync` require a fresh index with no unmerged entry. Otherwise the code is `CONFLICTED` with the count.
 - Editor: Continue never opens an editor. The `integrate` policy sets `GIT_EDITOR=:` in the process environment (contract Δ7, `git-environment.json`; the WSL wrapper exports it, Δ11). git-var(1) documents the order `GIT_EDITOR`, then `core.editor`, then `VISUAL`, then `EDITOR`, so the user's `core.editor` does not apply. editor.c `launch_specified_editor` starts no program for the editor `:` and keeps the prepared message file. So `commit` and `rebase --continue` take the message that Git prepared, with Git's own cleanup (research R4, R16 f, R18). No configuration changes.
 - Skip: `rebase --skip`, only while rebasing. Skip opens a confirmation before the start. The confirmation names the commit of `REBASE_HEAD`, which gitrevisions(7) defines as the commit at which the rebase stopped. It states that Git discards the index and working-file changes of that step. Cancel has the initial focus. Without `REBASE_HEAD`, Skip gives reason `no-skip-commit`.

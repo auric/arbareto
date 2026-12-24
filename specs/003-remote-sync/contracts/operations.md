@@ -65,7 +65,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 - Pull and integrate bind `modeConfig`: the last values of `pull.ff`, `pull.rebase`, `branch.<branch>.rebase`, and `merge.ff` (data-model §2). `sync` step 2 compares them, so a changed value gives `STALE_REVIEW`.
 - Abort, continue, and skip (plan.md D7): state `unknown` gives `unknown-operation`, `normal` and `conflicted` give `no-operation`, and skip during a merge gives `not-rebasing`. Every rebase stop allows all three actions. builtin/rebase.c `init_basic_state` writes `rebase-merge/interactive` for every merge-backend rebase, so the review reads no such file. Continue and Skip of a rebase take read 9 first: a todo `exec` line, an unreadable todo, or a todo above the bound gives `rebase-exec` with the terminal remedy. Abort takes no read 9.
 - Refusals, before any token: `SYNC_UNAVAILABLE` with a Δ9 reason, `OPERATION_IN_PROGRESS` (never for `fetch` and `fetch-all`, which stay allowed during a merge or a rebase in progress; `pull`, `integrate`, `push`, and `force-push` refuse with it), `CONFLICTED` with the count, `TRUST_REQUIRED`, `TRUST_CHANGED`, or `INVALID_REQUEST` for a renderer name that fails its check.
-- Result: `{action, plan, syncReviewToken}`. `plan` holds the data-model §2 fields for display: `remotes`, `upstream`, `destination` with the redacted URL and `upstreamRebase`, `lease` with its `commits`, the payload `mode`, `operationState` (`merging` or `rebasing`), and `skippedCommit`.
+- Result: `{action, plan, syncReviewToken}`. `plan` holds the data-model §2 fields for display: `remotes`, `upstream`, `destination` with the redacted URL and `upstreamRebase`, `lease` with its `commits`, the payload `mode`, `operationState` (`merging` or `rebasing`), `skippedCommit`, `ignoredReplaced`, and `laterUnchecked`.
 - For `push` without a destination, `plan.needsDestination` lists the remotes, and no token goes out. Its `upstreamRebase` is true when Set upstream also writes `branch.<branch>.rebase`, so the panel names that key (FR-016).
 
 ### `sync`
@@ -97,7 +97,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
     - fast-forward: `merge --ff-only --no-autostash <upstream ref>` [`integrate`]. Amended (2026-12-22): this step and the merge step pass `--no-overwrite-ignore` when the plan holds neither `ignoredReplaced` nor `laterUnchecked`;
     - merge: `merge --no-edit --no-autostash [--ff | --no-ff] [--no-log -m <message>] <upstream ref>` [`integrate`]. For a `refs/remotes/` upstream, a read first runs `--no-optional-locks fmt-merge-msg` with stdin `<U>\t\tremote-tracking branch '<short name>' of .` and LF (feature 004 plan.md D5, 004 research F12). `<short name>` is the upstream without `refs/remotes/`. Its exact UTF-8 output is `<message>`. Another upstream form gets no `-m`;
     - rebase: `rebase --no-autostash --fork-point [--rebase-merges] <upstream ref>` [`integrate`].
-  - abort: `merge --abort` or `rebase --abort` [`integrate`].
+  - abort: `-c submodule.recurse=false merge --abort`, or `rebase --abort` [`integrate`].
   - continue: `commit --quiet` (merging) or `rebase --continue` (rebasing) [`integrate`]. The `integrate` policy sets `GIT_EDITOR=:` (Δ7), which git-var(1) prefers over `core.editor`, and editor.c `launch_specified_editor` starts no program for `:`. So Continue opens no editor and keeps the message that Git prepared (plan.md D7).
   - skip: `rebase --skip` [`integrate`].
   - Reconciliation after a killed integrate process also reads `rev-parse --path-format=absolute --git-path index.lock` and the OS fact of that path. A lock that the killed Git left means a partial working-file write, so the outcome has effects.
@@ -274,7 +274,7 @@ Reused: `REPOSITORY_UNAVAILABLE` (`clone` steps 2 and 5), `OPERATION_IN_PROGRESS
 
 ## Δ12 Submodules (001 §12)
 
-- No `sync` or `clone` step starts Git inside a submodule. Fetch and push pass `--no-recurse-submodules`. Clone passes `--no-recurse-submodules`. `merge` and `rebase` do not honor `submodule.recurse` (P0.2 h).
+- No `sync` or `clone` step starts Git inside a submodule. Fetch and push pass `--no-recurse-submodules`. Clone passes `--no-recurse-submodules`. `merge` and `rebase` do not honor `submodule.recurse` (P0.2 h). `merge --abort` does, so it runs with `-c submodule.recurse=false` (017 contract).
 - Update submodules stays the only submodule network action.
 
 ## Contract gaps

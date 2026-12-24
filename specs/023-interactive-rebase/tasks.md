@@ -58,7 +58,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T002, T003, T004, T005, T006, T007, T
 Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061 is a first item. Added 2026-12-22: T064 (Phase 15).
 
 - The whole feature moves. These tasks stay open. 0.1.8 does not ship interactive rebase.
-- The native runner refuses `rebasePlan` (T056 with T012, T013). No editor exists (T015, T020). The Integrate panel keeps its "Interactive" option with the reason "Not in this version".
+- The native runner refuses `rebasePlan` (T056 with T012, T013). No editor exists (T015, T020). The Integrate panel keeps its "Interactive" option with the reason "Not in this version". Amended (2026-12-24): the trunk holds the editor, the shell parts, the FR-003 reason, and the WSL route. The Rebase panel shows the FR-003 reason. T043 and T044 are still open.
 - Note (2026-12-20): the 0.1.8 tree holds T001 (probes), T028 (D10 staging at an Edit stop, service only), T057 (`read_rebase_range` in the shell), and T059 (own Continue and Skip outcomes). The 0.1.8 service allows staging at an Edit stop (T028). The 0.1.8 renderer blocks staging in every rebasing state (`src/frontend/changes/HunkControls.tsx:54-57`), so users cannot reach it until 0.1.9. Also in the 0.1.8 tree: 06f91ca7 (contracts, the run-plan service, `readRebaseRange`, the autosquash port) and the T027 part of 73592107 (`rebase-state.ts`, the `sync-review.ts` D9 plan-marker read). Users cannot start the run-plan service in 0.1.8. One 06f91ca7 part is reachable: the FR-044 Continue pre-check runs for every rebase (follow-up review F 2026-12-20, must-fix T061).
 
 ---

@@ -6,7 +6,7 @@
 
 **Created**: 2026-10-16
 
-**Status**: Draft
+**Status**: Released in v0.1.0 (CHANGELOG.md 0.1.0) and kept in later releases. Packaged qualification (tasks.md batch 7) stays open.
 
 **Input**: User description: "Workbench UX after Git Extensions, but better. A branch button with search, double-click checkout with a confirmation, and a choice for local changes. A branch context menu with merge and rebase panels. A large commit workspace with untracked handling, visible stage buttons, hunk and line staging, multi-select, and a 72-column guide. Worktrees, a Git settings view by scope, a calmer trust prompt, and a one-click submodule update. Spell check of the commit message later."
 

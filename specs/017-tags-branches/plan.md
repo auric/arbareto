@@ -8,7 +8,7 @@
 
 **Code base**: `014-file-history-tree` `c669d6df` (main v0.1.6 with 013, 014 in progress, and 015). Line references cite `c669d6df`. Note 2026-12-20: these line references are historical; tasks.md names the shipped files.
 
-**Mockup**: not yet built. Boards B1 to B4 (D13) wait for the batched user review. Every UI task waits for that approval.
+**Mockup**: boards B1 to B4 (D13) are approved (2026-12-11, late batch).
 
 ## Summary
 
@@ -44,7 +44,7 @@ Four facts drive the design:
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md` version 4.1.0, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28".
+Checked against principles I to IX of `.specify/memory/constitution.md` version 4.1.0, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28". Version 4.2.1 is in force since 2026-12-14. This check is not repeated yet.
 
 | Principle | How the design meets it | Status |
 |---|---|---|

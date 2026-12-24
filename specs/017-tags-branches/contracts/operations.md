@@ -26,7 +26,7 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 
 - Payload: `{ action: "cherry-pick", commits: ObjectId[1..101], mainline: 1..64 | null, recordOrigin: boolean }`. `commits` holds no duplicates. `mainline` non-null requires `commits.length === 1`.
 - The schema bound is `PICK_COMMITS` + 1. The review refuses more than `PICK_COMMITS` commits with `WORKBENCH_UNAVAILABLE` `limit` (research.md D-1).
-- Plan: `{ commits, parents, mainline, branch }`. `parents` is empty for two or more commits (research.md D-2).
+- Plan: `{ commits, parents, mainline, branch, ignoredReplaced?, laterUnchecked? }`. `parents` is empty for two or more commits (research.md D-2).
 - Step: `[L, "cherry-pick", ...(recordOrigin ? ["-x"] : []), ...(mainline ? ["-m", n] : []), ...commits]`.
 - `revert-commit` stays single-commit and gains no `-x`.
 - Amended (2026-12-22, 017 T035 to T038): No commit of the list comes after its descendant. The review refuses this order with `INVALID_REQUEST`. One `rev-list --topo-order --parents <commits> --not HEAD` read decides it, so the process count does not grow with the selection or its gaps. A listing above `STATUS_LISTING_BYTES` (32 MiB, about 390,000 commits that the selection reaches and HEAD does not) gives `limit`, also for 100 or fewer commits.
@@ -35,7 +35,7 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 ## Δ4 Conflict actions
 
 - `skip` accepts `cherry-picking` with the sequencer marker. Step `[L, "cherry-pick", "--skip"]`. The plan names `skippedCommit` from `CHERRY_PICK_HEAD` (research.md D-4).
-- `skip` and `abort` during `cherry-picking` bind the index fingerprint and the file facts of each path that `diff-files --name-only -z` lists. A change after the review gives `STALE_REVIEW` (research.md D-6).
+- `skip` and `abort` in every accepted state bind the index fingerprint and the file facts of each path that `diff-files --name-only -z` lists. A change after the review gives `STALE_REVIEW` (research.md D-6).
 - Amended (2026-12-22, 017 T035 to T038): `skip` and `abort` in every accepted state (`cherry-picking`, `reverting`, `rebasing`, `merging`) bind the index fingerprint and these file facts. They also bind `discards`.
 - Amended (2026-12-22, 017 T035 to T038): `discards: { count, paths }` names the tracked paths with local changes that the action discards. `paths` holds at most `IN_THE_WAY_PATHS`. The field is absent without such a path.
 - Amended (2026-12-22, 017 T035 to T038): Each staged path counts, except Git's own work. The resolution of a conflict is the user's work, so it counts. For a rebase, each path with an unstaged change counts too, because a rebase resets hard.

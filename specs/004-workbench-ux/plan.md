@@ -20,7 +20,7 @@ Six facts drive the design (research R2 to R15):
 
 ## Technical Context
 
-**Language/Version**: The 001 to 003 versions stay: TypeScript `7.0.2`, Bun `1.4.4` (exact), Rust/Cargo `1.98.0`.
+**Language/Version**: The 001 to 003 versions stay: TypeScript `7.0.2`, Bun `1.5.0` (exact, the 001 pin), Rust/Cargo `1.98.0`.
 
 **Primary Dependencies**: No new runtime dependency for P1 and P2. React `19.3.0`, `@base-ui/react` `^1.8.0`, `@tanstack/react-virtual` `^3.14.13`, `@pierre/diffs` `^1.5.1` (its `enableLineSelection` and `controlledSelection` options), and Tauri `2.12.0` as installed. P3 spell check, moved to a later feature, adds `nspell` and `dictionary-en` after the D17 license and bundle check.
 
@@ -109,7 +109,7 @@ tests/
 │                           #      line-stage.test.ts, ignore.test.ts, worktrees.test.ts, git-settings.test.ts,
 │                           #      trust-v2.test.ts, submodule-scope.test.ts
 ├── windows/                # new: native-facts.test.ts, workbench-packaged.test.ts, workbench-perf.test.ts
-├── wsl/                    # new: workbench-wsl.test.ts
+├── wsl/                    # new: workbench-wsl-{facts,branches,staging,settings}.test.ts
 ├── contracts/              # new: workbench-*.test.ts(x), shortcuts-004.test.ts
 └── vectors/
 ```
@@ -134,7 +134,7 @@ tests/
 | P6 Service P2 | new `worktrees.ts`, `git-settings.ts`, `resolve.ts`; `submodule-review.ts`, `submodule-update.ts`, `trust.ts` (version 2), `session.ts`, `commit-review.ts` and `commit.ts` (amend) | US5, US6, US7 service part, US8, US9, US11. | SC-008, SC-009, SC-010, SC-011, SC-015, SC-016. | Trust record migration (O-5). |
 | P7 Trust shell | `src-tauri/src/{dialogs,settings,service}.rs`, `src/contracts/channel.ts` | The task dialog with main instruction, content, collapsed details, and Not now as default. The record version 2. The run confirmation text. | Cargo tests for the dialog model, the button IDs, the record round trip. N1 packaged check. | Local only. |
 | P8 Frontend P2 | new `worktrees/*`, `settings/git/*`, `resolve/*`, `trust/TrustChip.tsx`; `submodules/*`, `commit/*` (amend), `app/Workbench.tsx` (mount points only) | Worktree button and panels, Settings view, trust chip and inline reasons, Submodules group, resolve view, Amend last commit. | Component tests per FR. | The 003 settings dialog moves into the Settings view (O-7). |
-| P9 Qualification | `tests/windows/{workbench-packaged,workbench-perf}.test.ts`, `tests/wsl/workbench-wsl.test.ts` | None (tests). | SC-003, SC-007 (cold and warm, CPU, process-tree memory), SC-010 prompt counts, SC-014 keyboard and contrast, N1 to N6 in the package, WSL rows. | The open 001 measurement tools (001 T165, T180, T240, T242, T244). |
+| P9 Qualification | `tests/windows/{workbench-packaged,workbench-perf}.test.ts`, `tests/wsl/workbench-wsl-{facts,branches,staging,settings}.test.ts` | None (tests). | SC-003, SC-007 (cold and warm, CPU, process-tree memory), SC-010 prompt counts, SC-014 keyboard and contrast, N1 to N6 in the package, WSL rows. | The open 001 measurement tools (001 T165, T180, T240, T242, T244). |
 | P11 Submodules tree and marks (2026-11-03, before v0.1.0) | `src/git-service/{submodule-review,commands}.ts`, `src/contracts/{submodules,operations,envelope,limits}.ts`, new `src/frontend/submodules/submodule-tree.ts`, `src/frontend/submodules/SubmodulesGroup.tsx`, `src/frontend/state/tracking.ts`, `src/frontend/app/Workbench.tsx` (one prop), new `tests/windows/submodule-tree-fixture.ts` and `tests/windows/submodule-tree-packaged.test.ts` | US12: depth-first rows, the folder tree, the branch marks (D20). | SC-018, SC-019; marks against `git status --porcelain=v2 --branch` headers; the ported order test. | A test that asserts the old breadth-first order. Fix the assertion and name it. |
 | P10 Spell check (moved to a later feature) | new `src/frontend/commit/spelling.ts`, `package.json`, `bun.lock`, notices | US10. | SC-012 with the fixture message; no network request during the session (the 003 no-network harness). | Dictionary bundle size and license (D17). |
 
@@ -801,7 +801,7 @@ User stories by priority: P1 is US1 to US4 (batches 2 and 3). P2 is US5 to US9 a
 | WP25 | frontend-implementer | new `src/frontend/resolve/*`, tests | P8: US9 |
 | WP29 | frontend-implementer | `src/frontend/commit/*` (Amend last commit), `tests/contracts/workbench-amend.test.tsx` | P8: US11. After WP14 and WP20. |
 | WP26 | frontend-implementer | new `src/frontend/commit/spelling.ts`, `package.json`, `bun.lock`, the notices inventory, tests | P10: US10. Moved to a later feature (2026-10-19). |
-| WP27 | implementer; runs by scout, alone | `tests/wsl/workbench-wsl.test.ts` | P9 WSL |
+| WP27 | implementer; runs by scout, alone | `tests/wsl/workbench-wsl-{facts,branches,staging,settings}.test.ts` | P9 WSL |
 | WP28 | implementer; runs by scout | `tests/windows/{workbench-packaged,workbench-perf}.test.ts` | P9 packaged |
 | WP30 | implementer-xhigh | `src/git-service/{submodule-review,commands}.ts`, `src/contracts/{submodules,operations,envelope,limits}.ts`, `tests/git/submodule-review.test.ts` and any submodule test that asserted the old order, `tests/git/fixtures.ts` or `tests/git/submodule-harness.ts`, `tests/contracts/{submodules,git-commands}.test.ts`, `tests/wsl/submodules.test.ts` | P11 service, contract, and WSL (T136 to T141). The WSL case runs alone. |
 | WP31 | frontend-implementer (loads arbareto-ux, vercel-react-best-practices, web-design-guidelines) | new `src/frontend/submodules/submodule-tree.ts`, `src/frontend/submodules/SubmodulesGroup.tsx`, `src/frontend/state/tracking.ts`, `src/frontend/app/Workbench.tsx` (one prop), `tests/contracts/workbench-submodules.test.tsx`, the review fakes of other `tests/contracts` files that feed the group | P11 tree and group (T142, T143). After WP30. |

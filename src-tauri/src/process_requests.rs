@@ -9653,10 +9653,6 @@ pub(crate) mod tests {
                     process: None,
                 };
             };
-            self.commands
-                .lock()
-                .expect("commands")
-                .push(command.clone());
             let arguments = crate::jobs::tests::child_arguments(&["sleep", "60000"]);
             let environment: Vec<(OsString, OsString)> = std::env::vars_os().collect();
             let directory = std::env::temp_dir();
@@ -9668,10 +9664,19 @@ pub(crate) mod tests {
                 wsl: false,
                 input: Input::Closed,
             };
-            let spawned = jobs
-                .with_job(&self.operation, |job| spawn(&request, job))
-                .expect("operation Job")
-                .expect("sleeping child");
+            // As in `OperationHost`, a Job that closes during the start gives no output.
+            let Ok(Ok(spawned)) = jobs.with_job(&self.operation, |job| spawn(&request, job)) else {
+                return wsl::Ended {
+                    output: None,
+                    deadline: false,
+                    process: None,
+                };
+            };
+            // A test closes the Job after it sees this record, so the record needs a running child.
+            self.commands
+                .lock()
+                .expect("commands")
+                .push(command.clone());
             wsl::collect(spawned, cap, deadline, Some(stop))
         }
     }

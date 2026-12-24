@@ -5,23 +5,27 @@
 // Plan.md D10, data-model §2 and §8, and spec FR-049 to FR-057. Git's own refusal stays the second guard of each step.
 
 import { IdentityReply } from "../contracts/channel";
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, IDENTITY_PATHS, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, IDENTITY_PATHS, REBASE_STATE_LINE_BYTES, REF_LISTING_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import { deleteSteps, nameRefusal, newName } from "./branch-ops";
-import { isObjectId, isRefName, type ObjectFormat } from "./commands";
-import { RunnerRefusal, stepUnits, type EnvironmentPolicy, type GitRunner, type ProcessContext, type SyncRunner } from "./git-runner";
-import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
+import { inWorktree, isObjectId, isRefName, markerPathArgs, type ObjectFormat } from "./commands";
+import { createCollector, RunnerRefusal, stepUnits, type EnvironmentPolicy, type GitRunner, type ProcessContext, type SyncRunner } from "./git-runner";
+import { settled, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
 import { NO_FILE, sameIdentity, type PhysicalIdentity } from "./identity";
 import { contextOf, latin1, strictUtf8 } from "./read-steps";
+import { readBounded } from "./rebase-state";
 import { deleteFacts, heldElsewhere, readWorktrees, refTarget, unavailable, type DeleteFacts, type Refused } from "./ref-facts";
 import type { Workspace } from "./registration";
+import type { OperationState } from "./snapshot";
+import { bisectFactOf, stateOf } from "./status";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
+import { parseRevListCount } from "./sync-parsers";
 import { copyRefs, dropRef, readOut, refKey, type RefListing } from "./sync-review";
 import { refCommit } from "./switch";
-import { worktreeAddExistingArgs, worktreeAddNewArgs, worktreeAddTrackArgs, worktreeIndexArgs, worktreeLayoutArgs, worktreePruneArgs, worktreeRemoveArgs, worktreeStatusArgs } from "./workbench-commands";
+import { mergeAutostashArgs, onlyTheseCountArgs, ownRefsArgs, worktreeAddExistingArgs, worktreeAddNewArgs, worktreeAddTrackArgs, worktreeIndexArgs, worktreeLayoutArgs, worktreePruneArgs, worktreeRemoveArgs, worktreeStatusArgs } from "./workbench-commands";
 import { parseWorktreeStatus, trackingRemotes, type WorktreeRecord } from "./workbench-parsers";
-import { conclude, killed, registerWorkbenchAction, type PayloadOf, type StepEnd, type WorkbenchRun } from "./workbench-review";
+import { conclude, killed, registerWorkbenchAction, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
 
 const HEADS = "refs/heads/";
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -238,6 +242,14 @@ interface RemoveBound {
   // Plan.md O-20: the class flag and the fingerprint of the listing of that worktree.
   trust: { required: boolean; fingerprint: string };
   submodules: boolean;
+  own: OwnFacts;
+}
+
+// Spec FR-054: what the removal deletes with the administration folder. The plan leaves out a fact that names nothing.
+interface OwnFacts {
+  // The object IDs that only facts of that worktree name, in read order.
+  tips: string[];
+  plan: { ownCommits?: number; operation?: Exclude<OperationState, "normal">; bisect?: "active" | "unknown" };
 }
 
 // Plan.md O-20 and D12 "Other worktrees": Git runs the clean filter and `core.fsmonitor` of that worktree for `-C <path> status` and `worktree remove`
@@ -382,6 +394,72 @@ async function statusOf(ctx: ObserveContext, args: string[]): Promise<Fact<{ tra
   return counts === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: { ...counts, digest: sha256(read.value) } };
 }
 
+// Object IDs, one line each. Null: another form.
+function oidLines(bytes: Uint8Array, objectFormat: ObjectFormat): string[] | null {
+  const lines = latin1(bytes).split("\n");
+  return lines.pop() === "" && lines.every((line) => isObjectId(line, objectFormat)) ? lines : null;
+}
+
+// Spec FR-054: `worktree remove` deletes the HEAD of that worktree with its reflog, its own refs, and the state of a stopped operation.
+// `git rebase` and `git bisect` keep the start commit in `orig-head` and `BISECT_START`, and an autostash is a commit too.
+async function ownFacts(ctx: WorkbenchContext, record: WorktreeRecord, others: readonly WorktreeRecord[]): Promise<Fact<OwnFacts> | Refused> {
+  const { objectFormat } = ctx.workspace;
+  // Data-model §8: Git names no commit for this HEAD.
+  if (record.headUnresolved) return unavailable("head-unresolved", { worktree: record.path });
+  const marks = await settled(ctx.signal, ctx.reader.worktreeMarkers(ctx, record.path));
+  if (marks === "canceled" || marks === "deadline") return { stop: marks };
+  if ("stop" in marks || "code" in marks) return marks;
+  if ("refused" in marks) return { code: marks.refused };
+  const { present, bisect, paths } = marks;
+  if (paths === null || bisect.paths === null || Object.values(present).includes(null)) return { code: "GIT_FAILED" };
+  const tips = record.detached && record.head !== null ? [record.head] : [];
+
+  const refs = await readOut(ctx, inWorktree(record.path, ownRefsArgs()), REF_LISTING_BYTES);
+  if ("limited" in refs) return { code: "OUTPUT_LIMIT", reason: "REF_LISTING_BYTES" };
+  if (!("value" in refs)) return refs;
+  const held = oidLines(refs.value, objectFormat);
+  if (held === null) return { code: "MALFORMED_GIT_OUTPUT" };
+  tips.push(...held);
+
+  const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+  const merge = await stepOf(ctx, inWorktree(record.path, mergeAutostashArgs()), out);
+  if (!("exit" in merge)) return merge;
+  if (merge.exit.exitCode === 0) {
+    const kept = out.limited ? null : oidLines(out.take(), objectFormat);
+    if (kept === null) return { code: "MALFORMED_GIT_OUTPUT" };
+    tips.push(...kept);
+  } else if (merge.exit.exitCode !== 1 || out.bytes > 0) return { code: "GIT_FAILED" };
+
+  // `BISECT_START` holds the name of the start branch, or the start commit of a detached HEAD.
+  const start = bisect.files.BISECT_START;
+  if (start === null) return { code: "GIT_FAILED" };
+  const files = (["rebase-merge", "rebase-apply"] as const).flatMap((dir) => ["orig-head", "autostash"].map((name) => `${paths[dir]}/${name}`));
+  // A longer file is a branch name.
+  if (start !== false && start.size <= REBASE_STATE_LINE_BYTES) files.push(bisect.paths.BISECT_START);
+  for (const path of files) {
+    const line = await readBounded(path, REBASE_STATE_LINE_BYTES);
+    if (line === "unreadable") return { code: "GIT_FAILED" };
+    if (line === null) continue;
+    const text = latin1(line).replace(/\n$/, "");
+    if (isObjectId(text, objectFormat)) tips.push(text);
+    else if (path !== bisect.paths.BISECT_START) return { code: "GIT_FAILED" };
+  }
+
+  let ownCommits = 0;
+  if (tips.length > 0) {
+    const stay = others.flatMap((r) => (r.detached && r.head !== null ? [`^${r.head}`] : []));
+    const read = await readOut(ctx, onlyTheseCountArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, new TextEncoder().encode([...tips, ...stay].map((line) => `${line}\n`).join("")));
+    if ("limited" in read) return { code: "MALFORMED_GIT_OUTPUT" };
+    if (!("value" in read)) return read;
+    const count = parseRevListCount(read.value);
+    if (count === null) return { code: "MALFORMED_GIT_OUTPUT" };
+    ownCommits = count;
+  }
+  const operation = stateOf(present, false);
+  const session = bisectFactOf(bisect.files);
+  return { value: { tips, plan: { ...(ownCommits === 0 ? {} : { ownCommits }), ...(operation === "normal" ? {} : { operation }), ...(session === "none" ? {} : { bisect: session }) } } };
+}
+
 registerWorkbenchAction<"worktree-remove", RemoveBound>("worktree-remove", {
   async observe(ctx, p, common) {
     const list = await readWorktrees(ctx);
@@ -400,7 +478,7 @@ registerWorkbenchAction<"worktree-remove", RemoveBound>("worktree-remove", {
     if (record.prunable !== null) return unavailable("prunable");
     const statusArgs = worktreeStatusArgs(record.path);
     // Plan.md O-20: the reads in that worktree. The layout read is the longest read of its trust listing.
-    const fitting = [statusArgs, worktreeLayoutArgs(record.path), worktreeIndexArgs(record.path)].every((args) => fits(ctx, "read", args)) && fits(ctx, "integrate", worktreeRemoveArgs(record.path, true));
+    const fitting = [statusArgs, worktreeLayoutArgs(record.path), worktreeIndexArgs(record.path), inWorktree(record.path, markerPathArgs()), inWorktree(record.path, ownRefsArgs())].every((args) => fits(ctx, "read", args)) && fits(ctx, "integrate", worktreeRemoveArgs(record.path, true));
     if (!fitting) return unavailable("limit");
     let branch: DeleteFacts | null = null;
     if (p.deleteBranch) {
@@ -422,14 +500,17 @@ registerWorkbenchAction<"worktree-remove", RemoveBound>("worktree-remove", {
     if (!("value" in status)) return status;
     const submodules = await submodulesOf(ctx, record, target.value.folders);
     if (!("value" in submodules)) return submodules;
+    const own = await ownFacts(ctx, record, records.filter((r) => r !== record));
+    if (!("value" in own)) return own;
     const { tracked, untracked } = status.value;
     // FR-055: Git's force option only after the check box, and only for a worktree with changes or submodules, so Git's own check guards another one.
     const needsForce = tracked + untracked > 0 || submodules.value;
     const force = p.force && needsForce;
     const deleteBranch = branch === null ? null : { ref: record.branch, oid: branch.oid, onlyHere: branch.onlyHere, reflogKeeps: branch.reflogKeeps };
-    const plan = { worktree: record.path, branch: record.branch, head: record.head, tracked, untracked, force, deleteBranch, submodules: submodules.value };
-    if (needsForce && !p.force) return unavailable("dirty-tree", { plan });
-    return { bound: { record, status: status.value.digest, force, branch, trust: target.value.trust, submodules: submodules.value }, plan };
+    const plan = { worktree: record.path, branch: record.branch, head: record.head, tracked, untracked, force, deleteBranch, submodules: submodules.value, ...own.value.plan };
+    // Spec FR-054: lost commits need the check box too. Git asks for no force option then, so it gets none.
+    if ((needsForce || own.value.plan.ownCommits !== undefined) && !p.force) return unavailable("dirty-tree", { plan });
+    return { bound: { record, status: status.value.digest, force, branch, trust: target.value.trust, submodules: submodules.value, own: own.value }, plan };
   },
   started: () => "worktree-remove",
   async run(r, _p, b) {

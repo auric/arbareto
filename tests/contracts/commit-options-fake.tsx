@@ -192,10 +192,10 @@ export const alertDialog = () => document.querySelector<HTMLElement>('[role="ale
 export const commitReason = (t: Tray) => describedBy(button(COMMIT_LABEL, t.host));
 
 /** Runs Commit up to the `commit` response. */
-export async function commitWith(t: Tray, response: BridgeResponse, label = COMMIT_LABEL) {
+export async function commitWith(t: Tray, response: BridgeResponse, label = COMMIT_LABEL, head: object = HEAD) {
   await click(button(label, t.host));
   await t.reply("readTrust", ok(REPORT));
-  await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
+  await t.reply("reviewCommit", ok({ ...commitReviewed(fixtureId(0x106)), head }));
   await t.reply("commit", response);
 }
 

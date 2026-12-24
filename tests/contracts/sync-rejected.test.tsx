@@ -158,7 +158,7 @@ describe("push-rejected notice across a pull that stops", () => {
         expect(actions()).toEqual(REJECTED_ACTIONS);
         expect(button("Force push with lease…", band()).getAttribute("aria-disabled")).toBe("true");
         await click(button("Continue", band()));
-        await review(double, "continue");
+        await review(double, "continue", { operationState: state });
         workspace(world, "normal");
         await reply(double, "continue", { state: "done" });
         await settle();
@@ -169,7 +169,7 @@ describe("push-rejected notice across a pull that stops", () => {
   test("a second stop keeps the rejected form, and the last Skip changes it", async () => {
     const { world, double } = await stopped("notice", "rebasing");
     await click(button("Continue", band()));
-    await review(double, "continue");
+    await review(double, "continue", { operationState: "rebasing" });
     await reply(double, "continue", { state: "stopped", operation: "rebasing", unmerged: 0 });
     await settle();
     expect(actions()).toEqual(REJECTED_ACTIONS);
@@ -209,7 +209,7 @@ describe("push-rejected notice across a pull that stops", () => {
   test("Continue of another rebase that replaced the stop outside the app keeps the rejected form while the branch is behind", async () => {
     const { world, double } = await stopped("notice", "rebasing");
     await click(button("Continue", band()));
-    await review(double, "continue");
+    await review(double, "continue", { operationState: "rebasing" });
     workspace(world, "normal", undefined, 3);
     await reply(double, "continue", { state: "done" });
     await settle();

@@ -166,8 +166,8 @@ describe("tray", () => {
 });
 
 describe("commit flow", () => {
-  async function ready() {
-    const t = await mount();
+  async function ready(fields: Record<string, unknown> = {}) {
+    const t = await mount(fields);
     await t.type("Fix the parser");
     return t;
   }
@@ -228,6 +228,26 @@ describe("commit flow", () => {
     expect(t.ops()).toEqual(["readTrust"]);
     await act(async () => t.trustRequests[0]!(true));
     await flush();
+    expect(t.ops()).toEqual(["readTrust", "reviewCommit"]);
+  });
+
+  test("a branch switch while the Trust dialog is open commits nothing and shows the stale text", async () => {
+    const t = await ready();
+    await act(async () => t.commit.click());
+    await t.answer("readTrust", ok(report(true)));
+    await act(async () => t.trustRequests[0]!(true));
+    await flush();
+    await t.answer("reviewCommit", ok({ ...commitReviewed(TOKEN), head: { ...HEAD, target: "refs/heads/other" } }));
+    expect(t.ops()).toEqual(["readTrust", "reviewCommit"]);
+    expect(t.host.querySelector('[role="status"]')?.textContent).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(t.field.value).toBe("Fix the parser");
+  });
+
+  test("the first commit does not go to another unborn branch than the shown one", async () => {
+    const t = await ready({ head: { state: "unborn", target: "refs/heads/main" } });
+    await act(async () => t.commit.click());
+    await t.answer("readTrust", ok(report(false)));
+    await t.answer("reviewCommit", ok({ ...commitReviewed(TOKEN), head: { state: "unborn", target: "refs/heads/other" } }));
     expect(t.ops()).toEqual(["readTrust", "reviewCommit"]);
   });
 

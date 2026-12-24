@@ -161,6 +161,14 @@ describe("Continue (FR-043, FR-045)", () => {
     expect(actions()).toEqual(["Resolve conflicts", "Abort rebase…", "Skip…"]);
   });
 
+  test("Continue does not start when the review names another kind of operation than the row", async () => {
+    const { double } = await open("rebasing");
+    await click(button("Continue", row()!));
+    await answer(double.pending("reviewSync")!, succeeded({ action: "continue", plan: { remotes: [], operationState: "merging" }, syncReviewToken: TOKEN }));
+    expect(double.count("sync")).toBe(0);
+    expect(status()).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+  });
+
   test("rebase-exec shows its reason and the terminal command, and offers Abort only", async () => {
     const { double } = await open("rebasing");
     await click(button("Continue", row()!));

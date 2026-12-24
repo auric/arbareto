@@ -1574,7 +1574,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     const { read, followed } = requests.refresh();
     submoduleUpdate.refreshed(read, followed);
     void followed.then(() => {
-      if (requests.state().repository?.repositoryId === id) store.readRemotes({ background: true });
+      if (requests.state().repository?.repositoryId !== id) return;
+      store.readRemotes({ background: true });
+      worktrees.refresh();
     });
   });
   const selectCommit = useLatest((oid: string) => historyView.goToOid(oid));
@@ -1734,7 +1736,11 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   }, [repositoryId, remoteNames]);
   useEffect(() => {
     if (repositoryId === null) return;
-    const onFocus = () => readTracking();
+    // `git switch` in another worktree changes no ref, so no `refsDigest` reports it.
+    const onFocus = () => {
+      readTracking();
+      void requests.readsSettled().then(() => worktrees.refresh());
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [repositoryId]);

@@ -249,6 +249,11 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         setReplaceConfirm({ plan, name: shortRef(plan.upstream!.ref), token });
         return null;
       }
+      // The other conflict actions show the kind in their confirmation.
+      if ((payload.action === "continue" || (payload.action === "skip" && !ask)) && plan.operationState !== operationState) {
+        onRefused(TEXTS.stale);
+        return null;
+      }
       const next = await start(payload.action, plan, token);
       if (next === null) return null;
       busy.current.delete(t.repositoryId);

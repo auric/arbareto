@@ -114,7 +114,7 @@ describe("history after an own commit", () => {
     const start = async (control: string, token: string | null = fixtureId(0x106)) => {
       await click(button(control));
       await answer(double.pending("readTrust"), succeeded(REPORT));
-      await answer(double.pending("reviewCommit"), succeeded(commitReviewed(token)));
+      await answer(double.pending("reviewCommit"), succeeded({ ...commitReviewed(token), head: world.head }));
     };
     const moveHead = (n: number) => {
       world.oids = [oid(n), ...world.oids];

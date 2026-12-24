@@ -50,7 +50,7 @@ const ORIGIN_LOGIN = remote("origin/login-page", { localName: "login-page" });
 const ENTRIES = [LOGIN, MAIN, SIGNUP, ORIGIN_LOGIN, ORIGIN_MAIN];
 
 type Plan = Record<string, unknown>;
-const switchPlan = (fields: Plan = {}): Plan => ({ target: { local: "refs/heads/login-form" }, trackedChanges: 0, unreachable: null, heldBy: null, choice: "keep", inTheWay: null, ...fields });
+const switchPlan = (fields: Plan = {}): Plan => ({ target: { local: "refs/heads/login-form" }, trackedChanges: 0, trackedDigest: "a".repeat(64), unreachable: null, heldBy: null, choice: "keep", inTheWay: null, ...fields });
 const reviewed = (action: string, plan: Plan) => succeeded({ action, plan, workbenchToken: TOKEN });
 const switched = succeeded({ action: "switch", head: { state: "branch", target: "refs/heads/login-form", oid: oid(4) }, refs: [], stash: null, conflicted: 0 });
 
@@ -359,6 +359,39 @@ describe("branch list (FR-008, FR-009, FR-013, SC-003)", () => {
     await click(button("Create and switch"));
     expect(reviews(double)[0]).toEqual({ action: "switch", target: { track: { ref: "refs/remotes/origin/login-page", name: "login-page" } }, choice: "keep" });
   });
+
+  test("Check out the commit only refuses when a read moved the branch after the panel opened", async () => {
+    const world = branchWorld((p) => reviewed("switch", switchPlan({ target: p.target, choice: p.choice })));
+    const double = await mountWorkbench(workbench, world);
+    await doubleClick(await sidebarRow("origin/login-page"));
+    await click(radio("Check out the commit only")!);
+    world.answers.readBranches = () => succeeded({ entries: ENTRIES.map((e) => (e === ORIGIN_LOGIN ? { ...e, oid: oid(10) } : e)) });
+    world.refsDigest = "e".repeat(64);
+    const reads = double.count("readBranches");
+    await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "F5", code: "F5", bubbles: true, cancelable: true })));
+    await settle();
+    expect(double.count("readBranches")).toBeGreaterThan(reads);
+    await click(button("Switch"));
+    expect(double.count("reviewWorkbench")).toBe(0);
+    expect(popup()).toBeNull();
+    expect(text(document.querySelector("footer")!)).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(document.activeElement).toBe(await sidebarRow("origin/login-page"));
+  });
+
+  for (const trackedChanges of [0, 2])
+    test(`Check out the commit only names the commit after the checkout, with ${trackedChanges} tracked changes`, async () => {
+      const double = await mountWorkbench(workbench, branchWorld((p) => reviewed("switch", switchPlan({ target: p.target, choice: p.choice, trackedChanges }))));
+      await doubleClick(await sidebarRow("origin/login-page"));
+      await click(radio("Check out the commit only")!);
+      await click(button("Switch"));
+      if (trackedChanges > 0) {
+        expect(text(popup()!)).toContain(`Check out commit ${oid(9).slice(0, 12)}?`);
+        await click(button("Check out"));
+      }
+      expect(double.count("runWorkbench")).toBe(1);
+      expect(text(document.querySelector("footer")!)).toContain(`Checked out ${oid(9).slice(0, 12)}. HEAD is detached.`);
+      expect(text(document.querySelector("footer")!)).not.toContain("Switched to");
+    });
 });
 
 describe("switch confirmation (FR-009 to FR-011)", () => {
@@ -481,6 +514,17 @@ describe("a changed review before the run (FR-011, data safety)", () => {
     expect(radio("Discard changes")!.checked).toBe(true);
     await click(button("Discard and switch"));
     expect(double.count("runWorkbench")).toBe(1);
+  });
+
+  test("a Discard switch whose new review finds other files with the same count does not run", async () => {
+    let digest = "a".repeat(64);
+    const double = await mountWorkbench(workbench, branchWorld((p) => reviewed("switch", switchPlan({ trackedChanges: 1, trackedDigest: digest, choice: p.choice }))));
+    await doubleClick(await sidebarRow("login-form"));
+    await click(radio("Discard changes")!);
+    digest = "b".repeat(64);
+    await click(button("Discard and switch"));
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(text(popup()!)).toContain("The files changed after the status read. Arbareto changed nothing. Check the changes, then try again.");
   });
 
   test("a new review that finds an unreachable commit shows it before the run", async () => {

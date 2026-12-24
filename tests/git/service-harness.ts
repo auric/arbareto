@@ -9,10 +9,13 @@ import { chmodSync, closeSync, existsSync, lstatSync, mkdtempSync, openSync, rea
 import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import type { Handshake, MutationStarted, TrustAction, TrustDetails } from "../../src/contracts/channel";
 import {
   DictionaryRunResult,
   ListDictionariesResult,
+  OperationResult,
+  PuttyRefused,
   ReadBlameResult,
   ReadBranchesResult,
   ReadCommitChangesResult,
@@ -29,6 +32,7 @@ import {
   ReviewCommitResult,
   ReviewWorkbenchResult,
   RunWorkbenchResult,
+  SyncResult,
 } from "../../src/contracts/envelope";
 import { GIT_PROCESS_DEADLINE_MS, PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
 import { caseLimit, RESPONSE_WAIT_MS } from "../case-limit";
@@ -711,12 +715,22 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   readBisect: ReadBisectResult,
   // Feature 023 contract Δ3 (T014).
   readRebaseRange: ReadRebaseRangeResult,
+  // 001 contract §2: a consumed token gives its operation.
+  sync: z.union([SyncResult, OperationResult]),
   // Feature 026 contract Δ1, Δ2.
   searchFiles: SearchFilesResult,
   readWorkingFile: ReadWorkingFileResult,
   // Feature 018 contract Δ1.
   reviewPullRequest: ReviewPullRequestResult,
 };
+// The results of a `sync` that ends `failed` or `rejected` before Git starts: PuTTY facts, unmerged paths, `BUSY`, and `RECOVERY_MARKER_FAILED`.
+const Remedy = z.strictObject({ text: z.string().min(1) });
+const SYNC_REFUSALS = z.union([
+  PuttyRefused,
+  z.strictObject({ unmerged: z.int().min(1) }),
+  z.strictObject({ reason: z.literal("yield").optional(), remedy: Remedy }),
+  z.strictObject({ failure: z.enum(["disk-full", "access-denied", "other"]), path: z.string().min(1), remedy: Remedy }),
+]);
 
 export async function openService(options: OpenOptions): Promise<Service> {
   const trustStore = options.trustStore ?? createTrustStore();
@@ -862,7 +876,8 @@ export async function openService(options: OpenOptions): Promise<Service> {
         // A result that breaks its schema fails every wait and `dispose`, as a frame above the bound does.
         const operation = typeof response.requestId === "string" ? sentOperations.get(response.requestId) : undefined;
         const schema = operation === undefined ? undefined : RESULT_SCHEMAS[operation];
-        if (schema !== undefined && response.result !== undefined && !schema.safeParse(response.result).success) frameError ??= new Error(`${operation} result breaks its schema: ${JSON.stringify(response.result)}`);
+        const refused = operation === "sync" && (response.state === "failed" || response.state === "rejected") && SYNC_REFUSALS.safeParse(response.result).success;
+        if (schema !== undefined && response.result !== undefined && !refused && !schema.safeParse(response.result).success) frameError ??= new Error(`${operation} result breaks its schema: ${JSON.stringify(response.result)}`);
         if (typeof response.requestId === "string" && !firstResponse.has(response.requestId)) {
           firstResponse.set(response.requestId, response);
           responseAt.set(response.requestId, performance.now());

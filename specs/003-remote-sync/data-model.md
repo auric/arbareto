@@ -42,6 +42,7 @@ Label rule (renderer):
 | `binding.ignoredReplaced`, `binding.ignoredDigest` | For `integrate`: the count and the digest of the ignored files that the merge replaces. Both are absent for none. |
 | `binding.laterUnchecked` | For `integrate`: `true` when Git can replace files that the count does not hold. Else absent. |
 | `binding.todo` | For `continue` and `skip` while rebasing: the SHA-256 of `rebase-merge/git-rebase-todo`, or null without that file. A todo with an `exec` line, unreadable, or above `SYNC_REBASE_TODO_BYTES` gives `rebase-exec`, and no token goes out (contract Δ3 read 9). The unreadable and oversized cases have their own remedy text (plan.md D7). |
+| `binding.stop` | For `continue` and `skip` while rebasing: the 023 plan.md D8 stop kind, or null for an unreadable `amend` or `done` (added 2026-12-24). |
 
 `sync` re-reads each bound value. A difference gives `STALE_REVIEW`. A trust difference gives `TRUST_CHANGED` or `TRUST_REQUIRED`.
 

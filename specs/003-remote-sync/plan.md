@@ -19,7 +19,7 @@ Five facts drive the design (research R1, R2, R5, R8, R10):
 
 ## Technical Context
 
-**Language/Version**: The 001 and 002 versions stay: TypeScript `7.0.2`, Bun `1.4.5` (exact, the 001 pin), Rust/Cargo `1.98.0`.
+**Language/Version**: The 001 and 002 versions stay: TypeScript `7.0.2`, Bun `1.5.0` (exact, the 001 pin), Rust/Cargo `1.98.0`.
 
 **Primary Dependencies**: No new runtime dependency. The test-only devDependency `ssh2` 1.17.0 follows the O-5 record (T007, T008). User-installed optional programs: PuTTY 0.75 or later (plink, Pageant, PuTTYgen; O-6). The Git floor stays 2.55.0 (001). It covers `fetch --porcelain` (Git 2.41) and `%(push:remoteref)` (Git 2.22).
 
@@ -255,7 +255,7 @@ Each phase writes its tests first. P0.2 and P0.3 are the riskiest proofs and run
 ### D7 Conflict actions and Mark resolved
 
 - The kind comes from the 001 markers (`commands.ts:117`, `status.ts:260` `stateOf`). Only `merging` and `rebasing` get actions. `unknown` gives reason `unknown-operation`: `rebase-apply/applying` (git am), or a marker without a file fact. `normal` and `conflicted` give `no-operation`.
-- Abort: `merge --abort` or `rebase --abort`.
+- Abort: `-c submodule.recurse=false merge --abort`, or `rebase --abort`.
 - Continue:
   - merging: `commit --quiet`. With `GIT_EDITOR=:`, Git takes `MERGE_MSG` and strips the comment lines (research R4).
   - rebasing: `rebase --continue`.
@@ -394,7 +394,7 @@ Each phase writes its tests first. P0.2 and P0.3 are the riskiest proofs and run
   - Text: "The branch and its upstream have diverged. Choose Rebase or Merge for this pull. Arbareto does not change the Git configuration."
   - Buttons "Rebase", "Merge", and "Cancel". Rebase gets focus only when the focused element is no input, textarea, or contenteditable element. Escape and Cancel remove the row and send nothing. A choice sends `reviewSync {action: "integrate", mode}`, and no confirmation follows.
   - The status bar shows "Pull fetched. Choose Rebase or Merge for this pull."
-  - A succeeded pull or integrate with `modeSource` shows "Pull completed. <source> selected the mode." The sources are `payload` "The choice for this pull", `branch` "branch.<branch>.rebase", `pull` "pull.rebase", and `pull-ff` "pull.ff". A null `modeSource` shows "Pull completed". User decision 2026-12-22: T106 replaces the "Push completed" text with the push result texts below. A new text for a pull without changes is not approved, so this line stays.
+  - A succeeded pull or integrate with `modeSource` shows "Pull completed. <source> selected the mode." The sources are `payload` "The choice for this pull", `branch` "branch.<branch>.rebase", `pull` "pull.rebase", and `pull-ff` "pull.ff". A null `modeSource` shows "Pull completed". A failed save of the default Pull action shows "Set default action did not complete: <code>". User decision 2026-12-22: T106 replaces the "Push completed" text with the push result texts below. A new text for a pull without changes is not approved, so this line stays.
 - Sync result texts (user decision 2026-12-22). `<…>` is a real value of the result.
   - Push that sent commits: "Pushed to origin/main." with the real remote and branch names. Push that sent nothing: "origin/main already has every commit." with the real names (T106). Amended (2026-12-22, T106): a first push to a new remote branch uses the first text. A destination outside `refs/heads/` keeps "Push completed".
   - Pull that Git refused (`integration` state `refused`): "Git refused the pull. Its message is below." The details area opens by itself and shows `integration.outputTail` as plain text. A failed fetch, pull, or push with an `outputTail` also opens it (T100). Amended (2026-12-22, T100): a force push counts as a push. Only the output of the failed step opens the details area.

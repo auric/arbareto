@@ -34,7 +34,7 @@ printOrigin("../../src/git-service/hunk-publish.ts", import.meta.dir);
 
 const HEX = (c: string) => c.repeat(64);
 const LOCK = "C:/repo/.git/index.lock";
-const REVOKE = "Revoke trust also ends them.";
+const REVOKE = "Stop trusting this repository also ends them.";
 
 describe("lockRefusal (contract §4 \"Windows lock ownership\", §9 \"Lingering count\")", () => {
   const locked = { ok: false as const, code: "LOCKED" as const, path: LOCK, remedy: { text: LOCKED_REMEDY } };

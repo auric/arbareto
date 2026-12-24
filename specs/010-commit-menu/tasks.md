@@ -168,7 +168,7 @@ description: "Task list for the History Commit Menu feature"
 - Phase 7: T017 and T018 wait for T005 and T015. T019 waits for T016 to T018.
 - Phase 8: T022 waits for T019.
 - Phase 9: T020 waits for T022 and the two merges. T021 waits for T020.
-- Phase 10: T024 to T028 block nothing. T026 runs after 001 T436.
+- Phase 10: T024 to T028 block nothing. The packaged measurement of T026 runs after 001 T436. Its code is merged.
 
 ### Story dependencies
 

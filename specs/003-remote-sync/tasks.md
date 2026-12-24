@@ -58,7 +58,8 @@ description: "Task list for the Remote Sync feature"
 | 4. Clone, terminal, frontend A | 5 | P7, P8 | T052–T066, T085, T086 | US1, US2, US3, US4, US5, US6, US7, US8 | `clone`, `connectInTerminal`, toolbar, Pull split button, counts, push panel, push-rejected notice, force confirmation, Commit and push, history labels (after 002). |
 | 5. Frontend B and C | 6 | P9, P10 | T067–T074 | US5, US6, US7 | Pull mode choice, conflict actions, Mark resolved, clone panel, SSH and clone settings. |
 | 6. WSL and packaged qualification | 7 | P11, P12 | T075–T083 | Cross-cutting | SC-003 timing, SC-004, SC-007, SC-008, SC-009, SC-010, SC-013. Blocked by open 001 T149 (through T154), T152, T165, T240, T242. |
-| Convergence (no batch) | 8 | none (the tasks cite plan D3, D4, D5, and D12) | T087–T098 | US1 (T090), US3 (T089 to T091), US4 (T092, T093, T095, T096), US5, US6, and US7 (T088), US6 (T098), US7 (T094), cross-cutting (T087, T097) | Review and audit follow-ups: the batch 0 and 1 full-run record, native-first operations, D4 facts and rules, lease re-read, clone stall notice, force-push limits. 0.1.9: the `ssh2` range (T097) and the FR-056 configuration byte test (T098). |
+| Convergence (no batch) | 8 | none (the tasks cite plan D3, D4, D5, and D12) | T087–T099 | US1 (T090), US3 (T089 to T091), US4 (T092, T093, T095, T096), US5, US6, and US7 (T088), US6 (T098), US7 (T094), cross-cutting (T087, T097, T099) | Review and audit follow-ups: the batch 0 and 1 full-run record, native-first operations, D4 facts and rules, lease re-read, clone stall notice, force-push limits. 0.1.9: the `ssh2` range (T097), the FR-056 configuration byte test (T098), and the symbolic ref check (T099). |
+| 0.1.9 UX changes (no batch) | 9 | none | T100–T106 | US5 (T100, T101), US7 (T102), US4 (T103 to T105), US3 (T106) | User decision 2026-12-22. T106 is open: the text of a pull without changes has no approval. |
 
 Work packages (plan.md "Work packages"): WP1 is T001 to T006. WP2 is T007, T009 to T012, and T084 (T008 is the O-5 record). WP3 is T014 to T018 and T020 to T023. WP4 is T019 and T024. WP5 is T026 and T029 in batch 1, then T027, T028, T030, and T031 in batch 2. WP6 is T032 to T042. WP7 is T044 to T046, T049, and T050. WP8 is T047 and T048. WP9 is T052 to T055. WP10 is T056 to T065, T085, and T086. WP11 is T067 to T069 and T072. WP12 is T070, T071, and T073. WP13 is T075. WP14 is T076 to T082.
 
@@ -373,15 +374,15 @@ Each FR and SC maps to at least one task. The table lists the test tasks. Each i
 | FR-003 | T019, T026, T033, T056, T077, T094 |
 | FR-004 | T033, T044, T045, T047, T056 |
 | FR-005 | T005, T015, T033, T081 |
-| FR-006 | T034, T037 |
+| FR-006 | T034, T037, T100 |
 | FR-007 | T005, T014, T033, T044 |
 | FR-008 | T005, T019, T026, T033, T037 |
 | FR-009 | T036, T038, T053 |
 | FR-010 | T006, T026, T075 |
 | FR-011 | T005, T014, T033 |
-| FR-012 | T015, T033 |
+| FR-012 | T015, T033, T106 |
 | FR-013 | T057, T064 |
-| FR-014 | T005, T014, T016, T034, T059, T089, T091 |
+| FR-014 | T005, T014, T016, T034, T059, T089, T091, T106 |
 | FR-015 | T005, T015, T034, T059 |
 | FR-016 | T016, T034, T059, T065, T091 |
 | FR-017 | T034, T056 |
@@ -390,14 +391,14 @@ Each FR and SC maps to at least one task. The table lists the test tasks. Each i
 | FR-020 | T057, T058 |
 | FR-021 | T032, T058 |
 | FR-022 | T058 |
-| FR-023 | T035, T060 |
-| FR-024 | T035, T060, T095 |
-| FR-025 | T014, T035, T060, T095, T096 |
-| FR-026 | T046, T060 |
+| FR-023 | T035, T060, T105 |
+| FR-024 | T035, T060, T095, T103, T104 |
+| FR-025 | T014, T035, T060, T095, T096, T104 |
+| FR-026 | T046, T060, T105 |
 | FR-027 | T005, T016, T044, T067 |
 | FR-028 | T016, T044, T056 |
-| FR-029 | T014, T044 |
-| FR-030 | T044, T045, T068 |
+| FR-029 | T014, T044, T100 |
+| FR-030 | T044, T045, T068, T101 |
 | FR-031 | T005, T044 |
 | FR-032 | T027, T071, T075 |
 | FR-033 | T012, T027, T080 |
@@ -406,15 +407,15 @@ Each FR and SC maps to at least one task. The table lists the test tasks. Each i
 | FR-036 | T027, T071 |
 | FR-037 | T027, T033, T053, T071 |
 | FR-038 | T034, T061 |
-| FR-039 | T056, T085 |
+| FR-039 | T056, T085, T104 |
 | FR-040 | T057 |
 | FR-041 | T033, T056, T079 |
-| FR-042 | T045, T068 |
+| FR-042 | T045, T068, T103 |
 | FR-043 | T045, T068 |
-| FR-044 | T005, T045, T068 |
-| FR-045 | T045, T068 |
-| FR-046 | T028, T052, T070, T088 |
-| FR-047 | T028, T052 |
+| FR-044 | T005, T045, T068, T103 |
+| FR-045 | T045, T068, T101 |
+| FR-046 | T028, T052, T070, T088, T102 |
+| FR-047 | T028, T052, T102 |
 | FR-048 | T014, T052, T094 |
 | FR-049 | T028, T052, T070, T080 |
 | FR-050 | T028, T052, T070 |

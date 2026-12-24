@@ -21,7 +21,7 @@ Five facts drive the design (research R2 and R3):
 
 ## Technical Context
 
-**Language/Version**: The 001 to 008 versions stay: TypeScript `7.0.2`, Bun `1.4.4` (exact), Rust/Cargo `1.99.0`.
+**Language/Version**: The 001 to 008 versions stay: TypeScript `7.0.2`, Bun `1.5.0` (exact, the 001 pin), Rust/Cargo `1.99.0`.
 
 **Primary Dependencies**: No new package and no new Rust crate. The icons come from the installed free hugeicons set.
 

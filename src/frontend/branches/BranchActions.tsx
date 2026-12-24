@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { branchName } from "../history/HistoryView";
 import { KEYS, type ScopedAction } from "../keyboard/shortcuts";
 import { SHOW_BRANCH_HISTORY, shortRef, showBranchHistoryItem, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
+import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { useOneStep, useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import type { BranchEntry, Workbench } from "../state/workbench";
@@ -133,11 +134,13 @@ export function useBranchActions(options: BranchActionsOptions) {
   // The anchor is the same from the open to the close. A reload can remove a label before the close, so the element comes from the open.
   const anchor = overlay !== null && "anchor" in overlay ? overlay.anchor : null;
   const back = useMemo(() => backTo(anchor), [anchor]);
-  const { once, hold } = useOneStep();
+  const { once, hold, reviewed: waited } = useOneStep((waits) => onNotice(waits ? INTEGRATE.pending : null));
   /** The form `o` is open and has no edit. */
   const isShown = (o: Overlay) => () => shownForm.current === o;
   // The newest check-box review. An older answer changes nothing.
   const remoteReview = useRef(0);
+  // The newest review of a switch step. An older answer changes nothing.
+  const switchReview = useRef(0);
   const field = useRef<HTMLInputElement>(null);
   // True when the selected menu item opens a panel or a popover that takes the focus. The menu then returns no focus to its row.
   const handoff = useRef(false);
@@ -175,7 +178,7 @@ export function useBranchActions(options: BranchActionsOptions) {
   }
 
   async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]): Promise<BridgeResponse | null> {
-    return reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    return waited(reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust));
   }
 
   async function run(token: string, action: string, display: string, detached = false) {
@@ -197,7 +200,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     const form: Overlay = { kind: "switch", anchor, display, target: { detach: oid }, heldBy: null, preset: null, choice: "keep", plan: null, token: null, error: null, commit: true };
     void once(async () => {
       setOverlay(form);
-      await reviewSwitch({ detach: oid }, display, anchor, true, await preset());
+      await reviewSwitch({ detach: oid }, display, anchor, true);
     }, isShown(form));
   }
 
@@ -212,13 +215,15 @@ export function useBranchActions(options: BranchActionsOptions) {
     const form: Overlay = { ...base, error: null };
     void once(async () => {
       if (confirm) setOverlay(form);
-      await reviewSwitch(base.target, entry.name, anchor, confirm, await preset());
+      await reviewSwitch(base.target, entry.name, anchor, confirm);
     }, confirm ? isShown(form) : undefined);
   }
 
-  async function reviewSwitch(switchTarget: SwitchTarget, display: string, anchor: Element | null, confirm: boolean, { choice, known }: Preset) {
+  async function reviewSwitch(switchTarget: SwitchTarget, display: string, anchor: Element | null, confirm: boolean) {
+    const id = ++switchReview.current;
+    const { choice, known } = await preset();
     const response = await review({ action: "switch", target: switchTarget, choice });
-    if (response === null) return;
+    if (response === null || id !== switchReview.current) return;
     const reviewed = reviewedOf(response);
     if (isRefused(response) || reviewed === null) {
       const text = refusalText(response, display);
@@ -281,7 +286,7 @@ export function useBranchActions(options: BranchActionsOptions) {
   /** Switches to the branch that a `name-exists` refusal names. The review decides, so a stale branch list cannot pick the target. */
   function switchExisting(o: Extract<Overlay, { kind: "remote" }>, ref: string) {
     setOverlay(null);
-    void once(async () => reviewSwitch({ ref }, shortRef(ref), o.anchor, false, await preset()));
+    void once(() => reviewSwitch({ ref }, shortRef(ref), o.anchor, false));
   }
 
   /** `start` is null on an unborn branch, which has no commit to start from. `commit` marks the History commit menu (feature 010). */
@@ -328,7 +333,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     if (sync === undefined) return;
     void once(async () => {
       onRefusal(null);
-      const response = await sync.review({ action: "delete-remote-branch", ref: entry.ref });
+      const response = await waited(sync.review({ action: "delete-remote-branch", ref: entry.ref }));
       if (response === null) return;
       const reviewed = syncReviewedOf(response);
       if (reviewed !== null) return setOverlay({ kind: "remote-delete", entry, plan: reviewed.plan, token: reviewed.token });

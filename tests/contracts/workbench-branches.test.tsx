@@ -1896,6 +1896,47 @@ describe("Cancel, Escape, or an edit during the review of a branch action runs n
     expect(text(popup()!)).toBe(shown);
   }, 30_000);
 
+  test("the late reply of a canceled switch confirmation does not fill a new confirmation of the same branch", async () => {
+    const world = branchWorld(respond);
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    const reply = (call: { args: unknown[] }) => respond(call.args[1] as Record<string, unknown>);
+    await doubleClick(await sidebarRow("login-form"));
+    const first = double.pending("reviewWorkbench")!;
+    await click(button("Cancel"));
+    await doubleClick(await sidebarRow("login-form"));
+    const second = double.calls.filter((c) => c.operation === "reviewWorkbench").at(-1)!;
+    expect(first === second).toBe(false);
+    await answer(first, reply(first));
+    expect(text(popup()!)).toContain("Loading…");
+    await answer(second, reply(second));
+    await click(radio("Discard changes")!);
+    world.answers.reviewWorkbench = reviewWorkbench;
+    await click(button("Discard and switch"));
+    expect(double.count("runWorkbench")).toBe(1);
+  }, 30_000);
+
+  const WAITS = "Arbareto reads the Git facts.";
+  const footer = () => text(document.querySelector("footer")!);
+  test("a Confirm during the review of a switch without a dialog states the wait, and the end of that review clears the text", async () => {
+    const world = branchWorld(respond);
+    const double = await mountWorkbench(workbench, world);
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    await fromMenu("login-form", "Switch");
+    const call = double.pending("reviewWorkbench")!;
+    world.answers.reviewWorkbench = reviewWorkbench;
+    const create = FLOWS.find((f) => f.name === "Create branch")!;
+    await create.open();
+    expect(footer()).not.toContain(WAITS);
+    await click(button("Create"));
+    expect(double.count("reviewWorkbench")).toBe(1);
+    expect(footer()).toContain(WAITS);
+    await answer(call, respond(call.args[1] as Record<string, unknown>));
+    expect(footer()).not.toContain(WAITS);
+  }, 30_000);
+
   test("a refusal after Cancel does not open the form again", async () => {
     const { double, call } = await hold(FLOWS[0]!);
     await click(button("Cancel"));

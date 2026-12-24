@@ -770,6 +770,27 @@ describe("Prune missing worktrees (FR-057)", () => {
     expect(double.count("runWorkbench")).toBe(1);
     expect(text(document.body)).toContain("Removed the records of 1 missing worktree.");
   });
+
+  test("a second Prune during the review states the wait and sends nothing, and the refusal replaces the text", async () => {
+    const world = worktreeWorld(ALL, () => refused("GIT_FAILED"));
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    const prune = async () => {
+      await rowMenu("repo-hotfix");
+      await click(menuItem("Prune missing worktrees")!);
+    };
+    await prune();
+    const call = double.pending("reviewWorkbench")!;
+    expect(text(document.body)).not.toContain("Arbareto reads the Git facts.");
+    await prune();
+    expect(double.count("reviewWorkbench")).toBe(1);
+    expect(text(document.body)).toContain("Arbareto reads the Git facts.");
+    world.answers.reviewWorkbench = reviewWorkbench;
+    await answer(call, refused("GIT_FAILED"));
+    expect(text(document.body)).not.toContain("Arbareto reads the Git facts.");
+    expect(double.count("runWorkbench")).toBe(0);
+  });
 });
 
 // 001 tasks.md T411 and 003 plan D12: the reconcile reason follows the running reason rule.

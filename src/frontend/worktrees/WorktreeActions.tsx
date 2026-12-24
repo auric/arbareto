@@ -12,6 +12,7 @@ import type { BridgeResponse, createBridge } from "../bridge";
 import { OUTCOME, T as B } from "../branches/texts";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
+import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { splitPath, WINDOWS_SEPARATORS } from "../lib/path";
 import { useOneStep } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
@@ -99,7 +100,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   const [remove, setRemove] = useState<RemoveOverlay | null>(null);
   const [add, setAdd] = useState<{ repositoryId: string; opener: Element | null; initial?: AddSelection } | null>(null);
   const seq = useRef(0);
-  const { once, hold } = useOneStep();
+  const { once, hold, reviewed } = useOneStep((waits) => onNotice(waits ? INTEGRATE.pending : null));
 
   // Latest wins, and a response for another repository is dropped. The rule for an older generation is that of `readBranches` (`workbench.ts`).
   function read(retried = false) {
@@ -148,7 +149,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   const quiet = (reason: string | null) => blockedRunning && reason !== null && reason === blockedReason;
 
   async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]) {
-    return reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    return reviewed(reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust));
   }
 
   /** Runs one reviewed token and reports it in the status bar. It gives the response. `worktree` is the record path of a remove, else null. */

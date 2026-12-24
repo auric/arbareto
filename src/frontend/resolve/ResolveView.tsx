@@ -12,6 +12,7 @@ import { BLOCKED_TEXT, type Blocked, type StagingTarget } from "../changes/HunkC
 import { RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -129,6 +130,7 @@ export function ResolveView(props: ResolveViewProps) {
   const [active, setActive] = useState<Active | null>(null);
   const [line, setLine] = useState<{ path: string; text: ReactNode } | null>(null);
   const busy = useRef(false);
+  const shownPath = useShownForm(entry.pathBytes);
   const repositoryId = target?.repositoryId ?? null;
   const generation = target?.repositoryGeneration ?? null;
 
@@ -191,8 +193,8 @@ export function ResolveView(props: ResolveViewProps) {
     setLine(null);
     try {
       const again = await review(item);
-      // The user selected another file during the review.
-      if (again === null || again.plan === null || live.current.entry.pathBytes !== entry.pathBytes) return;
+      // The user selected another file or left the view during the review.
+      if (again === null || again.plan === null || shownPath.current !== entry.pathBytes) return;
       if (item !== "mergetool") return setConfirm({ entry, side: item, name: nameOf(again.plan.names[item]), token: again.token! });
       await run(entry, "mergetool", again.token!, "tool" in again.plan ? again.plan.tool.name : "");
     } finally {

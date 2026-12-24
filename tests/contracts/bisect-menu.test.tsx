@@ -361,6 +361,23 @@ describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
     });
   }
 
+  test("another choice during the review runs nothing, and the next Stop bisect runs that choice", async () => {
+    const world = bisectWorld("active", state());
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    world.answers.reviewWorkbench = undefined;
+    await click(button("Stop bisect", dialog()!));
+    const review = double.pending("reviewWorkbench")!;
+    world.answers.reviewWorkbench = reviewOf;
+    await click(radio("Stay at the current commit", dialog()!));
+    await answer(review, reviewOf(review.args));
+    expect(runs(double)).toBe(0);
+    await click(button("Stop bisect", dialog()!));
+    expect(reviews(double).at(-1)).toEqual({ action: "bisect-stop", stay: true });
+    expect(runs(double)).toBe(1);
+  });
+
   test("Escape closes the Stop dialog and runs nothing", async () => {
     const double = await mountWorkbench(workbench, bisectWorld("active", state()));
     await keyMenu(B);

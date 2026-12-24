@@ -11,6 +11,7 @@ import { codeText, unknownFormText } from "../app/RepositoryStates";
 import { asks, ReplaceConfirm, type Replaces } from "../branches/ReplaceConfirm";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { DockedPanel } from "../components/docked-panel";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -179,6 +180,7 @@ export function IntegratePanel(props: IntegratePanelProps) {
     : { action: "rebase" as const, ref: request.ref, autostash: effectiveAutostash, autosquash };
   const key = JSON.stringify(payload);
   useReview(props, key, setReview);
+  const shownForm = useShownForm(JSON.stringify([key, message]));
 
   // The editor bound (contract Δ5): an edited message above MERGE_MESSAGE_BYTES or without text is never sent.
   const messageBytes = text === null ? 0 : utf8Bytes(text);
@@ -193,11 +195,13 @@ export function IntegratePanel(props: IntegratePanelProps) {
 
   async function start() {
     if (target === null) return;
+    const form = shownForm.current;
     setRunning(true);
     setFailure(null);
     const sent = merge ? { ...payload, message: squash || message === null || message === preview ? null : message } : payload;
     const again = reviewOf(await bridge.reviewWorkbench(target, sent));
     if (leftRepository(props.liveTarget(), target)) return;
+    if (shownForm.current !== form) return setRunning(false);
     if (again.token === null) {
       setRunning(false);
       setFailure(refusalText(again, action, current, request.name, again.plan ?? shownPlan));

@@ -624,6 +624,20 @@ describe("the menu of each label on a History row with several branch labels (FR
     for (const chip of document.querySelectorAll('[data-slot="row-labels"] .chip')) expect(chip.hasAttribute("tabindex")).toBe(false);
   });
 
+  // Two ref names with invalid UTF-8 can decode to one shown name.
+  test("Right and Left pass two labels of one kind and one shown name", async () => {
+    const world = labelsWorld();
+    world.branches.splice(1, 0, { ...world.branches[0]! });
+    await mountWorkbench(workbench, world);
+    await selectRow0();
+    const seen: (string | undefined)[] = [];
+    for (const key of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) {
+      await press(historyList(), key);
+      seen.push(/label \d of \d/.exec(status())?.[0]);
+    }
+    expect(seen).toEqual(["label 1 of 3", "label 2 of 3", "label 3 of 3", "label 2 of 3", "label 1 of 3", undefined]);
+  });
+
   test("a new selected row starts with no active label", async () => {
     await mountWorkbench(workbench, labelsWorld());
     await selectRow0();
@@ -1550,6 +1564,19 @@ describe("the focus after a popover or panel of a History branch label returns t
     }, 30_000);
   }
 
+  for (const [name, item] of [["login-form", "Create branch here…"], ["login-form", "Rename…"], ["origin/login-page", "Switch"]] as const)
+    test(`${item} of ${name}: Escape after a reload that removed the label`, async () => {
+      const { world } = await mountLabels();
+      await open(name, item);
+      const label = chip(name);
+      world.branches = world.branches.filter((b) => b.name !== name);
+      world.remotes = world.remotes.filter((r) => r.name !== name);
+      await press(window, "F5");
+      expect(label.isConnected).toBe(false);
+      await press(popup()!.querySelector("input")!, "Escape");
+      expect(popup() === null && onList()).toBe(true);
+    }, 30_000);
+
   test("the switch confirmation that follows the Switch popover of a remote-tracking label: Escape, Cancel, and success", async () => {
     const { double } = await mountLabels((p) => reviewed("switch", switchPlan({ target: p.target, choice: p.choice, trackedChanges: 2 })));
     const ended: Record<string, boolean> = {};
@@ -1615,4 +1642,118 @@ describe("the focus after a popover or panel of a History branch label returns t
       expect(label.isConnected).toBe(false);
       expect(onList()).toBe(true);
     });
+});
+
+// A closed or edited form must not run the review that it sent before.
+describe("Cancel, Escape, or an edit during the review of a branch action runs nothing", () => {
+  const LOGIN_REF = "refs/heads/login-form";
+  const facts = { ahead: 2, behind: 2, fastForward: false, mergeFf: { value: "true", source: "default" } };
+  const upstreamPlan = { branch: LOGIN_REF, upstream: "", remote: null, merge: null, remoteMissing: false, chosen: null };
+  const rebase = { onto: { ref: LOGIN_REF, oid: oid(4) }, moved: 2, rewritten: 2, held: 0, forceNote: null, movedBranches: { refs: ["refs/heads/main"], more: 0 }, autostash: { value: false, source: "default" }, autosquash: false };
+  const respond = (p: Record<string, unknown>) =>
+    p.action === "switch" ? reviewed("switch", switchPlan({ target: p.target, choice: p.choice, trackedChanges: "track" in (p.target as object) || "detach" in (p.target as object) ? 0 : 4 }))
+    : p.action === "merge" ? reviewed("merge", { source: { ref: LOGIN_REF, oid: oid(4) }, result: p.result, noFastForward: p.noFastForward, noCommit: p.noCommit, preview: "Merge branch 'login-form'\n", message: null, facts })
+    : p.action === "rebase" ? reviewed("rebase", { ...rebase, autosquash: p.autosquash })
+    : p.action === "set-upstream" ? succeeded({ action: p.action, plan: upstreamPlan, ...(p.upstream === null ? {} : { workbenchToken: TOKEN }) })
+    : p.action === "worktree-add" ? reviewed("worktree-add", { branch: p.branch, path: p.path, destination: "absent" })
+    : reviewed(p.action as string, { name: p.name, start: p.start ?? null, switchTo: p.switchTo ?? false });
+  const field = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const option = (label: string) => [...document.querySelectorAll("label")].find((l) => text(l).startsWith(label))!.querySelector("input")!;
+  const fromMenu = async (row: string, item: string) => {
+    await contextMenu(await sidebarRow(row));
+    await click(openMenuItems().find((i) => itemLabel(i) === item)!);
+  };
+
+  type Flow = { name: string; open(): Promise<void>; confirm: string; edit(): Promise<void>; again?: string };
+  const FLOWS: Flow[] = [
+    {
+      name: "Switch with Discard changes",
+      open: async () => {
+        await doubleClick(await sidebarRow("login-form"));
+        await click(radio("Discard changes")!);
+      },
+      confirm: "Discard and switch",
+      edit: () => click(radio("Stash and reapply")!),
+      again: "Switch",
+    },
+    { name: "Switch of a remote-tracking branch", open: () => fromMenu("origin/login-page", "Switch"), confirm: "Create and switch", edit: () => click(radio("Check out the commit only")!), again: "Switch" },
+    {
+      name: "Create branch",
+      open: async () => {
+        await fromMenu("login-form", "Create branch here…");
+        await type(field("Branch name"), "topic");
+      },
+      confirm: "Create",
+      edit: () => type(field("Branch name"), "topic-2"),
+    },
+    {
+      name: "Rename",
+      open: async () => {
+        await fromMenu("login-form", "Rename…");
+        await type(field("New name"), "topic");
+      },
+      confirm: "Rename",
+      edit: () => type(field("New name"), "topic-2"),
+    },
+    { name: "Merge", open: () => fromMenu("login-form", "Merge into current branch (main)…"), confirm: "Merge (Ctrl+Enter)", edit: () => click(option("No fast-forward")) },
+    { name: "Rebase", open: () => fromMenu("login-form", "Rebase current branch (main) onto login-form…"), confirm: "Rebase (Ctrl+Enter)", edit: () => click(option("Autosquash")) },
+    { name: "Set upstream", open: () => fromMenu("login-form", "Set upstream…"), confirm: "Set upstream (Ctrl+Enter)", edit: () => click([...document.querySelectorAll<HTMLElement>('[data-slot="upstream-panel"] [role="option"]')].at(-1)!) },
+    {
+      name: "Add worktree",
+      open: async () => {
+        await fromMenu("origin/login-page", "Add worktree for this branch…");
+        await type(field("New branch name"), "topic");
+      },
+      confirm: "Add worktree (Ctrl+Enter)",
+      edit: () => type(field("New branch name"), "topic-2"),
+    },
+  ];
+
+  /** Opens the form and confirms it. The reply of that review waits. */
+  async function hold(flow: Flow) {
+    const world = branchWorld(respond);
+    const double = await mountWorkbench(workbench, world);
+    await flow.open();
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    await click(button(flow.confirm));
+    const call = double.pending("reviewWorkbench")!;
+    expect(call === undefined).toBe(false);
+    world.answers.reviewWorkbench = reviewWorkbench;
+    return { double, call, reply: respond(call.args[1] as Record<string, unknown>) };
+  }
+
+  for (const flow of FLOWS) {
+    for (const [way, close] of [
+      ["Cancel", () => click(button("Cancel"))],
+      ["Escape", () => press(document.activeElement!, "Escape")],
+    ] as const)
+      test(`${flow.name}: ${way}`, async () => {
+        const { double, call, reply } = await hold(flow);
+        await close();
+        expect(buttons(flow.confirm)).toHaveLength(0);
+        await answer(call, reply);
+        expect(double.count("runWorkbench")).toBe(0);
+        expect(buttons("Cancel")).toHaveLength(0);
+      }, 30_000);
+
+    test(`${flow.name}: an edit runs nothing, and the next confirm runs the edited form`, async () => {
+      const { double, call, reply } = await hold(flow);
+      await flow.edit();
+      await answer(call, reply);
+      expect(double.count("runWorkbench")).toBe(0);
+      await click(button(flow.again ?? flow.confirm));
+      expect(double.count("runWorkbench")).toBe(1);
+      const last = reviews(double).at(-1)!;
+      expect(JSON.stringify(last) === JSON.stringify(call.args[1])).toBe(false);
+    }, 30_000);
+  }
+
+  test("a refusal after Cancel does not open the form again", async () => {
+    const { double, call } = await hold(FLOWS[0]!);
+    await click(button("Cancel"));
+    await answer(call, { requestId: fixtureId(0x5ff), state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "name-exists", ref: LOGIN_REF } });
+    expect(popup() === null).toBe(true);
+    expect(double.count("runWorkbench")).toBe(0);
+  });
 });

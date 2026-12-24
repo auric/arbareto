@@ -391,9 +391,12 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
     if (e === null || e.loaded === null || e.saving || e.lineEnding === null || t === null || !e.text.isWellFormed()) return;
     const text = e.text;
     const form = e.lineEnding;
+    const open = readSeq;
     patch({ saving: true, notice: null, stale: false });
     const review = await deps.bridge.reviewWorkbench(t, { action: "ignore-save", target: e.target, text: base64(text), expected: e.loaded.expected, ...formField(e) });
     if (leftRepository(deps.target(), t)) return;
+    // The user closed, discarded, or reloaded the text during the review.
+    if (readSeq !== open) return void (state.editor?.loaded === e.loaded && patch({ saving: false }));
     const reviewed = (review.result ?? {}) as { action?: unknown; workbenchToken?: unknown; plan?: { size: number; sha256: string } };
     const token = reviewed.workbenchToken;
     const plan = reviewed.plan;
@@ -427,6 +430,7 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
     keepEditing: () => set({ discard: null }),
     discard() {
       const then = state.discard?.then;
+      readSeq++;
       set({ discard: null, editor: state.editor === null || state.editor.loaded === null ? state.editor : { ...state.editor, text: state.editor.loaded.text } });
       then?.();
     },

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { FolderAddIcon } from "@hugeicons/core-free-icons";
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { branchNameRefusal } from "../../contracts/branch-name";
 import { unknownFormText } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { T as B } from "../branches/texts";
 import { TEXTS } from "../integrate/texts";
 import { splitPath, WINDOWS_SEPARATORS } from "../lib/path";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
@@ -33,10 +34,12 @@ export type AddWorktreePanelProps = {
   blockedReason: string | null;
   running: boolean;
   opener: Element | null;
+  /** A new object for each open action. The first field then takes the focus. */
+  opened: object;
   /** The branch menu selection. Without it, the panel starts with New branch at `start`. */
   initial?: AddSelection;
-  /** Reviews and runs the add. It gives the refusal text, or null. */
-  onSubmit(request: AddRequest): Promise<string | null>;
+  /** Reviews and runs the add. It gives the refusal text, or null. `unchanged` is false after a close or an edit, and the add then does not run. */
+  onSubmit(request: AddRequest, unchanged: () => boolean): Promise<string | null>;
   /** The `chooseWorktreeFolder` response (contract Δ3). */
   onBrowse(): Promise<BridgeResponse>;
   onClose(): void;
@@ -53,7 +56,7 @@ export function suggestFolder(root: string | null, branch: string): string {
   return last === "" ? "" : `${parent}${name}-${last}`;
 }
 
-export function AddWorktreePanel({ workbench, worktreeRoot, start, blockedReason, running, opener, initial, onSubmit, onBrowse, onClose }: AddWorktreePanelProps) {
+export function AddWorktreePanel({ workbench, worktreeRoot, start, blockedReason, running, opener, opened, initial, onSubmit, onBrowse, onClose }: AddWorktreePanelProps) {
   const ids = { mode: useId(), folder: useId(), hint: useId(), start: useId() };
   const branches = useSyncExternalStore(workbench.subscribe, () => workbench.getState().branches, () => workbench.getState().branches);
   // A remote-tracking start is fixed. The new branch then tracks it (contract Δ3 `track`).
@@ -70,6 +73,8 @@ export function AddWorktreePanel({ workbench, worktreeRoot, start, blockedReason
   const [browsing, setBrowsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const folderField = useRef<HTMLInputElement>(null);
+  const body = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => body.current?.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus(), [opened]);
 
   // Spec FR-052: a branch that a worktree holds is left out. `current` is the branch of the open worktree, `heldBy` that of another worktree.
   const entries = branches?.entries ?? [];
@@ -89,6 +94,8 @@ export function AddWorktreePanel({ workbench, worktreeRoot, start, blockedReason
   const inParent = (parent: string) => `${parent.replace(/[\\/]+$/, "")}\\${splitPath(suggested, WINDOWS_SEPARATORS)[1]}`;
   const folder = edited ?? (picked === null || suggested === "" ? suggested : inParent(picked));
 
+  const shownForm = useShownForm(JSON.stringify([mode, name, chosen?.ref ?? null, folder, switchTo]));
+
   const nameReason = (() => {
     if (mode === "existing") return chosen === null ? (existing === null ? W.noFreeBranch : unfree()) : chosen.name === "@" ? W.reservedName : null;
     if (track === null && start === null) return TEXTS.unborn;
@@ -100,10 +107,11 @@ export function AddWorktreePanel({ workbench, worktreeRoot, start, blockedReason
 
   async function submit() {
     const branch = mode === "existing" ? { existing: chosen!.ref } : track !== null ? { track: { ref: track, name } } : { new: name, start: start! };
+    const form = shownForm.current;
     setPending(true);
     setError(null);
     try {
-      setError(await onSubmit({ branch, path: folder, switchTo }));
+      setError(await onSubmit({ branch, path: folder, switchTo }, () => shownForm.current === form));
     } finally {
       setPending(false);
     }
@@ -129,7 +137,7 @@ export function AddWorktreePanel({ workbench, worktreeRoot, start, blockedReason
 
   return (
     <DockedPanel title={W.addTitle} icon={FolderAddIcon} closeLabel={W.closeAdd} primary={{ label: W.addButton, reason, quiet: running, onRun: () => void submit() }} opener={opener} onClose={onClose}>
-      <fieldset className="grid grid-cols-[minmax(140px,max-content)_minmax(0,420px)] items-start gap-x-4 gap-y-2" aria-describedby={ids.mode}>
+      <fieldset ref={body} className="grid grid-cols-[minmax(140px,max-content)_minmax(0,420px)] items-start gap-x-4 gap-y-2" aria-describedby={ids.mode}>
         <legend className="mb-2 font-semibold">{W.branch}</legend>
         <label className="flex h-(--h-button) items-center gap-2">
           <input type="radio" name="worktree-branch" checked={mode === "new"} onChange={() => setMode("new")} />

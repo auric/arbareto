@@ -3,7 +3,7 @@
 
 import { ArrowDown01Icon, ArrowRight01Icon, Delete02Icon, FolderOpenIcon, FolderRemoveIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ActionMenu } from "../components/action-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { KEYS } from "../keyboard/shortcuts";
@@ -19,6 +19,8 @@ export function WorktreesGroup({ actions, rowHeight }: { actions: WorktreeAction
   const [expanded, setExpanded] = useState(true);
   const [active, setActive] = useState(0);
   const [menu, setMenu] = useState<{ entry: WorktreeEntry; anchor: Element; byKey: boolean } | null>(null);
+  // True when the selected item opens the panel that takes the focus. The menu then returns no focus to the list.
+  const handoff = useRef(false);
   const entries = actions.entries ?? [];
   const at = Math.min(active, Math.max(0, entries.length - 1));
   const rowId = (index: number) => `${ids.row}-${index}`;
@@ -27,6 +29,7 @@ export function WorktreesGroup({ actions, rowHeight }: { actions: WorktreeAction
   function openMenu(index: number, byKey = false) {
     const anchor = anchorOf(index);
     const entry = entries[index];
+    handoff.current = false;
     if (anchor !== null && entry !== undefined) setMenu({ entry, anchor, byKey });
   }
 
@@ -120,7 +123,7 @@ export function WorktreesGroup({ actions, rowHeight }: { actions: WorktreeAction
           open
           anchor={menu!.anchor}
           byKey={menu!.byKey}
-          finalFocus={() => (menu!.anchor.closest<HTMLElement>('[role="listbox"]') ?? false) as HTMLElement | false}
+          finalFocus={() => (handoff.current ? false : menu!.anchor.closest<HTMLElement>('[role="listbox"]')) ?? false}
           onOpenChange={(next) => void (next || setMenu(null))}
           groups={[
             [
@@ -128,7 +131,7 @@ export function WorktreesGroup({ actions, rowHeight }: { actions: WorktreeAction
               { label: W.remove, icon: Delete02Icon, keys: { aria: KEYS.delete.aria, text: KEYS.delete.text }, reason: actions.removeReason(e), running: actions.quiet(actions.removeReason(e)), danger: true, onSelect: () => actions.startRemove(e) },
             ],
             [
-              { label: W.add, icon: PlusSignIcon, onSelect: () => actions.startAdd(menu!.anchor) },
+              { label: W.add, icon: PlusSignIcon, onSelect: () => void (handoff.current = actions.startAdd(menu!.anchor)) },
               { label: W.prune, icon: FolderRemoveIcon, reason: actions.pruneReason, running: actions.quiet(actions.pruneReason), onSelect: actions.prune },
             ],
           ]}

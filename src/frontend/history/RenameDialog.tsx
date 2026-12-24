@@ -33,7 +33,7 @@ export function RenameDialog({ from, onRename, onCancel, finalFocus }: RenameDia
     setError(refusal);
   };
   return (
-    // The review answer starts the run. Cancel and Esc wait for the answer, so a cancel never moves a file.
+    // The review answer starts the run. Cancel, Esc, and an edit wait for the answer, so a cancel never moves a file.
     <Dialog open onOpenChange={(next) => void (next || busy || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={field} finalFocus={finalFocus} className="flex flex-col gap-2 sm:max-w-lg">
         <DialogTitle>{T.renameTitle}</DialogTitle>
@@ -47,6 +47,7 @@ export function RenameDialog({ from, onRename, onCancel, finalFocus }: RenameDia
           autoComplete="off"
           className="h-(--h-button) rounded-sm border border-control-border bg-surface px-2"
           value={to}
+          readOnly={busy}
           onChange={(event) => {
             setTo(event.target.value);
             setError(null);

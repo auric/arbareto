@@ -953,6 +953,24 @@ describe("Add worktree (FR-052, FR-053)", () => {
     expect(text(panel.querySelector('[role="alert"]')!)).toBe("Browse did not complete: the result has an unknown form.");
   });
 
+  for (const [opener, openPanel] of [
+    ["the worktree list", async () => {
+      await openList();
+      await click(options().find((o) => itemLabel(o) === "Add worktree…")!);
+    }],
+    ["a Worktrees row menu", async () => {
+      await rowMenu("repo-hotfix");
+      await click(menuItem("Add worktree…")!);
+    }],
+  ] as const)
+    test(`from ${opener}, the panel takes the focus on its first field, and Escape closes it`, async () => {
+      await mountWorkbench(workbench, worktreeWorld());
+      await openPanel();
+      expect(document.activeElement === radio("New branch", addPanel()!)).toBe(true);
+      await press(document.activeElement!, "Escape");
+      expect(addPanel() === null).toBe(true);
+    });
+
   test("Escape restores the earlier dock content", async () => {
     await openAdd();
     const panel = addPanel()!;

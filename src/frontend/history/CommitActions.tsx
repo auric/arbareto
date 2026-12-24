@@ -18,6 +18,7 @@ import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { inTheWayText, SEQUENCE_STOPPED, TEXTS } from "../integrate/texts";
 import { FIND_IN_FILES_KEYS, KEYS } from "../keyboard/shortcuts";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { RANGE_REFUSAL_TEXTS } from "../rebase/texts";
@@ -114,6 +115,7 @@ const MARK_ICON = { bad: ThumbsDownIcon, good: ThumbsUpIcon, skip: NextIcon } as
 export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, fixup, bisect, askTrust, findInFiles, picked, compare, rebaseOnto }: CommitActionsOptions) {
   const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; parents: readonly string[]; pointerX: number | null; picked: readonly string[] } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const shownForm = useShownForm(overlay);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
   const seq = useRef(0);
   const busy = useRef(false);
@@ -327,6 +329,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
 
   function confirmTag(o: Extract<Overlay, { kind: "tag" }>) {
     void reviewLatest({ action: "create-tag", name: o.name, target: o.oid, message: o.annotated ? o.message : null }, (response) => {
+      if (shownForm.current !== o) return;
       const reviewed = reviewedOf(response);
       if (reviewed === null || reviewed.token === null) {
         setOverlay((x) => (x?.kind === "tag" ? { ...x, error: tagRefusal(response, o.name) } : x));
@@ -480,7 +483,11 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
           error={overlay.error}
           trackedChanges={bisect?.trackedChanges ?? false}
           finalFocus={back(overlay.anchor)}
-          onStay={(stay) => setOverlay({ ...overlay, stay, error: null })}
+          onStay={(stay) => {
+            // The review of the earlier choice must not run.
+            seq.current++;
+            setOverlay({ ...overlay, stay, error: null });
+          }}
           onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, STOP.button, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
           onCancel={close}
         />

@@ -192,6 +192,20 @@ describe("Create tag (FR-030 to FR-034, plan D3)", () => {
     expect(statusBar()).not.toContain("push tags");
   });
 
+  test("an edit during the review runs nothing, and the next Create tag reviews the edited name", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    const t = await openTag(double);
+    await type(t.name, "v1.0");
+    await click(t.create());
+    const review = double.pending("reviewWorkbench")!;
+    await type(t.name, "v1.1");
+    await answer(review, reviewed("create-tag", tagPlan({ name: "v1.0" }), TOKEN_2));
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(t.name.value).toBe("v1.1");
+    await click(t.create());
+    expect(reviews(double).at(-1)).toEqual({ action: "create-tag", name: "v1.1", target: B, message: null });
+  });
+
   test("a lightweight tag sends a null message", async () => {
     const double = await mountWorkbench(workbench, menuWorld());
     const t = await openTag(double);

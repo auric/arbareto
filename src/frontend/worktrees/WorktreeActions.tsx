@@ -232,20 +232,25 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   }
 
   /** `initial` is the branch menu selection (spec FR-052). */
-  function startAdd(opener: Element | null, initial?: AddSelection) {
-    if (repositoryId === null) return;
-    if (blockedReason !== null && !running) return onNotice(blockedReason);
+  /** It gives true when the panel opens and takes the focus. */
+  function startAdd(opener: Element | null, initial?: AddSelection): boolean {
+    if (repositoryId === null) return false;
+    if (blockedReason !== null && !running) {
+      onNotice(blockedReason);
+      return false;
+    }
     onDock();
     workbench.readBranches();
     setAdd({ repositoryId, opener, initial });
+    return true;
   }
 
   /** Reviews and runs one add. It gives the visible refusal text, or null after a run. */
-  async function submitAdd(request: AddRequest): Promise<string | null> {
+  async function submitAdd(request: AddRequest, unchanged: () => boolean): Promise<string | null> {
     let error: string | null = null;
     await once(async () => {
       const response = await review({ action: "worktree-add", branch: request.branch, path: request.path });
-      if (response === null) return;
+      if (response === null || !unchanged()) return;
       const token = tokenOf(response);
       const plan = planOf(response);
       const display = "new" in request.branch ? request.branch.new : "track" in request.branch ? request.branch.track.name : shortRef(request.branch.existing);
@@ -262,7 +267,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   const addPanel =
     add === null || add.repositoryId !== repositoryId ? null : (
       // A new selection mounts a new panel, so its fields start from that selection.
-      <AddWorktreePanel key={JSON.stringify(add.initial ?? null)} initial={add.initial} workbench={workbench} worktreeRoot={worktreeRoot} start={start} blockedReason={blockedReason} running={running} opener={add.opener} onSubmit={submitAdd} onBrowse={() => bridge.chooseWorktreeFolder({ repositoryId: add.repositoryId })} onClose={() => setAdd(null)} />
+      <AddWorktreePanel key={JSON.stringify(add.initial ?? null)} initial={add.initial} workbench={workbench} worktreeRoot={worktreeRoot} start={start} blockedReason={blockedReason} running={running} opener={add.opener} opened={add} onSubmit={submitAdd} onBrowse={() => bridge.chooseWorktreeFolder({ repositoryId: add.repositoryId })} onClose={() => setAdd(null)} />
     );
 
   const overlays =

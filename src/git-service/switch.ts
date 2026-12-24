@@ -35,7 +35,9 @@ interface SwitchBound {
   tracked: { digest: string; count: number; stashable: number };
   stash: string | null;
   unreachable: string | null;
+  // The answer for the checkout alone. `moves`: the reapply can write a path that no change names.
   ignoredReplaced: Ignored;
+  moves: boolean;
 }
 
 // Data-model §3 `stash.state` is `kept-<reason>` with the contract Δ9 STASH_KEPT reason, or `dropped`.
@@ -258,10 +260,9 @@ registerWorkbenchAction("switch", {
     const [way, moves] = checks;
     if (!("value" in way)) return way;
     if (!("value" in moves)) return moves;
-    const ignoredReplaced: Ignored = moves.value ? { ...way.value, unchecked: true } : way.value;
-    const bound: SwitchBound = { target: target.value.oid, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, unreachable, ignoredReplaced };
+    const bound: SwitchBound = { target: target.value.oid, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, unreachable, ignoredReplaced: way.value, moves: moves.value };
     const shown = "ref" in t ? { local: t.ref } : "track" in t ? { track: t.track } : { detach: t.detach };
-    return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...ignoredPlan(ignoredReplaced) } };
+    return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...ignoredPlan(moves.value ? { ...way.value, unchecked: true } : way.value) } };
   },
 
   started: () => "switch",
@@ -300,7 +301,7 @@ registerWorkbenchAction("switch", {
       }
     }
     if (proceed) {
-      // Without a question, Git refuses an ignored file that came after the review.
+      // Without a question about the checkout, Git refuses an ignored file that came after the review.
       const guard = !asks(b.ignoredReplaced);
       const checkout = await step("ref" in t ? switchArgs(name!, guard) : "track" in t ? trackArgs(t.track.name, t.track.ref, guard) : detachArgs(b.target, of, guard), "switch-checkout");
       const ok = checkout.exit?.exitCode === 0;

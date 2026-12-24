@@ -129,7 +129,7 @@ async function pullAndIntegrate(service: Service, r: RegistrationResult, payload
     const pull = await service.response<{ integration?: { state: string } }>(sendSync(service, r, (await reviewSync(service, r, payload)).result!.syncReviewToken!));
     if (pull.result?.integration?.state !== "review-required") return pull.state;
   }
-  const review = await reviewSync(service, r, { ...payload, action: "integrate" });
+  const review = await reviewSync(service, r, payload.action === "pull" ? { ...payload, action: "integrate" } : payload);
   const result = review.result as unknown as Review & { syncReviewToken: string };
   if (review.state !== "succeeded") return `refused ${result?.paths?.join(" ") ?? result?.reason ?? review.code}`;
   between();
@@ -143,7 +143,7 @@ async function reviewAndRun(repo: string, payload: object, between: () => void, 
   await withSync(`ignored-loss-${copies}`, async (service: Service) => {
     const r: RegistrationResult = await register(service, repo);
     await prepare(service, r);
-    if ("action" in payload && (payload.action === "pull" || payload.action === "integrate")) {
+    if ("action" in payload && ["pull", "integrate", "skip"].includes(payload.action as string)) {
       said = await pullAndIntegrate(service, r, payload, between);
       return;
     }
@@ -600,6 +600,42 @@ caseTest("T035", "a pick of several commits asks when a renamed folder can move 
   expect(got).toEqual(Object.fromEntries(Object.entries(rows).map(([key, { said }]) => [key, said])));
 }, TIMEOUT_MS);
 
+// Skip resets to HEAD, so the unmerged file and the staged files of the stopped commit are not there for the next commit.
+// Control: give `movesFiles` the paths of the index in `replacedCheck` (in-the-way.ts).
+caseTest("T035", "Skip asks when a renamed folder of HEAD can move a file of a later commit", SHELL, async () => {
+  const h = hostFor("ignored-loss-skip-folder");
+  const from = template(h);
+  const got: Record<string, string> = {};
+  for (const action of ["cherry-pick", "rebase"]) for (const renamed of [true, false]) {
+    const { repo, git } = copyWith(h, from, "*.log", []);
+    const write = (path: string, text = "") => (h.write(`${repo}/${path}`, `${path}\n${Array.from({ length: 20 }, (_, i) => `${i}\n`).join("")}${text}`), git("add", "-f", "--", path));
+    const commit = (message: string) => (git("commit", "-q", "-m", message), git("rev-parse", "HEAD"));
+    for (const name of ["one", "two", "three"]) write(`old/${name}.txt`);
+    commit("base");
+    git("checkout", "-q", "-b", "topic");
+    write("old/three.txt", "changed\n");
+    const first = commit("first");
+    write(renamed ? "old/extra.log" : "old/four.txt");
+    const second = commit("second");
+    git("checkout", "-q", "main");
+    if (renamed) {
+      mkdirSync(`${repo}/new`);
+      for (const name of ["one", "two"]) git("mv", `old/${name}.txt`, `new/${name}.txt`);
+    }
+    git("rm", "-q", "old/three.txt");
+    commit("ours");
+    if (action === "rebase") git("checkout", "-q", "topic");
+    expect(h.run(repo, action === "rebase" ? ["rebase", "-q", "main"] : ["cherry-pick", first, second], { env: INTEGRATE_ENV }).exitCode).toBe(1);
+    expect(git("ls-files", "-u")).toContain("old/three.txt");
+    const file = renamed ? "new/extra.log" : "mine.log";
+    h.write(`${repo}/${file}`, "mine\n");
+    const said = await reviewAndRun(repo, { action: "skip" }, () => {});
+    got[`${action}, ${renamed ? "renamed" : "the same"} folder`] = `${said}, ${h.read(`${repo}/${file}`)?.toString() === "mine\n" ? "kept" : "LOST"}`;
+  }
+  const [asked, quiet] = ["failed-with-effects, unchecked, LOST", "succeeded, kept"];
+  expect(got).toEqual({ "cherry-pick, renamed folder": asked, "cherry-pick, the same folder": quiet, "rebase, renamed folder": asked, "rebase, the same folder": quiet });
+}, TIMEOUT_MS);
+
 // The stash entry does not exist at the review, so the review knows only the paths of both sides, and it asks without a count.
 // Controls: drop `reapplyMoves` in `observe` (switch.ts), and `moved` or `clash` in its result (stash.ts).
 caseTest("T035", "Switch with stash asks before the switch when the reapply can write a path that the changes do not name", SHELL, async () => {
@@ -649,6 +685,50 @@ caseTest("T035", "Switch with stash asks before the switch when the reapply can 
     "folder that keeps a file": `succeeded: ${before}: kept, 0 entries`,
     "no conflict": `succeeded: ${before}: kept, 0 entries`,
   });
+}, TIMEOUT_MS);
+
+// 004 FR-011: the guard of the checkout. The question about the reapply names no file of the checkout. Without the option, an undecided folder that the user confirmed goes too.
+// Controls: merge the answer of `reapplyMoves` into the bound `ignoredReplaced` (switch.ts), and pass the option always.
+caseTest("T035", "a question about the reapply alone keeps the guard of the checkout", SHELL, async () => {
+  const h = hostFor("ignored-loss-reapply-guard");
+  const from = template(h);
+  const { repo, git } = copyWith(h, from, "*.log", []);
+  for (const path of ["d/one.txt", "d/two.txt"]) h.write(`${repo}/${path}`, `${path}\n1\n2\n3\n`);
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  git("checkout", "-q", "-B", "target");
+  git("mv", "d", "e");
+  h.write(`${repo}/late.log`, "theirs\n");
+  git("add", "-f", "late.log");
+  git("commit", "-q", "-m", "theirs");
+  git("checkout", "-q", "main");
+  h.write(`${repo}/d/x.log`, "local\n");
+  git("add", "-f", "d/x.log");
+  await withSync("ignored-loss-reapply-guard", async (service) => {
+    const r = await register(service, repo);
+    const review = await service.request<Review>("reviewWorkbench", switchTo("stash")(), { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
+    const { plan, workbenchToken } = review.result as unknown as Review;
+    // The file comes after the last read of the run and before the checkout.
+    const release = service.runner.holdExit((call) => {
+      if (call.arguments.includes("stash") && call.arguments.includes("push")) h.write(`${repo}/late.log`, "mine\n");
+      return false;
+    });
+    const run = await service.response<{ head: object; stash: object; remedy?: { command: string } }>(service.send("runWorkbench", { workbenchToken, start: true }, { repositoryId: r.repositoryId }));
+    release();
+    const stash = git("rev-parse", "refs/stash");
+    expect({ asks: words(plan), state: run.state, head: run.result?.head, stash: run.result?.stash, remedy: run.result?.remedy?.command.endsWith(`stash apply '${stash}'`), late: h.read(`${repo}/late.log`)?.toString(), entry: git("show", "refs/stash:d/x.log") }).toEqual({
+      asks: ", unchecked",
+      state: "failed-with-effects",
+      head: { state: "branch", target: "refs/heads/main", oid: git("rev-parse", "main") },
+      stash: { oid: stash, state: "kept-failed-checkout" },
+      remedy: true,
+      late: "mine\n",
+      entry: "local",
+    });
+  });
+  const other = copyWith(h, from, "p/\n*.log", ["p/É", "a.log"]);
+  for (const path of ["p/é/mine.txt", "a.log"]) h.write(`${other.repo}/${path}`, "mine\n");
+  expect(`${await reviewAndRun(other.repo, switchTo("keep")(), () => {})}, ${["p/é/mine.txt", "a.log"].map((path) => (h.read(`${other.repo}/${path}`)?.toString() === "mine\n" ? "kept" : "LOST")).join(" ")}`).toBe("succeeded, counts 1, unchecked, LOST LOST");
 }, TIMEOUT_MS);
 
 // Controls: drop `conflictCheck` in `pickWay` (commit-actions.ts), the sparse rule of `replacedCheck` (in-the-way.ts), and the one of `writtenFiles` (stash.ts). The rows with a file must then lose it.

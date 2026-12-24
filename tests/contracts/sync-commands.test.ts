@@ -58,6 +58,7 @@ const READS: [string, string[], string[]][] = [
   ],
   ["the pick again with the names of a stash", sync.stepAgainArgs("a", "b", { ours: "c", noReplace: true }), [...R, "--no-replace-objects", "merge-tree", "--write-tree", "-z", "--no-messages", "--merge-base=a", "c", "b"]],
   ["attributes that HEAD does not hold", sync.attributesStatusArgs(), [...R, "status", "--porcelain=v2", "-z", "--untracked-files=normal", "--ignored", "--ignore-submodules=all", "--no-show-stash", "--no-renames", "--", ":(glob,icase)**/.gitattributes"]],
+  ["paths of HEAD", sync.headPathsArgs(), [...R, "ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"]],
   ["attributes files of the index", sync.attributeFilesArgs(), [...R, "ls-files", "-v", "-z", "--cached", "--modified", "--", ":(glob,icase)**/.gitattributes"]],
   ["programs of a merge", sync.mergeProgramsArgs(), [...R, "config", "get", "--all", "--show-names", "-z", "--regexp", "^(merge\\.(.*\\.driver|renormalize)|filter\\..*\\.(clean|smudge|process)|core\\.attributesfile|attr\\.tree)$"]],
   ["merge bases", sync.mergeBasesArgs("refs/heads/topic"), [...R, "merge-base", "--all", "HEAD", "refs/heads/topic"]],

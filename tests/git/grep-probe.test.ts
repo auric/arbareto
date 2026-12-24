@@ -3,11 +3,13 @@
 
 // T012: feature 026 contract Δ3 "Grep probe" and plan.md D4. The direct runs use the host Git; the service runs use the in-process service.
 
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GREP_PROBE_COMMIT, GREP_PROBE_LINES, GREP_PROBE_PATH, GREP_PROBE_RUNS, GREP_PROBE_STREAM } from "../../src/contracts/grep-probe";
+import { GREP_PROBE_COMMIT, GREP_PROBE_LINES, GREP_PROBE_PATH, GREP_PROBE_RUNS, GREP_PROBE_STREAM, type GrepProbeRun } from "../../src/contracts/grep-probe";
+import { MATCHING_PROBE_WSL_FOLDER } from "../../src/contracts/matching-probe";
+import { isIdentifier } from "../../src/contracts/operations";
 import { grepProbeArgs } from "../../src/git-service/commands";
 import { createFileSearch } from "../../src/git-service/file-search";
 import type { GitCall, GitRunner } from "../../src/git-service/git-runner";
@@ -95,23 +97,63 @@ caseTest(TASK, "a failed -P run gives regex fail: a regex search refuses with re
   TIMEOUT_MS,
 );
 
-// The WSL route of the workspace decides before the probe folder and before any Git process. The native route runs the probe.
-test("a WSL workspace gives WSL_UNSUPPORTED for probeOnly and for a search, and starts no Git process", async () => {
-  const calls: GitCall[] = [];
-  const runner = { run: async (call: GitCall) => (calls.push(call), { exitCode: 1, activeDescendants: 0 }) } as unknown as GitRunner;
-  const files = createFileSearch({ runner, trust: {} as never });
-  const target = (wsl: object | undefined) => ({
-    operationId: crypto.randomUUID(),
-    signal: new AbortController().signal,
-    workspace: { repositoryId: crypto.randomUUID(), gitInstallationId: crypto.randomUUID(), ...(wsl === undefined ? {} : { wsl }) },
-    installation: {},
-  }) as never;
-  const wsl = target({ distro: "Ubuntu-26.04", path: "/usr/bin/git" });
-  const request = { scope: { kind: "workingTree" }, text: "x", mode: "fixed", matchCase: false, includeUntracked: false } as const;
-  expect(await files.probeOnly(wsl)).toEqual({ result: "failed", code: "WSL_UNSUPPORTED" });
-  expect(await files.search(wsl, request)).toEqual({ result: "failed", code: "WSL_UNSUPPORTED" });
-  expect(calls.length).toBe(0);
-  // Control: the same runner with a native workspace starts the probe, and its failed init step gives GIT_FAILED.
-  expect(await files.probeOnly(target(undefined))).toEqual({ result: "failed", code: "GIT_FAILED" });
-  expect(calls.length).toBe(1);
+// Contract Δ3 WSL: a stub runner gives the output of each `grepProbe` script run. tests/wsl/file-search-wsl.test.ts runs the script in a distro.
+describe("WSL grep probe script (contract Δ3)", () => {
+  const workspace = { repositoryId: crypto.randomUUID(), gitInstallationId: crypto.randomUUID(), wsl: { distro: "Ubuntu-26.04", path: "/usr/bin/git" } };
+  const target = () => ({ operationId: crypto.randomUUID(), signal: new AbortController().signal, workspace, installation: {} }) as never;
+  const passed = (run: GrepProbeRun) => Buffer.concat(run.lines.map((l) => record(l, GREP_PROBE_LINES[l - 1]!)));
+  type Reply = { stdout?: Uint8Array; stderr?: string; exitCode?: number | null };
+  // The stub gives the contract output of the run that the arguments name. `edit` changes the reply of call `i`.
+  function stub(edit: (i: number) => Reply = () => ({})) {
+    const calls: GitCall[] = [];
+    const runner = {
+      async run(call: GitCall) {
+        const i = calls.push(call) - 1;
+        const run = GREP_PROBE_RUNS.find((r) => r.patterns.every((p) => call.arguments.includes(p)))!;
+        const reply = { stdout: passed(run), stderr: "", exitCode: 0, ...edit(i) };
+        call.stdout.push(reply.stdout);
+        if (reply.stderr !== "") call.stderr.push(Buffer.from(reply.stderr));
+        return { exitCode: reply.exitCode, activeDescendants: 0 };
+      },
+    } as unknown as GitRunner;
+    return { calls, files: createFileSearch({ runner, trust: {} as never }) };
+  }
+
+  test("each probe run is one search run of the grepProbe script with the fixed stream and a new folder, and the answer is kept", async () => {
+    const before = probes();
+    const { calls, files } = stub();
+    expect(await files.probeOnly(target())).toEqual({ result: "succeeded", value: { installationId: workspace.gitInstallationId, fixed: "pass", regex: "pass" } });
+    expect(probes()).toEqual(before);
+    const dirs = calls.map((c) => c.arguments[0]!);
+    expect(dirs.every((dir) => dir.startsWith(MATCHING_PROBE_WSL_FOLDER) && isIdentifier(dir.slice(MATCHING_PROBE_WSL_FOLDER.length)))).toBe(true);
+    expect(new Set(dirs).size).toBe(GREP_PROBE_RUNS.length);
+    expect(calls.map((c) => ({ script: c.script, policy: c.environmentPolicy, arguments: [...c.arguments], stream: Buffer.from(c.input!).equals(Buffer.from(GREP_PROBE_STREAM)) }))).toEqual(
+      GREP_PROBE_RUNS.map((run, i) => ({ script: "grepProbe", policy: "search", arguments: [dirs[i]!, ...grepProbeArgs(dirs[i]!, GREP_PROBE_COMMIT, run.mode, run.patterns)], stream: true })),
+    );
+    await files.probeOnly(target());
+    expect(calls.length).toBe(GREP_PROBE_RUNS.length);
+  });
+
+  test("a wrong record, an exit 128, and a stderr line give fail for their mode only", async () => {
+    const answer = async (at: number, reply: Reply) => ((await stub((i) => (i === at ? reply : {})).files.probeOnly(target())) as { value?: object }).value;
+    expect(await answer(0, { stdout: Buffer.concat([passed(GREP_PROBE_RUNS[0]!), record(13, "SS")]) })).toMatchObject({ fixed: "fail", regex: "pass" });
+    expect(await answer(1, { stderr: "warning: x\n" })).toMatchObject({ fixed: "fail", regex: "pass" });
+    expect(await answer(2, { stdout: Buffer.alloc(0), stderr: "fatal: x\n", exitCode: 128 })).toMatchObject({ fixed: "pass", regex: "fail" });
+  });
+
+  // 125: a failed setup step of the script. 137: a killed process. Null: a closed Job.
+  test.each([125, 137, null])("exit %p gives GIT_FAILED and keeps no answer", async (exitCode) => {
+    const { calls, files } = stub((i) => (i === 0 ? { stdout: Buffer.alloc(0), exitCode } : {}));
+    expect(await files.probeOnly(target())).toEqual({ result: "failed", code: "GIT_FAILED" });
+    expect(calls.length).toBe(1);
+    expect(await files.probeOnly(target())).toMatchObject({ result: "succeeded", value: { fixed: "pass", regex: "pass" } });
+  });
+
+  // Contract Δ3: the fixed search does not use `-P`, so a crash of the regex run leaves it available.
+  test("a killed regex run gives regex fail for this request only, and the next request probes again", async () => {
+    const { calls, files } = stub((i) => (i === 2 ? { stdout: Buffer.alloc(0), exitCode: 139 } : {}));
+    expect(await files.probeOnly(target())).toMatchObject({ result: "succeeded", value: { fixed: "pass", regex: "fail" } });
+    expect(await files.probeOnly(target())).toMatchObject({ result: "succeeded", value: { fixed: "pass", regex: "pass" } });
+    expect(calls.length).toBe(2 * GREP_PROBE_RUNS.length);
+  });
 });

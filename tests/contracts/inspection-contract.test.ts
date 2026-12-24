@@ -706,14 +706,19 @@ describe("contract Δ6 private requests", () => {
     expect(ok(channel.ProcessRequest, facts({ content: true }))).toBe(true);
     expect(ok(channel.ProcessRequest, facts({ content: false }))).toBe(true);
     expect(ok(channel.ProcessRequest, facts({ content: true, digest: false }))).toBe(false);
+    // Feature 026 contract Δ2: `large` raises the bound of a `content` request only.
+    expect(ok(channel.ProcessRequest, facts({ content: true, large: true }))).toBe(true);
+    expect(ok(channel.ProcessRequest, facts({ large: true }))).toBe(false);
     expect(ok(channel.ProcessRequest, facts({ content: true, files: [{ root: "worktreeRoot", path: ["a"] }, { root: "worktreeRoot", path: ["b"] }] }))).toBe(false);
     expect(ok(channel.ProcessRequest, facts({ content: true, digest: false, index: {} }))).toBe(false);
   });
 
-  test("a file fact with content adds the base64 bytes of at most 1 MiB", () => {
+  // Feature 026 contract Δ2: the reply bound is BLAME_FILE_BYTES. tests/contracts/native-runner.test.ts proves the 1 MiB bound of a request without `large`.
+  test("a file fact with content adds the base64 bytes of at most BLAME_FILE_BYTES", () => {
     const fact = { kind: "file", size: 6, lastWrite: "1", digest: DIGEST, bytes: b64("/out/\n") };
     expect(ok(channel.FileFact, fact)).toBe(true);
-    expect(ok(channel.FileFact, { ...fact, bytes: b64(new Uint8Array(MIB + 1)) })).toBe(false);
+    expect(ok(channel.FileFact, { ...fact, bytes: b64(new Uint8Array(L.BLAME_FILE_BYTES + 1)) })).toBe(false);
+    expect(ok(channel.FileFact, { ...fact, bytes: b64(new Uint8Array(L.BLAME_FILE_BYTES)) })).toBe(true);
     expect(ok(channel.FileFact, { ...fact, digest: undefined })).toBe(false);
     expect(ok(channel.FileFactsReply, { type: "fileFacts", callId: id(), facts: [fact] })).toBe(true);
   });

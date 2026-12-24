@@ -51,7 +51,7 @@ test("gitForm folds . and .. and refuses a segment with a character in U+F000 to
 // Feature 008 contract Δ6 and feature 005 contract Δ6: the double maps the WSL `fileFacts` records of `detail`, `stream`, and `content`
 // as `wsl::file_facts_reply` does, with the records of the `src-tauri/src/wsl.rs` cargo tests. No process starts.
 test("the double maps the WSL detail, stream, and content records as the shell", () => {
-  type Read = { detail?: boolean; stream?: boolean; content?: boolean };
+  type Read = { detail?: boolean; stream?: boolean; content?: boolean; large?: boolean };
   const one = [{ root: 0 as const, path: ["a"] }];
   const bin = (text: string) => Buffer.from(text, "latin1");
   const map = (bytes: Uint8Array, digest: boolean, read: Read) => mapFacts(parseFactRecords(bytes, read), one, digest, read);
@@ -72,6 +72,11 @@ test("the double maps the WSL detail, stream, and content records as the shell",
     expect(map(record, true, { content: true })).toEqual([{ ...file, size: data.length, digest: sha(data), bytes: data.toString("base64") }]);
   }
   expect(map(bin("file\x001048577\x001\x000\x000\x00file-bytes\0"), true, { content: true })).toEqual([{ ...file, size: 1048577, bound: "file-bytes" as const }]);
+  // Feature 026 contract Δ2: only `large` takes more than 1 MiB of bytes.
+  const large = Buffer.alloc(1_048_577, "x");
+  const record = Buffer.concat([bin("file\x001048577\x001\x000\x000\x00data\x001048577\0"), large]);
+  expect(map(record, true, { content: true, large: true })).toEqual([{ ...file, size: large.length, digest: sha(large), bytes: large.toString("base64") }]);
+  expect(map(record, true, { content: true })).toEqual([{ kind: "error", component: 0, code: "other-error" }]);
   expect(map(bin("file\x006\x001\x000\x000\x00data\x006\0plain\n"), true, {})).toEqual([{ ...file, digest: sha(bin("plain\n")) }]);
   const failed = [{ kind: "error" as const, component: 0, code: "other-error" as const }];
   for (const [text, digest, read] of [

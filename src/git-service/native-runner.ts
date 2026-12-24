@@ -38,8 +38,9 @@ import {
   TerminalReply as TerminalReplySchema,
   WslDistrosReply,
   WslFilesReply,
+  decodedBytes,
 } from "../contracts/channel";
-import { GIT_PROCESS_DEADLINE_MS, INLINE_PROCESS_INPUT_BYTES, NATIVE_CHUNK_BYTES, READ_DEADLINE_MS, UNACKNOWLEDGED_INPUT_CHUNKS } from "../contracts/limits";
+import { GIT_PROCESS_DEADLINE_MS, INLINE_PROCESS_INPUT_BYTES, NATIVE_CHUNK_BYTES, READ_DEADLINE_MS, TRUST_DIGEST_FILE_BYTES, UNACKNOWLEDGED_INPUT_CHUNKS } from "../contracts/limits";
 import { isChannelPath, isIdentifier } from "../contracts/operations";
 import { isObject } from "../contracts/strict-json";
 import {
@@ -126,6 +127,8 @@ function factFits(request: FileFactsRequest, fact: FileFact, components: number)
   if (fact.kind === "error") return fact.component <= components;
   if (fact.kind !== "file") return true;
   if ((fact.bytes !== undefined) !== (request.content === true && fact.digest !== undefined)) return false;
+  // Feature 026 contract Δ2: only a `large` request takes more than 1 MiB. The reply schema holds the larger bound.
+  if (fact.bytes !== undefined && request.large !== true && decodedBytes(fact.bytes) > TRUST_DIGEST_FILE_BYTES) return false;
   // Feature 008 contract Δ6: `detail` adds `links` to each file fact, and only `detail` does. A `stream` digest has no bound.
   if ((fact.links !== undefined) !== (request.detail === true) || (request.stream === true && fact.bound !== undefined)) return false;
   return request.digest ? fact.digest !== undefined || fact.bound !== undefined : fact.digest === undefined && fact.bound === undefined;

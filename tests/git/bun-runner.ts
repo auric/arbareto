@@ -165,9 +165,9 @@ export interface BunRunnerOptions {
 
 // ---- Contract §11 process requests. The shell side is `src-tauri/src/wsl.rs`. ----
 
-const WSL_TEXTS = { wrapper: wslProcess.wrapper.join("\n"), anchor: wslProcess.anchor.join("\n"), probe: wslProcess.probe.join("\n"), matchingProbe: wslProcess.matchingProbe.join("\n"), submoduleWork: wslProcess.submoduleWork.join("\n") };
+const WSL_TEXTS = { wrapper: wslProcess.wrapper.join("\n"), anchor: wslProcess.anchor.join("\n"), probe: wslProcess.probe.join("\n"), matchingProbe: wslProcess.matchingProbe.join("\n"), submoduleWork: wslProcess.submoduleWork.join("\n"), grepProbe: wslProcess.grepProbe.join("\n") };
 // Feature 002 contract Δ6, feature 005 contract Δ6: the wrapper mode of each fixed script (`src-tauri/src/wsl.rs`).
-const SCRIPT_MODES = { matchingProbe: "search", submoduleWork: "read" } as const;
+const SCRIPT_MODES = { matchingProbe: "search", submoduleWork: "read", grepProbe: "search" } as const;
 // Contract §5: a WSL distro start probe has at most 60 seconds.
 const WSL_START_CAP_MS = 60_000;
 const WSL_PREFIX = /^\\\\(?:wsl\$|wsl\.localhost)\\([^\\/]+)(?:[\\/](.*))?$/i;
@@ -448,10 +448,11 @@ function identityLine(guid: string, line: string | undefined): WslIdentityReply 
 
 // Mirrors the `src-tauri/src/wsl.rs` record checks of gaps.md W3. A failed check gives every entry `error` 0 `other-error`.
 const FILE_BOUND = 1_048_576n;
+const LARGE_BOUND = 4_194_304n;
 const TOTAL_BOUND = 8_388_608n;
 const LINK_BYTES = 4_095;
-// The read options of one WSL `fileFacts` request: feature 008 `detail` and `stream`, and feature 005 `content`.
-type WslFactRead = FactRead & { content?: boolean };
+// The read options of one WSL `fileFacts` request: feature 008 `detail` and `stream`, feature 005 `content`, and feature 026 `large`.
+type WslFactRead = FactRead & { content?: boolean; large?: boolean };
 // `wsl.rs` `detail_record`: `mode`, `uid`, and `gid` are 32-bit values, and `links` is from 1 to 2^53 - 1.
 const U32_MAX = 0xffff_ffffn;
 
@@ -494,7 +495,7 @@ function checkFacts(records: FactRecord[], entries: readonly FactEntry[], digest
       else if (record.content instanceof Uint8Array) {
         if (read.stream) return null;
         total += BigInt(record.content.length);
-        if (BigInt(record.content.length) > FILE_BOUND || total > TOTAL_BOUND) return null;
+        if (BigInt(record.content.length) > (read.large ? LARGE_BOUND : FILE_BOUND) || total > TOTAL_BOUND) return null;
         facts.push({ ...base, digest: new Bun.CryptoHasher("sha256").update(record.content).digest("hex"), ...(read.content ? { bytes: Buffer.from(record.content).toString("base64") } : {}) });
       } else if (record.content === "sha256") {
         if (!read.stream || record.sha256 === undefined) return null;
@@ -1407,7 +1408,7 @@ export function createBunRunner(options: BunRunnerOptions) {
   }
 
   // gaps.md W3: the fixed Perl probe through the wrapper in `probe` mode. The three roots go as Linux paths.
-  // The first argument holds the read bits of `wsl.rs` `file_facts_command`: `digest` 1, `detail` 2, `stream` 4. A stream gets the sha256sum path.
+  // The first argument holds the read bits of `wsl.rs` `file_facts_command`: `digest` 1, `detail` 2, `stream` 4, `large` 8. A stream gets the sha256sum path.
   // With `index`, the probe also gets the sha256sum path and the shared hash, and gives the index result (contract §6 "Index digest in a read").
   // The shell runs a size pass before a stream for the size-rule deadline. The double has no such deadline, so it runs the digest pass only.
   function wslFileFacts(operationId: string, inst: WslInstallation, roots: Roots, digest: boolean, files: FileFactsRequest["files"], index?: { sharedIndex?: string }, read: WslFactRead = {}): { facts: FileFact[]; index?: WslIndexResult } {
@@ -1416,7 +1417,7 @@ export function createBunRunner(options: BunRunnerOptions) {
     const linux = linuxRoots(inst, roots);
     if (linux === null) return { facts: mapFacts(null, entries, digest), ...(index ? { index: failed } : {}) };
     const extra = read.stream ? [inst.sha256sum] : index ? [inst.sha256sum, ...(index.sharedIndex === undefined ? [] : [index.sharedIndex])] : [];
-    const bits = (digest ? 1 : 0) | (read.detail ? 2 : 0) | (read.stream ? 4 : 0);
+    const bits = (digest ? 1 : 0) | (read.detail ? 2 : 0) | (read.stream ? 4 : 0) | (read.large ? 8 : 0);
     const args = ["-e", FACTS_TEXT, "--", String(bits), ...linux, ...extra];
     const result = wslExec(wslWrapped(inst, operationId, "probe", "", WSL_PERL, args), { env: wslEnvironment(), input: factsInput(entries) });
     const out = result.exitCode === 0 ? started(result.bytes) : null;
@@ -2087,7 +2088,7 @@ export function createBunRunner(options: BunRunnerOptions) {
         signal,
         () => {
           if (wsl) {
-            const read = { detail: request.detail === true, stream: request.stream === true, content: request.content === true };
+            const read = { detail: request.detail === true, stream: request.stream === true, content: request.content === true, large: request.large === true };
             const { facts } = wslFileFacts(operationId, wsl, roots, request.digest, request.files, undefined, read);
             fileFactCalls.push({ operationId, repositoryId, digest: request.digest, files, facts, bytesRead: facts.map(() => 0) });
             return facts;

@@ -29,7 +29,10 @@ type Target = { operationId: string; signal: AbortSignal; workspace: Workspace; 
 const LF = 0x0a;
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
-/** The path names of a request, or null when the bytes are no valid UTF-8 `RepoPath` (014 data-model §1). */
+// Git path.c `is_ntfs_dotgit` (`core.protectNTFS`): NTFS also opens the Git folder by its short name `git~1`, with trailing spaces and periods, and by a stream name.
+const DOT_GIT = /^(?:\.git|git~1)[ .]*(?:[:\\]|$)/i;
+
+/** The path names of a request, or null when the bytes are no valid UTF-8 `RepoPath` (014 data-model §1), or name the Git folder. No search result lies there. */
 export function workingNames(pathBytes: Uint8Array): string[] | null {
   let text: string;
   try {
@@ -37,7 +40,9 @@ export function workingNames(pathBytes: Uint8Array): string[] | null {
   } catch {
     return null;
   }
-  return repoPathRefusal(text) === null ? text.split("/") : null;
+  if (repoPathRefusal(text) !== null) return null;
+  const names = text.split("/");
+  return names.some((name) => DOT_GIT.test(name)) ? null : names;
 }
 
 // Line `n` (1-based) of `bytes` without its LF. Null: the file has fewer lines.
@@ -66,7 +71,7 @@ export async function readWorkingFile(t: Target, names: string[], r: WorkingFile
   const state = (s: string) => ({ result: "succeeded" as const, value: { pathBytes: b64(r.pathBytes), state: s } });
   let facts;
   try {
-    facts = await t.runner.fileFacts({ operationId: t.operationId, ...contextOf(w), digest: true, files: [{ root: "worktreeRoot", path: names }], ...(w.wsl === undefined ? {} : { content: true }) }, t.signal);
+    facts = await t.runner.fileFacts({ operationId: t.operationId, ...contextOf(w), digest: true, files: [{ root: "worktreeRoot", path: names }], ...(w.wsl === undefined ? {} : { content: true, large: true }) }, t.signal);
   } catch (error) {
     if (error instanceof RunnerRefusal) return { result: "failed", code: error.code };
     throw error;
@@ -80,8 +85,8 @@ export async function readWorkingFile(t: Target, names: string[], r: WorkingFile
   if (fact.size > BLAME_FILE_BYTES) return state("tooLarge");
   let bytes: Uint8Array;
   if (w.wsl !== undefined) {
-    // Contract gap: the WSL `content` reply holds at most 1 MiB. A larger WSL file below the 4 MiB bound has no route yet (task T040).
-    if (fact.bytes === undefined) return { result: "failed", code: "OUTPUT_LIMIT" };
+    // Contract Δ2: `large` gives the bytes of a file up to BLAME_FILE_BYTES. No bytes: the file grew above the bound after its size.
+    if (fact.bytes === undefined) return { result: "failed", code: "WORKTREE_CHANGING", value: { reason: "size" } };
     bytes = new Uint8Array(Buffer.from(fact.bytes, "base64"));
   } else {
     const path = NATIVE.path.join(w.worktreeRoot, ...names);
@@ -109,7 +114,7 @@ export async function readWorkingFile(t: Target, names: string[], r: WorkingFile
     }
   }
   // The read bytes must equal the no-follow facts. `lstat` and `openRegular` do not check the parent components for links.
-  // shortcut: the facts hold a digest only up to TRUST_DIGEST_FILE_BYTES (1 MiB), so a file from 1 to 4 MiB gets the size check only; add a no-follow read in the shell to close it.
+  // shortcut: the facts hold a digest only up to TRUST_DIGEST_FILE_BYTES (1 MiB), so a native file from 1 to 4 MiB gets the size check only; add a no-follow read in the shell to close it.
   if (bytes.length !== fact.size) return { result: "failed", code: "WORKTREE_CHANGING", value: { reason: "size" } };
   if (fact.digest !== undefined && sha256(bytes) !== fact.digest) return { result: "failed", code: "WORKTREE_CHANGING", value: { reason: "digest" } };
   const lines = countLines(bytes);

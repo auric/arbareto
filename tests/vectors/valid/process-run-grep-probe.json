@@ -1,0 +1,5 @@
+{
+  "schema": "process-request",
+  "expected": "valid",
+  "text": "{\"type\":\"run\",\"callId\":\"0f0f0f0f-0000-4000-8000-000000000001\",\"operationId\":\"0f0f0f0f-0000-4000-8000-000000000004\",\"contextKind\":\"registeredOperation\",\"gitInstallationId\":\"0f0f0f0f-0000-4000-8000-000000000009\",\"repositoryId\":\"0f0f0f0f-0000-4000-8000-000000000003\",\"script\":\"grepProbe\",\"arguments\":[\"/tmp/arbareto-probe-0f0f0f0f-0000-4000-8000-0000000000aa\",\"--no-lazy-fetch\",\"--git-dir=/tmp/arbareto-probe-0f0f0f0f-0000-4000-8000-0000000000aa\",\"--no-optional-locks\",\"--literal-pathspecs\",\"grep\",\"--no-color\",\"--no-recurse-submodules\",\"--no-textconv\",\"--full-name\",\"-I\",\"-n\",\"--column\",\"-z\",\"-i\",\"-F\",\"-e\",\"виправлення\",\"-e\",\"є\",\"-e\",\"і\",\"-e\",\"ї\",\"-e\",\"ґ\",\"-e\",\"ß\",\"7d55566fcb61bb5e3c7b445a7d881cffb4489407\",\"--\"],\"environmentPolicy\":\"search\",\"limits\":{\"deadlineMs\":30000}}"
+}

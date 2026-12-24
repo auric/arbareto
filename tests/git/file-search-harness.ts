@@ -55,6 +55,25 @@ export function makeRepo(name: string, files: Record<string, string | Uint8Array
   return { repo, oid: text(repo, ["rev-parse", "HEAD"]) };
 }
 
+/**
+ * Fixture T100K of plan.md B2 and B3: 100,000 files of 1 KiB on `main`. Each 100th file holds "needle" in line 2.
+ * `checkout` also writes the work tree, which only the working-tree budget B3 needs.
+ */
+export function makeT100K(name: string, checkout: boolean): { repo: string; oid: string } {
+  const { repo } = makeRepo(name, {}, false);
+  const file = Buffer.alloc(1024);
+  const parts: Buffer[] = [Buffer.from("commit refs/heads/main\ncommitter F <f@x.invalid> 1700000000 +0000\ndata 2\nc\n")];
+  for (let i = 0; i < 100_000; i++) {
+    const path = `d${String(i % 100).padStart(2, "0")}/f${String(i).padStart(5, "0")}.txt`;
+    file.fill("x").write(`file ${i}\n${i % 100 === 0 ? "needle" : "nothing"}\n`);
+    file[1023] = 0x0a;
+    parts.push(Buffer.from(`M 100644 inline ${path}\ndata 1024\n`), Buffer.from(file), Buffer.from("\n"));
+  }
+  git(repo, ["fast-import", "--quiet"], { input: Buffer.concat(parts) });
+  if (checkout) git(repo, ["reset", "-q", "--hard"]);
+  return { repo, oid: text(repo, ["rev-parse", "refs/heads/main"]) };
+}
+
 /** A commit with exact tree names that the work tree cannot hold, on `refs/heads/<ref>`. `-z --index-info` takes each name verbatim. */
 export function commitNames(repo: string, ref: string, files: [name: string | Uint8Array, data: string][], gitlinks: Record<string, string> = {}): string {
   // Git for Windows `update-index` drops a name with ":" or LF with exit 0 (core.protectNTFS). `mktree` keeps the exact name bytes.
@@ -104,13 +123,19 @@ export const search = (service: Service, v: Viewed, oid: string | null, searchTe
 /** The result as rows, path bytes in base64. */
 export const rows = (found: Found): Row[] => found.groups.flatMap((g) => g.matches.map((m): Row => [g.pathBytes, m.line, m.column, m.lineBytes, m.shortened]));
 
+export const oracleArgs = (oid: string | null, searchText: string, o: Options = {}): string[] =>
+  ["grep", "-z", "-n", "--column", "-I", ...(o.matchCase === true ? [] : ["-i"]), o.mode === "regex" ? "-P" : "-F", "-e", searchText, ...(oid === null ? (o.includeUntracked === true ? ["--untracked"] : []) : [oid]), "--"];
+
 /** Git's own records for the same scope, text, and options, cut to SEARCH_LINE_BYTES as the contract keeps them. */
 export function oracle(repo: string, oid: string | null, searchText: string, o: Options = {}): { rows: Row[]; exitCode: number | null; stderr: string } {
-  const args = ["grep", "-z", "-n", "--column", "-I", ...(o.matchCase === true ? [] : ["-i"]), o.mode === "regex" ? "-P" : "-F", "-e", searchText, ...(oid === null ? (o.includeUntracked === true ? ["--untracked"] : []) : [oid]), "--"];
-  const r = gitExit(gitPath(), FIXTURE_ROOT, repo, args, { LC_ALL: "C.UTF-8" });
+  const r = gitExit(gitPath(), FIXTURE_ROOT, repo, oracleArgs(oid, searchText, o), { LC_ALL: "C.UTF-8" });
   // Research R4: `builtin/grep.c` sets `ret = !hit`, so Git exits 0 or 1. Any other end is a failed oracle.
   if (r.exitCode !== 0 && r.exitCode !== 1) throw new Error(`git grep in ${repo} ended with ${r.exitCode}: ${r.stderr.toString()}`);
-  const out = r.stdout;
+  return { rows: grepRows(r.stdout, oid), exitCode: r.exitCode, stderr: r.stderr.toString() };
+}
+
+/** The records of `git grep -z -n --column` as rows. A commit search puts `<oid>:` before each name. */
+export function grepRows(out: Buffer, oid: string | null): Row[] {
   const found: Row[] = [];
   const prefix = oid === null ? 0 : Buffer.byteLength(`${oid}:`);
   for (let at = 0; at < out.length; ) {
@@ -122,5 +147,5 @@ export function oracle(repo: string, oid: string | null, searchText: string, o: 
     found.push([b64(out.subarray(at + prefix, n1)), Number(out.subarray(n1 + 1, n2).toString()), Number(out.subarray(n2 + 1, n3).toString()), b64(line.subarray(0, SEARCH_LINE_BYTES)), line.length > SEARCH_LINE_BYTES]);
     at = lf + 1;
   }
-  return { rows: found, exitCode: r.exitCode, stderr: r.stderr.toString() };
+  return found;
 }

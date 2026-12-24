@@ -530,8 +530,9 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   const written = useRef<number | null>(null);
   const [active, setActive] = useState(0);
   const [focused, setFocused] = useState(false);
-  // Plan D15 "History labels": the label that Left or Right moved to, for the row `oid`. Feature 010 plan.md D1: index -1 is the commit after Left on the first label.
-  const [labelAt, setLabelAt] = useState<{ oid: string; index: number } | null>(null);
+  // Plan D15 "History labels": the label that Left or Right moved to, for the row `oid`. Feature 010 plan.md D1: a null label is the commit after Left on the first label.
+  // A reload can add or remove labels, so the kind and the name identify the label, not its index.
+  const [labelAt, setLabelAt] = useState<{ oid: string; label: Pick<Label, "kind" | "name"> | null } | null>(null);
 
   const scrollTo = (top: number) => {
     const element = list.current;
@@ -828,7 +829,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       // Left on the first label makes no label active (index -1). Right from no label goes to the first label.
       const index = Math.max(-1, Math.min(menuLabels.length - 1, labelIndex + (event.key === "ArrowRight" ? 1 : -1)));
       if (index === -1 && !moved) return;
-      return setLabelAt({ oid: selectedRow.oid, index });
+      return setLabelAt({ oid: selectedRow.oid, label: menuLabels[index] ?? null });
     }
     const page = Math.max(1, Math.floor(height / rowHeight));
     const step = event.key === "ArrowDown" ? 1 : -1;
@@ -887,7 +888,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   const selectedRow = selectedAt === null ? undefined : view.row(selectedAt);
   const menuLabels = selectedRow?.labels.filter(hasMenu) ?? [];
   const moved = labelAt !== null && labelAt.oid === selectedRow?.oid;
-  const labelIndex = moved ? Math.min(labelAt.index, menuLabels.length - 1) : -1;
+  const labelIndex = moved ? menuLabels.findIndex((l) => l.kind === labelAt.label?.kind && l.name === labelAt.label.name) : -1;
   // The active label shows only after Right, and only while the list has focus.
   const activeLabel = moved && focused ? (menuLabels[labelIndex] ?? null) : null;
   const labelText =

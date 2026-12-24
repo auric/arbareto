@@ -9,7 +9,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, history, itemLabel, mountWorkbench, oid, press, refList, settle, succeeded, text, unmountAll } from "./sync-fake";
-import { alertDialog, contextMenu, deletePlan, deleteReviewed, footer, openMenuItems, reviews, tagWorld } from "./tag-fake";
+import { alertDialog, choiceReviewed, contextMenu, deletePlan, deleteReviewed, footer, openMenuItems, popover, remoteReviewed, reviews, sidebarRow, syncRefused, tagWorld } from "./tag-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/HistoryList.tsx", import.meta.dir);
@@ -26,13 +26,12 @@ afterEach(unmountAll);
 const CHANGED = "References changed. History still shows the references from when it opened.";
 const TAG_ITEMS = ["Push tag…", "Delete tag…", "Delete tag on remote…", "Copy tag name"];
 
-/** `tagWorld` with tag labels on row 0. `v1.0` is annotated, and `main` is also a branch name. */
+/** `tagWorld` with tag labels on row 0. `v1.0` is annotated, and `main` is also a branch name. Each read uses the newest `names`. */
 function labelWorld(names = ["v1.0", "main"]) {
   const world = tagWorld();
-  const tags = names.map((name) => ({ kind: "tag", name, invalidUtf8: false }));
   world.answers.readHistoryRows = (args) => {
     const response = history(world, "readHistoryRows", args) as { result: { rows?: { index: number; labels: unknown[] }[] } };
-    for (const row of response.result.rows ?? []) if (row.index === 0) row.labels.push(...tags);
+    for (const row of response.result.rows ?? []) if (row.index === 0) row.labels.push(...names.map((name) => ({ kind: "tag", name, invalidUtf8: false })));
     return response;
   };
   world.answers.readBranches = () => succeeded({ entries: [{ ref: "refs/heads/main", kind: "local", name: "main", invalidUtf8: false, oid: oid(1), upstream: null, tracking: null, heldBy: null, current: true, localName: null, upstreamPresent: null }] });
@@ -50,6 +49,8 @@ const chip = (kind: string, name: string) => [...row0().querySelectorAll<HTMLEle
 const menuName = () => document.querySelector('[data-slot="dropdown-menu-content"]')?.getAttribute("aria-label") ?? null;
 const labels = () => openMenuItems().map(itemLabel);
 const live = () => text(list().parentElement!.querySelector('p[role="status"]')!);
+/** Base UI alone returns the focus to the control that had it before. These cases start on the filter field. */
+const focusElsewhere = () => act(async () => document.querySelector<HTMLInputElement>('[data-section="historyList"] input')!.focus());
 async function focusRow0() {
   await click(row0());
   await act(async () => list().focus());
@@ -204,4 +205,93 @@ describe("017 FR-001: the tag menu of a History tag label", () => {
       else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
     }
   });
+
+  test("Show only this tag's history keeps the focus on the list when the reload removes the label", async () => {
+    const double = await mountWorkbench(workbench, labelWorld());
+    const opened = double.count("openHistory");
+    const label = chip("tag", "v1.0");
+    await focusElsewhere();
+    await contextMenu(label);
+    await click(openMenuItems().find((i) => itemLabel(i) === "Show only this tag's history")!);
+    expect(double.count("openHistory")).toBeGreaterThan(opened);
+    expect(label.isConnected).toBe(false);
+    expect(document.activeElement === list()).toBe(true);
+  });
+
+  test("after a refresh, the active label is the same tag, and a tag that left gives no active label, so Del starts nothing", async () => {
+    const names = ["v1.0"];
+    const double = await mountWorkbench(workbench, labelWorld(names));
+    await focusRow0();
+    await press(list(), "ArrowRight");
+    await press(list(), "ArrowRight");
+    expect(live()).toContain("v1.0, tag label 2 of 2.");
+    const refresh = async (next: string[]) => {
+      names.splice(0, names.length, ...next);
+      const opened = double.count("openHistory");
+      await press(list(), "F5");
+      await settle();
+      await settle();
+      expect(double.count("openHistory")).toBeGreaterThan(opened);
+      expect(next.every((name) => chip("tag", name) !== undefined)).toBe(true);
+    };
+    await refresh(["v0.9", "v1.0"]);
+    expect(live()).toContain("v1.0, tag label 3 of 3.");
+    await refresh(["v0.9"]);
+    expect(live()).not.toContain("label");
+    await press(list(), "Delete");
+    expect(double.count("reviewWorkbench")).toBe(0);
+    // Right starts at the first label again.
+    await press(list(), "ArrowRight");
+    expect(live()).toContain("main, branch label 1 of 2.");
+  });
+
+  for (const [label, operation] of [
+    ["Push tag…", "reviewSync"],
+    ["Delete tag…", "reviewWorkbench"],
+    ["Delete tag on remote…", "reviewSync"],
+  ] as const)
+    test(`${label}: a refused review leaves the focus on the list, and on the row for a sidebar tag`, async () => {
+      const double = await mountWorkbench(workbench, labelWorld());
+      const ended: boolean[] = [];
+      const row = await sidebarRow("v1.0");
+      for (const [anchor, back] of [
+        [chip("tag", "v1.0"), list()],
+        [row, row],
+      ] as const) {
+        await focusElsewhere();
+        await contextMenu(anchor);
+        await click(openMenuItems().find((i) => itemLabel(i) === label)!);
+        await answer(double.pending(operation), syncRefused("REPOSITORY_LOST"));
+        expect([menuName(), alertDialog(), popover()]).toEqual([null, null, null]);
+        ended.push(document.activeElement === back);
+      }
+      expect(ended).toEqual([true, true]);
+    }, 30_000);
+
+  for (const [label, operation, reviewedAnswers, confirm] of [
+    ["Push tag…", "reviewSync", [choiceReviewed("push-tag", ["origin"], "origin"), remoteReviewed("push-tag", "origin")], "Push"],
+    ["Delete tag…", "reviewWorkbench", [deleteReviewed(deletePlan(2))], "Delete tag"],
+    ["Delete tag on remote…", "reviewSync", [choiceReviewed("delete-remote-tag", ["origin"], "origin"), remoteReviewed("delete-remote-tag", "origin")], "Delete on remote"],
+  ] as const)
+    test(`${label}: Escape, Cancel, and success give the focus back to the list`, async () => {
+      const double = await mountWorkbench(workbench, labelWorld());
+      const shown = () => alertDialog() ?? popover();
+      const ended: Record<string, boolean> = {};
+      for (const [way, close] of [
+        ["escape", () => press(document.activeElement!, "Escape")],
+        ["cancel", () => click(button("Cancel", shown()!))],
+        ["success", () => click([...shown()!.querySelectorAll("button")].find((b) => text(b).startsWith(confirm))!)],
+      ] as const) {
+        await focusElsewhere();
+        await contextMenu(chip("tag", "v1.0"));
+        await click(openMenuItems().find((i) => itemLabel(i) === label)!);
+        for (const response of reviewedAnswers) await answer(double.pending(operation), response);
+        expect(shown()!.contains(document.activeElement)).toBe(true);
+        await close();
+        await settle();
+        ended[way] = shown() === null && document.activeElement === list();
+      }
+      expect(double.count("runWorkbench") + double.count("sync")).toBe(1);
+      expect(ended).toEqual({ escape: true, cancel: true, success: true });
+    }, 30_000);
 });

@@ -79,7 +79,13 @@ export type ActionMenuProps = {
 const BESIDE = { fallbackAxisSide: "end" } as const;
 
 /** The element that takes the focus back from the menu or dialog of `anchor`. A History label takes no focus, so its list does. */
-export const focusOf = (anchor: HTMLElement) => anchor.closest<HTMLElement>("[data-history-list]") ?? anchor;
+export const focusOf = (anchor: Element) => anchor.closest<HTMLElement>("[data-history-list]") ?? (anchor as HTMLElement);
+
+/** The `finalFocus` of a menu, popover, or dialog of `anchor`. It finds the element at the call, because a reload can remove a label before the close. For an element that left the page, Base UI selects the target. */
+export const backTo = (anchor: Element | null) => {
+  const back = anchor === null ? null : focusOf(anchor);
+  return () => (back?.isConnected ? back : true);
+};
 
 /** The menu of D15. The accessible name of an item is its label only: the key goes to `aria-keyshortcuts`, and the key column is hidden from assistive technology. */
 export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor, side, byKey = false, finalFocus, width }: ActionMenuProps) {

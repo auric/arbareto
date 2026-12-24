@@ -9,7 +9,7 @@
 import { afterAll, afterEach } from "bun:test";
 import { dlopen, FFIType, JSCallback, ptr, read, toArrayBuffer, type Pointer } from "bun:ffi";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, resolve, normalize } from "node:path";
 import { BACKGROUND_MINUTES_MIN } from "../../src/contracts/limits";
 import { fixtureDir } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
@@ -442,7 +442,7 @@ export function useApps(task: string) {
 // Opens `folder` (a fixture repository) and waits for the History view and a complete status read.
 export async function openFolder(task: string, s: Pick<Session, "app" | "c">, folder: string): Promise<void> {
   await uia(s.app.pid, OPEN_FOLDER, undefined, invoke);
-  await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, folder));
+  await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, normalize(folder)));
   await uia(s.app.pid, "Select Folder", ControlType.Button, invoke);
   try {
     await until<string | null>(s.c, "the open repository", `document.querySelector('button[aria-keyshortcuts="Control+R"]')?.getAttribute('aria-label') ?? null`, (v) => v !== null && v.startsWith(`${basename(folder)}, `), ACTION_WAIT_MS);

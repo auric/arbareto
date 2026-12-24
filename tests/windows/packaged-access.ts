@@ -85,13 +85,15 @@ export async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
   await settle(c);
 }
 export async function contrast(task: string, c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
-  const file = join(fixtureDir("evidence"), scheme + "-" + crypto.randomUUID() + ".png");
-  writeFileSync(file, png);
-  console.log("CAPTURE_PNG " + task + ": " + file);
-  const image = decodePng(new Uint8Array(png));
   for (const [pair, expression] of targets) {
+    // The capture holds only the visible part of a scroll area.
+    await c.evaluate("((" + expression + ")?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }), true)");
+    const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
+    const png = Buffer.from(shot.data, "base64");
+    const file = join(fixtureDir("evidence"), scheme + "-" + crypto.randomUUID() + ".png");
+    writeFileSync(file, png);
+    console.log("CAPTURE_PNG " + task + ": " + file);
+    const image = decodePng(new Uint8Array(png));
     const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>("(() => { const e = " + expression + "; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()");
     if (r === null) throw new Error("no element for " + pair);
     const x = Math.max(0, Math.round(r.x * r.dpr));
@@ -143,14 +145,16 @@ const HISTORY_LIST = "document.querySelector('[data-history-list]')";
 export const SELECTED_ROW = "(document.querySelector('[data-history-list] [role=option][aria-selected=true]')?.dataset.rowId ?? null)";
 // Selects the commit row `oid` by keyboard: Home, then Down. The fixtures hold fewer than 20 rows.
 export async function selectCommit(c: Cdp, oid: string): Promise<void> {
+  // The list ignores Down while the history opens (HistoryList.tsx `state.opening`).
+  await until<boolean>(c, "the row of " + oid, "!!document.querySelector('[data-history-list] [data-row-id=\"" + oid + "\"]')", (v) => v, ACTION_WAIT_MS);
   await focusOn(c, HISTORY_LIST, "the History list");
   await press(c, "Home");
-  const at = "(document.querySelector('[data-history-list] [data-active]')?.dataset.item ?? null)";
-  await until<string | null>(c, "the first row", at, (v) => v === "0");
-  for (let i = 0; i < 20 && (await c.evaluate<string | null>(SELECTED_ROW)) !== oid; i++) {
-    const before = await c.evaluate<string | null>(at);
+  await until<boolean>(c, "the selected first row", "document.querySelector('[data-history-list] [data-item=\"0\"]')?.getAttribute('aria-selected') === 'true'", (v) => v, ACTION_WAIT_MS);
+  for (let i = 0; i < 20; i++) {
+    const before = await c.evaluate<string | null>(SELECTED_ROW);
+    if (before === oid) return;
     await press(c, "ArrowDown");
-    await until<string | null>(c, "the next row", at, (v) => v !== before);
+    await until<string | null>(c, "the next row", SELECTED_ROW, (v) => v !== null && v !== before);
   }
   await until<string | null>(c, "the selected row " + oid, SELECTED_ROW, (v) => v === oid);
 }
@@ -159,7 +163,7 @@ export async function rightClick(c: Cdp, element: string): Promise<void> {
   for (const type of ["mousePressed", "mouseReleased"]) await c.send("Input.dispatchMouseEvent", { type, ...at, button: "right", clickCount: 1 });
 }
 export const openMenu = (name: string) => "[...document.querySelectorAll('[role=menu]')].find((e) => !e.hasAttribute('data-closed') && !e.hasAttribute('data-ending-style') && e.getAttribute('aria-label') === " + js(name) + ")";
-const itemsOf = (name: string) => "[...((" + openMenu(name) + ")?.querySelectorAll('[role=menuitem]') ?? [])]";
+const itemsOf = (name: string) => "[...((" + openMenu(name) + ")?.querySelectorAll('[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio]') ?? [])]";
 export const menuItem = (name: string, label: string) => itemsOf(name) + ".find((i) => i.querySelector('[data-slot=menu-label]')?.textContent === " + js(label) + ")";
 // Opens the menu `name` by Shift+F10, by the Menu key, and by a right click on `at`. Each way gives `labels`, and Escape returns the focus to `back`.
 // `ready` puts the focus where the keys act. A key opens the menu with the first item focused.
@@ -172,6 +176,8 @@ export async function menuWays(c: Cdp, name: string, labels: readonly string[], 
     const shown = await until<string[]>(c, name + " by " + way, itemsOf(name) + ".map((i) => i.querySelector('[data-slot=menu-label]')?.textContent ?? '')", (v) => labels.every((l) => v.includes(l)), ACTION_WAIT_MS);
     console.log("OBSERVATION " + name + " by " + way + ": " + js(shown));
     if (way !== "right click") await until<boolean>(c, "the focus on the first item by " + way, "document.activeElement === " + itemsOf(name) + "[0]", (v) => v);
+    // Before the menu takes the focus, Escape goes to the view below it.
+    else await until<boolean>(c, "the focus in the menu by " + way, "(" + openMenu(name) + ")?.contains(document.activeElement) === true", (v) => v);
     await press(c, "Escape");
     await until<boolean>(c, "the closed menu with the focus back after " + way, "document.querySelector('[role=menu]') === null && document.activeElement === (" + back + ")", (v) => v);
   }
@@ -198,6 +204,8 @@ export async function noComposition(task: string, c: Cdp, what: string, scope: s
   const focus = "(() => { const e = document.activeElement; return { scope: !!(" + scope + "), editable: e.isContentEditable || e.matches('input,textarea,select') }; })()";
   expect({ what, focus: await c.evaluate<unknown>(focus) }).toEqual({ what, focus: { scope: true, editable: false } });
   await c.evaluate(ARM);
+  // CDP composes at the page caret, not at the focus. The caret can stay in a field that had the focus before.
+  await c.evaluate("(getSelection().removeAllRanges(), true)");
   await c.send("Input.imeSetComposition", { text: "\uff46", selectionStart: 1, selectionEnd: 1 });
   await settle(c);
   await press(c, key, modifiers);

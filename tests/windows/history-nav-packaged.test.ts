@@ -263,7 +263,7 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
         const target = rev(w.repo, "v1.0");
         expect(target).toBe(w.a2);
         await until<string | null>(s.c, "the Go to selection", selectedRow, (v) => v === target, ACTION_WAIT_MS);
-        await until<boolean>(s.c, "the closed Go to popover", `!(${goToPopup})`, (v) => v);
+        await until<boolean>(s.c, "the closed Go to popover with the focus on its button", `!(${goToPopup}) && document.activeElement === (${buttonNamed("Go to commit")})`, (v) => v);
         await focusOn(s.c, historyList, "the History list");
         await press(s.c, "ArrowLeft", MOD.Alt);
         await until<string | null>(s.c, "Back by Alt+Left", selectedRow, (v) => v === w.a3);
@@ -299,7 +299,7 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
         const byBob = revList(w.repo, ["--fixed-strings", "--regexp-ignore-case", "--author=bob"]);
         expect([...byBob].sort()).toEqual([w.s1, w.a3].sort());
         await rowsEqual(s, "author bob", byBob);
-        await until<boolean>(s.c, "the closed Filter options popover", `!(${filterPopup})`, (v) => v, ACTION_WAIT_MS);
+        await until<boolean>(s.c, "the closed Filter options popover with the focus on its button", `!(${filterPopup}) && document.activeElement === (${buttonNamed(FILTER_OPTIONS)})`, (v) => v, ACTION_WAIT_MS);
         await focusOn(s.c, buttonNamed(CLEAR_AUTHOR), "the author chip clear button");
         await press(s.c, "Enter");
         await until<string | null>(s.c, "the cleared author chip", chipText("author"), (v) => v === null, ACTION_WAIT_MS);
@@ -387,7 +387,7 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
         const oracle = revList(repo, [`--since-as-filter=@${from} +0000`, `--until=@${to} +0000`]);
         expect(oracle).toEqual([oids[2]!, oids[1]!]);
         await rowsEqual(s, "the two local days", oracle);
-        await until<boolean>(s.c, "the closed Filter options popover", `!(${filterPopup})`, (v) => v, ACTION_WAIT_MS);
+        await until<boolean>(s.c, "the closed Filter options popover with the focus on its button", `!(${filterPopup}) && document.activeElement === (${buttonNamed(FILTER_OPTIONS)})`, (v) => v, ACTION_WAIT_MS);
         await focusOn(s.c, buttonNamed(CLEAR_DATE), "the date chip clear button");
         await press(s.c, "Enter");
         await until<string | null>(s.c, "the cleared date chip", chipText("date"), (v) => v === null, ACTION_WAIT_MS);
@@ -411,6 +411,9 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
       try {
         await rowsEqual(s, "all branches", all);
         await showReferences(s.c, ACTION_WAIT_MS);
+        // ReferencesSidebar.tsx `defaultExpansion`: Tags starts closed. Right opens it.
+        await focusOn(s.c, `[...document.querySelectorAll('[role=treeitem]')].find((e) => (e.getAttribute('aria-label') ?? '').startsWith('Tags, '))`, "the Tags group");
+        await press(s.c, "ArrowRight");
         for (const [name, noun, menu, label, ref, expected] of [
           ["topic", "local branch", "Actions for topic", SHOW_BRANCH, "refs/heads/topic", [w.s1, w.a1]],
           ["v1.0", "tag", "Actions for tag v1.0", SHOW_TAG, "refs/tags/v1.0", [w.a2, w.a1]],
@@ -472,7 +475,12 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
       const w = build("mouse");
       const s = await session("mouse", w);
       try {
-        await selectRow(s, w.m);
+        // FR-021: a walk by Up, Down, or Home is one entry of the Back list, and each click is an entry.
+        for (const oid of [w.a4, w.a3, w.m]) {
+          const at = await s.c.evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('[data-history-list] [data-row-id="${oid}"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+          for (const type of ["mousePressed", "mouseReleased"]) await s.c.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+          await until<string | null>(s.c, `the clicked row ${oid}`, selectedRow, (v) => v === oid);
+        }
         const filter = buttonNamed(FILTER_OPTIONS);
         await focusOn(s.c, filter, FILTER_OPTIONS);
         await press(s.c, "Enter");
@@ -501,8 +509,14 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
         await until<string | null>(s.c, "one step back from the popover", selectedRow, (v) => v === w.a3);
         await settle(s.c);
         expect({ row: await s.c.evaluate<string | null>(selectedRow), events: await input() }).toEqual({ row: w.a3, events: buttonEvents(3) });
+        // The first Escape closes an open tooltip only.
+        if (await s.c.evaluate<boolean>(`!!(${tip})`)) {
+          await press(s.c, "Escape");
+          await until<boolean>(s.c, "the closed tooltip", `!(${tip})`, (v) => v);
+        }
         if (await s.c.evaluate<boolean>(`!!(${filterPopup})`)) await press(s.c, "Escape");
-        await until<boolean>(s.c, "the closed Filter options", `!(${filterPopup})`, (v) => v);
+        // Each popover returns the focus to its button after it closes.
+        await until<boolean>(s.c, "the closed Filter options with the focus on its button", `!(${filterPopup}) && document.activeElement === (${filter})`, (v) => v);
         await focusOn(s.c, historyList, "the History list");
         await input();
         await mouse("forward", historyList);
@@ -522,7 +536,7 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
         expect(delivered.map((e) => e.slice(0, 5))).toEqual(keys.map(([key, m]) => ["keydown", key, (m & MOD.Ctrl) !== 0, (m & MOD.Shift) !== 0, (m & MOD.Alt) !== 0]));
         expect(delivered.filter((e) => ["ArrowLeft", "ArrowRight", "g"].includes(e[1])).map((e) => e[5])).toEqual([true, true, true]);
         await press(s.c, "Escape");
-        await until<boolean>(s.c, "the closed Go to popover", `!(${goToPopup})`, (v) => v);
+        await until<boolean>(s.c, "the closed Go to popover with the focus on its button", `!(${goToPopup}) && document.activeElement === (${buttonNamed("Go to commit")})`, (v) => v);
         expect(await s.c.evaluate<unknown[]>("window.__pops")).toEqual([1]);
 
         // T058: the last Enter disables Back, and the button keeps the focus.

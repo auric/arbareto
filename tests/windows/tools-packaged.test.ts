@@ -6,7 +6,7 @@
 // Control on a changed app build: AppearancePage.tsx drops `isComposing` from the Enter handler. The T054 case turns red.
 
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Terminal } from "../../src/contracts/tools";
 import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
@@ -167,7 +167,8 @@ describe("018 tools in the packaged app", () => {
         settings: { terminal: "pwsh" },
         prepare: ({ env }) => {
           for (const key of Object.keys(env)) if (key.toLowerCase() === "path") delete env[key];
-          env.Path = SYSTEM32;
+          // Select Git finds Git through PATH.
+          env.Path = SYSTEM32 + ";" + dirname(GIT!);
         },
       });
       await openMenu(s);
@@ -228,13 +229,10 @@ describe("018 tools in the packaged app", () => {
       check("after Apply", await fonts(s, w.c1));
       const stored = join(s.env.set.ARBARETO_PROFILE_ROOT, "config", "settings.json");
       await apps.end(s);
-      // The second start has its own profile folder. It gets the settings file that the app wrote.
-      const again = await apps.start(gate.installed!, "fonts-again", w.repo, {
-        prepare: (env) => {
-          mkdirSync(join(env.set.ARBARETO_PROFILE_ROOT, "config"), { recursive: true });
-          copyFileSync(stored, join(env.set.ARBARETO_PROFILE_ROOT, "config", "settings.json"));
-        },
-      });
+      // The second start has its own profile folder. It gets the settings that the app wrote.
+      // `start` selects Git and opens the repository, so these two keys stay out.
+      const { git: _, lastRepository: __, ...settings } = JSON.parse(readFileSync(stored, "utf8")) as Record<string, unknown>;
+      const again = await apps.start(gate.installed!, "fonts-again", w.repo, { settings });
       check("after a restart", await fonts(again, w.c1));
       await apps.end(again);
     },

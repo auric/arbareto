@@ -135,7 +135,7 @@ caseTest(TASK, "FR-009, FR-010, and SC-001: a clean review has no default choice
     // FR-010: the payload names the choice. A review without it is refused, so no choice is a default.
     expect(outcome(await review(service, r, { action: "switch", target: { ref: TARGET } }))).toEqual({ state: "rejected", code: "INVALID_REQUEST" });
     const rv = await reviewed(service, r, switchTo("keep"));
-    expect(rv).toEqual({ action: "switch", plan: { target: { local: TARGET }, trackedChanges: 0, unreachable: null, heldBy: null, choice: "keep", inTheWay: null }, workbenchToken: rv.workbenchToken });
+    expect(rv).toEqual({ action: "switch", plan: { target: { local: TARGET }, trackedChanges: 0, trackedDigest: expect.any(String), unreachable: null, heldBy: null, choice: "keep", inTheWay: null }, workbenchToken: rv.workbenchToken });
     const from = service.runner.calls.length;
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
     expect(outcome(response)).toEqual(SUCCEEDED);
@@ -214,7 +214,7 @@ caseTest(TASK, "SC-001 and SC-002: a dirty tree with Keep changes, Stash and rea
     await withSync(`t021-dirty-${choice}`, async (service) => {
       const r = await open(service, f.repo);
       const rv = await reviewed(service, r, switchTo(choice));
-      expect(rv.plan).toEqual({ target: { local: TARGET }, trackedChanges: 4, unreachable: null, heldBy: null, choice, inTheWay: null });
+      expect(rv.plan).toEqual({ target: { local: TARGET }, trackedChanges: 4, trackedDigest: expect.any(String), unreachable: null, heldBy: null, choice, inTheWay: null });
       const from = service.runner.calls.length;
       const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
       expect(outcome(response)).toEqual(SUCCEEDED);
@@ -234,6 +234,26 @@ caseTest(TASK, "SC-001 and SC-002: a dirty tree with Keep changes, Stash and rea
     expect(stateOf(f)).toEqual(stateOf(o));
     expect(readFileSync(join(f.repo, "notes.txt"))).toEqual(notes);
   }
+}, TIMEOUT_MS);
+
+caseTest(TASK, "FR-011: other changed files with the same count give another trackedDigest, and the Discard review of the first files does not run", SHELL, async () => {
+  const f = build("switch-clean");
+  const [first, second] = git(f, ["ls-files"]).trim().split("\n") as [string, string];
+  const kept = readFileSync(join(f.repo, first));
+  await withSync("t021-same-count", async (service) => {
+    const r = await open(service, f.repo);
+    writeFileSync(join(f.repo, first), "first\n");
+    const shown = await reviewed(service, r, switchTo("discard"));
+    const again = await reviewed(service, r, switchTo("discard"));
+    writeFileSync(join(f.repo, first), kept);
+    writeFileSync(join(f.repo, second), "second\n");
+    const later = await reviewed(service, r, switchTo("discard"));
+    expect([shown, again, later].map((rv) => rv.plan.trackedChanges)).toEqual([1, 1, 1]);
+    expect(again.plan.trackedDigest).toBe(shown.plan.trackedDigest);
+    expect(later.plan.trackedDigest).not.toBe(shown.plan.trackedDigest);
+    expect(outcome(await service.response(sendRun(service, r, again.workbenchToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+    expect(readFileSync(join(f.repo, second), "utf8")).toBe("second\n");
+  });
 }, TIMEOUT_MS);
 
 caseTest(TASK, "research.md R21 F3: Keep changes with a conflicting change fails as Git refuses, and HEAD, the index, and every working byte stay unchanged", SHELL, async () => {
@@ -1274,7 +1294,7 @@ caseTest("T023", "010 FR-020 and SC-005: Check out this commit on a clean tree a
     await withSync(`t023-${fixture}-${choice}`, async (service) => {
       const r = await open(service, f.repo);
       const rv = await reviewed(service, r, detach(f, choice));
-      expect({ fixture, choice, plan: rv.plan }).toEqual({ fixture, choice, plan: { target: { detach: target }, trackedChanges: fixture === "switch-clean" ? 0 : 4, unreachable: null, heldBy: null, choice, inTheWay: null } });
+      expect({ fixture, choice, plan: rv.plan }).toEqual({ fixture, choice, plan: { target: { detach: target }, trackedChanges: fixture === "switch-clean" ? 0 : 4, trackedDigest: expect.any(String), unreachable: null, heldBy: null, choice, inTheWay: null } });
       const from = service.runner.calls.length;
       const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
       expect({ fixture, choice, ...outcome(response), head: response.result!.head }).toEqual({ fixture, choice, ...SUCCEEDED, head: { state: "detached", oid: target } });

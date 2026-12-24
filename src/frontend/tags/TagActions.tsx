@@ -137,7 +137,7 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
     if (response === null || mine !== seq.current) return;
     const reviewed = syncReviewedOf(response);
     const error = reviewed === null ? (remoteRefusal(response, remote) ?? tagRefusal(response) ?? refusalText(response, entry.name)) : null;
-    setOverlay((o) => (chosen(o) && o.pick.remote === remote ? { ...o, pick: { ...o.pick, ready: reviewed !== null, error }, plan: reviewed?.plan ?? null, token: reviewed?.token ?? null } : o));
+    setOverlay((o) => (chosen(o) && o.pick.remote === remote ? { ...o, pick: { ...o.pick, tag: reviewed?.plan.tag ?? o.pick.tag, ready: reviewed !== null, error }, plan: reviewed?.plan ?? null, token: reviewed?.token ?? null } : o));
   }
 
   async function runDelete(o: Extract<Overlay, { kind: "delete" }>) {

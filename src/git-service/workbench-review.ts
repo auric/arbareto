@@ -50,7 +50,7 @@ export interface RevertCheckpoint {
 // Feature 008 plan.md D3: `comparisons` gives `revert-lines` the retained comparison.
 // Feature 012 data-model §3: `commits` gives the History actions the retained listing entry and the retained patch.
 export type WorkbenchContext = PublishContext & {
-  reader: Pick<WorkspaceReader, "operationState" | "entry" | "readWorkspace" | "selection" | "bisectFiles">;
+  reader: Pick<WorkspaceReader, "operationState" | "entry" | "readWorkspace" | "selection" | "bisectFiles" | "worktreeMarkers">;
   comparisons: Pick<ComparisonReader, "get">;
   commits: Pick<CommitChanges, "entry" | "shown" | "listing">;
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;

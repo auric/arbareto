@@ -44,7 +44,7 @@ const run = (double: Double) => double.pending("runWorkbench")!;
 const ran = (action: string, fields: Record<string, unknown> = {}) => succeeded({ action, head: { state: "branch", target: "refs/heads/main", oid: B }, refs: [], ...fields });
 
 describe("Check out (FR-020, plan D2)", () => {
-  const switchPlan = (fields: Record<string, unknown> = {}) => ({ target: { detach: B }, trackedChanges: 3, unreachable: null, heldBy: null, choice: "keep", inTheWay: null, ...fields });
+  const switchPlan = (fields: Record<string, unknown> = {}) => ({ target: { detach: B }, trackedChanges: 3, trackedDigest: "a".repeat(64), unreachable: null, heldBy: null, choice: "keep", inTheWay: null, ...fields });
 
   test("the confirmation names the commit and the detach note, Cancel has the first focus, and Discard names its button", async () => {
     const double = await mountWorkbench(workbench, menuWorld());

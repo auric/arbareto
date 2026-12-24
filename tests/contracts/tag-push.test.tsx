@@ -9,7 +9,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, expectChromiumFocus, mountWorkbench, oid, text, unmountAll } from "./sync-fake";
-import { choiceReviewed, footer, popover, push, remoteReviewed, reviews, syncEnded, syncRefused, SYNC_TOKEN, tagItem, tagWorld, TAG_OID } from "./tag-fake";
+import { choiceReviewed, footer, popover, push, remoteReviewed, reviews, syncEnded, syncRefused, SYNC_TOKEN, tagItem, tagWorld, TAG_OID, target } from "./tag-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/tags/TagActions.tsx", import.meta.dir);
@@ -128,6 +128,14 @@ describe("017 T021 Push tag review (FR-010, FR-012, FR-013, FR-017, plan D3)", (
     expect(pushButton().getAttribute("aria-disabled")).not.toBe("true");
     expect(document.activeElement).toBe(button("Cancel", popover()!));
     expectChromiumFocus(document.activeElement);
+  });
+
+  test("a tag that moved between the two reviews shows the tag that Push sends", async () => {
+    const double = await opened();
+    const moved = target({ oid: oid(0x77), commit: oid(0x78), subject: "Release 1.0 again" });
+    await answer(double.pending("reviewSync"), remoteReviewed("push-tag", "origin", moved));
+    expect(text(popover()!)).toContain(`The tag points to ${oid(0x77)}, commit ${oid(0x78).slice(0, 12)} "Release 1.0 again".`);
+    expect(text(popover()!)).not.toContain(G6);
   });
 
   test("without a preselection no remote is checked, no remote review runs, and Push stays unavailable with G13", async () => {

@@ -15,6 +15,12 @@ const READ_OPTIONS = [NO_LAZY_FETCH, "--no-optional-locks", "--literal-pathspecs
 
 const read = (...args: string[]): string[] => [...READ_OPTIONS, ...args];
 
+// A read of this module or of `workbench-commands.ts`, run in another worktree. Both start with READ_OPTIONS.
+export function inWorktree(path: string, args: readonly string[]): string[] {
+  if (path === "" || path.includes("\0")) throw new TypeError("argument refused");
+  return [...READ_OPTIONS, "-C", path, ...args.slice(READ_OPTIONS.length)];
+}
+
 // Data-model §2 `objectFormat`: the values of `rev-parse --show-object-format`.
 export type ObjectFormat = "sha1" | "sha256";
 

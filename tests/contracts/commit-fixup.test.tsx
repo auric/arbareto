@@ -149,7 +149,7 @@ describe("a target never goes into the wrong commit (FR-016)", () => {
     expect(t.target()).toBeNull();
     expect(chip(t.host)).toBeNull();
     expect(text(t.host)).toContain("The current branch changed, so Arbareto removed the squash target.");
-    await commitWith(t, ok({}));
+    await commitWith(t, ok({}), COMMIT_LABEL, DEV);
     expect(t.callsOf("commit")[0]!.payload.options).toBeUndefined();
   });
 
@@ -235,7 +235,7 @@ describe("a target never goes into the wrong commit (FR-016)", () => {
     const t = await mountTray({ head: { state: "detached", oid: HEAD.oid }, fixup: { ...FIXUP, branch: HEAD.oid } });
     await click(button(COMMIT_LABEL, t.host));
     await t.reply("readTrust", ok(REPORT));
-    await t.reply("reviewCommit", ok(commitReviewed(fixtureId(0x106))));
+    await t.reply("reviewCommit", ok({ ...commitReviewed(fixtureId(0x106)), head: { state: "detached", oid: HEAD.oid } }));
     await t.set({ head: { state: "detached", oid: oid(0x99) } });
     expect(text(t.host)).not.toContain("The current branch changed");
     await t.reply("commit", ok({}));

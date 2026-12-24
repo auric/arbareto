@@ -262,7 +262,7 @@ registerWorkbenchAction("switch", {
     if (!("value" in moves)) return moves;
     const bound: SwitchBound = { target: target.value.oid, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, unreachable, ignoredReplaced: way.value, moves: moves.value };
     const shown = "ref" in t ? { local: t.ref } : "track" in t ? { track: t.track } : { detach: t.detach };
-    return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...ignoredPlan(moves.value ? { ...way.value, unchecked: true } : way.value) } };
+    return { bound, plan: { target: shown, trackedChanges: status.value.count, trackedDigest: status.value.digest, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...ignoredPlan(moves.value ? { ...way.value, unchecked: true } : way.value) } };
   },
 
   started: () => "switch",

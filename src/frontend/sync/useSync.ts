@@ -9,7 +9,7 @@ import type { BridgeResponse, createBridge } from "../bridge";
 import { branchName } from "../history/HistoryView";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { isObject } from "../lib/utils";
-import { SYNC_NAMES, type StatusOperation, type SyncNames } from "../status/OperationStatus";
+import { SYNC_NAMES, type StatusOperation, type SyncNames, REVIEW_REQUIRED_TEXT } from "../status/OperationStatus";
 import { TEXTS } from "../integrate/texts";
 import { conflictOutcome, QUIT } from "./conflict-texts";
 import type { ConflictPlan } from "./ConflictActions";
@@ -144,12 +144,14 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       kept.current.set(worktreeKey, op);
       if (!leftRepository(target(), t)) onOperation(op);
     });
-    op = { ...op, response, ...conflictOutcome(action, plan, response) };
+    const result = (isObject(response.result) ? response.result : {}) as Result;
+    // The mode question belongs to the branch of the pull. After a switch no question shows, so no text asks for a choice.
+    const moved = action === "pull" && response.state === "succeeded" && result.integration?.state === "mode-required" && head.current !== branch;
+    op = { ...op, response, ...conflictOutcome(action, plan, response), ...(moved ? { outcome: REVIEW_REQUIRED_TEXT } : {}) };
     const left = leftRepository(target(), t);
     if (left && response.state !== "succeeded") kept.current.set(worktreeKey, op);
     else kept.current.delete(worktreeKey);
     if (!left) onOperation(op);
-    const result = (isObject(response.result) ? response.result : {}) as Result;
     const status = result.push?.status;
     if (PUSHING.includes(action) && response.state === "succeeded") setNotice(null);
     // Data-model §5: only reason `stale-lease` means that the remote branch changed (FR-025). Another lease rejection keeps the band as it is.
@@ -205,7 +207,8 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         return review;
       }
       if (result.plan.needsDestination !== undefined) {
-        setPanel({ plan: result.plan.needsDestination, target: branch });
+        if (head.current !== branch) onRefused(TEXTS.stale);
+        else setPanel({ plan: result.plan.needsDestination, target: branch });
         return null;
       }
       const token = result.syncReviewToken;

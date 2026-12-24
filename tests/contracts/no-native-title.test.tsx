@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { button, click, createWorld, mountWorkbench, oid, settle, text, unmountAll } from "./sync-fake";
+import { button, click, createWorld, mountWorkbench, oid, settle, text, unmountAll, warmWorkbench } from "./sync-fake";
 
 // 001 plan.md "Icons": Arbareto shows no native `title` hover text. Every hover text uses the tooltip component.
 
@@ -18,6 +18,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));

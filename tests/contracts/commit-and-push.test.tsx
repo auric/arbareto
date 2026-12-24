@@ -389,6 +389,27 @@ describe("Commit and push (FR-038)", () => {
     expect(description(button("Fetch", group))).toBe("Fetch, Pull, Push: State unknown. Select Refresh (F5) first.");
   });
 
+  // Control: drop the branch argument of `onPush` in CommitTray, and this case turns red.
+  test("a branch switch outside Arbareto during the commit: the push keeps the branch of the press and refuses with the stale text", async () => {
+    const world = createWorld({ entries: [{ entryId: "e1", category: "staged", path: "a.ts", pathBytes: "YS50cw==" }] as never });
+    const double = await mountWorkbench(workbench, world);
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    await typeInto(document.querySelector("textarea")!, "Fix the parser");
+    await click(button(COMMIT_PUSH));
+    await answer(double.pending("readTrust"), ok(REPORT));
+    await answer(double.pending("reviewCommit"), ok(commitReviewed(fixtureId(0x106))));
+    world.head = { state: "branch", target: "refs/heads/twin", oid: oid(7) };
+    world.branches = [...world.branches.map((b) => ({ ...b, current: false })), { name: "twin", objectId: oid(7), upstream: null, upstreamObjectId: null, track: { state: "none" }, current: true }];
+    await answer(double.pending("commit"), ok({ commitOid: oid(7) }));
+    await settle();
+    const review = double.pending("reviewSync")!;
+    expect(review.args[1]).toEqual({ action: "push", expectBranch: "refs/heads/main" });
+    await answer(review, { requestId: "r", state: "failed", code: "STALE_REVIEW" });
+    expect(double.count("sync")).toBe(0);
+    expect(double.count("commit")).toBe(1);
+    expect(text(document.querySelector("footer")!)).toContain("The repository changed before the action started. Arbareto changed nothing.");
+  });
+
   test("a rejected push after a commit keeps the commit and shows the push-rejected notice", async () => {
     const world = createWorld({ entries: [{ entryId: "e1", category: "staged", path: "a.ts", pathBytes: "YS50cw==" }] as never });
     const double = await mountWorkbench(workbench, world);

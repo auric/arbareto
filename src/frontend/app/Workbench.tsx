@@ -2898,7 +2898,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const statusText = starting !== null ? wslStartingText(starting.distro) : busyLine !== null ? busyLine.text : state.refreshing ? "Refreshing…" : state.blocked && stateBlocked !== "reconciling" ? "State unknown" : (notice ?? (state.repository === null && !restoring ? NO_REPOSITORY : counts));
   const gitVersion = wslGit?.version ?? environment?.detectedVersion ?? null;
 
-  const pushPanel = sync.panel !== null && pushBranch !== null ? <PushPanel branch={pushBranch} plan={sync.panel} onPush={sync.push} onCancel={sync.closePanel} /> : null;
+  const pushPanel = sync.panel !== null && pushBranch !== null ? <PushPanel branch={pushBranch} plan={sync.panel} onPush={sync.push} onCancel={sync.closePanel} onFocusLost={() => repositoryTrigger.current?.focus()} /> : null;
   // Feature 004 spec FR-029 and plan.md D15 "Commit view layout": the lists on the left, the diff on the right, and the message editor below the diff.
   const commitPanel = (
     <div ref={commitPanelRef} hidden={pushPanel !== null} className="flex h-full min-h-0 flex-col">
@@ -2947,7 +2947,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             onEnded={(response) => onEnded("commit", response)}
             fieldRef={messageField}
             commitRef={commitButton}
-            onPush={() => sync.run({ action: "push" })}
+            onPush={(expectBranch) => sync.run({ action: "push", expectBranch })}
             pushReason={commitPushReason}
             operationState={workspace?.operationState}
             editStop={editStop}
@@ -3727,8 +3727,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             {gitVersion === null ? null : <GitSegment version={gitVersion} distro={wslGit === null ? null : distro} scope={environment?.platformScope} />}
           </OperationStatus>
         </div>
-        {sync.confirm === null || pushBranch === null ? null : (
-          <ForcePushConfirm plan={sync.confirm.plan} branch={pushBranch} onConfirm={sync.confirmForce} onCancel={sync.cancelForce} />
+        {sync.confirm === null ? null : (
+          <ForcePushConfirm plan={sync.confirm.plan} branch={sync.confirm.branch} onConfirm={sync.confirmForce} onCancel={sync.cancelForce} />
         )}
         {sync.conflictConfirm === null ? null : (
           <ConflictConfirm action={sync.conflictConfirm.action} plan={sync.conflictConfirm.plan} rebase={workspace?.rebase} onConfirm={sync.confirmConflict} onCancel={sync.cancelConflict} />

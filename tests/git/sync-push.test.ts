@@ -271,6 +271,22 @@ describeGit("sync push (T034)", () => {
     });
   }, TIMEOUT_MS);
 
+  // Control mutation: drop the `expectBranch` compare of `observeSync`, and this case turns red.
+  caseTest(TASK, "contract Δ3 expectBranch: a push with the destination of another branch gives STALE_REVIEW and changes neither the remote nor the upstream", SHELL, async () => {
+    const a = own("topic");
+    gitRun(a.h, a.repo, ["checkout", "-q", "-b", "twin"]);
+    const remote = refMap(a.h, a.remotes.origin!);
+    const digests = configDigests(a.h, a.repo);
+    await withSync("t034-expect-branch", async (service) => {
+      const r = await register(service, a.repo);
+      const response = await reviewSync(service, r, { action: "push", destination: { remote: "origin", branch: "topic", setUpstream: true }, expectBranch: "refs/heads/topic" });
+      expect({ ...outcome(response), token: response.result?.syncReviewToken }).toEqual({ state: "failed", code: "STALE_REVIEW", token: undefined });
+      expect(remoteCalls(service)).toEqual([]);
+    });
+    expect(refMap(a.h, a.remotes.origin!)).toEqual(remote);
+    expect(configDigests(a.h, a.repo)).toEqual(digests);
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "matching gives the panel; a chosen destination pushes only the current branch with one full refspec and --no-follow-tags", SHELL, async () => {
     const a = own("topic", [["push.default", "matching"]]);
     const origin = refMap(a.h, a.remotes.origin!);

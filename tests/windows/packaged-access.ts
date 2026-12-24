@@ -136,3 +136,87 @@ export async function openSettings(s: Pick<Session, "app" | "c">, name: string, 
   await until<boolean>(s.c, "the unmounted View menu", "document.querySelector('[role=menu]') === null", (v) => v);
   await settle(s.c);
 }
+
+// ---- Commit rows and menus ----
+
+const HISTORY_LIST = "document.querySelector('[data-history-list]')";
+export const SELECTED_ROW = "(document.querySelector('[data-history-list] [role=option][aria-selected=true]')?.dataset.rowId ?? null)";
+// Selects the commit row `oid` by keyboard: Home, then Down. The fixtures hold fewer than 20 rows.
+export async function selectCommit(c: Cdp, oid: string): Promise<void> {
+  await focusOn(c, HISTORY_LIST, "the History list");
+  await press(c, "Home");
+  const at = "(document.querySelector('[data-history-list] [data-active]')?.dataset.item ?? null)";
+  await until<string | null>(c, "the first row", at, (v) => v === "0");
+  for (let i = 0; i < 20 && (await c.evaluate<string | null>(SELECTED_ROW)) !== oid; i++) {
+    const before = await c.evaluate<string | null>(at);
+    await press(c, "ArrowDown");
+    await until<string | null>(c, "the next row", at, (v) => v !== before);
+  }
+  await until<string | null>(c, "the selected row " + oid, SELECTED_ROW, (v) => v === oid);
+}
+export async function rightClick(c: Cdp, element: string): Promise<void> {
+  const at = await c.evaluate<{ x: number; y: number }>("(() => { const r = (" + element + ").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
+  for (const type of ["mousePressed", "mouseReleased"]) await c.send("Input.dispatchMouseEvent", { type, ...at, button: "right", clickCount: 1 });
+}
+export const openMenu = (name: string) => "[...document.querySelectorAll('[role=menu]')].find((e) => !e.hasAttribute('data-closed') && !e.hasAttribute('data-ending-style') && e.getAttribute('aria-label') === " + js(name) + ")";
+const itemsOf = (name: string) => "[...((" + openMenu(name) + ")?.querySelectorAll('[role=menuitem]') ?? [])]";
+export const menuItem = (name: string, label: string) => itemsOf(name) + ".find((i) => i.querySelector('[data-slot=menu-label]')?.textContent === " + js(label) + ")";
+// Opens the menu `name` by Shift+F10, by the Menu key, and by a right click on `at`. Each way gives `labels`, and Escape returns the focus to `back`.
+// `ready` puts the focus where the keys act. A key opens the menu with the first item focused.
+export async function menuWays(c: Cdp, name: string, labels: readonly string[], at: string, back: string, ready: () => Promise<void>): Promise<void> {
+  for (const way of ["Shift+F10", "Menu key", "right click"]) {
+    await ready();
+    if (way === "right click") await rightClick(c, at);
+    else if (way === "Menu key") await press(c, "ContextMenu");
+    else await press(c, "F10", MOD.Shift);
+    const shown = await until<string[]>(c, name + " by " + way, itemsOf(name) + ".map((i) => i.querySelector('[data-slot=menu-label]')?.textContent ?? '')", (v) => labels.every((l) => v.includes(l)), ACTION_WAIT_MS);
+    console.log("OBSERVATION " + name + " by " + way + ": " + js(shown));
+    if (way !== "right click") await until<boolean>(c, "the focus on the first item by " + way, "document.activeElement === " + itemsOf(name) + "[0]", (v) => v);
+    await press(c, "Escape");
+    await until<boolean>(c, "the closed menu with the focus back after " + way, "document.querySelector('[role=menu]') === null && document.activeElement === (" + back + ")", (v) => v);
+  }
+}
+// Down moves to the item `label` of the open menu `name`, and Enter selects it.
+export async function chooseItem(c: Cdp, name: string, label: string): Promise<void> {
+  const item = menuItem(name, label);
+  const focused = "document.activeElement === (" + item + ")";
+  await until<boolean>(c, "the item " + label + " available", "!!(" + item + ") && (" + item + ").getAttribute('aria-disabled') !== 'true'", (v) => v, ACTION_WAIT_MS);
+  for (let i = 0; i < 20 && !(await c.evaluate<boolean>(focused)); i++) await press(c, "ArrowDown");
+  await until<boolean>(c, "the focus on " + label, focused, (v) => v);
+  await press(c, "Enter");
+}
+
+// ---- IME (constitution VI) ----
+
+type InputRecord = { type: string; key: string | null; ctrl: boolean; shift: boolean; repeat: boolean; isComposing: boolean };
+// Records each key and composition event in the capture phase, without the modifier keys.
+const ARM =
+  "(() => { if (window.__ime !== undefined) return (window.__ime.length = 0), true; window.__ime = []; for (const type of ['keydown', 'compositionstart', 'compositionend']) window.addEventListener(type, (e) => { if (!['Control', 'Shift', 'Alt'].includes(e.key)) window.__ime.push({ type: e.type, key: e.key ?? null, ctrl: e.ctrlKey === true, shift: e.shiftKey === true, repeat: e.repeat === true, isComposing: e.isComposing === true }); }, true); return true; })()";
+// The record of a non-editable focus: a composition starts nothing, and the key arrives with `isComposing` false. `scope` is true while the intended element has the focus.
+// Engine source (012 research.md R7): Chromium `ui/base/ime/win/tsf_bridge.cc` disables the TSF context for `TEXT_INPUT_TYPE_NONE`.
+export async function noComposition(task: string, c: Cdp, what: string, scope: string, key: string, modifiers = 0): Promise<void> {
+  const focus = "(() => { const e = document.activeElement; return { scope: !!(" + scope + "), editable: e.isContentEditable || e.matches('input,textarea,select') }; })()";
+  expect({ what, focus: await c.evaluate<unknown>(focus) }).toEqual({ what, focus: { scope: true, editable: false } });
+  await c.evaluate(ARM);
+  await c.send("Input.imeSetComposition", { text: "\uff46", selectionStart: 1, selectionEnd: 1 });
+  await settle(c);
+  await press(c, key, modifiers);
+  await settle(c);
+  const events = await c.evaluate<InputRecord[]>("window.__ime.splice(0)");
+  console.log("OBSERVATION " + task + " IME " + what + ": " + js(events));
+  expect({ what, events }).toEqual({ what, events: [{ type: "keydown", key, ctrl: (modifiers & MOD.Ctrl) !== 0, shift: (modifiers & MOD.Shift) !== 0, repeat: false, isComposing: false }] });
+}
+// An editable target: replaces the text of `field` by the composition `text`, waits for `ready`, and presses `key` during the composition. The caller checks that nothing happened.
+// `Input.insertText` with the same text then ends the composition.
+export async function duringComposition(task: string, c: Cdp, what: string, field: string, text: string, key: string, modifiers = 0, ready = "true"): Promise<void> {
+  await focusOn(c, field, what);
+  await c.evaluate("(" + field + ").select(); " + ARM);
+  await c.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  await until<string>(c, "the composed text in " + what, "(" + field + ").value", (v) => v === text);
+  await until<boolean>(c, what + " ready for the key", "!!(" + ready + ")", (v) => v, ACTION_WAIT_MS);
+  await press(c, key, modifiers);
+  await settle(c);
+  const events = await c.evaluate<InputRecord[]>("window.__ime.splice(0)");
+  console.log("OBSERVATION " + task + " IME " + what + " " + key + ": " + js(events));
+  expect({ what, started: events.some((e) => e.type === "compositionstart"), composing: events.find((e) => e.type === "keydown" && e.key === key)?.isComposing }).toEqual({ what, started: true, composing: true });
+}

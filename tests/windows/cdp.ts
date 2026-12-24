@@ -31,10 +31,13 @@ const KEYS: Record<string, { key: string; code: string; vk: number; text?: strin
   F5: { key: "F5", code: "F5", vk: 0x74 },
   F6: { key: "F6", code: "F6", vk: 0x75 },
   F10: { key: "F10", code: "F10", vk: 0x79 },
+  ContextMenu: { key: "ContextMenu", code: "ContextMenu", vk: 0x5d },
   a: { key: "a", code: "KeyA", vk: 0x41 },
   b: { key: "b", code: "KeyB", vk: 0x42 },
+  d: { key: "d", code: "KeyD", vk: 0x44 },
   e: { key: "e", code: "KeyE", vk: 0x45 },
   f: { key: "f", code: "KeyF", vk: 0x46 },
+  g: { key: "g", code: "KeyG", vk: 0x47 },
   s: { key: "s", code: "KeyS", vk: 0x53 },
   r: { key: "r", code: "KeyR", vk: 0x52 },
 };

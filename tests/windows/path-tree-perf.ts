@@ -369,8 +369,7 @@ export function packaged() {
   }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The installed 0.1.5 package does not hold feature 014, so the cases run only on an app-folder copy.
-  const discovery = process.env.ARBARETO_APP_DIR ? findInstalledApp(readAppFolder) : { skip: "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)" };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =

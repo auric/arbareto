@@ -120,9 +120,7 @@ describe.skipIf(process.platform !== "win32")("017 T045 packaged tags and branch
   }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The 012 discovery form: without `ARBARETO_APP_DIR`, no case starts an app.
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
   const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =

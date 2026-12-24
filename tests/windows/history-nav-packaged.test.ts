@@ -11,6 +11,7 @@
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { release } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
@@ -122,9 +123,7 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
   }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The installed package does not hold feature 019, so the cases run only on an app-folder copy.
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
   const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
@@ -464,5 +463,88 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
       }
     },
     caseTimeout(30),
+  );
+
+  // CDP input enters the page after the WebView2 host, so this case proves the page side of T040 and T059. The delivery of an OS key or OS mouse button needs the attended check.
+  test.skipIf(reason !== null)(
+    "T040, T058, T059, T061: the navigation keys and the mouse buttons 3 and 4 reach the page, step the selection once, and start no page navigation, also from the Filter options popover; Enter on Back keeps the focus at the first position; the Author tooltip covers no label",
+    async () => {
+      const w = build("mouse");
+      const s = await session("mouse", w);
+      try {
+        await selectRow(s, w.m);
+        const filter = buttonNamed(FILTER_OPTIONS);
+        await focusOn(s.c, filter, FILTER_OPTIONS);
+        await press(s.c, "Enter");
+        const author = fieldOf("Author");
+        await until<boolean>(s.c, "the focused Author field", `!!(${author}) && document.activeElement === (${author})`, (v) => v);
+        // T061: an open tooltip and each label, in the real layout.
+        const tip = `${open("[data-slot=tooltip-content]")}[0]`;
+        await until<string | null>(s.c, "the Author tooltip", `(${tip})?.textContent.trim() ?? null`, (v) => v !== null && v.includes("Matches the name and the email address."));
+        await settle(s.c);
+        const covered = await s.c.evaluate<string[]>(`(() => { const t = (${tip}).getBoundingClientRect(); return [...(${filterPopup}).querySelectorAll('label')].filter((l) => { const b = l.getBoundingClientRect(); return b.left < t.right && b.right > t.left && b.top < t.bottom && b.bottom > t.top; }).map((l) => l.textContent); })()`);
+        expect(covered).toEqual([]);
+
+        // The key presses above are user activation, so each pushed entry is a real target of a page navigation. `popstate` shows one.
+        await s.c.evaluate(`(window.__pops = [], window.addEventListener('popstate', () => window.__pops.push(history.state)), history.pushState(1, ''), history.pushState(2, ''), history.back(), true)`);
+        await until<unknown[]>(s.c, "the middle entry of the page history", "window.__pops", (v) => js(v) === "[1]");
+        await s.c.evaluate(`(() => { window.__in = []; for (const type of ['keydown', 'mousedown', 'mouseup']) window.addEventListener(type, (e) => { if (['Control', 'Shift', 'Alt'].includes(e.key)) return; window.__in.push(e); }, true); return true; })()`);
+        const mouse = async (button: "back" | "forward", element: string) => {
+          const at = await s.c.evaluate<{ x: number; y: number }>(`(() => { const r = (${element}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+          for (const type of ["mousePressed", "mouseReleased"]) await s.c.send("Input.dispatchMouseEvent", { type, ...at, button, clickCount: 1 });
+        };
+        const input = () => s.c.evaluate<unknown[]>("window.__in.splice(0).map((e) => [e.type, e.key ?? e.button, e.ctrlKey, e.shiftKey, e.altKey, e.defaultPrevented])");
+        const buttonEvents = (n: 3 | 4) => ["mousedown", "mouseup"].map((type) => [type, n, false, false, false, true]);
+
+        // T059: React sends an event of the popover portal to the History view handler twice. The selection steps once: m to a3, not to a4.
+        await mouse("back", `(${filterPopup}).querySelector('label')`);
+        await until<string | null>(s.c, "one step back from the popover", selectedRow, (v) => v === w.a3);
+        await settle(s.c);
+        expect({ row: await s.c.evaluate<string | null>(selectedRow), events: await input() }).toEqual({ row: w.a3, events: buttonEvents(3) });
+        if (await s.c.evaluate<boolean>(`!!(${filterPopup})`)) await press(s.c, "Escape");
+        await until<boolean>(s.c, "the closed Filter options", `!(${filterPopup})`, (v) => v);
+        await focusOn(s.c, historyList, "the History list");
+        await input();
+        await mouse("forward", historyList);
+        await until<string | null>(s.c, "forward by button 4", selectedRow, (v) => v === w.m);
+        expect(await input()).toEqual(buttonEvents(4));
+        await mouse("back", historyList);
+        await until<string | null>(s.c, "back by button 3", selectedRow, (v) => v === w.a3);
+        expect(await input()).toEqual(buttonEvents(3));
+
+        // T040: Alt+Up and Alt+Down have no action on the History list, so only their delivery counts.
+        const keys: [string, number][] = [["ArrowLeft", MOD.Alt], ["ArrowRight", MOD.Alt], ["ArrowUp", MOD.Alt], ["ArrowDown", MOD.Alt], ["g", MOD.Ctrl | MOD.Shift]];
+        for (const [key, modifiers] of keys) await press(s.c, key, modifiers);
+        await until<boolean>(s.c, "the Go to popover", `!!(${goToPopup})`, (v) => v);
+        const delivered = (await input()) as [string, string, boolean, boolean, boolean, boolean][];
+        const version = String(((await s.c.send("Browser.getVersion")) as { product?: string }).product);
+        console.log(`OBSERVATION T040: app sha256 ${installed!.sha256}, WebView2 ${version}, Windows ${release()}: ${js(delivered)}`);
+        expect(delivered.map((e) => e.slice(0, 5))).toEqual(keys.map(([key, m]) => ["keydown", key, (m & MOD.Ctrl) !== 0, (m & MOD.Shift) !== 0, (m & MOD.Alt) !== 0]));
+        expect(delivered.filter((e) => ["ArrowLeft", "ArrowRight", "g"].includes(e[1])).map((e) => e[5])).toEqual([true, true, true]);
+        await press(s.c, "Escape");
+        await until<boolean>(s.c, "the closed Go to popover", `!(${goToPopup})`, (v) => v);
+        expect(await s.c.evaluate<unknown[]>("window.__pops")).toEqual([1]);
+
+        // T058: the last Enter disables Back, and the button keeps the focus.
+        const back = buttonNamed("Back");
+        const usable = `(${back}).getAttribute('aria-disabled') !== 'true' && !(${back}).disabled`;
+        await focusOn(s.c, back, "Back");
+        let steps = 0;
+        for (; steps < WALK && (await s.c.evaluate<boolean>(usable)); steps++) {
+          const before = await s.c.evaluate<string | null>(selectedRow);
+          await press(s.c, "Enter");
+          await until<boolean>(s.c, "a step back", `${selectedRow} !== ${js(before)} || !(${usable})`, (v) => v);
+        }
+        await settle(s.c);
+        expect({ stepped: steps > 0, usable: await s.c.evaluate<boolean>(usable), focused: await s.c.evaluate<boolean>(`document.activeElement === (${back})`) }).toEqual({ stepped: true, usable: false, focused: true });
+
+        // Control: button 3 outside the History view does navigate. Without it, the unchanged page history above proves nothing.
+        await mouse("back", `document.querySelector('[data-slot=status-region] footer')`);
+        await until<unknown[]>(s.c, "the control navigation by button 3 outside the History view (without it, CDP cannot settle T059)", "window.__pops", (v) => v.length === 2);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(60),
   );
 });

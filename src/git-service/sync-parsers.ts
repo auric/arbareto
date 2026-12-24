@@ -7,6 +7,7 @@
 import { isUtf8 } from "node:buffer";
 import { FETCH_FLAGS } from "../contracts/envelope";
 import { SYNC_FETCH_LISTED_REFS } from "../contracts/limits";
+import type { PATH_RULES } from "../contracts/native-path";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { isObjectId, type ObjectFormat } from "./commands";
 import { type ConfigEntry, parseMaybeBool } from "./trust";
@@ -582,6 +583,12 @@ export function decidePull(input: PullInput): PullDecision {
 
 // builtin/merge.c `git_merge_config`: `merge.ff` takes a boolean or `only`. Git ignores any other value.
 export const mergeFfEntry = <T extends ConfigValue>(config: readonly T[]): T | undefined => config.findLast((e) => e.key === "merge.ff" && (parseMaybeBool(e.value) >= 0 || e.value === "only"));
+
+// git-config(1) `pathname`: true when the value names the same file from each current folder. `rules`: the path rules of the Git that reads it. On Windows, `/x` starts at the current drive.
+export const isFixedPathname = (value: string, rules: Pick<(typeof PATH_RULES)["posix"], "isAbsolute">): boolean => {
+  const path = value.replace(/^:\(optional\)/, "");
+  return path.startsWith("~") || path.startsWith("%(prefix)/") || rules.isAbsolute(path);
+};
 
 // builtin/merge.c `cmd_merge`: `ours` and `subtree` make a real merge also with `--ff-only`, and `git merge-tree` always runs `ort`. `recursive` is `ort` since Git 2.50.
 // `mergeOptions`: the key `branch.<name>.mergeoptions`, with only options of the list below.

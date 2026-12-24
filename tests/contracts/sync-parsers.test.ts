@@ -20,6 +20,7 @@ import {
   SYNC_FETCH_LISTED_REFS,
 } from "../../src/git-service/sync-parsers";
 import * as sync from "../../src/git-service/sync-parsers";
+import { PATH_RULES } from "../../src/contracts/native-path";
 import { RECORDED } from "./sync-recorded";
 
 printOrigin("../../src/git-service/sync-parsers.ts", import.meta.dir);
@@ -460,6 +461,24 @@ describe("trackingOf keeps the bytes of the name", () => {
 });
 
 // git-ls-files(1) `-t`. The same name alone is an unmerged entry, which has no stage-0 entry.
+// The value, then the answer for Git on Windows and for the Git of a WSL repository, which runs on Linux.
+test.each([
+  ["C:/x", true, false],
+  ["C:\\x", true, false],
+  [":(optional)C:/x", true, false],
+  ["C:x", false, false],
+  ["//server/share/x", true, true],
+  ["/x", false, true],
+  [":(optional)/x", false, true],
+  ["~/x", true, true],
+  ["%(prefix)/x", true, true],
+  ["x", false, false],
+  [":(optional)x", false, false],
+  ["", false, false],
+])("the pathname %j is the same file from each folder: Windows %p, Linux %p", (value, windows, posix) => {
+  expect([sync.isFixedPathname(value, PATH_RULES.windows), sync.isFixedPathname(value, PATH_RULES.posix)]).toEqual([windows, posix]);
+});
+
 test("withoutCaseTwins drops a path only when a tracked file differs in ASCII case and no untracked file has the name", () => {
   expect(withoutCaseTwins(["KEEP.txt", "new.txt", "f.txt", "Two"], bytes("H keep.txt\0? New.txt\0M f.txt\0M f.txt\0H two\0? Two\0"))).toEqual(["new.txt", "f.txt", "Two"]);
   expect(withoutCaseTwins(["\u00c9"], Buffer.from("H \u00e9\0", "latin1"))).toEqual(["\u00c9"]);

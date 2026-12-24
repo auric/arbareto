@@ -10,6 +10,7 @@ import type { FileFact } from "../contracts/channel";
 import type { ServiceRequest } from "../contracts/envelope";
 import type { ErrorCode, SyncUnavailableReason, WorkbenchUnavailableReason } from "../contracts/errors";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MERGE_CHECK_DEADLINE_MS, REBASE_STATE_LINE_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { NATIVE, PATH_RULES } from "../contracts/native-path";
 import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { wslIdentityPath } from "../contracts/wsl-route";
@@ -28,7 +29,7 @@ import type { Head, OperationState } from "./snapshot";
 import { parseIndexListing, type WorkspaceReader } from "./status";
 import { GITLINK, IN_THE_WAY_PATHS, pathFacts } from "./switch-check";
 import { attributeFilesArgs, attributesStatusArgs, commitParentsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, mergeBasesArgs, mergeProgramsArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stdinConfigArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
-import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasNoUpstream, holdsExec, invalidRemoteValue, mergeFfEntry, mergesWithOrt, optionWords, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PullDecision, type PushDestination } from "./sync-parsers";
+import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasNoUpstream, holdsExec, invalidRemoteValue, isFixedPathname, mergeFfEntry, mergesWithOrt, optionWords, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PullDecision, type PushDestination } from "./sync-parsers";
 import { count } from "./sync-integrate";
 import { applyHooks, gitPathOnHost, parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
 import { autosquashNamesArgs, indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
@@ -648,9 +649,9 @@ async function computedTree(ctx: ObserveContext, base: string | null, theirs: st
     const bases = base === null ? await readOut(ctx, mergeBasesArgs(theirs), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM) : null;
     if (bases !== null && "stop" in bases && !isDeadlineStop(bases)) return bases;
     if (bases !== null && (!("value" in bases) || latin1(bases.value).split("\n").length !== 2)) return { value: null };
-    // A relative path of the user starts at the current folder. On Windows, `/` starts at its drive. A tree holds only the exact name, and a hidden edit is on the disk only.
+    // A relative path of the user starts at the current folder. A tree holds only the exact name, and a hidden edit is on the disk only.
     const file = config.findLast(([key]) => key === "core.attributesfile");
-    const plain = !config.some(([key]) => key === "attr.tree") && (file === undefined || /^(:\(optional\))?(~|%\(prefix\)\/|[A-Za-z]:[\\/])/.test(file[1] ?? "")) && attributes.every((record) => /[ /]\.gitattributes$/.test(record)) && kinds.every((kind) => kind === "absent");
+    const plain = !config.some(([key]) => key === "attr.tree") && (file === undefined || isFixedPathname(file[1] ?? "", ctx.workspace.wsl === undefined ? NATIVE : PATH_RULES.posix)) && attributes.every((record) => /[ /]\.gitattributes$/.test(record)) && kinds.every((kind) => kind === "absent");
     let apart: string | null = null;
     const files = plain ? await readOut(ctx, attributesStatusArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM) : null;
     if (files !== null && "stop" in files && !isDeadlineStop(files)) return files;

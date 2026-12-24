@@ -266,7 +266,7 @@ export function buildF25(host: WslHost): F25 {
   const slow = init(host, `${base}/slow`);
   put(slow, ".git/hooks/pre-commit", `#!/bin/sh\nexec '${script}' slow\n`, "755");
   const tty = init(host, `${base}/tty`);
-  put(tty, ".git/hooks/pre-commit", "#!/bin/sh\necho reading the terminal >&2\nread answer </dev/tty\n", "755");
+  put(tty, ".git/hooks/pre-commit", "#!/bin/sh\necho reading the terminal >&2\nfrom=$(date +%s)\nread answer </dev/tty\nstatus=$?\necho \"hook $(($(date +%s) - from)) s\" >&2\nexit $status\n", "755");
   for (const r of [linger, slow, tty]) {
     put(r, "a.txt", "a\n");
     distroGit(r, ["add", "--", "a.txt"]);

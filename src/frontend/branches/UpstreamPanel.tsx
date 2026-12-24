@@ -220,7 +220,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
               className="h-(--h-button) rounded-sm border border-control-border bg-surface px-2"
               value={filter}
               onChange={(event) => filterTo(event.target.value)}
-              onKeyDown={(event) => (event.key === "ArrowDown" || event.key === "ArrowUp" ? move(event) : undefined)}
+              onKeyDown={(event) => (!event.nativeEvent.isComposing && (event.key === "ArrowDown" || event.key === "ArrowUp") ? move(event) : undefined)}
             />
             <div
               id={ids.list}

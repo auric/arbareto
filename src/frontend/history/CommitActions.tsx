@@ -125,6 +125,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   const [shownFor, setShownFor] = useState(repositoryId);
   if (shownFor !== repositoryId) {
     setShownFor(repositoryId);
+    seq.current++;
     setMenu(null);
     setOverlay(null);
   }

@@ -8,6 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { describedBy, statusBar } from "./commit-fake";
 import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, popover, radio, refused, reviewed, reviews, rightClick, stashRowWorld } from "./commit-menu-fake";
+import { fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, menuItem, mountWorkbench, press, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
@@ -323,6 +324,25 @@ describe("marks (spec FR-011)", () => {
     await press(menuItem(MARK_GOOD), "Enter");
     expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark: "good" });
     expect(runs(double)).toBe(1);
+  });
+});
+
+describe("a repository switch during a bisect review", () => {
+  test("a switch to another repository and back drops the review", async () => {
+    const world = bisectWorld("active", state());
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    world.answers.reviewWorkbench = undefined;
+    await click(menuItem(MARK_GOOD));
+    const review = double.pending("reviewWorkbench")!;
+    const first = double.calls.find((c) => c.operation === "readWorkspace")!.args[0] as { repositoryId: string };
+    for (const repositoryId of [fixtureId(77), first.repositoryId]) {
+      await click([...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === "Repository")!);
+      await click(menuItem("Open folder…"));
+      await answer(double.pending("chooseRepository"), succeeded({ repositoryId, generation: 1, worktreeKey: "b".repeat(64) }));
+    }
+    await answer(review, reviewOf(review.args));
+    expect(runs(double)).toBe(0);
   });
 });
 

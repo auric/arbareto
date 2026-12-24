@@ -953,6 +953,26 @@ describe("Add worktree (FR-052, FR-053)", () => {
     expect(text(panel.querySelector('[role="alert"]')!)).toBe("Browse did not complete: the result has an unknown form.");
   });
 
+  test("a branch refresh during the review of a new branch does not stop the add", async () => {
+    const world = worktreeWorld(ALL, () => reviewed("worktree-add", { branch: { new: "feat/login", start: oid(1) }, path: "C:\\repo-login", destination: "absent" }));
+    world.answers.runWorkbench = () => worktreeRun("worktree-add");
+    const double = await openAdd(world);
+    await type(addPanel()!.querySelector<HTMLInputElement>('input[aria-label="New branch name"]')!, "feat/login");
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    await click(button("Add worktree (Ctrl+Enter)", addPanel()!));
+    const call = double.pending("reviewWorkbench")!;
+    // The first free branch is not a part of the new-branch form.
+    world.answers.readBranches = () => succeeded({ entries: BRANCHES.filter((b) => b.name !== "@") });
+    world.refsDigest = "e".repeat(64);
+    const reads = double.count("readBranches");
+    await press(window, "F5");
+    world.answers.reviewWorkbench = reviewWorkbench;
+    if (double.count("readBranches") === reads) throw new Error("no branch read");
+    await answer(call, reviewWorkbench!(call.args));
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
   for (const [opener, openPanel] of [
     ["the worktree list", async () => {
       await openList();

@@ -79,7 +79,8 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
       aria-labelledby={ids.heading}
       className="flex max-h-full min-h-0 flex-col"
       onKeyDown={(event) => {
-        if (event.defaultPrevented) return;
+        // Base UI prevents the default of each key on a disabled button that keeps the focus. Escape still closes the panel.
+        if (event.defaultPrevented && !(event.key === "Escape" && (event.target as Element).getAttribute("aria-disabled") === "true")) return;
         if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
           event.preventDefault();
           close();

@@ -13,6 +13,7 @@ import { OUTCOME, T as B } from "../branches/texts";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { splitPath, WINDOWS_SEPARATORS } from "../lib/path";
+import { useOneStep } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
@@ -98,7 +99,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   const [remove, setRemove] = useState<RemoveOverlay | null>(null);
   const [add, setAdd] = useState<{ repositoryId: string; opener: Element | null; initial?: AddSelection } | null>(null);
   const seq = useRef(0);
-  const busy = useRef(false);
+  const { once, hold } = useOneStep();
 
   // Latest wins, and a response for another repository is dropped. The rule for an older generation is that of `readBranches` (`workbench.ts`).
   function read(retried = false) {
@@ -154,6 +155,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   async function run(token: string, action: WorktreeAction, worktree: string | null): Promise<BridgeResponse | null> {
     const t = target();
     if (t === null) return null;
+    hold();
     onNotice(null);
     const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts: RUN_TEXTS[action] }));
     workbench.ended("runWorkbench", response);
@@ -161,16 +163,6 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
     // Plan O-20: a run refusal of the target gate asks nothing and names the worktree, as the review refusal does.
     if (response.state !== "succeeded") onNotice(worktree !== null && needsTrust(response) && trustGate(response) === "target" ? W.targetTrust(worktree) : OUTCOME.failed(RUN_TEXTS[action][0], response));
     return response;
-  }
-
-  async function once(step: () => Promise<void>) {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      await step();
-    } finally {
-      busy.current = false;
-    }
   }
 
   function open(e: WorktreeEntry) {
@@ -208,8 +200,8 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   function confirmRemove(o: RemoveOverlay) {
     if (o.token === null) return;
     const token = o.token;
-    setRemove(null);
     void once(async () => {
+      setRemove(null);
       const response = await run(token, "worktree-remove", o.entry.path);
       if (response?.state !== "succeeded") return;
       const branch = o.deleteBranch ? short(o.plan?.deleteBranch?.ref ?? null) : null;
@@ -260,7 +252,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
       setAdd(null);
       onNotice(W.added(plan.path));
       if (request.switchTo) onOpen(plan.path);
-    });
+    }, unchanged);
     return error;
   }
 

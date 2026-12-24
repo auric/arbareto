@@ -94,7 +94,7 @@ export function AddWorktreePanel({ workbench, worktreeRoot, start, blockedReason
   const inParent = (parent: string) => `${parent.replace(/[\\/]+$/, "")}\\${splitPath(suggested, WINDOWS_SEPARATORS)[1]}`;
   const folder = edited ?? (picked === null || suggested === "" ? suggested : inParent(picked));
 
-  const shownForm = useShownForm(JSON.stringify([mode, name, chosen?.ref ?? null, folder, switchTo]));
+  const shownForm = useShownForm(JSON.stringify([mode, mode === "new" ? name : (chosen?.ref ?? null), folder, switchTo]));
 
   const nameReason = (() => {
     if (mode === "existing") return chosen === null ? (existing === null ? W.noFreeBranch : unfree()) : chosen.name === "@" ? W.reservedName : null;

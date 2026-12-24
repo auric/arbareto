@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { branchName } from "../history/HistoryView";
 import { KEYS, type ScopedAction } from "../keyboard/shortcuts";
 import { SHOW_BRANCH_HISTORY, shortRef, showBranchHistoryItem, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
-import { useShownForm } from "../lib/shown-form";
+import { useOneStep, useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import type { BranchEntry, Workbench } from "../state/workbench";
 import { CREATE_PULL_REQUEST, type PullRequests } from "../tools/pull-request";
@@ -133,7 +133,9 @@ export function useBranchActions(options: BranchActionsOptions) {
   // The anchor is the same from the open to the close. A reload can remove a label before the close, so the element comes from the open.
   const anchor = overlay !== null && "anchor" in overlay ? overlay.anchor : null;
   const back = useMemo(() => backTo(anchor), [anchor]);
-  const busy = useRef(false);
+  const { once, hold } = useOneStep();
+  /** The form `o` is open and has no edit. */
+  const isShown = (o: Overlay) => () => shownForm.current === o;
   // The newest check-box review. An older answer changes nothing.
   const remoteReview = useRef(0);
   const field = useRef<HTMLInputElement>(null);
@@ -179,6 +181,7 @@ export function useBranchActions(options: BranchActionsOptions) {
   async function run(token: string, action: string, display: string, detached = false) {
     const t = target();
     if (t === null) return;
+    hold();
     onNotice(null);
     onRefusal(null);
     const texts = RUN_TEXTS[action]!;
@@ -191,21 +194,11 @@ export function useBranchActions(options: BranchActionsOptions) {
   function startCheckout(oid: string, anchor: Element | null) {
     if (blockedReason !== null) return onNotice(blockedReason);
     const display = shortId(oid);
+    const form: Overlay = { kind: "switch", anchor, display, target: { detach: oid }, heldBy: null, preset: null, choice: "keep", plan: null, token: null, error: null, commit: true };
     void once(async () => {
-      setOverlay({ kind: "switch", anchor, display, target: { detach: oid }, heldBy: null, preset: null, choice: "keep", plan: null, token: null, error: null, commit: true });
+      setOverlay(form);
       await reviewSwitch({ detach: oid }, display, anchor, true, await preset());
-    });
-  }
-
-  /** Runs `step` once at a time. A second request while one runs does nothing. */
-  async function once(step: () => Promise<void>) {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      await step();
-    } finally {
-      busy.current = false;
-    }
+    }, isShown(form));
   }
 
   /** Spec FR-009: a pick switches at once on a clean tree. `confirm` (a double-click) always shows the confirmation. */
@@ -216,10 +209,11 @@ export function useBranchActions(options: BranchActionsOptions) {
     if (entry.current) return confirm ? setOverlay({ ...base, error: T.sameBranch(entry.name) }) : onNotice(T.sameBranch(entry.name));
     // Spec FR-013: a branch that another worktree holds offers Open instead of a switch.
     if (entry.heldBy !== null) return confirm ? setOverlay({ ...base, heldBy: entry.heldBy, error: null }) : onOpenWorktree(entry.heldBy);
+    const form: Overlay = { ...base, error: null };
     void once(async () => {
-      if (confirm) setOverlay({ ...base, error: null });
+      if (confirm) setOverlay(form);
       await reviewSwitch(base.target, entry.name, anchor, confirm, await preset());
-    });
+    }, confirm ? isShown(form) : undefined);
   }
 
   async function reviewSwitch(switchTarget: SwitchTarget, display: string, anchor: Element | null, confirm: boolean, { choice, known }: Preset) {
@@ -228,7 +222,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     const reviewed = reviewedOf(response);
     if (isRefused(response) || reviewed === null) {
       const text = refusalText(response, display);
-      if (confirm) setOverlay((o) => (o?.kind === "switch" ? { ...o, error: text } : o));
+      if (confirm) setOverlay((o) => (o?.kind === "switch" && o.display === display ? { ...o, error: text } : o));
       else onNotice(text);
       return;
     }
@@ -259,7 +253,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       }
       setOverlay(null);
       await run(token, "switch", o.display, o.commit === true);
-    });
+    }, isShown(o));
   }
 
   function confirmRemote(o: Extract<Overlay, { kind: "remote" }>) {
@@ -281,7 +275,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       const plan = reviewed.plan as SwitchPlan;
       if (runsAtOnce(plan)) return run(reviewed.token, "switch", display);
       setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? plan.choice : null, choice: plan.choice, plan, token: reviewed.token, error: null });
-    });
+    }, isShown(o));
   }
 
   /** Switches to the branch that a `name-exists` refusal names. The review decides, so a stale branch list cannot pick the target. */
@@ -308,7 +302,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       if (o.kind === "create" && asks(plan)) return setOverlay({ kind: "replace", anchor: o.anchor, start: o.start, name: o.name, plan, token: reviewed.token, ...(o.commit ? { commit: true as const } : {}) });
       setOverlay(null);
       await run(reviewed.token, payload.action, o.name);
-    });
+    }, isShown(o));
   }
 
   function startDelete(entry: BranchEntry) {
@@ -610,7 +604,7 @@ export function useBranchActions(options: BranchActionsOptions) {
             value={overlay.name}
             onChange={(event) => setOverlay({ ...overlay, name: event.target.value, error: null })}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && overlay.name !== "") {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && overlay.name !== "") {
                 event.preventDefault();
                 confirmName(overlay);
               }
@@ -633,8 +627,10 @@ export function useBranchActions(options: BranchActionsOptions) {
           button={T.create}
           finalFocus={back}
           onConfirm={() => {
-            setOverlay(null);
-            void once(() => run(overlay.token, "create-branch", overlay.name));
+            void once(() => {
+              setOverlay(null);
+              return run(overlay.token, "create-branch", overlay.name);
+            });
           }}
           onCancel={() => setOverlay(null)}
         />
@@ -645,15 +641,18 @@ export function useBranchActions(options: BranchActionsOptions) {
           onCancel={() => setOverlay(null)}
           onCheck={(checked) => checkRemote(overlay, checked)}
           onConfirm={(token) => {
-            setOverlay(null);
             const remote = overlay.remote;
             // Data-model §7: a checked box sends `sync` with the sync token, never `runWorkbench`.
             if (remote?.checked) {
+              setOverlay(null);
               onRefusal(null);
               if (remote.plan !== null && remote.token !== null) sync?.startReviewed("delete-remote-branch", remote.plan, remote.token);
               return;
             }
-            void once(() => run(token, "delete-branch", overlay.entry.name));
+            void once(() => {
+              setOverlay(null);
+              return run(token, "delete-branch", overlay.entry.name);
+            });
           }}
         />
       ) : null}

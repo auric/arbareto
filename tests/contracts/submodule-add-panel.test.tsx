@@ -435,7 +435,7 @@ describe("a close during the review of an add", () => {
       await click(button("open"));
       await type(field("URL"), "https://example.invalid/ui.git");
       await type(field("Path"), "lib/ui");
-      await act(async () => button("Cancel").focus());
+      await act(async () => addButton().focus());
       await click(addButton());
       expect(field("URL").disabled).toBe(true);
       await close();

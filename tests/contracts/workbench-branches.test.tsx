@@ -513,6 +513,35 @@ describe("keys during IME composition and the keyboard path to the history label
     expect(double.count("reviewWorkbench")).toBe(0);
   });
 
+  test("Enter during an IME composition in the branch name field creates and renames nothing", async () => {
+    const double = await mountWorkbench(workbench, branchWorld());
+    for (const item of ["Create branch here…", "Rename…"]) {
+      await contextMenu(await sidebarRow("login-form"));
+      await click(openMenuItems().find((i) => itemLabel(i) === item)!);
+      const name = popup()!.querySelector<HTMLInputElement>('input:not([type="checkbox"])')!;
+      await type(name, "topic");
+      await press(name, "Enter", { isComposing: true });
+      expect(double.count("reviewWorkbench")).toBe(0);
+      await press(name, "Escape");
+    }
+  });
+
+  test("ArrowDown and ArrowUp during an IME composition in the Upstream filter keep the selected row", async () => {
+    await mountWorkbench(workbench, branchWorld((p) => succeeded({ action: "set-upstream", plan: { branch: p.branch, upstream: "", remote: null, merge: null, remoteMissing: false, chosen: null } })));
+    await contextMenu(await sidebarRow("login-form"));
+    await click(openMenuItems().find((i) => itemLabel(i) === "Set upstream…")!);
+    const filter = document.querySelector<HTMLInputElement>('[data-slot="upstream-panel"] input[type="search"]')!;
+    const row = () => filter.getAttribute("aria-activedescendant");
+    const first = row();
+    await press(filter, "ArrowDown", { isComposing: true });
+    expect(row()).toBe(first);
+    await press(filter, "ArrowDown");
+    const second = row();
+    expect(second === first).toBe(false);
+    await press(filter, "ArrowUp", { isComposing: true });
+    expect(row()).toBe(second);
+  });
+
   test("Ctrl+B during an IME composition does nothing on a history row", async () => {
     await mountWorkbench(workbench, branchWorld());
     const row = document.querySelector('[data-slot="row-labels"] .chip[data-kind="branch"]')!.closest<HTMLElement>('[role="option"]')!;
@@ -1716,6 +1745,7 @@ describe("Cancel, Escape, or an edit during the review of a branch action runs n
     await flow.open();
     const { reviewWorkbench } = world.answers;
     delete world.answers.reviewWorkbench;
+    await act(async () => button(flow.confirm).focus());
     await click(button(flow.confirm));
     const call = double.pending("reviewWorkbench")!;
     expect(call === undefined).toBe(false);
@@ -1748,6 +1778,100 @@ describe("Cancel, Escape, or an edit during the review of a branch action runs n
       expect(JSON.stringify(last) === JSON.stringify(call.args[1])).toBe(false);
     }, 30_000);
   }
+
+  test("Merge: an edit of the message runs nothing, and the next confirm sends the new message", async () => {
+    const { double, call, reply } = await hold(FLOWS.find((f) => f.name === "Merge")!);
+    const message = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Another message");
+      message.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await answer(call, reply);
+    expect(double.count("runWorkbench")).toBe(0);
+    await click(button("Merge (Ctrl+Enter)"));
+    expect(reviews(double).at(-1)!.message).toBe("Another message");
+    expect(double.count("runWorkbench")).toBe(1);
+  }, 30_000);
+
+  for (const name of ["Create branch", "Add worktree"])
+    test(`${name}: after Cancel, the next action of the same kind runs before the old reply, and the old reply changes nothing`, async () => {
+      const flow = FLOWS.find((f) => f.name === name)!;
+      const { double, call, reply } = await hold(flow);
+      await click(button("Cancel"));
+      await flow.open();
+      await flow.edit();
+      const again = double.count("reviewWorkbench");
+      await click(button(flow.confirm));
+      expect(double.count("reviewWorkbench")).toBe(again + 1);
+      expect(double.count("runWorkbench")).toBe(1);
+      await answer(call, reply);
+      expect(double.count("runWorkbench")).toBe(1);
+    }, 30_000);
+
+  test("the late reply of a canceled form does not free the run that started after it", async () => {
+    const world = branchWorld(respond);
+    delete world.answers.runWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    const create = FLOWS.find((f) => f.name === "Create branch")!;
+    await create.open();
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    await click(button("Create"));
+    const call = double.pending("reviewWorkbench")!;
+    world.answers.reviewWorkbench = reviewWorkbench;
+    await click(button("Cancel"));
+    await create.open();
+    await click(button("Create"));
+    expect(double.count("runWorkbench")).toBe(1);
+    await answer(call, respond(call.args[1] as Record<string, unknown>));
+    const sent = double.count("reviewWorkbench");
+    // The run still goes on, so its block reason refuses the next action before a review.
+    await contextMenu(await sidebarRow("login-form"));
+    const rename = openMenuItems().find((i) => itemLabel(i) === "Rename…")!;
+    expect(rename.getAttribute("aria-disabled")).toBe("true");
+    await click(rename);
+    expect(popup()?.querySelector('input[aria-label="New name"]') ?? null).toBeNull();
+    expect({ reviews: double.count("reviewWorkbench"), runs: double.count("runWorkbench") }).toEqual({ reviews: sent, runs: 1 });
+  }, 30_000);
+
+  test("a run that starts beside another run shows its BUSY refusal, and its form stays", async () => {
+    const world = branchWorld(respond);
+    const double = await mountWorkbench(workbench, world);
+    const add = FLOWS.find((f) => f.name === "Add worktree")!;
+    await add.open();
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    await click(button(add.confirm));
+    const call = double.pending("reviewWorkbench")!;
+    world.answers.reviewWorkbench = reviewWorkbench;
+    delete world.answers.runWorkbench;
+    // The branch actions and the worktree actions are two hooks, so only the service sees both runs.
+    const create = FLOWS.find((f) => f.name === "Create branch")!;
+    await create.open();
+    await click(button("Create"));
+    expect(double.count("runWorkbench")).toBe(1);
+    world.answers.runWorkbench = () => ({ requestId: fixtureId(0x5fe), state: "rejected", code: "BUSY" });
+    await answer(call, respond(call.args[1] as Record<string, unknown>));
+    expect(double.count("runWorkbench")).toBe(2);
+    expect(buttons(add.confirm)).toHaveLength(1);
+    expect(text(document.querySelector("footer")!)).toContain("Add worktree did not complete: BUSY.");
+  }, 30_000);
+
+  test("the late refusal of a canceled switch confirmation does not show in the confirmation of another branch", async () => {
+    const world = branchWorld(respond);
+    const { reviewWorkbench } = world.answers;
+    delete world.answers.reviewWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    await doubleClick(await sidebarRow("login-form"));
+    const call = double.pending("reviewWorkbench")!;
+    await click(button("Cancel"));
+    world.answers.reviewWorkbench = reviewWorkbench;
+    await doubleClick(await sidebarRow("signup"));
+    expect(text(popup()!)).toContain("signup");
+    const shown = text(popup()!);
+    await answer(call, { requestId: fixtureId(0x5ff), state: "failed", code: "GIT_FAILED" });
+    expect(text(popup()!)).toBe(shown);
+  }, 30_000);
 
   test("a refusal after Cancel does not open the form again", async () => {
     const { double, call } = await hold(FLOWS[0]!);

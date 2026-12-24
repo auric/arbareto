@@ -66,6 +66,7 @@ async function render(app: unknown = ok(OFF), page = "Background fetch") {
         operationRunning={false}
         onOperation={() => {}}
         onEnded={() => {}}
+        askTrust={async () => false}
         page={page}
         onClose={() => {}}
       />,

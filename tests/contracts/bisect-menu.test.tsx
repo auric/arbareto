@@ -441,7 +441,7 @@ describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
       await click(menuItem(STOP));
       await click(radio(choice, dialog()!));
       await click(button("Stop bisect", dialog()!));
-      expect(reviews(double)).toContainEqual({ action: "bisect-stop", stay });
+      expect(reviews(double)).toContainEqual({ action: "bisect-stop", stay, expect: { head: B, bad: A } });
       expect(runs(double)).toBe(1);
       expect(statusBar()).toContain("Stopping bisect in ");
     });
@@ -460,7 +460,7 @@ describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
     await answer(review, reviewOf(review.args));
     expect(runs(double)).toBe(0);
     await click(button("Stop bisect", dialog()!));
-    expect(reviews(double).at(-1)).toEqual({ action: "bisect-stop", stay: true });
+    expect(reviews(double).at(-1)).toEqual({ action: "bisect-stop", stay: true, expect: { head: B, bad: A } });
     expect(runs(double)).toBe(1);
   });
 
@@ -490,8 +490,20 @@ describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
     await click(radio("Stay at the current commit", d));
     expect(button("Stop bisect", d).getAttribute("aria-disabled") ?? "false").toBe("false");
     await click(button("Stop bisect", d));
-    expect(reviews(double)).toContainEqual({ action: "bisect-stop", stay: true });
+    expect(reviews(double)).toContainEqual({ action: "bisect-stop", stay: true, expect: { head: B, bad: A } });
     expect(runs(double)).toBe(1);
+  });
+
+  test("another bisect than the shown one refuses Stop, closes the dialog, and says so in the status bar", async () => {
+    const world = bisectWorld("active", state());
+    world.answers.reviewWorkbench = () => refused("STALE_REVIEW", { reason: "bisect-changed" });
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    await click(button("Stop bisect", dialog()!));
+    expect(runs(double)).toBe(0);
+    expect(dialog()).toBeNull();
+    expect(statusBar()).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
   });
 
   test("the fact unknown keeps Stop bisect…, and its dialog opens", async () => {

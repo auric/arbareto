@@ -148,6 +148,7 @@ A view operation that ends without its result value carries `{reason?, remedy?}`
 - WSL: one `run` frame with the field `script: "matchingProbe"` runs the fixed `matchingProbe` script through the wrapper in mode `search` (Δ6, Δ11). The shell supplies `/bin/sh`, the script text, and the approved Git path.
 - WSL arguments: `[dir, tip, n, ...run1, ...run2]`. `dir` is `/tmp/arbareto-probe-<uuid>`, with a lowercase uuid from the service. `tip` is the 40-hex OID of the probe tip. `n` is the run length. `run1` and `run2` are the two search argv arrays of `n` items each. Each starts with `--no-lazy-fetch`. The `input` is the fixed stream.
 - WSL output: for each run, zero or more lines of 40 lowercase hex digits, then one `end <exit code>` line. The service accepts exactly two `end 0` lines and nothing after the last. Output in another form gives `MALFORMED_GIT_OUTPUT`. A nonzero script exit or an `end` line with a nonzero code gives `GIT_FAILED`.
+- Changed 2026-12-24 (019 T022): the arguments hold one or more runs of `n` items each. The output then holds one `end 0` line for each run. The matching probe still sends two runs. The 019 header and date probes send their own stream, tip, and runs.
 - WSL cleanup: the script creates the folder with `mkdir` and no `-p`, so an existing folder fails. An `EXIT` trap set after `mkdir` removes the folder.
 - The fixed stream and the expected OID sets are contract values in `src/contracts/matching-probe.ts`. They cover "Виправлення" in both cases, є/Є, і/І, ї/Ї, ґ/Ґ, ß against ẞ and SS, and a windows-1251 message with an encoding header.
 - A mismatch gives `SEARCH_UNSUPPORTED` reason `matching`, with a remedy.
@@ -202,6 +203,7 @@ Retired with `readHistory`: `GRAPH_PATH_SEGMENTS`, and the 001 §5 'History trav
 - No new channel frame. No per-call output credit.
 - The `run` frame takes the optional field `script`. Its only value is `matchingProbe`. Only the `registeredOperation` context takes it (Δ3 "Matching probe").
 - The shell refuses a `script` run with `INVALID_REQUEST` and starts nothing for: a policy other than `search`, a transaction or an index file, a Windows Git, a folder other than `/tmp/arbareto-probe-<uuid>`, a tip that is not 40 lowercase hex digits, a run length that is not a decimal number of at least 1 without a leading zero, an argument count other than `3 + 2n`, and a run without `--no-lazy-fetch` first.
+- Changed 2026-12-24 (019 T022): the argument count is `3 + kn`, with `k` at least 1. Each run must start with `--no-lazy-fetch`. Feature 026 adds the value `grepProbe` (026 Δ3).
 - Otherwise a `script` run follows every `run` rule: Job, deadline, cancel, output bounds, and the `exit` reply.
 - A load ends at its stop row through the process `cancel` of its call. That closes the Job of the load operation (001 §6 "Channel frames"). A `succeeded` result follows.
 

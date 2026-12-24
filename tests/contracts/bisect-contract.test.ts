@@ -53,6 +53,8 @@ describe("contract Δ1 and Δ3: operations and review payloads", () => {
       [{ action: "bisect-next" }, "ok"],
       [{ action: "bisect-next", commit: OID }, "INVALID_REQUEST"],
       [{ action: "bisect-stop", stay: true }, "ok"],
+      [{ action: "bisect-stop", stay: true, expect: { head: OID, bad: null } }, "ok"],
+      [{ action: "bisect-stop", stay: true, expect: { head: OID } }, "INVALID_REQUEST"],
       [{ action: "bisect-stop" }, "INVALID_REQUEST"],
       [{ action: "bisect-stop", stay: true, ref: "HEAD" }, "INVALID_REQUEST"],
     ];

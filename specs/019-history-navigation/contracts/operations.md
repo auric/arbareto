@@ -17,7 +17,7 @@ This file states the changes to the 001 and 002 operation contracts. Rules that 
   - `author` and `committer` by the 002 text checks, with the field name in the refusal: `UNSUPPORTED_FILTER_TEXT` reasons `length`, `line-break`, `nul`, and `quote-end`, plus `field: "author" | "committer"`.
   - `since` above `until`: `UNSUPPORTED_FILTER_TEXT` reason `date-range`.
 - The matching probe runs when `text`, `author`, or `committer` is present. The date probe (Δ4) runs when `since` or `until` is present.
-- WSL: the WSL shell has no header probe script yet (task T022). A WSL search with `author` or `committer` gives `WSL_UNSUPPORTED` after the matching probe and runs no header probe. The view stays fresh.
+- WSL (changed 2026-12-24, T022): the header runs use the 002 script `matchingProbe`. All runs of one frame have the same item count, so the header probe sends two frames. The first frame holds the five runs with one field. The second frame holds the two runs with two fields.
 - Command, in this item order: `--no-lazy-fetch --no-optional-locks --literal-pathspecs`, then `-c i18n.logOutputEncoding=UTF-8` when text, author, or committer is present, then `rev-list --date-order`, then `--first-parent` when the view has it, then `--fixed-strings --regexp-ignore-case` when text, author, or committer is present, then `--grep=<text>`, `--author=<author>`, `--committer=<committer>`, `--since-as-filter=@<since> +0000`, and `--until=@<until> +0000` for each present field, then `--stdin`, then `-- <p>…` with paths.
 - Merge: without `paths`, `since`, and `until`, the 002 ordered merge. With `paths`, `since`, or `until`, the 014 unordered merge (research.md R3 "Order with dates").
 - The reduced graph of a first-parent view uses the first parent of each row only.
@@ -36,7 +36,7 @@ This file states the changes to the 001 and 002 operation contracts. Rules that 
 - Import: three commits with committer times T-1, T, and T+1 for T = 1,700,000,000, and author times 1,000,000,000.
 - Checks: `rev-list --since-as-filter=@T +0000 --all` gives exactly the T and T+1 commits. `rev-list --until=@T +0000 --all` gives exactly the T-1 and T commits.
 - Any other result, or a non-zero exit, ends the search with `DATE_FILTER_UNSUPPORTED`. The view stays fresh.
-- WSL: one `run` frame with `script: "dateProbe"`, as the 002 matching probe does. Until that script exists (task T022), a WSL date search gives `WSL_UNSUPPORTED` and runs no probe. The view stays fresh.
+- WSL (changed 2026-12-24, T022): one `run` frame with the 002 script `matchingProbe`, the date stream as `input`, and the two date runs. No separate `dateProbe` script exists, because the steps are equal.
 
 ## Δ5 `findHistoryRow` (new)
 
@@ -51,7 +51,7 @@ This file states the changes to the 001 and 002 operation contracts. Rules that 
 ## Δ6 Codes and limits
 
 - New codes: `REVISION_NOT_RESOLVED`, `INVALID_REVISION_TEXT`, `DATE_FILTER_UNSUPPORTED`.
-- New code 2026-12-16: `WSL_UNSUPPORTED`, with the empty result value `{}`, as `DATE_FILTER_UNSUPPORTED`. A WSL repository gives it for an operation that has no WSL probe script yet (Δ2, Δ4). Feature 026 uses the same code without a result value.
+- New code 2026-12-16: `WSL_UNSUPPORTED`, with the empty result value `{}`, as `DATE_FILTER_UNSUPPORTED`. A WSL repository gave it for an operation without a WSL probe script (Δ2, Δ4). Since 2026-12-24 (T022, 026 T024), no operation gives it. The code stays in the contract.
 - New progress phase: `history-find`, counter `searched` (Δ5).
 - New `UNSUPPORTED_FILTER_TEXT` reason: `date-range`. New refusal field: `field`.
 - Decision 2026-12-11: the renderer reason `date-bounds` marks a date outside 1970-01-01 to 9999-12-31. The renderer refuses before any request, so the service never sends it, and the schema enum does not hold it. Its text is the plan.md "Texts" line "The date must lie between 1970-01-01 and 9999-12-31.".

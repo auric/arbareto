@@ -1537,11 +1537,17 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const kept = row.repository === state.repository && historySelected ? row.id : null;
   // The row epoch whose details read returned. The Details-ready mark waits for it.
   const [detailsRead, setDetailsRead] = useState(-1);
-  if (row.repository !== state.repository) setRow({ repository: state.repository, id: null, epoch: row.epoch });
+  // Feature 026 plan.md D5: the "Show diff" target of a search match. Its use, another row, or another repository drops it.
+  const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
+  if (row.repository !== state.repository) {
+    setRow({ repository: state.repository, id: null, epoch: row.epoch });
+    setDiffTarget(null);
+  }
   const panel = panelOf(kept);
   // A row selection docks its panel at once (plan.md "Change the docked panel"). The history list reports each new selection once.
   // Feature 016 spec FR-033: a History row selection ends the comparison, also the selection of the selected row.
   const onSelectRow = useLatest((id: string) => {
+    setDiffTarget((t) => (t?.oid === id ? t : null));
     setStashShown(null);
     setComparison(null);
     setRow((r) => (r.repository === state.repository && r.id === id ? r : { repository: state.repository, id, epoch: r.epoch + 1 }));
@@ -1568,7 +1574,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     const { read, followed } = requests.refresh();
     submoduleUpdate.refreshed(read, followed);
     void followed.then(() => {
-      if (requests.state().repository?.repositoryId === id) store.readRemotes({ background: true });
+      if (requests.state().repository?.repositoryId !== id) return;
+      store.readRemotes({ background: true });
+      worktrees.refresh();
     });
   });
   const selectCommit = useLatest((oid: string) => historyView.goToOid(oid));
@@ -1728,7 +1736,11 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   }, [repositoryId, remoteNames]);
   useEffect(() => {
     if (repositoryId === null) return;
-    const onFocus = () => readTracking();
+    // `git switch` in another worktree changes no ref, so no `refsDigest` reports it.
+    const onFocus = () => {
+      readTracking();
+      void requests.readsSettled().then(() => worktrees.refresh());
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [repositoryId]);
@@ -1998,8 +2010,6 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   findSelected.current = () => openFind(searchScope);
 
   // Feature 026 plan.md D5: the targets of a search match.
-  const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
-  const diffSeq = useRef(0);
   function matchOf(ref: MatchRef) {
     const run = fileSearch.getState().run;
     const group = run.state === "done" ? run.result.groups[ref.group] : undefined;
@@ -2047,7 +2057,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     if (viewId === null) return;
     if (action === "showMatchDiff") {
       commitTree.setTab("changed");
-      return setDiffTarget({ seq: ++diffSeq.current, oid, pathBytes: m.group.pathBytes, line: m.line, onAbsent: (complete) => setPaneStatus(complete ? TARGET_TEXT.notChanged : TARGET_TEXT.limited) });
+      const target: DiffTarget = { oid, pathBytes: m.group.pathBytes, line: m.line, onAbsent: (complete) => setPaneStatus(complete ? TARGET_TEXT.notChanged : TARGET_TEXT.limited), onUsed: () => setDiffTarget((t) => (t === target ? null : t)) };
+      return setDiffTarget(target);
     }
     const path = bytesOf(m.group.pathBytes);
     if (!treeShows(oid, path)) {
@@ -3210,7 +3221,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           <>
             <WorktreesGroup actions={worktrees} rowHeight={m.row} />
             {constrained ? submodulesGroup : null}
-            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => (historyView.takeTurn(), setComparison(null), setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position }))} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
+            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => (historyView.takeTurn(), setComparison(null), setDiffTarget(null), setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position }))} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
           </>
         )
       }
@@ -3627,6 +3638,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                   store.ended("runWorkbench", response);
                   store.readRemotes();
                 }}
+                askTrust={askTrust}
                 onSettings={(response) => setSyncSettings(settingsOf(response))}
                 page={store.settingsPage(viewKey)}
                 remoteStart={remoteStart}

@@ -197,16 +197,14 @@ describe("WSL process lifetime with Git 2.55.0 (T209)", () => {
     NEEDS,
     async (host) => {
       const f25 = buildF25(host);
-      const { runner, s } = setup(host);
+      const { s } = setup(host);
       const p = await prepare(s, f25.tty);
-      const started = Date.now();
       const response = await s.response(await commit(s, p));
-      // plan.md F25 limits the hook, so the review and the reads around the commit do not count.
-      const hookMs = runner.calls.find((c) => c.arguments.includes("commit"))!.durationMs;
-      console.log(`F25 tty: git commit ${hookMs} ms, total ${Date.now() - started} ms`);
-      expect(hookMs).toBeLessThan(10_000);
       expect(response).toMatchObject({ state: "failed", code: "GIT_FAILED" });
       expect(JSON.stringify(response.result)).toContain("reading the terminal");
+      // plan.md F25 limits the hook. The distro clock measures it, so a slow start of wsl.exe does not count.
+      const hookSeconds = Number(/hook (\d+) s/.exec(JSON.stringify(response.result))?.[1]);
+      expect(hookSeconds).toBeLessThan(10);
       // Contract §9 and §11 "Remedy commands": the WSL form of the hook remedy.
       const hook = `& ${psQuote(WSL_EXE)} --distribution ${psQuote(host.distro)} --cd / --exec ${psQuote(host.probe.paths.git!)} --no-lazy-fetch -C ${psQuote(f25.tty.dir)} hook run --ignore-missing pre-commit`;
       expect((response.result as { remedy?: { command?: string | null } } | undefined)?.remedy?.command).toBe(hook);

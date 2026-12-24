@@ -8,13 +8,13 @@
 // Control: drop `GCM_INTERACTIVE` from the `background` export of src/contracts/wsl-process.json. The export case must turn red.
 
 import { expect } from "bun:test";
-import wslProcess from "../../src/contracts/wsl-process.json";
 import type { BackgroundResult, NetworkFacts } from "../../src/git-service/background-fetch";
 import { serviceEnv } from "../git/fixture-root";
 import { gitOut, gitRun, type GitHost } from "../git/remote-fixtures";
 import { openService, type Service } from "../git/service-harness";
 import { gitExe, reviewed, sendSync, until } from "../git/sync-harness";
 import { printOrigin } from "../origin";
+import { differingExports } from "../support/wrapper-exports";
 import { globalConfig, sh } from "./fixtures";
 import { hostOf, open, useWorkbenchWsl, W } from "./workbench-wsl-harness";
 import { listScopes, type WslHost } from "./wsl-host";
@@ -27,10 +27,6 @@ const FACTS: NetworkFacts = { profile: true, costType: "unrestricted", roaming: 
 const METERED: NetworkFacts = { ...FACTS, costType: "fixed" };
 // Contract Δ5 and src/contracts/wsl-process.json: the `background` policy adds these to the `GIT_TERMINAL_PROMPT=0` of every remote policy.
 const BACKGROUND_ONLY = ["GCM_INTERACTIVE", "SSH_ASKPASS_REQUIRE"];
-// Contract Δ5: only the background argv carries `-c credential.interactive=never`, and Git exports `-c` values to its children in this variable.
-const FROM_ARGV = "GIT_CONFIG_PARAMETERS";
-// The names that an `export` of the wrapper text sets. Each wsl.exe start has its own INVOCATION_ID and WSL_INTEROP, so the compare uses only these.
-const WRAPPER_EXPORTS = new Set(wslProcess.wrapper.flatMap((line) => [...(line.split(/\bexport /)[1] ?? "").matchAll(/\b([A-Z_][A-Z0-9_]*)=/g)].map((m) => m[1]!)));
 const EVENT_MS = 60_000;
 
 function fakeClock() {
@@ -136,7 +132,8 @@ W("the `background` wrapper mode exports GCM_INTERACTIVE and SSH_ASKPASS_REQUIRE
     expect([background.GIT_TERMINAL_PROMPT, user.GIT_TERMINAL_PROMPT]).toEqual(["0", "0"]);
     expect(BACKGROUND_ONLY.map((k) => background[k])).toEqual(["never", "never"]);
     expect(BACKGROUND_ONLY.map((k) => k in user)).toEqual([false, false]);
-    expect(differing.filter((k) => k !== FROM_ARGV && WRAPPER_EXPORTS.has(k))).toEqual(BACKGROUND_ONLY.toSorted());
+    // tests/contracts/wrapper-exports.test.ts holds the control of this compare (T063).
+    expect(differingExports(background, user)).toEqual(BACKGROUND_ONLY.toSorted());
   });
 });
 

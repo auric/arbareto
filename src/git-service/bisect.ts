@@ -298,6 +298,7 @@ registerWorkbenchAction<"bisect-stop", BisectBound>("bisect-stop", {
     if (!("value" in reads)) return reads;
     const r = reads.value;
     if (r.bisect.state === "none") return unavailable("no-bisect");
+    if (p.expect !== undefined && (r.bisect.head !== p.expect.head || r.bisect.bad !== p.expect.bad)) return { refused: "STALE_REVIEW", result: { reason: "bisect-changed" } };
     if (r.unmerged !== null) return r.unmerged;
     if (!p.stay && r.tracked > 0) return unavailable("dirty-tree");
     return bound(ctx, r, head, !p.stay, { stay: p.stay });

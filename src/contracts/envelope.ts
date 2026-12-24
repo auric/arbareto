@@ -603,7 +603,8 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     // Tasks.md T095: the bisect bar sends `expectHead`, the HEAD that it shows. Another HEAD gives STALE_REVIEW `bisect-changed`.
     z.strictObject({ action: z.literal("bisect-mark"), commit: ObjectId, mark: z.enum(["bad", "good", "skip"]), expectHead: ObjectId.optional() }).meta({ title: "ReviewBisectMark" }),
     z.strictObject({ action: z.literal("bisect-next") }).meta({ title: "ReviewBisectNext" }),
-    z.strictObject({ action: z.literal("bisect-stop"), stay: z.boolean() }).meta({ title: "ReviewBisectStop" }),
+    // `expect`: the HEAD and the bad commit of the bisect that the renderer shows. Another bisect gives STALE_REVIEW `bisect-changed`.
+    z.strictObject({ action: z.literal("bisect-stop"), stay: z.boolean(), expect: z.strictObject({ head: ObjectId.nullable(), bad: ObjectId.nullable() }).optional() }).meta({ title: "ReviewBisectStop" }),
     // Feature 025 contract Δ2. The review checks the URL, path, and branch rules before any Git process (spec FR-011 to FR-013).
     z.strictObject({ action: z.literal("submodule-add"), url: SubmoduleUrl, path: Text.min(1), branch: Text.min(1).nullable() }).meta({ title: "ReviewSubmoduleAdd" }),
     z.strictObject({ action: z.literal("submodule-sync"), path: Text.min(1).nullable() }).meta({ title: "ReviewSubmoduleSync" }),
@@ -2374,6 +2375,8 @@ const SwitchPlan = z
       z.strictObject({ detach: ObjectId }).meta({ title: "SwitchPlanDetach" }),
     ]),
     trackedChanges: Count,
+    // SHA-256 of the tracked status records. It binds the paths and their states, not the content of a changed file.
+    trackedDigest: Fingerprint,
     unreachable: ObjectId.nullable(),
     heldBy: z.null(),
     choice: z.enum(["keep", "stash", "discard"]),
@@ -2435,6 +2438,10 @@ const WorktreeRemovePlan = z
     deleteBranch: z.strictObject({ ref: FullRef, oid: ObjectId, onlyHere: Count, reflogKeeps: z.boolean() }).meta({ title: "WorktreeBranchDelete" }).nullable(),
     // git-worktree(1): a worktree with submodules needs `--force`, as one with changes does.
     submodules: z.boolean(),
+    // Spec FR-054: the commits that only that worktree holds, its stopped operation, and its bisect. An absent field names nothing.
+    ownCommits: z.int().min(1).optional(),
+    operation: WorkspaceOperationState.exclude(["normal", "conflicted"]).optional(),
+    bisect: z.enum(["active", "unknown"]).optional(),
   })
   .refine((p) => (p.deleteBranch === null || p.deleteBranch.ref === p.branch) && (!p.force || p.tracked + p.untracked > 0 || p.submodules))
   .meta({ title: "WorktreeRemovePlan" });

@@ -116,6 +116,23 @@ export function worktreeIndexArgs(path: string): string[] {
   return read("-C", item(path), "ls-files", "-z", "--stage");
 }
 
+// git-worktree(1) "REFS": the refs that each worktree holds on its own. The removal of a worktree deletes them.
+export function ownRefsArgs(): string[] {
+  return read("for-each-ref", "--format=%(objectname)", "refs/bisect/", "refs/rewritten/", "refs/worktree/");
+}
+
+// git-rev-parse(1) `--verify -q`: a missing name gives a silent nonzero exit. A stopped merge keeps its autostash there.
+export function mergeAutostashArgs(): string[] {
+  return read("rev-parse", "--verify", "-q", "MERGE_AUTOSTASH");
+}
+
+// git-rev-list(1): the commits of the object IDs on stdin that no shared ref and no fact of the opened worktree holds.
+// `--single-worktree` keeps HEAD of each other worktree out of `--all`. The caller excludes the worktrees that stay with `^<oid>`.
+// `--ignore-missing`: an object that Git already pruned cannot be lost.
+export function onlyTheseCountArgs(): string[] {
+  return read("rev-list", "--count", "--ignore-missing", "--single-worktree", "--stdin", "--not", "--all");
+}
+
 // git-rev-parse(1): the top level, the administration folder, and the common folder of another worktree, one line each. It loads no index.
 export function worktreeLayoutArgs(path: string): string[] {
   return read("-C", item(path), "rev-parse", "--show-toplevel", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir");

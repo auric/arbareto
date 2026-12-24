@@ -25,7 +25,7 @@ export const CommandRecord = z
     // Null: the call names no registered repository, such as a Git probe or a clone.
     repository: z.string().nullable(),
     wslDistro: z.string().nullable(),
-    script: z.enum(["matchingProbe", "submoduleWork"]).nullable(),
+    script: z.enum(["matchingProbe", "submoduleWork", "grepProbe"]).nullable(),
     arguments: z.array(z.string().max(COMMAND_ARGUMENT_UNITS)),
     hiddenArguments: Count,
     hiddenCharacters: z.array(Count),
@@ -44,9 +44,11 @@ export const COMMAND_LOG_RESULT_BYTES = HISTORY_PAGE_BYTES;
 export const ReadCommandLogPayload = z.strictObject({ after: Count }).meta({ title: "ReadCommandLogPayload" });
 // `firstSequence`: the lowest kept sequence, or `lastSequence + 1` when the ring is empty. `lastSequence`: 0 before the first record.
 // `cut`: older records above `after` do not fit in COMMAND_LOG_RESULT_BYTES. `records` can then be empty.
+// `networkFacts`: the time of the last feature 027 `networkFacts` request (027 plan.md "Budgets"). It is absent before the first request and after a clear. It never holds a fact.
 export const ReadCommandLogResult = z
-  .strictObject({ records: z.array(CommandRecord).max(COMMAND_LOG_RECORDS), cut: z.boolean(), firstSequence: z.int().min(1), lastSequence: Count })
+  .strictObject({ records: z.array(CommandRecord).max(COMMAND_LOG_RECORDS), cut: z.boolean(), firstSequence: z.int().min(1), lastSequence: Count, networkFacts: z.strictObject({ startedAt: Count, durationMs: Count }).optional() })
   .meta({ title: "ReadCommandLogResult" });
+export type ReadCommandLogResult = z.infer<typeof ReadCommandLogResult>;
 export const ClearCommandLogPayload = z.strictObject({}).meta({ title: "ClearCommandLogPayload" });
 export const ClearCommandLogResult = z.strictObject({ cleared: z.literal(true) }).meta({ title: "ClearCommandLogResult" });
 

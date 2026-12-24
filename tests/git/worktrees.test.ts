@@ -408,6 +408,42 @@ caseTest(TASK, "FR-055 and SC-008: a dirty worktree states both counts and needs
   expect(existsSync(folder(f, "wt-dirty"))).toBe(false);
 }, TIMEOUT_MS);
 
+caseTest(TASK, "FR-056: after a switch in that worktree, the plan names the live branch and refsDigest stays the same; a switch or a commit after the review gives STALE_REVIEW, and no branch is deleted", SHELL, async () => {
+  const f = build();
+  const dir = folder(f, "wt with spaces");
+  const spaces = recordPath(f, "wt with spaces");
+  const commit = (name: string) => {
+    put(dir, name, "only here\n");
+    git(f, ["add", "--", name], [0], dir);
+    git(f, ["commit", "-q", "-m", name], [0], dir);
+  };
+  git(f, ["switch", "-q", "-c", "precious"], [0], dir);
+  commit("precious.txt");
+  const precious = oid(f, "refs/heads/precious");
+  git(f, ["switch", "-q", "spaces-b"], [0], dir);
+  const heads = () => git(f, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"]);
+  await withSync("t049-remove-switched", async (service) => {
+    const r = await open(service, f.repo);
+    const digest = async () => (await service.request<{ refsDigest: string }>("readRefs", {}, { repositoryId: r.repositoryId, repositoryGeneration: r.generation })).result!.refsDigest;
+    const before = { digest: await digest(), heads: heads() };
+    const rv = await reviewed(service, r, removePayload(spaces, false, true));
+    expect(rv.plan).toMatchObject({ branch: "refs/heads/spaces-b", deleteBranch: { ref: "refs/heads/spaces-b" } });
+    git(f, ["switch", "-q", "precious"], [0], dir);
+    // The renderer compares `plan.branch` with its row, because no ref changed.
+    expect({ digest: await digest(), heads: heads() }).toEqual(before);
+    const from = service.runner.calls.length;
+    expect(outcome(await service.response(sendRun(service, r, rv.workbenchToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+    const live = await reviewed(service, r, removePayload(spaces, false, true));
+    expect(live.plan).toMatchObject({ branch: "refs/heads/precious", head: precious, deleteBranch: { ref: "refs/heads/precious", oid: precious, onlyHere: 1 } });
+    commit("later.txt");
+    const after = heads();
+    expect(outcome(await service.response(sendRun(service, r, live.workbenchToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+    expect(steps(service, from)).toEqual([]);
+    expect(heads()).toBe(after);
+    expect(existsSync(dir)).toBe(true);
+  });
+}, TIMEOUT_MS);
+
 caseTest(TASK, "FR-055: a clean worktree gets no --force, a changed status before the start gives STALE_REVIEW, and Git's own refusal guards a change after the re-read, so no branch delete runs", SHELL, async () => {
   const f = build();
   const spaces = recordPath(f, "wt with spaces");
@@ -527,6 +563,79 @@ caseTest(TASK, "FR-056 and plan.md D4: Also delete the branch is unavailable for
   });
   expect(stateOf(f)).toEqual(before);
 }, TIMEOUT_MS);
+
+// The commits that Git itself reports as unreachable. The reflog of a removed worktree goes with it, so it holds none of them.
+const unreachable = (f: WbFixture) => git(f, ["fsck", "--no-progress", "--unreachable"]).split("\n").filter((l) => l.startsWith("unreachable commit ")).length;
+const committed = (f: WbFixture, dir: string, name: string): string => {
+  put(dir, name, `${name}\n`);
+  git(f, ["add", "--", name], [0], dir);
+  git(f, ["commit", "-q", "-m", name], [0], dir);
+  return git(f, ["rev-parse", "HEAD"], [0], dir).trim();
+};
+// Each `prepare` leaves a clean status in the detached worktree `dir`. `commits`: the commits that the removal must lose.
+const OWN: { name: string; commits: number; plan: object; prepare(f: WbFixture, dir: string): void }[] = [
+  { name: "a detached HEAD at a commit of a branch", commits: 0, plan: {}, prepare: () => {} },
+  { name: "a detached HEAD with two commits, one of them also in a third worktree", commits: 1, plan: { ownCommits: 1 }, prepare: (f, dir) => {
+    git(f, ["worktree", "add", "-q", "--detach", "--", folder(f, "wt-third"), committed(f, dir, "one.txt")]);
+    committed(f, dir, "two.txt");
+  } },
+  { name: "a rebase of a branch that stopped, with a commit at the stop", commits: 1, plan: { ownCommits: 1, operation: "rebasing" }, prepare: (f, dir) => {
+    git(f, ["switch", "-q", "-c", "rebased"], [0], dir);
+    committed(f, dir, "one.txt");
+    git(f, ["rebase", "-q", "--exec", "exit 1", f.oids.base!], [1], dir);
+    committed(f, dir, "at-stop.txt");
+  } },
+  // The old commit is only in `orig-head`, the new one is HEAD, and the autostash is a commit with an index commit.
+  { name: "a rebase of a detached HEAD that stopped with an autostash", commits: 4, plan: { ownCommits: 4, operation: "rebasing" }, prepare: (f, dir) => {
+    committed(f, dir, "one.txt");
+    const onto = git(f, ["commit-tree", "-p", f.oids.base!, "-m", "onto", `${f.oids.base}^{tree}`]).trim();
+    git(f, ["branch", "onto", onto]);
+    put(dir, "one.txt", "not committed\n");
+    git(f, ["rebase", "-q", "--autostash", "--exec", "exit 1", "onto"], [1], dir);
+  } },
+  { name: "a bisect", commits: 4, plan: { ownCommits: 4, bisect: "active" }, prepare: (f, dir) => {
+    for (const n of [1, 2, 3, 4]) committed(f, dir, `${n}.txt`);
+    // The newest commit is then only in `BISECT_START`.
+    git(f, ["bisect", "start", "HEAD~1", f.oids.base!], [0], dir);
+  } },
+  { name: "an own ref of a worktree on a branch", commits: 1, plan: { ownCommits: 1 }, prepare: (f, dir) => {
+    committed(f, dir, "one.txt");
+    git(f, ["update-ref", "refs/worktree/kept", "HEAD"], [0], dir);
+    git(f, ["switch", "-q", "-c", "own-ref", f.oids.base!], [0], dir);
+  } },
+];
+for (const own of OWN)
+  caseTest(TASK, `FR-054: Remove states the commits that only that worktree holds, and Git reports exactly these as unreachable after it: ${own.name}`, SHELL, async () => {
+    const f = build();
+    const dir = folder(f, "wt-own");
+    git(f, ["worktree", "add", "-q", "--detach", "--", dir, f.oids.base!]);
+    const before = unreachable(f);
+    own.prepare(f, dir);
+    const target = recordPath(f, "wt-own");
+    expect(git(f, ["status", "--porcelain", "--untracked-files=all"], [0], dir)).toBe("");
+    const head = git(f, ["rev-parse", "HEAD"], [0], dir).trim();
+    const branch = git(f, ["symbolic-ref", "-q", "HEAD"], [0, 1], dir).trim() || null;
+    const plan = { worktree: target, branch, head, tracked: 0, untracked: 0, force: false, deleteBranch: null, submodules: false, ...own.plan };
+    await withSync("t049-remove-own", async (service) => {
+      const r = await open(service, f.repo);
+      if (own.commits > 0) {
+        expect(refused(await review(service, r, removePayload(target, false, false)))).toEqual(unavailable("dirty-tree", { plan }));
+        expect(steps(service)).toEqual([]);
+      }
+      const stale = await reviewed(service, r, removePayload(target, own.commits > 0, false));
+      git(f, ["update-ref", "refs/worktree/later", f.oids.base!], [0], dir);
+      expect(outcome(await service.response(sendRun(service, r, stale.workbenchToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+      git(f, ["update-ref", "-d", "refs/worktree/later"], [0], dir);
+      const rv = await reviewed(service, r, removePayload(target, own.commits > 0, false));
+      expect(rv.plan).toEqual(plan);
+      const from = service.runner.calls.length;
+      expect(outcome(await service.response(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
+      // Git needs no force option for a clean worktree, so its own check still guards a late change.
+      expect(steps(service, from)).toEqual([[L, "worktree", "remove", "--", target]]);
+    });
+    expect(existsSync(dir)).toBe(false);
+    expect(unreachable(f) - before).toBe(own.commits);
+  }, TIMEOUT_MS);
 
 caseTest(TASK, "FR-057 and SC-008: Prune runs only with a prunable record and equals Git's own worktree prune, which skips a locked record; then nothing-to-prune", SHELL, async () => {
   const f = build();

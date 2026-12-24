@@ -127,6 +127,8 @@ const AMEND_UNBORN = "The branch has no commits yet.";
 export const amendStatement = (oid: string) => `Commit replaces commit ${shortId(oid)}.`;
 // Contract Δ3 `reviewCommit` with `amend` (src/contracts/envelope.ts `ReviewCommitResult`). The renderer bundle holds no zod, so this check reads the fields that the tray uses.
 type CommitReview = Extract<ReviewCommitResult, { disclosure: unknown }>;
+/** The branch, also an unborn one, or the commit of a detached HEAD. */
+const headName = (head: CommitReview["head"]) => (head.state === "detached" ? head.oid : head.target);
 type AmendReview = NonNullable<CommitReview["amend"]>;
 const TRUST_STATES: readonly unknown[] = ["untrusted", "approved", "changed", "revoked"];
 function amendOf(a: unknown): AmendReview | null | undefined {
@@ -140,7 +142,7 @@ function amendOf(a: unknown): AmendReview | null | undefined {
 }
 /** The parsed result of a `succeeded` review, or null for a result of another form. */
 function commitReviewOf(result: unknown): CommitReview | null {
-  if (!isObject(result) || !isObject(result.disclosure) || typeof result.disclosure.approvalRequired !== "boolean" || !TRUST_STATES.includes(result.disclosure.trust)) return null;
+  if (!isObject(result) || !isObject(result.head) || !isObject(result.disclosure) || typeof result.disclosure.approvalRequired !== "boolean" || !TRUST_STATES.includes(result.disclosure.trust)) return null;
   if (result.reviewToken !== undefined && typeof result.reviewToken !== "string") return null;
   return amendOf(result.amend) === null ? null : (result as CommitReview);
 }
@@ -517,6 +519,12 @@ export function CommitTray(props: CommitTrayProps) {
         const lost = review.code === "FIXUP_NOT_CONTAINED" && fixup !== null;
         if (lost) setTarget(worktreeKey, null);
         setNotice(lost ? fixupStale(fixup.shortId) : malformed ? unknownFormText("Commit") : review.code === "AMEND_PUSH_REFUSED" ? amendPushText(review.result) : review.state === "succeeded" || (review.code === "STALE_REVIEW" && fixup === null) ? STALE_TEXT : (refusalText("Commit", review) ?? codeText("Commit did not start: ", review.code ?? review.state)));
+        props.onEnded?.(review);
+        return focusField();
+      }
+      // The user pressed Commit for the shown branch. A detached HEAD counts as its commit.
+      if (props.head === null || headName(parsed!.head) !== headName(props.head)) {
+        setNotice(TEXTS.stale);
         props.onEnded?.(review);
         return focusField();
       }

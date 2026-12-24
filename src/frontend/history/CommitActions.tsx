@@ -56,7 +56,7 @@ type Overlay =
   | { kind: "hard"; anchor: Element | null; oid: string; plan: ResetPlan; token: string }
   | ({ kind: "pick"; anchor: Element | null; parents: Parent[]; branch: string | null; ignored: number; unchecked: boolean; token: string | null; pending: boolean; error: string | null; note: string | null } & PickRequest)
   | { kind: "bisect-start"; anchor: Element | null; oid: string; mark: "bad" | "good"; error: string | null }
-  | { kind: "bisect-stop"; anchor: Element | null; stay: boolean; error: string | null }
+  | { kind: "bisect-stop"; anchor: Element | null; stay: boolean; expect: { head: string | null; bad: string | null } | null; error: string | null }
   // The bisect step leaves this commit of the user on no branch.
   | { kind: "bisect-leave"; anchor: Element | null; oid: string; name: string; start(): void };
 
@@ -294,6 +294,11 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   function reviewRun(payload: Extract<Payload, { action: keyof typeof RUN }>, anchor: Element | null, control: string, succeeded: string | null, refused: (text: string) => void) {
     void reviewLatest(payload, (response) => {
       const reviewed = reviewedOf(response);
+      // The dialog belongs to the bisect that it opened for, so it closes.
+      if (payload.action === "bisect-stop" && isBisectChanged(response)) {
+        close();
+        return onNotice(TEXTS.stale);
+      }
       if (reviewed === null || reviewed.token === null) return refused(bisectRefusal(response, payload.action === "bisect-stop", current ?? ""));
       if (payload.action === "bisect-start" || payload.action === "bisect-stop") close();
       const token = reviewed.token;
@@ -314,7 +319,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
 
   function openStop(anchor: Element | null) {
     // Plan.md D8: "Return to the start" is preselected each time.
-    setOverlay({ kind: "bisect-stop", anchor, stay: false, error: null });
+    const s = bisect?.state ?? null;
+    setOverlay({ kind: "bisect-stop", anchor, stay: false, expect: s === null ? null : { head: s.head, bad: s.bad }, error: null });
   }
 
   /** The focus target after a bisect overlay: the History list of a menu row, else the opener. */
@@ -492,7 +498,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
             seq.current++;
             setOverlay({ ...overlay, stay, error: null });
           }}
-          onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, overlay.anchor, STOP.button, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
+          onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay, ...(overlay.expect === null ? {} : { expect: overlay.expect }) }, overlay.anchor, STOP.button, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
           onCancel={close}
         />
       ) : null}

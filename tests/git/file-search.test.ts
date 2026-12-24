@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // T017: feature 026 `searchFiles` against Git's own `git grep -z -n --column -I` (spec SC-001, SC-002; plan.md D9 items 2 and 4).
-// Shortcut: fixture T100K of plan.md B2 and B3 is not built here. It serves only the budget runs, which wait for T005 (task T039).
+// Fixture T100K of plan.md B2 and B3 comes from `makeT100K`. The budget runs of task T039 use it too.
 
 import { describe, expect } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { SearchFilesResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
-import { b64, commitNames, git, makeRepo, oracle, rows, search, SHELL, viewOf, withService, type Found, type Options } from "./file-search-harness";
+import { b64, commitNames, git, makeRepo, makeT100K, oracle, rows, search, SHELL, viewOf, withService, type Found, type Options } from "./file-search-harness";
 import { caseTest, type Service } from "./service-harness";
 import type { Viewed } from "./file-search-harness";
 
@@ -82,6 +82,16 @@ describe("commit scope (US1, US4)", () => {
     }),
     TIMEOUT_MS,
   );
+
+  caseTest(TASK, "fixture T100K gives its 1,000 files of 100,000 in Git's order", SHELL, () =>
+    withService("t017-100k", async (service) => {
+      const { repo, oid } = makeT100K("t017-100k", false);
+      const v = await viewOf(service, repo);
+      const found = await agrees(service, v, repo, oid, "NEEDLE");
+      expect({ files: found.fileCount, lines: new Set(rows(found).map((r) => r[1])) }).toEqual({ files: 1000, lines: new Set([2]) });
+    }),
+    TIMEOUT_MS,
+  );
 });
 
 describe("working-tree scope (US2)", () => {
@@ -105,6 +115,21 @@ describe("working-tree scope (US2)", () => {
       expect(paths(all)).not.toContain("x.log");
       await agrees(service, v, repo, null, "absent-text-zz", { includeUntracked: true });
       await agrees(service, v, repo, null, "Find", { matchCase: true });
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a checked-out submodule is not searched, also with submodule.recurse", SHELL, () =>
+    withService("t017-sub", async (service) => {
+      const sub = makeRepo("t017-sub/inner", { "s.txt": "find inside\n" });
+      const { repo } = makeRepo("t017-sub", { "a.txt": "find outside\n" });
+      git(repo, ["-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.repo, "lib"]);
+      const v = await viewOf(service, repo);
+      for (const o of [{}, { includeUntracked: true }]) expect(paths(await agrees(service, v, repo, null, "find", o))).toEqual(["a.txt"]);
+      // The oracle has no `--no-recurse-submodules`, so it finds the inner file with this key. The service does not.
+      git(repo, ["config", "submodule.recurse", "true"]);
+      expect(oracle(repo, null, "find").rows.length).toBe(2);
+      expect(paths((await search(service, v, null, "find")).result!)).toEqual(["a.txt"]);
     }),
     TIMEOUT_MS,
   );

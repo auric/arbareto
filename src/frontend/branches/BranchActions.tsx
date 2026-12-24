@@ -40,7 +40,7 @@ type Target = { repositoryId: string; repositoryGeneration: number };
 type Choice = "keep" | "stash" | "discard";
 type SwitchTarget = { ref: string } | { track: { ref: string; name: string } } | { detach: string };
 /** Data-model §3: the plan fields that the confirmation reads. */
-type SwitchPlan = { trackedChanges: number; unreachable: string | null; choice: Choice } & Replaces;
+type SwitchPlan = { trackedChanges: number; trackedDigest: string; unreachable: string | null; choice: Choice } & Replaces;
 /** Spec FR-009 and FR-011: the plan holds nothing that the user must confirm. */
 const runsAtOnce = (plan: SwitchPlan) => plan.trackedChanges === 0 && plan.unreachable === null && !asks(plan);
 /** Data-model §4. */
@@ -266,6 +266,8 @@ export function useBranchActions(options: BranchActionsOptions) {
         // The run needs the facts that the confirmation showed. Other facts show first, and the next confirm runs that plan.
         const plan = reviewed.plan as SwitchPlan;
         if (o.plan === null || plan.trackedChanges !== o.plan.trackedChanges || plan.unreachable !== o.plan.unreachable || (plan.ignoredReplaced !== undefined && plan.ignoredReplaced !== o.plan.ignoredReplaced) || (plan.laterUnchecked && !o.plan.laterUnchecked)) return setOverlay({ ...o, plan, token: reviewed.token, error: null });
+        // The confirmation shows only the count, and other files can have the same count.
+        if (plan.trackedDigest !== o.plan.trackedDigest) return setOverlay({ ...o, plan, token: reviewed.token, error: INTEGRATE.staleFiles });
         token = reviewed.token;
       }
       setOverlay(null);
@@ -274,7 +276,13 @@ export function useBranchActions(options: BranchActionsOptions) {
   }
 
   function confirmRemote(o: Extract<Overlay, { kind: "remote" }>) {
-    const display = o.mode === "track" ? o.name : o.entry.name;
+    // The checkout names a commit, not the branch, so the service cannot see that the branch moved. The texts then name the commit too.
+    const detach = o.mode === "detach";
+    const display = detach ? shortId(o.entry.oid) : o.name;
+    if (detach && entryOf(o.entry.ref)?.oid !== o.entry.oid) {
+      setOverlay(null);
+      return onNotice(INTEGRATE.stale);
+    }
     const switchTarget: SwitchTarget = o.mode === "track" ? { track: { ref: o.entry.ref, name: o.name } } : { detach: o.entry.oid };
     void once(async () => {
       const chosen = await preset();
@@ -291,8 +299,8 @@ export function useBranchActions(options: BranchActionsOptions) {
       setOverlay(null);
       // The plan decides: with tracked changes, an unreachable commit, or replaced ignored files, the confirmation follows.
       const plan = reviewed.plan as SwitchPlan;
-      if (error === null && runsAtOnce(plan)) return run(reviewed.token, "switch", display);
-      setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? chosen.choice : null, choice: chosen.choice, plan, token: reviewed.token, error });
+      if (error === null && runsAtOnce(plan)) return run(reviewed.token, "switch", display, detach);
+      setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? chosen.choice : null, choice: chosen.choice, plan, token: reviewed.token, error, ...(detach ? { commit: true as const } : {}) });
     }, isShown(o));
   }
 

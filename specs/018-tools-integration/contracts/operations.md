@@ -16,6 +16,8 @@ These deltas extend 001 contracts/operations.md. Section numbers there stay vali
 
 Note 2026-12-11: the `readCommandLog` result has a bound of 8 MiB (8,388,608 bytes) of encoded JSON, `COMMAND_LOG_RESULT_BYTES` in `src/contracts/command-log.ts`. It is equal to `HISTORY_PAGE_BYTES`. It is not in `limits.ts`, because each `limits.ts` name is an OUTPUT_LIMIT reason.
 
+Note 2026-12-24 (027 T062): the `readCommandLog` result gets the optional field `networkFacts: { startedAt, durationMs }`. It is the time of the last 027 `networkFacts` request, in milliseconds. It is absent before the first request and after `clearCommandLog`. It holds no network fact. The panel does not show it.
+
 - The result holds the newest records above `after` that fit. The records stay newest first, without gaps.
 - `cut: true`: at least one older record above `after` does not fit. `cut: false`: the result holds all records above `after`.
 - A newest record above the bound gives `records: []` and `cut: true`.

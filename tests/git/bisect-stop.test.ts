@@ -66,6 +66,27 @@ describeGit("bisect stop (T042)", () => {
     });
   }, TIMEOUT_MS);
 
+  caseTest(TASK, "a Stop that names another bisect gives STALE_REVIEW bisect-changed and keeps the marks; the current one stops", SHELL, async () => {
+    const h = hostFor("t042-other");
+    const f = linear(h, "l16", 16, 9);
+    gitRun(h, f.repo, ["bisect", "start", f.tip, f.root]);
+    await withSync("t042-other", async (service) => {
+      const r = await approved(service, f.repo);
+      const shown = await state(service, r);
+      gitRun(h, f.repo, ["bisect", "reset"]);
+      gitRun(h, f.repo, ["bisect", "start", f.c.c9!, f.root]);
+      const now = await state(service, r);
+      const before = repoState(h, f.repo);
+      for (const expected of [{ head: shown.head, bad: shown.bad }, { head: now.head, bad: shown.bad }, { head: shown.head, bad: now.bad }]) {
+        const stale = await review(service, r, { action: "bisect-stop", stay: false, expect: expected });
+        expect<unknown>({ ...outcome(stale), result: stale.result }).toEqual({ state: "failed", code: "STALE_REVIEW", result: { reason: "bisect-changed" } });
+      }
+      expect(repoState(h, f.repo)).toEqual(before);
+      const done = await run(service, r, { action: "bisect-stop", stay: false, expect: { head: now.head, bad: now.bad } });
+      expect({ ...outcome(done), s: done.result!.bisect.state }).toEqual({ state: "succeeded", code: undefined, s: "none" });
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "research.md R7: Stop with a lone BISECT_LOG equals git bisect reset on a copy, and the fresh state is none", SHELL, async () => {
     const h = hostFor("t042-log-only");
     const f = linear(h, "log-only", 8, 5);

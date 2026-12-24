@@ -5,7 +5,7 @@ import { Copy01Icon, Delete02Icon, Upload04Icon } from "@hugeicons/core-free-ico
 import { useRef, useState } from "react";
 import type { RefEntry } from "../../contracts/envelope";
 import { useCopy } from "../app/RepositoryStates";
-import { ActionMenu, type ActionItem } from "../components/action-menu";
+import { ActionMenu, focusOf, type ActionItem } from "../components/action-menu";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { fullRef, SHOW_TAG_HISTORY, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
 
@@ -34,7 +34,7 @@ export type TagMenuProps = {
   shownHistory?: ShownHistory;
 };
 
-/** The tag menu of a References sidebar tag row. `onTag` is the sidebar `onTagAction`; `menu` renders the open menu. */
+/** The tag menu of a References sidebar tag row or a History tag label. `onTag` is the sidebar `onTagAction`; `menu` renders the open menu. */
 export function useTagMenu({ running, onAction, onNotice, shownHistory }: TagMenuProps) {
   const [menu, setMenu] = useState<{ entry: RefEntry; anchor: HTMLElement; byKey: boolean } | null>(null);
   // Base UI returns the menu focus after the next dialog or popover took it, so G1 to G3 keep the focus where they put it.
@@ -79,6 +79,6 @@ export function useTagMenu({ running, onAction, onNotice, shownHistory }: TagMen
   if (ref !== null && shownHistory !== undefined) groups.push(shownHistoryItems(ref, SHOW_TAG_HISTORY, shownHistory, () => setMenu(null)));
   return {
     onTag,
-    menu: <ActionMenu label={TAG_TEXTS.menu(entry.name)} groups={groups} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : anchor)} onOpenChange={(next) => void (next || setMenu(null))} />,
+    menu: <ActionMenu label={TAG_TEXTS.menu(entry.name)} groups={groups} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : focusOf(anchor))} onOpenChange={(next) => void (next || setMenu(null))} />,
   };
 }

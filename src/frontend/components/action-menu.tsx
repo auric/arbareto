@@ -78,6 +78,9 @@ export type ActionMenuProps = {
 // D16 "Geometry": when neither side of the row fits, the menu opens below the row, or above it. Base UI 1.9.0 gives a top-level menu `fallbackAxisSide: "none"`.
 const BESIDE = { fallbackAxisSide: "end" } as const;
 
+/** The element that takes the focus back from the menu or dialog of `anchor`. A History label takes no focus, so its list does. */
+export const focusOf = (anchor: HTMLElement) => anchor.closest<HTMLElement>("[data-history-list]") ?? anchor;
+
 /** The menu of D15. The accessible name of an item is its label only: the key goes to `aria-keyshortcuts`, and the key column is hidden from assistive technology. */
 export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor, side, byKey = false, finalFocus, width }: ActionMenuProps) {
   // Base UI 1.8.0 records no open method without a trigger, so it focuses the popup. The focused item becomes the highlighted item.

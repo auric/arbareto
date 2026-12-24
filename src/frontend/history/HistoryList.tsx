@@ -326,13 +326,14 @@ type Tracking = ReadonlyMap<string, TrackLabel>;
 const countOf = (label: ViewRow["labels"][number], tracking: Tracking | undefined) => (label.kind === "branch" ? (tracking?.get(label.name) ?? null) : null);
 
 type Label = ViewRow["labels"][number];
-/** Feature 004 spec FR-014: the branch menu of a local or remote-tracking branch label. */
-type LabelMenu = (label: Label, anchor: HTMLElement, byKey?: boolean) => void;
+/** Feature 004 spec FR-014 and feature 017 spec FR-001: the menu of a branch or tag label. `commit` is the commit of its row. Only a tag label gives `delete`, the Del key. */
+type LabelMenu = (label: Label, commit: string, action: "menu" | "delete", anchor: HTMLElement, byKey?: boolean) => void;
 
-/** Feature 004 plan.md D15 "History labels": the labels that have a branch menu. */
-const hasMenu = (label: Label) => label.kind === "branch" || label.kind === "remote";
+/** Feature 004 plan.md D15 "History labels": the labels that have a menu, with the kind that the announcement names. */
+const MENU_KIND: Partial<Record<Label["kind"], string>> = { branch: "branch", remote: "remote-tracking", tag: "tag" };
+const hasMenu = (label: Label) => Object.hasOwn(MENU_KIND, label.kind);
 
-function LabelChip({ label, tracking, onMenu, active = false, lead = false }: { label: Label; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean; lead?: boolean }) {
+function LabelChip({ label, commit, tracking, onMenu, active = false, lead = false }: { label: Label; commit: string; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean; lead?: boolean }) {
   const count = countOf(label, tracking);
   const icon = iconOf(label.kind);
   const menu =
@@ -340,7 +341,7 @@ function LabelChip({ label, tracking, onMenu, active = false, lead = false }: { 
       ? (event: { preventDefault(): void; stopPropagation(): void; currentTarget: HTMLElement }) => {
           event.preventDefault();
           event.stopPropagation();
-          onMenu(label, event.currentTarget);
+          onMenu(label, commit, "menu", event.currentTarget);
         }
       : undefined;
   return (
@@ -355,7 +356,7 @@ function LabelChip({ label, tracking, onMenu, active = false, lead = false }: { 
 }
 
 /** The labels of one row. A hidden copy measures each label, so the shown labels take at most half of the subject cell. The branch label of HEAD always shows, and only it shrinks. With a larger text, the region of HEAD can take more than half for it. */
-function RowLabels({ labels, tracking, onMenu, active = null, head = null }: { labels: ViewRow["labels"]; head?: string | null; tracking?: Tracking; onMenu?: LabelMenu; active?: Label | null }) {
+function RowLabels({ labels, commit, tracking, onMenu, active = null, head = null }: { labels: ViewRow["labels"]; commit: string; head?: string | null; tracking?: Tracking; onMenu?: LabelMenu; active?: Label | null }) {
   const measure = useRef<HTMLSpanElement>(null);
   const [count, setCount] = useState(labels.length);
   const [leads, setLeads] = useState(false);
@@ -388,7 +389,7 @@ function RowLabels({ labels, tracking, onMenu, active = null, head = null }: { l
   return (
     <>
       {shown.map((l) => (
-        <LabelChip key={`${l.kind}:${l.name}`} label={l} tracking={tracking} onMenu={onMenu} lead={l === labels[at]} active={active !== null && l.kind === active.kind && l.name === active.name} />
+        <LabelChip key={`${l.kind}:${l.name}`} label={l} commit={commit} tracking={tracking} onMenu={onMenu} lead={l === labels[at]} active={active !== null && l.kind === active.kind && l.name === active.name} />
       ))}
       {hidden > 0 ? (
         <span data-label-active={active !== null && !shown.some((l) => l.kind === active.kind && l.name === active.name) ? "" : undefined} className="chip shrink-0">
@@ -480,7 +481,7 @@ export type HistoryListProps = {
   filterRef?: Ref<HTMLInputElement>;
   /** Feature 003 FR-019: the count label of each local branch by name. */
   tracking?: Tracking;
-  /** Feature 004 spec FR-014: a right-click on a branch label opens its branch menu. */
+  /** Feature 004 spec FR-014: a right-click on a branch label opens its branch menu. Feature 017 spec FR-001: a tag label opens its tag menu, and Del starts its delete. */
   onLabelMenu?: LabelMenu;
   /** Feature 004 plan.md D15: Ctrl+B on the selected commit row opens Create branch here. */
   onCreateBranch?: (oid: string, anchor: HTMLElement) => void;
@@ -785,6 +786,10 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
     return false;
   }
 
+  /** The shown chip of a label of the selected row. A label inside the "+n" chip has none. */
+  const chipOf = (label: Label) =>
+    [...(document.getElementById(optionId(selectedAt! + SPECIAL_ROWS))?.querySelectorAll<HTMLElement>(".chip[data-kind]") ?? [])].find((c) => c.dataset.kind === label.kind && c.querySelector("[data-chip-name]")?.textContent === label.name);
+
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.nativeEvent.isComposing) return;
     if (findKey(event)) return;
@@ -794,7 +799,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       event.preventDefault();
       return onCreateBranch(selectedOid, event.currentTarget);
     }
-    // Feature 004 spec FR-014, plan D15 "History labels": Shift+F10 and the Menu key open the branch menu of the active label of the selected row.
+    // Feature 004 spec FR-014, plan D15 "History labels": Shift+F10 and the Menu key open the menu of the active label of the selected row.
     // Feature 010 plan.md D1: with no active label, they open the commit menu.
     const menuKey = (event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) || (event.key === "ContextMenu" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey);
     if (menuKey && selectedOid !== undefined && !event.nativeEvent.isComposing) {
@@ -807,13 +812,17 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
       }
       if (onLabelMenu === undefined) return;
       event.preventDefault();
-      const chip = [...(option?.querySelectorAll<HTMLElement>(".chip[data-kind]") ?? [])].find((c) => c.dataset.kind === label.kind && c.querySelector("[data-chip-name]")?.textContent === label.name);
-      return onLabelMenu(label, chip ?? option ?? event.currentTarget, true);
+      return onLabelMenu(label, selectedOid, "menu", chipOf(label) ?? option ?? event.currentTarget, true);
     }
     if (event.key === "Escape" && view.clearPicked()) return event.preventDefault();
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const range = event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
     if (event.shiftKey && !range) return;
+    // Feature 017 plan.md D1: Del on the active tag label opens the delete confirmation, as on a sidebar tag row.
+    if (event.key === "Delete" && activeLabel?.kind === "tag" && onLabelMenu !== undefined && selectedOid !== undefined) {
+      event.preventDefault();
+      return onLabelMenu(activeLabel, selectedOid, "delete", chipOf(activeLabel) ?? event.currentTarget);
+    }
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && onLabelMenu !== undefined && selectedRow !== undefined && menuLabels.length > 0) {
       event.preventDefault();
       // Left on the first label makes no label active (index -1). Right from no label goes to the first label.
@@ -882,7 +891,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
   // The active label shows only after Right, and only while the list has focus.
   const activeLabel = moved && focused ? (menuLabels[labelIndex] ?? null) : null;
   const labelText =
-    activeLabel !== null ? `${activeLabel.name}, ${activeLabel.kind === "branch" ? "branch" : "remote-tracking"} label ${labelIndex + 1} of ${menuLabels.length}.`
+    activeLabel !== null ? `${activeLabel.name}, ${MENU_KIND[activeLabel.kind]} label ${labelIndex + 1} of ${menuLabels.length}.`
     : moved && focused && labelIndex === -1 ? COMMIT_ANNOUNCE(selectedRow!.oid)
     : null;
   const isPicked = (item: number) => state.picked.some((p) => p.index === item - SPECIAL_ROWS);
@@ -969,7 +978,7 @@ export function HistoryList({ view, entries, density, textScale = 1, dateFormat 
             <TextTooltip text={row.checkout && head ? [checkoutText(head), ...labelParts(row.labels, tracking)] : labelParts(row.labels, tracking)}>
               <span data-slot="row-labels" className={`relative flex min-w-0 shrink-0 items-center gap-1 overflow-hidden ${row.checkout ? "max-w-[max(50%,min(80%,16em,var(--larger)))]" : "max-w-[50%]"}`}>
                 {row.checkout ? <span className="badge shrink-0">{head?.state === "detached" ? "HEAD, detached" : "HEAD"}</span> : null}
-                <RowLabels labels={row.labels} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} head={row.checkout && head?.state === "branch" ? branchName(head.target) : null} />
+                <RowLabels labels={row.labels} commit={row.oid} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} head={row.checkout && head?.state === "branch" ? branchName(head.target) : null} />
               </span>
             </TextTooltip>
           ) : null}

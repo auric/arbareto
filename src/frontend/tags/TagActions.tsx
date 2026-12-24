@@ -5,6 +5,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { RefEntry } from "../../contracts/envelope";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { refusalText } from "../branches/texts";
+import { focusOf } from "../components/action-menu";
 import { staleText } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import type { Workbench } from "../state/workbench";
@@ -76,7 +77,7 @@ function deleteOutcome(response: BridgeResponse, name: string): string | undefin
   return response.code === "STALE_REVIEW" && reason === "tag-changed" ? TAG_DELETE.changed : (staleText(response) ?? undefined);
 }
 
-/** The tag menu of the References sidebar and the Delete tag, Push tag, and Delete tag on remote flows. */
+/** The tag menu of the References sidebar and the History labels, and the Delete tag, Push tag, and Delete tag on remote flows. */
 export function useTagActions({ bridge, target, repositoryId, running, onOperation, onNotice, workbench, askTrust, sync, shownHistory }: TagActionsOptions) {
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // The newest review. An older answer, a closed overlay, or another repository changes nothing.
@@ -165,7 +166,7 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
   }
 
   // A row that left the list takes no focus. The dialog then returns the focus as Base UI does.
-  const back = (o: Overlay) => () => (o.anchor.isConnected ? o.anchor : true);
+  const back = (o: Overlay) => () => (o.anchor.isConnected ? focusOf(o.anchor) : true);
   let overlays: ReactNode = null;
   if (overlay?.kind === "delete") {
     overlays = <TagDeleteConfirm name={overlay.entry.name} plan={overlay.plan} onConfirm={() => void runDelete(overlay)} onCancel={close} finalFocus={back(overlay)} />;

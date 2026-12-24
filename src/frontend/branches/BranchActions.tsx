@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNod
 import type { WorkspaceSnapshot } from "../../contracts/envelope";
 import { unknownReadText, useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
-import { ActionMenu, type ActionItem } from "../components/action-menu";
+import { ActionMenu, focusOf, type ActionItem } from "../components/action-menu";
 import { ConfirmPopover } from "../components/confirm-popover";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
@@ -624,7 +624,7 @@ export function useBranchActions(options: BranchActionsOptions) {
           name={overlay.name}
           plan={overlay.plan}
           button={T.create}
-          finalFocus={overlay.commit ? listFocus(overlay.anchor) : () => (overlay.anchor as HTMLElement | null) ?? true}
+          finalFocus={overlay.commit ? listFocus(overlay.anchor) : () => (overlay.anchor === null ? true : focusOf(overlay.anchor as HTMLElement))}
           onConfirm={() => {
             setOverlay(null);
             void once(() => run(overlay.token, "create-branch", overlay.name));
@@ -709,7 +709,7 @@ export function useBranchActions(options: BranchActionsOptions) {
 /** The menu reads the copy helper inside the `CopyFailed` provider of the window. */
 function BranchMenu({ label, groups, anchor, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionItem[][]; anchor: Element; byKey: boolean; handoff: RefObject<boolean>; onClose(): void }) {
   const copy = useCopy();
-  return <ActionMenu label={label} groups={groups(copy)} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : (anchor as HTMLElement))} onOpenChange={(next) => void (next || onClose())} />;
+  return <ActionMenu label={label} groups={groups(copy)} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : focusOf(anchor as HTMLElement))} onOpenChange={(next) => void (next || onClose())} />;
 }
 
 function outcomeText(action: string, display: string, response: BridgeResponse, detached: boolean): ReactNode {

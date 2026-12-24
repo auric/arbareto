@@ -13,6 +13,7 @@ import rebaseEditor from "../../src/contracts/rebase-editor.json";
 import wslProcess from "../../src/contracts/wsl-process.json";
 import { WSL_FILE_BOUNDS, type WslFileResult, type WslFilesCall, type WslIndexPart, type WslIndexResult } from "../../src/contracts/channel";
 import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
+import { withCaseFacts } from "../git/case-facts";
 import { printOrigin } from "../origin";
 
 printOrigin("../../src/contracts/wsl-process.json", import.meta.dir);
@@ -584,7 +585,7 @@ export function wslTest(name: string, needs: readonly WslCapability[], body: (ho
     test.skip(`${name} (SKIP: ${missing})`, () => {});
     return;
   }
-  test(name, () => body(detected() as WslHost), timeoutMs);
+  test(name, () => withCaseFacts(() => body(detected() as WslHost)), timeoutMs);
 }
 
 // ---- Owned fixture folder ----

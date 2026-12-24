@@ -197,11 +197,14 @@ describe("WSL process lifetime with Git 2.55.0 (T209)", () => {
     NEEDS,
     async (host) => {
       const f25 = buildF25(host);
-      const { s } = setup(host);
+      const { runner, s } = setup(host);
       const p = await prepare(s, f25.tty);
       const started = Date.now();
       const response = await s.response(await commit(s, p));
-      expect(Date.now() - started).toBeLessThan(10_000);
+      // plan.md F25 limits the hook, so the review and the reads around the commit do not count.
+      const hookMs = runner.calls.find((c) => c.arguments.includes("commit"))!.durationMs;
+      console.log(`F25 tty: git commit ${hookMs} ms, total ${Date.now() - started} ms`);
+      expect(hookMs).toBeLessThan(10_000);
       expect(response).toMatchObject({ state: "failed", code: "GIT_FAILED" });
       expect(JSON.stringify(response.result)).toContain("reading the terminal");
       // Contract §9 and §11 "Remedy commands": the WSL form of the hook remedy.

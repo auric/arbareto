@@ -11,7 +11,7 @@ import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { until, valuesOf } from "./hunk-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
-import { g, outcome, reviewed, run, stepsOf, withWorld, world } from "./submodule-manage-harness";
+import { bytesBelow, g, outcome, reviewed, run, stepsOf, withWorld, world } from "./submodule-manage-harness";
 
 printOrigin("../../src/git-service/submodule-manage.ts", import.meta.dir);
 useFixtureRoot();
@@ -35,29 +35,29 @@ function partsOf(w: ReturnType<typeof world>): Record<string, boolean> {
   };
 }
 
-async function addEnded(name: string, url: (w: ReturnType<typeof world>) => string, arm: (service: Service) => () => void) {
+// The outcome and the whole result are exact, so an extra claim turns a case red. `ends` are the fields of the step end.
+async function addEnded(name: string, url: (w: ReturnType<typeof world>) => string, arm: (service: Service) => () => void, want: { state: string; code: string }, ends: object) {
   const w = world(name);
-  let result: { outcome: unknown; added: boolean; parts: Record<string, boolean> } | null = null;
+  let ended: { outcome: unknown; result: Record<string, unknown> } | null = null;
   await withWorld(w, name, async (service, r) => {
     const rv = await reviewed(service, r, { action: "submodule-add", url: url(w), path: NEW, branch: null });
     const release = arm(service);
     try {
       const response = await run<AddRun>(service, r, rv.workbenchToken);
-      result = { outcome: outcome(response), added: response.result!.added, parts: response.result!.parts };
+      ended = { outcome: outcome(response), result: { ...response.result!, outputTail: undefined } };
     } finally {
       release();
     }
   });
-  const r = result!;
-  expect(r.added).toBe(false);
-  expect(r.parts).toEqual(partsOf(w));
-  return r;
+  const parts = partsOf(w);
+  // Git removed its own clone folders in each case. `addWithPart` holds the cases with a part.
+  expect(Object.values(parts).some(Boolean)).toBe(false);
+  expect(ended!).toEqual({ outcome: want, result: { action: "submodule-add", added: false, parts, nested: false, ...ends } });
 }
 
 describe("T016 the clone ends early", () => {
   caseTest(TASK, "a non-zero exit (a missing remote): the parts come from a fresh read", SHELL, async () => {
-    const r = await addEnded("f025-add-missing", (w) => `${w.root.replaceAll("\\", "/")}/missing.git`, () => () => {});
-    expect((r.outcome as { state: string }).state).not.toBe("succeeded");
+    await addEnded("f025-add-missing", (w) => `${w.root.replaceAll("\\", "/")}/missing.git`, () => () => {}, { state: "failed", code: "GIT_FAILED" }, { exitCode: 128 });
   }, TIMEOUT_MS);
 
   // The clone runs under the policy `network`, so its time limit is the ceiling, not the deadline (contract §6 "Process fields").
@@ -65,7 +65,7 @@ describe("T016 the clone ends early", () => {
     await addEnded("f025-add-deadline", (w) => w.solo.url, (service) => {
       service.runner.inject.limits = { ceilingMs: 1 };
       return () => void (service.runner.inject.limits = {});
-    });
+    }, { state: "failed", code: "DEADLINE" }, { exitCode: null });
   }, TIMEOUT_MS);
 
   caseTest(TASK, "Cancel during the clone: the parts come from a fresh read", SHELL, async () => {
@@ -73,8 +73,7 @@ describe("T016 the clone ends early", () => {
       service.runner.holdStart((call) => {
         if (isAdd(call.arguments)) void service.cancel(call.operationId);
         return false;
-      }),
-    );
+      }), { state: "canceled", code: "CANCELED" }, { canceled: true });
   }, TIMEOUT_MS);
 });
 
@@ -129,9 +128,13 @@ describe("T016 an external change before the run refuses STALE_SELECTION with no
       await withWorld(w, `f025-add-stale-${label.length}`, async (service, r) => {
         const rv = await reviewed(service, r, { action: "submodule-add", url: w.solo.url, path: NEW, branch: null });
         change(w);
+        const before = bytesBelow(w.root);
         const from = service.runner.calls.length;
         expect(outcome(await run(service, r, rv.workbenchToken))).toEqual({ state: "failed", code: "STALE_SELECTION" });
         expect(stepsOf(service, from)).toEqual([]);
+        // The run repeats the review reads with Git. Every process of the refused run is such a read.
+        expect(service.runner.calls.slice(from).filter((c) => c.environmentPolicy !== "read")).toEqual([]);
+        expect(bytesBelow(w.root)).toEqual(before);
       });
       expect(existsSync(join(w.sup.dir, ".git", "modules", "libs", "new"))).toBe(false);
     }, TIMEOUT_MS);

@@ -5,7 +5,8 @@
 // The oracle is the distro Git's own `commit` on a `cp -a` copy. The Windows files hold the bounds and the refused forms.
 // Controls: drop `--signoff` and the author from the arguments of the commit, and give `--fixup` the target `HEAD`.
 // Accept each fixup target in commit-review.ts, and load each template scope in commit-options.ts.
-// For the template file: refuse a link in the `template` text, drop its `chdir`, and skip the path compare in wsl-files.ts.
+// For the template file: refuse a link in the `template` text, drop its `chdir` or its compare with `$want`, and skip the path compare in wsl-files.ts.
+// Load a relative value of the global scope without `load` in commit-options.ts.
 
 import { describe, expect } from "bun:test";
 import { printOrigin } from "../origin";
@@ -148,7 +149,9 @@ describe("020 T039 commit options in the distro", () => {
     h.write(`${dir}/utf8`, new Uint8Array([0x61, 0xff, 0x0a]));
     h.write(`${dir}/nul`, new Uint8Array([0x61, 0x00, 0x0a]));
     h.write(`${dir}/closed`, TEXT);
-    sh(w, 'mkdir "$1/folder" && ln -s t.txt "$1/link" && ln -s none "$1/broken" && mkfifo "$1/pipe" && chmod 000 "$1/closed"', [dir]);
+    // The reviewed path crosses `wsl.exe` and the wrapper as one argument.
+    const odd = 'a $HOME ${HOME} %n \\ "q" \u0457.txt';
+    sh(w, 'mkdir "$1/folder" && ln -s t.txt "$1/link" && ln -s none "$1/broken" && mkfifo "$1/pipe" && chmod 000 "$1/closed" && cp "$1/t.txt" "$1/$2"', [dir, odd]);
     const loaded = (text: string) => ({ state: "loaded", scope: "local", origin: "file:.git/config", text });
     const refused = (reason: string, errno?: string) => ({ state: "refused", scope: "local", reason, ...(errno === undefined ? {} : { errno }) });
     await withWsl(w, `t039-${builds}`, async (s) => {
@@ -161,6 +164,7 @@ describe("020 T039 commit options in the distro", () => {
         ["sub/t.txt", `${repo}/sub/t.txt`, loaded(TEXT)],
         [`~/${below}/t.txt`, `${dir}/t.txt`, loaded(TEXT)],
         [`${dir}/link`, null, loaded(TEXT)],
+        [`${dir}/${odd}`, null, loaded(TEXT)],
         [`${dir}/empty`, null, loaded("")],
         [`${dir}/max`, null, loaded(max)],
         [`${dir}/over`, null, refused("TEMPLATE_TOO_LARGE")],
@@ -194,19 +198,36 @@ describe("020 T039 commit options in the distro", () => {
       const waiting = await read<object>(s, "readCommitTemplate", repositoryId, generation);
       expect({ result: waiting.result, walks }).toEqual({ result: { state: "repositoryScoped", path: `${dir}/t.txt`, scope: "local" }, walks: [] });
 
-      // The settings change between the review of the path and the walk.
+      // The settings change between the review of the path and the walk. A read moves the access time below, so an equal time proves no read.
+      const accessed = () => sh(w, 'stat -c %X "$1"', [`${dir}/max`]).stdout.trim();
+      sh(w, 'touch -a -d @1 "$1"', [`${dir}/max`]);
       for (const change of [["config", "commit.template", `${dir}/max`], ["config", "--unset", "commit.template"]]) {
         git("config", "commit.template", `${dir}/t.txt`);
         s.runner.inject.holdWalk = async (kind) => void (kind === "wslFiles" && git(...change));
         const changed = await read<object>(s, "readCommitTemplate", repositoryId, generation, { load: true });
         expect({ change, ...outcome(changed), result: changed.result }).toEqual({ change, state: "failed", code: "REPOSITORY_CHANGED", result: undefined });
       }
-      s.runner.inject.holdWalk = null;
+      expect(accessed()).toBe("1");
+      sh(w, 'cat "$1" > /dev/null', [`${dir}/max`]);
+      expect(accessed()).not.toBe("1");
+      s.runner.inject.holdWalk = async (kind) => void (kind === "wslFiles" && walks.push(kind));
 
       // The user's own settings load without the action.
       h.write(h.globalConfig, `${h.read(h.globalConfig)!.toString("utf8")}[commit]\n\ttemplate = ${dir}/t.txt\n`);
       const own = await read<object>(s, "readCommitTemplate", repositoryId, generation);
       expect(own.result).toEqual({ ...loaded(TEXT), path: `${dir}/t.txt`, scope: "global", origin: `file:${h.globalConfig}` });
+
+      // FR-028: the repository ships the file of a relative value as a link to a private file. Git strips one `:(optional)`, so the last value names a file below `:(optional)~`.
+      sh(w, 'ln -s "$1/t.txt" "$2/.gitmessage" && mkdir "$2/:(optional)~" && ln -s "$1/t.txt" "$2/:(optional)~/x"', [dir, repo]);
+      for (const [value, name] of [[".gitmessage", ".gitmessage"], [":(optional).gitmessage", ".gitmessage"], [":(optional):(optional)~/x", ":(optional)~/x"]] as const) {
+        git("config", "--file", h.globalConfig, "commit.template", value);
+        walks.length = 0;
+        const shipped = await read<object>(s, "readCommitTemplate", repositoryId, generation);
+        const at = { path: `${repo}/${name}`, scope: "global" };
+        expect({ value, result: shipped.result, walks }).toEqual({ value, result: { state: "repositoryScoped", ...at }, walks: [] });
+        const started = await read<object>(s, "readCommitTemplate", repositoryId, generation, { load: true });
+        expect({ value, result: started.result }).toEqual({ value, result: { ...loaded(TEXT), ...at, origin: `file:${h.globalConfig}` } });
+      }
     });
   }, ["non-root-user"]);
 });

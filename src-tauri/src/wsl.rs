@@ -1560,7 +1560,11 @@ pub fn wsl_files_command(
             unit,
             None,
             PERL,
-            &strings(&["-e", &texts().template, "--", &roots[0], &installation.git]),
+            &[
+                strings(&["-e", &texts().template, "--", &roots[0], &installation.git]),
+                request.fields.clone(),
+            ]
+            .concat(),
             base,
             Stdin::Closed,
         );

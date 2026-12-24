@@ -280,7 +280,9 @@ export async function readCommitTemplate(ctx: OptionsContext, load: boolean, ope
   const [scope, origin, value] = text as [ConfigScope, string, string];
   const path = templatePath(ctx.workspace, value);
   if (path === null || CONTROL.test(path) || path.length > 4096) return { code: "WORKBENCH_UNAVAILABLE" };
-  if (!OWN_SCOPES.includes(scope) && !load) return { value: { state: "repositoryScoped", path, scope } };
+  // FR-028: the repository can ship the file of a relative value. `--type=path` expanded `~/`, `%(prefix)/`, and one `:(optional)`, so only an absolute value is fixed.
+  const fixed = (ctx.workspace.wsl === undefined ? NATIVE : PATH_RULES.posix).isAbsolute(value);
+  if (!(OWN_SCOPES.includes(scope) && fixed) && !load) return { value: { state: "repositoryScoped", path, scope } };
   const found = ctx.workspace.wsl === undefined ? { value: await templateFile(path, opener) } : await wslTemplateFile(ctx, value);
   if (!("value" in found)) return found;
   const file = found.value;

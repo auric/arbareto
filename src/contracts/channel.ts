@@ -433,8 +433,8 @@ export const WslFilesGroup = z
       .strictObject({ ...wslFiles, mode: z.literal("tool"), name: z.string().min(1).max(255) })
       .refine((r) => typeof r.name === "string" && !/[/\0]/.test(r.name) && r.name !== "." && r.name !== "..")
       .meta({ title: "WslFilesTool" }),
-    // Feature 020 contract Δ6: the file that `commit.template` names in the distro. The frame holds no path, so the service cannot name another file.
-    z.strictObject({ ...wslFiles, mode: z.literal("template") }).meta({ title: "WslFilesTemplate" }),
+    // Feature 020 contract Δ6: the file that `commit.template` names in the distro. `expected` is the reviewed path. The shell only compares it, so the service cannot name another file.
+    z.strictObject({ ...wslFiles, mode: z.literal("template"), expected: Text.min(1).max(4096) }).meta({ title: "WslFilesTemplate" }),
     // Feature 023 contract Δ6: the plan folder of one interactive rebase in the distro. The shell derives the plan root in the distro and adds `editor.sh`.
     z
       .strictObject({ ...wslFiles, mode: z.literal("rebasePlan"), planId: Identifier, files: z.array(z.strictObject({ name: RebasePlanFile, bytes: Base64 }).meta({ title: "RebasePlanFile" })).min(1) })

@@ -67,6 +67,8 @@ Each section gives the authoritative Git signal for one operation: the exact arg
 - `--type=path` expands a leading `~` (probe: `~/t.txt` gave the home folder path). It leaves a relative path relative (probe: `sub/rel.txt` from a subfolder).
 - Base of a relative path: `git commit` runs with `RUN_SETUP`, so its working folder is the top of the worktree. Probe: an editor commit from a subfolder found `sub/rel.txt` and aborted only because the text was unchanged. Arbareto joins a relative value to the worktree root (FR-023).
 - Scopes `local` and `worktree` are repository-controlled. The 001 trust fingerprint covers only program keys (`valueShown`, `src/git-service/trust.ts`), so trust does not cover `commit.template`. A repository-scoped template therefore loads only on the explicit Start from template action, after the note shows its path and scope (FR-028). `global`, `system`, and `command` are the user's own, so they load automatically.
+- Amended 2026-12-24 (security review): a relative value of these scopes does not load automatically. The repository can ship the file as a link to a private file. The read then put the private text into an empty message box.
+- The rule is the absolute-path rule of the Git that printed the value. `isFixedPathname` (`src/git-service/sync-parsers.ts`) takes a raw configuration value, so it does not fit the printed value. Probe 2026-12-24, Git 2.55.0 in `Ubuntu-26.04`: `:(optional):(optional)~/x` printed `:(optional)~/x`, a relative path. `isFixedPathname` accepts that text. `~/x` and `%(prefix)/x` printed absolute paths.
 
 ## R7 Commit template file read
 
@@ -134,7 +136,7 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
 ### Contract gaps found during implementation
 
 - R7 on WSL: the shell serves `fileFacts` only below the registered roots, and a template path can lie anywhere in the distro. `readCommitTemplate` returns `unset` and `repositoryScoped` for a WSL repository, and refuses a load with `WORKBENCH_UNAVAILABLE`. T039 needs a distro read route for one file with its bytes.
-  - Closed 2026-12-24: the `wslFiles` mode `template` reads the file in the distro (contract Δ6). The request names no path, so the service cannot read another file.
+  - Closed 2026-12-24: the `wslFiles` mode `template` reads the file in the distro (contract Δ6). The shell only compares the path of the request, so the service cannot read another file.
   - The mode has its own Perl text. The `wslFiles` text with `perlHead` holds 29,379 of the 32,767 command-line units. More text there would leave less room for the three root paths of each mode.
   - Probe 2026-12-24, Git 2.55.0 in `Ubuntu-26.04` and Git for Windows 2.56.0: `:(optional)t.txt` gives exit 1 without output when the file is absent, and `t.txt` when it exists. The result is the same with and without `--show-scope --show-origin`. So an absent optional template is `unset` on both platforms.
   - A template below `/mnt` can be read. It is one bounded read of a file that Git itself opens.

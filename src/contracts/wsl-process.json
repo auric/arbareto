@@ -955,7 +955,7 @@
     "$run->(take());"
   ],
   "template": [
-    "my ($top, $git) = @ARGV;",
+    "my ($top, $git, $want) = @ARGV;",
     "my $bound = 65536;",
     "sub reply { put(@_); exit 0 }",
     "chdir($top) or reply('error', 0, code($!));",
@@ -968,6 +968,7 @@
     "defined read($out, my $path, 16384) or reply('error', 0, code($!));",
     "close($out) or reply($? == 256 && $path eq '' ? 'absent' : ('error', 0, 'other-error'));",
     "$path =~ s/\\0\\z// && $path ne '' or reply('error', 0, 'other-error');",
+    "$path eq $want or reply('absent');",
     "sub file {",
     "  my ($state, $data) = @_;",
     "  put('template', length $path);",

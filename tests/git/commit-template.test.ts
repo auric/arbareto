@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 020 T032: `readCommitTemplate` (contract Δ6, plan.md D7, research.md R6 and R7, FR-022 to FR-028).
-// Control mutation: resolve a relative path against the process folder.
+// Control mutations: resolve a relative path against the process folder. Load a relative value of the global scope without `load`.
 
 import { describe, expect } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
@@ -77,6 +77,38 @@ describe("readCommitTemplate (FR-022 to FR-028)", () => {
         expect({ scope, opens: opened }).toEqual({ scope, opens: [path] });
       }
     }), TIMEOUT_MS);
+
+  // FR-028: the repository can ship the file of a relative value, for example as a link to a private file.
+  caseTest(TASK, "a relative value of the global, system, and command scopes without load gives repositoryScoped and opens no file; load reads the file", SHELL, async () => {
+    const dir = fixtureDir("t032-relative");
+    const outside = join(dir, "private.txt");
+    writeFileSync(outside, TEXT);
+    const file = join(dir, "relative.gitconfig");
+    writeFileSync(file, `[commit]\n\ttemplate = .gitmessage\n`);
+    for (const [scope, env] of [
+      ["global", { GIT_CONFIG_GLOBAL: file }],
+      ["system", { GIT_CONFIG_SYSTEM: file }],
+      ["command", { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "commit.template", GIT_CONFIG_VALUE_0: ".gitmessage" }],
+    ] as const) {
+      await withService({ name: `t032-relative-${scope}`, environment: serviceEnv(env), ...counting }, async (service) => {
+        const repo = buildRepo(`t032-relative-${scope}`);
+        try {
+          symlinkSync(outside, join(repo, ".gitmessage"), "file");
+        } catch (error) {
+          // Windows without the link privilege. The rule reads only the value, so a plain file tests it too.
+          if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+          console.log("T032 relative value: plain file, no link privilege");
+          writeFileSync(join(repo, ".gitmessage"), TEXT);
+        }
+        const reg = await service.register(repo);
+        const path = resolve(reg.worktreeRoot, ".gitmessage");
+        opened.length = 0;
+        expect({ scope, t: await template(service, reg), opens: opened.length }).toEqual({ scope, t: { state: "repositoryScoped", path, scope }, opens: 0 });
+        const loaded = await template(service, reg, true);
+        expect({ scope, t: { ...loaded, origin: undefined }, opens: opened }).toEqual({ scope, t: { state: "loaded", path, scope, origin: undefined, text: TEXT }, opens: [path] });
+      });
+    }
+  }, TIMEOUT_MS);
 
   caseTest(TASK, "an include.path value names the included file as its origin", SHELL, () =>
     withService({ name: "t032-include" }, async (service) => {

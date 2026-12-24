@@ -14888,7 +14888,7 @@ pub(crate) mod tests {
 
     /// Feature 020 contract Δ6: `template` names no file. The shell sends the worktree root and the approved Git to its own text.
     #[test]
-    fn the_template_mode_runs_its_own_text_without_a_path_and_maps_each_file_state() {
+    fn the_template_mode_runs_its_own_text_with_the_expected_path_and_maps_each_file_state() {
         let wsl = wsl_harness(true);
         let (git, repository) = wsl_repository(&wsl);
         let big = "x".repeat(65_536);
@@ -14934,7 +14934,7 @@ pub(crate) mod tests {
                 &call,
                 &git,
                 &repository,
-                json!({ "mode": "template" }),
+                json!({ "mode": "template", "expected": "../\u{457} t" }),
             ));
             assert_eq!(wsl.harness.reply(&call)["results"], json!([expected]));
             let probe = wsl.host.commands().last().expect("Perl text").clone();
@@ -14945,14 +14945,18 @@ pub(crate) mod tests {
                 "--".to_string(),
                 "/home/u/repo".to_string(),
                 "/usr/bin/git".to_string(),
+                "../\u{457} t".to_string(),
             ]));
             assert!(matches!(probe.stdin, wsl::Stdin::Closed));
         }
         let before = wsl.host.commands().len();
         for extra in [
-            json!({ "mode": "template", "path": "/home/u/t" }),
-            json!({ "mode": "template", "name": "t" }),
-            json!({ "mode": "template", "bound": "COMPARED_RAW_VERSION_BYTES" }),
+            json!({ "mode": "template" }),
+            json!({ "mode": "template", "expected": "" }),
+            json!({ "mode": "template", "expected": "/a\0b" }),
+            json!({ "mode": "template", "expected": "x".repeat(4_097) }),
+            json!({ "mode": "template", "expected": "/home/u/t", "path": "/home/u/t" }),
+            json!({ "mode": "template", "expected": "/home/u/t", "bound": "COMPARED_RAW_VERSION_BYTES" }),
         ] {
             let call = uuid();
             wsl.harness

@@ -74,9 +74,9 @@ export async function wslRemovePlan(ctx: WslContext, planId: string): Promise<bo
 
 // ---- Commit template (feature 020 contract Δ6) ----
 
-// `value`: the `commit.template` value that the scope rule accepted. Another value, or an unset key (`absent`), is a changed configuration.
+// `value`: the `commit.template` value that the scope rule accepted. The shell gives `absent` for another value or an unset key, and opens no file: a changed configuration.
 export async function wslTemplate(ctx: WslContext, value: string): Promise<Fact<Result<"template">>> {
-  const r = await send(ctx, { mode: "template" }, ctx.signal);
+  const r = await send(ctx, { mode: "template", expected: value }, ctx.signal);
   if (!isResult(r)) return r;
   if (r.kind === "error") return { code: "GIT_FAILED" };
   return r.kind === "template" && r.path === value ? { value: r } : { code: "REPOSITORY_CHANGED" };

@@ -80,7 +80,7 @@ describe("wslTemplateFile", () => {
   const template = (fields: object): WslFileResult[] => [{ kind: "template", path: VALUE, ...fields } as WslFileResult];
   const bytes = (...data: number[]) => ({ bytes: Buffer.from(data).toString("base64") });
 
-  test("the request names no file, and each file state gives the result of the Windows read", async () => {
+  test("the request holds the reviewed path, and each file state gives the result of the Windows read", async () => {
     for (const [fields, value] of [
       [bytes(0x61, 0x0a), { text: "a\n" }],
       [bytes(), { text: "" }],
@@ -95,7 +95,7 @@ describe("wslTemplateFile", () => {
     ] as const) {
       const f = fake([template(fields)]);
       expect(await wslTemplateFile(f.ctx, VALUE)).toEqual({ value });
-      expect(f.body(0)).toEqual({ mode: "template" });
+      expect(f.body(0)).toEqual({ mode: "template", expected: VALUE });
     }
   });
 

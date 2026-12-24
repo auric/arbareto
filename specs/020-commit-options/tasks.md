@@ -160,6 +160,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Open (2026-12-11): the named-pipe case skipped in run r2 (missing capability `fifo`), and a skip never counts as a pass. The other cases pass, and controls c8 and c13 turned red.
   - Status 2026-12-20: US5 shipped in 0.1.8 with the named-pipe case skipped on Windows. Run it in WSL with T039. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-24: the named-pipe case passes on `Ubuntu-26.04` in `tests/wsl/commit-options-wsl.test.ts`. It gives `TEMPLATE_NOT_FILE` and does not block. That case proves the distro read. The pipe case of `tests/git/commit-template.test.ts` still skips on Windows, which has no `mkfifo`. The other cases of that file pass on Windows.
+  - Update 2026-12-24 (security review): a relative value of the `global`, `system`, or `command` scope waits for Start from template (FR-028). The new Windows case uses a link to a file outside the repository. The WSL case has the same rows. A second row proves by access time that the shell reads no file after a configuration change.
 - [x] T033 [US5] Implement `readCommitTemplate` (plan.md D7) in `src/git-service/commit-options.ts` on the 005 bounded read and the WSL fact. T032 turns green. Depends on T032.
   - Open (2026-12-11): T032 is open.
   - Status 2026-12-20: shipped in 0.1.8 (merge b422a725). Open: the T032 named-pipe case. The post-release review suspicion T047 also touches this read. Target: 0.1.9 (orchestrator default 2026-12-20).

@@ -2128,6 +2128,12 @@
             "mode": {
               "type": "string",
               "const": "template"
+            },
+            "expected": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^[^\\u0000]*$"
             }
           },
           "required": [
@@ -2137,7 +2143,8 @@
             "contextKind",
             "gitInstallationId",
             "repositoryId",
-            "mode"
+            "mode",
+            "expected"
           ],
           "additionalProperties": false,
           "title": "WslFilesTemplate"

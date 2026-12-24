@@ -42,8 +42,8 @@ const MODES: [string, Body][] = [
   ["remove of the lock by its token alone", { mode: "remove", bound: "MUTATION_RAW_INDEX_BYTES", token: TOKEN }],
   ["remove of a candidate", { mode: "remove", bound: "MUTATION_RAW_INDEX_BYTES", candidate: "arbareto-candidate-1", expected: HEX }],
   ["publish", { mode: "publish", bound: "MUTATION_RAW_INDEX_BYTES", candidate: "arbareto-candidate-1", lock: { device: "2112", inode: "57001" }, token: TOKEN, expected: HEX }],
-  // Feature 020 contract Δ6: the frame names no file.
-  ["template", { mode: "template" }],
+  // Feature 020 contract Δ6: `expected` is only a comparison value.
+  ["template", { mode: "template", expected: "/home/u/t" }],
 ];
 
 const valid = (value: unknown) => ProcessRequest.safeParse(value).success;
@@ -105,6 +105,12 @@ describe("the wslFiles request (contract §6 WSL file work)", () => {
       expect(valid(frame({ mode: "candidate", bound: "MUTATION_RAW_INDEX_BYTES", candidate }))).toBe(false);
       expect(valid(frame({ mode: "publish", bound: "MUTATION_RAW_INDEX_BYTES", candidate, lock: { device: "1", inode: "2" }, token: TOKEN, expected: HEX }))).toBe(false);
     }
+  });
+
+  test("the expected template path has 1 to 4,096 characters and no NUL", () => {
+    const template = (expected: unknown) => valid(frame({ mode: "template", expected }));
+    for (const expected of ["t", `/${"x".repeat(4095)}`]) expect(template(expected)).toBe(true);
+    for (const expected of ["", `/${"x".repeat(4096)}`, "/a\0b", 1]) expect(template(expected)).toBe(false);
   });
 
   test("the publish lock holds decimal device and inode texts, and the shared index hash is 40 or 64 hex digits", () => {

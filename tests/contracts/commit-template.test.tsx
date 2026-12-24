@@ -70,6 +70,20 @@ describe("automatic insert (FR-025, FR-026, data-model §4)", () => {
     });
   }
 
+  // The value is relative, so the repository provides the file. The settings are the user's own.
+  for (const scope of ["global", "system", "command"]) {
+    test(`a relative ${scope} template is not read at open; the note does not name the repository settings, and Start from template loads it (FR-028)`, async () => {
+      const t = await mountTray({ answers: { readCommitTemplate: (p) => (p.load === true ? loaded(scope) : repositoryScoped(scope)) } });
+      expect(text(t.host)).toContain(`The template ${PATH} depends on this repository (${scope} settings). Select Start from template to load it.`);
+      expect(text(t.host)).not.toContain("This repository sets");
+      expect(t.field().value).toBe("");
+      await openMenu(t);
+      await click(optionItem(ITEM));
+      expect(t.callsOf("readCommitTemplate").map((c) => c.payload.load)).toEqual([undefined, true]);
+      expect(t.field().value).toBe(TEXT);
+    });
+  }
+
   test("a box that holds text when the read ends keeps its text", async () => {
     const t = await mountTray({ answers: { readCommitTemplate: () => undefined } });
     await typeInto(t.field(), "My own words");

@@ -248,6 +248,11 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
     }
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
+    // An elevated WebView2 host ignores WEBVIEW2_* variables. It reads the HKLM policy (Microsoft Learn, "Develop secure WebView2 apps").
+    if (sandboxSkip() === null) {
+      const set = Bun.spawnSync([join(SYSTEM32, "reg.exe"), "add", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", installed!.mainBinaryName, "/t", "REG_SZ", "/d", `--remote-debugging-port=${port}`, "/f"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
+      if (set.exitCode !== 0) throw new Error(`reg add exit ${set.exitCode}: ${set.stderr.toString()}`);
+    }
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);

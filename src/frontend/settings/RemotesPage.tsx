@@ -133,7 +133,7 @@ export type RemotesPageProps = {
   onEnded(response: BridgeResponse): void;
   /** Opens the key file setting (FR-024). */
   onKeyFile(): void;
-  askTrust?: AskTrust;
+  askTrust: AskTrust;
   /** A References sidebar item (plan.md D16). The page reads it at mount only and starts it once, after the first settled read. */
   start?: RemoteStart | null;
   /** Called once at mount when `start` is set. */

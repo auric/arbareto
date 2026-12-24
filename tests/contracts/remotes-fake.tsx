@@ -82,6 +82,7 @@ export async function mountPage(Page: ComponentType<RemotesPageProps>, double: R
       onOperation={(op) => void operations.push(op)}
       onEnded={(response) => void ended.push(response)}
       onKeyFile={() => void (keyFileOpened += 1)}
+      askTrust={async () => false}
       {...props}
       {...extra}
     />

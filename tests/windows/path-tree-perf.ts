@@ -292,8 +292,8 @@ foreach ($p in $tree) { $gp = Get-Process -Id $p.ProcessId -ErrorAction Silently
 ConvertTo-Json -Compress -Depth 3 -InputObject @($list)`) as { pid: number; name: string; cpu: number }[];
   return Object.fromEntries(list.map((p) => [`${p.pid}`, { name: p.name, cpu: p.cpu }]));
 }
-// Starts a CPU record. The result prints the CPU seconds of each process in the run, Git apart.
-export function cpuRecord(rootPid: number): (what: string) => void {
+// Starts a CPU record. The result prints the CPU seconds of each process in the run, Git apart, and returns their sum.
+export function cpuRecord(rootPid: number): (what: string) => number {
   const before = cpuTree(rootPid);
   return (what) => {
     const after = cpuTree(rootPid);
@@ -301,6 +301,7 @@ export function cpuRecord(rootPid: number): (what: string) => void {
     const git = rows.filter((p) => /^git/i.test(p.name));
     const app = rows.filter((p) => !/^git/i.test(p.name));
     console.log(`OBSERVATION ${TASK}: CPU ${what}: Arbareto ${app.reduce((a, p) => a + p.s, 0).toFixed(3)} s (${app.map((p) => `${p.pid} ${p.name} ${p.s.toFixed(3)}`).join("; ")}); Git apart: ${git.length === 0 ? "no Git process alive at the read (unverified)" : git.map((p) => `${p.pid} ${p.name} ${p.s.toFixed(3)}`).join("; ")}`);
+    return rows.reduce((a, p) => a + p.s, 0);
   };
 }
 

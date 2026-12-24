@@ -534,7 +534,7 @@ function bisectRefusal(response: BridgeResponse, stop: boolean, branch: string):
 function bisectDone(r: BridgeResponse, succeeded: string | null): Partial<StatusOperation> {
   if (r.state === "succeeded") return succeeded === null ? {} : { outcome: succeeded };
   if (r.state === "canceled") return { outcome: OUTCOME.canceled };
-  return isObject(r.result) && typeof r.result.outputTail === "string" ? { outcome: OUTCOME.failed, opens: true } : {};
+  return isObject(r.result) && typeof r.result.outputTail === "string" && r.result.outputTail !== "" ? { outcome: OUTCOME.failed, opens: true } : {};
 }
 
 /** Plan.md D8: the modal Stop dialog, an alert dialog as the 008 `AlertConfirm`. Cancel has the first focus. "Stop bisect" is a normal button. */

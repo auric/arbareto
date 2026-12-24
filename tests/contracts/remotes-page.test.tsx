@@ -300,6 +300,19 @@ describe("Settings view entry (FR-001)", () => {
   }
   const closed = { count: 0 };
 
+  // Control: remove the `isComposing` line of `RemoteForm`; this test must fail. The Settings view above the form also closes on Escape.
+  test("Escape that ends a text composition closes neither the remote form nor the Settings view; the next Escape closes only the form", async () => {
+    closed.count = 0;
+    await renderSettings(TARGET);
+    await click(tool("Add remote"));
+    const form = () => page().querySelector('[data-slot="remote-form"]');
+    const name = form()!.querySelector("input")!;
+    await press(name, "Escape", { isComposing: true });
+    expect({ form: form() !== null, closed: closed.count }).toEqual({ form: true, closed: 0 });
+    await press(name, "Escape");
+    expect({ form: form() !== null, closed: closed.count }).toEqual({ form: false, closed: 0 });
+  });
+
   test("Escape in the row menu closes the menu and not the Settings view", async () => {
     closed.count = 0;
     await renderSettings(TARGET);

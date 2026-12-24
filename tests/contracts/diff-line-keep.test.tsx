@@ -38,11 +38,12 @@ let beforeFrame: ((box: HTMLElement) => void) | null = null;
 /** Renders the rows near the offset `at`, as Pierre does. The rows out of the window count with their measured height, else with their estimated height. */
 function paint(host: HTMLElement, patch: string, at: number) {
   const { rows } = patchRows(patch);
-  const from = Math.max(0, Math.floor(at / ROW) - 6);
+  const measured = shownOf.get(host)?.measured ?? new Set<number>();
+  let from = 0;
+  while (from < rows.length - 1 && estimateOf(measured, from + 1) <= at - 6 * ROW) from++;
   const to = Math.min(rows.length, from + 22);
   const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
   root.replaceChildren();
-  const measured = shownOf.get(host)?.measured ?? new Set<number>();
   const shown: Shown = { rows, at: from, tops: [], height: 0, measured };
   let top = estimateOf(measured, from);
   for (let i = from; i < to; i++) {
@@ -495,7 +496,7 @@ for (const [name, open] of [["Commit view", commitSurface], ["History", historyS
   });
 
 describe("the Commit view diff without an option change (016 plan D4)", () => {
-  type Props = { path: string; whitespace?: string; extra?: number; selected?: boolean; pending?: boolean };
+  type Props = { path: string; whitespace?: string; extra?: number; selected?: boolean; pending?: boolean; hunk?: number; anchor?: { ordinal: number; patch: string } };
   async function mount() {
     const { ComparisonView } = await import("../../src/frontend/changes/ComparisonView");
     const { DiffViewContext } = await import("../../src/frontend/changes/DiffToolbar");
@@ -504,7 +505,7 @@ describe("the Commit view diff without an option change (016 plan D4)", () => {
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
     const views = new Map<string, { value: typeof DEFAULT_PREFERENCES.diffView; set(): void }>();
-    const show = async ({ path, whitespace = "all", extra = 0, selected = false, pending = false }: Props) => {
+    const show = async ({ path, whitespace = "all", extra = 0, selected = false, pending = false, hunk, anchor }: Props) => {
       if (!views.has(whitespace)) views.set(whitespace, { value: { ...DEFAULT_PREFERENCES.diffView, whitespace: whitespace as "all" }, set: () => {} });
       const answer = answerOf(whitespace === "all" ? undefined : { whitespace, context: 3, words: false }, path, extra);
       const entry = { entryId: path, category: "unstaged", path, pathBytes: b64(path), xy: ".M" };
@@ -512,7 +513,7 @@ describe("the Commit view diff without an option change (016 plan D4)", () => {
       await act(async () =>
         root.render(
           <DiffViewContext value={views.get(whitespace)!}>
-            <ComparisonView entry={entry as never} response={response as never} selectedHunk={selected ? answer.hunks[extra === 0 ? 2 : 3]!.hunkId : null} onRefresh={() => {}} />
+            <ComparisonView entry={entry as never} response={response as never} selectedHunk={selected ? answer.hunks[hunk ?? (extra === 0 ? 2 : 3)]!.hunkId : null} anchor={anchor} onRefresh={() => {}} />
           </DiffViewContext>,
         ),
       );
@@ -535,6 +536,33 @@ describe("the Commit view diff without an option change (016 plan D4)", () => {
     expect(topOf(surface, "-line 150")).toBe(60);
     await show({ path: "a.txt", whitespace: "eol", extra: 4 });
     expect(box(surface).scrollTop).toBe(0);
+    await end();
+  });
+
+  test("after an own hunk action, the view stays at the next hunk, and each hunk step then scrolls", async () => {
+    const { show, surface, end } = await mount();
+    const anchor = { ordinal: 2, patch: answerOf(undefined, "a.txt").patch };
+    await show({ path: "a.txt", selected: true });
+    await bring(surface, "-line 150", 20);
+    await show({ path: "a.txt", extra: 2, anchor });
+    // Hunk 2 of the new patch holds the added line, now the new line 53.
+    expect(topOf(surface, "+line 53")).toBeGreaterThanOrEqual(0);
+    await show({ path: "a.txt", extra: 2, anchor, selected: true, hunk: 5 });
+    expect(topOf(surface, "-line 350")).toBeGreaterThanOrEqual(0);
+    await show({ path: "a.txt", extra: 2, anchor, selected: true, hunk: 1 });
+    expect(topOf(surface, "-line 10")).toBeGreaterThanOrEqual(0);
+    await end();
+  });
+
+  test("after an own hunk action and a user scroll, the step to the anchored hunk brings it back", async () => {
+    const { show, surface, end } = await mount();
+    const anchor = { ordinal: 2, patch: answerOf(undefined, "a.txt").patch };
+    await show({ path: "a.txt", selected: true });
+    await show({ path: "a.txt", extra: 2, anchor });
+    await scroll(surface, 700);
+    expect(topOf(surface, "+line 53")).toBeNull();
+    await show({ path: "a.txt", extra: 2, anchor, selected: true, hunk: 2 });
+    expect(topOf(surface, "+line 53")).toBeGreaterThanOrEqual(0);
     await end();
   });
 

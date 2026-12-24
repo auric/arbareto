@@ -47,7 +47,7 @@ type Place = LinePlace & { written: number; end?: LinePoint };
  * Scrolls the diff to a line: the kept line of `keeper` after a mount, and the hunk `step` after a step of the hunk selection.
  * `stepOnMount`: a hunk that is selected before the diff mounts also comes into view.
  */
-function useLinePlace(patch: string, keeper: LineKeeper | undefined, step: { start: LinePoint; end: LinePoint } | null, stepOnMount: boolean) {
+function useLinePlace(patch: string, keeper: LineKeeper | undefined, step: { start: LinePoint; end: LinePoint; selected: boolean } | null, stepOnMount: boolean) {
   const latest = useRef({ patch, keeper });
   const host = useRef<HTMLElement | null>(null);
   const position = useRef<(point: LinePoint) => { top: number; height: number } | undefined>(() => undefined);
@@ -102,7 +102,7 @@ function useLinePlace(patch: string, keeper: LineKeeper | undefined, step: { sta
     if (step === null || host.current === null || (mount && (!stepOnMount || place.current))) return;
     place.current = { point: step.start, end: step.end, top: 0, written: boxOf(host.current).scrollTop };
     queueMicrotask(align);
-  }, [step === null ? null : `${step.start.side}:${step.start.lineNumber}:${patch}`]);
+  }, [step === null ? null : `${step.selected}:${step.start.side}:${step.start.lineNumber}:${patch}`]);
   return (node: HTMLElement, linePosition: typeof position.current, phase: "mount" | "update") => {
     host.current = node;
     position.current = linePosition;
@@ -156,9 +156,10 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
   const themeType = useDiffThemeType();
   const lineHeight = useDiffLine();
   const range = selected ? hunkRange(selected) : null;
-  const step = anchor ? hunkRange(anchor) : range;
+  // The anchor of an own hunk action stays set, so a later hunk step wins over it.
+  const step = range ?? (anchor ? hunkRange(anchor) : null);
   // Only an anchor scrolls a new view: the hunk selection can return with an external change, and the diff then shows its top.
-  const afterRender = useLinePlace(patch, keeper, step && { start: { lineNumber: step.start, side: step.side! }, end: { lineNumber: step.end, side: step.endSide! } }, anchor !== null);
+  const afterRender = useLinePlace(patch, keeper, step && { start: { lineNumber: step.start, side: step.side! }, end: { lineNumber: step.end, side: step.endSide! }, selected: range !== null }, anchor !== null);
   // Each hunk start carries its hunk button. The selected hunk adds its label there.
   const annotations: DiffLineAnnotation<Mark>[] =
     hunkAction === undefined

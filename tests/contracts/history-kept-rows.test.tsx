@@ -378,18 +378,28 @@ describe("the diff line of a Show diff (026 spec US3-3)", () => {
     expect([await reviewed(), used]).toEqual([1, 1]);
   });
 
-  // Control: drop the `changesId` compare of `diffLine` in `CommitChanges`, and this case turns red.
+  // Control: drop the `oid` compare of `diffLine` in `CommitChanges`, and this case turns red.
   test("another commit before the diff arrives: no hunk of its file is selected", async () => {
     await showDiff("b.txt");
     await other();
-    // The first shown file has the `fileId` of the target, so only the listing tells them apart.
-    await m.list(["y.txt", "x.txt"]);
-    expect(m.pending("readCommitFile").payload.fileId).toBe(1);
-    await answer("x.txt");
+    // The first shown file has the path of the target, so only the commit tells them apart.
+    await m.list(["b.txt"]);
+    await answer("b.txt");
     expect(await reviewed()).toBe(NO_HUNK);
   });
 
-  // Control: drop the `fileId` compare of `diffLine` in `CommitChanges`, and this case turns red.
+  // Control: also drop `diffLine` while a listing loads in `CommitChanges`, and this case turns red.
+  test("a Refresh before the diff arrives: the diff still goes to the line of the same path", async () => {
+    await showDiff("b.txt");
+    await m.refresh();
+    await m.show(fakeOid(2));
+    await m.list(["0.txt", "a.txt", "b.txt"]);
+    expect(m.pending("readCommitFile").payload.fileId).toBe(2);
+    await answer("b.txt");
+    expect(await reviewed()).toBe(1);
+  });
+
+  // Control: drop the `pathBytes` compare of `diffLine` in `CommitChanges`, and this case turns red.
   test("another file before the diff arrives: a later click on the file selects no hunk", async () => {
     await showDiff("b.txt");
     await click("c.txt");

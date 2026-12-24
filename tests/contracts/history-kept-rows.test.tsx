@@ -22,7 +22,8 @@ const { createRoot } = await import("react-dom/client");
 const { CommitChanges, HISTORY_PANES } = await import("../../src/frontend/history/CommitChanges");
 const { createHistoryView, createInspection } = await import("../../src/frontend/state/history-view");
 const { createCommitTree } = await import("../../src/frontend/state/commit-tree");
-const { revertReason } = await import("../../src/frontend/changes/revert-text");
+const { BLOCKED_TEXT } = await import("../../src/frontend/changes/HunkControls");
+const { StashDetails } = await import("../../src/frontend/stash/StashDetails");
 type Props = import("../../src/frontend/history/CommitChanges").CommitChangesProps;
 type Call = { operation: string; payload: Record<string, unknown>; resolve(response: BridgeResponse): void };
 
@@ -51,7 +52,7 @@ let seq = 0;
 /** Three files. The Workbench wiring of `ended` and `listAgain` is the same. `open` holds or refuses the next `openHistory`. */
 async function mounted() {
   const fake = createFake({ total: 10, loaded: 10 });
-  const open: { gate: Promise<void> | null; refuse: boolean } = { gate: null, refuse: false };
+  const open: { gate: Promise<void> | null; refuse: boolean; rowsFail: string | null } = { gate: null, refuse: false, rowsFail: null };
   const view = createHistoryView(
     {
       ...fake.bridge,
@@ -59,6 +60,7 @@ async function mounted() {
         await open.gate;
         return open.refuse ? ({ requestId: "r", state: "failed", code: "GIT_FAILED" } as BridgeResponse) : fake.bridge.openHistory(...args);
       },
+      readHistoryRows: async (...args) => (open.rowsFail !== null ? ({ requestId: "r", state: "failed", code: open.rowsFail } as BridgeResponse) : fake.bridge.readHistoryRows(...args)),
     },
     TARGET,
   );
@@ -85,13 +87,13 @@ async function mounted() {
   const log = (name: string) => (...args: unknown[]) => void sent.push([name, ...args]);
   const tools = { wsl: false, root: "R", block: null, quiet: false, difftool: log("difftool"), open: log("open"), save: log("save"), reveal: log("reveal"), stopTracking: log("stopTracking"), rename: async (...args: unknown[]) => (log("rename")(...args), null), onStatus } as unknown as Props["tools"];
   const reviews: Record<string, unknown>[] = [];
-  const revert: Props["revert"] = { reason: null, quiet: false, review: async (payload) => (reviews.push(payload), null), run: async () => null, onStatus };
+  const revert: Props["revert"] = { reason: null, quiet: false, review: async (payload) => (reviews.push(payload), { token: fixtureId(0x5a00 + reviews.length), plan: { commit: fakeOid(2), base: P1, parent: null, outside: false, count: 1, paths: [b64("b.txt")], fileBytes: b64("a.txt"), lines: 1, added: 0, deleted: 0, renamed: 0, unchanged: 0 } }), run: async () => null, onStatus };
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const subs: Call[] = [];
   const submodules: Props["submodules"] = { read: (source) => new Promise((resolve) => void subs.push({ operation: "readSubmoduleChange", payload: source, resolve })), cancel: () => {}, open: () => {}, reason: () => null };
-  const show = async (oid: string, diffTarget: Props["diffTarget"] = null) => {
-    await act(async () => root.render(<CommitChanges inspection={inspection} view={view} oid={oid} profile="wide" panes={HISTORY_PANES} onPanes={() => {}} onTrust={async () => true} onBlame={(request, line) => void sent.push(["blame", request.source, line])} tools={tools} revert={revert} submodules={submodules} diffTarget={diffTarget} paths={{ filterPaths: [], tree, onStatus, onPaths: log("paths") }} />));
+  const show = async (oid: string, diffTarget: Props["diffTarget"] = null, shown = true) => {
+    await act(async () => root.render(<CommitChanges inspection={inspection} view={view} oid={oid} profile="wide" panes={HISTORY_PANES} onPanes={() => {}} onTrust={async () => true} onBlame={(request, line) => void sent.push(["blame", request.source, line])} tools={tools} revert={revert} submodules={submodules} diffTarget={diffTarget} shown={shown} paths={{ filterPaths: [], tree, onStatus, onPaths: log("paths") }} />));
     await settle();
   };
   await show(fakeOid(2));
@@ -176,6 +178,74 @@ describe("a file action on a kept row", () => {
     expect(m.sent).toEqual([["difftool", { changesId, fileIds: [1, 3] }, "parent-commit"]]);
   });
 
+  test("the last review press wins while both wait", async () => {
+    await m.refresh();
+    await key(row(m, "b.txt"), "r");
+    await key(row(m, "c.txt"), "r");
+    const changesId = await m.list(["a.txt", "b.txt", "c.txt"]);
+    expect(m.reviews).toEqual([{ action: "history-revert-files", changesId, fileIds: [2] }]);
+  });
+
+  test("T on folders reveals the one of the last press", async () => {
+    await m.refresh();
+    await m.list(["docs/x.txt", "src/y.txt"]);
+    await m.refresh();
+    await key(row(m, "src"), "t");
+    await key(row(m, "docs"), "t");
+    await m.list(["docs/x.txt", "src/y.txt"]);
+    expect(m.pending("readTree").payload.reveal).toBe("docs");
+  });
+
+  test("T on a folder, on another one, and on the first one again reveals the first one", async () => {
+    await m.refresh();
+    await m.list(["docs/x.txt", "src/y.txt"]);
+    await m.refresh();
+    for (const name of ["src", "docs", "src"]) await key(row(m, name), "t");
+    await m.list(["docs/x.txt", "src/y.txt"]);
+    expect(m.pending("readTree").payload.reveal).toBe("src");
+  });
+
+  test("another view over History drops the action", async () => {
+    await m.refresh();
+    await key(row(m, "b.txt"), "F3");
+    await key(row(m, "b.txt"), "b");
+    await key(row(m, "b.txt"), "r");
+    await m.show(fakeOid(2), null, false);
+    await m.list(["a.txt", "b.txt"]);
+    await m.show(fakeOid(2));
+    expect([m.sent, m.reviews, m.statuses]).toEqual([[], [], []]);
+  });
+
+  for (const [name, code, failed] of [
+    ["a failed search for the kept commit", "DEADLINE", (state) => state.place?.state === "failed"],
+    ["a view that ended", "GIT_FAILED", (state) => state.stale !== null],
+  ] as [string, string, (state: ReturnType<Mounted["view"]["getState"]>) => boolean][]) {
+    test(`${name}: the action drops, and a later Refresh does not run it`, async () => {
+      m.open.rowsFail = code;
+      let go = () => {};
+      m.open.gate = new Promise((resolve) => (go = resolve));
+      await m.refresh();
+      await key(row(m, "b.txt"), "F3");
+      await act(async () => go());
+      await settle();
+      expect(failed(m.view.getState())).toBe(true);
+      m.open.rowsFail = null;
+      await m.refresh();
+      await m.list(["a.txt", "b.txt"]);
+      expect(m.sent).toEqual([]);
+    });
+
+    test(`${name}: a later press starts the read again`, async () => {
+      m.open.rowsFail = code;
+      await m.refresh();
+      expect(failed(m.view.getState())).toBe(true);
+      m.open.rowsFail = null;
+      await key(row(m, "b.txt"), "F3");
+      const changesId = await m.list(["a.txt", "b.txt"]);
+      expect(m.sent).toEqual([["difftool", { changesId, fileIds: [1] }, "parent-commit"]]);
+    });
+  }
+
   test("a file that the new listing does not have runs nothing and shows the refusal", async () => {
     await m.refresh();
     await key(row(m, "b.txt"), "F3");
@@ -242,6 +312,33 @@ describe("a file action on a kept row", () => {
     expect(m.sent).toEqual([["rename", { changesId, fileId: 2 }, "b.txt", "b.txt"]]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
+
+  for (const [name, cancel] of [
+    ["Cancel", async () => act(async () => button("Cancel").click())],
+    ["Escape", async () => key(document.querySelector('[role="dialog"] input')!, "Escape")],
+  ] as const)
+    test(`${name} closes the Rename dialog during the wait, and nothing runs`, async () => {
+      await key(row(m, "b.txt"), "F2");
+      await m.refresh();
+      await act(async () => button("Rename").click());
+      await cancel();
+      await settle();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await m.list(["a.txt", "b.txt"]);
+      expect(m.sent).toEqual([]);
+    });
+
+  test("a failed listing keeps the Rename dialog open with the text of the read", async () => {
+    await key(row(m, "b.txt"), "F2");
+    await m.refresh();
+    await act(async () => button("Rename").click());
+    await act(async () => m.pending("readCommitChanges").resolve({ requestId: "r", state: "failed", code: "GIT_FAILED" } as BridgeResponse));
+    await settle();
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe("Arbareto cannot read the changed files: GIT_FAILED.");
+    await act(async () => button("Cancel").click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(m.sent).toEqual([]);
+  });
 });
 
 describe("other uses of the ended listing", () => {
@@ -297,13 +394,38 @@ describe("an action of the kept diff", () => {
     expect(m.statuses).toEqual([]);
   });
 
+  test("lines pressed after a file action win, and the file action does not run", async () => {
+    await m.refresh();
+    await pickLines();
+    await key(row(m, "b.txt"), "r");
+    await key(body(m), "s");
+    await m.list(["a.txt", "b.txt"]);
+    await m.diff("a.txt");
+    expect(m.reviews.map((r) => r.action)).toEqual(["history-cherry-pick-lines"]);
+  });
+
+  test("an open confirmation is never replaced, from the diff or from the list", async () => {
+    await m.refresh();
+    await pickLines();
+    await m.list(["a.txt", "b.txt"]);
+    await key(row(m, "b.txt"), "r");
+    const dialog = () => document.querySelector('[role="alertdialog"]')!.textContent;
+    const first = dialog();
+    await key(body(m), "s");
+    await m.diff("a.txt");
+    await key(body(m), "s");
+    await key(row(m, "a.txt"), "r");
+    expect(m.reviews).toHaveLength(1);
+    expect(dialog()).toBe(first);
+  });
+
   test("another blob in the new diff refuses the lines", async () => {
     await m.refresh();
     await pickLines();
     await key(body(m), "r");
     await m.list(["a.txt"]);
     await m.diff("a.txt", "3333333");
-    expect([m.reviews, m.statuses]).toEqual([[], [revertReason("stale", "a.txt", true)!]]);
+    expect([m.reviews, m.statuses]).toEqual([[], [BLOCKED_TEXT.stale]]);
   });
 
   test("a file that is gone refuses the lines", async () => {
@@ -323,5 +445,65 @@ describe("an action of the kept diff", () => {
     await act(async () => row(m, "b.txt").click());
     await m.diff("b.txt");
     expect([m.reviews, m.statuses]).toEqual([[], []]);
+  });
+});
+
+describe("Stash details", () => {
+  const person = { name: "A", email: "a@example.invalid", nameTruncated: false };
+  const entry = { position: 0, selector: "stash@{0}", oid: fakeOid(5), parents: [P1, fakeOid(6)], message: "m", author: person, time: 1_700_000_000 } as unknown as Parameters<typeof StashDetails>[0]["entry"];
+  /** The working part and the staged part each list `a.txt`. A second `working` view ID is a refresh. */
+  async function stash() {
+    const calls: Call[] = [];
+    const call = (operation: string) => (_target: unknown, payload: Record<string, unknown>) => new Promise<BridgeResponse>((resolve) => void calls.push({ operation, payload, resolve }));
+    const bridge = { readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), cancel: async () => succeeded({}) } as unknown as Parameters<typeof createInspection>[0];
+    const inspections = { working: createInspection(bridge, TARGET), staged: createInspection(bridge, TARGET), untracked: createInspection(bridge, TARGET) };
+    const blames: unknown[] = [];
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    unmounts.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    });
+    const show = async (working: number, shown = true) => {
+      await act(async () => root.render(<StashDetails entry={entry} views={{ working: fixtureId(working), staged: fixtureId(0x902), untracked: null } as never} inspections={inspections} profile="wide" panes={HISTORY_PANES} onPanes={() => {}} onTrust={async () => true} onCommit={() => {}} onBlame={(request) => void blames.push(request.source)} shown={shown} />));
+      await settle();
+    };
+    const answered = new Set<Call>();
+    const serve = async () => {
+      for (let round = 0; round < 3; round++) {
+        for (const c of calls.filter((c) => !answered.has(c))) {
+          answered.add(c);
+          const { payload } = c;
+          await act(async () => c.resolve(succeeded(c.operation === "readCommitChanges" ? { changesId: fixtureId(0x9100 + ++seq), viewId: payload.viewId, oid: payload.oid, parents: [P1], base: { kind: "parent", index: 0, oid: P1 }, files: [{ fileId: 0, status: "modified", pathBytes: b64("a.txt"), kind: "file" }], completeness: { state: "complete" } } : { ...payload, patchId: fixtureId(0x9500 + ++seq), facts: {}, binary: false, patch: b64(patchOf("a.txt")), completeness: { state: "complete" } })));
+        }
+        await settle();
+      }
+    };
+    await show(0x901);
+    await serve();
+    await show(0x903);
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Blame")!.click());
+    expect(blames).toEqual([]);
+    return { host, blames, show, serve };
+  }
+
+  test("a waiting Blame runs once on its part", async () => {
+    const s = await stash();
+    await s.serve();
+    expect(s.blames).toHaveLength(1);
+  });
+
+  test("a waiting Blame never runs on another part that takes the diff", async () => {
+    const s = await stash();
+    await act(async () => s.host.querySelectorAll<HTMLElement>('[role="treeitem"]')[0]!.focus());
+    await s.serve();
+    expect(s.blames).toEqual([]);
+  });
+
+  test("another view over the stash drops a waiting Blame", async () => {
+    const s = await stash();
+    await s.show(0x903, false);
+    await s.serve();
+    expect(s.blames).toEqual([]);
   });
 });

@@ -29,9 +29,10 @@ import { markIds } from "../changes/file-tree";
 import { changeRows, decodePatch, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
-import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS, REVERT_UNAVAILABLE, revertReason } from "../changes/revert-text";
+import { BLOCKED_TEXT } from "../changes/HunkControls";
+import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS, REVERT_UNAVAILABLE } from "../changes/revert-text";
 import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
-import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
+import type { BlameRequest, ChangesRead, HistoryView, Inspection } from "../state/history-view";
 import { HISTORY_FILTER_PATH_BYTES, HISTORY_FILTER_PATHS, REPO_PATH_BYTES } from "../../contracts/limits";
 import { repoPathRefusal } from "../../contracts/repo-path";
 import { bytesOf, strictText, type CommitTree } from "../state/commit-tree";
@@ -249,6 +250,8 @@ export type CommitChangesProps = {
   paths?: PathTools;
   /** Feature 026 spec FR-002: "Find in files…" in the row menu opens the search view for this commit. */
   onFindInFiles?(): void;
+  /** False while another view covers History, which stays mounted. A waiting action then drops. */
+  shown?: boolean;
   /** Feature 026 plan.md D5: Show diff of a search match. A new `seq` selects the file of `pathBytes`. Without that file in the listing, `onAbsent` runs with the listing completeness. */
   diffTarget?: DiffTarget | null;
 };
@@ -341,6 +344,8 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   if (confirm !== null && confirm.changesId !== result?.changesId) setConfirm(null);
   const reviewing = useRef(false);
+  // The last review press that waits for a new listing, in the list or in the diff.
+  const heldReview = useRef<object | null>(null);
   const listRef = useRef<HTMLElement>(null);
   // The diff sets it while it shows: the blame line of `CommitDiff`.
   const readingLine = useRef<(() => number) | null>(null);
@@ -363,7 +368,7 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   const submoduleRead = useSubmoduleChange(submodules, source, null);
   // As `selectFile`: an UNKNOWN_TARGET of the ended listing is no result. The new listing reads again.
   const change = ended && submoduleRead !== null && submoduleRead !== "pending" && submoduleRead.code === "UNKNOWN_TARGET" ? "pending" : submoduleRead;
-  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, listRef, readingLine, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules, viewId, ended, failed };
+  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, heldReview, listRef, readingLine, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules, viewId, ended, failed };
 }
 export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
 
@@ -372,23 +377,28 @@ const entryNow = (listing: Listing, pathBytes: string): Entry | undefined => {
   const now = listing.byPath.get(pathBytes);
   return now?.pathBytes === pathBytes ? now : undefined;
 };
+type FailedRead = Extract<ChangesRead, { state: "failed" }>;
+const readFailureText = (read: FailedRead) => (read.trust ? READS_TRUST_TEXT : read.remedy?.text ?? failureText("The changed files", read.code));
 /** A limited listing does not prove that the commit leaves the file unchanged. */
 const goneText = (result: Changes) => (result.completeness.state === "limited" ? limitText(result.completeness.shown) : TARGET_TEXT.notChanged);
 /**
  * 002 FR-008: the listing ID of a kept row is void. An action on that row waits here for the new listing. It then runs once on the entries with the same path bytes.
  * `api` gives the functions of the last render. Another commit, parent, or repository shows no kept rows, so the action drops. It also drops after a failed read. The text of that read shows.
+ * `drop` gets the text of a failed listing read, else null. Only the last press of a `review` action runs, because one confirmation shows at a time.
  * The returned function answers true when the action waits.
  */
 function useHeld<A>(model: CommitChangesModel, api: A, onStatus: ((text: string) => void) | undefined, waits = model.ended) {
-  const { inspection, result, listing, failed } = model;
-  const held = useRef(new Map<string, { oid: string; paths: string[]; run(api: A, entries: Entry[]): void; drop?(): void }>());
+  const { inspection, read, result, listing, failed, heldReview } = model;
+  const held = useRef(new Map<string, { oid: string; paths: string[]; review: boolean; run(api: A, entries: Entry[]): void; drop?(api: A, text: string | null): void }>());
   useEffect(() => {
     if (held.current.size === 0 || (result !== null && !failed && waits)) return;
     const actions = [...held.current.values()];
     held.current.clear();
-    for (const { oid, paths, run, drop } of actions) {
+    for (const action of actions) {
+      const { oid, paths, review, run, drop } = action;
+      if (review && heldReview.current !== action) continue;
       if (result === null || failed || result.oid !== oid) {
-        drop?.();
+        drop?.(api, read?.state === "failed" ? readFailureText(read) : null);
         continue;
       }
       const entries = paths.flatMap((path) => entryNow(listing, path) ?? []);
@@ -396,20 +406,24 @@ function useHeld<A>(model: CommitChangesModel, api: A, onStatus: ((text: string)
       else onStatus?.(goneText(result));
     }
   });
-  return (name: string, entries: readonly Entry[], run: (api: A, entries: Entry[]) => void, { wait = inspection.listingEnded(), drop }: { wait?: boolean; drop?(): void } = {}): boolean => {
+  return (name: string, entries: readonly Entry[], run: (api: A, entries: Entry[]) => void, { wait = inspection.listingEnded(), review = false, drop }: { wait?: boolean; review?: boolean; drop?(api: A, text: string | null): void } = {}): boolean => {
     if (!wait || result === null) return false;
     const paths = entries.map((e) => e.pathBytes);
+    const action = { oid: result.oid, paths, review, run, drop };
     const key = [name, ...paths].join("\n");
-    // A second press during the wait adds nothing.
-    if (!held.current.has(key)) held.current.set(key, { oid: result.oid, paths, run, drop });
+    // A second press during the wait replaces the first one. A deleted key goes to the end, so the actions run in the order of the last presses.
+    held.current.delete(key);
+    held.current.set(key, action);
+    if (review) heldReview.current = action;
     inspection.listAgain();
     return true;
   };
 }
 
 /** The Changed files and diff regions of the selected commit (spec FR-005). Wide and narrow: side by side with a splitter. Constrained: the list above the diff. */
-export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths, onFindInFiles, diffTarget = null }: CommitChangesProps) {
-  const model = useCommitChanges(inspection, view, oid, submodules, paths?.filterPaths);
+export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths, onFindInFiles, diffTarget = null, shown = true }: CommitChangesProps) {
+  const listed = useCommitChanges(inspection, view, oid, submodules, paths?.filterPaths);
+  const model = shown ? listed : { ...listed, failed: true };
   const [diffLine, setDiffLine] = useState<DiffLine | null>(null);
   const targetSeq = useRef(0);
   useEffect(() => {
@@ -487,7 +501,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   const keys = collapsed.id === folderId ? collapsed.keys : EMPTY;
   const keep = query === "" ? undefined : (_: Entry, path: string) => matches(path, query);
   const rows = useMemo(() => commitRows(sorted, layout, keys, keep, order), [sorted, layout, keys, query, order]);
-  const [renaming, setRenaming] = useState<{ entry: Entry; anchor: HTMLElement } | null>(null);
+  const [renaming, setRenaming] = useState<{ entry: Entry; anchor: HTMLElement; waiting: boolean } | null>(null);
   // The final focus of a closing row menu: an element, `false` for a dialog that takes the focus, or null for the anchor.
   const focusAfter = useRef<HTMLElement | false | null>(null);
   const marks = marked !== null && marked.changesId === result?.changesId ? marked : null;
@@ -519,7 +533,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   const targetSet = (entry: Entry): Entry[] => (marks !== null && marks.ids.size > 1 && marks.ids.has(entry.fileId) ? sorted.filter((e) => marks.ids.has(e.fileId)) : [entry]);
   const setOf = (row: ChangeRow): Entry[] => (row.kind === "file" ? targetSet(row.entry) : []);
   // A new listing clears the marks, so a waiting action keeps its own set.
-  const hold = useHeld(model, { startFile, runTool, onPathTool, renameTo }, (tools ?? revert ?? paths)?.onStatus);
+  const hold = useHeld(model, { startFile, runTool, onPathTool, renameTo, renaming }, (tools ?? revert ?? paths)?.onStatus);
   const rowNow = (row: ChangeRow, entries: Entry[]): ChangeRow => (row.kind === "file" ? { ...row, entry: entries.find((e) => e.pathBytes === row.entry.pathBytes)! } : row);
   /** Plan D12 unavailable states. The renderer refuses submodule, link, and type rows from the listing (plan D7). */
   function fileReason(action: FileAction, row: ChangeRow, set = setOf(row)): string | null {
@@ -532,10 +546,11 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     return set.length > 1 ? blockedBy(textOf(first.pathBytes), rowLimit(first)!) : LIMITATION_TEXT[rowLimit(first)!];
   }
   async function startFile(action: FileAction, row: ChangeRow, anchor: HTMLElement, set = setOf(row)): Promise<void> {
-    if (revert === undefined || result === null || reviewing.current) return;
+    if (revert === undefined || result === null || reviewing.current || model.confirm !== null) return;
     const why = fileReason(action, row, set);
     if (why !== null) return void (why === revert.reason && revert.quiet ? undefined : revert.onStatus(why));
-    if (row.kind !== "file" || hold(action, set, (now, entries) => void now.startFile(action, rowNow(row, entries), anchor, entries))) return;
+    if (row.kind !== "file" || hold(action, set, (now, entries) => void now.startFile(action, rowNow(row, entries), anchor, entries), { review: true })) return;
+    model.heldReview.current = null;
     const fileIds = set.map((e) => e.fileId);
     const label = actionName(fileItem(action, set.length));
     const only = set.length === 1 ? set[0]! : null;
@@ -646,16 +661,33 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
         return;
       case "rename":
         focusAfter.current = false;
-        return setRenaming({ entry, anchor });
+        return setRenaming({ entry, anchor, waiting: false });
       case "stop-tracking":
         return tools.stopTracking(source, textOf(entry.pathBytes));
     }
   }
-  /** The dialog can outlive its listing, so the send finds the file again. A dropped send closes the dialog. */
+  /** The dialog can outlive its listing, so the send finds the file again. Null closes the dialog, and a canceled wait answers nothing. */
   function renameTo(entry: Entry, to: string): Promise<string | null> {
     return new Promise((resolve) => {
-      if (tools === undefined || result === null) return resolve(null);
-      if (hold("rename", [], (now) => resolve(now.renameTo(entry, to)), { drop: () => resolve(null) })) return;
+      if (tools === undefined || result === null) return resolve(read?.state === "failed" ? readFailureText(read) : null);
+      const setWaiting = (waiting: boolean) => setRenaming((r) => r && { ...r, waiting });
+      const waits = hold(
+        "rename",
+        [],
+        (now) => {
+          if (now.renaming?.waiting !== true) return;
+          setWaiting(false);
+          resolve(now.renameTo(entry, to));
+        },
+        {
+          drop: (now, text) => {
+            if (now.renaming?.waiting !== true) return;
+            setWaiting(false);
+            resolve(text);
+          },
+        },
+      );
+      if (waits) return setWaiting(true);
       const now = entryNow(listing, entry.pathBytes);
       resolve(now === undefined ? goneText(result) : tools.rename({ changesId: result.changesId, fileId: now.fileId }, textOf(now.pathBytes), to));
     });
@@ -763,7 +795,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     const plan = pathPlan(tool, row);
     if ("reason" in plan) return paths.onStatus(plan.reason);
     if ("reveal" in plan) {
-      if (hold(tool, row.kind === "file" ? [row.entry] : [], (now, entries) => now.onPathTool(tool, rowNow(row, entries)))) return;
+      if (hold(`${tool}\n${row.key}`, row.kind === "file" ? [row.entry] : [], (now, entries) => now.onPathTool(tool, rowNow(row, entries)))) return;
       paths.tree.setTab("tree");
       return void paths.tree.open(result.viewId, result.oid, plan.reveal, { focus: true });
     }
@@ -895,9 +927,10 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       {menu === null || menuRow === null ? null : (
         <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => focusAfter.current ?? menu.anchor} width={ROW_MENU_WIDTH} />
       )}
-      {renaming === null || tools === undefined || result === null ? null : (
+      {renaming === null || tools === undefined || (result === null && read?.state !== "failed") ? null : (
         <RenameDialog
           from={textOf(renaming.entry.pathBytes)}
+          waiting={renaming.waiting}
           finalFocus={() => (renaming.anchor.isConnected ? renaming.anchor : null)}
           onCancel={() => setRenaming(null)}
           onRename={async (to) => {
@@ -941,13 +974,14 @@ export function ChangesDiff({ model, onBlame, revert, tools, line = null }: Chan
   function linesAgain(action: LinesAction, request: Parameters<LineActions["start"]>[1], entry: Entry, patch: string | null): void {
     if (revert === undefined || selected?.fileId !== entry.fileId || file?.state !== "loaded") return;
     if (revert.reason !== null) return revert.quiet ? undefined : revert.onStatus(revert.reason);
-    if (file.result.patch !== patch) return revert.onStatus(revertReason("stale", textOf(entry.pathBytes), request.lines !== null)!);
+    if (file.result.patch !== patch) return revert.onStatus(BLOCKED_TEXT.stale);
     void startLines(action, request);
   }
   async function startLines(action: LinesAction, request: { hunk: number; lines: number[] | null; opener: HTMLElement; clear(): void }) {
-    if (revert === undefined || result === null || selected === null || shown?.state !== "loaded" || reviewing.current) return;
+    if (revert === undefined || result === null || selected === null || shown?.state !== "loaded" || reviewing.current || model.confirm !== null) return;
     const { patch } = shown.result;
-    if (hold(action, [selected], (now, [e]) => now.linesAgain(action, request, e!, patch), { wait: model.inspection.listingEnded() || file?.state === "loading" })) return;
+    if (hold(action, [selected], (now, [e]) => now.linesAgain(action, request, e!, patch), { wait: model.inspection.listingEnded() || file?.state === "loading", review: true })) return;
+    model.heldReview.current = null;
     const label = actionName(hunkItem(action, request.lines === null ? null : request.lines.length));
     const changesId = result.changesId;
     const payload: HistoryReviewPayload = { action, changesId, fileId: selected.fileId, patchId: shown.result.patchId, hunk: request.hunk, ...(request.lines === null ? {} : { lines: request.lines }) };
@@ -1028,7 +1062,7 @@ function ListNotes({ read, result, root, onTrust }: { read: ReturnType<Inspectio
           </Button>
         </div>
       );
-    return <p className="shrink-0 p-2">{read.remedy?.text ?? failureText("The changed files", read.code)}</p>;
+    return <p className="shrink-0 p-2">{readFailureText(read)}</p>;
   }
   const r = result!;
   if (r.base.kind === "shallow") return <Note warning>{SHALLOW_TEXT}</Note>;

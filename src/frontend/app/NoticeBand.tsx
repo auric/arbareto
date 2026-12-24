@@ -140,7 +140,7 @@ export function pushNoticeText(notice: PushNotice): string {
 export const connectNoticeText = (name: string) => `${name} did not complete with PuTTY (plink).`;
 
 // Feature 002 spec FR-005, from the approved mockup canvas of plan.md D6.
-const REFS_CHANGED = "References changed. History still shows the references from when it opened.";
+export const REFS_CHANGED = "References changed. History still shows the references from when it opened.";
 
 /**
  * The notice band: the blocking row, the submodule row, the push-rejected row, the pull mode row, the connect row, the conflict row, then the recovery row.

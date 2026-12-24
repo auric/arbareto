@@ -8,7 +8,7 @@ import { UNCHECKED } from "../../src/frontend/sync/conflict-texts";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, hoverTooltip, itemLabel, keyboardFocus, mountWorkbench, oid, press, refList, settings, settle, sizeSwitcherList, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, hoverTooltip, itemLabel, keyboardFocus, mountWorkbench, oid, press, refList, settings, settle, sizeSwitcherList, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 import { fixtureId } from "./bridge-contract";
 import { tagWorld } from "./tag-fake";
 
@@ -677,10 +677,6 @@ describe("virtual branch list (FR-086, SC-007, T100)", () => {
     }
   }, 30_000);
 });
-
-function buttons(label: string) {
-  return [...document.querySelectorAll<HTMLElement>("button")].filter((b) => (b.getAttribute("aria-label") ?? text(b)) === label);
-}
 
 describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
   test("a local branch menu holds the FR-014 items in order, each named by its label only, with its key", async () => {
@@ -1518,4 +1514,128 @@ describe("dock exclusivity (017 onPanel, 018 openCommandLog, 004 and 025 onDock)
     await worktree();
     expect(docked()).toEqual(["Add worktree"]);
   });
+});
+
+// Feature 010 spec FR-014. Each case compares by `===`, because a failing DOM `toBe` prints the whole tree.
+describe("the focus after a popover or panel of a History branch label returns to the list", () => {
+  const list = () => document.querySelector<HTMLElement>("[data-history-list]")!;
+  const onList = () => document.activeElement === list();
+  const chip = (name: string) => [...list().querySelectorAll<HTMLElement>(".chip[data-kind]")].find((c) => text(c.querySelector("[data-chip-name]")!) === name)!;
+  const refusal = { requestId: fixtureId(0x5ff), state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "name-exists", ref: "refs/heads/login-form" } };
+  const upstreamPlan = { branch: "refs/heads/login-form", upstream: "", remote: null, merge: null, remoteMissing: false, chosen: null };
+
+  /** The labels `login-form`, `main`, and `origin/login-page` are on row 0. */
+  async function mountLabels(review?: Parameters<typeof branchWorld>[0]) {
+    const world = branchWorld(review, { remoteLabels: true });
+    for (const b of world.branches) b.objectId = oid(1);
+    for (const r of world.remotes) r.objectId = oid(1);
+    const double = await mountWorkbench(workbench, world);
+    return { world, double };
+  }
+  // Base UI alone returns the focus to the control that had it before. The filter field has it here, so only the rule gives the list.
+  const focusElsewhere = () => act(async () => document.querySelector<HTMLInputElement>('[data-section="historyList"] input')!.focus());
+  async function open(name: string, item: string) {
+    await focusElsewhere();
+    await contextMenu(chip(name));
+    await click(openMenuItems().find((i) => itemLabel(i) === item)!);
+  }
+
+  for (const [name, item, confirm, fill, action] of [
+    ["login-form", "Create branch here…", "Create", 'input[aria-label="Branch name"]', "create-branch"],
+    ["login-form", "Rename…", "Rename", 'input[aria-label="New name"]', "rename-branch"],
+    ["origin/login-page", "Switch", "Create and switch", null, "switch"],
+  ] as const) {
+    const submit = async () => {
+      if (fill !== null) await type(document.querySelector<HTMLInputElement>(fill)!, "topic");
+      await click(button(confirm));
+    };
+    test(`${item} of ${name}: Escape, Cancel, a refusal then Cancel, and success`, async () => {
+      let refuse = true;
+      const { double } = await mountLabels((p) => (refuse ? refusal : reviewed(action, p.action === "switch" ? switchPlan({ target: p.target, choice: p.choice }) : { name: "topic", start: oid(1), switchTo: true })));
+      const ended: Record<string, boolean> = {};
+      await open(name, item);
+      await press(document.activeElement!, "Escape");
+      ended.escape = popup() === null && onList();
+      await open(name, item);
+      await click(button("Cancel"));
+      ended.cancel = popup() === null && onList();
+      await open(name, item);
+      await submit();
+      expect(popup()!.querySelector('[role="alert"]')).not.toBeNull();
+      await click(button("Cancel"));
+      ended.refusal = popup() === null && onList();
+      refuse = false;
+      await open(name, item);
+      await submit();
+      expect(double.count("runWorkbench")).toBe(1);
+      ended.success = popup() === null && onList();
+      expect(ended).toEqual({ escape: true, cancel: true, refusal: true, success: true });
+    }, 30_000);
+  }
+
+  test("the switch confirmation that follows the Switch popover of a remote-tracking label: Escape, Cancel, and success", async () => {
+    const { double } = await mountLabels((p) => reviewed("switch", switchPlan({ target: p.target, choice: p.choice, trackedChanges: 2 })));
+    const ended: Record<string, boolean> = {};
+    for (const [way, close] of [
+      ["escape", () => press(document.activeElement!, "Escape")],
+      ["cancel", () => click(button("Cancel"))],
+      ["success", () => click(button("Switch"))],
+    ] as const) {
+      await open("origin/login-page", "Switch");
+      await click(button("Create and switch"));
+      expect(text(popup()!)).toContain("Switch to login-page?");
+      expect(popup()!.contains(document.activeElement)).toBe(true);
+      await close();
+      ended[way] = popup() === null && onList();
+    }
+    expect(double.count("runWorkbench")).toBe(1);
+    expect(ended).toEqual({ escape: true, cancel: true, success: true });
+  }, 30_000);
+
+  for (const [name, item, cancel] of [
+    ["login-form", "Merge into current branch (main)…", "Cancel"],
+    ["login-form", "Rebase current branch (main) onto login-form…", "Cancel"],
+    ["login-form", "Set upstream…", "Cancel"],
+    ["login-form", "Delete branches merged into login-form…", "Close"],
+    ["login-form", "Add worktree for this branch…", "Cancel"],
+  ] as const)
+    test(`${item}: Escape and ${cancel}, also after a refused review`, async () => {
+      const { double } = await mountLabels(() => refusal);
+      const ended: boolean[] = [];
+      for (const close of [(foot: Element) => press(foot, "Escape"), click]) {
+        expect(buttons(cancel)).toHaveLength(0);
+        await open(name, item);
+        expect(document.activeElement === document.body).toBe(false);
+        await close(button(cancel));
+        ended.push(buttons(cancel).length === 0 && onList());
+      }
+      expect(double.count("runWorkbench")).toBe(0);
+      expect(ended).toEqual([true, true]);
+    }, 30_000);
+
+  test("Set upstream…: success closes the panel after the list lost the label", async () => {
+    const { world } = await mountLabels((p) => succeeded({ action: "set-upstream", plan: upstreamPlan, ...(p.upstream === null ? {} : { workbenchToken: TOKEN }) }));
+    world.answers.runWorkbench = () => {
+      world.branches = world.branches.filter((b) => b.name !== "login-form");
+      return succeeded({ action: "set-upstream", branch: "refs/heads/login-form", upstream: "refs/remotes/origin/login-page" });
+    };
+    await open("login-form", "Set upstream…");
+    await click(button("Set upstream (Ctrl+Enter)"));
+    await settle();
+    expect(document.querySelector('[data-slot="upstream-panel"]')).toBeNull();
+    expect(onList()).toBe(true);
+  });
+
+  for (const name of ["main", "login-form"])
+    test(`Show only this branch's history on ${name} keeps the focus on the list when the reload removes the label`, async () => {
+      const { double } = await mountLabels();
+      const opened = double.count("openHistory");
+      const label = chip(name);
+      await focusElsewhere();
+      await contextMenu(label);
+      await click(openMenuItems().find((i) => itemLabel(i) === "Show only this branch's history")!);
+      expect(double.count("openHistory")).toBeGreaterThan(opened);
+      expect(label.isConnected).toBe(false);
+      expect(onList()).toBe(true);
+    });
 });

@@ -280,6 +280,7 @@
     "tests/contracts/sync-settings.test.tsx",
     "tests/contracts/sync-toolbar.test.tsx",
     "tests/contracts/tag-delete.test.tsx",
+    "tests/contracts/tag-label-menu.test.tsx",
     "tests/contracts/tag-menu.test.tsx",
     "tests/contracts/tag-name.test.ts",
     "tests/contracts/tag-push.test.tsx",

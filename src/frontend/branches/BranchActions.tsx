@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNod
 import type { WorkspaceSnapshot } from "../../contracts/envelope";
 import { unknownReadText, useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
-import { ActionMenu, type ActionItem } from "../components/action-menu";
+import { ActionMenu, backTo, focusOf, type ActionItem } from "../components/action-menu";
 import { ConfirmPopover } from "../components/confirm-popover";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
@@ -125,7 +125,7 @@ export function useBranchActions(options: BranchActionsOptions) {
   const snapshot = () => workbench.getState().branches;
   const branches = useSyncExternalStore(workbench.subscribe, snapshot, snapshot);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
-  const [menu, setMenu] = useState<{ ref: string; entry: BranchEntry; anchor: Element; byKey: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ ref: string; entry: BranchEntry; anchor: Element; back: ReturnType<typeof backTo>; byKey: boolean } | null>(null);
   // Feature 017 plan.md D5 and D6: the docked Upstream or Merged branches panel. `opened` remounts the panel, so each open starts cleared.
   const [panel, setPanel] = useState<{ kind: "upstream" | "merged"; entry: BranchEntry; opener: Element | null; opened: number } | null>(null);
   const busy = useRef(false);
@@ -142,7 +142,7 @@ export function useBranchActions(options: BranchActionsOptions) {
   }, [workbench, repositoryId, refsDigest]);
   const openMenu = (entry: BranchEntry, anchor: Element, byKey = false) => {
     handoff.current = false;
-    setMenu({ ref: entry.ref, entry, anchor, byKey });
+    setMenu({ ref: entry.ref, entry, anchor, back: backTo(anchor), byKey });
     workbench.readBranches();
     if (entry.kind === "local" && !entry.invalidUtf8) pullRequests?.check(entry.name);
   };
@@ -436,9 +436,10 @@ export function useBranchActions(options: BranchActionsOptions) {
   function act(entry: BranchEntry, action: ScopedAction | "push" | "addWorktree", anchor: Element | null) {
     const reason = reasons(entry)[action];
     if (reason !== null) return onNotice(reason);
+    const opener = anchor === null ? null : focusOf(anchor);
     if (action === "switch") startSwitch(entry, anchor, false);
-    else if (action === "merge") onMerge?.(entry, anchor);
-    else if (action === "rebase") onRebase?.(entry, anchor);
+    else if (action === "merge") onMerge?.(entry, opener);
+    else if (action === "rebase") onRebase?.(entry, opener);
     else if (action === "createBranch") startCreate(entry.oid, anchor);
     else if (action === "rename" && entry.kind === "local") setOverlay({ kind: "rename", anchor, entry, name: entry.name, error: null });
     else if (action === "delete" && entry.kind === "local") startDelete(entry);
@@ -447,14 +448,14 @@ export function useBranchActions(options: BranchActionsOptions) {
     else if (action === "addWorktree") {
       const { selection } = addWorktreeOf(entry);
       if (selection !== undefined) setPanel(null);
-      if (selection !== undefined) onAddWorktree?.(selection, anchor);
+      if (selection !== undefined) onAddWorktree?.(selection, opener);
     }
   }
 
-  function openPanel(kind: "upstream" | "merged", entry: BranchEntry, opener: Element | null) {
+  function openPanel(kind: "upstream" | "merged", entry: BranchEntry, anchor: Element | null) {
     if (blockedReason !== null) return onNotice(blockedReason);
     onPanel?.();
-    setPanel((p) => ({ kind, entry, opener, opened: (p?.opened ?? 0) + 1 }));
+    setPanel((p) => ({ kind, entry, opener: anchor === null ? null : focusOf(anchor), opened: (p?.opened ?? 0) + 1 }));
   }
 
   const panelProps =
@@ -492,7 +493,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       danger,
       onSelect: () => {
         // Base UI returns the menu focus after the new panel or popover took it, so these items keep the focus where they put it.
-        handoff.current = r[action] === null && (action === "merge" || action === "rebase" || action === "createBranch" || action === "addWorktree" || action === "rename" || (action === "switch" && entry.kind === "remote"));
+        handoff.current = r[action] === null && (action === "merge" || action === "rebase" || action === "createBranch" || action === "rename" || (action === "switch" && entry.kind === "remote"));
         setMenu(null);
         act(entry, action, menu?.anchor ?? null);
       },
@@ -537,7 +538,7 @@ export function useBranchActions(options: BranchActionsOptions) {
   const overlays = (
     <>
       {menu === null ? null : (
-        <BranchMenu label={T.menu(menu.entry.name)} groups={(copy) => menuGroups(entryOf(menu.ref) ?? menu.entry, copy)} anchor={menu.anchor} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />
+        <BranchMenu label={T.menu(menu.entry.name)} groups={(copy) => menuGroups(entryOf(menu.ref) ?? menu.entry, copy)} anchor={menu.anchor} back={menu.back} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />
       )}
       {overlay?.kind === "switch" ? <SwitchConfirm overlay={overlay} unborn={head?.state === "unborn"} onChange={setOverlay} onConfirm={() => confirmSwitch(overlay)} onCancel={() => setOverlay(null)} /> : null}
       {overlay?.kind === "remote" ? (
@@ -548,6 +549,7 @@ export function useBranchActions(options: BranchActionsOptions) {
           confirmLabel={overlay.mode === "track" ? T.createSwitch : T.switch}
           onConfirm={overlay.mode === "track" && overlay.name === "" ? undefined : () => confirmRemote(overlay)}
           onCancel={() => setOverlay(null)}
+          finalFocus={backTo(overlay.anchor)}
         >
           <fieldset className="flex flex-col gap-2">
             <legend className="sr-only">{T.switchTitle(overlay.entry.name)}</legend>
@@ -589,7 +591,7 @@ export function useBranchActions(options: BranchActionsOptions) {
           title={overlay.kind === "create" ? T.createTitle(overlay.start) : T.renameTitle(overlay.entry.name)}
           confirmLabel={overlay.kind === "create" ? T.create : T.renameButton}
           initialFocus={field}
-          finalFocus={overlay.kind === "create" && overlay.commit ? listFocus(overlay.anchor) : undefined}
+          finalFocus={backTo(overlay.anchor)}
           onConfirm={overlay.name === "" ? undefined : () => confirmName(overlay)}
           onCancel={() => setOverlay(null)}
         >
@@ -624,7 +626,7 @@ export function useBranchActions(options: BranchActionsOptions) {
           name={overlay.name}
           plan={overlay.plan}
           button={T.create}
-          finalFocus={overlay.commit ? listFocus(overlay.anchor) : () => (overlay.anchor as HTMLElement | null) ?? true}
+          finalFocus={backTo(overlay.anchor)}
           onConfirm={() => {
             setOverlay(null);
             void once(() => run(overlay.token, "create-branch", overlay.name));
@@ -707,9 +709,9 @@ export function useBranchActions(options: BranchActionsOptions) {
 }
 
 /** The menu reads the copy helper inside the `CopyFailed` provider of the window. */
-function BranchMenu({ label, groups, anchor, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionItem[][]; anchor: Element; byKey: boolean; handoff: RefObject<boolean>; onClose(): void }) {
+function BranchMenu({ label, groups, anchor, back, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionItem[][]; anchor: Element; back: ReturnType<typeof backTo>; byKey: boolean; handoff: RefObject<boolean>; onClose(): void }) {
   const copy = useCopy();
-  return <ActionMenu label={label} groups={groups(copy)} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : (anchor as HTMLElement))} onOpenChange={(next) => void (next || onClose())} />;
+  return <ActionMenu label={label} groups={groups(copy)} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : back())} onOpenChange={(next) => void (next || onClose())} />;
 }
 
 function outcomeText(action: string, display: string, response: BridgeResponse, detached: boolean): ReactNode {
@@ -741,9 +743,6 @@ function outcomeText(action: string, display: string, response: BridgeResponse, 
   );
 }
 
-// Feature 010 plan.md D1: a commit row under `aria-activedescendant` is no focus target, so its list takes the focus.
-const listFocus = (anchor: Element | null) => () => anchor?.closest<HTMLElement>('[role="listbox"]') ?? true;
-
 const CHOICES: { value: Choice; label: string }[] = [
   { value: "keep", label: T.keep },
   { value: "stash", label: T.stash },
@@ -761,7 +760,7 @@ function SwitchConfirm({ overlay: o, unborn, onChange, onConfirm, onCancel }: { 
       title={o.commit ? CHECKOUT_TITLE(o.display) : T.switchTitle(o.display)}
       confirmLabel={o.heldBy !== null ? T.open(o.heldBy) : o.commit ? (o.choice === "discard" ? CHECKOUT_DISCARD_BUTTON : CHECKOUT_BUTTON) : o.choice === "discard" ? T.discardSwitch : T.switch}
       danger={o.heldBy === null && o.choice === "discard"}
-      finalFocus={o.commit ? listFocus(o.anchor) : undefined}
+      finalFocus={backTo(o.anchor)}
       onConfirm={ready ? onConfirm : undefined}
       onCancel={onCancel}
     >

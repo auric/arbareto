@@ -91,15 +91,16 @@ type Notice = PushNotice & { target: string; remote: string; trackingRef: string
 
 /** The renderer side of the sync flow: review, then the push panel, the force-push confirmation, or the start. */
 export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget, headOid, onOperation, onRefused, onEnded, askTrust, operationState, rebaseBranch }: UseSyncOptions) {
-  const [panel, setPanel] = useState<NeedsDestination | null>(null);
-  const [confirm, setConfirm] = useState<{ plan: Plan & ForcePlan; token: string } | null>(null);
+  // `target` and `branch` are the HEAD ref of the review.
+  const [panel, setPanel] = useState<{ plan: NeedsDestination; target: string | undefined } | null>(null);
+  const [confirm, setConfirm] = useState<{ plan: Plan & ForcePlan; token: string; branch: string } | null>(null);
   const [notices, setNotices] = useState<Record<string, Notice | null>>({});
   const notice = notices[worktreeKey] ?? null;
   const setNotice = (next: Notice | null | ((n: Notice | null) => Notice | null)) => setNotices((all) => ({ ...all, [worktreeKey]: typeof next === "function" ? next(all[worktreeKey] ?? null) : next }));
   // The sync of each worktree that runs, or that failed while another repository was open. The failure shows once after the return.
   const kept = useRef(new Map<string, StatusOperation>());
-  // FR-027: a pull that needs a mode, with the HEAD commit that it belongs to.
-  const [modeChoice, setModeChoice] = useState<{ oid: string | null } | null>(null);
+  // FR-027: a pull that needs a mode, with the HEAD that it belongs to.
+  const [modeChoice, setModeChoice] = useState<{ oid: string | null; target: string | null | undefined } | null>(null);
   // FR-042, FR-044: the reviewed Abort, Skip, or Continue that waits for its confirmation.
   const [conflictConfirm, setConflictConfirm] = useState<{ action: Confirmed; plan: Plan & { operationState: Stopped }; token: string } | null>(null);
   // FR-027: the reviewed pull that waits for the question about ignored files.
@@ -122,7 +123,9 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   const unnamed = headTarget === null && operationState === "rebasing" && rebaseBranch === undefined;
   const current = headTarget === null && operationState === "rebasing" ? rebaseBranch : headTarget;
   if (notice !== null && current !== undefined && current !== notice.target) setNotice(null);
-  if (modeChoice !== null && headOid !== undefined && headOid !== modeChoice.oid) setModeChoice(null);
+  if (modeChoice !== null && headOid !== undefined && (headOid !== modeChoice.oid || headTarget !== modeChoice.target)) setModeChoice(null);
+  // The destination and Set upstream belong to the reviewed branch.
+  if (panel !== null && headTarget !== undefined && headTarget !== panel.target) setPanel(null);
   const oid = useRef(headOid);
   oid.current = headOid;
 
@@ -163,22 +166,28 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     }
     if (left) return null;
     // Data-model §7: only `mode-required` asks. Its outcome is `succeeded`, and no integration ran.
-    if (action === "pull" && response.state === "succeeded" && result.integration?.state === "mode-required" && oid.current !== undefined) setModeChoice({ oid: oid.current });
+    if (action === "pull" && response.state === "succeeded" && result.integration?.state === "mode-required" && oid.current !== undefined) setModeChoice({ oid: oid.current, target: branch });
     onEnded(response);
     // The same mode gives the decision of the pull.
-    if (action === "pull" && integration?.state === "review-required") return { action: "integrate", ...(plan.mode == null ? {} : { mode: plan.mode }) };
+    if (action === "pull" && integration?.state === "review-required") return { action: "integrate", ...(plan.mode == null ? {} : { mode: plan.mode }), ...(typeof branch === "string" ? { expectBranch: branch } : {}) };
     return response.code === "STALE_REVIEW" && plan.sequence === true && (action === "skip" || action === "abort") ? { action } : null;
   }
 
-  const sendReview = (payload: ReviewPayload, open?: () => boolean) => {
+  /** Adds the branch that the app shows. A branch in the payload stays: the user acted on that one. */
+  const named = (payload: ReviewPayload): ReviewPayload => {
     const onBranch = payload.action === "pull" || payload.action === "integrate" || payload.action === "push" || payload.action === "force-push";
-    const sent = onBranch && typeof head.current === "string" ? { ...payload, expectBranch: head.current } : payload;
+    return onBranch && payload.expectBranch === undefined && typeof head.current === "string" ? { ...payload, expectBranch: head.current } : payload;
+  };
+  const sendReview = (payload: ReviewPayload, open?: () => boolean) => {
+    const sent = named(payload);
     return reviewHere(target, (t) => bridge.reviewSync(t, sent), syncTrust(payload.action, operationState), askTrust, open);
   };
 
   /** Resolves with the review response when the review refused, else with null. `ask`: Skip of a sequence also asks. */
-  async function run(payload: ReviewPayload, ask = false): Promise<BridgeResponse | null> {
+  async function run(request: ReviewPayload, ask = false): Promise<BridgeResponse | null> {
     const t = target();
+    const payload = named(request);
+    const branch = "expectBranch" in payload ? payload.expectBranch : undefined;
     if (t === null || busy.current.has(t.repositoryId)) return null;
     busy.current.add(t.repositoryId);
     const quit = payload.action === "abort" && payload.quit === true;
@@ -196,7 +205,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         return review;
       }
       if (result.plan.needsDestination !== undefined) {
-        setPanel(result.plan.needsDestination);
+        setPanel({ plan: result.plan.needsDestination, target: branch });
         return null;
       }
       const token = result.syncReviewToken;
@@ -211,7 +220,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         typeof token !== "string" ||
         quit !== (plan.quit === true) ||
         !losesFit(plan) ||
-        (force && (plan.destination === undefined || plan.lease === undefined)) ||
+        (force && (plan.destination === undefined || plan.lease === undefined || branch === undefined)) ||
         (payload.action === "integrate" && asks(plan) && plan.upstream === undefined) ||
         (confirmed !== null && (plan.operationState === undefined || (confirmed === "skip" && plan.skippedCommit === undefined)));
       if (incomplete) {
@@ -225,7 +234,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         return null;
       }
       if (force) {
-        setConfirm({ plan: plan as Plan & ForcePlan, token });
+        setConfirm({ plan: plan as Plan & ForcePlan, token, branch: branchName(branch!) });
         return null;
       }
       // Feature 017 FR-061: Skip of a sequence runs at once only when the review proves that Git discards and replaces no file. After a stale review it asks, because the commit can be another one.
@@ -286,10 +295,10 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
       void startOnce("integrate", replaceConfirm.plan, replaceConfirm.token);
     },
     cancelReplace: () => setReplaceConfirm(null),
-    panel,
+    panel: panel === null ? null : panel.plan,
     push: (choice: PushChoice) => {
       setPanel(null);
-      void run({ action: "push", destination: choice });
+      void run({ action: "push", destination: choice, expectBranch: panel?.target });
     },
     closePanel: () => setPanel(null),
     confirm,

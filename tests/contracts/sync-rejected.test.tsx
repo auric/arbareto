@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
@@ -326,6 +326,25 @@ describe("force push with lease (FR-024, FR-025)", () => {
     await answer(r.double.pending("reviewSync"), succeeded({ action: "force-push", plan: { remotes: ["origin"], destination: DESTINATION, lease: LEASE }, syncReviewToken: fixtureId(0x103) }));
     return { ...r, dialog: document.querySelector<HTMLElement>('[role="dialog"]')! };
   }
+
+  // Control: give `pushBranch` to ForcePushConfirm, and this case turns red. The token binds the reviewed HEAD, so the run refuses.
+  test("after a branch switch outside Arbareto, the modal keeps the name of the reviewed branch, also for a detached HEAD", async () => {
+    for (const head of [{ state: "branch", target: "refs/heads/twin", oid: oid(1) }, { state: "detached", oid: oid(1) }]) {
+      const { double, world } = await confirm();
+      world.head = head as never;
+      world.branches = world.branches.map((b) => ({ ...b, current: false }));
+      const reads = double.count("readWorkspace");
+      // The modal blocks F5. A focus return reads the repository.
+      await act(async () => void window.dispatchEvent(new Event("blur")));
+      await act(async () => void window.dispatchEvent(new Event("focus")));
+      await settle();
+      expect(double.count("readWorkspace")).toBe(reads + 1);
+      // The branch of the notice left, so the app shows the new HEAD.
+      expect(text(document.body)).not.toContain(REJECTED);
+      expect(text(document.querySelector('[role="dialog"]')!)).toContain("with your branch main.");
+      await unmountAll();
+    }
+  });
 
   test("the modal names the destination, the count, and the subjects, states that other people can lose work, and focuses Cancel", async () => {
     const { double, dialog } = await confirm();

@@ -137,6 +137,71 @@ describe("push flow (FR-014 to FR-016)", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  // Control: drop the `headTarget` check of the panel in `useSync`, and both cases turn red.
+  // The focus call on a hidden element does nothing in Chromium.
+  for (const view of ["History", "Commit"])
+    test(`${view} view: the panel closes when the app reads another branch, sends no push, and keeps the focus on a shown control`, async () => {
+      const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+      const double = await mountWorkbench(workbench, world);
+      const inCommitView = view === "Commit";
+      if (inCommitView) await click(document.querySelector<HTMLElement>('header button[aria-label^="Commit:"]')!);
+      const opener = inCommitView ? document.querySelector("textarea")! : button("Push");
+      await act(async () => opener.focus());
+      // `click` moves no focus here, so the opener keeps it.
+      await click(button("Push"));
+      await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+      expect(panel()!.contains(document.activeElement)).toBe(true);
+      const hidden: Element[] = [];
+      const focus = HTMLElement.prototype.focus;
+      const spy = spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+        if (this.closest("[hidden]") === null) focus.call(this, options);
+        else hidden.push(this);
+      });
+      try {
+        world.head = { state: "branch", target: "refs/heads/main", oid: oid(1) };
+        world.branches = [{ ...NO_UPSTREAM, current: false }, { ...NO_UPSTREAM, name: "main" }];
+        await press(window, "F5");
+        await settle();
+      } finally {
+        spy.mockRestore();
+      }
+      expect(panel() === null).toBe(true);
+      expect(double.count("reviewSync")).toBe(1);
+      expect([hidden.length, document.activeElement === opener]).toEqual([0, true]);
+      expectChromiumFocus(document.activeElement);
+    });
+
+  test("the panel that closes by itself takes no focus from another control", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    await act(async () => button("Push").focus());
+    await click(button("Push"));
+    await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+    const other = button("Fetch");
+    await act(async () => other.focus());
+    world.head = { state: "detached", oid: oid(1) } as never;
+    world.branches = [{ ...NO_UPSTREAM, current: false }];
+    await press(window, "F5");
+    await settle();
+    expect([panel() === null, document.activeElement === other]).toEqual([true, true]);
+  });
+
+  test("the panel closes by itself after its opener left: the focus goes to the repository menu", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    const opener = document.body.appendChild(document.createElement("button"));
+    await click(button("Push"));
+    await act(async () => opener.focus());
+    await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+    opener.remove();
+    world.head = { state: "branch", target: "refs/heads/main", oid: oid(1) };
+    world.branches = [{ ...NO_UPSTREAM, current: false }, { ...NO_UPSTREAM, name: "main" }];
+    await press(window, "F5");
+    await settle();
+    expect(panel() === null).toBe(true);
+    expectChromiumFocus(document.activeElement);
+  });
+
   // T121 (001 FR-005): the Commit view hides the commit workspace while the push panel shows, so focus stays in the panel.
   test("T121: the Commit icon with the push panel open keeps focus in the panel, not on the body or in the hidden workspace", async () => {
     const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });

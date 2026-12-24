@@ -381,7 +381,7 @@ describe("the ask at first use (FR-069, plan D12 \"Ask\")", () => {
     await render(
       <IntegratePanel
         request={{ action: "merge", ref: "refs/heads/feature/login", name: "feature/login" }}
-        current="main"
+        branch="refs/heads/main"
         bridge={double.bridge as never}
         target={{ repositoryId: REPOSITORY, repositoryGeneration: 1 }}
         liveTarget={() => ({ repositoryId: REPOSITORY, repositoryGeneration: 1 })}

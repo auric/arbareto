@@ -233,6 +233,7 @@
     "tests/contracts/revert-menus.test.tsx",
     "tests/contracts/running-tooltip.test.tsx",
     "tests/contracts/shown-form.test.tsx",
+    "tests/contracts/cancel-trust.test.tsx",
     "tests/contracts/schemas.test.ts",
     "tests/contracts/search-targets.test.tsx",
     "tests/contracts/search-view.test.tsx",

@@ -73,10 +73,10 @@ describe("push-rejected notice (FR-023)", () => {
   test("the actions send the pull modes, the fetch of the push remote, and the force-push review", async () => {
     const { double } = await rejected();
     for (const [label, payload] of [
-      ["Pull with rebase", { action: "pull", mode: "rebase" }],
-      ["Pull with merge", { action: "pull", mode: "merge" }],
+      ["Pull with rebase", { action: "pull", mode: "rebase", expectBranch: "refs/heads/main" }],
+      ["Pull with merge", { action: "pull", mode: "merge", expectBranch: "refs/heads/main" }],
       ["Fetch", { action: "fetch", remote: "origin" }],
-      ["Force push with lease…", { action: "force-push" }],
+      ["Force push with lease…", { action: "force-push", expectBranch: "refs/heads/main" }],
     ] as const) {
       await click(button(label, band()));
       const review = double.pending("reviewSync")!;
@@ -118,7 +118,7 @@ describe("push-rejected notice (FR-023)", () => {
     await settle();
     expect(bandButtons().filter((b) => b !== "Dismiss notice")).toEqual(["Push"]);
     await click(button("Push", band()));
-    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push" });
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", expectBranch: "refs/heads/main" });
   });
 });
 

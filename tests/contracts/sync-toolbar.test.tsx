@@ -117,7 +117,7 @@ describe("Push menu (FR-024, FR-025, FR-039)", () => {
     await click(button("Push options"));
     await click(menuItem(FORCE));
     const review = double.pending("reviewSync")!;
-    expect(review.args[1]).toEqual({ action: "force-push" });
+    expect(review.args[1]).toEqual({ action: "force-push", expectBranch: "refs/heads/main" });
     await answer(review, answered);
     await settle();
     return double;
@@ -131,7 +131,7 @@ describe("Push menu (FR-024, FR-025, FR-039)", () => {
     expect(menuItem(FORCE).getAttribute("data-variant")).toBe("destructive");
     expect(menuItem(FORCE).querySelector("svg")).not.toBeNull();
     await click(items()[0]!);
-    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push" });
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", expectBranch: "refs/heads/main" });
   });
 
   test("the item opens the confirmation that names the lost commits with Cancel focused; Cancel starts no push, and the confirm button starts the reviewed one", async () => {

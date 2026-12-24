@@ -96,7 +96,7 @@ export function useRebase({ bridge, target, worktreeKey, snapshotId, generation,
   /** `first`: the user waits for this read, so it can ask for trust and its refusal shows. */
   async function read(id: number, base: string, first: boolean) {
     const mine = ++reads.current;
-    const response = await reviewHere(target, (t) => bridge.readRebaseRange(t, { base }), first ? WORKBENCH_TRUST["interactive-rebase"] : null, askTrust);
+    const response = await reviewHere(target, (t) => bridge.readRebaseRange(t, { base }), first ? WORKBENCH_TRUST["interactive-rebase"] : null, askTrust, () => shown.current === id);
     if (response === null || mine !== reads.current) return;
     const result = response.result;
     if (response.state === "succeeded" && isRange(result)) {
@@ -138,7 +138,7 @@ export function useRebase({ bridge, target, worktreeKey, snapshotId, generation,
     const end = (failure: ReactNode, stale = false) => patch(id, (p) => ({ running: false, failure, stale: stale || p.stale }));
     const isStale = (response: BridgeResponse) => response.code === "STALE_REVIEW" && reasonOf(response) === "range-changed";
     patch(id, () => ({ running: true, failure: null }));
-    const review = await reviewHere(target, (now) => bridge.reviewWorkbench(now, payload), WORKBENCH_TRUST["interactive-rebase"], askTrust);
+    const review = await reviewHere(target, (now) => bridge.reviewWorkbench(now, payload), WORKBENCH_TRUST["interactive-rebase"], askTrust, () => shown.current === id);
     // The user can leave the editor during the review. Nothing starts then.
     if (shown.current !== id) return;
     const failed = (response: BridgeResponse) => codeText(INTEGRATE.failed("Rebase"), response.code ?? response.state);

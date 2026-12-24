@@ -334,6 +334,18 @@ describe("a remote helper URL shows its program before the change runs (FR-008, 
     if (step === "edit") expect(field("URL").value).toBe("https://git.example.invalid/c.git");
   });
 
+  // Control mutation: drop the `open` check of `reviewWithTrust`.
+  test.each(["Cancel", "close of the page", "no close"])("a trust refusal of the review after %s", async (step) => {
+    const asked: string[] = [];
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double, { askTrust: async (action) => (asked.push(action), false) });
+    const first = await submitAdd(double, "backup", "https://git.example.invalid/b.git");
+    if (step === "Cancel") await click(button("Cancel", form()!));
+    else if (step === "close of the page") await fake.unmountPages();
+    await answer(first, { requestId: crypto.randomUUID(), state: "rejected", code: "TRUST_REQUIRED" });
+    expect(asked).toEqual(step === "no close" ? ["branch"] : []);
+  });
+
   // Control mutation: `notesOf` gives `[]` for a plan without `url`.
   test.each(KINDS)("$kind: a review without the URL facts is a refusal, not a URL without a helper", async (k) => {
     const double = createRemotesDouble(THREE());

@@ -264,6 +264,7 @@ export async function observeMergeRebase(ctx: ObserveContext, payload: MergeReba
   const index = await indexState(ctx);
   if (!("value" in index)) return index;
   if (index.value.unmerged > 0) return { refused: "CONFLICTED", result: { unmerged: index.value.unmerged } };
+  if (payload.expectBranch !== undefined && (head.state === "detached" || head.target !== payload.expectBranch)) return { refused: "STALE_REVIEW" };
   if (head.state === "unborn") return unavailable("unborn");
   if (head.state === "detached") return unavailable("detached");
   if (payload.ref === head.target) return unavailable("same-branch");

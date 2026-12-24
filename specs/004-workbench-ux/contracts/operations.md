@@ -63,7 +63,7 @@ A payload `ref` lies under `refs/heads/` for a local branch, under `refs/remotes
   - `{action: "rename-branch", ref, name}`;
   - `{action: "delete-branch", ref}`;
   - `{action: "merge", ref, result: "merge" | "squash", noFastForward, noCommit, message: string | null}`;
-  - `{action: "rebase", ref, autostash: boolean, autosquash: boolean}`;
+  - `{action: "rebase", ref, autostash: boolean, autosquash: boolean}`. Amended (2026-12-24): `merge` and `rebase` take `expectBranch?`, the full ref of the HEAD that the renderer shows, under `refs/`. A HEAD that names another ref or is detached gives `STALE_REVIEW`. This check comes after `CONFLICTED` and before `unborn` and `detached`. An absent field checks nothing;
   - `{action: "choose-side", entryId, side: "ours" | "theirs"}` with the shown `snapshotId`;
   - `{action: "mergetool", entryId}` with the shown `snapshotId`;
   - `{action: "ignore", entryId, target: "gitignore" | "exclude", folder?}` with the shown `snapshotId`; `folder` holds the path bytes of an Untracked folder row above the entry, in base64 (data-model §7);

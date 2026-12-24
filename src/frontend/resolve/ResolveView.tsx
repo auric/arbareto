@@ -180,7 +180,7 @@ export function ResolveView(props: ResolveViewProps) {
       const same = now.entry.pathBytes === entry.pathBytes;
       return bridge.reviewWorkbench(t, payloadOf(item, same ? now.snapshotId : snapshotId, same ? now.entry.entryId : entry.entryId));
     };
-    const response = await reviewHere(() => live.current.liveTarget() ?? target, send, WORKBENCH_TRUST[payloadOf(item, snapshotId, entry.entryId).action], props.askTrust);
+    const response = await reviewHere(() => live.current.liveTarget() ?? target, send, WORKBENCH_TRUST[payloadOf(item, snapshotId, entry.entryId).action], props.askTrust, () => shownPath.current === entry.pathBytes);
     if (response === null) return null;
     const again = reviewOf(response);
     if (again.token === null) say(refusalText(item, again), null);

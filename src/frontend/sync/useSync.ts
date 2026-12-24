@@ -170,7 +170,11 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     return response.code === "STALE_REVIEW" && plan.sequence === true && (action === "skip" || action === "abort") ? { action } : null;
   }
 
-  const sendReview = (payload: ReviewPayload) => reviewHere(target, (t) => bridge.reviewSync(t, payload), syncTrust(payload.action, operationState), askTrust);
+  const sendReview = (payload: ReviewPayload, open?: () => boolean) => {
+    const onBranch = payload.action === "pull" || payload.action === "integrate" || payload.action === "push" || payload.action === "force-push";
+    const sent = onBranch && typeof head.current === "string" ? { ...payload, expectBranch: head.current } : payload;
+    return reviewHere(target, (t) => bridge.reviewSync(t, sent), syncTrust(payload.action, operationState), askTrust, open);
+  };
 
   /** Resolves with the review response when the review refused, else with null. `ask`: Skip of a sequence also asks. */
   async function run(payload: ReviewPayload, ask = false): Promise<BridgeResponse | null> {

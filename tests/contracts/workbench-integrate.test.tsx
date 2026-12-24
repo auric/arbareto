@@ -99,7 +99,7 @@ async function mount(action: "merge" | "rebase", fields: { blockedReason?: strin
   await render(
     <IntegratePanel
       request={request}
-      current="main"
+      branch="refs/heads/main"
       bridge={double.bridge}
       target={TARGET}
       liveTarget={() => open}
@@ -132,7 +132,7 @@ async function setText(area: HTMLTextAreaElement, value: string) {
 describe("Merge panel (FR-021, FR-022, plan D5)", () => {
   test("states the counts, fast-forward, and merge.ff with its source, and prefills the preview", async () => {
     const { double } = await mount("merge");
-    expect(payloads(double)).toEqual([{ action: "merge", ref: LOGIN.ref, result: "merge", noFastForward: false, noCommit: false, message: null }]);
+    expect(payloads(double)).toEqual([{ action: "merge", ref: LOGIN.ref, result: "merge", noFastForward: false, noCommit: false, message: null, expectBranch: "refs/heads/main" }]);
     expect(primary("Merge").hasAttribute("data-disabled") || primary("Merge").getAttribute("aria-disabled") === "true").toBe(true);
     expect(text(panel())).toContain("Arbareto reads the Git facts.");
     await answer(double.pending("reviewWorkbench"), reviewed("merge", mergePlan()));
@@ -195,12 +195,12 @@ describe("Merge panel (FR-021, FR-022, plan D5)", () => {
     expect(text(panel())).toContain("Squash never commits.");
     expect(message()).toBeNull();
     expect(text(panel())).toContain("Stage all changes as one. No merge commit. You commit later.");
-    expect(payloads(double).at(-1)).toEqual({ action: "merge", ref: LOGIN.ref, result: "squash", noFastForward: false, noCommit: false, message: null });
+    expect(payloads(double).at(-1)).toEqual({ action: "merge", ref: LOGIN.ref, result: "squash", noFastForward: false, noCommit: false, message: null, expectBranch: "refs/heads/main" });
     await answer(double.pending("reviewWorkbench"), reviewed("merge", mergePlan({ result: "squash" })));
     const before = double.of("reviewWorkbench").length;
     await press(primary("Merge"), "Enter", { ctrlKey: true });
     expect(double.of("reviewWorkbench").length).toBe(before + 1);
-    expect(payloads(double).at(-1)).toEqual({ action: "merge", ref: LOGIN.ref, result: "squash", noFastForward: false, noCommit: false, message: null });
+    expect(payloads(double).at(-1)).toEqual({ action: "merge", ref: LOGIN.ref, result: "squash", noFastForward: false, noCommit: false, message: null, expectBranch: "refs/heads/main" });
   });
 
   test.each(["merge", "rebase"] as const)("a %s review that ends after another repository opened starts nothing", async (action) => {
@@ -254,7 +254,7 @@ describe("Merge panel (FR-021, FR-022, plan D5)", () => {
     await setText(message()!, "Merge the login form");
     expect(text(panel())).not.toContain("above 8 KiB");
     await press(message()!, "Enter", { ctrlKey: true });
-    expect(payloads(double).at(-1)).toEqual({ action: "merge", ref: LOGIN.ref, result: "merge", noFastForward: false, noCommit: false, message: "Merge the login form" });
+    expect(payloads(double).at(-1)).toEqual({ action: "merge", ref: LOGIN.ref, result: "merge", noFastForward: false, noCommit: false, message: "Merge the login form", expectBranch: "refs/heads/main" });
   });
 
   test("a preview above the bound makes Merge commit unavailable with message-size", async () => {
@@ -313,7 +313,7 @@ describe("Refusal texts (plan D15)", () => {
     // The refusal carries no plan, so the source is not known. The text names the setting only.
     expect(text(panel())).toContain("rebase.backend is apply, so Git ignores rebase.updateRefs. Select Autosquash to use the merge backend, or rebase in a terminal.");
     await click(input("Autosquash"));
-    expect(payloads(double).at(-1)).toEqual({ action: "rebase", ref: LOGIN.ref, autostash: false, autosquash: true });
+    expect(payloads(double).at(-1)).toEqual({ action: "rebase", ref: LOGIN.ref, autostash: false, autosquash: true, expectBranch: "refs/heads/main" });
   });
 
   test("dirty-tree keeps the facts", async () => {
@@ -346,7 +346,7 @@ describe("Refusal texts (plan D15)", () => {
 describe("Rebase panel (FR-024 to FR-026, plan D6)", () => {
   test("states the moved, rewritten, and held counts, the force note, the moved branches, and the options", async () => {
     const { double } = await mount("rebase");
-    expect(payloads(double)[0]).toEqual({ action: "rebase", ref: LOGIN.ref, autostash: false, autosquash: false });
+    expect(payloads(double)[0]).toEqual({ action: "rebase", ref: LOGIN.ref, autostash: false, autosquash: false, expectBranch: "refs/heads/main" });
     await answer(double.pending("reviewWorkbench"), reviewed("rebase", rebasePlan()));
     const all = text(panel());
     expect(all).toContain("Rebase main onto feature/login");
@@ -361,7 +361,7 @@ describe("Rebase panel (FR-024 to FR-026, plan D6)", () => {
     expect(input("Interactive").disabled).toBe(true);
     expect(all).toContain("Use Rebase current branch interactively onto here in the History commit menu.");
     // Autostash from the plan is a new choice, so the review runs again with it.
-    expect(payloads(double).at(-1)).toEqual({ action: "rebase", ref: LOGIN.ref, autostash: true, autosquash: false });
+    expect(payloads(double).at(-1)).toEqual({ action: "rebase", ref: LOGIN.ref, autostash: true, autosquash: false, expectBranch: "refs/heads/main" });
   });
 
   test("no force note without forceNote, no list without movedBranches, and the default source", async () => {

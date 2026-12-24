@@ -1790,7 +1790,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const workspace = state.workspace;
   const loading = workspace === null || state.entries.length < workspace.entryCount;
   const currentHead = workspace?.head ?? null;
-  const pushBranch = currentHead !== null && currentHead.state !== "detached" ? branchName(currentHead.target) : null;
+  const headRef = currentHead !== null && currentHead.state !== "detached" ? currentHead.target : null;
+  const pushBranch = headRef === null ? null : branchName(headRef);
   const path = workspace?.identity.worktreeRoot ?? null;
   // plan.md "Header layout": status texts and the window title name the repository by its last folder name.
   useEffect(() => {
@@ -3010,7 +3011,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     if (id === WORKING_ROW || id === INDEX_ROW) openCommitView();
   };
   // Plan D15 "Docked panel": a docked panel takes its content height, at most 60% of the work area.
-  const integrateDocked = integrate !== null && integrate.key === viewKey && pushBranch !== null;
+  const integrateDocked = integrate !== null && integrate.key === viewKey && headRef !== null;
   const stashDocked = stash !== null && stash.key === viewKey;
   // Plan.md D4: no read while the log is not shown. The Settings view, the clone panel, and the Commit view hide the dock without an unmount.
   const historyShown = view === "history" && mainPanel === null;
@@ -3049,7 +3050,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           <IntegratePanel
             askTrust={askTrust}
             request={integrate.request}
-            current={pushBranch}
+            branch={headRef}
             liveTarget={requests.target}
             bridge={actionBridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}

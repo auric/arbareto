@@ -497,6 +497,17 @@ describe("the start and its result (FR-022, FR-024, FR-047)", () => {
     expect(startButton().getAttribute("aria-disabled")).not.toBe("true");
   });
 
+  test("a trust refusal after the editor closed asks nothing", async () => {
+    const double = await openEdited();
+    await click(startButton());
+    const call = double.pending("reviewWorkbench")!;
+    await keyMenu(C);
+    await click(menuItem(ITEM));
+    await click(button("Discard", dialog()!));
+    await answer(call, refused("TRUST_REQUIRED"));
+    expect(double.count("approveTrust")).toBe(0);
+  });
+
   test("a canceled trust question starts nothing, keeps the list, and names the trust chip", async () => {
     const w = world();
     w.answers.approveTrust = undefined;

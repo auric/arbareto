@@ -967,6 +967,8 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
     return bound({ remotes: remotes.value.filter((remote) => !skipped(entries, remote)), destination: null, lease: null });
   }
   if (payload.action === "abort" || payload.action === "continue" || payload.action === "skip") return observeConflictAction(ctx, payload.action, payload.action === "abort" && payload.quit === true, state, bound);
+  // A rebase in progress detaches HEAD, so an operation state refuses with its own code below.
+  if ("expectBranch" in payload && payload.expectBranch !== undefined && state === "normal" && (head.state === "detached" || head.target !== payload.expectBranch)) return { refused: "STALE_REVIEW" };
   if (payload.action === "pull" || payload.action === "integrate") return observePull(ctx, payload, { head, state, remotes: remotes.value, entries, branch }, bound);
   if (payload.action === "delete-remote-branch") return observeRemoteDelete(ctx, payload, { head, state, remotes: remotes.value, entries }, bound);
   // Feature 022 contract Δ3 `prune-check`: a remote that `git remote` names. The check runs in any operation state, as a fetch does.

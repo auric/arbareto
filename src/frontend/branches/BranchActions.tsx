@@ -177,8 +177,8 @@ export function useBranchActions(options: BranchActionsOptions) {
     return { choice: response.result.switchChoice === "stash" ? "stash" : "keep", known: true };
   }
 
-  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]): Promise<BridgeResponse | null> {
-    return waited(reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust));
+  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1], open?: () => boolean): Promise<BridgeResponse | null> {
+    return waited(reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust, open));
   }
 
   async function run(token: string, action: string, display: string, detached = false) {
@@ -222,7 +222,10 @@ export function useBranchActions(options: BranchActionsOptions) {
   async function reviewSwitch(switchTarget: SwitchTarget, display: string, anchor: Element | null, confirm: boolean) {
     const id = ++switchReview.current;
     const { choice, known } = await preset();
-    const response = await review({ action: "switch", target: switchTarget, choice });
+    const response = await review({ action: "switch", target: switchTarget, choice }, () => {
+      const o = shownForm.current;
+      return id === switchReview.current && (!confirm || (o?.kind === "switch" && o.display === display));
+    });
     if (response === null || id !== switchReview.current) return;
     const reviewed = reviewedOf(response);
     if (isRefused(response) || reviewed === null) {
@@ -247,7 +250,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       let token = o.token;
       // The review token binds the choice, so another choice needs a new review.
       if (o.choice !== o.plan?.choice || token === null) {
-        const response = await review({ action: "switch", target: o.target, choice: o.choice });
+        const response = await review({ action: "switch", target: o.target, choice: o.choice }, isShown(o));
         if (response === null || shownForm.current !== o) return;
         const reviewed = reviewedOf(response);
         if (isRefused(response) || reviewed === null) return setOverlay({ ...o, error: refusalText(response, o.display) });
@@ -266,7 +269,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     const switchTarget: SwitchTarget = o.mode === "track" ? { track: { ref: o.entry.ref, name: o.name } } : { detach: o.entry.oid };
     void once(async () => {
       const chosen = await preset();
-      const response = await review({ action: "switch", target: switchTarget, choice: chosen.choice });
+      const response = await review({ action: "switch", target: switchTarget, choice: chosen.choice }, isShown(o));
       if (response === null || shownForm.current !== o) return;
       const reviewed = reviewedOf(response);
       if (isRefused(response) || reviewed === null) {
@@ -299,7 +302,7 @@ export function useBranchActions(options: BranchActionsOptions) {
   function confirmName(o: Extract<Overlay, { kind: "create" | "rename" }>) {
     void once(async () => {
       const payload = o.kind === "create" ? { action: "create-branch" as const, name: o.name, start: o.start, switchTo: o.switchTo } : { action: "rename-branch" as const, ref: o.entry.ref, name: o.name };
-      const response = await review(payload);
+      const response = await review(payload, isShown(o));
       if (response === null || shownForm.current !== o) return;
       const reviewed = reviewedOf(response);
       if (isRefused(response) || reviewed === null) return setOverlay({ ...o, error: refusalText(response, o.kind === "rename" ? o.entry.name : o.name) });
@@ -349,7 +352,10 @@ export function useBranchActions(options: BranchActionsOptions) {
     if (!checked || sync === undefined || upstream === null) return;
     const tracking = shortRef(upstream);
     void (async () => {
-      const response = await sync.review({ action: "delete-remote-branch", ref: upstream, local: o.entry.ref });
+      const response = await sync.review({ action: "delete-remote-branch", ref: upstream, local: o.entry.ref }, () => {
+        const now = shownForm.current;
+        return id === remoteReview.current && now?.kind === "delete" && now.entry.ref === o.entry.ref;
+      });
       if (response === null || id !== remoteReview.current) return;
       const reviewed = syncReviewedOf(response);
       const remote: RemotePart =

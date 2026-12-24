@@ -38,7 +38,7 @@ async function modeRequired(world = createWorld()) {
   const double = await mountWorkbench(workbench, world);
   await click(document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!);
   const review = double.pending("reviewSync")!;
-  expect(review.args[1]).toEqual({ action: "pull" });
+  expect(review.args[1]).toEqual({ action: "pull", expectBranch: "refs/heads/main" });
   await answer(review, succeeded({ action: "pull", plan: { remotes: ["origin"], mode: null }, syncReviewToken: TOKEN }));
   await answer(double.pending("sync"), succeeded(pullResult({ state: "mode-required" }, null)));
   return double;
@@ -51,7 +51,7 @@ async function reviewRequired(mode: "merge" | null, plan: Record<string, unknown
   await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode }, syncReviewToken: TOKEN }));
   await answer(double.pending("sync"), succeeded(pullResult({ state: "review-required" }, null)));
   const review = double.pending("reviewSync")!;
-  expect(review.args[1]).toEqual({ action: "integrate", ...(mode === null ? {} : { mode }) });
+  expect(review.args[1]).toEqual({ action: "integrate", ...(mode === null ? {} : { mode }), expectBranch: "refs/heads/main" });
   await answer(review, succeeded({ action: "integrate", plan: { remotes: ["origin"], mode, upstream: { ref: "refs/remotes/origin/main", objectId: oid(3) }, ...plan }, syncReviewToken: TOKEN_2 }));
   await settle();
   return double;
@@ -100,7 +100,7 @@ describe("pull mode choice (FR-027)", () => {
       const double = await modeRequired();
       await click(button(mode === "rebase" ? "Rebase" : "Merge", band()));
       const review = double.pending("reviewSync")!;
-      expect(review.args[1]).toEqual({ action: "integrate", mode });
+      expect(review.args[1]).toEqual({ action: "integrate", mode, expectBranch: "refs/heads/main" });
       await answer(review, succeeded({ action: "integrate", plan: { remotes: ["origin"], mode }, syncReviewToken: TOKEN_2 }));
       expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
       const start = double.pending("sync")!;

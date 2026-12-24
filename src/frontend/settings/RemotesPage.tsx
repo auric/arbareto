@@ -303,8 +303,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   const multiple = (view?.pushDefaultMultiple.length ?? 0) > 1;
   const usesPushDefault = (r: Row) => r.pushDefault.some((p) => p.scope === "local");
 
-  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]): Promise<BridgeResponse> {
-    return reviewWithTrust(() => bridge.reviewWorkbench(target!, payload), WORKBENCH_TRUST[payload.action], askTrust);
+  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1], open = () => shownFor.current === repositoryId): Promise<BridgeResponse> {
+    return reviewWithTrust(() => bridge.reviewWorkbench(target!, payload), WORKBENCH_TRUST[payload.action], askTrust, open);
   }
   async function run(token: string, name: string, subject: string, runningText: string, outcome: (response: BridgeResponse) => string | undefined): Promise<BridgeResponse> {
     const texts: [string, string, string] = [name, runningText, name];
@@ -368,9 +368,10 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
         f.kind === "add"
           ? { action: "remote-change" as const, change: { kind: "add" as const, name: f.name, url: f.url } }
           : change(current!, f.kind === "rename" ? { kind: "rename", name: f.name } : { kind: f.kind, url: f.url });
-      const reviewed = await review(payload);
       // An edit, a close, or another repository during the review ends this change.
-      if (newestForm.current !== f || shownFor.current !== repositoryId) return;
+      const open = () => newestForm.current === f && shownFor.current === repositoryId;
+      const reviewed = await review(payload, open);
+      if (!open()) return;
       token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
@@ -437,7 +438,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       setForm(null);
       const remote = r.name;
       setPrune({ state: "checking", remote, operationId: null });
-      const reviewed = await reviewWithTrust(() => bridge.reviewSync(target!, { action: "prune-check", remote }), SYNC_TRUST["prune-check"], askTrust);
+      const reviewed = await reviewWithTrust(() => bridge.reviewSync(target!, { action: "prune-check", remote }), SYNC_TRUST["prune-check"], askTrust, () => shownFor.current === repositoryId);
       if (shownFor.current !== repositoryId) return setPrune(null);
       const syncToken = resultOf(reviewed).syncReviewToken;
       if (reviewed.state !== "succeeded" || typeof syncToken !== "string") {

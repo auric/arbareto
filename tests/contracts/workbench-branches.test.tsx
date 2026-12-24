@@ -363,8 +363,7 @@ describe("branch list (FR-008, FR-009, FR-013, SC-003)", () => {
   test("Check out the commit only refuses when a read moved the branch after the panel opened", async () => {
     const world = branchWorld((p) => reviewed("switch", switchPlan({ target: p.target, choice: p.choice })));
     const double = await mountWorkbench(workbench, world);
-    await openList();
-    await click(options()[3]!);
+    await doubleClick(await sidebarRow("origin/login-page"));
     await click(radio("Check out the commit only")!);
     world.answers.readBranches = () => succeeded({ entries: ENTRIES.map((e) => (e === ORIGIN_LOGIN ? { ...e, oid: oid(10) } : e)) });
     world.refsDigest = "e".repeat(64);
@@ -374,8 +373,25 @@ describe("branch list (FR-008, FR-009, FR-013, SC-003)", () => {
     expect(double.count("readBranches")).toBeGreaterThan(reads);
     await click(button("Switch"));
     expect(double.count("reviewWorkbench")).toBe(0);
-    expect(text(popup()!)).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(popup()).toBeNull();
+    expect(text(document.querySelector("footer")!)).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(document.activeElement).toBe(await sidebarRow("origin/login-page"));
   });
+
+  for (const trackedChanges of [0, 2])
+    test(`Check out the commit only names the commit after the checkout, with ${trackedChanges} tracked changes`, async () => {
+      const double = await mountWorkbench(workbench, branchWorld((p) => reviewed("switch", switchPlan({ target: p.target, choice: p.choice, trackedChanges }))));
+      await doubleClick(await sidebarRow("origin/login-page"));
+      await click(radio("Check out the commit only")!);
+      await click(button("Switch"));
+      if (trackedChanges > 0) {
+        expect(text(popup()!)).toContain(`Check out commit ${oid(9).slice(0, 12)}?`);
+        await click(button("Check out"));
+      }
+      expect(double.count("runWorkbench")).toBe(1);
+      expect(text(document.querySelector("footer")!)).toContain(`Checked out ${oid(9).slice(0, 12)}. HEAD is detached.`);
+      expect(text(document.querySelector("footer")!)).not.toContain("Switched to");
+    });
 });
 
 describe("switch confirmation (FR-009 to FR-011)", () => {

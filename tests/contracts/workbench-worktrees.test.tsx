@@ -108,7 +108,10 @@ async function groupRow(name: string): Promise<HTMLElement> {
   return found[0]!;
 }
 async function rowMenu(name: string) {
-  await contextMenu(await groupRow(name));
+  const row = await groupRow(name);
+  // The press of a right-click moves the focus to the list, and happy-dom sends no press.
+  await act(async () => row.closest<HTMLElement>('[role="listbox"]')!.focus());
+  await contextMenu(row);
 }
 
 describe("worktree button and list (FR-049)", () => {
@@ -591,12 +594,10 @@ describe("Remove (FR-054 to FR-056)", () => {
     world.answers.readWorktrees = () => succeeded({ entries: [MAIN, SIGNUP, moved] });
     const before = double.count("readWorktrees");
     await click(menuItem("Remove worktree…")!);
-    const d = dialog()!;
-    expect(text(d.querySelector('[role="alert"]')!)).toBe(STALE);
+    expect(dialog()).toBeNull();
+    expect(text(document.querySelector("footer")!)).toContain(STALE);
+    expect(document.activeElement).toBe((await groupRow("repo-hotfix")).closest('[role="listbox"]'));
     expect(double.count("readWorktrees")).toBe(before + 1);
-    expect(isOff(button("Remove worktree", d))).toBe(true);
-    await click(button("Remove worktree", d));
-    await click(button("Cancel", d));
     expect(double.count("runWorkbench")).toBe(0);
     // The fresh row names the branch, so the next dialog and its delete name the same one.
     expect((await groupRow("repo-hotfix")).getAttribute("aria-label")).toContain("precious");
@@ -616,9 +617,9 @@ describe("Remove (FR-054 to FR-056)", () => {
     expect(isOff(button("Remove worktree", dialog()!))).toBe(false);
     branch = "refs/heads/precious";
     await check(checkbox("Also delete the branch", dialog()!)!);
-    expect(text(dialog()!.querySelector('[role="alert"]')!)).toBe(STALE);
-    expect(text(dialog()!)).not.toContain("that no other branch has");
-    await click(button("Remove worktree", dialog()!));
+    expect(dialog()).toBeNull();
+    expect(text(document.querySelector("footer")!)).toContain(STALE);
+    expect(document.activeElement).toBe((await groupRow("repo-hotfix")).closest('[role="listbox"]'));
     expect(double.count("runWorkbench")).toBe(0);
   });
 
@@ -627,8 +628,8 @@ describe("Remove (FR-054 to FR-056)", () => {
     const double = await mountWorkbench(workbench, worktreeWorld([MAIN, SIGNUP, detached], () => reviewed("worktree-remove", removePlan({ worktree: "C:/wt/repo-detached", branch: null, head: oid(7) }))));
     await rowMenu("repo-detached");
     await click(menuItem("Remove worktree…")!);
-    expect(text(dialog()!.querySelector('[role="alert"]')!)).toBe(STALE);
-    await click(button("Remove worktree", dialog()!));
+    expect(dialog()).toBeNull();
+    expect(text(document.querySelector("footer")!)).toContain(STALE);
     expect(double.count("runWorkbench")).toBe(0);
   });
 

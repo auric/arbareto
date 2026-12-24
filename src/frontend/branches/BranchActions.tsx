@@ -267,9 +267,13 @@ export function useBranchActions(options: BranchActionsOptions) {
   }
 
   function confirmRemote(o: Extract<Overlay, { kind: "remote" }>) {
-    const display = o.mode === "track" ? o.name : o.entry.name;
-    // The checkout names a commit, not the branch, so the service cannot see that the branch moved.
-    if (o.mode === "detach" && entryOf(o.entry.ref)?.oid !== o.entry.oid) return setOverlay({ ...o, error: INTEGRATE.stale });
+    // The checkout names a commit, not the branch, so the service cannot see that the branch moved. The texts then name the commit too.
+    const detach = o.mode === "detach";
+    const display = detach ? shortId(o.entry.oid) : o.name;
+    if (detach && entryOf(o.entry.ref)?.oid !== o.entry.oid) {
+      setOverlay(null);
+      return onNotice(INTEGRATE.stale);
+    }
     const switchTarget: SwitchTarget = o.mode === "track" ? { track: { ref: o.entry.ref, name: o.name } } : { detach: o.entry.oid };
     void once(async () => {
       const chosen = await preset();
@@ -285,8 +289,8 @@ export function useBranchActions(options: BranchActionsOptions) {
       setOverlay(null);
       // The plan decides: with tracked changes, an unreachable commit, or replaced ignored files, the confirmation follows.
       const plan = reviewed.plan as SwitchPlan;
-      if (runsAtOnce(plan)) return run(reviewed.token, "switch", display);
-      setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? plan.choice : null, choice: plan.choice, plan, token: reviewed.token, error: null });
+      if (runsAtOnce(plan)) return run(reviewed.token, "switch", display, detach);
+      setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? plan.choice : null, choice: plan.choice, plan, token: reviewed.token, error: null, ...(detach ? { commit: true as const } : {}) });
     }, isShown(o));
   }
 

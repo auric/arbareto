@@ -193,25 +193,29 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [x] T038 [P] [US5] Failing vector tests in `tests/contracts/pull-request-vectors.test.ts` for every URL vector of research R5 and the encoding rule of contracts Δ5 (SC-007). Control mutation: accept `gitlab.com`.
   - Open 2026-12-11: `tests/contracts/pull-request-vectors.test.ts` does not exist. (closed 2026-12-22)
   - Evidence 2026-12-22: all vector tests pass on Windows. ORIGIN lines name files in the worktree under test. The control mutation (accept `gitlab.com`) turned red.
-- [x] T039 [P] [US5] Failing service tests in `tests/git/pull-request.test.ts` on real disposable repositories, no network: each refusal code, `pushRemote` and `pushDefault`, `pushInsteadOf`, several push URLs, `refs/remotes/<remote>/HEAD` present and absent, same branch, detached HEAD (FR-024 to FR-027). Depends on T010.
+- [ ] T039 [P] [US5] Failing service tests in `tests/git/pull-request.test.ts` on real disposable repositories, no network: each refusal code, `pushRemote` and `pushDefault`, `pushInsteadOf`, several push URLs, `refs/remotes/<remote>/HEAD` present and absent, same branch, detached HEAD (FR-024 to FR-027). Depends on T010.
   - Open 2026-12-11: `tests/git/pull-request.test.ts` does not exist. (closed 2026-12-22)
   - Status 2026-12-22: the tests pass on Git 2.56.0.windows.2 and cover each service refusal code, forks, and a detached HEAD. `DETACHED` itself is a menu code (contract Δ1), so T043 tests it. The control mutation (restore the `%(push)` rule) turned red. Not ticked: T010 is open.
-  - Done 2026-12-22: `pull-request.test.ts` is green on Git 2.56.0.windows.2 without a network. Control: no panel proposal turns "a branch without an upstream" red. T010 lacks only its runs on other Git versions. Each file came back by SHA-256.
-- [x] T040 [US5] Implement the URL parse (reuse `urlHost`) and the `reviewPullRequest` service steps of plan.md D6 in `src/git-service/pull-request.ts`. Depends on T012, T038, T039.
+  - Evidence 2026-12-22: `pull-request.test.ts` is green on Git 2.56.0.windows.2 without a network. Control: no panel proposal turns "a branch without an upstream" red. Each file came back by SHA-256.
+  - Status 2026-12-24: the tick of 2026-12-22 was wrong, and the task is open again. The task depends on T010. T010 has no run on Git 2.55.0.windows.3 or in the distro.
+- [ ] T040 [US5] Implement the URL parse (reuse `urlHost`) and the `reviewPullRequest` service steps of plan.md D6 in `src/git-service/pull-request.ts`. Depends on T012, T038, T039.
   - Open 2026-12-11: `src/git-service/pull-request.ts` does not exist. (closed 2026-12-22)
   - Status 2026-12-22: `reviewPullRequest` and the URL parse are implemented, and the T038 and T039 tests pass. The operation is not registered. Not ticked: T012 (schema export) and T039 are open.
-  - Done 2026-12-22: the T038 and T039 cases are green. Control: no same-branch check turns "each refusal code" red. Each file came back by SHA-256.
+  - Evidence 2026-12-22: the T038 and T039 cases are green. Control: no same-branch check turns "each refusal code" red. Each file came back by SHA-256.
+  - Status 2026-12-24: the tick of 2026-12-22 was wrong, and the task is open again. The code is built, the operation is registered, and the schemas are exported. T011 and T012 are done. Open: T039, which waits for T010.
 - [x] T041 [P] [US5] Failing Rust tests for `openPullRequest`: the URL comes only from the service, the prefix and character check, refusals pass through, the launcher gets the exact URL (FR-028, FR-029). `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Done 2026-12-22: the Rust tests on 7e3fbc15 are green (916 pass, 0 fail). `links.rs` tests the host prefix and the characters, and `service.rs` and `ipc.rs` test the refusals and the exact URL. A control mutation turned two of the tests red.
-- [x] T042 [US5] Implement `openPullRequest` in `src-tauri/src/ipc.rs` and `links.rs`. Depends on T040, T041. `Local: Rust`.
+- [ ] T042 [US5] Implement `openPullRequest` in `src-tauri/src/ipc.rs` and `links.rs`. Depends on T040, T041. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
-  - Done 2026-12-22: the `openPullRequest` cases of `ipc.rs` and `service.rs` and the URL case of `links.rs` are green. Control: no segment check turns the `links.rs` case red. The filtered Rust run is green (55 pass, 0 fail). Each file came back by SHA-256.
+  - Evidence 2026-12-22: the `openPullRequest` cases of `ipc.rs` and `service.rs` and the URL case of `links.rs` are green. Control: no segment check turns the `links.rs` case red. The filtered Rust run is green (55 pass, 0 fail). Each file came back by SHA-256.
+  - Status 2026-12-24: the tick of 2026-12-22 was wrong, and the task is open again. The code is built, and T041 is done. Open: T040, which waits for T039 and T010.
 - [x] T043 [P] [US5] Failing DOM tests: Repository menu and References sidebar items, unavailable reasons from `reviewPullRequest`, the Opened status text, the several-URLs note.
   - Open 2026-12-11: the DOM test file does not exist.
   - Done 2026-12-22: `pull-request-menu.test.tsx` is green. Controls: no reason for a refusal, no check for the newest request, and no several-URLs note each turn one case red. The unchanged DOM files are green on c653c7b0 (19 files, 522 pass, 0 fail). Each file came back by SHA-256.
 - [ ] T044 [US5] Implement the menu items and status texts. Depends on T005, T042, T043.
-  - Open 2026-12-11: frontend work is not built.
+  - Open 2026-12-11: frontend work is not built. (closed 2026-12-24)
+  - Status 2026-12-24: the menu items and the status texts are built, and the T043 tests cover them. Open: T042, and the user approval of the browser `START_FAILED` text (plan.md "Create pull request").
 
 ## Phase 9: User Story 6 — Update check (P2)
 

@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8 for Windows repositories. WSL repositories refuse the search (T022, T024) (status updated 2026-12-24)
 
 **Input**: Main-session description (2026-12-10): find text in the files of a commit or of the working tree with `git grep`. Use fixed strings by default, with a regular-expression option and a case option. The working-tree search has an option for untracked files. Results are grouped by file. A match opens in the file view, in Blame, or in the diff. Output is bounded and the search supports Cancel. The Ctrl+Shift+F key that 013 reserved starts the search. Inputs: the user answer of 2026-11-25 ("it comes later"), the user decision of 2026-12-10 (implement all missing Git Extensions features), 013 spec.md Scope Boundaries and FR-050, 014 spec.md Scope Boundaries, and the 002 research R4 on filter text.
 
@@ -256,7 +256,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-026**: The search MUST work for WSL repositories under the 001 WSL rules. The results MUST equal Git's own `git grep` inside the distro. Scope note 2026-12-15: moves to 0.1.9; 0.1.8 refuses with `WSL_UNSUPPORTED` (user decision 2026-12-16).
 - **FR-027**: The window MUST keep the 001 SC-005 response targets during every search (002 FR-052).
 - **FR-028**: Logs and diagnostics MUST NOT hold the search text, line text, or file content. They MAY hold the operation, the scope OID, the option flags, the counts, the outcomes, and the codes. Note 2026-12-20 (user decision 2026-12-20): when the user sets `GIT_TRACE` or a trace2 target, Git writes the search argv, with the search text, to that file. The user accepts this. Arbareto keeps the user's trace settings. This file is the user's own Git configuration, not an Arbareto log (research.md R10).
-  - Note 2026-12-20 (orchestrator default 2026-12-20): 0.1.8 breaks FR-028. The 018 command log keeps the grep argv with the search text, and its Save as writes that text to a file. T047 fixes it as a 0.1.9 first item. README.md "Known issues" records it (added 2026-12-20).
+  - Note 2026-12-20 (orchestrator default 2026-12-20): 0.1.8 breaks FR-028. The 018 command log keeps the grep argv with the search text, and its Save as writes that text to a file. T047 fixed it on the trunk for 0.1.9 (amended 2026-12-24). README.md "Known issues" records the 0.1.8 defect.
 - **FR-029**: The search view, its options, and the results MUST be keyboard accessible, with accessible names, tooltips with their keys, and visible focus. The results list and the file view MUST be selectable regions (004 FR-118). Note 2026-12-11 (late batch): the buttons show "Search", "Cancel", and "Back to History"; the key shows in the tooltip (Clarifications).
 
 ### Key Entities *(include if feature involves data)*

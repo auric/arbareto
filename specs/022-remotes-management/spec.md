@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8; open verification tasks in tasks.md (status updated 2026-12-24)
 
 **Input**: User description (2026-12-10, Git Extensions parity): a Remotes manager. List the remotes with their fetch and push URLs. Add a remote, rename it, and remove it. Change the URL and the push URL. Set the default push remote (`remote.pushDefault`). Prune stale remote-tracking branches of one remote, with a preview. Show URLs without credentials. Treat add and URL changes as trust-sensitive. Extend features 003, 004, and 011.
 
@@ -131,7 +131,7 @@ A developer in a fork workflow fetches from `upstream` and pushes to `origin`. T
 
 1. **Given** no default push remote. **When** I select "Use as default push remote" on `origin`. **Then** Git writes `remote.pushDefault=origin` into the repository configuration.
 2. **Given** a default push remote. **When** I select "Stop using as default push remote". **Then** Git removes the key from the repository configuration.
-3. **Given** `remote.pushDefault` with several values in the repository configuration. **When** I open Remotes. **Then** the action is unavailable and lists the values with the reason.
+3. **Given** `remote.pushDefault` with several values in the repository configuration. **When** I open Remotes. **Then** the action is unavailable and lists the values with the reason. Proposed amendment (2026-12-24, waits for the user's approval, tasks.md T048): the page shows the reason only. It does not list the values (FR-023).
 
 ---
 
@@ -172,7 +172,7 @@ A developer sees many remote-tracking branches whose remote branches were delete
 
 Include the Remotes page with the list, Add remote, Change URL, Set and Clear push URL, Rename, Remove, the default push remote, and Prune of one remote. Include "Manage remotes…" and the remote row actions in the References sidebar. Include the display of the 003 PuTTY key file on each row.
 
-Exclude Fetch and Fetch all remotes (003). Exclude auto-fetch (018). Exclude set and unset upstream of a branch (017). Exclude tag push and tag prune (017). Exclude remote branch delete (011). Exclude edits of fetch refspecs, `remote.<name>.tagOpt`, `remote.<name>.mirror`, `remote.<name>.prune`, `remote.<name>.proxy`, `remote.<name>.vcs`, `remote.<name>.uploadpack`, and `remote.<name>.receivepack`. Exclude `git remote set-head`, `set-branches`, `update`, and `show`. Exclude multi-URL editing (`set-url --add` and `--delete`). Exclude credential storage and the Git command log (018).
+Exclude Fetch and Fetch all remotes (003). Exclude auto-fetch (027). Exclude set and unset upstream of a branch (017). Exclude tag push and tag prune (017). Exclude remote branch delete (011). Exclude edits of fetch refspecs, `remote.<name>.tagOpt`, `remote.<name>.mirror`, `remote.<name>.prune`, `remote.<name>.proxy`, `remote.<name>.vcs`, `remote.<name>.uploadpack`, and `remote.<name>.receivepack`. Exclude `git remote set-head`, `set-branches`, `update`, and `show`. Exclude multi-URL editing (`set-url --add` and `--delete`). Exclude credential storage and the Git command log (018).
 
 ### Changes to earlier feature requirements
 

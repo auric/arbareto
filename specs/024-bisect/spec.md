@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8; open verification tasks in tasks.md (status updated 2026-12-24)
 
 **Input**: User description (2026-12-10): bisect as feature 024. Start a bisect from History: mark good and bad commits from the commit menu. Mark the current commit good, bad, or skip. Show the remaining range in the History list. Stop the bisect (bisect reset) and show the result. Git reports the first bad commit only as message text, so the result must come from the bisect refs. `bisect run` with a user script is out of scope. Inputs: the Git Extensions gap analysis of 2026-12-10 (local scratch, row "Bisect"), specs 002, 004, and 010, and `docs/project-brief.md`.
 

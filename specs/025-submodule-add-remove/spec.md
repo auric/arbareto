@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8. Remove leftovers is in 0.1.9 (status updated 2026-12-24)
 
 **Input**: User request (2026-10-11): "submodule management (add, sync, update, remove)". Feature 001 shipped Update (001 US7, 004 US8). User decision (2026-12-10): implement all missing Git Extensions features. This feature adds the other three actions and an Initialize action for an inactive submodule. Git Extensions is a reference for ideas only.
 

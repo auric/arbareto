@@ -27,7 +27,7 @@ Add four submodule mutations to the Submodules group and the repository menu: Ad
 | I. Preserve User Data | Pass | Remove refuses local changes, a moved HEAD, and unpushed commits (FR-023 to FR-025). The stored repository stays. Ignored files are counted and named (FR-022). Modal confirmations with Cancel first. Fresh reads after each step; no rollback claim (FR-033). No force options (FR-031). Hooks are not bypassed. |
 | II. TypeScript/Bun, minimal native code | Pass | All logic in the service. The shell gets list entries and one `fileDelete` tree mode (D7). |
 | III. Validated boundaries | Pass | Typed actions, literal paths after `--`, input checks (FR-011 to FR-014), stale checks before each step (FR-005, FR-027). |
-| IV. Real Git state verification | Not verified (v0.1.8) | Tests in real disposable repositories check the index, `.gitmodules` bytes, settings, folders, and the stored repository bytes. Control mutations per refusal (SC-002). Note (2026-12-20): 0.1.8 ships Remove without the `limit`, busy, and `folder-not-empty` cases (T023), the blocked-until-reconciled case (T024), and the stale case before step 3 (T025). Target: 0.1.9 (orchestrator default 2026-12-20). |
+| IV. Real Git state verification | Not verified (v0.1.8) | Tests in real disposable repositories check the index, `.gitmodules` bytes, settings, folders, and the stored repository bytes. Control mutations per refusal (SC-002). Note (2026-12-20): 0.1.8 ships Remove without the `limit`, busy, and `folder-not-empty` cases (T023), the blocked-until-reconciled case (T024), and the stale case before step 3 (T025). Amended 2026-12-24: T023, T024, and T025 are done on the trunk for 0.1.9. |
 | V. Untrusted repositories | Pass | 001 FR-025 trust for Add (R1 clean-filter probe); 001 FR-050 program confirmation for Remove, Sync, and Initialize (R3). No credentials in `.gitmodules` (FR-011) or in logs. |
 | VI. Platform evidence | Not verified (v0.1.8) | Packaged Windows tasks and WSL tasks. Note (2026-12-20): open tasks T038 to T042. T040 forced colors, contrast, and IME moved to 0.1.9 (user decision 2026-12-16). The code has no WSL refusal, so 0.1.8 runs the four actions on WSL repositories untested. README.md "Known issues" names all four (commit 241d07d7, 2026-12-20). Target: 0.1.9 (user decision 2026-12-20). The Add panel URL and Path fields are editable targets: full IME evidence. |
 | VII. Accessible and measured | Not verified (v0.1.8) | Note (2026-12-20): no SC-004 or SC-005 measurement ran (T041, T042 open). T040 forced colors and contrast moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9 (user decision 2026-12-20). Keyboard, focus, contrast, forced colors (FR-062). Budgets set below, before tests. |
@@ -137,6 +137,11 @@ All texts follow ASD-STE100. `<…>` marks a value.
 | wslNoBin | Files in a WSL distro have no Recycle Bin. |
 | leftoversConfirm | Remove leftovers |
 | leftoversKept | These parts stay: <list>. |
+| leftoversRunning | Removing the leftovers of the add… (waits for the approval of the user, 2026-12-24) |
+| leftoversManual | Arbareto cannot check that every file in the folders came from this add. Save your own files, then delete each folder yourself. (waits for the approval of the user, 2026-12-24) |
+| leftoversPartly | Arbareto did not remove all leftovers. (waits for the approval of the user, 2026-12-24) |
+| leftoversChanged | The leftovers of <path> changed after the failed add. Arbareto deleted nothing. Delete them yourself. (waits for the approval of the user, 2026-12-24) |
+| leftoversUnreadable | Arbareto cannot read a file in the leftovers of <path>. Delete them yourself. (waits for the approval of the user, 2026-12-24) |
 | removeTitle | Remove submodule <path>? |
 | removeFolder | Delete the folder <path>. |
 | removeIndex | Remove the submodule from the index and from .gitmodules. Git stages both changes. |
@@ -157,8 +162,8 @@ All texts follow ASD-STE100. `<…>` marks a value.
 | stepNames | Deinitialize / Remove from the index and .gitmodules / Remove the settings |
 | stepStates | Done / Not done / Unknown |
 | removeIncomplete | Arbareto did not finish the removal. Run the commands for the open steps. |
-| removeNoCommand | Arbareto did not finish the removal. |
-| removeKeptSettings | Git settings for this submodule appeared after your confirmation. Arbareto kept them. |
+| removeNoCommand | Arbareto did not finish the removal. (waits for the approval of the user, 2026-12-22) |
+| removeKeptSettings | Git settings for this submodule appeared after your confirmation. Arbareto kept them. (waits for the approval of the user, 2026-12-22) |
 | syncTitle | Synchronize submodule URLs? |
 | syncRowTitle | Synchronize the URL of <path>? |
 | syncBody | Git writes these URLs into the repository settings and into the remote of each checked-out submodule. |

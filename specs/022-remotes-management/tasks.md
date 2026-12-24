@@ -163,11 +163,12 @@ description: "Task list for the Remotes Management feature"
   - Note (2026-12-11): T002 is done. Open: T011, T013, T018, T020, and T021, and the five texts of T021 without approved wording (plan.md "Wording open").
   - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). Open: T011, T013, T018, T020, and T021 only.
   - Done (2026-12-13): commit 515a2782 adds the forms and confirmations. Commit fe31397e puts the forms, results, and spinner in the row, and commit 1c2c1a83 adds the approved texts. `tests/contracts/remotes-actions.test.tsx` covers the T021 cases. The full `test:contracts` on the tree committed as a74f05d2 passes (7,921 pass, 0 fail, 38 skip, local scratch). Its `ORIGIN` lines name this worktree. T011, T013, T018, T020, and T021 are not ticked yet. The code and tests that T022 uses exist: `src/git-service/remotes.ts`, `remotes-prune.ts`, `src/frontend/settings/RemotesPage.tsx`, and `remotes-actions.test.tsx`.
-- [x] T023 [P] [WP5, frontend-implementer] Write failing DOM tests for the References sidebar items "Manage remotes…", Prune…, Rename…, and Remove… with the page availability rules. Control mutation: show Rename on a read-only remote. FR-025.
+- [ ] T023 [P] [WP5, frontend-implementer] Write failing DOM tests for the References sidebar items "Manage remotes…", Prune…, Rename…, and Remove… with the page availability rules. Control mutation: show Rename on a read-only remote. FR-025.
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover plan.md D11 (no split of a remote name at "/") and D12 (Prune… on a read-only remote).
   - Note (2026-12-13): the tests also cover plan.md D15 and D16: no view, a `refused` row, a ref below no prefix, a remote without refs, a name that is not valid UTF-8, the busy reason, and the menu name. Control mutation: split a ref below no prefix at "/".
   - Done (2026-12-13): commit 515a2782 adds `tests/contracts/remotes-sidebar.test.tsx`, and commit 347f908a adds the D15 and D16 cases S1 to S8. The read-only case is the target of the named control (show Rename on a read-only remote). No run of that control is recorded. The full `test:contracts` on the tree committed as a74f05d2 passes (7,921 pass, 0 fail, 38 skip, local scratch). Its `ORIGIN` lines name this worktree.
+  - Status 2026-12-24: the tick is removed. The named control (show Rename on a read-only remote) has no run. A developer runs it now.
 - [x] T024 [WP5, frontend-implementer] Implement the sidebar items in `src/frontend/refs/ReferencesSidebar.tsx`. Depends on T022, T023.
   - Open (2026-12-11): needs T002.
   - Note (2026-12-11): T002 is done. Open: T022 and T023.
@@ -239,6 +240,7 @@ description: "Task list for the Remotes Management feature"
 - [ ] T040 [WP8, implementer] Doc pass: amend 003 Scope Boundaries, FR-008, FR-035, FR-041, and 004 FR-058 with dated notes that point to this feature.
   - Open (2026-12-11): needs T033.
   - Status (2026-12-20): 0.1.8 shipped remote management, and 003 spec.md Scope Boundaries still excludes it. This batch edits only 022 to 027, so the doc pass stays open. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: the notes are written. Also amended: 001 FR-003 (spec.md "Changes to earlier feature requirements"). This task waits only for T033.
 - [ ] T041 [WP8, orchestrator] Run `/speckit-converge`.
   - Open (2026-12-11): needs the converge run.
 - [x] T042 [WP3, implementer] FR-009. Give `remote-prune` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).
@@ -260,6 +262,9 @@ Source: the post-release review 2026-12-20 (research.md R9, report in local scra
 - [x] T047 [WP3, implementer] FR-024. Review suspicion, not verified: key file entries of a remote that a user removes outside the app stay in settings. A later Add with that name, or a Rename to that name from a source without an entry (`settings.rs` keeps it), applies the old key. The app cannot see the outside removal. The report gives no fix ("report only"). Decide a fix, or record the limit in FR-024.
   - Status (2026-12-22): done. Confirmed for Add: the entry stays, and the row of the new remote shows it. FR-024 records the limit. No code changed. No test covers Rename to such a name. Test: `tests/git/remotes.test.ts`.
 - [ ] T048 [WP5, frontend-implementer] FR-025. Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md), nit 1: a remote node in `src/frontend/refs/ReferencesSidebar.tsx:465` announces as "origin, folder, 3". It is a remote with a menu (`aria-haspopup`), not a folder. The report proposes the name `${node.label}, remote, ${node.count}` when `node.remote !== undefined`. Gate: the user must approve the new text word for word before any code change. After the approval, add the text to plan.md. Target: 0.1.9.
+  - Status 2026-12-24: the user must also approve the three texts of plan.md "Wording open (2026-12-22)". The user must also decide US4 scenario 3: show the reason only, or list the values.
+- [ ] T049 [US3] FR-016. When `otherPushDefault` holds `global`, the page shows the approved global note of plan.md "Remove confirmation" before the Rename runs. Default (orchestrator, 2026-12-24): the form stops, shows the note, and runs only after a second press. The scopes `system` and `worktree` need a text that the user approves. Write the failing test in `tests/contracts/remotes-actions.test.tsx` first. Record one control mutation. A developer builds it now. Target: 0.1.9.
+- [ ] T050 [US2] FR-008, plan.md D4. When the review gives `plan.url.helper`, the page shows its program before the change runs. Use the approved text "Git runs the program git-remote-<helper> for this remote.". Default (orchestrator, 2026-12-24): the form stops, shows the note, and runs only after a second press. Write the failing test in `tests/contracts/remotes-actions.test.tsx` first. Record one control mutation. A developer builds it now. Target: 0.1.9.
 
 ## Dependencies
 
@@ -270,7 +275,7 @@ Source: the post-release review 2026-12-20 (research.md R9, report in local scra
 - Note (2026-12-11): plan.md "Budgets" is fixed before T025 runs.
 - Note (2026-12-11): T004 depends on T003.
 - T040 waits for T033.
-- Note (2026-12-20): T022, T023, and T024 are ticked while T011, T013, T018, T020, and T021 are open. The ticks rest on the full `test:contracts` run on the tree of a74f05d2 (7,921 pass, 0 fail, `ORIGIN` lines, local scratch): the DOM and contract tests. `test:contracts` runs only `tests/contracts` (package.json), so it did not run the `tests/git` cases of T011, T013, and T018. Those cases ran in the 0.1.8 gate G2 `test:all` at 2c5d2eae (007 research.md R7 "v0.1.8 pre-tag verification"). The open tasks wait only for their own test gaps and named controls.
+- Note (2026-12-20): T022, T023, and T024 are ticked while T011, T013, T018, T020, and T021 are open. The ticks rest on the full `test:contracts` run on the tree of a74f05d2 (7,921 pass, 0 fail, `ORIGIN` lines, local scratch): the DOM and contract tests. `test:contracts` runs only `tests/contracts` (package.json), so it did not run the `tests/git` cases of T011, T013, and T018. Those cases ran in the 0.1.8 gate G2 `test:all` at 2c5d2eae (007 research.md R7 "v0.1.8 pre-tag verification"). The open tasks wait only for their own test gaps and named controls. Status 2026-12-24: T011, T013, T018, T020, and T021 are done (2026-12-22). T023 is open again.
 - Note (2026-12-20): T044 to T048 wait for no other task. T034 closes when T044 to T048 close.
 - Note (2026-12-20): T048 (follow-up review, 0.1.9) waits only for the user text approval.
 

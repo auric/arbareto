@@ -21,7 +21,7 @@ Five facts drive the design (research.md R2 to R4):
 
 ## Technical Context
 
-**Language/Version**: TypeScript `^7.0.2`, Bun `1.4.5` (exact, `packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
+**Language/Version**: TypeScript `^7.0.2`, Bun `1.5.0` (exact, `packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
 
 **Primary Dependencies**: No new package and no new crate. Git commands only: `diff-files`, `diff-index`, `diff-tree`, `diff --no-index`, and `for-each-ref`. The working-tree listing uses `diff-index` on the repository index only (C2, 2026-12-11).
 
@@ -234,7 +234,7 @@ All texts follow ASD-STE100.
 
 CMP_GONE note: the `UNKNOWN_TARGET` value of `readCompareChanges` names the failing side and its cause (contract Δ3, added 2026-12-12). Only the cause `branch-missing` on a branch side shows CMP_GONE, with the short branch name. The causes `not-commit`, `commit-missing`, and `unborn-head` keep the 005 code form.
 
-VIEW_BLOCK_R note: the Commit view lead uses the 008 item label (`revertLinesLabel`). For one line it gives "Revert 1 line is unavailable.", not "Revert line is unavailable." This one-word difference is open.
+VIEW_BLOCK_R note: the Commit view lead uses the 008 item label (`revertLinesLabel`). For one line it gives "Revert 1 line is unavailable.", not "Revert line is unavailable." This one-word difference is open (waits for the user's approval, 2026-12-24, tasks.md T042).
 
 ### D10 Earlier spec lines
 
@@ -261,7 +261,7 @@ Mockup needed for each board. Light, dark, and forced-colors themes; compact and
 
 ## Budgets (approved by the user 2026-12-11)
 
-User decision 2026-12-11: approved as stated: B1 to B7. The B5 fixture name is not fixed yet.
+User decision 2026-12-11: approved as stated: B1 to B7. The next decision fixes the B5 fixture name.
 
 Main-session decision 2026-12-11 (T003): the clean B5 fixture is `PERF_L` (fixture "L": 50,000 files, 100,000 commits, 256 refs) of `tests/windows/perf-fixtures.ts`. It is the largest fixture of that file, and `tests/git/poll-cost.test.ts` uses it for status.
 

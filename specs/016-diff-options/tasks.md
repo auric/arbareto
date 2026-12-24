@@ -130,6 +130,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
 - [ ] T020 WP2 verification: `bun run typecheck`, `bun run test:fast`, `bun run test:git` (the three new files and the 001, 004, 005, 008, 012, and 015 suites). Control mutations 1, 2, 4, and 5 of plan.md D8, one at a time; each turns its named test red; restore and rerun green. Depends on T018 and T019.
   - Open 2026-12-11: the queue did not run `test:fast` or the full `test:git` suites. Controls c1, c4 to c6, c3, and c2 (plan.md D8 controls 1, 2, 4, and 5) turned red.
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). Open: one run of `typecheck`, `test:fast`, and the full `test:git`.
+  - Status 2026-12-24: the serial Git group is green on 1564ed8a (47 files, 867 pass, 0 fail, 22 skip). The parallel group is green on d8d823dd. One run of both groups on one commit is still missing.
 
 ---
 
@@ -149,6 +150,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
 - [ ] T023 WP3 verification: `bun run typecheck`, `bun run test:fast`, `bun run test:git`. Control mutations 3, 6, and 8 to 12 of plan.md D8 (8 to 12 added 2026-12-11); each turns its named case red; restore and rerun green. Depends on T022.
   - Open 2026-12-11: WP3 is not built.
   - Status 2026-12-20: the line above is stale. WP3 is built (6f5871c3) and shipped in 0.1.8. Open: a recorded run of the commands and controls 3, 6, and 8 to 12. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: control 10 is red ("every FR-035 row" in `compare-changes.test.ts`), so all controls are red. `diff-view.test.ts` now tells `-b` from `-w` (262164e5). Open: one run of `typecheck`, `test:fast`, and the full `test:git`.
 
 ---
 
@@ -208,11 +210,13 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Update 2026-12-16: the smoke part `tests/windows/diff-options-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. Text sizes 150% and 225%, contrast, and forced colors moved to 0.1.9 (user decision 2026-12-16). The Windows contrast theme record needs the user. The other open parts stay open.
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. The other open parts stay open.
   - Status 2026-12-20: moved in part to 0.1.9: the 150 % and 225 % text sizes, contrast, forced colors, and the Windows contrast theme record (user decision 2026-12-16, commit 8a773c2d). The other open parts (pointer, S/U/R, the commit menu keys, the branch item, the comparison pane, the uninstall entry and SHA-256 check) did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: `tests/windows/diff-options-packaged.test.ts` now has 8 cases (262164e5). The new cases never ran against an app. Open: the run, also at 150% and 225% text, and the real contrast theme (user).
 - [ ] T032 [P] Write `tests/windows/diff-options-perf.test.ts` with the T003 budgets B1 to B7, cold and warm (B7 next to Git Extensions 7.2.1 under the 001 SC-015 conditions); for B1 to B5, CPU and complete process-tree memory by the 002 rule; for B6, input latency and UI stalls. Record the results in research.md R7. Depends on T030.
   - Open 2026-12-11: needs a packaged build and the T003 budgets.
   - Decided 2026-12-11: the user approved budgets B1 to B7 as stated. The packaged build is still needed.
   - Added 2026-12-11: measure B5 stat-dirty with 2,000 stat-dirty files and the exact C2-diff method on a quiet PC (no other load), and record the stat-dirty file count.
   - Status 2026-12-20: 016 shipped in 0.1.8, but `tests/windows/diff-options-perf.test.ts` does not exist. B1 to B7 are not verified in 0.1.8 (research.md R7). Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/windows/diff-options-perf.test.ts` has 4 cases for B1 to B6 (262164e5). No case ran against an app yet. B7 is a named skip, because no tool drives Git Extensions. Open: the run on a quiet PC, and B7 by hand. B2 uses 19,990 changed lines, because 20,000 lines reach the output limit.
 
 ---
 
@@ -223,6 +227,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
 - [ ] T033 [US6] Write `tests/wsl/diff-options-wsl.test.ts` in `Ubuntu-26.04` (SC-009): the fixtures of T014, T015, T016, and T021 with the oracles inside the distro; the working-tree listing through the wrapper `read` mode with `GIT_INDEX_FILE` unset (changed 2026-12-11, C2: no private index); the index SHA-256 and modification time unchanged. Add the file to `tests/groups.json` `serial` with the reason "016 diff reads and comparisons in the distro". Depends on T029.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: not run; 0.1.8 makes no WSL claim for 016 (spec.md FR-040, SC-009 scope notes). Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/wsl/diff-options-wsl.test.ts` has 13 cases and is in `tests/groups.json` (262164e5). It never ran in WSL. A Windows copy of 12 cases is green. The case for links, LF names, a FIFO, and an unreadable file ran nowhere. Open: the WSL run.
 
 ---
 

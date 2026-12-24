@@ -93,7 +93,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 ### D3 `readBisect` (spec FR-020 to FR-026)
 
 - Steps of contract Δ2. Derived state of data-model §3. All reads run in the read slot with the read deadline.
-- The frontend runs `readBisect` after each workspace read whose fact is not `none`, and after each bisect outcome.
+- The frontend runs `readBisect` after each workspace read whose fact is not `none`, and after each bisect outcome. Added 2026-12-24 (T098): when the marks differ from the last known marks, the frontend opens a new History view.
 - Note (2026-12-11, T065): only the facts `active` and `unknown` start `readBisect`. Another fact clears the shown state. A `retained` workspace reply repeats the fact of the kept full read (001 contract §3), so it starts no `readBisect`. The reconcile read after each bisect outcome starts it. A failed `readBisect` shows the state `unknown` (data-model §3 rule 1).
 - `BISECT_NAMES` bytes come from a bounded file read of at most 64 KiB. Only the exact single LF passes.
 
@@ -101,7 +101,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 
 - `registerWorkbenchAction` for `bisect-start`, `bisect-mark`, `bisect-next`, `bisect-stop`, as `switch.ts` does. Class `workbench`.
 - Precheck: payload shape and full object IDs. Observe: HEAD, operation state, bisect fact, sorted bisect refs, tracked-change count, and the FR-013 mark checks.
-- `bisect-start` runs two steps. A Cancel or failure between them leaves a session with no mark. The fresh read shows `waiting-both`, and the bar offers Stop.
+- `bisect-start` runs two steps. A Cancel or failure between them leaves a session with no mark. The fresh read shows `waiting-both`, and the bar offers Stop. Amended 2026-12-24 (T041): this failure or Cancel gives `failed-with-effects`, not `failed` or `canceled`. The service compares the bisect state before and after the run. An unreadable state with no other change gives `unknown`.
 - The run always ends with the workspace read and `readBisect`. The outcome text comes from the fresh state (D11 "Outcomes").
 
 ### D5 History (spec FR-021, FR-022)

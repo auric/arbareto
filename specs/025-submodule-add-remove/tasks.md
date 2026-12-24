@@ -118,6 +118,7 @@
   - Open 2026-12-11: "no Git process" and "claims no rollback" have no assertion. `tests/git/submodule-add-interrupt.test.ts:91-93` checks only `stepsOf`, not the call count. :52-53 check only `added` and `parts`.
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Control c27 (stall remedy, a case the task does not name) turned red.
   - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran this file (007 research.md "v0.1.8 pre-tag verification"). Open: the "no Git process" and "claims no rollback" assertions. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Clarified 2026-12-24 (orchestrator decision): "no Git process" means "no Git step changes something". The refusal check itself reads with Git. The tests are not merged yet, so this task stays open.
 - [x] T017 [P] [US1] Write failing tests in `tests/git/submodule-leftovers.test.ts`: Remove leftovers offers only folders that the Add review recorded absent; a folder that existed before Add never qualifies; a changed identity refuses; the index entry, `.gitmodules` section, and settings section stay and are named; Windows uses the Recycle Bin mode. Register the file in `tests/groups.json`.
   - Open 2026-12-11: `tests/git/submodule-leftovers.test.ts` does not exist.
   - Status (2026-12-20): not in 0.1.8. FR-019 "Remove leftovers…" is not built, and the renderer hides it (plan.md D7). Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -126,6 +127,7 @@
   - Open 2026-12-11: "starts no Git process" has no assertion. `tests/git/submodule-add-trust.test.ts:43-46` checks only `stepsOf` and the program marker, not the call count. If FR-014 means "no Git step", reword T015, T016, and T018 instead.
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Control c13 (no trust class for `submodule-add`) turned red.
   - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran this file (007 research.md "v0.1.8 pre-tag verification"). Open: the "starts no Git process" assertion. The choice between "no Git step" and "no Git process" has no decision; T046 carries it as an open item. Target: 0.1.9.
+  - Clarified 2026-12-24 (orchestrator decision): "no Git process" means "no Git step changes something". The refusal check itself reads with Git. The tests are not merged yet, so this task stays open.
 
 ### Implementation
 
@@ -267,6 +269,7 @@
 - [ ] T041 Write `tests/windows/submodule-manage-perf.test.ts`: SC-004 (Remove confirmation for a 10,000-file submodule within 500 ms) and SC-005 (first key within 100 ms after open), and no UI stall above 50 ms. Record cold and warm timings, CPU, and the complete process-tree memory during the Remove observe and the Add run (constitution VII). Depends on T040.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Status (2026-12-20): no run. 0.1.8 shipped 025 without the SC-004 and SC-005 measurements. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/windows/submodule-manage-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
 - [ ] T042 Run `bun test ./tests/windows/submodule-manage-packaged.test.ts` and `./tests/windows/submodule-manage-perf.test.ts` with `ARBARETO_APP_DIR` on an app-folder copy and `ARBARETO_PROFILE_ROOT` on a scratch folder. Check that the dry-run `ORIGIN` names the copy. Record build, OS version, architecture, and results in plan.md "Budgets". A missed budget stays a failure. Control mutation: move the first focus of the Remove modal to the confirm button in the app copy; the packaged focus case turns red. Depends on T040, T041.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Status (2026-12-20): no run. Target: 0.1.9 (user decision 2026-12-20).
@@ -290,6 +293,7 @@
 - [ ] T046 Run `/speckit-analyze` and `/speckit-converge` with `SPECIFY_FEATURE_DIRECTORY=specs/025-submodule-add-remove` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix CRITICAL and HIGH findings.
   - Open 2026-12-11: no record of a `/speckit-analyze` run exists. Gap: no case covers the Remove `folder-not-empty` refusal (FR-025). `/speckit-converge` did not run.
   - Status (2026-12-20): the post-0.1.8 analyze ran (local scratch analyze-0118/025-submodule-add-remove.md): 3 CRITICAL, 3 HIGH, 8 MEDIUM, 5 LOW. The record batch of 2026-12-20 closes the RECORD findings. C1 and C2 move to 0.1.9 (user decision 2026-12-20). H1 (FR-019) moves to 0.1.9 with T010, T011, T017, and T020. H2 is the 0.1.9 disposition on T023 to T025. H4 is the status of T045. Open items: the order of the Git reads and the folder check (T015), and the wording "no Git step" or "no Git process" (T018). The converge did not run. Target: 0.1.9.
+  - Status 2026-12-24: the wording item is closed: "no Git process" means "no Git step changes something" (spec.md FR-005).
 - [x] T049 [US1] FR-006. Check whether the Submodules group lists again after an update run and after a trust approval in `src/frontend/submodules/SubmodulesGroup.tsx`. Both keep the old read trigger. Moved to 0.1.9 (release lead 2026-12-15).
   - Done 2026-12-22: a real Update of only a nested submodule keeps the snapshot ID, so the end of its read lists the rows. A trust approval gave a new snapshot ID in a Git probe, also with an unchanged configuration, so its trigger stays. Controls red: the list removed, and the Refresh guard removed.
 

@@ -79,6 +79,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
 - [ ] T011 Fact gate: run T010 on Windows and as `tests/wsl/history-nav-facts.test.ts` in `Ubuntu-26.04`. Copy every `OBSERVATION` line into research.md "Observations" with the date and the versions. When a probe contradicts research.md, stop and report before WP2. `Local: Windows`, `Local: WSL`. Depends on T010.
   - Open 2026-12-11: needs the `Local: WSL` run. The Windows part passed in run r1 (T010).
   - Status 2026-12-20: the WSL part did not run before the 0.1.8 release. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/wsl/history-nav-facts.test.ts` exists (262164e5). The Windows facts are green again (5 pass). Open: the WSL run and the research.md records.
 
 ---
 
@@ -94,6 +95,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Done part 2026-12-13: `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
   - Open 2026-12-13: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:fast`, `bun run build`, `cargo check`, and the `refs` 10,001 control have no recorded run on 7cef656e.
   - Status 2026-12-20: no task record names these runs before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: the `refs` 10,001 control is red with 2 cases, and the contract file is green (15 pass). Open: one run of `export:schemas --check`, `test:fast`, `build`, and `cargo check`.
 
 ---
 
@@ -218,6 +220,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Update 2026-12-16: the smoke part `tests/windows/history-nav-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The IME record of T041 moved to 0.1.9 (user decision 2026-12-16). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The date filters, the sidebar scope, and the SC-012 check stay open.
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 3 pass, 0 fail, 0 skip. The other open parts stay open.
   - Status 2026-12-20: the date filters, the sidebar scope, and the SC-012 byte-identical check did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: `history-nav-packaged.test.ts` now has 6 cases, with the date filters, the sidebar scope, and the SC-012 check (262164e5). The new cases never ran against an app. This task waits for that run.
 - [ ] T039 Run T038 on a packaged build (`bun run build:service`, `bun run package`, app-folder copy). Record the results in research.md "Observations". Depends on T038.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-20: only the T038 smoke part ran (G1). Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -228,12 +231,15 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Open 2026-12-11: needs a packaged build.
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
   - Status 2026-12-20: the user decision 2026-12-16 (commit 8a773c2d) moves the IME, forced-colors, theme, density, text-size, and contrast checks of 016 to 027 to 0.1.9. Target: 0.1.9.
+  - Status 2026-12-24: `history-nav-packaged.test.ts` has the IME case (262164e5). It never ran against an app.
 - [ ] T042 Measure B1 to B5 in the packaged app (cold and warm, 001 rules): B1 to B4 on the 200,000-commit fixture, the B5 memory bounds on the 1,000,000-commit fixture, with CPU time and complete process-tree memory in every record, and the 001 SC-005 targets of SC-010. Record every value in research.md. A miss is a failure. Depends on T005 and T039.
   - Open 2026-12-11: needs a packaged run and the T005 budgets.
   - Status 2026-12-20: B1 to B5 were never measured. 019 shipped in 0.1.8 with SC-008 not verified (research.md "Observations"). Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/windows/history-nav-perf.test.ts` exists (262164e5). No case ran against an app yet. The two cases of 1,000,000 commits skip until that fixture exists. Open: the fixture, and the run on a quiet PC.
 - [ ] T043 Responsiveness under slow Git: a delayed `rev-parse` and a slow find search keep the window responsive, and Cancel responds within the 001 targets. Depends on T039.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-20: not run; SC-010 is not verified in 0.1.8. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: the slow-Git cases are in `tests/windows/history-nav-perf.test.ts` (262164e5). No case ran against an app yet.
 
 ---
 

@@ -49,7 +49,7 @@ Post-design re-check: no violation. Complexity Tracking stays empty.
 - **D1 Read model**: One `config list -z` read plus `git remote` plus one `for-each-ref`. Reuse the `trust.ts` entry parser and the `commands.ts` read. No `git remote -v` (research.md R1).
 - **D2 Placement**: Settings view page "Remotes" below the repository Git settings pages. Actions apply at once; they are not pending Settings changes. The sidebar opens the same page. Mockup board decides the final layout (T002). Note (2026-12-11): D10 sets the layout.
 - **D3 Stale check**: The snapshot token of data-model §3. The service compares it immediately before each command. Prune uses the stronger `update-ref` lease, so the Prune check carries no token.
-- **D4 Helper URLs**: Add and Change URL accept a remote helper URL, and the review names `git-remote-<name>`. Product question Q2 asks the user whether a trusted repository should ask again. Note (2026-12-11): the user approved Q2 (keep), see "Product questions for the user".
+- **D4 Helper URLs**: Add and Change URL accept a remote helper URL, and the review names `git-remote-<name>`. Product question Q2 asks the user whether a trusted repository should ask again. Note (2026-12-11): the user approved Q2 (keep), see "Product questions for the user". Added 2026-12-24 (orchestrator default): the form stops, shows the program, and runs after a second press. The value of `remote.<name>.vcs` also counts as a helper (T050).
 - **D5 Credentials**: Refuse passwords in URLs (spec FR-011). Product question Q1. Note (2026-12-11): the user approved Q1 (refuse).
 - **D6 Bounds**: `MAX_REMOTES` 256, `PRUNE_CANDIDATES` 5,000, URL 8,192 bytes, output per 001 bounds. New constants in `src/contracts/limits.ts`.
 - **D7 Prune**: Porcelain dry run, then one `update-ref --stdin -z` transaction (research.md R4). `--no-prune-tags`. Refuse outside `refs/remotes/`.
@@ -173,6 +173,11 @@ Wording open (2026-12-22): these texts wait for the user approval (T045, T046).
 - Rename refusal `remote-name-case`: "This file system can treat both names as the same name. Rename the remote to a temporary name first, then to <name>."
 - Rename refusal `remote-refs-exist`: "Existing remote-tracking branches can conflict with this name. Select another name."
 - Prune that Git did not finish, above the bounded Git output: "Git did not finish. <n> of <m> branches are gone."
+
+Wording open (2026-12-24): these texts are in the code and wait for the user approval (T049).
+
+- Scope `system`: "The system Git configuration still names this remote as the default push remote. Arbareto does not change it."
+- Scope `worktree`: "The worktree Git configuration still names this remote as the default push remote. Arbareto does not change it."
 
 ## UI states
 

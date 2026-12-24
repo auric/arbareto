@@ -205,7 +205,7 @@ Proposed on 2026-12-10, before any measured run. User decision 2026-12-11: appro
 | SC-008e | Multi-select key to paint | 001 large fixture | 40 keys | p95 ≤ 100 ms |
 | SC-008f | Tag push and remote delete, local bare remote | M-T | 10 + 1 | median ≤ 1.5 s |
 
-Fixture M-T: 1,000 local branches (600 merged into `main`), 200 tags (100 annotated), and a local bare remote over a file path.
+Fixture M-T: 1,000 local branches (600 merged into `main`), 200 tags (100 annotated), and a local bare remote over a file path. Amended 2026-12-24: the fixture is in `tests/windows/tags-fixture.ts` (T044).
 
 ### D11 Tests
 

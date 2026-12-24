@@ -292,3 +292,81 @@ caseTest(TASK, "FR-038: the reference-transaction hook of a batch delete runs on
   });
   expect(readFileSync(log, "utf8")).toContain(`${tip} ${"0".repeat(tip.length)} ${ref}\ncommitted\n`);
 }, TIMEOUT_MS);
+
+// 100 more branches. `main` holds `bulk-000` to `bulk-059`. `bulk-060` to `bulk-099` are on the tip of `unmerged`.
+function bulk(): WbFixture {
+  const f = build();
+  const input = Array.from({ length: 100 }, (_, i) => `create refs/heads/bulk-${String(i).padStart(3, "0")} ${i < 60 ? f.oids.base : f.oids.unmerged}\n`).join("");
+  wb(repoOf(f), ["update-ref", "--stdin"], { input: Buffer.from(input) });
+  return f;
+}
+const bulkRefs = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `refs/heads/bulk-${String(from + i).padStart(3, "0")}`);
+
+caseTest(TASK, "FR-031 and FR-035: of 100 branches the review lists the 60 merged ones, as git branch --merged gives them; Delete removes these 60 in list order and keeps every other ref", SHELL, async () => {
+  const f = bulk();
+  await withSync("t026-bulk", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, payload());
+    // git-branch(1) `--merged`: the oracle. The review leaves out the target, which is the current branch.
+    const merged = git(f, ["branch", "--merged", "main", "--format=%(refname)"]).split("\n").filter((ref) => ref !== "" && ref !== MAIN);
+    expect(rv.plan.rows.map((row) => row.ref)).toEqual(merged);
+    const chosen = merged.filter((ref) => ref.startsWith("refs/heads/bulk-"));
+    expect(chosen).toEqual(bulkRefs(0, 60));
+    const before = stateOf(f);
+    const run = await reviewed(service, r, payload(chosen));
+    const response = await service.response<BatchRun>(sendRun(service, r, run.workbenchToken!));
+    expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "delete-merged-branches", deleted: chosen, failed: null, untouched: [] } });
+    expect(stateOf(f)).toEqual({ ...before, refs: before.refs.split("\n").filter((line) => !chosen.includes(line.split(" ")[0]!)).join("\n") });
+  });
+}, TIMEOUT_MS);
+
+caseTest(TASK, "FR-039: Cancel after branch 3 of 10 gives 3 deleted and 7 untouched branches from the fresh read, and claims no rollback", SHELL, async () => {
+  const f = bulk();
+  const chosen = bulkRefs(0, 10);
+  await withSync("t026-cancel-ten", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, payload(chosen));
+    const held = deleteOf(chosen[3]!);
+    const release = service.runner.holdStart(held);
+    const requestId = sendRun(service, r, rv.workbenchToken!);
+    try {
+      await until(() => service.runner.calls.some(held), "held delete of branch 4");
+      await service.cancel(await service.operationId(requestId));
+    } finally {
+      release();
+    }
+    const response = await service.response<BatchRun>(requestId);
+    expect({ ...outcome(response), result: { ...response.result!, outputTail: undefined } }).toEqual({
+      state: "failed-with-effects",
+      code: "FAILED_WITH_EFFECTS",
+      result: { action: "delete-merged-branches", deleted: chosen.slice(0, 3), failed: null, untouched: chosen.slice(3), outputTail: undefined },
+    });
+    expect(git(f, ["for-each-ref", "--format=%(refname)", ...chosen]).trim().split("\n")).toEqual(chosen.slice(3));
+  });
+}, TIMEOUT_MS);
+
+caseTest(TASK, "FR-037: a branch that main holds only by a squash merge is not listed, and a checked squash-merged branch gives STALE_REVIEW", SHELL, async () => {
+  const f = build();
+  const ref = "refs/heads/feature/a/b";
+  git(f, ["merge", "-q", "--squash", ref]);
+  git(f, ["commit", "-q", "-m", "squash"]);
+  // The oracle: `main` has the content of the branch and does not hold its commit.
+  expect(git(f, ["diff", "--name-only", ref, MAIN])).toBe("");
+  wb(repoOf(f), ["merge-base", "--is-ancestor", ref, MAIN], { allowExit: [1] });
+  await withSync("t026-squash", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, payload());
+    expect(rv.plan.rows.map((row) => row.ref)).toEqual(["m-def", "m-wt", "m1", "m2", "merged"].map((name) => `refs/heads/${name}`));
+    expect(outcome(await review(service, r, payload([ref])))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+  });
+}, TIMEOUT_MS);
+
+caseTest(TASK, "FR-032: without refs/remotes/origin/HEAD the row with the upstream origin/main starts checked and names no default branch", SHELL, async () => {
+  const f = build();
+  git(f, ["symbolic-ref", "-d", "refs/remotes/origin/HEAD"]);
+  await withSync("t026-no-default", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, payload());
+    expect(rv.plan.rows.find((row) => row.ref === "refs/heads/m-def")).toEqual({ ref: "refs/heads/m-def", oid: f.oids.second!, available: true, reason: null, worktree: null, checked: true, defaultOf: null });
+  });
+}, TIMEOUT_MS);

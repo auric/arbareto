@@ -4,11 +4,12 @@
 // Feature 011 plan.md D16: the fixtures and the oracle of the remote branch delete tests (T009 to T012). The oracle shares no code with `src/git-service/`.
 // Every remote is a local bare repository over a file path.
 
+import { expect } from "bun:test";
 import { SUBMODULE_UPDATE_CEILING_MS, SUBMODULE_UPDATE_INACTIVITY_MS, STALL_NOTICE_MS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { fc, fiReset, gitOut, gitRun, importStream, refMap, revParse, type GitHost } from "./remote-fixtures";
 import type { Service } from "./service-harness";
-import { copyWithRemotes, hostFor, subcommandOf } from "./sync-harness";
+import { copyWithRemotes, hostFor, register, reviewed, strings, subcommandOf, sync, withSync } from "./sync-harness";
 
 for (const module of ["remote-delete", "ref-facts", "sync-commands", "sync-parsers"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 
@@ -106,4 +107,34 @@ export function phaseAt(service: Service, requestId: string, phase: string): num
 // transport.c `run_pre_push_hook` skips a ref that the lease refused, so such a run logs `run` alone.
 export function logHook(c: Copy, event: string, log: string, body = "exit 0"): void {
   c.h.write(`${c.repo}/.git/hooks/${event}`, `#!/bin/sh\ncat >> '${log}'\necho run >> '${log}'\n${body}\n`);
+}
+
+// Feature 017 spec FR-076: a push URL with a user and a password. Port 1 of the loopback address has no listener, so the first push fails at connect.
+// The second push gets an injected stderr with the raw URL. So the case does not depend on the text of Git.
+export async function hidesPushCredentials(c: Copy, name: string, payload: object): Promise<void> {
+  const url = "http://arbareto-user:tag-secret-7c4e@127.0.0.1:1/none.git";
+  const shown = "http://<redacted>@127.0.0.1:1/none.git";
+  gitRun(c.h, c.repo, ["config", "remote.origin.pushurl", url]);
+  const before = stateOf(c);
+  await withSync(name, async (service) => {
+    const r = await register(service, c.repo);
+    for (const injected of [false, true]) {
+      const review = await reviewed(service, r, payload);
+      expect(review.plan.destination!.url).toBe(shown);
+      if (injected) {
+        service.runner.inject.stderr = (call) => (isPush(call) ? Buffer.from(`fatal: unable to access '${url}'\n`) : undefined);
+        service.runner.inject.exit = (call) => (isPush(call) ? 128 : undefined);
+      }
+      const response = await sync(service, r, review.syncReviewToken);
+      expect({ injected, ...outcome(response), command: response.result!.remedy!.command }).toEqual({ injected, state: "failed", code: "GIT_FAILED", command: null });
+      if (injected) expect(response.result!.push!.outputTail).toContain(shown);
+      else expect(response.result!.push!.outputTail).not.toBe("");
+    }
+    const log = await service.request<{ records: { arguments: string[] }[] }>("readCommandLog", { after: 0 });
+    expect(log.result!.records.filter((x) => x.arguments.includes("push"))).toHaveLength(2);
+    // `responses` holds the reviews, the results, and the command records.
+    const texts = strings([service.responses, service.progress, service.log(), service.runner.frames]);
+    for (const secret of ["arbareto-user", "tag-secret-7c4e"]) expect({ secret, found: texts.filter((t) => t.includes(secret)) }).toEqual({ secret, found: [] });
+  });
+  expect(stateOf(c)).toEqual(before);
 }

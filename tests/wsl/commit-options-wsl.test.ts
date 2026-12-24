@@ -174,8 +174,8 @@ describe("020 T039 commit options in the distro", () => {
       const { h, repo, git } = build(w);
       const [before, oid] = [git("rev-parse", "HEAD"), git("rev-parse", "HEAD~1")];
       const pidFile = `${repo}.pid`;
-      // The hook keeps its PID through `exec`, so the file names the sleeping process.
-      h.write(`${repo}/.git/hooks/${event}`, `#!/bin/sh\necho $$ > '${pidFile}'\nexec /usr/bin/sleep 600\n`);
+      // The hook keeps its PID through `exec`, so the file names the sleeping process and its parent, the `git commit` process.
+      h.write(`${repo}/.git/hooks/${event}`, `#!/bin/sh\necho $$ $PPID > '${pidFile}'\nexec /usr/bin/sleep 600\n`);
       const payload = { options: { fixup: { kind: "fixup", oid } } };
       await withWsl(w, `t039-${builds}`, async (s) => {
         const { repositoryId } = await open(s, w, repo);
@@ -183,17 +183,22 @@ describe("020 T039 commit options in the distro", () => {
         const reviewed = await reviewOk(s, repositoryId, payload);
         const requestId = s.send("commit", { reviewToken: reviewed.token, message: "", confirmFullScope: true, ...payload }, { repositoryId, repositoryGeneration: reviewed.read.generation });
         const operationId = await s.operationId(requestId);
-        const started = () => /^(\d+)\n$/.exec(h.read(pidFile)?.toString("utf8") ?? "")?.[1];
+        const started = () => /^(\d+) (\d+)\n$/.exec(h.read(pidFile)?.toString("utf8") ?? "")?.slice(1);
         await until(() => started() !== undefined, `the ${event} hook`, HOOK_START_MS);
-        const pid = started()!;
+        const [pid, parent] = started() as [string, string];
         // proc(5): `/proc/<pid>` exists while the process exists.
-        const alive = () => sh(w, '[ -e "/proc/$1" ]', [pid], { allowExit: [0, 1] }).exitCode === 0;
+        const alive = (id = pid) => sh(w, '[ -e "/proc/$1" ]', [id], { allowExit: [0, 1] }).exitCode === 0;
         try {
+          expect({ event, parent: Buffer.from(sh(w, 'cat "/proc/$1/cmdline"', [parent]).bytes).toString("utf8").split("\0").includes(`--fixup=${oid}`), hook: alive() }).toEqual({ event, parent: true, hook: true });
           await s.cancel(operationId);
           const response = await s.response<{ commitOid?: string }>(requestId, RESPONSE_MS);
           expect({ event, ...outcome(response), commitOid: response.result?.commitOid }).toEqual({ event, ...(created ? { ...SUCCEEDED, commitOid: git("rev-parse", "HEAD") } : { state: "canceled", code: "CANCELED", commitOid: undefined }) });
           expect({ event, before: git("rev-parse", created ? "HEAD~1" : "HEAD") }).toEqual({ event, before });
-          await until(() => !alive(), `the end of the ${event} hook`, HOOK_END_MS);
+          await until(() => !alive() && !alive(parent), `the end of Git and of the ${event} hook`, HOOK_END_MS);
+          // The commit deadline also ends the run, and the response is then the same. Only its exit names a deadline.
+          expect({ event, exits: commitRuns(s).map((c) => ({ exitCode: c.exit?.exitCode, deadline: c.exit?.deadline })) }).toEqual({ event, exits: [{ exitCode: null, deadline: undefined }] });
+          const objects = git("cat-file", "--batch-all-objects", "--batch-check=%(objecttype)").split("\n");
+          expect({ event, commits: objects.filter((type) => type === "commit").length, status: git("status", "--porcelain") }).toEqual({ event, commits: created ? 4 : 3, status: created ? "" : "M  a.txt" });
         } finally {
           if (alive()) sh(w, 'kill -KILL "$1"', [pid], { allowExit: [0, 1] });
         }

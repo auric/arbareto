@@ -140,7 +140,7 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
   - HIGH (review before report): the "Show entire file" boundary counted file lines, not printed lines (R3 corrected); the private-index refresh runs a `post-index-change` hook and fails on unmerged entries (P4; spec FR-035 refusals added); a whitespace-only rename or mode change prints a record with no hunk (P1; FR-012 signal corrected); the 014 interplay was undecided (FR-036a added).
   - MEDIUM fixed: FR-006 log checks in T014 and T021; FR-031 placement before the destructive items; Refresh re-resolves branches (FR-033, T027).
   - Second pass: no CRITICAL or HIGH finding. Open MEDIUM: the B5 fixture name waits for T003; the budget values wait for the user.
-- 2026-12-10, T006 to T008, Git 2.56.0.windows.2 only, disposable repositories in local scratch, owned `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`. The Git 2.55 (`Ubuntu-26.04`) part of T006 and T007 stays open.
+- 2026-12-10, T006 to T008, Git 2.56.0.windows.2 only, disposable repositories in local scratch, owned `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`. The Git 2.55 (`Ubuntu-26.04`) part of T006 and T007 stayed open until the record of 2026-12-25.
   - OBSERVATION T006 P1: a whitespace-only modification prints 0 bytes, exit 0, under `--ignore-space-change` and `--ignore-all-space` for `diff-files`, `diff-index --cached`, `diff-tree`, and `diff --no-index` of two files. `--ignore-space-at-eol` and no mode print one hunk.
   - OBSERVATION T006 P1: a whitespace-only rename prints `similarity index 97%`, `rename from`, `rename to`, and no hunk. A whitespace-only mode change prints `old mode 100644`, `new mode 100755`, and no hunk. Exit 0 in both modes.
   - OBSERVATION T006 P1: the numstat read without view arguments prints `1 1 w.txt` for the whitespace-only file.
@@ -207,3 +207,12 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
   - Checked with no defect: `view` is part of `RetainedComparison`, so a default-view comparison is never reused for a word view. `whitespaceOnly` uses the numstat `lines`. The word path reads only `hunks[].bytes`. `WordRows.tsx` marks use text and screen-reader words, not color alone. Swap shows only for two commits, and Close moves focus first.
   - Still not read: the test bodies, the regenerated JSON schemas, the 016 contract documents, and the src-tauri Rust bodies. T034 stays open (Target: 0.1.9).
 - T009, code read 2026-12-24: the status read takes `trust.gate(…, "reads")` (`status.ts`). Class `reads` holds `filter.<driver>.clean`, `filter.<driver>.process`, and a command in `core.fsmonitor`. A boolean `core.fsmonitor` is no program (`trust.ts`).
+- 2026-12-25, T006 and T007 on Git 2.55.0 (`Ubuntu-26.04`), the same probe script, disposable repositories, owned `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`. No Git difference from 2.56.0.windows.2.
+  - T006 P1 confirmed: 0 bytes for a whitespace-only modification in the four read forms; one hunk with no mode and with `--ignore-space-at-eol`; the rename header without a hunk; the numstat `1 1 w.txt`; and both `--no-index` results.
+  - T006 P1 confirmed: a whitespace-only mode change prints `old mode 100644`, `new mode 100755`, an `index` line, and no hunk. The first run gave no header: `git add -A` read mode 100644 again from the Linux file. A run with `chmod +x` gave the header.
+  - T006 P3 confirmed: 2 hunks for `--unified=0`, and one hunk `@@ -1,40 +1,40 @@` for `--unified=20000`.
+  - T006 P8 confirmed: `git apply --cached --check` exits 1, 0 with `--unidiff-zero`, 1 for the `--ignore-space-change` patch, and 0 for the default patch.
+  - T006 confirmed: the default view and `--unified=3 --inter-hunk-context=0` print equal bytes.
+  - T007 P2 confirmed: the same word rows, first bytes, hunk counts, and `~` counts in the four read forms and with `-w`.
+  - T007 P2 CRLF confirmed: the CR stays in the segment text.
+  - T007 P5 confirmed: the attribute `wordRegex` applies without the explicit regex, and the explicit regex replaces it.

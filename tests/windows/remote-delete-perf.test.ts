@@ -24,7 +24,7 @@ import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslExec, wslHost, type WslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { ensurePerfFixture, PERF_CACHE_ROOT, PERF_M, type CachedPerfFixture } from "./perf-fixtures";
 import { copyRd, ensureRd, RD_BRANCHES, RD_COMBINED_RUNS, RD_NAMES, RD_ONLY_COMMITS, RD_REMOTE, RD_REMOTE_RUNS, RD_RUNS, type CachedRd } from "./remote-delete-fixture";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, type Element } from "./uia";
@@ -500,7 +500,7 @@ describe.skipIf(process.platform !== "win32")("T020 packaged remote branch delet
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     // A failed start stops its app, so the next case can start one.
     try {
-      await uia(app.pid, "Select Git", ControlType.Button, invoke);
+      await selectGit(app.pid);
       await uia(app.pid, "Use this Git", undefined, invoke);
       const c = await connectPage(port, MAX_WAIT_MS);
       sockets.add(c);

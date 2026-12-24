@@ -9,6 +9,7 @@ import tauri from "../../src-tauri/tauri.conf.json";
 import { FIXED_IDENTITY, ownedPath, removedByT043 } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { createSuspended, ownTree, processCreationTime, type JobAccounting, type ProcessTree } from "../git/win32";
+import { ControlType, findWithin, invoke } from "./uia";
 
 export type RefusalCode = "ENTRY_INVALID" | "OUTSIDE_LOCALAPPDATA" | "BAD_ROOT" | "ANOTHER_INSTANCE";
 
@@ -47,6 +48,15 @@ export const HOOK_LIMIT_MS = 2 * WAIT_MS + PROBE_TIMEOUT_MS;
 export const HISTORY_VIEW = "History";
 // The first window of a cold app start on a loaded PC can take longer than one `find`.
 export const START_WAIT_MS = 60_000;
+/** A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241). This is the first element of the window, so its wait covers the app start. */
+export async function selectGit(pid: number): Promise<void> {
+  const button = await findWithin(pid, "Select Git", ControlType.Button, START_WAIT_MS);
+  try {
+    invoke(button);
+  } finally {
+    button.release();
+  }
+}
 export const COMMIT_VIEW = "Commit";
 // A page expression. src/frontend/app/Workbench.tsx `statusText`: the first status cell of the footer shows these texts while a read runs or the state is blocked.
 // T411: a reconcile block shows counts there. The Remote sync group then holds its reason (SyncToolbar.tsx `quietText`).

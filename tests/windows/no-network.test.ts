@@ -26,7 +26,7 @@ import { makeKeyPair, sshCommand, sshTools, startSshServer, type SshTools } from
 import { UPDATE_CHECK_DEADLINE_MS, type UpdateStatus } from "../../src/contracts/update-check";
 import { appRequest } from "./autofetch-app";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
-import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, selectGit, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
 import { withProbe } from "./probe-window";
 import { close, ControlType, find, findWindow, focus, foregroundPid, foregroundSkip, inputDesktopSkip, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
@@ -252,7 +252,7 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);

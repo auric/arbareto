@@ -25,7 +25,7 @@ import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslExec, wslHost, type WslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, IPC_ORIGIN, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { buildPerfRepo, PERF_M } from "./perf-fixtures";
 import { appCopy } from "./stash-app";
 import { b7Start, type IpcRecord } from "./stash-perf-start";
@@ -206,7 +206,7 @@ function groupShows(rows: readonly StashRow[]): string {
   return `${head} && ${row("firstElementChild", rows[0]!)} && ${row("lastElementChild", rows.at(-1)!)}`;
 }
 // StashesGroup.tsx: the row children are the icon, then the selector and message spans (as stash-packaged.test.ts `GROUP_ROWS`).
-const GROUP_ROWS = `[...document.querySelectorAll('[data-slot=stashes-group] [role=option]')].map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.textContent ?? null, label: r.getAttribute('aria-label'), posinset: r.getAttribute('aria-posinset'), setsize: r.getAttribute('aria-setsize') }; })`;
+const GROUP_ROWS = `[...document.querySelectorAll('[data-slot=stashes-group] [role=option]')].map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.firstElementChild?.textContent ?? null, label: r.getAttribute('aria-label'), posinset: r.getAttribute('aria-posinset'), setsize: r.getAttribute('aria-setsize') }; })`;
 const PANEL = `(document.querySelector('[data-slot=stash-panel]')?.closest('section') ?? null)`;
 const PANEL_FIELD = `document.querySelector('[data-slot=stash-panel] textarea')`;
 const STASH_BUTTON = `((${PANEL})?.querySelector('[data-slot=panel-foot] button[aria-keyshortcuts="Control+Enter"]') ?? null)`;
@@ -598,7 +598,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);

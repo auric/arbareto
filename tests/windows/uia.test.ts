@@ -12,8 +12,8 @@ import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { holdFile, type HeldFile } from "../git/win32";
 import { connectPage, freePort, showReferences } from "./cdp";
-import { appEnv, COMMIT_VIEW, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
-import { autoSetFocus, close, collapse, ControlType, descendantNames, expand, find, findLiveRegions, findWindow, focus, foregroundSkip, inputDesktopSkip, invoke, isEnabled, isSelected, MAX_CALL_MS, MAX_WAIT_MS, readText, readValue, select, setValue, UiaError, waitFocus, type Element } from "./uia";
+import { appEnv, COMMIT_VIEW, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, selectGit, START_WAIT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { autoSetFocus, close, collapse, ControlType, descendantNames, expand, find, findLiveRegions, findWindow, findWithin, focus, foregroundSkip, inputDesktopSkip, invoke, isEnabled, isSelected, MAX_CALL_MS, MAX_WAIT_MS, readText, readValue, select, setValue, UiaError, waitFocus, type Element } from "./uia";
 
 const UIA = printOrigin("./uia.ts", import.meta.dir);
 const TEST_TIMEOUT_MS = 60_000;
@@ -253,7 +253,7 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
         try {
           // A new profile holds no Git selection, so the boot view offers Select Git. Its task dialog names the Git that the host finds.
           const label = "selects Git, opens and cancels the folder picker";
-          const selected = await using(await find(app.pid, "Select Git", MAX_WAIT_MS), async (button) => {
+          const selected = await using(await findWithin(app.pid, "Select Git", undefined, START_WAIT_MS), async (button) => {
             focus(button);
             if ((await focusedOrSkip(label, app.pid, "Select Git", MAX_WAIT_MS)) === null) return false;
             invoke(button);
@@ -321,7 +321,7 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
       };
       // Select Git, the folder picker, then the Commit view of the Working directory row.
       const openCommitView = async (repo: string, top: string, port: number) => {
-        await found("Select Git", ControlType.Button, invoke);
+        await selectGit(pid);
         await found("Use this Git", undefined, invoke);
         await found(OPEN_FOLDER, undefined, invoke);
         // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.

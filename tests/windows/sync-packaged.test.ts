@@ -26,7 +26,7 @@ import { startHttpRemote } from "../support/http-remote";
 import { buildMask, CaptureError, deltaSeconds, DISPLAY_OFF, displayState, hashImage, keepDisplayOn, openDuplication, releaseDisplay, type Duplication, type RawFrame } from "./capture";
 import { connectPage, freePort, watchIpc, type Cdp, type IpcCall } from "./cdp";
 import { encodeInputs, INPUT_BYTES, keystroke, qpc, qpcFrequency } from "./inject";
-import { appEnv, COMMIT_VIEW, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, type AppEnv, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, PROBE_TIMEOUT_MS, selectGit, startInstalledApp, WAIT_MS, type AppEnv, type OwnedProcess } from "./installed-app";
 import { credentialConfig, guarded, invokeWhenEnabled, js, liveGate, summarize, uia, useOwnedApps } from "./sync-harness";
 import { boundingRect, ControlType, focus, foregroundPid, foregroundSkip, invoke, MAX_CALL_MS, MAX_WAIT_MS, readValue, setValue, UiaError, waitFocus } from "./uia";
 
@@ -192,7 +192,7 @@ describe.skipIf(process.platform !== "win32")("T078 packaged SC-008 workloads", 
     owned.add(app);
     console.log(`STARTED ${TASK} ${label}: ${app.pid} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const replies: Reply[] = [];

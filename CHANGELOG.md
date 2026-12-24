@@ -32,12 +32,14 @@ A preview release for Windows 11 x64.
 - After a failed "Add submodule…", "Remove leftovers…" removes the folders that the failed add left. On Windows, they go to the Recycle Bin. It refuses when they changed.
 - Settings ▸ Advanced has "HTTP proxy (http.proxy)", the proxy that Git uses.
 - A WSL repository now loads its commit template.
+- In History, a tag label has the tag menu: push the tag, delete it, or delete the remote tag. Del deletes the tag of the selected label.
 
 ### Changed
 
 - History shows a new commit from Arbareto without Refresh. The open file, the focus, and the scroll position stay.
 - In the Commit view, S and U also stage and unstage the current hunk. You do not have to select lines first.
 - Blame opens at the line that you selected or that is in view.
+- When you change "Diff view options", the selected hunk stays in view.
 - Commit details show the full message directly under the title. The committer shows only when it differs from the author.
 - Each commit link goes to its commit, also when History did not load that commit yet.
 - The File tree shows the commit ID of a submodule.
@@ -46,6 +48,7 @@ A preview release for Windows 11 x64.
 - The submodule notice no longer counts a submodule that is ahead of its recorded commit.
 - The first screen says when your Git is too old, and which version Arbareto needs.
 - Clone tells you why it cannot use a URL or a folder.
+- Settings ▸ Remotes tells you before it saves a URL that needs a Git helper program. Rename and Remove also tell you when another Git configuration level still names the remote as the default push remote.
 - Stage and Unstage are much faster for many files. Cancel also works during the file checks.
 - After Refresh (F5), the lists of remotes and submodules no longer delay the other data that you wait for.
 
@@ -54,6 +57,8 @@ A preview release for Windows 11 x64.
 - In 0.1.8, several actions replaced ignored files without a question, and the old content was lost. Arbareto now tells you first and asks. This applies to Switch, Create branch, Merge, Squash, Pull, Cherry-pick, Revert, Apply, Pop, and "Create branch from stash…". Rebase, Pull with rebase, and Bisect do not ask yet. Git can still replace ignored files there.
 - In 0.1.8, Skip and Abort could discard your changes without naming the files. Now the confirmation lists the files that lose changes. Arbareto also asks when it cannot check all files.
 - In 0.1.8, "Stash and reapply" in a branch switch could use a stash entry that another program just made. Now it uses only its own entry.
+- In 0.1.8, Cancel, Escape, or a change of the form during a check did not always stop the action. Switch with "Discard changes" could then delete your uncommitted work. Now the action does not run.
+- In 0.1.8, "Choose ours" and "Choose theirs" could name one file and replace another. This occurred when you selected another file during the check. Now Arbareto replaces only the file that the question names.
 - In 0.1.8, a branch or a tag could have a commit ID as its name. An action could then use the wrong commit. This applied to "Check out this commit (detached HEAD)…", Create branch, "Add worktree…", and "Push tag…". Now Arbareto always uses the commit or the tag that you selected.
 - In 0.1.8, some rebases could run hooks of the repository without the trust question. This applied only when Git used the "apply" rebase backend. Now Arbareto asks first.
 - In 0.1.8, a commit template with a relative path could put the text of a private file into the message box. Now it loads only when you select "Start from template".
@@ -65,11 +70,16 @@ A preview release for Windows 11 x64.
 - Fetch, Pull, and Push of the default branch no longer end as "completed with effects" when everything succeeded.
 - In a rebase stop, Continue stays visible when files have unstaged changes. It tells you to stage or revert them first.
 - A question or a result of an action no longer shows in another repository or worktree that you opened meanwhile.
+- After you cancel a branch or worktree action, the next one now runs. In 0.1.8, it could do nothing.
 - Fetch, Pull, Push, and submodule updates no longer reach their limit for no activity because the PC was asleep.
 - The bisect bar marks a commit only when it is still the current commit.
+- The bisect labels in History now show the marks that you set in a terminal, without Refresh.
 - Rename of a remote now refuses a name that would stop Git halfway. "Prune…" shows how many branches Git deleted, also after a failure.
 - "Open in merge tool", "Choose ours", and "Choose theirs" now work at once after you approve the trust question.
 - A double click on Stage or Unstage no longer acts on the next file too.
+- "Next hunk" and "Previous hunk" now scroll to each hunk, also in long diffs. In History and in a comparison of commits, they now also work in the word diff.
+- Escape and Enter of an input method, for example for Japanese, no longer close or submit a form.
+- Escape now closes a panel also when the focus is on a button that is not available.
 - In small windows and with large text, the Commit view keeps its file lists and the message field in view.
 - When a search or Refresh changes the History list, a click or a key no longer selects the wrong commit.
 - Git settings keep your typed text and the focus during a save. Arbareto tells you when it cannot save a setting.

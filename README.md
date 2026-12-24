@@ -51,7 +51,7 @@ These features work on the `main` branch today.
 - File history, the file filter, and the File tree also work in WSL repositories.
 - "Diff view options" ignore whitespace changes or show all whitespace. They show more or fewer context lines, the entire file, or a word diff. With these options, the hunk and line actions are not available. "Default view" sets the default view again.
 - Compare two commits: "Mark for comparison" on one commit, then "Compare with marked commit" on a second commit. "Compare with working tree" compares a commit with the files on disk. The branch menu has "Compare with current branch".
-- Tags: delete a local tag, push one tag to a remote, and delete a remote tag. Arbareto deletes a remote tag only when it points to the same object as the local tag.
+- Tags: delete a local tag, push one tag to a remote, and delete a remote tag. Arbareto deletes a remote tag only when it points to the same object as the local tag. The tag menu is in the sidebar and on the tag labels in History.
 - The branch menu deletes the local branches that are merged into a branch, in one step. "Set upstream…" sets or removes the upstream of a branch.
 - View ▸ "Git command log" shows the Git commands that Arbareto ran, with their exit codes and durations. You can save the log to a file.
 - "Go to commit" (Ctrl+Shift+G) selects a commit by its ID or by a reference. Back (Alt+Left) and Forward (Alt+Right) go through the commits that you looked at. Type text in the History list to select the next row whose subject starts with that text.

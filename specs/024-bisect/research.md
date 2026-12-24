@@ -72,11 +72,11 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 
 - Each step that moves HEAD runs `git checkout -q <oid> --` (`bisect.c` `bisect_checkout`) or `git checkout --ignore-other-worktrees <start> --` (`bisect_reset`). The checkout runs the `post-checkout` hook and the configured filters. So every step needs the `workbench` trust class (spec FR-003).
 - Git writes the mark ref before the checkout. P1: with a tracked change that the next commit touches, `git bisect bad` wrote `refs/bisect/bad`, the checkout failed, and HEAD stayed. The fresh read shows this half step (spec US4).
-- A plain `git checkout` refuses to overwrite an untracked file that is not ignored. git-checkout(1) implies this only through the `--force` text. Probe T010 confirms it on Git 2.56.0. It overwrites an ignored file, because `--overwrite-ignore` is the default. The 004 "Keep changes" switch accepts the same Git behavior. The 004 untracked check exists for `stash push` rollback, which bisect does not run. So bisect adds no untracked check. Unverified: probe T012 checks both cases on Git 2.55.0.
+- A plain `git checkout` refuses to overwrite an untracked file that is not ignored. git-checkout(1) implies this only through the `--force` text. Probe T010 confirms it on Git 2.56.0. It overwrites an ignored file, because `--overwrite-ignore` is the default. The 004 "Keep changes" switch accepts the same Git behavior. The 004 untracked check exists for `stash push` rollback, which bisect does not run. So bisect adds no untracked check. Probe T012 confirms both cases on Git 2.55.0 (2026-12-25).
 - Tracked changes: Git carries changes that do not conflict into the next commit. Arbareto refuses them (spec Clarifications Q2), with the 004 read `status --porcelain=v2 -z --untracked-files=no`.
 - `git bisect start` during a bisect resets the old session first. Arbareto offers start only with the fact `none`.
 - `git bisect reset` with an empty `BISECT_START` still cleans the state (v2.55.0 `bisect_reset` ends with `return bisect_clean_state()`). Git 2.56.0 probe: exit 0, no bisect ref or file stays, HEAD stays detached.
-- `git bisect reset` and `git bisect reset HEAD` with a lone `BISECT_LOG` (`BISECT_START` missing or empty): Git 2.56.0 probe gives exit 0, and no bisect file stays. So Stop clears the `unknown` fact of a lone `BISECT_LOG`. Git 2.55.0 is not probed (T012).
+- `git bisect reset` and `git bisect reset HEAD` with a lone `BISECT_LOG` (`BISECT_START` missing or empty): Git 2.56.0 probe gives exit 0, and no bisect file stays. So Stop clears the `unknown` fact of a lone `BISECT_LOG`. Git 2.55.0 gives the same result (T012, 2026-12-25).
 
 ## R8 History range rows
 
@@ -101,9 +101,15 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 
 ## Probe record (T010 to T012)
 
-- Git 2.56.0.windows.2 only. Git 2.55.0 exists only in a WSL distro on this PC, so T010 to T012 stay open for 2.55.0.
+- Git 2.56.0.windows.2 only. Git 2.55.0 exists only in a WSL distro on this PC, so T010 to T012 stayed open for 2.55.0 until the record of 2026-12-25.
 - Confirmed on 2.56.0: R2 paths in a linked worktree, R3 P1 and P2 (with the b2 correction), R4 file bytes (`BISECT_NAMES` LF; path filter `'--' 'f'` LF; `BISECT_FIRST_PARENT` LF; `BISECT_RESET_WHEN_FOUND` `original` LF; custom terms `new` LF `old` LF with `refs/bisect/new` and `refs/bisect/old-<oid>`), R5, R7 half steps (tracked change and untracked file in the way: the ref is written, HEAD stays), and the R7 reset cases.
 - `BISECT_ANCESTORS_OK` is an empty file. Git also writes `BISECT_EXPECTED_REV`. Arbareto does not read it.
+- 2026-12-25, Git 2.55.0 (`Ubuntu-26.04`), the same probe script in disposable repositories:
+  - T010 confirmed: the paths and refs per worktree (R2). R3 P1: range count 1 at c5, HEAD stays, and the sixth skip exits 2 with count 7. R3 P2: the four merge-base cases, with exit 3 for a bad merge base. R5: a bare start writes no `BISECT_TERMS`.
+  - T011 confirmed: the R4 file bytes of custom terms, a path filter, and `--first-parent`. `show-ref --exists BISECT_HEAD` exits 0 with `--no-checkout` and 2 without it.
+  - T011 difference: `git bisect start --reset-when-found` exits 1 and writes no `BISECT_RESET_WHEN_FOUND`. R4 expects this, because Git 2.56 adds the option.
+  - T012 confirmed: both half steps (the ref is written, HEAD stays, exit 1), an ignored file that Git overwrites, and all R7 reset cases, with a lone `BISECT_LOG` too. `branch -d` of the start branch exits 1, and the branch stays.
+  - T012 confirmed: a KILL during the `post-checkout` hook of a mark leaves the ref written and HEAD at the next commit, as on 2.56.0.
 
 ## Post-release review 2026-12-20
 

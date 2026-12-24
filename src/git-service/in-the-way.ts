@@ -365,9 +365,13 @@ async function movesFiles(ctx: ObserveContext, head: Iterable<string>, now: read
   return { value: [...names.values()].some((moves, i) => /^[0-9a-f]+ tree \d+$/.test(answers[i]!) === moves) };
 }
 
+// gitignore(5): a step that writes this file changes the ignore rules, so a later step can replace a file that Git does not ignore now. A file system without case finds the name in any case.
+// shortcut: a tracked file that `core.excludesFile` names does not count, read that value when a user meets this.
+const isRules = (x: RawRecord): boolean => /(^|\/)\.gitignore$/i.test(x.path);
+
 // Feature 017 contract Δ4: what Git replaces with no stop. `step`: the `--raw -z` listing of the step that runs now, or for a reset the arguments of that read. `commits`: the `diff-tree --stdin` lines of the commits that Git applies later.
 // `unsure`: the paths that only a changed file of a later commit names. When HEAD renamed that file, Git writes the new path.
-// At an untracked file of a later commit, Git stops and keeps the file, so this check gives no refusal for it.
+// At an untracked file of a later commit, Git stops and keeps the file, so this check gives no refusal for it. After a change of the ignore rules, `unsure` is undecided.
 // No read gives the conflicts of a later commit. So `unsure` is undecided when Git can write another name there, or replace a file at a skip-worktree path.
 export async function replacedCheck(ctx: ObserveContext, step: string[] | Uint8Array | null, commits: Uint8Array, unmerged: readonly string[]): Promise<Fact<{ sure: Replaced; unsure: Replaced }> | Refused> {
   // Before a reset, the index also holds the unmerged and the staged files of the stopped commit.
@@ -406,7 +410,8 @@ export async function replacedCheck(ctx: ObserveContext, step: string[] | Uint8A
   const clean = (x: RawRecord) => (x.status === "D" || x.status === "T") && tracked.modes.get(x.path) === `${x.srcMode} ${x.src}` && !gone.has(x.path);
   const changes = Map.groupBy([...now, ...later], (x) => x.path);
   for (const [path, records] of changes) if (records.every(clean)) kept.delete(path);
-  const known = unsure.value.undecided || "refused" in outside || clashes(written, kept) || clashes(written, modes([...now, ...later]));
+  const exposed = (sure.value.untracked !== null || unsure.value.untracked !== null) && [...now, ...later].some(isRules);
+  const known = exposed || unsure.value.undecided || "refused" in outside || clashes(written, kept) || clashes(written, modes([...now, ...later]));
   const moves = known || picks.length === 0 ? { value: known } : await movesFiles(ctx, head ?? tracked.modes.keys(), now, picks, commits);
   if (!("value" in moves)) return moves;
   const undecided = moves.value;

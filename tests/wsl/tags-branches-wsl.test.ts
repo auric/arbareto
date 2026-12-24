@@ -94,20 +94,27 @@ describe("017 T043 in the distro: each result equals the distro Git's own comman
     });
   }
 
-  for (const finish of ["skip", "abort"] as const) {
+  for (const finish of ["skip", "continue", "abort"] as const) {
     W(`US6 ${finish} of a stopped cherry-pick of two commits`, async (w) => {
       const x = world(w);
       const o = copyOf(x);
       const commits = ["origin/feature~2", "origin/feature"].map((rev) => git(x, ["rev-parse", rev]));
+      const resolve = (y: World) => {
+        y.h.write(`${workOf(y.root)}/a.txt`, "resolved\n");
+        git(y, ["add", "--", "a.txt"]);
+      };
       // `f3` changes `f.txt`, which `main` does not hold, so each pick stops.
       await withWsl(w, `t043-${builds}`, async (s) => {
         const r = await open(s, w, workOf(x.root));
         expect(outcome(await reviewRun(s, r, { action: "cherry-pick", commits, mainline: null, recordOrigin: false }))).toEqual(WITH_EFFECTS);
+        if (finish === "continue") resolve(x);
         expect(outcome(await sync(s, r, { action: finish }))).toEqual(finish === "abort" ? SUCCEEDED : WITH_EFFECTS);
       });
-      for (const args of [["cherry-pick", ...commits], ["cherry-pick", `--${finish}`]]) gitRun(x.h, workOf(o.root), args, { allowExit: [0, 1] });
+      gitRun(x.h, workOf(o.root), ["cherry-pick", ...commits], { allowExit: [1] });
+      if (finish === "continue") resolve(o);
+      gitRun(x.h, workOf(o.root), ["-c", "core.editor=true", "cherry-pick", `--${finish}`], { allowExit: [0, 1] });
       expect(stateOf(x)).toEqual(stateOf(o));
-      expect(stateOf(x).work.markers.length > 0).toBe(finish === "skip");
+      expect(stateOf(x).work.markers.length > 0).toBe(finish !== "abort");
     });
   }
 

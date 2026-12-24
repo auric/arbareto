@@ -225,9 +225,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
 
 **Independent Test**: each Git fixture of stories 1 to 6 gives the same result in `Ubuntu-26.04`.
 
-- [ ] T043 [US7] Write tests/wsl/tags-branches-wsl.test.ts on tests/wsl/workbench-wsl-harness.ts for every action of stories 1 to 6, including hooks in the distro. Run the file alone.
+- [x] T043 [US7] Write tests/wsl/tags-branches-wsl.test.ts on tests/wsl/workbench-wsl-harness.ts for every action of stories 1 to 6, including hooks in the distro. Run the file alone.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: `tests/wsl/tags-branches-wsl.test.ts` does not exist. Stories 1 to 5 are not verified in WSL in 0.1.8 (spec.md User Story 7 scope note). All of T043 moves to 0.1.9. Target: 0.1.9 (user decision 2026-12-20).
+  - Done (2026-12-24): the file has 12 cases on `Ubuntu-26.04` with Git 2.55.0: each action of stories 1 to 6, with Skip, Continue, and Abort of a sequence, and two hooks. Each case passed, and a control turned each case red. The cases ran in groups, because one run of the file takes more than 4 minutes under load.
 
 ## Phase 10: Polish and cross-cutting
 

@@ -240,6 +240,7 @@
   - Open 2026-12-11: needs a WSL run. The test queue does not run WSL tests.
   - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/submodule-manage.ts` has only the POSIX path rule for WSL. So Add, Remove, Synchronize, and Initialize run on WSL repositories untested in 0.1.8 (FR-060, SC-006). README.md "Known issues" names all four actions (commit 241d07d7, 2026-12-20; local scratch analyze-0118b/025-submodule-add-remove.md, M1). Target: 0.1.9 (user decision 2026-12-20).
   - Status (2026-12-22): open. Remove leftovers is built, but it has no run in a distro. The inode case in `tests/wsl/inspection-wsl.test.ts` (025 contract Δ6) also has no run.
+  - Status (2026-12-24): open. `tests/wsl/submodule-manage-wsl.test.ts` has one case, Remove leftovers in the distro, and it passes. The inode case in `tests/wsl/inspection-wsl.test.ts` passes. Missing: the success facts of Add, Remove, Sync, and Initialize; one refusal for each action; the POSIX path rule.
 - [ ] T039 [US5] Run T038 alone (no other WSL or full run at the same time). Record the distro and Git versions. Control mutation: skip the `local-changes` check in the WSL path; the WSL Remove refusal case turns red. Depends on T038.
   - Open 2026-12-11: needs a WSL run.
   - Status (2026-12-20): no run (see T038). Target: 0.1.9 (user decision 2026-12-20).

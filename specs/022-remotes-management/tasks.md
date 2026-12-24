@@ -215,7 +215,7 @@ description: "Task list for the Remotes Management feature"
 - [ ] T031 [WP7, scout, Local: WSL] Repeat the research.md R2 to R4 probes on Ubuntu-26.04 with Git 2.55 and record the results in research.md. Run `tests/wsl/remotes-wsl.test.ts` for list, change, rename, remove, and prune through the distro's Git. Control mutation: run the Windows Git for one step. FR-002 to FR-022.
   - Open (2026-12-11): needs a WSL run.
   - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/remotes.ts` and `remotes-prune.ts` do not refuse a WSL repository. So the list, the changes, Rename, Remove, and Prune run on WSL repositories untested in 0.1.8. README.md "Known issues" records it (user decision 2026-12-20). Target: 0.1.9 (user decision 2026-12-20).
-  - Status 2026-12-24: `tests/wsl/remotes-wsl.test.ts` does not exist. Open: the file, the probes, and the run.
+  - Status 2026-12-24: `tests/wsl/remotes-wsl.test.ts` exists and holds the R2 to R4 probes. Open: the WSL run, control mutation 1 in the distro, and the records in research.md.
 - [ ] T032 [WP7, scout, Local: WSL, Local: package] Packaged WSL run: the page hides the key file, and every Git process runs in the distro. FR-024.
   - Open (2026-12-11): needs a packaged WSL run.
   - Status (2026-12-20): no run. The Remotes page runs on WSL repositories untested in 0.1.8 (see T031). Target: 0.1.9 (user decision 2026-12-20).

@@ -86,6 +86,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 - [ ] T014 [P] [US5] Probe on `Ubuntu-26.04` with Git 2.55: the T010 facts inside the distro, `-P` availability, and the folding cases under `LC_ALL=C.UTF-8`. Record the results in research.md R3. `Local: WSL`.
   - Open 2026-12-11: needs a WSL run. The test queue does not run WSL tests.
   - Status (2026-12-20): moved to 0.1.9 with User Story 5 (moved list, note 2026-12-20).
+  - Status 2026-12-24: `tests/wsl/file-search-facts.test.ts` holds the probes. Open: the WSL run and the records in research.md R3.
 
 ### Tests (write first)
 

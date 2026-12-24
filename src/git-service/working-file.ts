@@ -7,7 +7,7 @@
 import { lstat } from "node:fs/promises";
 import type { ErrorCode } from "../contracts/errors";
 import { BLAME_FILE_BYTES, BLAME_FILE_LINES, SEARCH_LINE_BYTES } from "../contracts/limits";
-import { NATIVE, PATH_RULES } from "../contracts/native-path";
+import { NATIVE } from "../contracts/native-path";
 import { repoPathRefusal } from "../contracts/repo-path";
 import { countLines } from "./blame-parser";
 import { RunnerRefusal, type GitRunner } from "./git-runner";
@@ -29,7 +29,10 @@ type Target = { operationId: string; signal: AbortSignal; workspace: Workspace; 
 const LF = 0x0a;
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
-/** The path names of a request, or null when the bytes are no valid UTF-8 `RepoPath` (014 data-model §1), or name `.git` in any ASCII case. No search result lies there. */
+// Git path.c `is_ntfs_dotgit` (`core.protectNTFS`): NTFS also opens the Git folder by its short name `git~1`, with trailing spaces and periods, and by a stream name.
+const DOT_GIT = /^(?:\.git|git~1)[ .]*(?:[:\\]|$)/i;
+
+/** The path names of a request, or null when the bytes are no valid UTF-8 `RepoPath` (014 data-model §1), or name the Git folder. No search result lies there. */
 export function workingNames(pathBytes: Uint8Array): string[] | null {
   let text: string;
   try {
@@ -39,7 +42,7 @@ export function workingNames(pathBytes: Uint8Array): string[] | null {
   }
   if (repoPathRefusal(text) !== null) return null;
   const names = text.split("/");
-  return names.some((name) => PATH_RULES.windows.fold(name) === ".git") ? null : names;
+  return names.some((name) => DOT_GIT.test(name)) ? null : names;
 }
 
 // Line `n` (1-based) of `bytes` without its LF. Null: the file has fewer lines.

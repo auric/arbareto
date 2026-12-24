@@ -75,9 +75,11 @@ describe("line states and bounds", () => {
 
   caseTest(TASK, "a path outside the work tree, a non-UTF-8 path, and a stale generation refuse at acceptance", SHELL, () =>
     withService("t021-refuse", async (service) => {
-      const { repo } = makeRepo("t021-refuse", { "a.txt": "a\n" }, false);
+      const { repo } = makeRepo("t021-refuse", { "a.txt": "a\n", ".gitignore": "a\n", ".github/w.yml": "a\n", "git~10.txt": "a\n" }, false);
       const v = await registered(service, repo);
-      for (const path of ["../a.txt", "/a.txt", "a/../a.txt", "a//b", ".", ".git/config", "sub/.GIT/config", "a\0b", Uint8Array.from([0x61, 0xff])]) expect({ path: String(path), code: (await read(service, v, path, 1, "a")).code }).toEqual({ path: String(path), code: "INVALID_REQUEST" });
+      for (const path of ["../a.txt", "/a.txt", "a/../a.txt", "a//b", ".", ".git/config", "sub/.GIT/config", "git~1/config", "sub/GIT~1/config", ".git./config", ".git /config", ".git::$INDEX_ALLOCATION/x", "a\0b", Uint8Array.from([0x61, 0xff])]) expect({ path: String(path), code: (await read(service, v, path, 1, "a")).code }).toEqual({ path: String(path), code: "INVALID_REQUEST" });
+      // These names only start like `.git`.
+      for (const path of [".gitignore", ".github/w.yml", "git~10.txt"]) expect({ path, result: (await read(service, v, path, 1, "a")).result }).toMatchObject({ path, result: { state: "text", lineState: "same" } });
       const stale = await service.request("readWorkingFile", { pathBytes: b64("a.txt"), line: 1, expectedLineBytes: b64("a"), shortened: false }, { ...envelope(v), repositoryGeneration: v.repositoryGeneration + 1 });
       expect(stale.code).toBe("REPOSITORY_CHANGED");
     }),

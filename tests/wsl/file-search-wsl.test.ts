@@ -184,7 +184,7 @@ type WorkingFile = { pathBytes: string; state: string; content?: string; lines?:
 W("readWorkingFile: line states, exact names, links, a missing file, a file from 1 to 4 MiB, and the byte and line bounds (contract Δ2)", (w) =>
   withWsl(w, "t040-file", async (s) => {
     const long = "L".repeat(2000);
-    const { r } = build(w, "file", { ...FILES, "a.txt": file("one\r\nfind me\nlast"), "long.txt": file(`${long}\n`), "aux.c": file("find device name\n") });
+    const { r } = build(w, "file", { ...FILES, "a.txt": file("one\r\nfind me\nlast"), "long.txt": file(`${long}\n`), "aux.c": file("find device name\n"), ".gitignore": file("find\n"), ".github/w.yml": file("find\n"), "git~10.txt": file("find\n") });
     const row = "b".repeat(1023);
     sh(w, `yes "$1" | head -c 2097152 > large.txt; head -c ${BLAME_FILE_BYTES + 1} /dev/zero > big.txt; yes '' | head -n ${BLAME_FILE_LINES + 1} > many.txt; mkfifo pipe`, [row], { cwd: r.dir });
     const { repositoryId, generation } = await open(s, w, r.dir);
@@ -209,7 +209,8 @@ W("readWorkingFile: line states, exact names, links, a missing file, a file from
       ["many.txt", 1, "", false, "tooManyLines"],
       ["aux.c", 1, "find device name", false, "same"],
       ["../a.txt", 1, "a", false, "INVALID_REQUEST"],
-      [".git/config", 1, "[core]", false, "INVALID_REQUEST"],
+      ...[".git/config", "git~1/config", ".git./config", ".git /config"].map((path): [string, number, string, boolean, string] => [path, 1, "[core]", false, "INVALID_REQUEST"]),
+      ...[".gitignore", ".github/w.yml", "git~10.txt"].map((path): [string, number, string, boolean, string] => [path, 1, "find", false, "same"]),
     ];
     for (const [path, line, expected, shortened, want] of cases) {
       const got = await read(path, line, expected, shortened);

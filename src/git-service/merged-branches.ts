@@ -21,6 +21,7 @@ import { localConfigArgs, mergedArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
 
 const HEADS = "refs/heads/";
+type Operation = "rebase" | "bisect";
 type Reason = "other-worktree" | "head-unresolved" | "config-in-include" | "invalid-name";
 
 interface Row {
@@ -29,6 +30,7 @@ interface Row {
   section: boolean;
   reason: Reason | null;
   worktree: string | null;
+  operation?: Operation;
   defaultOf: string | null;
 }
 
@@ -124,13 +126,14 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
       const count = counts.value.get(ref.slice(HEADS.length))!;
       const reason = (held?.result?.reason as Reason | undefined) ?? (count.own < count.listed ? "config-in-include" : null);
       const worktree = typeof held?.result?.worktree === "string" ? held.result.worktree : null;
+      const operation = held?.result?.operation as Operation | undefined;
       const defaultOf = remote !== null && l.upstream !== "" && defaultKeys.get(remote) === l.upstream ? remote : null;
-      return { ref, oid: l.oid, section: count.own > 0, reason, worktree, defaultOf };
+      return { ref, oid: l.oid, section: count.own > 0, reason, worktree, ...(operation === undefined ? {} : { operation }), defaultOf };
     });
     const plan = {
       target: p.target,
       targetOid: target.value,
-      rows: rows.map((r) => ({ ref: r.ref, oid: r.oid, available: r.reason === null, reason: r.reason, worktree: r.worktree, checked: r.reason === null && r.defaultOf === null, defaultOf: r.defaultOf })),
+      rows: rows.map((r) => ({ ref: r.ref, oid: r.oid, available: r.reason === null, reason: r.reason, worktree: r.worktree, ...(r.operation === undefined ? {} : { operation: r.operation }), checked: r.reason === null && r.defaultOf === null, defaultOf: r.defaultOf })),
     };
     // Plan.md D5: the open review gives the rows and no token.
     if (p.branches === undefined) return { bound: { targetOid: target.value, rows, branches: null }, plan, token: false };

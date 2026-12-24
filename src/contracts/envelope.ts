@@ -388,7 +388,7 @@ const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("integrate"), mode: SyncMode.optional(), expectBranch: ExpectBranch }).meta({ title: "ReviewIntegrate" }),
   z.strictObject({ action: z.literal("push"), destination: PushDestinationChoice.optional(), expectBranch: ExpectBranch }).meta({ title: "ReviewPush" }),
   z.strictObject({ action: z.literal("force-push"), expectBranch: ExpectBranch }).meta({ title: "ReviewForcePush" }),
-  // Feature 017 contract Δ4: `quit` acts only in state `sequencer-active`. Git forgets the sequence and keeps HEAD, the index, and the files.
+  // Feature 017 contract Δ4: `quit` acts in state `sequencer-active`, and in a rebase that stopped before its start. Git forgets the operation and keeps HEAD, the index, and the files.
   z.strictObject({ action: z.literal("abort"), quit: z.literal(true).optional() }).meta({ title: "ReviewAbort" }),
   z.strictObject({ action: z.literal("continue") }).meta({ title: "ReviewContinue" }),
   z.strictObject({ action: z.literal("skip") }).meta({ title: "ReviewSkip" }),
@@ -1499,6 +1499,8 @@ export const RebaseFacts = z
     kept: z.boolean().optional(),
     // The branch that the rebase moves, from `head-name`. Absent: the rebase started detached, or the file gives no valid name.
     branch: LocalRef.optional(),
+    // Git stopped before the rebase started, and only this autostash commit holds the edits. Only `abort` with `quit` works then.
+    autostash: ObjectId.optional(),
     messagesMaybeMissing: MessagesMaybeMissing,
   })
   .refine((r) => (r.own || !r.planPresent) && (r.planPresent || r.messagesMaybeMissing === undefined))
@@ -1960,6 +1962,8 @@ const NeedsDestination = z
 // Feature 010 contract Δ3: Abort and Continue also act on a stopped cherry-pick or revert.
 const STOPPED_STATES = ["merging", "rebasing", "cherry-picking", "reverting"] as const;
 const PICK_STOPS: readonly string[] = ["cherry-picking", "reverting"];
+// The rebase or the bisect in `worktree` that uses the branch of an `other-worktree` refusal. Absent: that worktree has the branch checked out.
+const HoldOperation = z.enum(["rebase", "bisect"]);
 // Feature 011 data-model §6: the WORKBENCH_UNAVAILABLE reasons of the local branch in a combined delete review.
 const DELETE_LOCAL_REASONS = ["current-branch", "other-worktree", "head-unresolved", "config-in-include"] as const satisfies readonly (typeof WORKBENCH_UNAVAILABLE_REASONS)[number][];
 // Feature 017 data-model §1: `type` is the `cat-file -t` value, and `commit` the peeled commit. A tag of a tree or a blob has no commit.
@@ -2027,7 +2031,7 @@ export const ReviewSyncResult = z
           (r.plan?.discards === undefined || (r.plan.discards.count > 0 && (r.action === "skip" || r.action === "abort") && r.plan.operationState !== undefined)) &&
           (r.plan?.ignoredReplaced === undefined || r.action === "integrate" || (CONFLICT_ACTIONS.includes(r.action) && r.plan.operationState !== undefined)) &&
           (r.plan?.laterUnchecked === undefined || r.action === "integrate" || (CONFLICT_ACTIONS.includes(r.action) && (r.action === "abort" ? r.plan.operationState !== undefined : r.plan.operationState === "rebasing" || r.plan.sequence === true))) &&
-          (r.plan?.quit === undefined || (r.action === "abort" && r.plan.operationState === undefined)) &&
+          (r.plan?.quit === undefined || (r.action === "abort" && (r.plan.operationState === undefined || r.plan.operationState === "rebasing"))) &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
           (r.action !== "delete-remote-branch" || (r.plan?.destination !== undefined && r.plan?.lease !== undefined)) &&
           (r.plan?.local === undefined || r.action === "delete-remote-branch"),
@@ -2041,6 +2045,7 @@ export const ReviewSyncResult = z
         unmerged: Count.optional(),
         remedy: SyncRemedy.optional(),
         worktree: ChannelPath.optional(),
+        operation: HoldOperation.optional(),
         // Feature 011 contract Δ3: the remote that the review resolved, as `git remote` names it. The texts X13 and X14 name it.
         remote: RemoteName.optional(),
         // Feature 017 contract Δ4: the untracked files in the way of Skip and Abort, as in a workbench refusal.
@@ -2048,7 +2053,7 @@ export const ReviewSyncResult = z
         more: Count.optional(),
       })
       .refine((r) => (r.reason === "untracked-in-way") === (r.paths !== undefined) && (r.paths !== undefined) === (r.more !== undefined))
-      .refine((r) => r.worktree === undefined || r.reason === "other-worktree" || r.reason === "head-unresolved")
+      .refine((r) => (r.worktree === undefined || r.reason === "other-worktree" || r.reason === "head-unresolved") && (r.operation === undefined || (r.reason === "other-worktree" && r.worktree !== undefined)))
       .refine((r) => (r.remote !== undefined) === (r.reason === "default-branch" || r.reason === "default-unknown"))
       .meta({ title: "SyncRefused" }),
   ])
@@ -2592,10 +2597,11 @@ const MergedRow = z
     available: z.boolean(),
     reason: z.enum(["other-worktree", "head-unresolved", "config-in-include", "invalid-name"]).nullable(),
     worktree: Text.min(1).nullable(),
+    operation: HoldOperation.optional(),
     checked: z.boolean(),
     defaultOf: RemoteName.nullable(),
   })
-  .refine((r) => r.available === (r.reason === null) && (r.worktree === null || r.reason !== null) && (!r.checked || (r.available && r.defaultOf === null)))
+  .refine((r) => r.available === (r.reason === null) && (r.worktree === null || r.reason !== null) && (r.operation === undefined || (r.reason === "other-worktree" && r.worktree !== null)) && (!r.checked || (r.available && r.defaultOf === null)))
   .meta({ title: "MergedRow" });
 const MergedBranchesPlan = z.strictObject({ target: FullRef, targetOid: ObjectId, rows: z.array(MergedRow).max(limits.MERGED_BATCH_ROWS) }).meta({ title: "MergedBranchesPlan" });
 // Feature 017 data-model §4: `upstream` is the `%(upstream)` value, empty for none. `remote` and `merge` are Git's last values. `remoteMissing`: `git remote` does not list `remote`.
@@ -2707,9 +2713,10 @@ export const ReviewWorkbenchResult = z
       reviewed("stash-branch", StashBranchPlan, "StashBranchReviewed"),
       // Feature 024 data-model §4.
       reviewed("bisect-start", z.strictObject({ commit: ObjectId, mark: z.enum(["bad", "good"]) }).meta({ title: "BisectStartPlan" }), "BisectStartReviewed"),
-      reviewed("bisect-mark", z.strictObject({ commit: ObjectId, mark: z.enum(["bad", "good", "skip"]) }).meta({ title: "BisectMarkPlan" }), "BisectMarkReviewed"),
-      reviewed("bisect-next", z.strictObject({}).meta({ title: "BisectNextPlan" }), "BisectNextReviewed"),
-      reviewed("bisect-stop", z.strictObject({ stay: z.boolean() }).meta({ title: "BisectStopPlan" }), "BisectStopReviewed"),
+      // `unreachable`: the HEAD commit that no branch or tag holds, and that the action can leave.
+      reviewed("bisect-mark", z.strictObject({ commit: ObjectId, mark: z.enum(["bad", "good", "skip"]), unreachable: ObjectId.optional() }).meta({ title: "BisectMarkPlan" }), "BisectMarkReviewed"),
+      reviewed("bisect-next", z.strictObject({ unreachable: ObjectId.optional() }).meta({ title: "BisectNextPlan" }), "BisectNextReviewed"),
+      reviewed("bisect-stop", z.strictObject({ stay: z.boolean(), unreachable: ObjectId.optional() }).meta({ title: "BisectStopPlan" }), "BisectStopReviewed"),
       // Feature 025 contract Δ3.
       reviewed("submodule-add", SubmoduleAddPlan, "SubmoduleAddReviewed"),
       reviewed("submodule-sync", SubmoduleSyncPlan, "SubmoduleSyncReviewed"),
@@ -2728,6 +2735,7 @@ export const ReviewWorkbenchResult = z
         // Feature 015 contract Δ9: a stash review gives UNKNOWN_TARGET with reason `absent` or `missing-object`.
         reason: z.enum([...WORKBENCH_UNAVAILABLE_REASONS, ...UNTRACKED_IN_WAY_REASONS, ...DESTINATION_NOT_EMPTY_REASONS, ...STALE_REVIEW_REASONS, ...UNKNOWN_TARGET_REASONS, ...REVERT_REFUSALS, ...VIEW_REFUSAL_REASONS]).optional(),
         worktree: Text.min(1).optional(),
+        operation: HoldOperation.optional(),
         ref: FullRef.optional(),
         remotes: z.array(RemoteName).min(2).max(SYNC_REMOTES).optional(),
         // A `dirty-tree` refusal of `worktree-remove` carries the counts (spec FR-055). A `nothing-to-stash` refusal carries the push plan (015 O-20).
@@ -2752,6 +2760,7 @@ export const ReviewWorkbenchResult = z
       .refine(
         (r) =>
           (r.worktree === undefined || r.reason === "other-worktree" || r.reason === "head-unresolved") &&
+          (r.operation === undefined || (r.reason === "other-worktree" && r.worktree !== undefined)) &&
           (r.ref === undefined || r.reason === "name-exists") &&
           (r.remotes === undefined || r.reason === "several-tracking-remotes") &&
           (r.paths !== undefined) === (r.reason === "untracked-in-way") &&

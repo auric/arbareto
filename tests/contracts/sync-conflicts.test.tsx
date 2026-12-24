@@ -10,7 +10,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { fixtureId } from "./bridge-contract";
-import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, press, REGISTRATION, settle, succeeded, text, tooltipText, unmountAll, type World } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, press, REGISTRATION, settle, snapshot, succeeded, text, tooltipText, unmountAll, type World } from "./sync-fake";
 
 // tasks.md T068 (feature 003). Spec FR-030, FR-042 to FR-045. Plan D7, D12. Data-model §7, §8. Contract Δ3 `reviewSync` and `sync` abort, continue, skip.
 
@@ -486,6 +486,27 @@ describe("a stopped cherry-pick or revert (feature 010 FR-060 to FR-063)", () =>
     expect(tooltipText()).toBe("Commits already made stay. Git does not apply the remaining commits.");
   });
 
+  // Control: show the general rebase row for `rebase.autostash`; this test must fail.
+  test("a rebase that stopped before its start offers only Abort rebase, which runs at once and names the stash list", async () => {
+    const w = createWorld({ operationState: "rebasing", head: DETACHED });
+    const rebase = { kind: "stopped", stopped: null, step: null, own: false, planPresent: false, autostash: oid(9) };
+    w.answers.readWorkspace = () => succeeded({ ...snapshot(w), ...(w.operationState === "rebasing" ? { rebase } : {}) });
+    const double = await mountWorkbench(workbench, w);
+    expect(text(row()!)).toContain("Git stopped before the rebase started. The branch did not move. Abort rebase puts your changes into the stash list.");
+    expect(text(row()!)).not.toContain("Skip");
+    expect(actions()).toEqual(["Abort rebase"]);
+    await click(button("Abort rebase", row()!));
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "abort", quit: true });
+    await answer(double.pending("reviewSync"), succeeded({ action: "abort", plan: { remotes: [], operationState: "rebasing", quit: true }, syncReviewToken: TOKEN }));
+    expect(dialog()).toBeNull();
+    expect(status()).not.toContain("cherry-pick");
+    w.operationState = "normal";
+    await answer(double.pending("sync"), succeeded({ action: "abort", integration: { state: "done" } }));
+    await settle();
+    expect(row()).toBeNull();
+    expect(status()).toContain("Git stopped before the rebase started. The branch did not move. Your changes are in the stash list.");
+  });
+
   test("the end of the sequence asks for `quit`, runs at once, and states that the commits stay", async () => {
     const { double, w } = await open("sequencer-active");
     await click(button(END, row()!));
@@ -701,7 +722,7 @@ describe("the focus after the last conflicted file is resolved", () => {
 // tasks.md T041 (feature 017). Spec FR-060 to FR-062. Plan D8, D12 G47, G47a, G48. Contract Δ4 `sequence` and `skippedCommit`.
 describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062)", () => {
   const G47A = "Skip leaves the current commit out. Git goes on with the next commit.";
-  const G48 = "Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch.";
+  const G48 = "Git returns the branch to its commit before the cherry-pick started. All commits since the start leave the branch.";
   const CHANGED = "The repository changed before the action started. Arbareto changed nothing. Try again.";
   const footer = () => text(document.querySelector("footer")!);
   const review = (action: "abort" | "continue" | "skip", token = TOKEN, commit = { objectId: oid(77), subject: "Fix parser" as string | null }) =>

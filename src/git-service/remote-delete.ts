@@ -31,7 +31,8 @@ export const deletePayloadValid = (p: DeletePayload): boolean =>
 function fromRefused(r: Refused): Observation {
   const reason = r.result?.reason;
   const worktree = r.result?.worktree;
-  return { refused: r.refused, ...(typeof reason === "string" ? { reason: reason as Extract<Observation, { refused: unknown }>["reason"] } : {}), ...(typeof worktree === "string" ? { worktree } : {}) };
+  const operation = r.result?.operation;
+  return { refused: r.refused, ...(typeof reason === "string" ? { reason: reason as Extract<Observation, { refused: unknown }>["reason"] } : {}), ...(typeof worktree === "string" ? { worktree } : {}), ...(operation === "rebase" || operation === "bisect" ? { operation } : {}) };
 }
 
 export async function observeRemoteDelete(ctx: SyncContext, payload: DeletePayload, f: { head: Head; state: OperationState; remotes: readonly string[]; entries: TrustListing["entries"] }, bound: (b: Bound) => Observation): Promise<Observation> {

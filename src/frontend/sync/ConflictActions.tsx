@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { visiblePath } from "../lib/path";
 import { isObject } from "../lib/utils";
 import { REFUSAL_TEXT, shortId, SYNC_NAMES } from "../status/OperationStatus";
-import { DISCARDS, IGNORED, MORE, NO_SKIP, QUIT, UNCHECKED } from "./conflict-texts";
+import { DISCARDS, EARLY, IGNORED, MORE, NO_SKIP, QUIT, UNCHECKED } from "./conflict-texts";
 import { missingText, stopText, TEXTS as REBASE, type RebaseFacts } from "../rebase/texts";
 import { quietReason } from "./SyncToolbar";
 
@@ -31,7 +31,7 @@ type Refusal = { reason: string; remedy?: Remedy };
 // Feature 017 plan.md D12 G47, G47a, and G48: a stopped cherry-pick of several commits.
 const SKIP_COMMIT = "Skip commit";
 const SEQUENCE_SKIP = "Skip leaves the current commit out. Git goes on with the next commit.";
-const SEQUENCE_ABORT = "Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch.";
+const SEQUENCE_ABORT = "Git returns the branch to its commit before the cherry-pick started. All commits since the start leave the branch.";
 const SEQUENCE_NOTHING = "This commit makes no change. Select Skip commit to go on.";
 /**
  * What `git rebase --skip` does: it resets to HEAD and goes on. `kept` tells that HEAD holds the commit of an Edit stop. HEAD does not hold it at a conflict that Git made.
@@ -121,10 +121,12 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
   const exec = refusals.continue?.reason === "rebase-exec" ? refusals.continue : refusals.skip?.reason === "rebase-exec" ? refusals.skip : undefined;
   // Plan.md D5: only Abort works without the prepared messages.
   const planLost = rebase?.own === true && !rebase.planPresent;
+  // Git stopped before the rebase started, so it has no Continue, no Skip, and no commit to return to.
+  const early = operationState === "rebasing" && rebase?.autostash !== undefined;
   // Feature 003 plan.md D7: without a commit that Git names, the service refuses Skip.
   const noCommit = rebase !== undefined && rebase.stopped === null;
   const hidden = (action: ConflictAction) =>
-    unknown || (action === "skip" && noCommit) || (planLost && action !== "abort") || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing" && !sequence);
+    early || unknown || (action === "skip" && noCommit) || (planLost && action !== "abort") || (refusals[action] !== undefined && refusals[action].reason !== "unstaged-changes") || (exec !== undefined && action !== "abort") || (action === "skip" && operationState !== "rebasing" && !sequence);
 
   async function activate(action: ConflictAction | "quit") {
     if (action === "quit") return void (await onAction(action));
@@ -181,7 +183,7 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
   return (
     <div ref={rowRef} data-slot="conflict-row" className="flex flex-wrap items-center gap-2 py-1" style={{ minHeight: "var(--h-band-row)" }}>
       <WarningIcon />
-      <span>{unknown ? `${blockingText("unknown", conflicted)} ${FINISH_OUTSIDE}` : rebase !== undefined && operationState === "rebasing" ? stopText(rebase, conflicted) : blockingText(operationState, conflicted)}</span>
+      <span>{unknown ? `${blockingText("unknown", conflicted)} ${FINISH_OUTSIDE}` : early ? `${REBASE.notStarted} ${EARLY.note}` : rebase !== undefined && operationState === "rebasing" ? stopText(rebase, conflicted) : blockingText(operationState, conflicted)}</span>
       {unknown ? null : (
         <div role="group" aria-label="Conflict actions" className="flex flex-wrap items-center gap-1">
           {resolving ? (
@@ -197,7 +199,7 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
               <TooltipContent>{RESOLVE_TOOLTIP}</TooltipContent>
             </Tooltip>
           ) : null}
-          {kind === null ? tip("quit", action("quit", QUIT.button, StopCircleIcon, reason, reasonId), QUIT.tooltip) : hidden("abort") ? null : tip("abort", action("abort", kind.abort, UndoIcon, reason, reasonId, true), null)}
+          {kind === null ? tip("quit", action("quit", QUIT.button, StopCircleIcon, reason, reasonId), QUIT.tooltip) : early ? tip("quit", action("quit", kind.button, UndoIcon, reason, reasonId, true), null) : hidden("abort") ? null : tip("abort", action("abort", kind.abort, UndoIcon, reason, reasonId, true), null)}
           {kind === null || resolving || hidden("continue") ? null : tip("continue", action("continue", "Continue", ArrowRight02Icon, continueReason, reason === null ? continueId : reasonId), null)}
           {hidden("skip") ? null : skip}
         </div>
@@ -214,7 +216,7 @@ export function ConflictRow({ operationState, sequence = false, conflicted, reas
           {continueReason}
         </span>
       )}
-      {noCommit && operationState === "rebasing" && !planLost && !unknown && exec === undefined ? <span>{NO_SKIP_TEXT}</span> : null}
+      {noCommit && !early && operationState === "rebasing" && !planLost && !unknown && exec === undefined ? <span>{NO_SKIP_TEXT}</span> : null}
       {planLost ? <span>{REFUSAL_TEXT.get("rebase-plan-missing")}</span> : null}
       {lines.map(([name, r]) =>
         name === "skip" && r.reason === "no-skip-commit" ? (

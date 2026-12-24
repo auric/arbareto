@@ -133,7 +133,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
   async function start(action: SyncAction, plan: Plan, token: string): Promise<ReviewPayload | null> {
     const t = target();
     if (t === null) return null;
-    let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan), ...(rebaseBranch === undefined ? {} : { rebaseBranch: branchName(rebaseBranch) }) }, ...(plan.quit === true ? { texts: QUIT.texts } : {}), progress: null, response: null };
+    let op: StatusOperation = { requestId: crypto.randomUUID(), kind: "sync", sync: { action, remotes: plan.remotes, ...namesOf(action, plan), ...(rebaseBranch === undefined ? {} : { rebaseBranch: branchName(rebaseBranch) }) }, ...(plan.quit === true && plan.operationState !== "rebasing" ? { texts: QUIT.texts } : {}), progress: null, response: null };
     // The branch and the repository can change outside the app while the action runs.
     const branch = head.current;
     const resumes = notice?.stopped !== undefined && notice.stopped === operationState && (action === "continue" || action === "skip");
@@ -193,6 +193,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
     if (t === null || busy.current.has(t.repositoryId)) return null;
     busy.current.add(t.repositoryId);
     const quit = payload.action === "abort" && payload.quit === true;
+    const sequence = quit && operationState !== "rebasing";
     // A new pull, integrate, or conflict action replaces the question of the last pull.
     if (CLEARS_MODE.includes(payload.action)) setModeChoice(null);
     try {
@@ -203,7 +204,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         // A refused review starts nothing. The status bar shows its code and reason.
         // `no-operation` for the end of a sequence: the shown state is over.
         const ended = quit && isObject(result) && result.reason === "no-operation" ? { outcome: TEXTS.stale } : {};
-        onOperation({ requestId: crypto.randomUUID(), kind: "sync", sync: { action: payload.action, remotes: [] }, ...(quit ? { texts: QUIT.texts } : {}), ...ended, progress: null, response: review });
+        onOperation({ requestId: crypto.randomUUID(), kind: "sync", sync: { action: payload.action, remotes: [] }, ...(sequence ? { texts: QUIT.texts } : {}), ...ended, progress: null, response: review });
         return review;
       }
       if (result.plan.needsDestination !== undefined) {
@@ -227,7 +228,7 @@ export function useSync({ bridge, target, repositoryId, worktreeKey, headTarget,
         (payload.action === "integrate" && asks(plan) && plan.upstream === undefined) ||
         (confirmed !== null && (plan.operationState === undefined || (confirmed === "skip" && plan.skippedCommit === undefined)));
       if (incomplete) {
-        onRefused(`${quit ? QUIT.button : SYNC_NAMES[payload.action]} did not start: the review is incomplete.`);
+        onRefused(`${sequence ? QUIT.button : SYNC_NAMES[payload.action]} did not start: the review is incomplete.`);
         return null;
       }
       if (force && plan.lease!.count === 0) {

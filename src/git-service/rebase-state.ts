@@ -134,6 +134,16 @@ async function branchOf(dir: string, read: typeof readBounded): Promise<string |
   }
 }
 
+// builtin/rebase.c stores the edits of Autostash in `autostash`, then runs the `pre-rebase` hook, then writes `head-name`.
+// So a stop without `head-name` has no commit to return to, and only `git rebase --quit` ends it. The object ID of that autostash. Null: no such stop.
+export async function pendingAutostash(dir: string, objectFormat: ObjectFormat, read = readBounded): Promise<Fact<string | null>> {
+  const [name, stash] = await Promise.all(["head-name", "autostash"].map((file) => read(join(dir, file), REBASE_STATE_LINE_BYTES)));
+  if (name === "unreadable" || stash === "unreadable") return { code: "GIT_FAILED" };
+  if (name !== null || stash == null) return { value: null };
+  const oid = Buffer.from(stash).toString("latin1").replace(/\n$/, "");
+  return isObjectId(oid, objectFormat) ? { value: oid } : { code: "GIT_FAILED" };
+}
+
 // Plan.md D8 "Stop kind" and the stop facts while the state is `rebasing`. `unmerged` comes from the caller's index read.
 export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: string | undefined, head: string | null): Promise<Fact<RebaseFacts & { planId: string | null }>> {
   const dir = await gitPathOf(ctx, "rebase-merge");
@@ -143,7 +153,7 @@ export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: 
 }
 
 // The files that decide a stop fact, relative to `rebase-merge`.
-export const REBASE_FACT_FILES = ["amend", "done", "msgnum", "end", "head-name", "arbareto-plan", "git-rebase-todo", "../MERGE_MSG"] as const;
+export const REBASE_FACT_FILES = ["amend", "done", "msgnum", "end", "head-name", "arbareto-plan", "git-rebase-todo", "autostash", "../MERGE_MSG"] as const;
 
 type Stopped = NonNullable<RebaseFacts["stopped"]>;
 export type StoppedCache = { last: Stopped | null };
@@ -194,13 +204,14 @@ export async function stopFacts(ctx: ObserveContext, dir: string, kind: StopKind
   const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace, tracked)) !== null;
   const branch = await branchOf(dir, tracked);
   const kept = await keptOf(dir, ctx.workspace.gitDirectory, tracked);
+  const pending = await pendingAutostash(dir, ctx.workspace.objectFormat, tracked);
   // During a run, no fact tells a running row from a lost message. After a crash of the service, `offered` stays and this set is empty.
   const running = planPresent && runningPlans.has(planId);
   const missing = planPresent && !running ? await missingMessages(plans!, planId, dir, head) : { value: {} };
   if (!("value" in missing)) return missing;
   // The plan files are in no stat tuple, so a read during a run keeps none.
   partial ||= running || (planPresent && (await readBounded(join(plans!, planId, "offered"), REBASE_STATE_LINE_BYTES)) !== null);
-  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(kept === undefined ? {} : { kept }), ...(branch === undefined ? {} : { branch }), ...missing.value }, partial };
+  return { value: { kind, stopped: stopped.value, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId, ...(kept === undefined ? {} : { kept }), ...(branch === undefined ? {} : { branch }), ...("value" in pending && pending.value !== null ? { autostash: pending.value } : {}), ...missing.value }, partial };
 }
 
 // The commit of the Reword line at which Git stopped, or null. sequencer.c `error_with_patch` writes `stopped-sha`; a rescheduled line has none.

@@ -221,7 +221,7 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
           {rows.length === 0 ? null : (
             <div ref={list} role="group" aria-label={MERGED.title(name)} className="flex flex-col" onKeyDown={rove}>
               {rows.map((row, i) => {
-                const note = row.reason !== null ? (REASONS[row.reason]?.({ worktree: row.worktree }, short(row.ref)) ?? row.reason) : row.defaultOf !== null ? MERGED.defaultOf(row.defaultOf) : null;
+                const note = row.reason !== null ? (REASONS[row.reason]?.({ worktree: row.worktree, operation: row.operation }, short(row.ref)) ?? row.reason) : row.defaultOf !== null ? MERGED.defaultOf(row.defaultOf) : null;
                 const noteId = `${row.ref}-note`;
                 return (
                   <label key={row.ref} className="list-row flex min-w-0 items-start gap-2 px-2 py-0.5">

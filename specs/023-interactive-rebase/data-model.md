@@ -93,7 +93,7 @@ Every file and the total are bounded (`REBASE_PLAN_BYTES`). The plan ID is a low
 
 ## 7. Workspace rebase facts (`readWorkspace`)
 
-`rebase` (only while the state is `rebasing`): {kind, stopped: {oid, title} or null, step: {n, m} or null, own, planPresent, kept?, branch?, messagesMaybeMissing?}. `branch` is the full name of the branch that the rebase moves (`head-name`). It is absent for a detached start, and for an absent, unreadable, or invalid `head-name`. `kept` tells whether Skip surely keeps the stopped commit. Facts: plan.md D8.
+`rebase` (only while the state is `rebasing`): {kind, stopped: {oid, title} or null, step: {n, m} or null, own, planPresent, kept?, branch?, autostash?, messagesMaybeMissing?}. `branch` is the full name of the branch that the rebase moves (`head-name`). It is absent for a detached start, and for an absent, unreadable, or invalid `head-name`. `autostash` (0.1.9) is the commit that holds the edits of the user when Git stopped after Autostash and before it wrote `head-name`. Only `abort` with `quit: true` ends that stop. `kept` tells whether Skip surely keeps the stopped commit. Facts: plan.md D8.
 
 `messagesMaybeMissing`: the old commit IDs of the rows with a `messages/<ID>` file, without a line in `delivered`, that do not wait in `git-rebase-todo`. The row of the last `done` line is left out while Continue still delivers its message: MERGE_MSG exists, or the `reword` file names HEAD and this row. The field is absent when no such row exists, and when `planPresent` is false. It is also absent while this service process runs Git for the plan: no fact tells the running row from a lost message. The result of the run holds it.
 

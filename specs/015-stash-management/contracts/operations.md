@@ -90,6 +90,7 @@ Run input (0.1.8, T110, user decision 2026-12-11; option A for Stash, option B f
 ## Δ9 Error codes (001 §9)
 
 - `WORKBENCH_UNAVAILABLE` reasons gain `nothing-to-stash`, `nothing-staged`, `not-stash-like`, `stash-duplicate`, `local-changes`, and `staged-changes`.
+- `stash-push` reuses the reason `index-flag` with `files` and `more` (0.1.9, data-model).
 - `staged-changes` refuses `stash-apply` and `stash-pop` with `restoreIndex` true when plan.md D6 step 8 holds (FR-015, user decision 2026-12-08). Git would reset the index and lose the staged state.
 - `dirty-tree` (added 2026-12-22) refuses `stash-apply` and `stash-pop` with a staged change when one side renamed a folder and the other side added a file in it (plan.md D6 step 9, FR-038).
 - `STALE_REVIEW` reasons gain `stash-changed`.

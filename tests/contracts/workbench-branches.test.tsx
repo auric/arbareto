@@ -446,6 +446,20 @@ describe("switch confirmation (FR-009 to FR-011)", () => {
     expect(double.count("runWorkbench")).toBe(1);
   });
 
+  test("a preselected Stash and reapply that would lose a hidden edit shows its reason, and the other choices stay available", async () => {
+    const world = branchWorld((p) => (p.choice === "stash" ? { requestId: fixtureId(0x5ff), state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "index-flag", files: [{ path: btoa("local.txt"), reason: "index-flag" }], more: 0 } } : reviewed("switch", switchPlan({ trackedChanges: 1, choice: p.choice }))));
+    world.answers.readSyncSettings = () => succeeded({ ...settings("pull"), switchChoice: "stash" });
+    const double = await mountWorkbench(workbench, world);
+    await doubleClick(await sidebarRow("login-form"));
+    expect(text(popup()!)).toContain("The stash would not keep your changes in local.txt");
+    expect(radio("Stash and reapply")!.checked).toBe(true);
+    await click(radio("Keep changes")!);
+    expect(text(popup()!)).not.toContain("The stash would not keep");
+    await click(button("Switch", popup()!));
+    expect(reviews(double).at(-1)!.choice).toBe("keep");
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
   test("a submodule in the way refuses Keep on a clean tree, and the window names it", async () => {
     const world = branchWorld(() => ({ requestId: fixtureId(0x5ff), state: "rejected", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: ["lib/sub"], more: 0 } }));
     const double = await mountWorkbench(workbench, world);
@@ -976,6 +990,10 @@ describe("refusal texts (contract Δ9, plan D3, D4, D15)", () => {
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "config-in-include" })).toBe("An included configuration file sets branch.login-form. Git cannot remove that setting here, so delete the branch in a terminal.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "current-branch" })).toBe("You cannot delete the current branch. Switch to another branch first.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "other-worktree", worktree: "C:\\wt\\x" })).toBe("The worktree C:\\wt\\x holds this branch. Open that worktree, or remove it first.");
+    expect(refused("WORKBENCH_UNAVAILABLE", { reason: "other-worktree", worktree: "C:\\wt\\x", operation: "bisect" })).toBe("A bisect in the worktree C:\\wt\\x uses this branch. End the bisect first.");
+    const hidden = (paths: string[], more = 0) => refused("WORKBENCH_UNAVAILABLE", { reason: "index-flag", files: paths.map((path) => ({ path: btoa(path), reason: "index-flag" })), more });
+    expect(hidden(["app/local.json"])).toBe("The stash would not keep your changes in app/local.json, because Git marks this file assume-unchanged. Clear that mark first.");
+    expect(hidden(["a", "b"], 3)).toBe("The stash would not keep your changes in a and 4 more files, because Git marks these files assume-unchanged. Clear that mark first.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "head-unresolved", worktree: "C:\\wt\\long" })).toBe("Git cannot read the HEAD of the worktree C:\\wt\\long, so Arbareto cannot tell which branch it holds. Fix or remove that worktree first.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "name-exists", ref: "refs/heads/login-form" })).toBe("The branch login-form exists. Use another name.");
     for (const code of ["STALE_REVIEW", "REPOSITORY_CHANGED"]) expect(refused(code, {})).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");

@@ -359,8 +359,8 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   if (!("value" in listed) || !("value" in index) || !("value" in before)) return s.refuse(firstEnd([listed, index, before].map((f) => ("value" in f ? null : f)), isDeadlineStop)!);
   if (ctx.signal.aborted) return s.refuse({ stop: "canceled" });
   const quit = b.quit === true;
-  const args = quit ? quitArgs() : action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
-  const phase: StepPhase = quit ? "sync-cherry-pick" : action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
+  const args = quit ? quitArgs(kind === "rebasing") : action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
+  const phase: StepPhase = quit && kind !== "rebasing" ? "sync-cherry-pick" : action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
   const remedy = stepRemedy(s, args);
   // Spec FR-044: Abort needs no plan, so a plan that the shell or the wrapper refuses cannot stop it.
   const run = (argv: string[]) => s.step(argv, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", action === "abort" ? undefined : b.plan?.id);
@@ -425,6 +425,7 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   // Plan.md D8: no outcome of an own rebase reads the `rebase` exit code.
   if (own !== null ? own.value.outcome !== "stopped" : integration?.state === "done" && o.state === "normal") {
     const expected = copyRefs(listed.value);
+    if (b.autostash !== undefined) expected.oids.set("refs/stash", b.autostash);
     if (!quit && o.head.state === "branch" && o.refs.oids.has(refKey(o.head.target))) expected.oids.set(refKey(o.head.target), o.refs.oids.get(refKey(o.head.target))!);
     return s.finish(s.changes(expected, o.refs).length > 0 || (quit && o.index.fingerprint !== index.value.fingerprint) ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, result);
   }

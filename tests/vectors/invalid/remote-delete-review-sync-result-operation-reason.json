@@ -1,0 +1,8 @@
+{
+  "schema": "review-sync-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"reason\":\"head-unresolved\",\"worktree\":\"C:/wt\",\"operation\":\"bisect\"}",
+  "repair": {
+    "reason": "other-worktree"
+  }
+}

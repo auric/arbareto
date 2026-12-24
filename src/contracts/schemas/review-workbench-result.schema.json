@@ -2342,6 +2342,13 @@
                           }
                         ]
                       },
+                      "operation": {
+                        "type": "string",
+                        "enum": [
+                          "rebase",
+                          "bisect"
+                        ]
+                      },
                       "checked": {
                         "type": "boolean"
                       },
@@ -3536,6 +3543,10 @@
                     "good",
                     "skip"
                   ]
+                },
+                "unreachable": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
                 }
               },
               "required": [
@@ -3568,7 +3579,12 @@
             },
             "plan": {
               "type": "object",
-              "properties": {},
+              "properties": {
+                "unreachable": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
               "additionalProperties": false,
               "title": "BisectNextPlan"
             },
@@ -3598,6 +3614,10 @@
               "properties": {
                 "stay": {
                   "type": "boolean"
+                },
+                "unreachable": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
                 }
               },
               "required": [
@@ -4880,6 +4900,13 @@
           "type": "string",
           "minLength": 1,
           "pattern": "^[^\\u0000]*$"
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "rebase",
+            "bisect"
+          ]
         },
         "ref": {
           "type": "string",

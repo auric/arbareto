@@ -11,7 +11,7 @@ import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions } from "./history";
 import { failureOf, isStop, lingeringText, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
-import { clashes, ignoredPlan, inTheWayCheck, namedListing, NONE_IGNORED, outsideCheck, replacedBy, type Ignored } from "./in-the-way";
+import { clashes, hiddenRefusal, ignoredPlan, inTheWayCheck, namedListing, NONE_IGNORED, outsideCheck, replacedBy, type Ignored } from "./in-the-way";
 import { LOCKED_REMEDY } from "./index-lock";
 import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
@@ -20,7 +20,7 @@ import { stashOf, stashValue } from "./switch";
 import { assumedOf, GITLINK, IN_THE_WAY_PATHS, INDEX_TAGS, leadingFolders, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
 import { changedRefs } from "./sync";
 import { observe, type Observed } from "./sync-integrate";
-import { gitPathFound, indexState, readWave, refKey, writtenTree } from "./sync-review";
+import { gitPathFound, hiddenChanges, indexState, readWave, refKey, writtenTree } from "./sync-review";
 import { assumedArgs, changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashIndexTreeArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
@@ -158,9 +158,9 @@ registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
   async observe(ctx, p, { head }) {
     // Plan.md D4: each read result decides only at its own step. The step 6 listing needs a HEAD commit.
     const way = head.state === "unborn" ? null : inTheWayCheck(ctx, [resetCandidatesArgs(head.oid, ctx.workspace.objectFormat)], true);
-    const reads = await readWave([lockRefusal(ctx), pushStatus(ctx, p.includeUntracked), way, stashValue(ctx)]);
+    const reads = await readWave([lockRefusal(ctx), pushStatus(ctx, p.includeUntracked), way, stashValue(ctx), p.staged ? { value: [] } : hiddenChanges(ctx)]);
     if (isStop(reads)) return reads;
-    const [locked, status, listed, stash] = reads;
+    const [locked, status, listed, stash, hidden] = reads;
     if (locked !== null) return locked;
     if (head.state === "unborn" || listed === null) return unavailable("unborn");
     if (!("value" in status)) return status;
@@ -170,6 +170,8 @@ registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
     // Plan.md D4 step 4: `builtin/stash.c` `check_changes` skips the out-of-scope records. Git stops before its reset, so nothing is replaced (O-20).
     if (n.records - n.outOfScope + (p.includeUntracked ? n.untracked : 0) === 0) return unavailable("nothing-to-stash", { plan: { submodules, ignoredReplaced: 0 } });
     if (p.staged && n.staged === 0) return unavailable("nothing-staged");
+    if (!("value" in hidden)) return hidden;
+    if (hidden.value.length > 0) return hiddenRefusal(hidden.value);
     if (stepUnits(ctx, "integrate", stashCreateArgs(p)) > WINDOWS_COMMAND_LINE_UNITS) return unavailable("message-size");
     if (!("value" in listed)) return listed;
     // Plan.md O-21 (T040): `--staged` runs `apply -R` and no `reset --hard`, so Git keeps an ignored file in the way.

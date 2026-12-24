@@ -4,6 +4,7 @@
 // The checks of the files of the user at the paths that a Git step writes: feature 004 plan.md D3, feature 010 research.md R2, feature 015 FR-038, and feature 017 contract Δ4.
 // `workbench-review.ts` loads this module through `sync-review.ts`, so it must not load a module that registers an action.
 
+import { DELETE_CONFIRMATION_PATHS } from "../contracts/envelope";
 import { STATUS_LISTING_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { isObjectId, type ObjectFormat } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
@@ -32,6 +33,10 @@ export const NONE_IGNORED: Ignored = { ignored: 0, digest: "" };
 export const ignoredPlan = ({ ignored, unchecked }: Ignored): { ignoredReplaced?: number; laterUnchecked?: true } => ({ ...(ignored === 0 ? {} : { ignoredReplaced: ignored }), ...(unchecked === undefined ? {} : { laterUnchecked: unchecked }) });
 export const asks = (x: Ignored): boolean => x.ignored > 0 || x.unchecked === true;
 const ignoredOf = (ignored: number, paths: readonly string[]): Ignored => (ignored === 0 ? NONE_IGNORED : { ignored, digest: sha256(Buffer.from(paths.join("\0"), "latin1")) });
+
+// `git stash push` ends with `reset --hard`, which overwrites the files of `hiddenChanges`. The stash entry does not hold their edits.
+export const hiddenRefusal = (paths: readonly string[]): Refused =>
+  unavailable("index-flag", { files: paths.slice(0, DELETE_CONFIRMATION_PATHS).map((path) => ({ path: Buffer.from(path, "latin1").toString("base64"), reason: "index-flag" })), more: Math.max(0, paths.length - DELETE_CONFIRMATION_PATHS) });
 
 // Contract §6 command-line bound: each `ls-files` batch fits WINDOWS_COMMAND_LINE_UNITS under the measure of its route.
 function batches(paths: readonly string[], ctx: ObserveContext, args: (list: string[]) => string[] = stagesArgs): string[][] {

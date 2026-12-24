@@ -181,6 +181,14 @@ export function useBranchActions(options: BranchActionsOptions) {
     return waited(reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust, open));
   }
 
+  /** Only Stash and reapply gives `index-flag`. The confirmation then shows its text, and the plan of Keep changes offers the other choices. */
+  async function reviewChoice(switchTarget: SwitchTarget, choice: Choice, display: string, open?: () => boolean): Promise<{ response: BridgeResponse; error: string | null } | null> {
+    const response = await review({ action: "switch", target: switchTarget, choice }, open);
+    if (response === null || choice !== "stash" || !isObject(response.result) || response.result.reason !== "index-flag") return response && { response, error: null };
+    const keep = await review({ action: "switch", target: switchTarget, choice: "keep" }, open);
+    return keep && { response: keep, error: refusalText(response, display) };
+  }
+
   async function run(token: string, action: string, display: string, detached = false) {
     const t = target();
     if (t === null) return;
@@ -222,11 +230,12 @@ export function useBranchActions(options: BranchActionsOptions) {
   async function reviewSwitch(switchTarget: SwitchTarget, display: string, anchor: Element | null, confirm: boolean) {
     const id = ++switchReview.current;
     const { choice, known } = await preset();
-    const response = await review({ action: "switch", target: switchTarget, choice }, () => {
+    const answer = await reviewChoice(switchTarget, choice, display, () => {
       const o = shownForm.current;
       return id === switchReview.current && (!confirm || (o?.kind === "switch" && o.display === display));
     });
-    if (response === null || id !== switchReview.current) return;
+    if (answer === null || id !== switchReview.current) return;
+    const { response, error } = answer;
     const reviewed = reviewedOf(response);
     if (isRefused(response) || reviewed === null) {
       const text = refusalText(response, display);
@@ -235,8 +244,8 @@ export function useBranchActions(options: BranchActionsOptions) {
       return;
     }
     const plan = reviewed.plan as SwitchPlan;
-    if (!confirm && runsAtOnce(plan)) return run(reviewed.token, "switch", display);
-    const shown: Overlay = { kind: "switch", anchor, display, target: switchTarget, heldBy: null, preset: known ? choice : null, choice, plan, token: reviewed.token, error: null };
+    if (!confirm && error === null && runsAtOnce(plan)) return run(reviewed.token, "switch", display);
+    const shown: Overlay = { kind: "switch", anchor, display, target: switchTarget, heldBy: null, preset: known ? choice : null, choice, plan, token: reviewed.token, error };
     // A confirmation that the user closed during the review stays closed.
     setOverlay((o) => (!confirm || (o?.kind === "switch" && o.display === display) ? { ...shown, ...(o?.kind === "switch" && o.commit ? { commit: true as const } : {}) } : o));
   }
@@ -269,8 +278,9 @@ export function useBranchActions(options: BranchActionsOptions) {
     const switchTarget: SwitchTarget = o.mode === "track" ? { track: { ref: o.entry.ref, name: o.name } } : { detach: o.entry.oid };
     void once(async () => {
       const chosen = await preset();
-      const response = await review({ action: "switch", target: switchTarget, choice: chosen.choice }, isShown(o));
-      if (response === null || shownForm.current !== o) return;
+      const answer = await reviewChoice(switchTarget, chosen.choice, display, isShown(o));
+      if (answer === null || shownForm.current !== o) return;
+      const { response, error } = answer;
       const reviewed = reviewedOf(response);
       if (isRefused(response) || reviewed === null) {
         // Plan D3: a taken track name offers a switch to that branch.
@@ -281,8 +291,8 @@ export function useBranchActions(options: BranchActionsOptions) {
       setOverlay(null);
       // The plan decides: with tracked changes, an unreachable commit, or replaced ignored files, the confirmation follows.
       const plan = reviewed.plan as SwitchPlan;
-      if (runsAtOnce(plan)) return run(reviewed.token, "switch", display);
-      setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? plan.choice : null, choice: plan.choice, plan, token: reviewed.token, error: null });
+      if (error === null && runsAtOnce(plan)) return run(reviewed.token, "switch", display);
+      setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? chosen.choice : null, choice: chosen.choice, plan, token: reviewed.token, error });
     }, isShown(o));
   }
 

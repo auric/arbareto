@@ -637,6 +637,7 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 | Button, with the key text `Ctrl+Enter` | `Stash` | spec US1; key text existing, `keyboard/shortcuts.ts:193` |
 | Reason `nothing-to-stash` | `Nothing to stash. Untracked files go into a stash only with "Include untracked files".` | text gap 3 (replaces the two board 11 drafts); wording approved by the user (2026-12-05) |
 | Reason `nothing-staged` | `No staged change to stash.` | board 11 |
+| Reason `index-flag` (1 file; more files) | `The stash would not keep your changes in <path>, because Git marks this file assume-unchanged. Clear that mark first.`; `The stash would not keep your changes in <path> and <n> more files, because Git marks these files assume-unchanged. Clear that mark first.` | proposal for the user, 0.1.9 |
 | Reason `unborn` | `The current branch has no commit yet. Git can stash only after the first commit.` | existing, `branches/texts.ts:72` |
 | Reason `CONFLICTED` | `Resolve the {n} conflicted files first.` | existing, `integrate/texts.ts:68` |
 | Reason `message-size` | `The message is too long. Use at most 8 KiB.` | existing, `history/commit-texts.ts:44` |

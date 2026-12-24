@@ -210,9 +210,10 @@ export function abortArgs(state: IntegrationKind): string[] {
   return [...withoutRecurse(state), kind(state), "--abort"];
 }
 
-// Git-cherry-pick(1) `--quit`: "Can be used to clear the sequencer state after a failed cherry-pick or revert." So one command serves both kinds.
-export function quitArgs(): string[] {
-  return [L, "cherry-pick", "--quit"];
+// Git-rebase(1) `--quit`: "Abort the rebase operation but HEAD is not reset back to the original branch." It stores the autostash as a stash entry.
+// Git-cherry-pick(1) `--quit`: "Can be used to clear the sequencer state after a failed cherry-pick or revert." So one command serves both of these kinds.
+export function quitArgs(rebase: boolean): string[] {
+  return [L, rebase ? "rebase" : "cherry-pick", "--quit"];
 }
 
 // Plan.md D7: a merge continues with `commit`, which takes `MERGE_MSG` under `GIT_EDITOR=:`.

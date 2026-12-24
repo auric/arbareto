@@ -10,7 +10,7 @@ import { MERGE_MESSAGE_BYTES } from "../../contracts/limits";
 import { tagNameRefusal } from "../../contracts/tag-name";
 import { useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
-import { refusalText } from "../branches/texts";
+import { refusalText, T as BRANCH } from "../branches/texts";
 import { ActionMenu, type ActionGroup, type ActionItem } from "../components/action-menu";
 import { ConfirmPopover } from "../components/confirm-popover";
 import { Button } from "../components/ui/button";
@@ -56,7 +56,9 @@ type Overlay =
   | { kind: "hard"; anchor: Element | null; oid: string; plan: ResetPlan; token: string }
   | ({ kind: "pick"; anchor: Element | null; parents: Parent[]; branch: string | null; ignored: number; unchecked: boolean; token: string | null; pending: boolean; error: string | null; note: string | null } & PickRequest)
   | { kind: "bisect-start"; anchor: Element | null; oid: string; mark: "bad" | "good"; error: string | null }
-  | { kind: "bisect-stop"; anchor: Element | null; stay: boolean; error: string | null };
+  | { kind: "bisect-stop"; anchor: Element | null; stay: boolean; error: string | null }
+  // The bisect step leaves this commit of the user on no branch.
+  | { kind: "bisect-leave"; anchor: Element | null; oid: string; name: string; start(): void };
 
 /** Feature 024 plan.md D7: the facts of the Bisect group. */
 export type BisectFacts = {
@@ -283,18 +285,22 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     // A mark opens no overlay, so the menu returns the focus to the list.
     const marked = (mark: Mark) => () => {
       handoff.current = false;
-      markCommit(m.oid, mark, MARK_ITEM[mark]);
+      markCommit(m.oid, mark, MARK_ITEM[mark], m.anchor);
     };
     return [...(["bad", "good", "skip"] as const).map((mark) => item(MARK_ITEM[mark], MARK_ICON[mark], markReason(mark), marked(mark))), stop];
   }
 
   /** Reviews `payload`, then runs it. A refusal goes to `refused`. */
-  function reviewRun(payload: Extract<Payload, { action: keyof typeof RUN }>, control: string, succeeded: string | null, refused: (text: string) => void) {
+  function reviewRun(payload: Extract<Payload, { action: keyof typeof RUN }>, anchor: Element | null, control: string, succeeded: string | null, refused: (text: string) => void) {
     void reviewLatest(payload, (response) => {
       const reviewed = reviewedOf(response);
       if (reviewed === null || reviewed.token === null) return refused(bisectRefusal(response, payload.action === "bisect-stop", current ?? ""));
       if (payload.action === "bisect-start" || payload.action === "bisect-stop") close();
-      void run(reviewed.token, RUN[payload.action], (r) => (payload.action === "bisect-mark" && isBisectChanged(r) ? { outcome: REASON["bisect-changed"] } : bisectDone(r, succeeded)), control);
+      const token = reviewed.token;
+      const start = () => void run(token, RUN[payload.action], (r) => (payload.action === "bisect-mark" && isBisectChanged(r) ? { outcome: REASON["bisect-changed"] } : bisectDone(r, succeeded)), control);
+      const { unreachable } = reviewed.plan;
+      if (typeof unreachable !== "string") return start();
+      setOverlay({ kind: "bisect-leave", anchor, oid: unreachable, name: RUN[payload.action][0], start });
     });
   }
 
@@ -302,8 +308,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     setOverlay({ kind: "bisect-start", anchor, oid, mark, error: null });
   }
 
-  function markCommit(oid: string, mark: Mark, control: string) {
-    reviewRun({ action: "bisect-mark", commit: oid, mark }, control, OUTCOME.marked(oid, mark), onNotice);
+  function markCommit(oid: string, mark: Mark, control: string, anchor: Element | null) {
+    reviewRun({ action: "bisect-mark", commit: oid, mark }, anchor, control, OUTCOME.marked(oid, mark), onNotice);
   }
 
   function openStop(anchor: Element | null) {
@@ -468,7 +474,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
           title={START.title}
           confirmLabel={START.button}
           finalFocus={back(overlay.anchor)}
-          onConfirm={overlay.error === null ? () => reviewRun({ action: "bisect-start", commit: overlay.oid, mark: overlay.mark }, START.button, OUTCOME.started, (error) => setOverlay((o) => (o?.kind === "bisect-start" ? { ...o, error } : o))) : undefined}
+          onConfirm={overlay.error === null ? () => reviewRun({ action: "bisect-start", commit: overlay.oid, mark: overlay.mark }, overlay.anchor, START.button, OUTCOME.started, (error) => setOverlay((o) => (o?.kind === "bisect-start" ? { ...o, error } : o))) : undefined}
           onCancel={close}
         >
           <p>{START.body}</p>
@@ -486,9 +492,25 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
             seq.current++;
             setOverlay({ ...overlay, stay, error: null });
           }}
-          onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, STOP.button, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
+          onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, overlay.anchor, STOP.button, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
           onCancel={close}
         />
+      ) : null}
+      {overlay?.kind === "bisect-leave" ? (
+        <ConfirmPopover
+          open
+          anchor={overlay.anchor}
+          title={`${overlay.name}?`}
+          confirmLabel={overlay.name}
+          finalFocus={back(overlay.anchor)}
+          onConfirm={() => {
+            close();
+            overlay.start();
+          }}
+          onCancel={close}
+        >
+          <p>{BRANCH.unreachable(overlay.oid)}</p>
+        </ConfirmPopover>
       ) : null}
       {overlay?.kind === "pick" ? (
         <PickPopover
@@ -515,8 +537,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     overlays,
     /** Feature 024 spec FR-012, FR-014: the bisect bar actions. They are the menu actions with HEAD as the commit. */
     bisect: {
-      mark: (oid: string, mark: Mark) => reviewRun({ action: "bisect-mark", commit: oid, mark, expectHead: oid }, BUTTON[mark], OUTCOME.marked(oid, mark), onNotice),
-      next: () => reviewRun({ action: "bisect-next" }, BUTTON.next, null, onNotice),
+      mark: (oid: string, mark: Mark) => reviewRun({ action: "bisect-mark", commit: oid, mark, expectHead: oid }, document.activeElement, BUTTON[mark], OUTCOME.marked(oid, mark), onNotice),
+      next: () => reviewRun({ action: "bisect-next" }, document.activeElement, BUTTON.next, null, onNotice),
       stop: openStop,
     },
   };

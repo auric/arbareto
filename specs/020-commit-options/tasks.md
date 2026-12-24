@@ -205,6 +205,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Update (2026-12-11): the four renderer test files of T022, T025, T028, and T034 are in `tests/groups.json` ("parallel"). The earlier 020 contract and Git test files are in it already. The `test:contracts` and `test:git` runs are still open.
   - Status 2026-12-20: `bun run test:contracts` passed on 676ec1ae (7,904 pass, 0 fail; T044). The 0.1.8 release gate G2 ran `test:all`. Open: the moved T031 test file. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). The parallel Git files are green on d8d823dd (3,763 pass, 0 fail). One full `bun run test:git` closes this task, because the serial files have no run.
+  - Status 2026-12-24: the serial Git group is green on 1564ed8a (47 files, 867 pass, 0 fail, 22 skip). The parallel group is green on d8d823dd. One run of both groups on one commit is still missing.
 - [x] T044 Update the earlier test files that 020 makes stale. `tests/contracts/commit-tray.test.tsx` and `workbench-amend.test.tsx` answer the tray reads of `readCommitIdentity`, `readCommitTemplate`, and `readEarlierMessages` outside `calls` (FR-025). `bridge.test.ts` samples the four new reads (contract Δ4 to Δ7). `commit-and-push.test.tsx` expects the two icon buttons before Commit (plan.md D8) and accepts the three tray reads. `workbench-commit.test.tsx` accepts the tray reads at open (FR-025). `service-boundary.test.ts` adds the contract Δ8 codes to the §9 list. It follows the code of T016 (5bcc7ef1) and T037 (ccce6030); both tasks stay open for their own records.
   - Done (2026-12-13): commits 5bcc7ef1 (`commit-tray.test.tsx`, `workbench-amend.test.tsx`, `bridge.test.ts`) and 676ec1ae (`commit-and-push.test.tsx`, `workbench-commit.test.tsx`, `service-boundary.test.ts`). `bun run test:contracts` passes on 676ec1ae (7,904 pass, 0 fail, 37 skip, local scratch). `ORIGIN` lines name the checkout under test.
 
@@ -227,6 +228,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 - [ ] T041 Write and run `tests/windows/commit-options-perf.test.ts` for B1 to B3 on the moderate fixture, packaged, p95 over 20 runs, with CPU seconds and private bytes. A missed budget stays a failure unless the user approves a trade-off. Local: package. Depends on T040.
   - Open (2026-12-11): needs a packaged run.
   - Status 2026-12-20: the file does not exist. B1 to B3 and SC-002 are not verified in 0.1.8 (research.md "Post-release records"). Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/windows/commit-options-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
 
 ---
 

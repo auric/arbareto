@@ -199,7 +199,7 @@ These changes apply when feature 024 ships. Task T003 adds a note to each earlie
 #### Stop
 
 - **FR-030**: "Stop bisect…" MUST open a modal dialog with two choices: "Return to the start" (`git bisect reset`, preselected) and "Stay at the current commit" (`git bisect reset HEAD`). Cancel MUST have the first focus. The dialog MUST state that Git removes the bisect marks.
-- **FR-031**: After Stop, a fresh read MUST show the bisect fact `none`. Otherwise the outcome MUST show the actual state and keep Stop available.
+- **FR-031**: After Stop, a fresh read MUST show the bisect fact `none`. Otherwise the outcome MUST show the actual state and keep Stop available. Amended 2026-12-24: a Stop from an unreadable state reports `canceled` or `failed` when nothing changed.
 
 #### WSL and accessibility
 

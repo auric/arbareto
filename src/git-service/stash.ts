@@ -11,7 +11,7 @@ import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions } from "./history";
 import { failureOf, isStop, lingeringText, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
-import { ignoredPlan, inTheWayCheck, NONE_IGNORED, outsideCheck, replacedBy, type Ignored } from "./in-the-way";
+import { clashes, ignoredPlan, inTheWayCheck, namedListing, NONE_IGNORED, outsideCheck, replacedBy, type Ignored } from "./in-the-way";
 import { LOCKED_REMEDY } from "./index-lock";
 import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
@@ -512,7 +512,7 @@ async function untrackedCheck(ctx: ObserveContext, l: Listings, create: boolean,
 // `seen` holds the step 7 status paths. A tracked file without a status record is no local file, so it costs no read. Status leaves out a changed submodule, so a gitlink stays a candidate.
 // `sparse` holds the index paths with the skip-worktree bit. Status shows no edit there.
 async function replacedCount(ctx: ObserveContext, l: Listings, written: readonly RawRecord[], seen: ReadonlySet<string>, sparse: ReadonlySet<string>): Promise<Fact<Ignored> | Refused> {
-  const outside = await outsideCheck(ctx, l.hw.map((x) => x.path).filter((path) => sparse.has(path)));
+  const outside = await outsideCheck(ctx, [...new Set([...l.hw, ...written].map((x) => x.path))].filter((path) => sparse.has(path)));
   if (!("value" in outside)) return outside;
   // The index mode of each path. The Create branch checkout starts from a clean index.
   const index = new Map([...l.ix.map((x) => [x.path, x.dstMode] as const), ...l.co.map((x) => [x.path, x.srcMode] as const)]);
@@ -525,40 +525,80 @@ async function replacedCount(ctx: ObserveContext, l: Listings, written: readonly
 
 const isStaged = (x: StatusRecord) => (x.kind === "1" || x.kind === "2") && x.record[2] !== ".";
 
-// Plan.md D6 step 9: the files that the merge of Apply and Pop writes. Git moves an added file into the new folder when the other side renamed its folder.
-// merge-ort.c `dirs_removed`: only a folder that the other side empties can have a new name. So other entries cost no merge, and L1 holds each written path.
-// `git merge-tree` reads HEAD, and Git's merge reads the index. No read gives the tree of the index, so a staged change refuses here. Null: no read gives the paths.
-async function writtenFiles(ctx: ObserveContext, l: Listings, [w, h]: readonly [string, string], tags: Uint8Array, staged: boolean): Promise<Fact<RawRecord[] | null> | Refused> {
-  const of = ctx.workspace.objectFormat;
-  const emptied = (adds: readonly RawRecord[], other: readonly RawRecord[], kept: () => readonly string[]) => {
-    if (!other.some((x) => x.status === "A")) return false;
+async function treePaths(ctx: ObserveContext, commit: string): Promise<Fact<string[]> | Refused> {
+  const tree = await listing(ctx, stashUntrackedArgs(commit, ctx.workspace.objectFormat));
+  if (!("value" in tree)) return tree;
+  const held = untrackedRecords(tree.value, ctx.workspace.objectFormat);
+  return held === null ? MALFORMED : { value: held.map((x) => x.path) };
+}
+
+// True: the merge of W and the other side can write a path that `hw` does not name. `hw` and `ix`: the changes of W and of the other side since H. `ours` and `w`: all paths of the two sides.
+// `moved`: Git moves an added file into the new folder when the other side renamed its folder. merge-ort.c `dirs_removed`: only a folder that the other side empties can have a new name.
+// `clash`: the other name of a file that `clashes`, and with `sparse` the skip-worktree path to which the other side renamed a file.
+type Paths = () => Promise<Fact<readonly string[]> | Refused>;
+async function otherPaths(hw: readonly RawRecord[], ix: readonly RawRecord[], ours: Paths, w: Paths, sparse: boolean): Promise<Fact<{ moved: boolean; clash: boolean }> | Refused> {
+  const emptied = async (adds: readonly RawRecord[], other: readonly RawRecord[], kept: Paths): Promise<Fact<boolean> | Refused> => {
+    if (!other.some((x) => x.status === "A")) return { value: false };
     const gone = new Set(other.filter((x) => x.status === "D").flatMap((x) => leadingFolders(x.path)));
     const both = adds.filter((x) => x.status === "A").flatMap((x) => leadingFolders(x.path)).filter((folder) => gone.has(folder));
-    if (both.length === 0) return false;
-    const there = new Set(kept().flatMap(leadingFolders));
-    return both.some((folder) => !there.has(folder));
+    if (both.length === 0) return { value: false };
+    const paths = await kept();
+    if (!("value" in paths)) return paths;
+    const there = new Set(paths.value.flatMap(leadingFolders));
+    return { value: both.some((folder) => !there.has(folder)) };
   };
-  let moved = emptied(l.hw, l.ix, () => assumedOf(tags, INDEX_TAGS) as string[]);
-  if (!moved && emptied(l.ix, l.hw, () => [])) {
-    const tree = await listing(ctx, stashUntrackedArgs(w, of));
-    if (!("value" in tree)) return tree;
-    const held = untrackedRecords(tree.value, of);
-    if (held === null) return MALFORMED;
-    moved = emptied(l.ix, l.hw, () => held.map((x) => x.path));
-  }
-  if (!moved) return { value: l.hw };
-  if (staged) return unavailable("dirty-tree");
+  let moved = await emptied(hw, ix, ours);
+  if ("value" in moved && !moved.value) moved = await emptied(ix, hw, w);
+  if (!("value" in moved)) return moved;
+  const modes = (records: readonly RawRecord[]) => new Map(records.filter((x) => x.status !== "D").map((x) => [x.path, x.dstMode]));
+  const [mine, theirs] = [modes(ix), modes(hw)];
+  return { value: { moved: moved.value, clash: clashes(theirs, mine) || clashes(mine, theirs) || (sparse && ix.some((x) => x.status === "D" && theirs.has(x.path))) } };
+}
+
+// Feature 004 plan.md D3: true when the reapply of Switch with stash can write a path that no local change names. W does not exist at the review, so no read gives that path.
+export async function reapplyMoves(ctx: ObserveContext, from: string, target: string): Promise<Fact<boolean>> {
+  const of = ctx.workspace.objectFormat;
+  // A bound of these reads must not refuse a switch that Git can do.
+  const asked = (f: Exclude<Fact<boolean>, { value: boolean }> | Refused): Fact<boolean> => ("refused" in f ? { value: true } : f);
+  const reads = await listings(ctx, [changedPathsArgs(from, target, of), resetCandidatesArgs(from, of), assumedArgs()]);
+  if (!("value" in reads)) return asked(reads);
+  const [ix, files] = reads.value.slice(0, 2).map((x) => rawRecords(x!, of)) as [RawRecord[] | "malformed", RawRecord[] | "malformed"];
+  const sparse = assumedOf(reads.value[2]!, "sS");
+  if (ix === "malformed" || files === "malformed" || sparse === "malformed") return MALFORMED;
+  // `diff-index -R` gives the working file as the old side.
+  const hw = files.map((x): RawRecord => ({ path: x.path, status: x.status === "A" ? "D" : x.status === "D" ? "A" : x.status, srcMode: x.dstMode, src: x.dst, dstMode: x.srcMode, dst: x.src }));
+  const stashed = async (): Promise<Fact<string[]> | Refused> => {
+    const head = await treePaths(ctx, from);
+    if (!("value" in head)) return head;
+    const changed = new Set(hw.map((x) => x.path));
+    return { value: [...head.value.filter((path) => !changed.has(path)), ...hw.filter((x) => x.status !== "D").map((x) => x.path)] };
+  };
+  const other = await otherPaths(hw, ix, () => treePaths(ctx, target), stashed, sparse.length > 0);
+  return "value" in other ? { value: other.value.moved || other.value.clash } : asked(other);
+}
+
+// Plan.md D6 step 9: the files that the merge of Apply and Pop writes. Without `otherPaths`, an entry costs no merge, and L1 holds each written path.
+// `git merge-tree` reads HEAD, and Git's merge reads the index. No read gives the tree of the index, so a staged change refuses here. `sure`: false when no read gives all paths, and L1 is the answer.
+async function writtenFiles(ctx: ObserveContext, l: Listings, [w, h]: readonly [string, string], tags: Uint8Array, staged: boolean): Promise<Fact<{ records: readonly RawRecord[]; sure: boolean }> | Refused> {
+  const of = ctx.workspace.objectFormat;
+  const other = await otherPaths(l.hw, l.ix, async () => ({ value: assumedOf(tags, INDEX_TAGS) as string[] }), () => treePaths(ctx, w), assumedOf(tags, "sS").length > 0);
+  if (!("value" in other)) return other;
+  const { moved, clash } = other.value;
+  const unknown = { value: { records: l.hw, sure: false } };
+  if (!moved && !clash) return { value: { records: l.hw, sure: true } };
+  if (staged) return moved ? unavailable("dirty-tree") : unknown;
   const head = await settled(ctx.signal, captureHead(ctx.runner, ctx));
   if (isStop(head) || "code" in head) return head;
   if ("failed" in head) return { code: head.failed };
   if (head.state === "unborn") return { code: "GIT_FAILED" };
-  const step = await writtenTree(ctx, h, w, true);
+  const step = await writtenTree(ctx, h, w, { ours: head.oid, noReplace: true });
   if (!("value" in step)) return step;
-  if (step.value === null) return { value: null };
-  const read = await listing(ctx, changedPathsArgs(head.oid, step.value.tree, of, true));
-  if (!("value" in read)) return read;
-  const records = rawRecords(read.value, of);
-  return records === "malformed" ? MALFORMED : { value: records };
+  if (step.value === null) return unknown;
+  // Git 2.55 and 2.56 `builtin/stash.c` `do_apply_stash`.
+  const named = await namedListing(ctx, changedPathsArgs(head.oid, step.value.tree, of, true), [head.oid, h, w], async () => ({ value: { [head.oid]: "Updated upstream", [w]: "Stashed changes" } }));
+  if (!("value" in named)) return named;
+  const records = rawRecords(named.value.listing, of);
+  return records === "malformed" ? MALFORMED : { value: { records, sure: named.value.sure } };
 }
 
 // Plan.md D6 step 8 (FR-015; Git 2.56 `builtin/stash.c` `do_apply_stash`). `trees` holds the trees of W, H, and I.
@@ -644,10 +684,10 @@ async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): 
     if (!("value" in staged)) return staged;
   }
   // Without a Create branch checkout check, the review refuses already.
-  const written = create ? { value: l.hw } : await writtenFiles(ctx, l, [e.oid, e.parents[0]!], reads.value[5] ?? new Uint8Array(), status.value.records.some(isStaged));
+  const written = create ? { value: { records: l.hw, sure: true } } : await writtenFiles(ctx, l, [e.oid, e.parents[0]!], reads.value[5] ?? new Uint8Array(), status.value.records.some(isStaged));
   if (isStop(written)) return written;
-  const counted = create && (way === null || !("value" in way)) ? { value: NONE_IGNORED } : "value" in written ? await replacedCount(ctx, l, written.value ?? l.hw, seen, new Set(sparse)) : written;
-  const replaced = "value" in counted && "value" in written && written.value === null ? { value: { ...counted.value, unchecked: true as const } } : counted;
+  const counted = create && (way === null || !("value" in way)) ? { value: NONE_IGNORED } : "value" in written ? await replacedCount(ctx, l, written.value.records, seen, new Set(sparse)) : written;
+  const replaced = "value" in counted && "value" in written && !written.value.sure ? { value: { ...counted.value, unchecked: true as const } } : counted;
   return { value: { entry: e, ...status.value, way, replaced } };
 }
 

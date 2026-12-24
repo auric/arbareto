@@ -272,6 +272,8 @@ interface Issued {
   operationState: OperationState;
   trust: { fingerprint: string; required: boolean };
   bound: unknown;
+  // `noTree` of the review context. A later run of the token gets the same set.
+  noTree: ReadonlySet<string>;
   issuedAt: number;
   consumed: string | null;
   kept?: unknown;
@@ -417,7 +419,7 @@ export function createWorkbench(o: WorkbenchOptions) {
   // `payload` is the run payload. `carried` is true when it holds a carried field (feature 015 contract Δ3 "Run input").
   async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, token: string, e: Issued, payload: WorkbenchPayload, carried: boolean): Promise<void> {
     const handler = handlers.get(payload.action)!;
-    const context: WorkbenchContext = { runner: o.runner, trust: o.trust, ...sources, kept: keptFor(w.repositoryId), operationId, signal, workspace: w, installation };
+    const context: WorkbenchContext = { noTree: new Set(e.noTree), runner: o.runner, trust: o.trust, ...sources, kept: keptFor(w.repositoryId), operationId, signal, workspace: w, installation };
     await runMarked(o, { operationId, kind: "workbench", action: handler.started(payload), workspace: w }, context, async ({ ctx, q, refuse, resolved }) => {
       let lastDescendants = 0;
       const remedy = (template: string, values: Record<string, RemedyValue>): string | null => {
@@ -534,7 +536,8 @@ export function createWorkbench(o: WorkbenchOptions) {
 
     // Contract Δ3 `reviewWorkbench`. A refusal issues no token.
     async review(t: ReadHistoryTarget, payload: WorkbenchPayload): Promise<ReviewOutcome> {
-      const ctx: WorkbenchContext = { runner: o.runner, trust: o.trust, ...sources, kept: keptFor(t.workspace.repositoryId), operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation };
+      const noTree = new Set<string>();
+      const ctx: WorkbenchContext = { noTree, runner: o.runner, trust: o.trust, ...sources, kept: keptFor(t.workspace.repositoryId), operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation };
       const observed = await observeAll(ctx, payload, () => sharedListing({ trust: o.trust, listingTuple: o.listingTuple }, t));
       if (isStop(observed)) return { result: observed.stop };
       if ("code" in observed) return { result: "failed", code: observed.code };
@@ -552,6 +555,7 @@ export function createWorkbench(o: WorkbenchOptions) {
         operationState,
         trust: { fingerprint: listing.fingerprint, required: required(payload, listing) },
         bound: observed.bound,
+        noTree,
         issuedAt: at,
         consumed: null,
         running: null,

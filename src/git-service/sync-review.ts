@@ -9,7 +9,8 @@ import { dirname, join } from "node:path";
 import type { FileFact } from "../contracts/channel";
 import type { ServiceRequest } from "../contracts/envelope";
 import type { ErrorCode, SyncUnavailableReason, WorkbenchUnavailableReason } from "../contracts/errors";
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REBASE_STATE_LINE_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MERGE_CHECK_DEADLINE_MS, REBASE_STATE_LINE_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { NATIVE, PATH_RULES } from "../contracts/native-path";
 import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { wslIdentityPath } from "../contracts/wsl-route";
@@ -27,11 +28,11 @@ import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
 import { parseIndexListing, type WorkspaceReader } from "./status";
 import { GITLINK, IN_THE_WAY_PATHS, pathFacts } from "./switch-check";
-import { commitParentsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, mergeBasesArgs, mergeProgramsArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stdinConfigArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
-import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasNoUpstream, holdsExec, invalidRemoteValue, mergeFfEntry, mergesWithOrt, optionWords, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PullDecision, type PushDestination } from "./sync-parsers";
+import { attributeFilesArgs, attributesStatusArgs, commitParentsArgs, conflictEditsArgs, fetchUrlArgs, fileHashesArgs, gitPathArgs, indexChangesArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, mergeBasesArgs, mergeProgramsArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, restoredPathsArgs, stdinConfigArgs, stepAgainArgs, stopStatusArgs, syncRefsArgs, worktreeChangesArgs, type IntegrationKind, type StopHead } from "./sync-commands";
+import { autoSetupRemote, decidePull, decidePushDestination, defaultRemote, hasNoUpstream, holdsExec, invalidRemoteValue, isFixedPathname, mergeFfEntry, mergesWithOrt, optionWords, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, parseSequencerOptions, todoPicks, upstreamRebase, type PullDecision, type PushDestination } from "./sync-parsers";
 import { count } from "./sync-integrate";
-import { applyHooks, parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
-import { indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
+import { applyHooks, gitPathOnHost, parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
+import { autosquashNamesArgs, indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
 import { parseTrackedStatus, statusRecords, unstagedRecords } from "./workbench-parsers";
 
 // Feature 010 plan.md D6: the sync reads also take the marker facts of the reader, for the `sequence` refusal.
@@ -577,10 +578,20 @@ async function replacedFiles(ctx: ObserveContext, reset: { target: string | null
   return { value: { ...(ignored === 0 ? {} : { ignoredReplaced: ignored }), ...(unchecked ? { laterUnchecked: true } : {}) } };
 }
 
+// True: no tree of `trees` holds one of `paths`, which are byte strings.
+export async function absentIn(ctx: ObserveContext, trees: readonly string[], paths: readonly string[]): Promise<Fact<boolean>> {
+  if (paths.length === 0) return { value: true };
+  const names = trees.flatMap((tree) => paths.map((path) => `${latin1(Buffer.from(tree))}:${path}`));
+  const read = await readOut(ctx, autosquashNamesArgs(), STATUS_LISTING_BYTES, Buffer.from(names.map((name) => `${name}\0`).join(""), "latin1"));
+  if ("limited" in read) return { code: "OUTPUT_LIMIT" };
+  // git-cat-file(1) BATCH OUTPUT: `<object> SP missing`.
+  return "value" in read ? { value: latin1(read.value) === names.map((name) => `${name} missing\0`).join("") } : read;
+}
+
 // The tree that a merge, a cherry-pick, or a revert on HEAD gives, and its `<mode> <object> <stage> TAB <path>` entries of the conflicts. Null: Git cannot compute it.
-async function stepTree(ctx: ObserveContext, args: string[]): Promise<Fact<{ tree: string; entries: string[] } | null>> {
+async function stepTree(ctx: ObserveContext, args: string[], deadlineMs?: number): Promise<Fact<{ tree: string; entries: string[] } | null>> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
-  const step = await stepOf(ctx, args, out);
+  const step = await stepOf(ctx, args, out, undefined, deadlineMs);
   if (!("exit" in step)) return step;
   if (out.limited) return { code: "OUTPUT_LIMIT" };
   // git-merge-tree(1) EXIT STATUS: 0 clean, 1 with conflicts. Another status gives no result.
@@ -591,38 +602,73 @@ async function stepTree(ctx: ObserveContext, args: string[]): Promise<Fact<{ tre
 }
 
 // For a check that needs only the paths: a tree with each path that the merge writes. It runs no merge driver and no filter, because such a program can take any time. Null: no such read gives the paths, or it met its deadline.
-// `contents`: false when a file with a driver holds the bytes of `theirs`, and a conflict in such a file is no entry.
-export async function writtenTree(ctx: ObserveContext, base: string | null, theirs: string, noReplace = false): Promise<Fact<{ tree: string; entries: string[]; contents: boolean } | null>> {
+// `ours`: the name of HEAD in the names of conflicts. `solvable`: a merge driver of the user can solve a conflict of `entries`.
+type WrittenTree = Fact<{ tree: string; entries: string[]; solvable: boolean } | null>;
+export async function writtenTree(ctx: ObserveContext, base: string | null, theirs: string, o: { ours?: string; noReplace?: boolean } = {}): Promise<WrittenTree> {
+  // The deadline can end the step in the review and not in the run. The user approved the review without a tree, so the run keeps that answer.
+  const key = `${base} ${theirs}`;
+  if (ctx.noTree?.has(key)) return { value: null };
+  const found = await computedTree(ctx, base, theirs, o);
+  if ("value" in found && found.value === null) ctx.noTree?.add(key);
+  return found;
+}
+
+// gitattributes(5) and attr.c `read_attr`: Git's merge reads each `.gitattributes` file from the disk, then from the index. `git merge-tree` reads no index, so a file that is only in the index needs the tree of HEAD.
+async function computedTree(ctx: ObserveContext, base: string | null, theirs: string, o: { ours?: string; noReplace?: boolean }): Promise<WrittenTree> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
-  const read = await stepOf(ctx, mergeProgramsArgs(), out);
-  if (!("exit" in read)) return isDeadlineStop(read) ? { value: null } : read;
+  const [read, listed] = await Promise.all([stepOf(ctx, mergeProgramsArgs(), out), readOut(ctx, attributeFilesArgs(), STATUS_LISTING_BYTES)]);
+  // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
+  if (isDeadlineStop(read) || isDeadlineStop(listed) || "limited" in listed) return { value: null };
+  if (!("exit" in read)) return read;
+  if (!("value" in listed)) return listed;
   if (out.limited || (read.exit.exitCode !== 0 && read.exit.exitCode !== 1)) return { value: null };
   // `<key> LF <value>`. A key without a value is true.
   const config = latin1(out.take()).split("\0").slice(0, -1).map((record) => record.split(/\n([^]*)/) as [string, string?]);
   const renormalize = config.findLast(([key]) => key === "merge.renormalize");
   const cleans = renormalize !== undefined && (renormalize[1] === undefined || parseMaybeBool(renormalize[1]) !== 0);
   const names = [...new Set(config.flatMap(([key]) => (key.startsWith("merge.") && key.endsWith(".driver") ? [key.slice("merge.".length, -".driver".length)] : [])))];
-  const contents = names.length === 0 && !(cleans && config.some(([key]) => key.startsWith("filter.")));
-  let args = stepAgainArgs(base, theirs, noReplace);
-  if (!contents) {
-    // merge-ort.c `blob_unchanged`: with `merge.renormalize`, the bytes decide whether a deleted file stays. git(1) `-c` ends a key at its first `=`.
-    if (cleans || names.some((name) => name.includes("="))) return { value: null };
+  // merge-ort.c `blob_unchanged`: with `merge.renormalize`, the bytes decide whether a deleted file stays.
+  if (cleans && config.some(([key]) => key.startsWith("filter.") || key.endsWith(".driver"))) return { value: null };
+  const attributes = latin1(listed.value).split("\0").slice(0, -1);
+  const disk = await pathFacts(ctx, attributes.filter((record) => !record.startsWith("H ")).map((record) => record.slice(2)));
+  if ("refused" in disk || isDeadlineStop(disk)) return { value: null };
+  if (!("value" in disk)) return disk;
+  const kinds = disk.value.facts.map((fact) => fact.kind);
+  const gone = kinds.some((kind) => kind !== "file" && kind !== "directory");
+  let args = stepAgainArgs(base, theirs, o);
+  if (names.length > 0 || gone) {
+    // git(1) `-c` ends a key at its first `=`.
+    if (names.some((name) => name.includes("="))) return { value: null };
     let drivers: string[];
     try {
       drivers = names.map((name) => exact.decode(Buffer.from(name, "latin1")));
     } catch {
       return { value: null };
     }
-    args = stepAgainArgs(base, theirs, noReplace, drivers);
-    if (stepUnits(ctx, "read", args) > WINDOWS_COMMAND_LINE_UNITS) return { value: null };
     // Git merges several merge bases first. Their content decides the renames.
     const bases = base === null ? await readOut(ctx, mergeBasesArgs(theirs), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM) : null;
     if (bases !== null && "stop" in bases && !isDeadlineStop(bases)) return bases;
     if (bases !== null && (!("value" in bases) || latin1(bases.value).split("\n").length !== 2)) return { value: null };
+    // A relative path of the user starts at the current folder. A tree holds only the exact name, and a hidden edit is on the disk only.
+    const file = config.findLast(([key]) => key === "core.attributesfile");
+    const plain = !config.some(([key]) => key === "attr.tree") && (file === undefined || isFixedPathname(file[1] ?? "", ctx.workspace.wsl === undefined ? NATIVE : PATH_RULES.posix)) && attributes.every((record) => /[ /]\.gitattributes$/.test(record)) && kinds.every((kind) => kind === "absent");
+    let apart: string | null = null;
+    const files = plain ? await readOut(ctx, attributesStatusArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM) : null;
+    if (files !== null && "stop" in files && !isDeadlineStop(files)) return files;
+    const records = files !== null && "value" in files ? latin1(files.value).split("\0").slice(0, -1) : null;
+    if (records !== null && records.every((record) => record.endsWith("/"))) {
+      // `? <folder>/` or `! <folder>/`. Its attributes file counts only for a path of a tree of the step.
+      const folders = await absentIn(ctx, ["HEAD", theirs, base ?? latin1((bases as { value: Uint8Array }).value).trimEnd()], records.map((record) => record.slice(2, -1)));
+      if (!("value" in folders) && !isDeadlineStop(folders)) return folders;
+      if ("value" in folders && folders.value) apart = gitPathOnHost(ctx.workspace, ctx.workspace.gitDirectory);
+    }
+    if (apart === null && gone) return { value: null };
+    args = stepAgainArgs(base, theirs, { ...o, drivers, apart });
+    if (stepUnits(ctx, "read", args) > WINDOWS_COMMAND_LINE_UNITS) return { value: null };
   }
-  const step = await stepTree(ctx, args);
+  const step = await stepTree(ctx, args, MERGE_CHECK_DEADLINE_MS);
   if (!("value" in step)) return isDeadlineStop(step) ? { value: null } : step;
-  return { value: step.value === null ? null : { ...step.value, contents } };
+  return { value: step.value === null ? null : { ...step.value, solvable: names.length > 0 } };
 }
 
 // Git's own work of the stopped step: the step once more on HEAD, as Git computes it without the index and the files. Null: Git cannot compute it.
@@ -1039,7 +1085,8 @@ export function createSyncReviewer(o: SyncReviewerOptions) {
   return {
     // Contract Δ3 `reviewSync`. A refusal issues no token.
     async reviewSync(t: ReadHistoryTarget, payload: ReviewPayload): Promise<ReviewOutcome> {
-      const ctx: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
+      const noTree = new Set<string>();
+      const ctx: SyncContext = { noTree, runner: o.runner, trust: o.trust, reader: o.reader, operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
       const observed = await observeSync(ctx, payload, () => sharedListing({ trust: o.trust, listingTuple: o.listingTuple }, t));
       if (isStop(observed)) return { result: observed.stop };
       if ("code" in observed) return { result: "failed", code: observed.code };
@@ -1060,7 +1107,7 @@ export function createSyncReviewer(o: SyncReviewerOptions) {
         return { result: "succeeded", value: { action: payload.action, plan: { remotes, tag, remoteChoice: { remotes, preselected } } } };
       }
       const syncReviewToken = crypto.randomUUID();
-      o.approvals.issue({ kind: "sync", reviewToken: syncReviewToken, repositoryId: t.workspace.repositoryId, generation: t.generation, binding: observed.binding });
+      o.approvals.issue({ kind: "sync", reviewToken: syncReviewToken, repositoryId: t.workspace.repositoryId, generation: t.generation, binding: observed.binding, noTree });
       return { result: "succeeded", value: { action: payload.action, plan: planOf(observed.binding), syncReviewToken } };
     },
   };

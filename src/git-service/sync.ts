@@ -223,7 +223,7 @@ export function createSyncer(o: SyncerOptions) {
 
   async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, approval: SyncReview, background: BackgroundRun | undefined): Promise<void> {
     const b = approval.binding;
-    const context: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId, signal, workspace: w, installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
+    const context: SyncContext = { noTree: new Set(approval.noTree), runner: o.runner, trust: o.trust, reader: o.reader, operationId, signal, workspace: w, installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
     const yielding = background ? { background: { cancel: () => void registry.cancel(operationId) } } : {};
     const fetches = b.payload.action === "fetch" || b.payload.action === "fetch-all" || b.payload.action === "pull";
     // Feature 027 data-model §2: only an entered run counts as a fetch end, and it counts before its slot frees.

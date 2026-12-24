@@ -15,14 +15,14 @@ import { latin1 } from "./read-steps";
 import { revCount, subjectsOf, unavailable, type Refused } from "./ref-facts";
 import type { Workspace } from "./registration";
 import type { Head } from "./snapshot";
-import { inTheWayCheck, NONE_IGNORED, replacedCheck, type Ignored } from "./in-the-way";
+import { conflictCheck, inTheWayCheck, namedListing, NONE_IGNORED, replacedCheck, type Ignored } from "./in-the-way";
 import { detachCommit, detachCommits, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
 import { parseAheadBehind } from "./sync-parsers";
 import { copyRefs, indexMatches, indexState, readOut, refKey, trackedChanges, writtenTree } from "./sync-review";
 import { lastBool, type ConfigEntry } from "./trust";
-import { changedPathsArgs, cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, independentArgs, mergeCountsArgs, parentsArgs, pickGraphArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
+import { changedPathsArgs, cherryPickArgs, commitEncodingArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, independentArgs, mergeCountsArgs, parentsArgs, pickGraphArgs, pickLabelArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
 
 type Branch = Extract<Head, { state: "branch" }>;
@@ -320,14 +320,34 @@ async function pickGraph(ctx: ObserveContext, commits: string[]): Promise<Fact<{
   return { value: { held: commits.some((c) => !listed.has(c)), later, bases: commits.filter((c) => !reaches.has(c)) } };
 }
 
+// sequencer.c `get_message` (the same in Git 2.55 and 2.56): the label of a commit in the names of its conflicts, as a byte string. Null: not known, because Git writes it in `i18n.commitEncoding`.
+async function pickLabel(ctx: ObserveContext, commit: string): Promise<Fact<string | null>> {
+  const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+  const encoding = await stepOf(ctx, commitEncodingArgs(), out);
+  if (!("exit" in encoding)) return encoding;
+  if (encoding.exit.exitCode !== 1 && (encoding.exit.exitCode !== 0 || !/^utf-?8\n$/i.test(latin1(out.take())))) return { value: null };
+  const read = await readOut(ctx, pickLabelArgs(commit, ctx.workspace.objectFormat), STATUS_LISTING_BYTES);
+  if (!("value" in read)) return "limited" in read ? { value: null } : read;
+  // commit.c `find_commit_subject` skips the blank lines and takes one line.
+  const m = /^([0-9a-f]+)\0(?:[ \t\r]*\n)*([^\n]*)/.exec(latin1(read.value));
+  return { value: m === null ? null : `${m[1]} (${m[2]})` };
+}
+
 // Git refuses the first commit over an untracked file, and it replaces an ignored file. The computed step names the exact paths, also when HEAD renamed a file or a folder.
 // At a later commit, Git stops and keeps an untracked file, but it deletes a submodule or a nested repository with no stop.
 // shortcut: the plan has no field for `unsure`, so the count includes it; add one when a user meets a wrong count.
-async function pickWay(ctx: ObserveContext, head: string, base: string, theirs: string, later: readonly string[]): Promise<Fact<Pick<PickPlan, "ignoredReplaced" | "laterUnchecked">> | Refused> {
+async function pickWay(ctx: ObserveContext, head: string, base: string, theirs: string, later: readonly string[], revert = false): Promise<Fact<Pick<PickPlan, "ignoredReplaced" | "laterUnchecked">> | Refused> {
   const step = await writtenTree(ctx, base, theirs);
   if (!("value" in step)) return step;
   if (step.value === null) return { value: { laterUnchecked: true } };
-  const listing = changedPathsArgs(head, step.value.tree, ctx.workspace.objectFormat);
+  const outside = await conflictCheck(ctx, step.value);
+  if (!("value" in outside)) return outside;
+  const named = await namedListing(ctx, changedPathsArgs(head, step.value.tree, ctx.workspace.objectFormat), [head, base, theirs], async () => {
+    const label = await pickLabel(ctx, revert ? base : theirs);
+    return "value" in label ? { value: label.value === null ? null : { [theirs]: revert ? `parent of ${label.value}` : label.value } } : label;
+  });
+  if (!("value" in named)) return named;
+  const { listing } = named.value;
   const way = await inTheWayCheck(ctx, [listing], true);
   if (!("value" in way)) return way;
   const check = await replacedCheck(ctx, listing, new TextEncoder().encode(later.map((line) => `${line}\n`).join("")), []);
@@ -336,7 +356,7 @@ async function pickWay(ctx: ObserveContext, head: string, base: string, theirs: 
   const repositories = sure.repositories ?? unsure.repositories;
   if (repositories !== null) return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...repositories } };
   const ignored = sure.ignored + unsure.ignored;
-  return { value: { ...(ignored === 0 ? {} : { ignoredReplaced: ignored }), ...(sure.undecided || unsure.undecided ? { laterUnchecked: true } : {}) } };
+  return { value: { ...(ignored === 0 ? {} : { ignoredReplaced: ignored }), ...(sure.undecided || unsure.undecided || outside.value || !named.value.sure ? { laterUnchecked: true } : {}) } };
 }
 
 async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Promise<Observation<PickBound>> {
@@ -366,7 +386,7 @@ async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Pro
   if (!("value" in dirty)) return dirty;
   if (dirty.value) return unavailable("dirty-tree");
   const parent = ids[(p.mainline ?? 1) - 1] ?? EMPTY_TREE[ctx.workspace.objectFormat];
-  const way = await (p.action === "revert-commit" ? pickWay(ctx, branch.oid, commit, parent, []) : pickWay(ctx, branch.oid, parent, commit, []));
+  const way = await (p.action === "revert-commit" ? pickWay(ctx, branch.oid, commit, parent, [], true) : pickWay(ctx, branch.oid, parent, commit, []));
   if (!("value" in way)) return way;
   const subjects = named ?? (await subjectsOf(ctx, ids));
   if (!("value" in subjects)) return subjects;

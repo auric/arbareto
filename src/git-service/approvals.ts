@@ -81,7 +81,7 @@ export type FileApproval = Issued & { kind: "file"; comparisonId: string; entryI
 export type CommitReview = Issued & { kind: "commit"; reviewToken: string; binding: CommitBinding };
 export type SubmoduleReview = Issued & { kind: "submodule"; reviewToken: string; binding: SubmoduleBinding };
 // Feature 003 data-model §2 "Sync review". A sync binds no snapshot.
-export type SyncReview = Omit<Issued, "snapshotId"> & { kind: "sync"; reviewToken: string; binding: SyncBinding };
+export type SyncReview = Omit<Issued, "snapshotId"> & { kind: "sync"; reviewToken: string; binding: SyncBinding; noTree: ReadonlySet<string> };
 export type Approval = HunkApproval | FileApproval | CommitReview | SubmoduleReview | SyncReview;
 
 // Contract §2: the repeat key of each approval.

@@ -171,6 +171,21 @@ describe("push flow (FR-014 to FR-016)", () => {
       expectChromiumFocus(document.activeElement);
     });
 
+  // Control: drop the `head.current` compare before `setPanel` in `useSync`, and this case turns red.
+  test("a branch switch that the app reads during the push review: no panel opens, and the stale text shows", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    await click(button("Push"));
+    const review = double.pending("reviewSync");
+    world.head = { state: "branch", target: "refs/heads/main", oid: oid(1) };
+    world.branches = [{ ...NO_UPSTREAM, current: false }, { ...NO_UPSTREAM, name: "main" }];
+    await press(window, "F5");
+    await settle();
+    await answer(review, succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+    expect([panel() === null, double.count("sync")]).toEqual([true, 0]);
+    expect(text(document.querySelector("footer")!)).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+  });
+
   test("the panel that closes by itself takes no focus from another control", async () => {
     const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
     const double = await mountWorkbench(workbench, world);

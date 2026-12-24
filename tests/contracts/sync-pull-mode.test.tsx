@@ -173,6 +173,22 @@ describe("pull mode choice (FR-027)", () => {
     expect(text(band())).not.toContain(QUESTION);
   });
 
+  // Control: drop the `head.current` compare of the outcome in `start` of `useSync`, and this case turns red.
+  test("a branch switch outside Arbareto during the fetch: the text names the fetch, and no text asks for a choice", async () => {
+    const world = createWorld();
+    const double = await mountWorkbench(workbench, world);
+    await click(document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!);
+    await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode: null }, syncReviewToken: TOKEN }));
+    world.head = { state: "branch", target: "refs/heads/twin", oid: oid(1) };
+    world.branches = [...world.branches.map((b) => ({ ...b, current: false })), { ...world.branches[0]!, name: "twin" }];
+    await press(document.body, "F5");
+    await settle();
+    await answer(double.pending("sync"), succeeded(pullResult({ state: "mode-required" }, null)));
+    await settle();
+    expect(text(document.body)).not.toContain("Choose Rebase or Merge");
+    expect(status()).toContain("Pull fetched. The current branch did not change.");
+  });
+
   // Control: drop the `headTarget` check of `modeChoice` in `useSync`, and this case turns red.
   test("another branch at the same commit removes the question", async () => {
     const world = createWorld();

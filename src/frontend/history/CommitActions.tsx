@@ -18,6 +18,7 @@ import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { inTheWayText, SEQUENCE_STOPPED, TEXTS } from "../integrate/texts";
 import { FIND_IN_FILES_KEYS, KEYS } from "../keyboard/shortcuts";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { RANGE_REFUSAL_TEXTS } from "../rebase/texts";
@@ -114,6 +115,7 @@ const MARK_ICON = { bad: ThumbsDownIcon, good: ThumbsUpIcon, skip: NextIcon } as
 export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, fixup, bisect, askTrust, findInFiles, picked, compare, rebaseOnto }: CommitActionsOptions) {
   const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; parents: readonly string[]; pointerX: number | null; picked: readonly string[] } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const shownForm = useShownForm(overlay);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
   const seq = useRef(0);
   const busy = useRef(false);
@@ -123,6 +125,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   const [shownFor, setShownFor] = useState(repositoryId);
   if (shownFor !== repositoryId) {
     setShownFor(repositoryId);
+    seq.current++;
     setMenu(null);
     setOverlay(null);
   }
@@ -327,6 +330,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
 
   function confirmTag(o: Extract<Overlay, { kind: "tag" }>) {
     void reviewLatest({ action: "create-tag", name: o.name, target: o.oid, message: o.annotated ? o.message : null }, (response) => {
+      if (shownForm.current !== o) return;
       const reviewed = reviewedOf(response);
       if (reviewed === null || reviewed.token === null) {
         setOverlay((x) => (x?.kind === "tag" ? { ...x, error: tagRefusal(response, o.name) } : x));
@@ -480,7 +484,11 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
           error={overlay.error}
           trackedChanges={bisect?.trackedChanges ?? false}
           finalFocus={back(overlay.anchor)}
-          onStay={(stay) => setOverlay({ ...overlay, stay, error: null })}
+          onStay={(stay) => {
+            // The review of the earlier choice must not run.
+            seq.current++;
+            setOverlay({ ...overlay, stay, error: null });
+          }}
           onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, STOP.button, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
           onCancel={close}
         />
@@ -534,7 +542,7 @@ function bisectRefusal(response: BridgeResponse, stop: boolean, branch: string):
 function bisectDone(r: BridgeResponse, succeeded: string | null): Partial<StatusOperation> {
   if (r.state === "succeeded") return succeeded === null ? {} : { outcome: succeeded };
   if (r.state === "canceled") return { outcome: OUTCOME.canceled };
-  return isObject(r.result) && typeof r.result.outputTail === "string" ? { outcome: OUTCOME.failed, opens: true } : {};
+  return isObject(r.result) && typeof r.result.outputTail === "string" && r.result.outputTail !== "" ? { outcome: OUTCOME.failed, opens: true } : {};
 }
 
 /** Plan.md D8: the modal Stop dialog, an alert dialog as the 008 `AlertConfirm`. Cancel has the first focus. "Stop bisect" is a normal button. */
@@ -649,7 +657,7 @@ function TagPopover({ o, field, fieldRef, finalFocus, onChange, onConfirm, onCan
           value={o.name}
           onChange={(event) => onChange({ ...o, name: event.target.value, error: null })}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && reason === undefined) {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing && reason === undefined) {
               event.preventDefault();
               onConfirm();
             }

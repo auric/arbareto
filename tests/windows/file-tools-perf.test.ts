@@ -23,7 +23,7 @@ import { blobFilterProofArgs } from "../../src/git-service/commands";
 import { appRequest } from "./autofetch-app";
 import { connectPage, freePort, heapAfterGc, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { waitEnded, type Member } from "./merge-tool-fixture";
 import { cpuRecord, gitRun } from "./path-tree-perf";
 import { fullWindow, growth, median, mib, perfMemory, RETAIN_MS } from "./perf-memory";
@@ -457,7 +457,7 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);

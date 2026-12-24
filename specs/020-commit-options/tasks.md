@@ -41,10 +41,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 
 - [x] T001 Write `specs/020-commit-options/spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/operations.md`, `quickstart.md`, and `checklists/requirements.md`.
 - [x] T002 Write `specs/020-commit-options/tasks.md` and run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/020-commit-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001.
-- [ ] T003 Add the notes "Changed by 020 (date): …" at the end of each cited requirement, and change no test file: `specs/003-remote-sync/spec.md` FR-038 (FR-031), `specs/004-workbench-ux/spec.md` FR-098 and FR-099 (options apply to an amend; amend, fixup, and squash exclude each other), `specs/010-commit-menu/spec.md` scope (two History items, FR-013). Depends on T005.
+- [x] T003 Add the notes "Changed by 020 (date): …" at the end of each cited requirement, and change no test file: `specs/003-remote-sync/spec.md` FR-038 (FR-031), `specs/004-workbench-ux/spec.md` FR-098 and FR-099 (options apply to an amend; amend, fixup, and squash exclude each other), `specs/010-commit-menu/spec.md` scope (two History items, FR-013). Depends on T005.
   - Open (2026-12-11): the 003, 004, and 010 notes are not written. T005 comes first.
   - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The notes are still not written.
   - Status 2026-12-20: 020 shipped in 0.1.8, and the 003 FR-038 and 004 FR-098, FR-099 notes are still not written. They go into specs outside 020, so the 2026-12-20 record batch did not write them. The 010 part is 0.1.9. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-24: the notes are in 003 FR-038, 004 FR-098 and FR-099, and 010 FR-011.
 - [x] T004 Build the mockup boards M1 to M6 of plan.md through the `arbareto-ux` skill, as a static HTML file in local scratch with sample data marked as sample. Use only plan.md texts. Depends on T001.
   - (closed) Open (2026-12-11): the mockup does not exist. The batch test queue checks no mockup.
   - Done (2026-12-11, late batch): the mockup exists in local scratch with boards M1 to M6, and the user approved it as recommended. The review added four new texts to plan.md Texts, each tagged "(approved 2026-12-11)". This note replaces the earlier "Open" note.
@@ -63,6 +64,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 - [ ] T011 Run the T010 probes on Git 2.55 in `Ubuntu-26.04`. Update research.md. Local: WSL. Depends on T010.
   - Open (2026-12-11): needs a WSL run.
   - Status 2026-12-20: not run before the 0.1.8 release. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/wsl/commit-options-facts.test.ts` holds the probes. Open: the WSL run and the records in research.md.
 - [x] T012 [P] Write failing contract tests in `tests/contracts/commit-options-schema.test.ts`: `validAuthor` accepts and refuses each form of research.md R3 (empty name, empty email, `<`, `>`, LF, CR, NUL, each crud byte at each edge, 1,025 bytes); `CommitOptions` refuses unknown keys; `reviewCommit` refuses `amend` with `options.fixup`; `commit` with `fixup.kind = "fixup"` refuses a non-empty message. Control mutation: drop the edge check from `validAuthor`. Depends on T001.
   - Done (2026-12-11, batch test queue): run r1 on the committed tree, 1,318 pass, 0 fail. `ORIGIN` lines name the checkout under test. Control c1 (drop the edge check from `validAuthor`) turned red.
 - [x] T013 [P] Write failing contract tests in `tests/contracts/commit-args.test.ts` for `commitArgs(options)` (`commands.ts`) and `amendArgs(options)` (`workbench-commands.ts`): the exact arrays of plan.md D2 for each option set; a fixup has `--no-edit --fixup=<oid>` and no `--file=-`; a squash has `--squash=<oid>` before `--file=-`; no array for any option set holds `--no-verify` or `-n` (constitution I). Control mutation: append `--no-verify` for a squash. Depends on T001.
@@ -193,15 +195,18 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 
 ## Phase 9: UI integration (after the T005 gate)
 
-- [ ] T037 Implement `src/frontend/commit/CommitOptionsMenu.tsx`, `EarlierMessages.tsx`, `texts.ts`, and the option line of plan.md D8 in `CommitTray.tsx` with the approved texts. T022, T025, T028, and T034 turn green. Keep `font-mono` on the message editor. Agent: `frontend-implementer`. Depends on T005, T021, T024, T027, T033, T036.
+- [x] T037 Implement `src/frontend/commit/CommitOptionsMenu.tsx`, `EarlierMessages.tsx`, `texts.ts`, and the option line of plan.md D8 in `CommitTray.tsx` with the approved texts. T022, T025, T028, and T034 turn green. Keep `font-mono` on the message editor. Agent: `frontend-implementer`. Depends on T005, T021, T024, T027, T033, T036.
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). Still blocked by T021, T027, T033, and T036.
   - Dependency note (2026-12-11, late batch, analyze): T037 also depends on T016. The renderer calls the four reads through the `src/frontend/bridge.ts` methods that T016 adds.
   - Status 2026-12-20: the "needs T005" and "still blocked" lines are stale. Commit ccce6030 built `CommitOptionsMenu.tsx`, `EarlierMessages.tsx`, `texts.ts`, and the option line, and 0.1.8 ships them (CHANGELOG.md 0.1.8). `bun run test:contracts` on 676ec1ae passed (T044). Not ticked: T021, T027, T033, and T036 are open. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-24: T016, T021, T024, T027, T033, and T036 are ticked. The controls of T022, T025, T028, and T034 are red (2026-12-22). `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24).
 - [ ] T038 Add the new test files to `tests/groups.json` and run `bun run test:contracts` and `bun run test:git`. Depends on T037, T031.
   - Open (2026-12-11): the new test files are not in `tests/groups.json`. The batch test queue ran single files, not `test:contracts` and `test:git`.
   - Update (2026-12-11): the four renderer test files of T022, T025, T028, and T034 are in `tests/groups.json` ("parallel"). The earlier 020 contract and Git test files are in it already. The `test:contracts` and `test:git` runs are still open.
   - Status 2026-12-20: `bun run test:contracts` passed on 676ec1ae (7,904 pass, 0 fail; T044). The 0.1.8 release gate G2 ran `test:all`. Open: the moved T031 test file. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). The parallel Git files are green on d8d823dd (3,763 pass, 0 fail). One full `bun run test:git` closes this task, because the serial files have no run.
+  - Status 2026-12-24: the serial Git group is green on 1564ed8a (47 files, 867 pass, 0 fail, 22 skip). The parallel group is green on d8d823dd. One run of both groups on one commit is still missing.
 - [x] T044 Update the earlier test files that 020 makes stale. `tests/contracts/commit-tray.test.tsx` and `workbench-amend.test.tsx` answer the tray reads of `readCommitIdentity`, `readCommitTemplate`, and `readEarlierMessages` outside `calls` (FR-025). `bridge.test.ts` samples the four new reads (contract Δ4 to Δ7). `commit-and-push.test.tsx` expects the two icon buttons before Commit (plan.md D8) and accepts the three tray reads. `workbench-commit.test.tsx` accepts the tray reads at open (FR-025). `service-boundary.test.ts` adds the contract Δ8 codes to the §9 list. It follows the code of T016 (5bcc7ef1) and T037 (ccce6030); both tasks stay open for their own records.
   - Done (2026-12-13): commits 5bcc7ef1 (`commit-tray.test.tsx`, `workbench-amend.test.tsx`, `bridge.test.ts`) and 676ec1ae (`commit-and-push.test.tsx`, `workbench-commit.test.tsx`, `service-boundary.test.ts`). `bun run test:contracts` passes on 676ec1ae (7,904 pass, 0 fail, 37 skip, local scratch). `ORIGIN` lines name the checkout under test.
 
@@ -224,6 +229,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 - [ ] T041 Write and run `tests/windows/commit-options-perf.test.ts` for B1 to B3 on the moderate fixture, packaged, p95 over 20 runs, with CPU seconds and private bytes. A missed budget stays a failure unless the user approves a trade-off. Local: package. Depends on T040.
   - Open (2026-12-11): needs a packaged run.
   - Status 2026-12-20: the file does not exist. B1 to B3 and SC-002 are not verified in 0.1.8 (research.md "Post-release records"). Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/windows/commit-options-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
 
 ---
 
@@ -233,6 +239,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Open (2026-12-11): needs a packaged run.
 - [ ] T043 Run `/speckit-converge` and `bun run test:all` once on the branch head. Depends on T039, T042.
   - Open (2026-12-11): needs the converge run and a `test:all` run.
+  - Status 2026-12-24: `/speckit-converge` and one `bun run test:all` on the branch head close this task, after T039 and T042.
 - [ ] T045 Independent review of the 020 batch (added 2026-12-20 under orchestrator default 2026-12-20; constitution Delivery Gates). A post-release review of v0.1.7..v0.1.8 ran (research.md "Post-release records"; report in local scratch review-0118/016-019-020.md). It did not read these 020 parts: `commit-review.ts` and `reconcile.ts` beyond the `optionCheck` call, `CommitTray.tsx` render part after line 560, `contracts/operations.md` beyond the cited grep lines (item (d) of the early should-fix 3), the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. Dispatch `reviewer` for these parts with `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines`. Record the findings in research.md. Target: 0.1.9.
   - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md) read the `commit-review.ts` and `reconcile.ts` diffs and the whole `CommitTray.tsx` diff (research.md "Post-release records"). Still not read for a tick: `contracts/operations.md` (item (d) of the early should-fix 3), the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. T045 stays open. Target: 0.1.9.
 - [x] T046 Nit from the post-release review (local scratch review-0118/016-019-020.md, N1; early review nit 8, still open): `IDENTITY_MISSING` in `src/contracts/errors.ts:56` has no service path that emits it. Smallest fix: delete it and regenerate the schemas, or record it as a renderer text key. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -262,3 +269,5 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 **Source**: the UX audit of 2026-12-22 (local scratch ux-audit). The user approved the list UX1 to UX20i on 2026-12-22. A text marked "Draft" is not approved.
 
 - [x] T051 [US2] UX17: when a commit fails while `user.name` or `user.email` is absent, say what is missing. Offer a button to the "User" page of Settings. After the failure, call `readCommitIdentity` (contract Δ4) and use its `Missing` value. Never read the Git message. A complete identity keeps the failure text of today, and Git's output stays visible in each case. Files: `src/frontend/commit/CommitTray.tsx`, `src/frontend/status/OperationStatus.tsx`, and `src/frontend/app/Workbench.tsx`. Drafts: "Git settings have no user email. Set it in Git settings." and the button "Open Git settings". Red test first in `tests/contracts/workbench-commit.test.tsx`: name, email, and both missing; a complete identity; a failed identity read. Spec: FR-036. Plan: D5. Agent: frontend-implementer. Target: 0.1.9. Status (2026-12-22): done. The cases are in `tests/contracts/commit-and-push.test.tsx`. A value that exists and that Git cannot use keeps the present text.
+- [ ] T052 Ask the user to approve the texts of plan.md "Texts" that wait. Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
+  - Also waits for the user: FR-002 against the code. The spec resets the author override after each commit that Git started. The code keeps it after `failed` (plan.md, author reset decision). The user selects the spec change or the code change.

@@ -38,7 +38,7 @@ export const LEGACY = remote("legacy", { trackingCount: 2, tracking: { refused: 
 export const THREE = () => view([ORIGIN, MIRROR, UPSTREAM], { rewriteRules: 2 });
 
 export const reviewed = (plan: Record<string, unknown>) => succeeded({ action: "remote-change", plan, workbenchToken: fixtureId(0x77) });
-export const plan = (kind: string, remoteName: string, fields: Record<string, unknown> = {}) => ({ kind, remote: remoteName, trackingCount: 0, upstreamOf: [], pushDefault: false, otherPushDefault: [], ...fields });
+export const plan = (kind: string, remoteName: string, fields: Record<string, unknown> = {}) => ({ kind, remote: remoteName, ...(["add", "set-url", "set-push-url"].includes(kind) ? { url: { text: "https://git.example.invalid/n.git", hasUserInfo: false, helper: null } } : {}), trackingCount: 0, upstreamOf: [], pushDefault: false, otherPushDefault: [], ...fields });
 export const refused = (code: string, result?: Record<string, unknown>) => ({ requestId: crypto.randomUUID(), state: "refused", code, ...(result === undefined ? {} : { result }) });
 
 /** `listRemotes` answers from `world.view` unless `world.holdList` is true. Every other call waits for the test. */

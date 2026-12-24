@@ -15,9 +15,9 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, START_WAIT_MS, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
-import { close, ControlType, find, findWithin, findLiveRegions, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, type Element } from "./uia";
+import { close, ControlType, find, findLiveRegions, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/frontend/history/TreeBrowser.tsx", "../../src/frontend/history/TreeFileView.tsx", "../../src/frontend/history/CommitChanges.tsx", "../../src/frontend/state/commit-tree.ts"]) printOrigin(source, import.meta.dir);
@@ -225,7 +225,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged File tree", () => {
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await use(findWithin(app.pid, "Select Git", ControlType.Button, START_WAIT_MS), invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);

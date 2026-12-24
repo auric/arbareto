@@ -19,7 +19,7 @@ This file lists only the changes to the feature 001 contract, `specs/001-desktop
 
 ### `openHistory`
 
-- Payload: `{scope: "all" | "current"}`.
+- Payload: `{scope: "all" | "current"}`. Changed by 019 (2026-12-10): the payload also has `firstParent` and the scope `selected` with `refs` (019 contract Δ1).
 - It takes one read slot (001 §5 "Pending reads").
 - The capture steps run beside the shared listing as held steps (001 §7 "Shared listing", "Held history steps"). No captured data leaves before `trust.gate(..., "reads")` passes.
 - Every command carries `--no-lazy-fetch --no-optional-locks`.
@@ -126,7 +126,7 @@ A view operation that ends without its result value carries `{reason?, remedy?}`
 - Empty text is no search. The renderer sends none (spec FR-027). Superseded in part by 014 (2026-11-25): empty text with `paths` is a path-only search (014 contract Δ3).
 - The fingerprint check of `loadHistory` runs first.
 - The matching probe runs before the first search of each `gitInstallationId` in a service session ("Matching probe" below). Superseded in part by 014 (2026-11-25): the probe runs only when the search holds text.
-- Command: `--no-lazy-fetch --no-optional-locks --literal-pathspecs -c i18n.logOutputEncoding=UTF-8 rev-list --date-order --fixed-strings --regexp-ignore-case --grep=<text> --stdin`. Stdin holds the start-point bytes of the view. Policy `search`. Deadline 120,000 ms. Superseded in part by 014 (2026-11-25): with `paths`, the command ends with `-- <p>…`, and the `-c` and grep items come only with text (014 contract Δ3).
+- Command: `--no-lazy-fetch --no-optional-locks --literal-pathspecs -c i18n.logOutputEncoding=UTF-8 rev-list --date-order --fixed-strings --regexp-ignore-case --grep=<text> --stdin`. Stdin holds the start-point bytes of the view. Policy `search`. Deadline 120,000 ms. Superseded in part by 014 (2026-11-25): with `paths`, the command ends with `-- <p>…`, and the `-c` and grep items come only with text (014 contract Δ3). Changed by 019 (2026-12-10): the command also has the 019 filter items and `--first-parent` (019 contract Δ2).
 - It takes no read slot. One search runs per view. A new search of the view cancels the old one (spec FR-030).
 - The `searchId` stays valid while the search runs and after it ends `succeeded`. A cancel, a failure, a `limited` end, a newer `searchHistory` of the view, `closeHistory`, and a view release end it. A `readHistoryRows` with an ended or unknown `searchId` gives `UNKNOWN_TARGET`.
 - Merge into the view:

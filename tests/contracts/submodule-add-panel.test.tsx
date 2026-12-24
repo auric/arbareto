@@ -13,7 +13,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, useState, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { button, click, press, settle, text } from "./sync-fake";
+import { button, buttons, click, press, settle, text } from "./sync-fake";
 
 printOrigin("../../src/frontend/submodules/AddSubmodulePanel.tsx", import.meta.dir);
 printOrigin("../../src/frontend/submodules/SubmodulesGroup.tsx", import.meta.dir);
@@ -414,6 +414,62 @@ describe("a repository switch during a run", () => {
       if (end === "r2") expect(field("URL").value).toBe("https://example.invalid/other.git");
     });
   }
+});
+
+describe("a close during the review of an add", () => {
+  for (const [way, close] of [["Cancel", () => click(button("Cancel"))], ["Escape", () => press(document.activeElement!, "Escape")]] as const)
+    test(`${way} runs nothing`, async () => {
+      const review = Promise.withResolvers<object>();
+      let runs = 0;
+      const bridge = { reviewWorkbench: () => review.promise, runWorkbench: () => (runs++, new Promise(() => {})) } as unknown as Parameters<typeof useSubmoduleManage>[0]["bridge"];
+      const Host = () => {
+        const m = useSubmoduleManage({ bridge, target: () => ({ repositoryId: "r1", repositoryGeneration: 1 }), repositoryId: "r1", blockedReason: null, running: false, onOperation: () => {}, onEnded: () => {}, onNested: () => {}, onDock: () => {}, onCancel: () => {}, onTrustReads: () => {} } as unknown as Parameters<typeof useSubmoduleManage>[0]);
+        return (
+          <>
+            <button onClick={(e) => m.startAdd(e.currentTarget)}>open</button>
+            {m.addPanel}
+          </>
+        );
+      };
+      await render(<Host />);
+      await click(button("open"));
+      await type(field("URL"), "https://example.invalid/ui.git");
+      await type(field("Path"), "lib/ui");
+      await act(async () => addButton().focus());
+      await click(addButton());
+      expect(field("URL").disabled).toBe(true);
+      await close();
+      expect(buttons("Cancel")).toHaveLength(0);
+      await act(async () => review.resolve({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "succeeded", result: { action: "submodule-add", workbenchToken: "add-token", plan: { path: "lib/ui", relativeUrl: false, storedRepository: "s", recordedAbsent: [] } } }));
+      await settle();
+      expect(runs).toBe(0);
+    });
+
+  test("the dropped review leaves the fields of a newer add locked", async () => {
+    const reviews: PromiseWithResolvers<object>[] = [];
+    const bridge = { reviewWorkbench: () => (reviews.push(Promise.withResolvers<object>()), reviews.at(-1)!.promise) } as unknown as Parameters<typeof useSubmoduleManage>[0]["bridge"];
+    const Host = () => {
+      const m = useSubmoduleManage({ bridge, target: () => ({ repositoryId: "r1", repositoryGeneration: 1 }), repositoryId: "r1", blockedReason: null, running: false, onOperation: () => {}, onEnded: () => {}, onNested: () => {}, onDock: () => {}, onCancel: () => {} } as unknown as Parameters<typeof useSubmoduleManage>[0]);
+      return (
+        <>
+          <button onClick={(e) => m.startAdd(e.currentTarget)}>open</button>
+          {m.addPanel}
+        </>
+      );
+    };
+    await render(<Host />);
+    for (let i = 0; i < 2; i++) {
+      if (i > 0) await click(button("Cancel"));
+      await click(button("open"));
+      await type(field("URL"), "https://example.invalid/ui.git");
+      await type(field("Path"), "lib/ui");
+      await click(addButton());
+    }
+    expect(reviews).toHaveLength(2);
+    await act(async () => reviews[0]!.resolve({ requestId: crypto.randomUUID(), state: "failed", code: "GIT_FAILED" }));
+    await settle();
+    expect(field("URL").disabled).toBe(true);
+  });
 });
 
 // Spec FR-019, plan.md D7, boards M2 and M7. The real hook runs against a scripted bridge.

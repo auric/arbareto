@@ -99,8 +99,15 @@ export function rowOf(rows: readonly LineRow[], lineNumber: number, side: Side |
   return side === "deletions" ? rows.findIndex((r) => r.old === lineNumber && r.type !== "+") : rows.findIndex((r) => r.new === lineNumber && r.type !== "-");
 }
 
+export type LinePoint = { lineNumber: number; side: Side };
 /** The Pierre point of a row. A context row takes its new line number. */
-export const pointOf = (row: LineRow): { lineNumber: number; side: Side } => (row.type === "-" ? { lineNumber: row.old!, side: "deletions" } : { lineNumber: row.new!, side: "additions" });
+export const pointOf = (row: LineRow): LinePoint => (row.type === "-" ? { lineNumber: row.old!, side: "deletions" } : { lineNumber: row.new!, side: "additions" });
+
+/** The first changed line of the hunk with this index, or null. */
+export function firstChange(rows: readonly LineRow[], hunk: number): LinePoint | null {
+  const row = rows.find((r) => r.hunk === hunk && r.type !== " ");
+  return row === undefined ? null : pointOf(row);
+}
 
 /** The `+` and `-` rows between the two points of `range`, in all hunks. Null when a point names no row. */
 export function changeRows(patch: Patch, range: LineRange): LineRow[] | null {

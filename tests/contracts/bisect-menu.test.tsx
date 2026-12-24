@@ -8,6 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { describedBy, statusBar } from "./commit-fake";
 import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, popover, radio, refused, reviewed, reviews, rightClick, stashRowWorld } from "./commit-menu-fake";
+import { fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, menuItem, mountWorkbench, press, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
@@ -248,6 +249,32 @@ describe("start confirmation (spec FR-010, plan.md D8)", () => {
     expect(document.activeElement).toBe(historyList());
     expect(runs(double)).toBe(0);
   });
+
+  // Plan.md D4: a start that stops between its two steps leaves a session without a mark. The service gives `failed-with-effects` with the state `waiting-both`.
+  // Control: remove the `outputTail !== ""` check in `bisectDone`; the Cancel case must fail.
+  for (const [label, outputTail, line] of [
+    ["a mark step that fails shows the output line", "error: cannot lock ref\n", "Git stopped. See the output."],
+    ["a Cancel between the steps has no output, so the line names the effects and no output", "", "Start bisect did not complete and left effects: FAILED_WITH_EFFECTS"],
+  ] as const) {
+    test(`a start that leaves a session without a mark shows the bar with Stop: ${label}`, async () => {
+      const world = bisectWorld("none", null);
+      const double = await mountWorkbench(workbench, world);
+      const bar = () => document.querySelector<HTMLElement>('section[aria-label="Bisect"]');
+      await rightClick(option(B));
+      await click(menuItem(START_BAD));
+      await click(button("Start bisect", popover()!));
+      expect(bar()).toBeNull();
+      const waiting = state({ state: "waiting-both", bad: null, good: [], rangeCount: null });
+      world.answers.readWorkspace = () => succeeded({ ...snapshot(world), bisect: "active" });
+      world.answers.readBisect = () => succeeded(waiting);
+      await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "bisect-start", head: world.head, refs: [], bisect: waiting, outputTail } });
+      expect(statusBar()).toContain(line);
+      if (outputTail === "") expect(statusBar()).not.toContain("See the output");
+      else expect(text(document.body)).toContain("error: cannot lock ref");
+      expect(text(bar()!)).toContain("Bisect: mark a bad commit and a good commit.");
+      expect(button("Stop bisect…", bar()!).getAttribute("aria-disabled")).not.toBe("true");
+    });
+  }
 });
 
 describe("marks (spec FR-011)", () => {
@@ -326,6 +353,25 @@ describe("marks (spec FR-011)", () => {
   });
 });
 
+describe("a repository switch during a bisect review", () => {
+  test("a switch to another repository and back drops the review", async () => {
+    const world = bisectWorld("active", state());
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    world.answers.reviewWorkbench = undefined;
+    await click(menuItem(MARK_GOOD));
+    const review = double.pending("reviewWorkbench")!;
+    const first = double.calls.find((c) => c.operation === "readWorkspace")!.args[0] as { repositoryId: string };
+    for (const repositoryId of [fixtureId(77), first.repositoryId]) {
+      await click([...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === "Repository")!);
+      await click(menuItem("Open folder…"));
+      await answer(double.pending("chooseRepository"), succeeded({ repositoryId, generation: 1, worktreeKey: "b".repeat(64) }));
+    }
+    await answer(review, reviewOf(review.args));
+    expect(runs(double)).toBe(0);
+  });
+});
+
 describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
   test("Stop bisect… opens a modal dialog with the two choices, Return to the start preselected, and Cancel focused", async () => {
     const double = await mountWorkbench(workbench, bisectWorld("active", state()));
@@ -360,6 +406,23 @@ describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
       expect(statusBar()).toContain("Stopping bisect in ");
     });
   }
+
+  test("another choice during the review runs nothing, and the next Stop bisect runs that choice", async () => {
+    const world = bisectWorld("active", state());
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    world.answers.reviewWorkbench = undefined;
+    await click(button("Stop bisect", dialog()!));
+    const review = double.pending("reviewWorkbench")!;
+    world.answers.reviewWorkbench = reviewOf;
+    await click(radio("Stay at the current commit", dialog()!));
+    await answer(review, reviewOf(review.args));
+    expect(runs(double)).toBe(0);
+    await click(button("Stop bisect", dialog()!));
+    expect(reviews(double).at(-1)).toEqual({ action: "bisect-stop", stay: true });
+    expect(runs(double)).toBe(1);
+  });
 
   test("Escape closes the Stop dialog and runs nothing", async () => {
     const double = await mountWorkbench(workbench, bisectWorld("active", state()));

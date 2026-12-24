@@ -5,13 +5,14 @@
 // The oracle is Git's own lease delete on a copy with its own copy of the remote.
 
 import { expect } from "bun:test";
+import { CANCELED_PUSH_TEXT } from "../../src/git-service/sync";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
-import { buildBase, copyOf, DELETE_ARGS, fileUrl, gitDelete, isLsRemote, logHook, LS_REMOTE_ARGS, NETWORK_LIMITS, outcome, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
+import { buildBase, copyOf, DELETE_ARGS, fileUrl, gitDelete, hidesPushCredentials, isLsRemote, isPush, logHook, LS_REMOTE_ARGS, NETWORK_LIMITS, outcome, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
 import { gitRun, revParse } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
-import { callsFrom, refusalOf, register, remoteCalls, reviewed, reviewSync, sync, TIMEOUT_MS, withSync } from "./sync-harness";
+import { callsFrom, refusalOf, register, remoteCalls, reviewed, reviewSync, sendSync, sync, TIMEOUT_MS, until, withSync, type SyncResult } from "./sync-harness";
 
 for (const module of ["tag-sync", "sync", "sync-review", "sync-commands"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -139,4 +140,29 @@ describeGit("remote tag delete (017 T022)", () => {
     });
     expect(a.h.read(log)!.toString("utf8")).toBe(`(delete) ${"0".repeat(tip.length)} ${ref} ${tip}\nrun\n`);
   }, TIMEOUT_MS);
+
+  caseTest(TASK, "plan.md D4: Cancel before the delete starts gives CANCELED with the fetch notice, runs no check, and changes no ref", SHELL, async () => {
+    const a = own();
+    const before = stateOf(a);
+    await withSync("t022-cancel", async (service) => {
+      const r = await register(service, a.repo);
+      const review = await reviewed(service, r, payloadOf("vA"));
+      const release = service.runner.holdStart(isPush);
+      const requestId = sendSync(service, r, review.syncReviewToken);
+      try {
+        await until(() => service.runner.calls.some(isPush), "held push");
+        await service.cancel(await service.operationId(requestId));
+      } finally {
+        release();
+      }
+      const response = await service.response<SyncResult>(requestId);
+      expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
+      expect(response.result!.remedy).toEqual({ text: CANCELED_PUSH_TEXT, command: null });
+      expect(callsFrom(service).find(isPush)!.exit?.exitCode ?? null).toBeNull();
+      expect(callsFrom(service).filter(isLsRemote)).toEqual([]);
+    });
+    expect(stateOf(a)).toEqual(before);
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-076: a push URL with a user and a password never shows in the plan, the result, the progress, the log, or a command record", SHELL, () => hidesPushCredentials(own(), "t022-credentials", payloadOf("vA")), TIMEOUT_MS);
 });

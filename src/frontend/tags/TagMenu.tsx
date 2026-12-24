@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { Copy01Icon, Delete02Icon, Upload04Icon } from "@hugeicons/core-free-icons";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { RefEntry } from "../../contracts/envelope";
 import { useCopy } from "../app/RepositoryStates";
-import { ActionMenu, type ActionItem } from "../components/action-menu";
+import { ActionMenu, backTo, type ActionItem } from "../components/action-menu";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { fullRef, SHOW_TAG_HISTORY, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
 
@@ -34,27 +34,22 @@ export type TagMenuProps = {
   shownHistory?: ShownHistory;
 };
 
-/** The tag menu of a References sidebar tag row. `onTag` is the sidebar `onTagAction`; `menu` renders the open menu. */
+/** The tag menu of a References sidebar tag row or a History tag label. `onTag` is the sidebar `onTagAction`; `menu` renders the open menu. */
 export function useTagMenu({ running, onAction, onNotice, shownHistory }: TagMenuProps) {
-  const [menu, setMenu] = useState<{ entry: RefEntry; anchor: HTMLElement; byKey: boolean } | null>(null);
-  // Base UI returns the menu focus after the next dialog or popover took it, so G1 to G3 keep the focus where they put it.
-  const handoff = useRef(false);
+  const [menu, setMenu] = useState<{ entry: RefEntry; anchor: HTMLElement; back: ReturnType<typeof backTo>; byKey: boolean } | null>(null);
   const copy = useCopy();
   // G4b: a name that is not valid UTF-8 gives no exact `refs/tags/<name>`, so every item is unavailable.
   const reasonOf = (entry: RefEntry) => (entry.invalidUtf8 ? TAG_TEXTS.invalidUtf8 : running ? RUNNING_REASON : null);
 
   function onTag(entry: RefEntry, action: "menu" | "delete", anchor: HTMLElement, byKey = false) {
-    if (action === "menu") {
-      handoff.current = false;
-      return setMenu({ entry, anchor, byKey });
-    }
+    if (action === "menu") return setMenu({ entry, anchor, back: backTo(anchor), byKey });
     const reason = reasonOf(entry);
     if (reason !== null) return onNotice(reason);
     onAction(entry, "delete", anchor);
   }
 
   if (menu === null) return { onTag, menu: null };
-  const { entry, anchor, byKey } = menu;
+  const { entry, anchor, back, byKey } = menu;
   const reason = reasonOf(entry);
   const item = (label: string, action: TagAction, icon: ActionItem["icon"], danger = false): ActionItem => ({
     label,
@@ -64,7 +59,6 @@ export function useTagMenu({ running, onAction, onNotice, shownHistory }: TagMen
     running: reason === RUNNING_REASON,
     danger,
     onSelect: () => {
-      handoff.current = true;
       setMenu(null);
       onAction(entry, action, anchor);
     },
@@ -79,6 +73,6 @@ export function useTagMenu({ running, onAction, onNotice, shownHistory }: TagMen
   if (ref !== null && shownHistory !== undefined) groups.push(shownHistoryItems(ref, SHOW_TAG_HISTORY, shownHistory, () => setMenu(null)));
   return {
     onTag,
-    menu: <ActionMenu label={TAG_TEXTS.menu(entry.name)} groups={groups} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : anchor)} onOpenChange={(next) => void (next || setMenu(null))} />,
+    menu: <ActionMenu label={TAG_TEXTS.menu(entry.name)} groups={groups} open anchor={anchor} byKey={byKey} finalFocus={back} onOpenChange={(next) => void (next || setMenu(null))} />,
   };
 }

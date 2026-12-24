@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Stories 1 to 5 shipped in 0.1.8; User Story 6 in 0.1.9 (status updated 2026-12-20)
+**Status**: Stories 1 to 5 shipped in 0.1.8, without the tag menu on History tag labels. That menu is on the trunk for 0.1.9 (FR-001, T010). User Story 6 is in 0.1.9 (status updated 2026-12-24)
 
 **Input**: User description (2026-12-10): close the Git Extensions gaps for tags and branches, as feature 017. Delete a tag. Push one selected tag. Delete a tag on a remote. Create annotated and signed tags if not already shipped. Delete merged branches as a batch. Set or unset the upstream of any branch. Merge options (no fast-forward, squash, don't commit). Cherry-pick several commits with `-x` and a mainline. User decision 2026-12-10: tag push and remote tag delete are explicit only, from the tag's own menu, with a confirmation. A branch push never sends tags. This amends 010 FR-034. User decision 2026-12-10: implement all missing Git Extensions features in parallel; the orchestrator picks recommended defaults and asks only real product choices. Input: the Git Extensions gap scan of 2026-12-10 (local scratch).
 
@@ -185,7 +185,7 @@ A developer selects several commits in History with Ctrl or Shift and opens the 
 
 The same actions work with the WSL Git selection with the same results (006).
 
-Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/tags-branches-wsl.test.ts` does not exist (T043). Target 0.1.9 (user decision 2026-12-20).
+Scope note 2026-12-20: not verified in 0.1.8. Amended 2026-12-24: `tests/wsl/tags-branches-wsl.test.ts` exists, and T043 is done.
 
 **Why this priority**: WSL parity is a product rule. It adds no new action.
 
@@ -315,7 +315,7 @@ Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/tags-branches-wsl.test.
 - **FR-070**: Every outcome MUST come from a documented Git exit code, Git's machine-readable output, an OS fact, or a fresh read (010 FR-001). A gap MUST give a typed refusal.
 - **FR-071**: Each action MUST have a review step and a run step. Each MUST count as a mutation for 001 FR-015 and FR-016. A review MUST expire after 60 s.
 - **FR-072**: Each action MUST respect hooks and signing. It MUST pass no hook bypass and no signing override.
-- **FR-073**: A failed step MUST show its bounded output tail as plain text (64 KiB).
+- **FR-073**: A failed step MUST show its bounded output tail as plain text (16 KiB). Changed 2026-12-24 (orchestrator decision; the user is told): the earlier limit was 64 KiB. The 001 contract (`outputTail`) and the code stop at 16 KiB.
 - **FR-074**: Every visible text MUST come from plan D12. Every new control MUST have keyboard access, visible focus, and an accessible name. It MUST work in forced colors, both themes, both densities, and at 150% and 225% text scale. Note 2026-12-11 (user decision, late batch): plan D12 holds the approved mockup texts. A text with a count of 1 uses the singular form.
 - **FR-075**: Every action MUST work with the WSL Git selection with the same argument arrays and outcome rules (006).
 - **FR-076**: A credential MUST NOT show in any display, diagnostic, log, or command (003 SC-005).

@@ -24,7 +24,7 @@ import { CaptureError, DISPLAY_OFF, displayState, encodePng, keepDisplayOn, open
 import { connectPage, freePort, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD, type Image } from "./contrast";
 import { encodeInputs, INPUT_BYTES, keystroke } from "./inject";
-import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, localRow, PROBE_TIMEOUT_MS, processRecords, SETTLED, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, localRow, PROBE_TIMEOUT_MS, processRecords, selectGit, SETTLED, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { running, TOOL_NAME, TOOL_READY_MS, toolCommand, waitEnded, waitReady, writeGuiCopy, type Member } from "./merge-tool-fixture";
 import {
   acceleratorKey,
@@ -445,7 +445,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     const app = startInstalledApp(installed!, appEnv(fixtureDir(`${label}-app`), false));
     owned.add(app);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await found(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await found(app.pid, "Use this Git", undefined, invoke);
     await found(app.pid, OPEN_FOLDER, undefined, invoke);
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
@@ -699,7 +699,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
     const app = startInstalledApp(installed!, env);
     owned.add(app);
-    await found(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await found(app.pid, "Use this Git", undefined, invoke);
     await found(app.pid, OPEN_FOLDER, undefined, invoke);
     await found(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, fixture.repo));
@@ -1427,7 +1427,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         await until<boolean[]>(c, "the selection of the Unstaged multi.txt row", row, (v) => v.length === 1 && v[0] === true);
         await until<boolean[]>(c, "the hunk controls", hunkButtons(NEXT_HUNK), (v) => v.length === 1 && v[0] === false);
         await walk(app.pid, c, "F6", stops, (f) => f.section === "comparison");
-        // `TABBABLE` in src/frontend/app/Workbench.tsx, the selector of the F6 focus target. A test import of Workbench.tsx would load the whole app.
+        // The Tab stops of a section, the bound of the walk. A `focusableWhenDisabled` control has `aria-disabled` and stays a Tab stop, so this list holds it.
+        // `TABBABLE` in src/frontend/app/Workbench.tsx, the F6 focus target, leaves it out.
         const TABBABLE = 'input:not([disabled]), button:not([disabled]), textarea, [tabindex="0"]:not([disabled]), [role="option"][tabindex="0"]';
         const stopsIn = (section: string) => c.evaluate<number>(`document.querySelectorAll(${js(TABBABLE.split(", ").map((s) => `[data-section=${section}] ${s}`).join(", "))}).length`);
         await walk(app.pid, c, "Tab", await stopsIn("comparison"), (f) => f.section === "comparison" && f.label === NEXT_HUNK);

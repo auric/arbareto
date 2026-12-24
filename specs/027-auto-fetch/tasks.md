@@ -67,9 +67,10 @@ description: "Task list for the Auto-fetch feature"
   - Status (2026-12-20): open part: `ssh -V`, the windows, the marker, and the exit codes in research.md R5. Target: 0.1.9 (orchestrator default 2026-12-20).
 - [x] T009 [P] Probe P4 in `tests/git/autofetch-url.test.ts`: the R4 vectors with real local remotes and `GIT_TRACE=1`. Record in R4.
   - Evidence 2026-12-11: queue run r2 on committed tree 611970f4: 1 pass, 0 fail; 15 `OBSERVATION T009` lines, each class equals the Git trace; ORIGIN in the feature worktree. research.md R4 holds the result. Probe task: no control.
-- [ ] T010 `Local: Windows` Probe P5 in `tests/windows/autofetch-yield-probe.test.ts`: 200 yields at random times against a slow local remote. Record the lock-file count in R6 and update plan.md P7. Depends on T031.
+- [x] T010 `Local: Windows` Probe P5 in `tests/windows/autofetch-yield-probe.test.ts`: 200 yields at random times against a slow local remote. Record the lock-file count in R6 and update plan.md P7. Depends on T031.
   - Open 2026-12-11: needs a Windows host run of `tests/windows` and T031.
-  - Run 2026-12-17: the 0.1.8 release gate G1 (freeze 6660f454, app copy 229d62ca) ran the probe: 1 pass on the first run. 200 of 200 yields stopped a running fetch, and 115 of 200 left reference lock files. research.md R6 and plan.md P7 hold the counts. Open: T031 is not ticked, so the dependency is not closed.
+  - Run 2026-12-17: the 0.1.8 release gate G1 (freeze 6660f454, app copy 229d62ca) ran the probe: 1 pass on the first run. 200 of 200 yields stopped a running fetch, and 115 of 200 left reference lock files. research.md R6 and plan.md P7 hold the counts.
+  - Done 2026-12-24: T031 is ticked. The probe run and its counts are above.
 
 ## Phase 3: Contracts (contracts/operations.md)
 
@@ -83,7 +84,8 @@ description: "Task list for the Auto-fetch feature"
   - Done 2026-12-22: the T011 cases are green, and the T011 control is red. `bun run export:schemas --check` is green.
 - [ ] T013 Verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`. Control mutation: remove `SSH_ASKPASS_REQUIRE` from the `background` policy; `test:contracts` turns red. Depends on T012.
   - Open 2026-12-11: control c3 (remove `SSH_ASKPASS_REQUIRE` from the `background` policy) red in queue run r1. The queue did not run `typecheck`, `export:schemas --check`, or the full `test:contracts`.
-  - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: the pre-flight ran `typecheck` and `export:schemas --check` (exit 0), and `test:all` ran `tests/contracts`. Control c3 ran red only in queue run r1. A tick needs T012. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: the pre-flight ran `typecheck` and `export:schemas --check` (exit 0), and `test:all` ran `tests/contracts`. Control c3 ran red only in queue run r1. Amended 2026-12-24: T012 is ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). One run of `typecheck` and `export:schemas --check` closes this task.
 
 ## Phase 4: User Story 1 — Turn on background fetch (P1)
 
@@ -201,7 +203,7 @@ description: "Task list for the Auto-fetch feature"
   - Note 2026-12-14: the finish plan design uses Win32 `IsIconic` and `IsWindowVisible` on the shell window handle, not the Tauri window calls (plan.md D6, research.md R8). A null profile gives `profile: false`; an unknown cost type and any other error give `failed`. Tests first in `network.rs`: `each_cost_type_maps_to_its_contract_value`, `an_unknown_cost_type_value_gives_failed`, `a_null_profile_gives_profile_false_and_cost_unknown`, `another_error_gives_failed`, `the_three_flags_pass_through`, `no_window_reads_not_visible` (T034).
   - Evidence 2026-12-15: trunk pre-flight on merge 4220ea08: `cargo test --locked` 854 pass, 0 fail, 16 ignored; ORIGIN in the trunk run worktree. The unit tests inject the facts and the window state. research.md R8 records the `Networking_Connectivity` feature; Cargo.lock does not change. Open: no packaged build ran the real WinRT read or the window state. Packaged run owed (branch 027-packaged): T051 and T045 for the WinRT read, T060 for the window state.
 - [ ] T038 [US4] Implement the pause rules and the window-restore path in `background-fetch.ts`. Depends on T035, T037.
-  - Open 2026-12-11: T035 has a gap, and T037 needs the Rust shell.
+  - Amended 2026-12-24: T035 is ticked. Open: the packaged part of T037, and the record of the named control.
   - Rule 2026-12-14 (data-model §2, from the shell work of T055): a `windowShown` that arrives while an attempt runs is remembered. When that attempt ends with pause `hidden`, the schedule arms at once. Test first in `tests/git/autofetch-gate.test.ts` with an injected clock and injected facts: `windowShown` during an attempt that ends `hidden` runs the next attempt without a second `windowShown`. Control mutation: drop the remembered signal; the case turns red.
 - [x] T039 [US4] Implement the status line and Details in the 004 FR-048 status bar, `src/frontend/status/OperationStatus.tsx` (path corrected 2026-12-14; the plan named `src/frontend/app/`). Depends on T036, T019.
   - Open 2026-12-11: waits for T036.
@@ -210,7 +212,8 @@ description: "Task list for the Auto-fetch feature"
   - Orchestrator default 2026-12-14: Details show each `skipped` entry with the heading "Background fetch of {remote}", then its skip line; a `helper` entry uses its own `value`. Open Details keep their event until Hide details or Escape. Each `failed` end event runs the reads of a user Fetch end, as a `fetched` event with changed references does. DOM tests: `tests/contracts/autofetch-status.test.tsx` and `tests/contracts/autofetch-wiring.test.tsx`.
   - Evidence 2026-12-15: trunk full run on merge 4220ea08 (`bun run test:all` exit 0, 502 of 502 files; ORIGIN in the trunk run worktree): `tests/contracts/autofetch-status.test.tsx` 40 pass, 0 fail, `tests/contracts/autofetch-wiring.test.tsx` 5 pass, 0 fail, and `tests/contracts/renderer-freshness.test.ts` 42 pass, 0 fail. The task names no control. Controls on these files are red: no Details button after a new event without Details while the view is open gives 39 pass, 1 fail; no `backgroundDue` mark during a reconcile read gives 41 pass, 1 fail.
 - [ ] T040 [US4] Verification: groups `autofetch-service`, `autofetch-shell`, `autofetch-dom`. Control mutation: accept cost type `fixed`; its case turns red. Depends on T037 to T039.
-  - Open 2026-12-11: control c5 (accept cost type `fixed`) red in queue run r1, counted by hand: the filter is a `bun -t` regex, and the one test that ran matches it and failed (queue result correction line). The groups `autofetch-shell` and `autofetch-dom` need the Rust shell and DOM tests.
+  - Open 2026-12-11: control c5 (accept cost type `fixed`) red in queue run r1, counted by hand: the filter is a `bun -t` regex, and the one test that ran matches it and failed (queue result correction line). Amended 2026-12-24: the Rust shell and the DOM tests exist.
+  - Status 2026-12-24: `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). `cargo test --locked` is green on 463e877d (922 pass, 0 fail, 2026-12-24). One run of the group `autofetch-service` with `autofetch-yield.test.ts` closes this task, after T037.
 - [x] T054 `Local: Rust` Add the `networkFacts` arm to the process-request dispatch in `src-tauri/src/process_requests.rs` (contracts/operations.md, service → shell `networkFacts {}`). The arm calls the T037 facts of `network.rs` and replies with one data-model §5 group: `NetworkFactsResult`, `NetworkFactsUnsupported`, or `NetworkFactsFailed`. T034 tests the facts in `network.rs`; this task tests only the dispatch. Test first in `process_requests.rs` with injected facts: a `networkFacts` request with a `callId` gets the reply group of the facts. Control mutation: remove the arm; the case turns red. Without this arm, a packaged build gets no network facts and 027 stays inert. Depends on T037, T012.
   - Evidence 2026-12-15: trunk pre-flight on merge 4220ea08: `cargo test --locked` 854 pass, 0 fail, 16 ignored; ORIGIN in the trunk run worktree. Named control (remove the `networkFacts` arm): `a_network_facts_request_gets_the_reply_group_of_the_facts` fails (0 pass, 1 fail).
 - [x] T052 Production wiring in `src/git-service/main.ts`: pass the `background` seams (clock, timer, `runner.networkFacts`, and `emit` as the `event` frame). Test first in `tests/contracts/service-boundary.test.ts`: `backgroundSettings` with `enabled: false` and a target starts no process (FR-001); a background run adds command-log records with policy `background` and no credential value (FR-027, plan.md D4). Control mutation: read a missing setting as on; the case turns red. Depends on T019, T029, T031, T032, T037, T054.
@@ -246,13 +249,14 @@ description: "Task list for the Auto-fetch feature"
   - Gate (2026-12-17): on the 0.1.8 release gate app copy 229d62ca (freeze 6660f454), `autofetch-idle.test.ts` gave 1 pass, 0 fail, 0 skip in 60.2 min. ORIGIN names the gate app copy.
 - [ ] T043 `Local: package` SC-002: the US2 matrix with window enumeration of every process in the fetch tree. Depends on T007, T008, T028.
   - Open 2026-12-11: needs packaged runs.
-  - Gate (2026-12-16/17): G1 (freeze 6660f454, app copy 229d62ca) ran `autofetch-matrix.test.ts`: 6 pass, 0 fail, 1 skip (PuTTY). Open: T007, T008, and T028 are not ticked, and the skip never counts as a pass.
+  - Gate (2026-12-16/17): G1 (freeze 6660f454, app copy 229d62ca) ran `autofetch-matrix.test.ts`: 6 pass, 0 fail, 1 skip (PuTTY). Open: T007 and T008 are not ticked, and the skip never counts as a pass.
   - Status (2026-12-20): open part: the T007, T008, and T028 ticks, and the PuTTY skip. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T044 `Local: package` SC-003 and probe P6: 20 yields in one instance and 20 across two app copies. Record in research.md R6. Depends on T033.
+- [x] T044 `Local: package` SC-003 and probe P6: 20 yields in one instance and 20 across two app copies. Record in research.md R6. Depends on T033.
   - Open 2026-12-11: needs packaged runs.
   - Gate (2026-12-17): on the 0.1.8 release gate app copy 229d62ca (freeze 6660f454), `autofetch-perf.test.ts` gave 20 of 20 yields within 5000 ms in one instance (median 263 ms, max 298 ms) and 20 of 20 across two app copies (median 291 ms, max 332 ms). The T045 rerun gave 20 of 20 in one instance again (median 261 ms, max 297 ms). Open: T033 is not ticked, and research.md R6 still says P6 is "not run yet".
-  - Record (2026-12-18): research.md R6 probe P6 now holds the gate values. Open: T033 is not ticked.
+  - Record (2026-12-18): research.md R6 probe P6 now holds the gate values.
   - Status (2026-12-20): open part: the T033 tick. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-24: T033 is ticked. Research.md R6 holds both counts.
 - [ ] T045 `Local: package` SC-006 and plan.md "Budgets": renderer long tasks, line latency, gate reads, yield median, network facts time, and service memory for the schedule (≤ 64 KiB per window). A missed budget stays a failure.
   - Open 2026-12-11: needs packaged runs.
   - Gate (2026-12-17): the first gate run on app copy 229d62ca (freeze 6660f454) failed plain attempt 1: line 247.8 ms against 100 ms. Gate reads 167 ms, no long task. The schedule memory case passed: 1138 bytes per schedule against 64 KiB.
@@ -288,6 +292,7 @@ description: "Task list for the Auto-fetch feature"
   - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md) read `fetch_yield.rs` in full, the `settings.rs` mutex and yield code (lines 1520-2006), the `wsl-process.json` `wrapper` array in full, and the `git_env.rs` and `wsl.rs` diffs (research.md R11). Still not read: `src-tauri/src/network.rs` (c3c8ce8d) and the `process_requests.rs` side of the `started` frame beyond the mode map (6b300e1f, c3c8ce8d, d48dadaf). The task stays open. Target: 0.1.9.
 - [ ] T059 Full verification before the ticks: `bun run test:all`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`, `bun run typecheck`, and `bun run export:schemas --check`, each with `ORIGIN` lines in the checkout under test. A missed run stays a failure. Depends on T048 to T050, T055 to T058.
   - Evidence 2026-12-15: trunk full run on merge 4220ea08, ORIGIN in the trunk run worktree. `bun run test:all` exit 0, 502 of 502 files: parallel 12979 pass, 0 fail, 51 skip; serial 1230 pass, 0 fail, 28 skip. Pre-flight: `bun run typecheck` exit 0, `bun run export:schemas --check` exit 0, `cargo test --locked` 854 pass, 0 fail, 16 ignored. Open: T048 to T050 and the packaged proof of T055 are open.
+  - Status 2026-12-24: one run of `test:all`, `cargo test --locked`, `typecheck`, and `export:schemas --check` on one commit closes this task. It comes after T048 to T050 and the packaged proof of T055.
 
 ## Dependencies and parallel work
 

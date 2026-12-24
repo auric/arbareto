@@ -8,6 +8,7 @@ import type { ReviewWorkbenchResult } from "../../contracts/envelope";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { DockedPanel } from "../components/docked-panel";
 import { RUNNING_REASON } from "../components/running-tooltip";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -86,6 +87,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
   const listed = (ref: string | null) => (remotes.some((r) => r.ref === ref) ? ref : null);
   // Without a pick: the current upstream, else the first row. A pick that left the list selects no other row, because the user did not pick that one (T058).
   const chosen = selected !== null ? listed(selected) : (listed(plan?.upstream ?? null) ?? remotes[0]?.ref ?? null);
+  const shownForm = useShownForm(`${branch.ref} ${chosen}`);
   const folded = filter.toLocaleLowerCase();
   // Spec FR-043: the button acts on the selected row, so the filter never hides it.
   const visible = folded === "" ? remotes : remotes.filter((r) => r.ref === chosen || r.name.toLocaleLowerCase().includes(folded));
@@ -120,11 +122,13 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
     if (t === null || plan === null) return;
     const upstream = chosen;
     if (action === "set-upstream" && upstream === null) return;
+    const form = shownForm.current;
     setRunning(true);
     setFailure(null);
     setStale(false);
     const payload = action === "set-upstream" ? { action, branch: branch.ref, upstream } : { action, branch: branch.ref };
     const again = reviewOf(await bridge.reviewWorkbench(t, payload), name);
+    if (shownForm.current !== form) return setRunning(false);
     if (again.token === null || again.plan === null) {
       setRunning(false);
       return setFailure(again.error);
@@ -216,7 +220,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
               className="h-(--h-button) rounded-sm border border-control-border bg-surface px-2"
               value={filter}
               onChange={(event) => filterTo(event.target.value)}
-              onKeyDown={(event) => (event.key === "ArrowDown" || event.key === "ArrowUp" ? move(event) : undefined)}
+              onKeyDown={(event) => (!event.nativeEvent.isComposing && (event.key === "ArrowDown" || event.key === "ArrowUp") ? move(event) : undefined)}
             />
             <div
               id={ids.list}

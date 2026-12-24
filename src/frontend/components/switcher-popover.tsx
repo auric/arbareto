@@ -147,6 +147,8 @@ function SwitcherList<T>({ rowHeight, itemHeight, headingHeight, filterLabel, li
     else footers[index - shown.length]?.onPick();
   }
   function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    // During an IME composition every key goes to the IME.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape" && onEscape?.() === true) {
       event.preventDefault();
       event.stopPropagation();

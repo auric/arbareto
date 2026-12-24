@@ -66,7 +66,7 @@ import {
   type Size,
 } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
-import { ReferencesSidebar, type ReferencesSidebarProps } from "../refs/ReferencesSidebar";
+import { LOADING as REFS_LOADING, ReferencesSidebar, refusalText as refsRefusalText, type ReferencesSidebarProps } from "../refs/ReferencesSidebar";
 import type { RemoteAction } from "../settings/remote-texts";
 import { createHistoryView, createInspection, refsChanged, type CompareRequest, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
 import { bytesOf, createCommitTree, sameBytes } from "../state/commit-tree";
@@ -87,7 +87,7 @@ import { ParentButton } from "./ParentButton";
 import { FILE_TOOL_TRUST, needsTrust, reviewWithTrust, type AskTrust } from "../trust/ask";
 import { isTrustReport, READS_TRUST_TEXT, ReadsTrustNotice, SaveFailedNotice, showsChip, stoppedText, trustBeforeReview, TrustChip, trustFailureCode, COMMIT_TRUST_TEXT, type TrustReport } from "../trust/TrustChip";
 import type { TrustAction } from "../../contracts/channel";
-import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
+import { blockingText, hasRecoveryRow, NoticeBand, REFS_CHANGED } from "./NoticeBand";
 import { MENU_CONTENT, MenuKey, RepositoryMenu } from "./RepositoryMenu";
 import { openToolText, TOOLS_PAGE } from "../tools/open-tools";
 import { UpdateNotice } from "./UpdateNotice";
@@ -301,6 +301,8 @@ export type WorkbenchPaneProps = {
   askTrust?: AskTrust;
   /** The feature 004 branch actions (spec FR-014): the history labels and Create branch here on a history row. */
   branches?: ReturnType<typeof useBranchActions>;
+  /** Feature 017 spec FR-001: the tag menu and the Del key of a History tag label. */
+  onTagLabel?: HistoryListProps["onLabelMenu"];
   /** Feature 010: the History commit menu. */
   commitMenu?: ReturnType<typeof useCommitActions>;
   /** Feature 016 spec FR-032: the commit that is marked for comparison, or null. */
@@ -886,7 +888,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
 }
 
 /** The feature 002 history list with the Working directory and Index rows (plan.md D6). */
-export function HistoryViewMount({ state, history, density, textScale, onSelectRow, onActivateRow, filterRef, tracking, branches, commitMenu, submodules, marked = null, stashShown }: WorkbenchPaneProps) {
+export function HistoryViewMount({ state, history, density, textScale, onSelectRow, onActivateRow, filterRef, tracking, branches, onTagLabel, commitMenu, submodules, marked = null, stashShown }: WorkbenchPaneProps) {
   // Plan D19 "Rows": the Working directory count adds the rows with only local edits.
   const complete = state.workspace?.completeness.state === "complete" ? state.entries : null;
   const work = workOf(submodules?.work ?? null);
@@ -895,7 +897,9 @@ export function HistoryViewMount({ state, history, density, textScale, onSelectR
     return complete === null || extras.length === 0 ? complete : [...complete, ...extras];
   }, [complete, work]);
   const onScope = useLatest((scope: Parameters<HistoryListProps["onScope"]>[0]) => void history.setScope(scope));
-  const onLabelMenu = useLatest((label: Parameters<NonNullable<HistoryListProps["onLabelMenu"]>>[0], anchor: HTMLElement, byKey?: boolean) => branches?.onRef(label.kind as "branch" | "remote", label.name, "menu", anchor, byKey));
+  const onLabelMenu = useLatest((...[label, commit, action, anchor, byKey]: Parameters<NonNullable<HistoryListProps["onLabelMenu"]>>) =>
+    label.kind === "tag" ? onTagLabel?.(label, commit, action, anchor, byKey) : branches?.onRef(label.kind as "branch" | "remote", label.name, "menu", anchor, byKey),
+  );
   const onCreateBranch = useLatest((oid: string, anchor: HTMLElement) => branches?.create(oid, anchor));
   const onCommitMenu = useLatest((oid: string, anchor: HTMLElement, byKey: boolean, parents: readonly string[], pointerX?: number) => commitMenu?.openMenu(oid, anchor, byKey, parents, pointerX));
   return (
@@ -2454,9 +2458,16 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     onCompare: openComparison,
     pullRequests,
   });
-  // Feature 017 plan.md D1 to D4: the tag menu of a sidebar tag row and its actions. Spec FR-017: only a running mutation blocks them.
+  // Feature 017 plan.md D1 to D4: the tag menu of a sidebar tag row or a History tag label, and its actions. Spec FR-017: only a running mutation blocks them.
   const tagActions = useTagActions({ bridge: actionBridge, askTrust, target: requests.target, repositoryId, running: waiting, onOperation: setOperation, onNotice: setNotice, workbench: store, sync, shownHistory });
   const onTagAction = useLatest(tagActions.onTag);
+  // A label can be older than the references. It acts only while its tag still gives the commit of its row.
+  const onTagLabel: NonNullable<HistoryListProps["onLabelMenu"]> = (label, commit, action, anchor, byKey) => {
+    if (state.refs === null) return setNotice(state.refsFailure === null ? REFS_LOADING : refsRefusalText(state.refsFailure));
+    const entry = state.refs.refs.find((r) => r.kind === "tag" && r.name === label.name && r.invalidUtf8 === label.invalidUtf8 && r.commitId === commit);
+    if (entry === undefined) return setNotice(REFS_CHANGED);
+    tagActions.onTag(entry, action, anchor, byKey);
+  };
   // Feature 015 plan.md D10: the stash row menu, the popovers, the Drop dialog, and the outcomes.
   const stashActions = useStashActions({
     bridge: actionBridge,
@@ -2842,6 +2853,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     tracking: labels,
     workbench: store,
     branches,
+    onTagLabel,
     commitMenu,
     marked: compareMarked,
     stashShown: stashEntry !== null,
@@ -3001,7 +3013,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   const integrateDocked = integrate !== null && integrate.key === viewKey && pushBranch !== null;
   const stashDocked = stash !== null && stash.key === viewKey;
   // Plan.md D4: no read while the log is not shown. The Settings view, the clone panel, and the Commit view hide the dock without an unmount.
-  const commandLogShown = commandLog !== null && view === "history" && mainPanel === null;
+  const historyShown = view === "history" && mainPanel === null;
+  const commandLogShown = commandLog !== null && historyShown;
   const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown || branches.panel !== null || rebase.panel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
@@ -3092,6 +3105,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
           entry={stashEntry}
           views={stashViews}
           inspections={stashInspections}
+          shown={historyShown}
           profile={profile}
           panes={historyPanes}
           onPanes={onHistoryPanes}
@@ -3129,6 +3143,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
                 panes={historyPanes}
                 onPanes={onHistoryPanes}
                 onTrust={() => approveTrust("read")}
+                shown={historyShown}
                 submodules={view === "history" ? submoduleReader : undefined}
                 revert={historyRevert}
                 tools={historyTools}

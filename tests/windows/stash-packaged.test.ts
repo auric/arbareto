@@ -20,7 +20,7 @@ import { distroGitHost } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslHost, type WslHost } from "../wsl/wsl-host";
 import { assertTextScale, connectPage, freePort, holdIpc, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
 import { appendRecords, commit, copyRepo, entries, entryShape, gitText, initRepo, parseStashList, STASH_LIST, stashPush, stashRows, stateOf, writeFiles, type StashRow, type State } from "./stash-fixture";
 import { acceleratorKey, close, contrastThemeOn, ControlType, expand, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
@@ -159,8 +159,8 @@ const GROUP_ROOT = `document.querySelector('[data-slot=stashes-group]')`;
 const GROUP_HEADING = `(${GROUP_ROOT})?.querySelector('button')?.getAttribute('aria-label') ?? null`;
 const LISTBOX = `document.querySelector('[data-slot=stashes-group] [role=listbox]')`;
 const OPTIONS = `[...document.querySelectorAll('[data-slot=stashes-group] [role=option]')]`;
-// StashesGroup.tsx: the row children are the icon, then the selector, message, and relative date spans.
-const GROUP_ROWS = `${OPTIONS}.map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.textContent ?? null, label: r.getAttribute('aria-label'), selected: r.getAttribute('aria-selected') === 'true', id: r.id, tabindex: r.getAttribute('tabindex') }; })`;
+// StashesGroup.tsx: the row holds the icon, the selector span, and one span around the message and the relative date.
+const GROUP_ROWS = `${OPTIONS}.map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.firstElementChild?.textContent ?? null, label: r.getAttribute('aria-label'), selected: r.getAttribute('aria-selected') === 'true', id: r.id, tabindex: r.getAttribute('tabindex') }; })`;
 type DomRow = { selector: string | null; message: string | null; label: string | null; selected: boolean; id: string; tabindex: string | null };
 // Plan.md "Texts" row name: `{selector}, {message}, commit {commit ID}, {absolute date}`. The date is a locale form, so the check stops at the commit ID.
 const rowsOf = (dom: DomRow[]) =>
@@ -419,7 +419,7 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);

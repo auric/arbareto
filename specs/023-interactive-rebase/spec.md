@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Built on the trunk for 0.1.9. Packaged, speed, and final WSL evidence is open (status updated 2026-12-24)
 
 Scope note 2026-12-15 (user decision): the whole feature moves to 0.1.9. 0.1.8 does not ship interactive rebase. The Integrate panel keeps its "Interactive" option with the reason "Not in this version". The requirements stay. Note (2026-12-20): T028 (commit 73592107) put the D10 service rule into 0.1.8. The 0.1.8 service allows file, hunk, and line staging at an Edit stop of any rebase (`file-publish.ts`, `hunk-publish.ts`, `editStop`). The 0.1.8 renderer blocks staging in every rebasing state (`src/frontend/changes/HunkControls.tsx:54-57`), so users cannot reach it until 0.1.9. No 001 FR-016 note records the service rule (T051). No CHANGELOG line is due: users cannot reach it. Also in the 0.1.8 tree: 06f91ca7 (contracts, the run-plan service, `readRebaseRange`, the autosquash port) and the T027 part of 73592107 (`rebase-state.ts`, the `sync-review.ts` D9 plan-marker read). Users cannot start the run-plan service in 0.1.8. One 06f91ca7 part is reachable: the FR-044 Continue pre-check runs for every rebase (follow-up review F 2026-12-20, must-fix T061). Amended (2026-12-24): the trunk holds the editor, the shell parts, the FR-003 reason, and the WSL route. The Rebase panel shows the FR-003 reason. T043 and T044 are still open.
 

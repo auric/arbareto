@@ -126,6 +126,17 @@ describe("Create tag (FR-030 to FR-034, plan D3)", () => {
     expect(unavailable(t.create())).toBe(false);
   });
 
+  test("during an IME composition in Tag name, Enter creates nothing and Escape keeps the popover open", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    const t = await openTag(double);
+    await type(t.name, "v1.0");
+    const before = double.calls.length;
+    await pressKey(t.name, "Enter", { isComposing: true });
+    await pressKey(t.name, "Escape", { isComposing: true });
+    expect(double.calls.length).toBe(before);
+    expect(t.name.isConnected).toBe(true);
+  });
+
   test("the signing facts of the open review: Annotated tag shows the signing line, Lightweight tag shows tag-signing and blocks Create tag; a kind switch starts no review", async () => {
     const double = await mountWorkbench(workbench, menuWorld());
     const t = await openTag(double, { light: true, annotated: true });
@@ -190,6 +201,20 @@ describe("Create tag (FR-030 to FR-034, plan D3)", () => {
     await answer(run(double), ran("create-tag", { tag: { name: "v1.0", oid: P2, annotated: true } }));
     expect(statusBar()).toContain(`Created tag v1.0 at ${short(B)}.`);
     expect(statusBar()).not.toContain("push tags");
+  });
+
+  test("an edit during the review runs nothing, and the next Create tag reviews the edited name", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    const t = await openTag(double);
+    await type(t.name, "v1.0");
+    await click(t.create());
+    const review = double.pending("reviewWorkbench")!;
+    await type(t.name, "v1.1");
+    await answer(review, reviewed("create-tag", tagPlan({ name: "v1.0" }), TOKEN_2));
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(t.name.value).toBe("v1.1");
+    await click(t.create());
+    expect(reviews(double).at(-1)).toEqual({ action: "create-tag", name: "v1.1", target: B, message: null });
   });
 
   test("a lightweight tag sends a null message", async () => {

@@ -34,7 +34,7 @@ const GROUPS: { kind: Exclude<Kind, "stash">; label: string; empty: string; noun
 ];
 // Feature 005 spec FR-066: the text of the card worktree line.
 const checkedOut = (path: string) => `Checked out in ${path}`;
-const LOADING = "Loading references…";
+export const LOADING = "Loading references…";
 const NO_MATCH = "No reference matches the filter.";
 // Feature 003 data-model §1 label text.
 const NO_UPSTREAM = "No upstream";
@@ -92,7 +92,7 @@ const upstreamText = (entry: RefEntry) => (entry.upstream === null ? null : `→
 // Spec FR-065: a cut name or a cut upstream text opens the card, which states both in full.
 const CUT_SLOTS = '[data-slot="ref-name"], [data-slot="ref-upstream"]';
 
-function refusalText(response: BridgeResponse): string {
+export function refusalText(response: BridgeResponse): string {
   if (response.state === "succeeded") return unknownReadText("The references");
   const completeness = (response.result as { completeness?: { code?: string; reason?: string } } | undefined)?.completeness;
   const reason = completeness?.reason;

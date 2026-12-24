@@ -125,7 +125,7 @@ export function ResolveView(props: ResolveViewProps) {
   const key = `${snapshotId}:${entry.entryId}`;
   // The display reviews of the shown entry, by item. A token here never starts a run: each run reviews again (contract Δ3).
   const [shown, setShown] = useState<{ key: string; value: Partial<Record<Item, Review>> }>({ key, value: {} });
-  const [confirm, setConfirm] = useState<{ side: Side; name: string | null; token: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ entry: ResolveViewProps["entry"]; side: Side; name: string | null; token: string } | null>(null);
   const [active, setActive] = useState<Active | null>(null);
   const [line, setLine] = useState<{ path: string; text: ReactNode } | null>(null);
   const busy = useRef(false);
@@ -165,8 +165,8 @@ export function ResolveView(props: ResolveViewProps) {
     if (review.token === null && (review.code === "TRUST_REQUIRED" || review.code === "TRUST_CHANGED") && props.askTrust !== undefined) return null;
     return review.token === null ? refusalText(item, review) : null;
   };
-  const say = (text: ReactNode, status: string | null, conflicted?: string) => {
-    setLine({ path: entry.pathBytes, text });
+  const say = (text: ReactNode, status: string | null, conflicted?: string, of = entry) => {
+    setLine({ path: of.pathBytes, text });
     onStatus(status, conflicted);
   };
 
@@ -191,20 +191,21 @@ export function ResolveView(props: ResolveViewProps) {
     setLine(null);
     try {
       const again = await review(item);
-      if (again === null || again.plan === null) return;
-      if (item !== "mergetool") return setConfirm({ side: item, name: nameOf(again.plan.names[item]), token: again.token! });
-      await run("mergetool", again.token!, "tool" in again.plan ? again.plan.tool.name : "");
+      // The user selected another file during the review.
+      if (again === null || again.plan === null || live.current.entry.pathBytes !== entry.pathBytes) return;
+      if (item !== "mergetool") return setConfirm({ entry, side: item, name: nameOf(again.plan.names[item]), token: again.token! });
+      await run(entry, "mergetool", again.token!, "tool" in again.plan ? again.plan.tool.name : "");
     } finally {
       busy.current = false;
     }
   }
 
-  /** `name` is the tool name for `mergetool`, else the side name of the confirmation. */
-  async function run(item: Item, token: string, name: string | null) {
+  /** `of` is the reviewed entry of `token`. The selection can be another one now. `name` is the tool name for `mergetool`, else the side name of the confirmation. */
+  async function run(of: ResolveViewProps["entry"], item: Item, token: string, name: string | null) {
     // The confirmation of a side can end before the next comparison read, so `target` can be null here.
     const repository = target ?? props.liveTarget();
     if (repository === null) return;
-    const path = entry.path;
+    const path = of.path;
     const texts = item === "mergetool" ? TEXTS.toolRunTexts(name ?? "") : TEXTS.runTexts(item);
     setConfirm(null);
     setActive({ item, tool: name, operationId: null, cancelRequested: false });
@@ -223,12 +224,12 @@ export function ResolveView(props: ResolveViewProps) {
     const result = isObject(response.result) ? response.result : {};
     const staged = typeof result.staged === "boolean" ? result.staged : null;
     // Spec FR-096: the fresh index read decides the merge tool result, never its exit or output.
-    if (item === "mergetool" && staged !== null) return staged ? say(TEXTS.staged(path), TEXTS.staged(path)) : say(TEXTS.stays(path), TEXTS.stays(path), entry.pathBytes);
+    if (item === "mergetool" && staged !== null) return staged ? say(TEXTS.staged(path), TEXTS.staged(path), undefined, of) : say(TEXTS.stays(path), TEXTS.stays(path), of.pathBytes, of);
     if (item !== "mergetool" && response.state === "succeeded") {
       const text = TEXTS.chosen(path, name ?? item);
-      return say(text, text, entry.pathBytes);
+      return say(text, text, of.pathBytes, of);
     }
-    say(failureText(texts[0], response), null);
+    say(failureText(texts[0], response), null, undefined, of);
   }
 
   function cancelRun() {
@@ -295,7 +296,7 @@ export function ResolveView(props: ResolveViewProps) {
       </div>
       {props.reasonLine === undefined ? null : <div className="flex shrink-0">{props.reasonLine}</div>}
       <p role="status">{shownLine}</p>
-      {confirm === null ? null : <ChooseConfirm path={entry.path} side={confirm.side} name={confirm.name} onCancel={() => setConfirm(null)} onConfirm={() => void run(confirm.side, confirm.token, confirm.name)} />}
+      {confirm === null ? null : <ChooseConfirm path={confirm.entry.path} side={confirm.side} name={confirm.name} onCancel={() => setConfirm(null)} onConfirm={() => void run(confirm.entry, confirm.side, confirm.token, confirm.name)} />}
     </section>
   );
 }

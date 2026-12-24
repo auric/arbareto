@@ -14,7 +14,7 @@ import { BACKGROUND_MINUTES_MIN } from "../../src/contracts/limits";
 import { fixtureDir } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { connectPage, freePort, watchIpc, type Cdp, type IpcLog } from "./cdp";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess, type ProcessRecord } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess, type ProcessRecord } from "./installed-app";
 import type { Poller } from "./process-poller";
 import { withProbe } from "./probe-window";
 import { appCopy } from "./stash-app";
@@ -97,7 +97,7 @@ export function appendGlobal(env: AppEnv, text: string): void {
 
 // Git Credential Manager of the Git installation under test: `<prefix>/bin` beside the exec path `<prefix>/libexec/git-core`. Null: the capability `gcm` is absent.
 export function gcmPath(git: string): string | null {
-  const proc = Bun.spawnSync([git, "--exec-path"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawnSync([git, "--exec-path"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
   if (proc.exitCode !== 0) return null;
   const exe = resolve(proc.stdout.toString().trim(), "..", "..", "bin", "git-credential-manager.exe");
   return existsSync(exe) ? exe : null;
@@ -420,7 +420,7 @@ export function useApps(task: string) {
     const app = options.second ? spawnOwned([installed.exe], env.set.ARBARETO_PROFILE_ROOT, env.env) : startInstalledApp(installed, env);
     owned.add(app);
     console.log(`STARTED ${task}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await c.evaluate(TAP);

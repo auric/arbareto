@@ -34,9 +34,9 @@ Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks c
 |---|---|
 | I. Preserve User Data | Pass. Stop needs a modal confirmation with its effect. Marks refuse tracked changes. Fresh reads after each step and after Cancel. No rollback claim. |
 | II. TypeScript/Bun | Pass. Service and frontend only. |
-| III. Validated Operation Boundaries | Not verified (v0.1.8). Typed payloads with full object IDs, review and run with bound facts, argument arrays, `--stdin` for long lists, bounded output, Cancel. Note (2026-12-20): `bisect-mark` never compares the commit with HEAD, so a mark can hit an old HEAD (T095, first item). Target: 0.1.9 (orchestrator default 2026-12-20). |
+| III. Validated Operation Boundaries | Not verified (v0.1.8). Typed payloads with full object IDs, review and run with bound facts, argument arrays, `--stdin` for long lists, bounded output, Cancel. Note (2026-12-20): `bisect-mark` never compares the commit with HEAD, so a mark can hit an old HEAD (T095, first item). Target: 0.1.9 (orchestrator default 2026-12-20). Status 2026-12-24: T095 is done (2026-12-22). A bar mark sends its expected HEAD, and a difference gives `STALE_REVIEW`. |
 | IV. Real Git State Verification | Not verified (v0.1.8). Tests in real temporary repositories compare refs, HEAD, index bytes, and working-file bytes with Git's own `git bisect` on a copy (D10). Note (2026-12-20): the interruption cover is partial (T041). Target: 0.1.9 (orchestrator default 2026-12-20). |
-| V. Untrusted Repositories | Not verified (v0.1.8). Every step that can check out needs the `workbench` trust approval. Reads run no repository program. Note (2026-12-20): no test covers the trust refusal before any step (T042). Target: 0.1.9 (orchestrator default 2026-12-20). |
+| V. Untrusted Repositories | Not verified (v0.1.8). Every step that can check out needs the `workbench` trust approval. Reads run no repository program. Note (2026-12-20): no test covers the trust refusal before any step (T042). Target: 0.1.9 (orchestrator default 2026-12-20). Status 2026-12-24: T042 is done. It covers the trust refusal of Stop before any step. |
 | VI. Platform Evidence | Not verified (v0.1.8). Packaged Windows tasks and WSL tasks (Phase 8, Phase 9). Note (2026-12-20): open tasks T070, T080, and the Git 2.55 probes T010 to T012. The T070 visual parts moved to 0.1.9 (user decision 2026-12-16). The code has no WSL refusal, so 0.1.8 runs bisect on WSL repositories untested. README.md "Known issues" records it (user decision 2026-12-20). Target: 0.1.9 (user decision 2026-12-20). |
 | VII. Accessible and Measured Interface | Not verified (v0.1.8). Note (2026-12-20): no SC-007 measurement ran (T071 open). The T070 forced colors, contrast, themes, densities, and text scale moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9 (user decision 2026-12-20). Labels without color dependence, keyboard, forced colors, densities, text scale, and budgets set before testing (SC-007). |
 | VIII. Locked Dependencies | Pass. No dependency change. |
@@ -93,7 +93,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 ### D3 `readBisect` (spec FR-020 to FR-026)
 
 - Steps of contract Δ2. Derived state of data-model §3. All reads run in the read slot with the read deadline.
-- The frontend runs `readBisect` after each workspace read whose fact is not `none`, and after each bisect outcome.
+- The frontend runs `readBisect` after each workspace read whose fact is not `none`, and after each bisect outcome. Added 2026-12-24 (T098): when the marks differ from the last known marks, the frontend opens a new History view.
 - Note (2026-12-11, T065): only the facts `active` and `unknown` start `readBisect`. Another fact clears the shown state. A `retained` workspace reply repeats the fact of the kept full read (001 contract §3), so it starts no `readBisect`. The reconcile read after each bisect outcome starts it. A failed `readBisect` shows the state `unknown` (data-model §3 rule 1).
 - `BISECT_NAMES` bytes come from a bounded file read of at most 64 KiB. Only the exact single LF passes.
 
@@ -101,7 +101,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 
 - `registerWorkbenchAction` for `bisect-start`, `bisect-mark`, `bisect-next`, `bisect-stop`, as `switch.ts` does. Class `workbench`.
 - Precheck: payload shape and full object IDs. Observe: HEAD, operation state, bisect fact, sorted bisect refs, tracked-change count, and the FR-013 mark checks.
-- `bisect-start` runs two steps. A Cancel or failure between them leaves a session with no mark. The fresh read shows `waiting-both`, and the bar offers Stop.
+- `bisect-start` runs two steps. A Cancel or failure between them leaves a session with no mark. The fresh read shows `waiting-both`, and the bar offers Stop. Amended 2026-12-24 (T041): this failure or Cancel gives `failed-with-effects`, not `failed` or `canceled`. The service compares the bisect state before and after the run. An unreadable state with no other change gives `unknown`.
 - The run always ends with the workspace read and `readBisect`. The outcome text comes from the fresh state (D11 "Outcomes").
 
 ### D5 History (spec FR-021, FR-022)

@@ -51,12 +51,13 @@ function oracle(repo: string, category: Category, path: string, v: DiffView): Bu
 // a.txt: a content change and a whitespace change. s.txt: a staged change. u.txt: untracked. ws.txt: a whitespace-only change.
 function commitViewFixture(name: string): string {
   const repo = init(`t014-${name}`);
-  const base = lines(30, { 1: MARK, 10: "alpha beta", 20: "gamma  delta", 25: "tail" });
+  // Line 15 loses its whitespace, so only `-w` ignores the change (git-diff(1)).
+  const base = lines(30, { 1: MARK, 10: "alpha beta", 15: "jo in", 20: "gamma  delta", 25: "tail" });
   commit(repo, { "a.txt": base, "s.txt": base, "ws.txt": `${MARK}\na b \nline3\n`, "bin.dat": new Uint8Array([0, 1, 2, 3]) });
-  put(repo, { "s.txt": lines(30, { 1: MARK, 10: "alpha  beta ", 25: "TAIL" }) });
+  put(repo, { "s.txt": lines(30, { 1: MARK, 10: "alpha  beta ", 15: "join", 25: "TAIL" }) });
   stage(repo, "s.txt");
   put(repo, {
-    "a.txt": lines(30, { 1: MARK, 5: "changed five", 10: "alpha beta  ", 20: "gamma delta", 25: "tail" }),
+    "a.txt": lines(30, { 1: MARK, 5: "changed five", 10: "alpha beta  ", 15: "join", 20: "gamma delta", 25: "tail" }),
     "u.txt": `${MARK}\nx  y\n z\n`,
     "ws.txt": `${MARK}\na  b\nline3\n`,
     "bin.dat": new Uint8Array([0, 1, 2, 4]),

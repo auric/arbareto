@@ -319,7 +319,7 @@ ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. T
 - Title: "Interactive rebase of <branch> onto <short> <title>"
 - Accessible names: list "Commits to rebase"; Close button "Close interactive rebase panel"; row action button "Action of <short>: <action>"; drag handle "Move <short>".
 - Loading: "Loading the commits…"
-- Refusals: "This commit is not on the current branch." / "The range is too large for the editor. Arbareto edits at most 1,000 commits and 4 MiB of commit data." (reason `range-limit`, both bounds) / "rebase.autoSquash holds an invalid value in <scope> (<file>)." / another Git operation runs: "A Git operation is in progress. Finish it first."
+- Refusals: "This commit is not on the current branch." / "The range is too large for the editor. Arbareto edits at most 1,000 commits and 4 MiB of commit data." (reason `range-limit`, both bounds) / the `invalid-config` text of "Texts that wait for approval" / another Git operation runs: "A Git operation is in progress. Finish it first."
 - Actions and descriptions: Pick "Use the commit." / Reword "Use the commit. Change its message." / Edit "Use the commit. Stop after it so that you can change it." / Squash "Fold the commit into the commit above. Combine the messages." / Fixup "Fold the commit into the commit above. Keep the message of the commit above." / "Fixup, use message" "Fold the commit into the commit above. Use the message of this commit." / Drop "Remove the commit from the branch."
 - Key hint: "Alt+Up and Alt+Down move a commit. P, R, E, S, F, C, and D set the action." With Rebase merges: "P, R, E, and D set the action."
 - Message labels: "Message of <short>" / "Message of the combined commit"

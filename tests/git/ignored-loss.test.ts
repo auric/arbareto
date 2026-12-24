@@ -518,6 +518,54 @@ caseTest("T035", "a pick, a revert and a stash count an ignored file at the conf
   expect(got).toEqual({ pick: counted, "pick, core.abbrev": counted, "pick, taken name": asked, "pick, other encoding": asked, "pick, no name of Windows": "failed, unchecked, kept", "pick, second commit": asked, revert: counted, "stash apply": counted, "stash pop": counted });
 }, TIMEOUT_MS);
 
+// The stash entry does not exist at the review, so the review knows only the paths of both sides, and it asks without a count.
+// Controls: drop `reapplyMoves` in `observe` (switch.ts), and `moved` or `clash` in its result (stash.ts).
+caseTest("T035", "Switch with stash asks before the switch when the reapply can write a path that the changes do not name", SHELL, async () => {
+  const h = hostFor("ignored-loss-reapply");
+  const from = template(h);
+  const lines = Array.from({ length: 20 }, (_, i) => `${i}\n`).join("");
+  const got: Record<string, string> = {};
+  // `base` and `target`: the committed files. `local`: the changed file of the user, staged when it is new. For a staged clash, `git stash apply --index` stops before it writes a file. `at`: the file that Git does not track.
+  type Row = { exclude: string; base?: string[]; target: (h: GitHost, repo: string, git: (...args: string[]) => string) => void; local: string; at: string };
+  const file = (path: string): Row["target"] => (host, repo) => host.write(`${repo}/${path}`, "theirs\n");
+  const rows: Record<string, Row> = {
+    "file beside a folder": { exclude: "*~*", base: ["g"], target: (host, repo, git) => (git("rm", "-q", "g"), file("g/a.txt")(host, repo, git)), local: "g", at: "g~Stashed changes" },
+    "folder beside a file": { exclude: "*~*", base: ["g/a.txt"], target: (host, repo, git) => (git("rm", "-q", "g/a.txt"), file("g")(host, repo, git)), local: "g/a.txt", at: "g~Updated upstream" },
+    "renamed folder": { exclude: "*.log", base: ["d/one.txt", "d/two.txt"], target: (_, __, git) => git("mv", "d", "e"), local: "d/x.log", at: "e/x.log" },
+    "file that Git does not ignore": { exclude: "", base: ["g"], target: (host, repo, git) => (git("rm", "-q", "g"), file("g/a.txt")(host, repo, git)), local: "g", at: "g~Stashed changes" },
+    "folder that keeps a file": { exclude: "*.log", base: ["d/one.txt", "d/two.txt"], target: (host, repo, git) => (git("rm", "-q", "d/one.txt"), host.write(`${repo}/e/one.txt`, `d/one.txt\n${lines}`)), local: "d/x.log", at: "e/x.log" },
+    "no conflict": { exclude: "*~*", target: file("other.txt"), local: "g", at: "g~Stashed changes" },
+  };
+  for (const [key, { exclude, base = [], target, local, at }] of Object.entries(rows)) {
+    const { repo, git } = copyWith(h, from, exclude, []);
+    for (const path of base) h.write(`${repo}/${path}`, `${path}\n${lines}`);
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "-m", "base");
+    git("checkout", "-q", "-B", "target");
+    target(h, repo, git);
+    git("add", "-A");
+    git("commit", "-q", "-m", "theirs");
+    git("checkout", "-q", "main");
+    h.write(`${repo}/${local}`, "local\n");
+    if (!base.includes(local)) git("add", "-f", local);
+    h.write(`${repo}/${at}`, "mine\n");
+    const state = () => `${h.read(`${repo}/${at}`)?.toString() === "mine\n" ? "kept" : "LOST"}, ${git("rev-list", "--walk-reflogs", "--count", "--ignore-missing", "refs/stash") || "0"} entries`;
+    let reviewed = "";
+    const said = await reviewAndRun(repo, switchTo("stash")(), () => (reviewed = `${state()}, ${git("symbolic-ref", "--short", "HEAD")}`));
+    got[key] = `${said}: ${reviewed}: ${state()}`;
+  }
+  const before = "kept, 0 entries, main";
+  expect(got).toEqual({
+    "file beside a folder": `failed-with-effects, unchecked: ${before}: LOST, 1 entries`,
+    // The check of the checkout refuses a folder at the path of a file.
+    "folder beside a file": "refused g: : kept, 0 entries",
+    "renamed folder": `failed-with-effects, unchecked: ${before}: LOST, 1 entries`,
+    "file that Git does not ignore": `failed-with-effects, unchecked: ${before}: kept, 1 entries`,
+    "folder that keeps a file": `succeeded: ${before}: kept, 0 entries`,
+    "no conflict": `succeeded: ${before}: kept, 0 entries`,
+  });
+}, TIMEOUT_MS);
+
 // Controls: drop `conflictCheck` in `pickWay` (commit-actions.ts), the sparse rule of `replacedCheck` (in-the-way.ts), and the one of `writtenFiles` (stash.ts). The rows with a file must then lose it.
 caseTest("T035", "a file at a skip-worktree path of a conflict refuses a pick and a stash", SHELL, async () => {
   const h = hostFor("ignored-loss-sparse-pick");

@@ -4,6 +4,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { ListFilterIcon } from "@hugeicons/core-free-icons";
 import { act, type ReactNode } from "react";
+import { UNCHECKED } from "../../src/frontend/sync/conflict-texts";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
@@ -402,6 +403,25 @@ describe("switch confirmation (FR-009 to FR-011)", () => {
     expect(double.count("runWorkbench")).toBe(0);
     expect(text(popup()!)).toContain("Git replaces 1 ignored file with the file of login-form.");
     await click(button("Discard and switch"));
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
+  // Control: drop `laterUnchecked` in `confirmSwitch` (BranchActions.tsx).
+  test("a stash switch whose reapply Arbareto could not check asks first, Cancel runs nothing, and the next confirm runs", async () => {
+    const double = await mountWorkbench(workbench, branchWorld((p) => reviewed("switch", switchPlan({ trackedChanges: 1, choice: p.choice, ...(p.choice === "stash" ? { laterUnchecked: true } : {}) }))));
+    const ask = async () => {
+      await doubleClick(await sidebarRow("login-form"));
+      await click(radio("Stash and reapply")!);
+      await click(button("Switch", popup()!));
+      expect(text(popup()!)).toContain(UNCHECKED);
+      expect(double.count("runWorkbench")).toBe(0);
+    };
+    await ask();
+    await click(button("Cancel", popup()!));
+    expect(popup()).toBeNull();
+    expect(double.count("runWorkbench")).toBe(0);
+    await ask();
+    await click(button("Switch", popup()!));
     expect(double.count("runWorkbench")).toBe(1);
   });
 

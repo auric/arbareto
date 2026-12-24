@@ -13,7 +13,7 @@ import { asks, ignoredPlan, inTheWayCheck, keepCheck, type Ignored } from "./in-
 import { latin1 } from "./read-steps";
 import { heldElsewhere, readWorktrees, unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
-import { stashList } from "./stash";
+import { reapplyMoves, stashList } from "./stash";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
 import { copyRefs, indexState, readOut, readWave, refKey } from "./sync-review";
@@ -250,9 +250,15 @@ registerWorkbenchAction("switch", {
     const stash = await stashValue(ctx);
     if (!("value" in stash)) return stash;
     // Plan.md D3 note of 2026-11-06: `stash push` first rolls the working tree back to HEAD, then the checkout writes the target.
-    const way = target.value.kept ?? (await inTheWayCheck(ctx, [changedPathsArgs(from, target.value.oid, of), resetCandidatesArgs(from, of)], true));
+    const checks = await readWave([
+      target.value.kept ?? inTheWayCheck(ctx, [changedPathsArgs(from, target.value.oid, of), resetCandidatesArgs(from, of)], true),
+      p.choice === "stash" && status.value.stashable > 0 ? reapplyMoves(ctx, from, target.value.oid) : { value: false },
+    ]);
+    if (isStop(checks)) return checks;
+    const [way, moves] = checks;
     if (!("value" in way)) return way;
-    const ignoredReplaced = way.value;
+    if (!("value" in moves)) return moves;
+    const ignoredReplaced: Ignored = moves.value ? { ...way.value, unchecked: true } : way.value;
     const bound: SwitchBound = { target: target.value.oid, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, unreachable, ignoredReplaced };
     const shown = "ref" in t ? { local: t.ref } : "track" in t ? { track: t.track } : { detach: t.detach };
     return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...ignoredPlan(ignoredReplaced) } };

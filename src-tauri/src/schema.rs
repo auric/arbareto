@@ -890,6 +890,18 @@ pub mod reply {
         })
     }
 
+    /// Feature 020 contract Δ6: the file bytes or the refusal of the file at `path`. `None`: the schema refuses the path.
+    pub fn wsl_template(
+        path: &str,
+        file: Result<&[u8], &str>,
+    ) -> Option<p::WslFilesResultsResultsItem> {
+        Some(p::WslFilesResultsResultsItem::Template {
+            bytes: file.ok().map(|bytes| field(&encode_base64(bytes))),
+            path: path.parse().ok()?,
+            refused: file.err().map(field),
+        })
+    }
+
     /// A `digest` file: its SHA-256, or the bound name above the bound.
     pub fn wsl_file(
         size: i64,

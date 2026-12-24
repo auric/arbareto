@@ -628,6 +628,7 @@ const MODE_KINDS: Record<WslFilesCall["mode"], readonly string[]> = {
   publish: ["published", "mismatch", "notOwned", "error"],
   remove: ["removed", "notOwned", "error"],
   tool: ["toolFile", "error"],
+  template: ["template", "absent", "error"],
   rebasePlan: ["written", "error"],
   rebasePlanRemove: ["removed", "absent", "error"],
 };

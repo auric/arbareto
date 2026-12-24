@@ -1433,7 +1433,12 @@ export function createBunRunner(options: BunRunnerOptions) {
     if (linux === null) return wslFilesResults(null, new Uint8Array(), request);
     // Feature 023 contract Δ6: the plan modes have their own text and read no root.
     const plan = request.mode === "rebasePlan" || request.mode === "rebasePlanRemove";
-    const args = plan ? ["-e", perlText("rebasePlan"), "--", request.mode] : ["-e", WSL_FILES_TEXT, "--", request.mode, ...linux, inst.git, inst.sha256sum];
+    // Feature 020 contract Δ6: `template` has its own text too. It gets the worktree root, Git, and the expected path.
+    const args = plan
+      ? ["-e", perlText("rebasePlan"), "--", request.mode]
+      : request.mode === "template"
+        ? ["-e", perlText("template"), "--", linux[0]!, inst.git, request.expected]
+        : ["-e", WSL_FILES_TEXT, "--", request.mode, ...linux, inst.git, inst.sha256sum];
     const result = wslExec(wslWrapped(inst, operationId, "probe", "", WSL_PERL, args), { env: wslEnvironment(), input: wslFilesInput(request) });
     const out = started(result.bytes);
     return wslFilesResults(out === null ? null : result.exitCode, out ?? result.bytes, request);

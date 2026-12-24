@@ -11,12 +11,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { GIT_PROCESS_DEADLINE_MS } from "../../src/contracts/limits";
+import { wslTemplateFile } from "../../src/git-service/commit-options";
 import { checkCall, checkWslFiles, RunnerRefusal, type GitCall, type GitExit, type WalkStop, type WslFileResult, type WslFilesCall } from "../../src/git-service/git-runner";
 import { LOCKED_REMEDY } from "../../src/git-service/index-lock";
 import type { Workspace } from "../../src/git-service/registration";
 import { processEnd, removeCandidate, wslCopy, wslIndexOf, wslLock, wslProofA, wslProofB, wslWhole, type Clock, type WslContext } from "../../src/git-service/wsl-files";
 
 printOrigin("../../src/git-service/wsl-files.ts", import.meta.dir);
+printOrigin("../../src/git-service/commit-options.ts", import.meta.dir);
 
 type Reply = WslFileResult[] | WalkStop | RunnerRefusal;
 type RunReply = GitExit | RunnerRefusal;
@@ -71,6 +73,48 @@ const REFUSAL = () => new RunnerRefusal("UNKNOWN_TARGET");
 const CANCELED: WalkStop = { stop: "canceled" };
 const DEADLINE: WalkStop = { stop: "deadline" };
 const ZERO = { exitCode: 0 };
+
+// Feature 020 contract Δ6 (T039). Controls: skip the path compare in `wslTemplate`, and skip the NUL check in `templateText`.
+describe("wslTemplateFile", () => {
+  const VALUE = "/home/u/t.txt";
+  const template = (fields: object): WslFileResult[] => [{ kind: "template", path: VALUE, ...fields } as WslFileResult];
+  const bytes = (...data: number[]) => ({ bytes: Buffer.from(data).toString("base64") });
+
+  test("the request holds the reviewed path, and each file state gives the result of the Windows read", async () => {
+    for (const [fields, value] of [
+      [bytes(0x61, 0x0a), { text: "a\n" }],
+      [bytes(), { text: "" }],
+      [bytes(0x61, 0xff), { reason: "TEMPLATE_NOT_TEXT" }],
+      [bytes(0x61, 0x00), { reason: "TEMPLATE_NOT_TEXT" }],
+      [{ refused: "missing" }, { reason: "TEMPLATE_MISSING" }],
+      [{ refused: "not-file" }, { reason: "TEMPLATE_NOT_FILE" }],
+      [{ refused: "too-large" }, { reason: "TEMPLATE_TOO_LARGE" }],
+      [{ refused: "access-denied" }, { reason: "TEMPLATE_READ_FAILED", errno: "EACCES" }],
+      [{ refused: "io-error" }, { reason: "TEMPLATE_READ_FAILED", errno: "EIO" }],
+      [{ refused: "other-error" }, { reason: "TEMPLATE_READ_FAILED" }],
+    ] as const) {
+      const f = fake([template(fields)]);
+      expect(await wslTemplateFile(f.ctx, VALUE)).toEqual({ value });
+      expect(f.body(0)).toEqual({ mode: "template", expected: VALUE });
+    }
+  });
+
+  test("another path or an unset key gives REPOSITORY_CHANGED, and a failed or stopped walk gives no file result", async () => {
+    for (const [reply, result] of [
+      [template({ path: "/home/u/other.txt", ...bytes(0x61) }), { code: "REPOSITORY_CHANGED" }],
+      [template({ path: "/home/u/other.txt", refused: "missing" }), { code: "REPOSITORY_CHANGED" }],
+      [[{ kind: "absent" }], { code: "REPOSITORY_CHANGED" }],
+      [[{ kind: "error", component: 0, code: "other-error" }], { code: "GIT_FAILED" }],
+      [[{ kind: "removed" }], UNFIT],
+      [[], UNFIT],
+      [REFUSAL(), { code: "UNKNOWN_TARGET" }],
+      [CANCELED, CANCELED],
+      [DEADLINE, DEADLINE],
+    ] as [Reply, object][]) {
+      expect(await wslTemplateFile(fake([reply]).ctx, VALUE)).toEqual(result as never);
+    }
+  });
+});
 
 // A version 2 index with one entry `a` at `stage` and the SHA-1 trailer (Git `Documentation/gitformat-index.adoc`).
 function indexBytes(stage: number): Uint8Array {

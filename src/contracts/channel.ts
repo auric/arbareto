@@ -6,6 +6,7 @@ import {
   BACKGROUND_MINUTES_MAX,
   BACKGROUND_MINUTES_MIN,
   BOOTSTRAP_DEADLINE_CAP_MS,
+  COMMIT_MESSAGE_BYTES,
   COMPARED_RAW_VERSION_BYTES,
   DAMAGED_MARKER_FILE_NAME_UNITS,
   DAMAGED_MARKERS_PER_HANDSHAKE,
@@ -432,6 +433,8 @@ export const WslFilesGroup = z
       .strictObject({ ...wslFiles, mode: z.literal("tool"), name: z.string().min(1).max(255) })
       .refine((r) => typeof r.name === "string" && !/[/\0]/.test(r.name) && r.name !== "." && r.name !== "..")
       .meta({ title: "WslFilesTool" }),
+    // Feature 020 contract Δ6: the file that `commit.template` names in the distro. `expected` is the reviewed path. The shell only compares it, so the service cannot name another file.
+    z.strictObject({ ...wslFiles, mode: z.literal("template"), expected: Text.min(1).max(4096) }).meta({ title: "WslFilesTemplate" }),
     // Feature 023 contract Δ6: the plan folder of one interactive rebase in the distro. The shell derives the plan root in the distro and adds `editor.sh`.
     z
       .strictObject({ ...wslFiles, mode: z.literal("rebasePlan"), planId: Identifier, files: z.array(z.strictObject({ name: RebasePlanFile, bytes: Base64 }).meta({ title: "RebasePlanFile" })).min(1) })
@@ -861,6 +864,16 @@ export const WslFileResult = z.union([
   z.strictObject({ kind: z.literal("removed") }).meta({ title: "WslFileRemoved" }),
   // Mode `tool`: `test -f` of the tool file.
   z.strictObject({ kind: z.literal("toolFile"), regular: z.boolean() }).meta({ title: "WslFileToolFile" }),
+  // Mode `template`: `path` is the value that Git printed for this read. It comes with the file bytes or with the refusal of that file.
+  z
+    .strictObject({
+      kind: z.literal("template"),
+      path: Text.min(1),
+      bytes: Base64.refine((data) => decodedBytes(data) <= COMMIT_MESSAGE_BYTES).optional(),
+      refused: z.enum(["missing", "not-file", "too-large", ...WSL_FILE_ERRORS]).optional(),
+    })
+    .refine((r) => (r.bytes === undefined) !== (r.refused === undefined))
+    .meta({ title: "WslFileTemplate" }),
   // Mode `rebasePlan`: every file of the plan exists. `folder` is the Linux path of the plan.
   z.strictObject({ kind: z.literal("written"), folder: Text.min(1) }).meta({ title: "WslFileWritten" }),
 ]);

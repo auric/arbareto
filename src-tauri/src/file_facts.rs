@@ -347,6 +347,13 @@ pub(crate) fn wsl_files_request<'a>(
             }
             files("tool", FileBound::Compared, vec![], vec![name])
         }
+        // Feature 020 contract Δ6: the expected path is an argument of the text, which only compares it.
+        G::Template { expected, .. } => files(
+            "template",
+            FileBound::Compared,
+            vec![],
+            vec![expected.to_string()],
+        ),
         // Feature 023 contract Δ6: the plan modes have no bound token. The schema pattern admits only the names of the service files.
         G::RebasePlan {
             plan_id,

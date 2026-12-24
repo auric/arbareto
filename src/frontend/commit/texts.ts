@@ -70,7 +70,9 @@ export function refusalText(name: string, response: BridgeResponse): string | nu
 export const TEMPLATE_ITEM = "Start from template"; // T-template-item
 export const templateNote = (path: string, scope: string) => `The message starts from the template ${path} (${scope} settings).`; // T-template-note
 export const TEMPLATE_UNSET = "No commit template is set."; // T-template-unset
-export const templateRepository = (path: string, scope: string) => `This repository sets the template ${path} (${scope} settings). Select Start from template to load it.`; // T-template-repo
+// T-template-relative for the user's own settings, else T-template-repo.
+export const templateRepository = (path: string, scope: string) =>
+  `${["global", "system", "command"].includes(scope) ? `The template ${path} depends on this repository` : `This repository sets the template ${path}`} (${scope} settings). Select Start from template to load it.`;
 // Contract Δ6 `TEMPLATE_REASONS`: T-template-missing, T-template-notfile, T-template-large, T-template-nottext, T-template-failed.
 export function templateRefusal(path: string, reason: string, errno: string | undefined): string {
   switch (reason) {

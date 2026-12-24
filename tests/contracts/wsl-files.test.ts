@@ -7,6 +7,8 @@
 import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
 import { ProcessReply, ProcessRequest, type WslFileResult, type WslIndexResult } from "../../src/contracts/channel";
+import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
+import wslProcess from "../../src/contracts/wsl-process.json";
 import { createNativeRunner } from "../../src/git-service/native-runner";
 
 printOrigin("../../src/contracts/channel.ts", import.meta.dir);
@@ -40,6 +42,8 @@ const MODES: [string, Body][] = [
   ["remove of the lock by its token alone", { mode: "remove", bound: "MUTATION_RAW_INDEX_BYTES", token: TOKEN }],
   ["remove of a candidate", { mode: "remove", bound: "MUTATION_RAW_INDEX_BYTES", candidate: "arbareto-candidate-1", expected: HEX }],
   ["publish", { mode: "publish", bound: "MUTATION_RAW_INDEX_BYTES", candidate: "arbareto-candidate-1", lock: { device: "2112", inode: "57001" }, token: TOKEN, expected: HEX }],
+  // Feature 020 contract Δ6: `expected` is only a comparison value.
+  ["template", { mode: "template", expected: "/home/u/t" }],
 ];
 
 const valid = (value: unknown) => ProcessRequest.safeParse(value).success;
@@ -103,6 +107,12 @@ describe("the wslFiles request (contract §6 WSL file work)", () => {
     }
   });
 
+  test("the expected template path has 1 to 4,096 characters and no NUL", () => {
+    const template = (expected: unknown) => valid(frame({ mode: "template", expected }));
+    for (const expected of ["t", `/${"x".repeat(4095)}`]) expect(template(expected)).toBe(true);
+    for (const expected of ["", `/${"x".repeat(4096)}`, "/a\0b", 1]) expect(template(expected)).toBe(false);
+  });
+
   test("the publish lock holds decimal device and inode texts, and the shared index hash is 40 or 64 hex digits", () => {
     const publish = (lock: Body, token = TOKEN) => frame({ mode: "publish", bound: "MUTATION_RAW_INDEX_BYTES", candidate: "arbareto-candidate-1", lock, token, expected: HEX });
     // The token is 64 lowercase hex digits.
@@ -136,6 +146,11 @@ describe("the fileFacts field index (contract §6 Index digest in a read)", () =
   });
 });
 
+// Feature 020 contract Δ6. The Perl text holds the bound as a number, and a JSON file cannot import it.
+test("the template text reads at most COMMIT_MESSAGE_BYTES", () => {
+  expect((wslProcess as Record<string, string[]>).template).toContain(`my $bound = ${COMMIT_MESSAGE_BYTES};`);
+});
+
 describe("the wslFiles reply", () => {
   const reply = (results: unknown[]) => ({ type: "wslFiles", callId: id(), results });
   const exit = { exitCode: 0 };
@@ -157,6 +172,9 @@ describe("the wslFiles reply", () => {
     ["removed", { kind: "removed" }],
     ["notOwned", { kind: "notOwned" }],
     ["an error", { kind: "error", component: 0, code: "other-error" }],
+    ["a template at its bound", { kind: "template", path: "/home/u/t", bytes: new Uint8Array(COMMIT_MESSAGE_BYTES).toBase64() }],
+    ["an empty template", { kind: "template", path: "/home/u/t", bytes: "" }],
+    ["a refused template", { kind: "template", path: "/home/u/t", refused: "not-file" }],
   ])("%s is a valid result", (_name, result) => {
     expect(validReply(reply([result]))).toBe(true);
   });
@@ -169,6 +187,11 @@ describe("the wslFiles reply", () => {
     ["an exit with both forms", { kind: "blob", size: 1, sha256: HEX, over: false, gitExit: { exitCode: 0, signal: 9 }, hashExit: exit }],
     ["signal 0", { kind: "blob", size: 1, sha256: HEX, over: false, gitExit: { signal: 0 }, hashExit: exit }],
     ["the sharing-violation code", { kind: "error", component: 0, code: "sharing-violation" }],
+    ["template bytes above the bound", { kind: "template", path: "/home/u/t", bytes: new Uint8Array(COMMIT_MESSAGE_BYTES + 1).toBase64() }],
+    ["template bytes and a refusal", { kind: "template", path: "/home/u/t", bytes: "", refused: "missing" }],
+    ["a template without bytes and refusal", { kind: "template", path: "/home/u/t" }],
+    ["a template without its path", { kind: "template", refused: "missing" }],
+    ["an unknown template refusal", { kind: "template", path: "/home/u/t", refused: "gone" }],
   ])("a result with %s is invalid", (_name, result) => {
     expect(validReply(reply([result]))).toBe(false);
   });

@@ -126,7 +126,7 @@ research.md R5. Order: head state from the workspace snapshot (unborn: stop), th
 
 ### D7 Template read (FR-022 to FR-029)
 
-research.md R6, R7. `git config get --show-scope --show-origin --type=path -z commit.template`. Exit 1: `unset`. Scope `local` or `worktree` without `load`: `repositoryScoped`, and the file is not opened. Else resolve a relative value against the worktree root, take the 005 file fact (Windows) or the WSL fact with bytes, and apply type, size, UTF-8, and NUL checks. The renderer converts CRLF to LF, stores `loadedText`, and applies the data-model §5 insert rule.
+research.md R6, R7. `git config get --show-scope --show-origin --type=path -z commit.template`. Exit 1: `unset`. Scope `local` or `worktree` without `load`: `repositoryScoped`, and the file is not opened. Amended 2026-12-24: a relative value of any scope gives the same result (FR-028). Else resolve a relative value against the worktree root, take the 005 file fact (Windows) or the WSL fact with bytes, and apply type, size, UTF-8, and NUL checks. The renderer converts CRLF to LF, stores `loadedText`, and applies the data-model §5 insert rule.
 
 ### D8 Layout
 
@@ -210,6 +210,7 @@ User decision 2026-12-11 (late batch): the user approved the local scratch mocku
 | T-template-unset | No commit template is set. |
 | T-template-fixup | A fixup commit uses no message. (approved 2026-12-11) |
 | T-template-repo | This repository sets the template {path} ({scope} settings). Select Start from template to load it. |
+| T-template-relative | The template {path} depends on this repository ({scope} settings). Select Start from template to load it. (new 2026-12-24, needs the user's approval) |
 | T-template-missing | Arbareto cannot load the template {path}. The file does not exist. |
 | T-template-notfile | Arbareto cannot load the template {path}. It is not a file. |
 | T-template-large | Arbareto cannot load the template {path}. It is larger than 64 KiB. |

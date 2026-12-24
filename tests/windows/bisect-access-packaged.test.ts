@@ -3,7 +3,7 @@
 
 // Feature 024 T070 in the packaged app-folder copy (`ARBARETO_APP_DIR`), the parts that bisect-packaged.test.ts does not hold:
 // US4 "Check out next commit" by keyboard. Names, visible focus, and contrast in dark, light, and forced colors (FR-041).
-// Both densities, and 150% and 225% text size (SC-009). `Local: package`. The cases send CDP input and UI Automation patterns, and no OS input.
+// The bisect labels in History. Both densities, and 150% and 225% text size (SC-009). `Local: package`. The cases send CDP input and UI Automation patterns, and no OS input.
 // Control on a changed app build (tasks.md T070): BisectBar.tsx drops `aria-label={BAR_NAME}`. Every case must fail at the bar.
 
 import { describe, expect, test } from "bun:test";
@@ -126,6 +126,30 @@ describe("feature 024 bisect bar, access", () => {
       },
       START_MS + 200 * STEP_MS + END_MS,
     );
+
+  kase(
+    "FR-041: the bad, good, and skip labels in History have 4.5:1 texts in dark, light, and forced colors; the bad and good colors differ in dark and light, and only the skip label has a dashed border",
+    async () => {
+      const h = hostFor("t070-labels");
+      const f = linear(h, "labels", 6, 3);
+      gitRun(h, f.repo, ["bisect", "start", f.tip, f.root], { allowExit: ANY_EXIT });
+      gitRun(h, f.repo, ["bisect", "skip"], { allowExit: ANY_EXIT });
+      const s = await apps.start(gate.installed!, "t070-labels", f.repo);
+      await barWith(s, "Bisect: ");
+      const label = (kind: string) => "document.querySelector('[data-history-list] .chip[data-kind=bisect-" + kind + "]')";
+      for (const kind of ["bad", "good", "skip"]) await until<string | null>(s.c, "the label " + kind, "(" + label(kind) + ")?.querySelector('[data-chip-name]')?.textContent ?? null", (v) => v === kind, ACTION_WAIT_MS);
+      for (const scheme of SCHEMES) {
+        await emulate(s.c, scheme);
+        await contrast(TASK, s.c, scheme, ["bad", "good", "skip"].map((kind) => ["label " + kind, "(" + label(kind) + ").querySelector('[data-chip-name]')"]));
+        const styles = await s.c.evaluate<{ color: string; border: string }[]>("[" + ["bad", "good", "skip"].map(label).join(",") + "].map((e) => { const c = getComputedStyle(e); return { color: c.color, border: c.borderTopStyle }; })");
+        console.log("OBSERVATION " + TASK + " labels " + scheme + ": " + js(styles));
+        expect({ scheme, borders: styles.map((x) => x.border) }).toEqual({ scheme, borders: ["solid", "solid", "dashed"] });
+        if (scheme !== "forced") expect(styles[0]!.color).not.toBe(styles[1]!.color);
+      }
+      await apps.end(s);
+    },
+    START_MS + 20 * STEP_MS + END_MS,
+  );
 
   const size = gate.reason === null ? windowsTextSize() : null;
   for (const target of [150, 225]) {

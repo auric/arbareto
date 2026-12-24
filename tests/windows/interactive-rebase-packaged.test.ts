@@ -257,7 +257,7 @@ describe.skipIf(process.platform !== "win32")("023 T045 to T047 packaged interac
   );
 
   test.skipIf(reason !== null)(
-    "T045 FR-040 to FR-042: a Conflict stop shows the conflict row with the step, and the Conflicted section",
+    "T045 FR-040 to FR-042: a Conflict stop shows the conflict row with the step, and the Conflicted section; Abort asks with Cancel focused and returns main to its old commit",
     async () => {
       const w = build("conflict", [{ "f.txt": "A\n" }, { "f.txt": "B\n" }]);
       const [a, b] = w.oids as [string, string];
@@ -271,6 +271,16 @@ describe.skipIf(process.platform !== "win32")("023 T045 to T047 packaged interac
         await showView(s, COMMIT_VIEW, "commit");
         await holds(s.c, "the Conflicted section", `[...document.querySelectorAll('[data-view="commit"] h2')].some((h) => h.checkVisibility() && h.textContent.trim().startsWith('Conflicted'))`);
         expect({ unmerged: g(w.repo, ["diff", "--name-only", "--diff-filter=U"]), rebasing: w.rebasing() }).toEqual({ unmerged: "f.txt", rebasing: true });
+        // quickstart.md step 8 (T050).
+        await toButton(s.c, buttonIn(BAND, "Abort rebase…"), "Abort rebase…");
+        await press(s.c, "Enter");
+        const dialog = "[...document.querySelectorAll('[role=dialog]')].find((d) => !d.hasAttribute('data-closed') && !d.hasAttribute('data-ending-style'))";
+        await holds(s.c, "the abort question with Cancel focused", `document.activeElement === ${buttonIn(dialog, "Cancel")}`);
+        expect({ rebasing: w.rebasing(), tip: w.tip() }).toEqual({ rebasing: true, tip: b });
+        await toButton(s.c, buttonIn(dialog, "Abort rebase"), "Abort rebase");
+        await press(s.c, "Enter");
+        await waitFile("the abort", () => !w.rebasing());
+        expect({ tip: w.tip(), head: g(w.repo, ["symbolic-ref", "HEAD"]).trim(), status: g(w.repo, ["status", "--porcelain", "--untracked-files=no"]) }).toEqual({ tip: b, head: "refs/heads/main", status: "" });
       } finally {
         await end(s);
       }

@@ -3,7 +3,7 @@
 
 // Feature 022 in the packaged app-folder copy (`ARBARETO_APP_DIR`), the parts that remotes-packaged.test.ts does not hold:
 // T026 names, visible focus, contrast, forced colors, and both densities (FR-026). T027 no credential in the output of the app (FR-003, SC-002).
-// T028 the Prune check under "PuTTY (plink)" (FR-018, FR-024, 003 FR-037). T030 IME evidence for the Name, URL, and New name fields (constitution VI).
+// T039 the quickstart.md steps 1, 3, 5, and 8. T028 the Prune check under "PuTTY (plink)" (FR-018, FR-024, 003 FR-037). T030 IME evidence for the Name, URL, and New name fields (constitution VI).
 // `Local: package`. The cases send CDP input and UI Automation patterns, and no OS input.
 // T027 asks the DNS resolver for `example.invalid`. RFC 6761 section 6.4 gives that name no address.
 // Controls on a changed app build: T026 `initialFocus` on the confirm button; T027 keep the user information in the `listRemotes` URL text.
@@ -17,9 +17,9 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { makeKeyPair, sshTools } from "../support/ssh-server";
 import { ACTION_WAIT_MS, appGate, commandLog, END_MS, js, START_MS, STEP_MS, until, useApps, type Session } from "./autofetch-app";
-import type { Cdp } from "./cdp";
+import { MOD, type Cdp } from "./cdp";
 import { PROBE_TIMEOUT_MS, processRecords, SETTLED, type ProcessRecord } from "./installed-app";
-import { contrast, DENSITIES, density, emulate, focusOn, focusShows, keyboardWalk, openSettings, press, SCHEMES, settle, themeSkip, typeInto, unnamed, type Scheme } from "./packaged-access";
+import { chooseItem, contrast, DENSITIES, density, emulate, focusOn, focusShows, keyboardWalk, openSettings, press, SCHEMES, settle, themeSkip, typeInto, unnamed, type Scheme } from "./packaged-access";
 
 for (const helper of ["./autofetch-app.ts", "./packaged-access.ts"]) printOrigin(helper, import.meta.dir);
 
@@ -302,6 +302,66 @@ describe("feature 022 Remotes page, access and output", () => {
       }
     },
     2 * (START_MS + END_MS) + 12 * STEP_MS + 2 * PROBE_TIMEOUT_MS,
+  );
+
+  kase(
+    "T039, quickstart steps 1, 3, 5, and 8: a helper remote names its program; Git refuses a bad name; Clear push URL equals the state before Set push URL; a branch that moves after the Prune check stops the prune",
+    async () => {
+      const origin = join(FIXTURE_ROOT, "t039-origin.git");
+      const repo = repoWith("t039", { origin, hg: "hg::https://example.invalid/r" });
+      g(FIXTURE_ROOT, ["init", "-q", "--bare", "-b", "main", origin]);
+      const c1 = g(repo, ["rev-parse", "HEAD"]).trim();
+      fixtureGit(GIT!, repo, ["commit", "-q", "--allow-empty", "-m", "two"]);
+      g(repo, ["push", "-q", "origin", "refs/heads/main:refs/heads/main", "refs/heads/main:refs/heads/b2"]);
+      g(repo, ["fetch", "-q", "origin"]);
+      g(origin, ["update-ref", "-d", "refs/heads/b2"]);
+      const s = await apps.start(gate.installed!, "t039", repo);
+      await openRemotes(s);
+      await until<boolean>(s.c, "the helper line of hg", "(" + row("hg") + ")?.textContent.includes('Git runs the program git-remote-hg for this remote.') === true", (v) => v, ACTION_WAIT_MS);
+
+      const before = remoteConfig(repo);
+      await act(s, null, T.add);
+      await until<boolean>(s.c, "the Add form", "!!(" + field("URL") + ")", (v) => v);
+      await typeInto(s.c, field("URL"), join(FIXTURE_ROOT, "t039-other.git"));
+      await typeInto(s.c, field("Name"), "bad..name");
+      await press(s.c, "Enter");
+      await until<string | null>(s.c, "the refusal of the name", "(" + ALERT + ")?.textContent.trim() ?? null", (v) => v === "Git does not accept this name for a remote.", ACTION_WAIT_MS);
+      await press(s.c, "Escape");
+      await until<boolean>(s.c, "the closed form", "!(" + FORM + ")", (v) => v);
+      expect(remoteConfig(repo)).toBe(before);
+
+      const pushUrl = () => g(repo, ["config", "--local", "--get-all", "remote.origin.pushurl"], [0, 1]).trim();
+      const rowItem = async (label: string) => {
+        await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
+        await s.c.evaluate("(" + row("origin") + ").click(); true");
+        await until<string | null>(s.c, "the selected row origin", "(" + row("origin") + ")?.getAttribute('aria-selected') ?? null", (v) => v === "true");
+        await focusOn(s.c, LIST, "the remote list");
+        await press(s.c, "F10", MOD.Shift);
+        await chooseItem(s.c, "origin", label);
+      };
+      await rowItem("Set push URL…");
+      await until<boolean>(s.c, "the push URL form", "!!(" + field("Push URL") + ")", (v) => v);
+      await typeInto(s.c, field("Push URL"), join(FIXTURE_ROOT, "t039-push.git"));
+      await press(s.c, "Enter");
+      const shows = "(" + row("origin") + ")?.textContent.includes('t039-push.git') === true";
+      await until<boolean>(s.c, "the push URL in the row", shows, (v) => v, ACTION_WAIT_MS);
+      expect(pushUrl()).toBe(join(FIXTURE_ROOT, "t039-push.git"));
+      await rowItem("Clear push URL");
+      await until<boolean>(s.c, "the row without the push URL", shows, (v) => !v, ACTION_WAIT_MS);
+      expect(remoteConfig(repo)).toBe(before);
+
+      await act(s, "origin", T.prune);
+      const prune = button(DIALOG, "Prune branches");
+      await until<boolean>(s.c, "the Prune question with Cancel focused", "!!(" + prune + ") && document.activeElement === (" + button(DIALOG, "Cancel") + ")", (v) => v, ACTION_WAIT_MS);
+      g(repo, ["update-ref", "refs/remotes/origin/b2", c1]);
+      await press(s.c, "Tab");
+      await until<boolean>(s.c, "the focus on Prune branches", "document.activeElement === (" + prune + ")", (v) => v);
+      await press(s.c, "Enter");
+      await until<string[]>(s.c, "the stale notice", NOTICE, (v) => v.includes("The remote-tracking branches changed since the check. Nothing was deleted. Select Prune… again."), ACTION_WAIT_MS);
+      expect(g(repo, ["rev-parse", "refs/remotes/origin/b2"]).trim()).toBe(c1);
+      await apps.end(s);
+    },
+    START_MS + 60 * STEP_MS + END_MS,
   );
 
   kase(

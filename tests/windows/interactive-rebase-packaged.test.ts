@@ -335,6 +335,8 @@ describe.skipIf(process.platform !== "win32")("023 T045 to T047 packaged interac
         await s.c.evaluate(ARM);
         const down = (name: string, keyCode: number): ImeEvent => ({ type: "keydown", key: name, keyCode, isComposing: false, slot: "todo-list" });
         const during = async (what: string, act: () => Promise<void>) => {
+          // CDP composes at the page caret, not at the focus. The caret stays in the History filter of `session`.
+          await s.c.evaluate("(getSelection().removeAllRanges(), true)");
           await composition(s.c, "か");
           await act();
           const events = await imeEvents(s.c, what);

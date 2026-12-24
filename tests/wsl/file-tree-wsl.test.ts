@@ -45,6 +45,7 @@ interface TreeFile {
   kind: string;
   content?: string;
   reason?: string;
+  oid?: string;
 }
 interface Blamed {
   groups: { commit: number; finalStart: number; count: number }[];
@@ -172,7 +173,7 @@ describe("tree reads against the distro Git (SC-009)", () => {
       }
       expect(Buffer.from((await readFile(s, v, entryAt(tree, root(tree), "lnk"))).result!.content!, "base64").toString()).toBe("a.txt");
       const sub = await readFile(s, v, entryAt(tree, root(tree), "lib"));
-      expect(outcome(sub)).toEqual({ state: "succeeded", code: undefined, result: { commit: tip, pathBytes: b64("lib"), kind: "submodule", reason: "submodule" } });
+      expect(outcome(sub)).toEqual({ state: "succeeded", code: undefined, result: { commit: tip, pathBytes: b64("lib"), kind: "submodule", reason: "submodule", oid: "1".repeat(40) } });
     }),
   );
 

@@ -37,7 +37,7 @@ Note 2026-12-11: the `readCommandLog` result has a bound of 8 MiB (8,388,608 byt
 | Command | Request | Result |
 |---|---|---|
 | `saveTextFile` | `{ text: string (≤ 8 MiB), suggestedName: "git-command-log.txt" }` | `saved { path }`, `canceled`, `failed { code }` |
-| `openPullRequest` | `{ repositoryId, branch }` | `opened { url, pushUrlCount }` or a data-model §3 refusal |
+| `openPullRequest` | `{ repositoryId, branch }` | `opened { url, remote, pushUrlCount }` or a data-model §3 refusal |
 | `checkForUpdate` | `{}` | data-model §4 |
 | `readUpdateStatus` | `{}` | data-model §4 |
 | `readToolSettings` | `{}` | data-model §2 |

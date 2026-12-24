@@ -6,7 +6,7 @@
 
 **Created**: 2026-11-04
 
-**Status**: Draft
+**Status**: Released in v0.1.0 (CHANGELOG.md 0.1.0) and kept in later releases. The tasks T025 to T028 of tasks.md stay open.
 
 **Input**: User description (2026-11-04): a context menu on a commit row in History, as feature 010. The items are Check out this commit (detached HEAD), Create branch here, Create tag here, and Cherry-pick commit. The other items are Revert commit, Reset current branch to here, and Copy commit ID. Ship all items before the first public package, v0.1.0. Inputs: the user decisions of 2026-11-04 and the design plan with its Git probes of 2026-11-04 (local scratch).
 

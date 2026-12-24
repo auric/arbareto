@@ -177,7 +177,7 @@ describe("data-model §6 readTreeFile result", () => {
   const file = { commit: OID, pathBytes: b64("src/a.ts"), kind: "file" };
 
   test("content with lines, or a reason, round-trips", () => {
-    const values = [{ ...file, content: b64("a\nb\n"), lines: 2 }, { ...file, kind: "executable", content: "", lines: 0 }, { ...file, kind: "submodule", reason: "submodule" }];
+    const values: object[] = [{ ...file, content: b64("a\nb\n"), lines: 2 }, { ...file, kind: "executable", content: "", lines: 0 }, { ...file, kind: "submodule", reason: "submodule", oid: OID }];
     for (const reason of ["binary", "size", "lines", "path"]) values.push({ ...file, reason });
     for (const value of values) {
       expect(ok("read-tree-file-result", value)).toBe(true);
@@ -189,8 +189,10 @@ describe("data-model §6 readTreeFile result", () => {
     expect(ok("read-tree-file-result", { ...file, content: b64("a"), lines: 1, reason: "binary" })).toBe(false);
     expect(ok("read-tree-file-result", { ...file, content: b64("a") })).toBe(false);
     expect(ok("read-tree-file-result", file)).toBe(false);
-    expect(ok("read-tree-file-result", { ...file, reason: "submodule" })).toBe(false);
-    expect(ok("read-tree-file-result", { ...file, kind: "submodule", reason: "binary" })).toBe(false);
+    expect(ok("read-tree-file-result", { ...file, reason: "submodule", oid: OID })).toBe(false);
+    expect(ok("read-tree-file-result", { ...file, kind: "submodule", reason: "submodule" })).toBe(false);
+    expect(ok("read-tree-file-result", { ...file, reason: "binary", oid: OID })).toBe(false);
+    expect(ok("read-tree-file-result", { ...file, kind: "submodule", reason: "binary", oid: OID })).toBe(false);
     expect(ok("read-tree-file-result", { ...file, kind: "folder", reason: "binary" })).toBe(false);
   });
 

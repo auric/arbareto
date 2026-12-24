@@ -310,6 +310,11 @@ export function restoredPathsArgs(target: string | null, hard: boolean, types: b
   return read("diff-index", ...(hard ? [] : ["--cached"]), "-R", "-z", "--raw", "--no-renames", `--diff-filter=${types ? "AT" : "A"}`, "--ignore-submodules=dirty", target ?? "HEAD", "--");
 }
 
+// The paths of HEAD. A reset gives the index these paths.
+export function headPathsArgs(): string[] {
+  return read("ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD");
+}
+
 // git-hash-object(1) `--stdin-paths`: one path in each line, and Git applies the conversion of the path. Without `-w`, Git writes nothing.
 export function fileHashesArgs(): string[] {
   return read("hash-object", "--stdin-paths");

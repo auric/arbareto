@@ -64,7 +64,7 @@ export function UpdatesPage({ bridge, channel }: { bridge: UpdatesBridge; channe
         </p>
       ) : null}
       <p id={ids.note} className="text-muted-text">
-        Arbareto then sends one request to api.github.com at each start. GitHub sees the IP address of this computer. Arbareto sends no account and no data about your repositories. Arbareto does not download or install updates.
+        Arbareto then sends one request to api.github.com at each start. GitHub sees the IP address of this computer. Arbareto sends no account and no data about your repositories. Arbareto does not download or install updates. A change takes effect at the next start.
       </p>
     </section>
   );

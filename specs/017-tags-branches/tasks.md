@@ -56,6 +56,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Status 2026-12-20: the "needs the Rust shell" line is stale. Commit 2d116045 added the started actions to `src-tauri/src/schema.rs` and the close-prompt names to `close.rs`. Commit af2dd3bc changed the tag trust sentence in `dialogs.rs`. 0.1.8 ships them. Not ticked: no recorded Rust test run names this task. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: the Rust tests on 7e3fbc15 are green (916 pass, 0 fail). `close.rs` and `schema.rs` test the six started actions.
+  - Control 2026-12-24: "Push" for "Push tag" in `close.rs`, `fileIndex` counters for the merged-branch progress in `schema.rs`, and a tag trust sentence without "or delete" in `dialogs.rs`. Each mutation turned its named test red. The green Rust run holds 71 tests (0 fail). Each file came back by SHA-256.
 - [ ] T010 Add the tag menu shell in src/frontend/tags/TagMenu.tsx with G1 to G4 and the Del key on a focused tag row in src/frontend/refs/ReferencesSidebar.tsx and on a History tag label. Depends on T002.
   - Update 2026-12-14 (user decision): G4 is unavailable with G4b for a tag name that is not valid UTF-8 (spec FR-002). `tests/contracts/tag-menu.test.tsx` checks G4 unavailable with G4b for such a name and available for a valid name. Control: G4 reason set to `null` in TagMenu.tsx turns the test red.
   - Open 2026-12-11: frontend work is not built. It needs T002.

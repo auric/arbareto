@@ -39,6 +39,8 @@ Label rule (renderer):
 | `binding.mode` | For `pull` and `integrate`: the payload mode or null. |
 | `binding.modeConfig` | For `pull` and `integrate`: the last value of each of `pull.ff`, `pull.rebase`, `branch.<branch>.rebase`, and `merge.ff`. A key without an entry is absent, and a key without `=` has null. A changed value gives `STALE_REVIEW` (contract Δ3). |
 | `binding.skippedCommit` | For `skip`: the `REBASE_HEAD` object ID. |
+| `binding.ignoredReplaced`, `binding.ignoredDigest` | For `integrate`: the count and the digest of the ignored files that the merge replaces. Both are absent for none. |
+| `binding.laterUnchecked` | For `integrate`: `true` when Git can replace files that the count does not hold. Else absent. |
 | `binding.todo` | For `continue` and `skip` while rebasing: the SHA-256 of `rebase-merge/git-rebase-todo`, or null without that file. A todo with an `exec` line, unreadable, or above `SYNC_REBASE_TODO_BYTES` gives `rebase-exec`, and no token goes out (contract Δ3 read 9). The unreadable and oversized cases have their own remedy text (plan.md D7). |
 
 `sync` re-reads each bound value. A difference gives `STALE_REVIEW`. A trust difference gives `TRUST_CHANGED` or `TRUST_REQUIRED`.
@@ -104,7 +106,7 @@ An invalid value gives refusal `invalid-config`. The `sync` result names the sou
 | `none` | No integration started. |
 | `up-to-date` | Behind was 0. |
 | `mode-required` | The renderer must ask. |
-| `review-required` | Only `pull`. The fetch ended, and the merge would replace ignored files or refuse. The renderer sends `reviewSync {action: "integrate"}` with the mode of the pull. |
+| `review-required` | Only `pull`. The fetch ended. The merge would replace ignored files or refuse, or Arbareto could not check all files. The renderer sends `reviewSync {action: "integrate"}` with the mode of the pull. |
 | `done` | Git exited 0, and the §8 checks hold. |
 | `stopped` | A merge or rebase is in progress. `operation` and `unmerged` count follow. |
 | `refused` | Git exited non-zero, and the state is normal. `outputTail` follows. |

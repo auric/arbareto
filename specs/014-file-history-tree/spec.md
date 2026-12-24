@@ -6,7 +6,7 @@
 
 **Created**: 2026-11-25
 
-**Status**: Draft
+**Status**: Shipped in 0.1.7; open verification tasks in tasks.md (status updated 2026-12-24)
 
 **Input**: User description (2026-11-25): three items of the Git Extensions file-list menu for the History commit view. "File history" (H) and "Filter file in grid" (F) show only the commits that change the selected files. "Show in File tree" (T) shows the whole tree of the commit and reveals the selected file. Inputs: the user decisions of 2026-11-25, the plan design of 2026-11-25, the Git Extensions research, and the Arbareto facts report (local scratch).
 
@@ -297,7 +297,7 @@ This feature changes these texts for builds that include it. Each earlier line g
   - Budget rules (User decision 2026-12-11): B10 counts the held memory after a forced garbage collection, not the peak. The B1 to B3 memory uses a base in the same session. The values do not change (plan.md "Budgets"). User decision 2026-12-16: that base is the complete History. User decision 2026-12-17: each target (F, H, B3) takes its base from its own session (plan.md "Budget rules").
 - **SC-008**: Keyboard-only users complete User Stories 1 to 3. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The chip, the tabs, the tree, and the notices stay usable in a Windows contrast theme. They also stay usable at the Windows text sizes 150% and 225%. Ctrl+Shift+H works in the packaged build.
   - Waiver (user, 2026-12-11): 0.1.7 ships without the 150% and 225% text-size checks and the real contrast-theme checks. For the 014 surfaces they stay unverified. Tasks T043 and T056 keep them for a later release. 015 tasks.md T108 holds the 2026-12-11 Windows Sandbox facts.
-  - Status 2026-12-20: the 0.1.8 gate (freeze #4 31bb570b) did not run the 150% and 225% text-size checks or the contrast-theme check. No 0.1.8 waiver is recorded for them. Target: 0.1.9 (orchestrator default 2026-12-20; T043, T056).
+  - Status 2026-12-20: the 0.1.8 gate (freeze #4 31bb570b) did not run the 150% and 225% text-size checks or the contrast-theme check. No 0.1.8 waiver is recorded for them. Target: 0.1.9 (orchestrator default 2026-12-20; T043, T056). Status 2026-12-24: the 150% and 225% cases of T056 passed on 2026-12-21 (research.md R7). Open: the real Windows contrast theme (T056) and the widths of T067.
 - **SC-009**: In every WSL fixture on `Ubuntu-26.04`, the results equal Git's own commands inside the distro.
 - **SC-010**: A review of the requirement-to-test map finds no outcome that Git message text, timing, retry counts, or a name pattern decides.
 

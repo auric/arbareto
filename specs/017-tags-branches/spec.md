@@ -295,7 +295,7 @@ Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/tags-branches-wsl.test.
 
 #### Cherry-pick several commits
 
-- **FR-050**: The History list MUST support selection of several commit rows with Ctrl+click, Shift+click, and Shift+Up and Shift+Down. The list MUST stay one Tab stop. The details dock MUST show the focused row. A plain click or a plain arrow key MUST select one row. Escape MUST keep only the focused row. Ctrl+A MUST NOT select rows. The Working directory, Commit index, "More commits exist.", and Loading rows MUST NOT join a selection.
+- **FR-050**: The History list MUST support selection of several commit rows with Ctrl+click, Shift+click, and Shift+Up and Shift+Down. The list MUST stay one Tab stop. The details dock MUST show the focused row. A plain click or a plain arrow key MUST select one row. Escape MUST keep only the focused row. Ctrl+A MUST NOT select rows. The Working directory, Commit index, "More commits exist.", Loading, and stash rows MUST NOT join a selection. Shift+Up and Shift+Down MUST step over stash rows.
 - **FR-051**: With several rows selected, the commit menu MUST show "Cherry-pick <n> commits…" and "Copy commit IDs". Every other item MUST be unavailable with the reason "Select one commit.".
 - **FR-052**: The review MUST refuse a merge commit in a selection of two or more with `merge-in-selection`. It MUST refuse each commit that HEAD holds with `already-on-branch` and name it. The other 010 FR-051 refusals apply. Amended (2026-12-22): the review MUST also refuse a commit after its descendant, an untracked file in the way, and a selection above a review bound (contract Δ3).
 - **FR-053**: Git MUST apply the commits in the reverse History row order, oldest first.

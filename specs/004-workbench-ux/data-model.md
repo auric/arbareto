@@ -38,7 +38,7 @@ Each section names its source. Field names are contract names. "001 data-model Â
 
 ## 3. Switch plan and result
 
-- Plan: `target` (`{local: ref}`, `{track: {ref, name}}`, or `{detach: oid}`), `trackedChanges` (count), `unreachable` (the detached commit OID or null), `heldBy`, `choice`, `inTheWay` (up to 100 paths, with `more` count), and `ignoredReplaced` (the count of ignored files that Git replaces; absent when 0).
+- Plan: `target` (`{local: ref}`, `{track: {ref, name}}`, or `{detach: oid}`), `trackedChanges` (count), `unreachable` (the detached commit OID or null), `heldBy`, `choice`, `inTheWay` (up to 100 paths, with `more` count), `ignoredReplaced` (the count of ignored files that Git replaces; absent when 0), and `laterUnchecked` (`true` when Git can replace files that the count does not hold; else absent). The `create-branch` and `merge` plans hold the last two fields also.
 - Result: the 001 outcome state plus:
   - `head`: the observed HEAD target and OID;
   - `stash`: `null`, or `{oid, state}` with `state` one of `dropped`, `kept-conflicts`, `kept-failed-apply`, `kept-failed-checkout`, `kept-not-found`, `kept-stash-changed`;

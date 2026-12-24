@@ -6,7 +6,7 @@
 |---|---|---|
 | `sequence` | integer | Starts at 1 per service session. Grows by 1 per record. Clear keeps the counter. |
 | `startedAt` | integer | Milliseconds since the Unix epoch, from the service clock at `begin`. |
-| `repository` | string | The worktree path that the user opened (registration display path). |
+| `repository` | string or null | The worktree path that the user opened (registration display path). Null: the call names no registered repository. |
 | `wslDistro` | string or null | The distro of a WSL repository. |
 | `script` | `matchingProbe`, `submoduleWork`, or null | Set for a fixed WSL script call. |
 | `arguments` | string[] | Redacted, then cut to 1,024 characters each, at most 4,096 characters in total. |

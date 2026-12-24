@@ -12,6 +12,7 @@ import { latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import { assumedOf, discardCandidates, GITLINK, ignoreRead, IN_THE_WAY_PATHS, inTheWay, isPath, leadingFolders, nestedVerdict, pathFacts, rawRecords, sortFacts, trackedOf, untrackedOf, type DiscardCandidates, type RawRecord } from "./switch-check";
 import { withoutCaseTwins } from "./sync-parsers";
+import { headPathsArgs } from "./sync-commands";
 import { absentIn, readOut, writtenTree } from "./sync-review";
 import { anyCaseArgs, assumedArgs, autosquashNamesArgs, changedPathsArgs, pickedPathsArgs, stagesArgs, trackedArgs } from "./workbench-commands";
 
@@ -332,7 +333,7 @@ function laterRecords(stdout: Uint8Array, objectFormat: ObjectFormat): Later | "
 
 // merge-ort.c `check_for_directory_rename`: when one side renamed a folder, Git moves a file that the other side adds there into the new folder. No record names that path.
 // True: a later commit adds a file to a folder that its parent has and HEAD does not, or it takes a folder away where HEAD has a file of its own. `now` and the commits before change the files of HEAD first.
-async function movesFiles(ctx: ObserveContext, tracked: Iterable<string>, now: readonly RawRecord[], later: Later, commits: Uint8Array): Promise<Fact<boolean>> {
+async function movesFiles(ctx: ObserveContext, head: Iterable<string>, now: readonly RawRecord[], later: Later, commits: Uint8Array): Promise<Fact<boolean>> {
   const parents = new Map(latin1(commits).split("\n").slice(0, -1).map((line) => [line.split(" ")[0]!, line.split(" ")[1]]));
   // The number of files of HEAD below each folder that a later commit names.
   const held = new Map(later.flatMap(({ records }) => records.flatMap((x) => leadingFolders(x.path))).map((folder) => [folder, 0]));
@@ -343,7 +344,7 @@ async function movesFiles(ctx: ObserveContext, tracked: Iterable<string>, now: r
     else files.delete(path);
     for (const folder of leadingFolders(path)) if (held.has(folder)) held.set(folder, held.get(folder)! + n);
   };
-  for (const path of tracked) count(path, 1);
+  for (const path of head) count(path, 1);
   for (const x of now) count(x.path, x.status === "D" ? -1 : 1);
   // The name of each folder in question, and whether Git moves a file when the tree has that folder or when it does not.
   const names = new Map<string, boolean>();
@@ -364,12 +365,14 @@ async function movesFiles(ctx: ObserveContext, tracked: Iterable<string>, now: r
   return { value: [...names.values()].some((moves, i) => /^[0-9a-f]+ tree \d+$/.test(answers[i]!) === moves) };
 }
 
-// Feature 017 contract Δ4: what Git replaces with no stop. `step`: the `--raw -z` listing of the step that runs now. `commits`: the `diff-tree --stdin` lines of the commits that Git applies later.
+// Feature 017 contract Δ4: what Git replaces with no stop. `step`: the `--raw -z` listing of the step that runs now, or for a reset the arguments of that read. `commits`: the `diff-tree --stdin` lines of the commits that Git applies later.
 // `unsure`: the paths that only a changed file of a later commit names. When HEAD renamed that file, Git writes the new path.
 // At an untracked file of a later commit, Git stops and keeps the file, so this check gives no refusal for it.
 // No read gives the conflicts of a later commit. So `unsure` is undecided when Git can write another name there, or replace a file at a skip-worktree path.
 export async function replacedCheck(ctx: ObserveContext, step: string[] | Uint8Array | null, commits: Uint8Array, unmerged: readonly string[]): Promise<Fact<{ sure: Replaced; unsure: Replaced }> | Refused> {
-  const listings: [string[] | Uint8Array, Uint8Array?][] = [...(step === null ? [] : [[assumedArgs()], [step]] as [string[] | Uint8Array][]), ...(commits.length === 0 ? [] : ([[trackedArgs()], [pickedPathsArgs(), commits]] as [string[], Uint8Array?][]))];
+  // Before a reset, the index also holds the unmerged and the staged files of the stopped commit.
+  const reset = commits.length > 0 && Array.isArray(step);
+  const listings: [string[] | Uint8Array, Uint8Array?][] = [...(step === null ? [] : [[assumedArgs()], [step]] as [string[] | Uint8Array][]), ...(commits.length === 0 ? [] : ([...(reset ? [[headPathsArgs()]] : []), [trackedArgs()], [pickedPathsArgs(), commits]] as [string[], Uint8Array?][]))];
   const reads = await Promise.all(listings.map(([args, input]) => listingOf(ctx, args, input)));
   const end = firstEnd(reads.map((r) => ("limited" in r ? LISTING_LIMIT : "value" in r ? null : r)), isDeadlineStop);
   if (end !== null) return end;
@@ -378,6 +381,7 @@ export async function replacedCheck(ctx: ObserveContext, step: string[] | Uint8A
   if (assumed === "malformed") return MALFORMED;
   const none = new Uint8Array();
   const [entries, listed] = commits.length === 0 ? [none, none] : (outputs.splice(-2) as [Uint8Array, Uint8Array]);
+  const head = reset ? latin1(outputs.pop()!).split("\0").slice(0, -1) : null;
   const tracked = trackedOf(entries);
   const [now, picks] = [rawRecords(Buffer.concat(outputs), ctx.workspace.objectFormat), laterRecords(listed, ctx.workspace.objectFormat)];
   if (tracked === "malformed" || now === "malformed" || picks === "malformed") return MALFORMED;
@@ -403,7 +407,7 @@ export async function replacedCheck(ctx: ObserveContext, step: string[] | Uint8A
   const changes = Map.groupBy([...now, ...later], (x) => x.path);
   for (const [path, records] of changes) if (records.every(clean)) kept.delete(path);
   const known = unsure.value.undecided || "refused" in outside || clashes(written, kept) || clashes(written, modes([...now, ...later]));
-  const moves = known || picks.length === 0 ? { value: known } : await movesFiles(ctx, tracked.modes.keys(), now, picks, commits);
+  const moves = known || picks.length === 0 ? { value: known } : await movesFiles(ctx, head ?? tracked.modes.keys(), now, picks, commits);
   if (!("value" in moves)) return moves;
   const undecided = moves.value;
   return { value: { sure: sure.value, unsure: { ...unsure.value, undecided } } };

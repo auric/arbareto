@@ -287,7 +287,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 
 Scope note 2026-12-15 (user decision): SC-005 moves to 0.1.9 with User Story 4. 0.1.8 does not claim it. In 0.1.8, SC-008 and SC-009 exclude the fixup and squash parts.
 
-Scope note 2026-12-20: SC-008 is not verified in 0.1.8. `tests/wsl/commit-options-wsl.test.ts` exists, but its cases are not complete (T039). The T011 WSL probes did not run (T011). SC-002 is not verified in 0.1.8: B1 to B3 were never measured (T041). Target 0.1.9 (user decision 2026-12-20).
+Scope note 2026-12-20: SC-008 is not verified in 0.1.8. `tests/wsl/commit-options-wsl.test.ts` exists, but its cases are not complete (T039). The T011 WSL probes did not run (T011). SC-002 is not verified in 0.1.8: B1 to B3 were never measured (T041). Target 0.1.9 (user decision 2026-12-20). Update 2026-12-24: the file has 17 cases, and all pass in `Ubuntu-26.04` (bc1c46e8). The T011 probes still have no run.
 
 - **SC-001**: In each picker fixture, the list equals the expected list from the stated rules over a `git log` read of the same 500 commits, in order and in text, with zero extra and zero missing entries.
 - **SC-002**: On the moderate fixture, the Earlier messages list shows within 300 ms after the button press at the 95th percentile on the packaged build.

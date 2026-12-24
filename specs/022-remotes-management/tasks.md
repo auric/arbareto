@@ -244,6 +244,7 @@ description: "Task list for the Remotes Management feature"
   - Done (0.1.8, 2026-12-20): `CHANGELOG.md` section [0.1.8] has four Remotes entries (Settings ▸ Remotes, the page actions, Prune…, and the sidebar menu). The note above is stale.
 - [ ] T039 [WP8, scout, Local: package] Run quickstart.md on the packaged build and record the result.
   - Open (2026-12-11): needs a packaged run.
+  - Status 2026-12-24: the quickstart case is in `tests/windows/remotes-access-packaged.test.ts` (527f46ee). It is red in the Windows Sandbox, app copy of 1d5cdbef. Open: the cause, a green run, and the record.
 - [ ] T040 [WP8, implementer] Doc pass: amend 003 Scope Boundaries, FR-008, FR-035, FR-041, and 004 FR-058 with dated notes that point to this feature.
   - Open (2026-12-11): needs T033.
   - Status (2026-12-20): 0.1.8 shipped remote management, and 003 spec.md Scope Boundaries still excludes it. This batch edits only 022 to 027, so the doc pass stays open. Target: 0.1.9 (orchestrator default 2026-12-20).

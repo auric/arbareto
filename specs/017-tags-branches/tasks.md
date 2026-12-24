@@ -263,6 +263,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Gate (2026-12-16/17): the smoke file passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 2 pass, 0 fail, 0 skip. The other open parts stay open.
   - Status 2026-12-20: forced colors, both themes, both densities, 150% and 225% text, contrast, and the IME record are 0.1.9 work (user decision 2026-12-16, commit 8a773c2d). Target: 0.1.9.
   - Status 2026-12-24: the T010 label menu has no packaged case yet. Add it with the open parts.
+  - Status 2026-12-24: the label menu has two packaged cases (527f46ee, merge b5b62670). The menu case is green in the Windows Sandbox, app copy of 1d5cdbef. The access case is green there only with test corrections that are not merged. Open: the merge of these corrections, a green run, and 150% and 225% text.
 - [ ] T046 Write tests/windows/tags-branches-perf.test.ts for SC-008a to SC-008f. Run alone on a packaged build. Run no measurement before the user approves the budgets (PQ-5, T002). Record results in specs/017-tags-branches/research.md.
   - Open 2026-12-11: needs a packaged build.
   - Decided 2026-12-11: the user approved the budgets SC-008a to SC-008f as stated (PQ-5). The packaged build is still needed.
@@ -275,11 +276,12 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
 - [x] T048 Add the user-visible items to README.md "Features" and to the changelog of the next version.
   - (closed) Open 2026-12-11: README.md and the changelog are not changed.
   - Done 2026-12-20 (record): CHANGELOG.md 0.1.8 lines 17 to 20 and README.md lines 53 and 54 list stories 1 to 5 (post-release analyze, local scratch analyze-0118/017-tags-branches.md, M7). US6 items go in with the 0.1.9 UI.
-- [ ] T049 Run the README "Development" typecheck, schema check, and groups test. Record the results.
+- [x] T049 Run the README "Development" typecheck, schema check, and groups test. Record the results.
   - Open 2026-12-11: the queue does not run the typecheck, the schema check, or the groups test.
   - Status 2026-12-20: the 0.1.8 release gate ran `test:all` (G2), which holds the groups test. No record names a typecheck or a schema check run for this task. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24) and holds `groups.test.ts`. One run of `bun run typecheck` and `bun run export:schemas --check` closes this task.
   - Status 2026-12-24: `typecheck` and `groups.test.ts` are green on the merged branches of this day. One run of `typecheck` and `export:schemas --check` on the trunk closes this task.
+  - Done 2026-12-24: `typecheck`, `export:schemas --check`, and the groups test are green on the code of ccb7fefa (merge a269d78d).
 - [ ] T050 Dispatch `reviewer` for the batch, with explicit safety scrutiny of the delete and push actions (constitution Delivery Gates).
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 with safety scrutiny of the delete and push actions ran (research.md "Post-release records"; report in local scratch review-0118/017-022.md). Its reviewed-file list does not name these shipped 017 files: `src/frontend/tags/TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, `src/frontend/branches/UpstreamPanel.tsx`, the shell entries of 2d116045 and af2dd3bc (`schema.rs`, `close.rs`, `dialogs.rs`), and the test bodies. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).

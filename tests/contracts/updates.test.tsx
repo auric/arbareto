@@ -19,7 +19,7 @@ const workbench = await import("../../src/frontend/app/Workbench");
 await warmWorkbench(workbench);
 
 const NOTE =
-  "Arbareto then sends one request to api.github.com at each start. GitHub sees the IP address of this computer. Arbareto sends no account and no data about your repositories. Arbareto does not download or install updates.";
+  "Arbareto then sends one request to api.github.com at each start. GitHub sees the IP address of this computer. Arbareto sends no account and no data about your repositories. Arbareto does not download or install updates. A change takes effect at the next start.";
 const NO_CHANNEL = "This build has no release channel.";
 const FAILED = { requestId: null, state: "rejected", code: "SETTINGS_NOT_SAVED" };
 const tools = (updateCheck: boolean) => succeeded({ terminal: "windowsTerminal", fonts: { uiSize: null, codeSize: null, codeFont: null }, updateCheck });

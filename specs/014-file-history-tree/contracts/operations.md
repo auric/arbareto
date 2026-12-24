@@ -61,13 +61,13 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ### `readTreeFile` (new)
 
 - Payload: `{treeId, folderId, record}`. A dropped tree gives `UNKNOWN_TARGET`. The record must be a non-folder entry, else `UNKNOWN_TARGET`.
-- Submodule: reason `submodule`. No Git process.
+- Submodule: reason `submodule`, and `oid` with the gitlink ID of the retained record. No Git process.
 - Path names: a path that is not valid UTF-8, or that the dm §1 `RepoPath` check refuses (`repoPathRefusal` gives `path` or `length`), gives reason `path`. On a Windows host without a WSL route, a path that `windowsPathspecRefusal` (`src/contracts/pathspec-name.ts`) refuses also gives reason `path`. 005 Δ3 "Windows path names" (005 contracts/operations.md:26, 005 research.md R19) owns that rule. 014 applies it to `readTreeFile`, `BlameTreeFile`, and `searchHistory`. A tree entry name comes from repository content, and Git for Windows resolves such a name on disk (research R7). The WSL route keeps the Linux rule: `repoPathRefusal` only. The check runs after the submodule check and before any Git process.
 - Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check`, with `<blob oid>` and LF on stdin. The default output is `<oid> SP <type> SP <size> LF`; the line `<blob oid> SP missing LF` (git-cat-file(1) "BATCH OUTPUT") takes the 001 §7 "Missing objects" rule, as 005 `readBlame` does (`hasPromisor`): in a promisor repository `OBJECT_MISSING` with the 001 remedy, else `GIT_FAILED`. Another type than `blob`, or another line form, gives `MALFORMED_GIT_OUTPUT`. Above 4 MiB (`BLAME_FILE_BYTES`): reason `size`, and no content read.
 - Binary: `--no-lazy-fetch --no-optional-locks --literal-pathspecs diff --numstat -z --no-textconv --no-ext-diff --no-relative --no-renames <empty tree> <commit> -- <p>` (005 `readBlame` step 2, `blameNumstatArgs`). `-` and `-` give reason `binary`. A link skips this step.
 - Read: `--no-lazy-fetch --no-optional-locks cat-file blob <blob oid>` (`blobArgs`). Raw bytes. Never `--filters`.
 - More than 100,000 lines (`BLAME_FILE_LINES`): reason `lines`.
-- Result: `{commit, pathBytes, kind, content?, lines?, reason?}` (dm §6).
+- Result: `{commit, pathBytes, kind, content?, lines?, reason?, oid?}` (dm §6).
 - Policy `read`. Deadline 30 s. Cancel.
 - Errors: `UNKNOWN_TARGET`, `OBJECT_MISSING`, `MALFORMED_GIT_OUTPUT`, `GIT_FAILED`, `OUTPUT_LIMIT`, `DEADLINE`, `CANCELED`.
 

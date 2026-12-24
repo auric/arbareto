@@ -267,7 +267,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 
 - Settings page: "Updates"
 - Setting: "Check for updates at start"
-- Note: "Arbareto then sends one request to api.github.com at each start. GitHub sees the IP address of this computer. Arbareto sends no account and no data about your repositories. Arbareto does not download or install updates."
+- Note: "Arbareto then sends one request to api.github.com at each start. GitHub sees the IP address of this computer. Arbareto sends no account and no data about your repositories. Arbareto does not download or install updates. A change takes effect at the next start." The last sentence (T049, 2026-12-24) waits for the approval of the user.
 - Unavailable: "This build has no release channel."
 - Notice: "Arbareto {version} is available."
 - Notice actions: "Release page", "Dismiss"

@@ -248,7 +248,7 @@ export function createCommitTrees({ runner, trust }: CommitTreesOptions) {
     const fmt = t.workspace.objectFormat;
     const done = (rest: object): InspectionOutcome => ({ result: "succeeded", value: { commit, pathBytes: b64(path), kind: entry.kind, ...rest } });
     try {
-      if (entry.kind === "submodule") return done({ reason: "submodule" });
+      if (entry.kind === "submodule") return done({ reason: "submodule", oid: entry.oid });
       // An argv item is text, so a path that is no valid UTF-8, or that contract Δ3 "Path names" refuses, gets the 001 reason `path` before any Git process.
       let text: string;
       try {

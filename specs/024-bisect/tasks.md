@@ -190,6 +190,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. The other open parts stay open.
   - Added (analyze 2026-12-11), spec FR-022 and plan.md D5: check the label color cue next to the text and the icon in both themes. In forced colors, check `CanvasText` on `Canvas` and the dashed `bisect-skip` border.
   - Status 2026-12-24: `tests/windows/bisect-access-packaged.test.ts` exists (86de56b5). No case ran against an app yet. Open: the run, also at 150% and 225% text, and the control on an app copy. The label color cue (plan.md D5) has no case yet. The real contrast theme needs the user.
+  - Status 2026-12-24: the label color case exists (527f46ee). It is green in the Windows Sandbox, app copy of 1d5cdbef, with test corrections that are not merged. Open: the merge of these corrections, the other access cases, 150% and 225% text, and the control. The user must check the real contrast theme.
 - [ ] T071 Write `tests/windows/bisect-perf.test.ts` for SC-007 on fixture M. Record the medians. A miss stays a failure. Control mutation: add a 2 s delay to `readBisect` on the app copy; the run must fail SC-007.
   - Open (2026-12-11): needs a packaged run.
   - Added (analyze 2026-12-11), constitution VII: also record, per run, CPU seconds, process-tree private bytes, the cold time of each measure, and the input response while each run goes (plan.md "Budgets"). These records have no budget.
@@ -203,6 +204,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Open (2026-12-11): needs a WSL run.
   - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/bisect.ts` does not refuse a WSL repository. So start, marks, and Stop run on WSL repositories untested in 0.1.8 (FR-040, SC-008). README.md "Known issues" records it (user decision 2026-12-20). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/wsl/bisect-wsl.test.ts` exists (86de56b5) and is in `tests/groups.json`. It never ran. Open: the WSL run and the named control.
+  - Status 2026-12-24: `bisect-wsl.test.ts` gives 3 pass in `Ubuntu-26.04` with Git 2.55.0 on the code of ad3753dd. Open: the named control in the distro.
 
 ## Phase 10: WP8 — docs, analyze, converge
 

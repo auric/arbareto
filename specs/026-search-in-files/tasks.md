@@ -229,12 +229,15 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Update 2026-12-16: the smoke part `tests/windows/file-search-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The IME records of this task and of T036 moved to 0.1.9 (user decision 2026-12-16). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The menu keys, each D7a scope, and the packaged control run stay open.
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 2 pass, 0 fail, 0 skip. The other open parts stay open.
   - Status (2026-12-20): open parts: the menu keys, each D7a scope, and the packaged control run. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: `tests/windows/file-search-access-packaged.test.ts` holds the IME records, the menu keys, and each D7a scope (527f46ee). It has one green run and later one red run (Windows Sandbox, app copy of 1d5cdbef). Both used test corrections that are not merged. Open: a stable green run and the packaged control.
 - [ ] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
+  - Status 2026-12-24: the packaged case for Enter and Escape exists (527f46ee). It is green in the Windows Sandbox, app copy of 1d5cdbef, with test corrections that are not merged. Open: the merge of these corrections, and T035.
 - [ ] T037 Check the T035 record against constitution VI. Record "OBSERVATION T037: IME record meets VI" in research.md R7, or name the missing part and stop. Depends on T035.
   - Open 2026-12-11: needs the T035 record.
   - Status (2026-12-20): the T035 IME record moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9.
+  - Status 2026-12-24: the T035 record has no stable run yet. This task waits for T035.
 - [x] T038 Budget gate: check that research.md holds the T005 approval and that plan.md "Budgets" and spec.md SC-005 hold the fixed values. When any is missing, stop and report; no measurement runs.
   - Open 2026-12-11: needs the T005 budget decision. Update 2026-12-11 (late batch): T005 is done; research.md "Approvals", plan.md "Budgets", and spec.md SC-005 hold the approval. The gate check itself has not run.
   - Status (2026-12-20): the gate check did not run. Target: 0.1.9 (user decision 2026-12-20).

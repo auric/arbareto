@@ -261,7 +261,7 @@ This feature changes these texts for builds that include it. Each earlier rule g
 #### WSL repositories
 
 - **FR-040**: Every option and comparison MUST work in a WSL repository through the distro's Git, with the same results as on Windows.
-  - Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/diff-options-wsl.test.ts` does not exist (T033, T036). Target 0.1.9 (user decision 2026-12-20).
+  - Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/diff-options-wsl.test.ts` does not exist (T033, T036). Target 0.1.9 (user decision 2026-12-20). Update 2026-12-24: the file exists (262164e5). It has no WSL run.
 
 #### Responsiveness
 

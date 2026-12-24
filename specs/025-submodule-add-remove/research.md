@@ -91,7 +91,7 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Only a folder that the Add review recorded absent qualifies, and only when the Add run ended without `added`. The service records the full state at the end of the failed Add, and the review and the run compare it. A difference refuses `STALE_SELECTION`. Reason: a safety review showed with real Git that a user can finish the submodule and commit in it after the failed Add. Amended (2026-12-22, T017, T020).
 - Change time (2026-12-22): on Ubuntu-26.04, `lstat` through the WSL share gives the Linux `ctime` of `/usr/bin/perl` and `/usr/bin/git` with a step of 100 ns, and not their write time. So one read serves Windows and WSL.
 - Windows: `recycle`. WSL: `permanent` through `src/git-service/wsl-files.ts`, as 005 FR-029 does.
-- Status (2026-12-22): the shell part (T010, T011) and the service handler (T017, T020) are built. The real Recycle Bin (T040) and a real WSL distro (T038) have no run.
+- Status (2026-12-22): the shell part (T010, T011) and the service handler (T017, T020) are built. The real Recycle Bin (T040) and a real WSL distro (T038) have no run. Update 2026-12-24: T038 is green in a WSL distro (bc1c46e8). The real Recycle Bin case has a first green run (T040).
 
 ## R9. Contract gaps
 
@@ -111,7 +111,7 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 025 parts (693e335e, 69a5bfec, dd521282, 4e0ef070, bc5f0c3e, 6e9056df, 9bc6a0ab, abe73c68, 38a00490, merge 2d79594a, 7b208a7d, dd25b103, e0bb7500). Static review, no runs. Skills: `ponytail-review`, `web-design-guidelines`. Destructive-operation scrutiny of Remove.
 - Not read: the `SubmodulesGroup.tsx` row-menu gating, `src/frontend/submodules/texts.ts`, `AddSubmodulePanel.tsx` lines 60 to 111, the workbench mutation lock (FR-003 busy), and `reconcile`. Remove leftovers (FR-019) is not built, so the review did not count it. So tasks.md T045 stays open.
 - Verdict: ship (already shipped). 025 counts: must-fix 0, should-fix 0, nit 4, suspicions 1 (not verified). No heuristic found.
-- Nits 4 to 7 are tasks.md T050. Suspicion S1 (a WSL path that starts with `:(`) is T051.
+- Nits 4 to 7 are tasks.md T050. Suspicion S1 (a WSL path that starts with `:(`) is T051. Closed 2026-12-24: the path never reaches Git (T051).
 - Verify-fixed, early review 2026-12-10 (must-fix 2, should-fix 9, nit 3): M1, M2, S3, S5, S6, S7, S9, S11, N12, N13, and N14 are fixed. S4 is resolved by the R1 probe; `http.*` is not probed. S8 holds in the shipped code (`READ_OPTIONS` carries `--literal-pathspecs`). S10 is mitigated: the renderer never offers Remove leftovers. The lean `confirmPrograms` copy is not fixed (T050 nit 5).
 - Report in local scratch review-0118/024-025.md.
 

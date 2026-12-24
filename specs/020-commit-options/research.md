@@ -146,7 +146,7 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
 
 ## Post-release records (2026-12-20)
 
-- 2026-12-20, SC-002 and SC-008 not verified in 0.1.8: User Stories 1, 2, 3, 5, and 6 shipped in 0.1.8 (merge b422a725), but `tests/windows/commit-options-perf.test.ts` and `tests/wsl/commit-options-wsl.test.ts` do not exist. B1 to B3 were never measured, and the T011 WSL probes did not run. No waiver exists for 020; the 0.1.8 release record lists perf waivers only for 001, 008, 010, and 012 to 015. T011, T039, and T041 have Target 0.1.9 (user decision 2026-12-20).
+- 2026-12-20, SC-002 and SC-008 not verified in 0.1.8: User Stories 1, 2, 3, 5, and 6 shipped in 0.1.8 (merge b422a725), but `tests/windows/commit-options-perf.test.ts` and `tests/wsl/commit-options-wsl.test.ts` do not exist. B1 to B3 were never measured, and the T011 WSL probes did not run. No waiver exists for 020; the 0.1.8 release record lists perf waivers only for 001, 008, 010, and 012 to 015. T011, T039, and T041 have Target 0.1.9 (user decision 2026-12-20). Update 2026-12-24: both files exist. The WSL file is green (T039), and the perf file has no run against an app (T041).
 - 2026-12-20, `readFixupTarget` in 0.1.8: commit 5bcc7ef1 registered `readFixupTarget` in the shell and the bridge, and 0.1.8 ships it with no renderer caller. The tasks.md header had moved it to 0.1.9; the correction note records this.
 - 2026-12-20, post-release review (orchestrator default 2026-12-20). Report in local scratch review-0118/016-019-020.md.
   - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 020 files (merge b422a725; ccce6030, 5bcc7ef1, 44dd4b97). Static review, no runs.

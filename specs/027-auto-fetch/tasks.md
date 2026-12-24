@@ -82,10 +82,11 @@ description: "Task list for the Auto-fetch feature"
   - Open 2026-12-11: queue run r1 green (62 pass, 0 fail). T011 is open (Rust schema check).
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: T011. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: the T011 cases are green, and the T011 control is red. `bun run export:schemas --check` is green.
-- [ ] T013 Verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`. Control mutation: remove `SSH_ASKPASS_REQUIRE` from the `background` policy; `test:contracts` turns red. Depends on T012.
+- [x] T013 Verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`. Control mutation: remove `SSH_ASKPASS_REQUIRE` from the `background` policy; `test:contracts` turns red. Depends on T012.
   - Open 2026-12-11: control c3 (remove `SSH_ASKPASS_REQUIRE` from the `background` policy) red in queue run r1. The queue did not run `typecheck`, `export:schemas --check`, or the full `test:contracts`.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: the pre-flight ran `typecheck` and `export:schemas --check` (exit 0), and `test:all` ran `tests/contracts`. Control c3 ran red only in queue run r1. Amended 2026-12-24: T012 is ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). One run of `typecheck` and `export:schemas --check` closes this task.
+  - Done 2026-12-24: `typecheck` and `export:schemas --check` are green on the code of ccb7fefa (merge a269d78d).
 
 ## Phase 4: User Story 1 — Turn on background fetch (P1)
 

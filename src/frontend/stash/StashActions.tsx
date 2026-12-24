@@ -161,7 +161,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
   async function reviewLatest(payload: Payload, apply: (response: BridgeResponse) => void): Promise<boolean> {
     if (target() === null) return false;
     const mine = ++seq.current;
-    const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust, () => mine === seq.current);
     if (response === null || mine !== seq.current || target() === null) return false;
     apply(response);
     return true;
@@ -272,7 +272,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     const send = async (onProgress: OnProgress) => {
       const first = await runWith(token, onProgress);
       if (!fallbackOf(first) || !open()) return first;
-      const again = await reviewHere(target, (now) => bridge.reviewWorkbench(now, { action: "stash-branch", stash: entry.oid, name: null }), WORKBENCH_TRUST["stash-branch"], askTrust);
+      const again = await reviewHere(target, (now) => bridge.reviewWorkbench(now, { action: "stash-branch", stash: entry.oid, name: null }), WORKBENCH_TRUST["stash-branch"], askTrust, open);
       if (again === null) return first;
       const reviewed = reviewedOf(again);
       // A sentence that the popover did not show needs another confirm.

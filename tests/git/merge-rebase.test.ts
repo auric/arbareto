@@ -680,6 +680,30 @@ describeGit("merge and rebase (T023)", () => {
     });
   }, TIMEOUT_MS);
 
+  // Control mutation: drop the `expectBranch` compare of `observeMergeRebase`, and this case turns red.
+  caseTest(TASK, "contract Δ3 expectBranch: another branch or a detached HEAD at the same commit gives STALE_REVIEW and no token", SHELL, async () => {
+    const h = hostFor("t023-expect-branch");
+    const [f] = pair("merge-diverged", "expect-branch");
+    const head = revParse(h, f.repo, "HEAD");
+    const ref = "refs/heads/topic";
+    await withSync("t023-expect-branch", async (service) => {
+      const r = await register(service, f.repo);
+      for (const [at, args, expected] of [
+        ["the expected branch", [], SUCCEEDED],
+        ["another branch", ["checkout", "-q", "-b", "twin"], { state: "failed", code: "STALE_REVIEW" }],
+        ["a detached HEAD", ["checkout", "-q", "--detach"], { state: "failed", code: "STALE_REVIEW" }],
+      ] as const) {
+        if (args.length > 0) gitRun(h, f.repo, [...args]);
+        expect(revParse(h, f.repo, "HEAD")).toBe(head);
+        for (const payload of [MERGE(ref), REBASE(ref)]) {
+          const response = await reviewWb(service, r, { ...payload, expectBranch: "refs/heads/main" });
+          expect({ at, action: payload.action, ...outcome(response), token: typeof response.result?.workbenchToken }).toEqual({ at, action: payload.action, ...expected, token: expected === SUCCEEDED ? "string" : "undefined" });
+        }
+      }
+      expect(integrations(service)).toEqual([]);
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "data-model §2: a source ref that moved after the review gives STALE_REVIEW, and no process starts", SHELL, async () => {
     const h = hostFor("t023-stale");
     const [f] = pair("merge-diverged", "stale");

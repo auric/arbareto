@@ -136,6 +136,17 @@ async function select(api: Api, label: string) {
 }
 
 describe("useStashActions (review findings 2 to 5 and 8)", () => {
+  for (const closed of [false, true])
+    test(`Apply: a trust refusal ${closed ? "after Cancel asks nothing" : "asks once"}`, async () => {
+      const asked: string[] = [];
+      const a = actions({ askTrust: async (action) => (asked.push(action), false) });
+      await render(<a.Harness repositoryId="A" />);
+      await select(a.state.api!, "Apply");
+      if (closed) await click(buttonNamed("Cancel"));
+      await answer(a.reviews[0], { requestId: "r", state: "rejected", code: "TRUST_REQUIRED" });
+      expect(asked).toEqual(closed ? [] : ["stash"]);
+    });
+
   test("finding 2: the Drop dialog and the outcome read the reviewed plan, not the cached list", async () => {
     const a = actions();
     await render(<a.Harness repositoryId="A" />);

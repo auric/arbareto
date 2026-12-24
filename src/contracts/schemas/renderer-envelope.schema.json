@@ -2133,6 +2133,10 @@
                     "rebase",
                     "merge"
                   ]
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -2154,6 +2158,10 @@
                     "rebase",
                     "merge"
                   ]
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -2193,6 +2201,10 @@
                   ],
                   "additionalProperties": false,
                   "title": "PushDestinationChoice"
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -2207,6 +2219,10 @@
                 "action": {
                   "type": "string",
                   "const": "force-push"
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -3244,6 +3260,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -3273,6 +3293,10 @@
                 },
                 "autosquash": {
                   "type": "boolean"
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [

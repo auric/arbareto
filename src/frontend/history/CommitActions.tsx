@@ -134,13 +134,10 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   const current = head === null || head.state === "detached" ? null : branchName(head.target);
   const listOf = (anchor: Element | null) => (anchor?.closest<HTMLElement>('[role="listbox"]') ?? null) as HTMLElement | null;
 
-  async function review(payload: Payload): Promise<BridgeResponse | null> {
-    return reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust);
-  }
   /** Reviews `payload` and applies the newest response only. */
   async function reviewLatest(payload: Payload, apply: (response: BridgeResponse) => void) {
     const mine = ++seq.current;
-    const response = await review(payload);
+    const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust, () => mine === seq.current);
     if (response !== null && mine === seq.current) apply(response);
   }
   const close = () => {

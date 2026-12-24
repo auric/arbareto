@@ -11,6 +11,7 @@ import { codeText, unknownFormText } from "../app/RepositoryStates";
 import { asks, ReplaceConfirm, type Replaces } from "../branches/ReplaceConfirm";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { DockedPanel } from "../components/docked-panel";
+import { branchName } from "../history/HistoryView";
 import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
@@ -29,8 +30,8 @@ type Review = { response: BridgeResponse | null; token: string | null; plan: Mer
 
 export type IntegratePanelProps = {
   request: IntegrateRequest;
-  /** The short name of the current branch. */
-  current: string;
+  /** The full ref of the current branch. */
+  branch: string;
   bridge: Pick<ReturnType<typeof createBridge>, "reviewWorkbench" | "runWorkbench">;
   target: { repositoryId: string; repositoryGeneration: number } | null;
   /** The repository that is open now. */
@@ -109,9 +110,10 @@ function useReview({ bridge, target, liveTarget, askTrust }: IntegratePanelProps
     const mine = ++seq.current;
     const payload = JSON.parse(key) as Parameters<IntegratePanelProps["bridge"]["reviewWorkbench"]>[1];
     const open = () => live.current() ?? { repositoryId, repositoryGeneration: generation };
-    void reviewHere(open, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], ask.current).then((response) => {
+    void reviewHere(open, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], ask.current, () => mine === seq.current).then((response) => {
       if (response !== null && mine === seq.current) setReview({ key, value: reviewOf(response) });
     });
+    return () => void seq.current++;
   }, [bridge, repositoryId, generation, key, setReview]);
 }
 
@@ -141,7 +143,8 @@ function stopOutcome(response: BridgeResponse | null): Pick<StatusOperation, "ou
 
 /** The docked Merge or Rebase panel. A stop with conflicts closes it, and the 003 conflict row takes over (FR-023, FR-027). */
 export function IntegratePanel(props: IntegratePanelProps) {
-  const { request, current, bridge, target, blockedReason, operationRunning, onOperation, onEnded, opener, onClose } = props;
+  const { request, branch, bridge, target, blockedReason, operationRunning, onOperation, onEnded, opener, onClose } = props;
+  const current = branchName(branch);
   const merge = request.action === "merge";
   const action = merge ? "Merge" : "Rebase";
   // Merge options.
@@ -176,8 +179,8 @@ export function IntegratePanel(props: IntegratePanelProps) {
   const preview = mergePlan?.preview ?? null;
   const text = message ?? preview;
   const payload = merge
-    ? { action: "merge" as const, ref: request.ref, result, noFastForward: !squash && (noFf || locked), noCommit: !squash && noCommit, message: null }
-    : { action: "rebase" as const, ref: request.ref, autostash: effectiveAutostash, autosquash };
+    ? { action: "merge" as const, ref: request.ref, result, noFastForward: !squash && (noFf || locked), noCommit: !squash && noCommit, message: null, expectBranch: branch }
+    : { action: "rebase" as const, ref: request.ref, autostash: effectiveAutostash, autosquash, expectBranch: branch };
   const key = JSON.stringify(payload);
   useReview(props, key, setReview);
   const shownForm = useShownForm(JSON.stringify([key, message]));

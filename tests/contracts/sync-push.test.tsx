@@ -95,16 +95,30 @@ describe("push flow (FR-014 to FR-016)", () => {
     const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
     const double = await mountWorkbench(workbench, world);
     await click(button("Push"));
-    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push" });
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", expectBranch: "refs/heads/feature/x" });
     await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
     expect(panel()).not.toBeNull();
     expect(double.count("sync")).toBe(0);
     await click(button("Push", panel()!));
-    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", destination: { remote: "origin", branch: "feature/x", setUpstream: true } });
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", destination: { remote: "origin", branch: "feature/x", setUpstream: true }, expectBranch: "refs/heads/feature/x" });
     const destination = { remote: "origin", ref: "refs/heads/feature/x", trackingRef: null, url: "u", setUpstream: true, source: "panel" };
     await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin"], destination }, syncReviewToken: fixtureId(0x101) }));
     expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: fixtureId(0x101), start: true });
     expect(panel()).toBeNull();
+  });
+
+  // Control: drop `expectBranch` in `sendReview` of `useSync`, and this case turns red.
+  test("a branch switch outside Arbareto while the panel is open: the refusal shows the stale text, and no push runs", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    await click(button("Push"));
+    await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+    await click(button("Push", panel()!));
+    const review = double.pending("reviewSync")!;
+    expect((review.args[1] as { expectBranch?: string }).expectBranch).toBe("refs/heads/feature/x");
+    await answer(review, { requestId: fixtureId(0x532), state: "failed", code: "STALE_REVIEW" });
+    expect(double.count("sync")).toBe(0);
+    expect(text(document.querySelector("footer")!)).toContain("The repository changed before the action started. Arbareto changed nothing.");
   });
 
   test("focus moves into the panel when it opens, and back to the opener when it closes", async () => {
@@ -366,7 +380,7 @@ describe("a push that ends after another repository opened", () => {
     await click(button("Push options"));
     await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => text(i).startsWith("Force push with lease"))!);
     const review = double.pending("reviewSync")!;
-    expect(review.args[1]).toEqual({ action: "force-push" });
+    expect(review.args[1]).toEqual({ action: "force-push", expectBranch: "refs/heads/main" });
     await openOther(double, fixtureId(77), "b".repeat(64));
     await answer(review, succeeded({ action: "force-push", plan: { remotes: ["origin"], destination: DESTINATION, lease: { trackingRef: "refs/remotes/origin/main", expect: oid(9), count: 1, commits: [{ objectId: oid(9), subject: "Sample" }] } }, syncReviewToken: fixtureId(0x103) }));
     expect(document.querySelector('[role="dialog"], [role="alertdialog"]') === null).toBe(true);

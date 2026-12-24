@@ -400,7 +400,7 @@ describe("Commit and push (FR-038)", () => {
     await answer(double.pending("readTrust"), ok(REPORT));
     await answer(double.pending("reviewCommit"), ok(commitReviewed(fixtureId(0x106))));
     await answer(double.pending("commit"), ok({ commitOid: oid(7) }));
-    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push" });
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", expectBranch: "refs/heads/main" });
     const destination = { remote: "origin", ref: "refs/heads/main", trackingRef: "refs/remotes/origin/main", url: "u", setUpstream: false, source: "push-default-branch" };
     await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin"], destination }, syncReviewToken: fixtureId(0x101) }));
     await answer(double.pending("sync"), {

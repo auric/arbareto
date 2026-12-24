@@ -651,6 +651,18 @@ describe("the ask of the worktree actions (FR-069, plan D12 \"Ask\", O-20)", () 
     expect(double.calls.filter((c) => c.operation === "runWorkbench").map((c) => c.args[1])).toEqual([{ workbenchToken: TOKEN, start: true }]);
   });
 
+  test("a trust refusal of the Remove review after Cancel asks nothing", async () => {
+    const world = askWorld([]);
+    world.answers.reviewWorkbench = undefined;
+    const double = await mountWorkbench(workbench, world);
+    await rowMenu("repo-hotfix");
+    await click(menuItem("Remove worktree…")!);
+    const call = double.pending("reviewWorkbench")!;
+    await click(button("Cancel", dialog()!));
+    await answer(call, refused("TRUST_REQUIRED"));
+    expect(approvals(double)).toEqual([]);
+  });
+
   test("a repeated Remove refusal after the approval keeps the text that names this repository and the target worktree", async () => {
     const double = await mountWorkbench(workbench, askWorld([refused("TRUST_REQUIRED"), refused("TRUST_REQUIRED")]));
     await rowMenu("repo-hotfix");

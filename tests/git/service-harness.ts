@@ -9,10 +9,12 @@ import { chmodSync, closeSync, existsSync, lstatSync, mkdtempSync, openSync, rea
 import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import type { Handshake, MutationStarted, TrustAction, TrustDetails } from "../../src/contracts/channel";
 import {
   DictionaryRunResult,
   ListDictionariesResult,
+  PuttyRefused,
   ReadBlameResult,
   ReadBranchesResult,
   ReadCommitChangesResult,
@@ -29,6 +31,7 @@ import {
   ReviewCommitResult,
   ReviewWorkbenchResult,
   RunWorkbenchResult,
+  SyncResult,
 } from "../../src/contracts/envelope";
 import { GIT_PROCESS_DEADLINE_MS, PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
 import { caseLimit, RESPONSE_WAIT_MS } from "../case-limit";
@@ -711,6 +714,8 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   readBisect: ReadBisectResult,
   // Feature 023 contract Δ3 (T014).
   readRebaseRange: ReadRebaseRangeResult,
+  // Feature 003 contract Δ3: a `sync` that refuses before Git starts gives the PuTTY facts or the count of unmerged paths.
+  sync: z.union([SyncResult, PuttyRefused, z.strictObject({ unmerged: z.int().min(1) })]),
   // Feature 026 contract Δ1, Δ2.
   searchFiles: SearchFilesResult,
   readWorkingFile: ReadWorkingFileResult,

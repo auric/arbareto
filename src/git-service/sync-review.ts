@@ -22,7 +22,7 @@ import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { ignoredPlan, inTheWayCheck, mergeCheck, NONE_IGNORED, replacedCheck, type Ignored } from "./in-the-way";
 import { isMissing, latin1 } from "./read-steps";
-import { markerPlan, planFor, readBounded, type PlanMeta } from "./rebase-state";
+import { markerPlan, planFor, readBounded, stopKind, type PlanMeta, type StopKind } from "./rebase-state";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
 import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
@@ -101,6 +101,8 @@ export interface SyncBinding {
   todo?: string | null;
   // Feature 023 plan.md D9: the plan of an own rebase. The run uses the `rebase` policy with its ID. D8 decides with its branch and old tip.
   plan?: { id: string } & PlanMeta;
+  // Feature 023 T026, `continue` and `skip` of a rebase: the plan.md D8 stop kind. Null: `amend` or `done` is unreadable.
+  stop?: StopKind | null;
   // `pull` and `integrate`: the last value of each `MODE_KEYS` key. A key without an entry is absent.
   modeConfig?: Record<string, string | null>;
   // Feature 011 data-model §2, combined delete: the local branch facts. `worktrees` is the digest of the worktree listing.
@@ -133,7 +135,7 @@ export type Observation =
   | Stop
   | Failure;
 
-export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "discards" | "ignoredReplaced" | "ignoredDigest" | "laterUnchecked" | "quit" | "files" | "todo" | "plan" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
+export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "discards" | "ignoredReplaced" | "ignoredDigest" | "laterUnchecked" | "quit" | "files" | "todo" | "plan" | "stop" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
 
 const HEADS = "refs/heads/";
 const LF = 0x0a;
@@ -758,6 +760,12 @@ export async function sequencerMarker(ctx: SyncContext): Promise<Fact<boolean | 
 const STOPPED: readonly OperationState[] = ["merging", "rebasing", "cherry-picking", "reverting"];
 const PICKS: readonly OperationState[] = ["cherry-picking", "reverting"];
 
+async function boundStop(dir: string | null, unmerged: boolean): Promise<Pick<SyncBinding, "stop">> {
+  if (dir === null) return {};
+  const kind = await stopKind(dir, unmerged);
+  return { stop: "value" in kind ? kind.value : null };
+}
+
 // Plan.md D7. The kind comes from the 001 markers. `unknown` (`rebase-apply/applying`, or a marker without a fact) gets no action.
 // Every rebase stop offers Continue and Skip: builtin/rebase.c `init_basic_state` writes `rebase-merge/interactive` for every merge-backend rebase, so that file decides nothing.
 async function observeConflictAction(ctx: SyncContext, action: "abort" | "continue" | "skip", quit: boolean, state: OperationState, bound: (b: Bound) => Observation): Promise<Observation> {
@@ -779,9 +787,11 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
   }
   // Feature 023 plan.md D9: an own rebase binds its plan. Without the plan, Continue and Skip refuse, and Abort works.
   let plan: Pick<SyncBinding, "plan"> = {};
+  let rebaseDir: string | null = null;
   if (state === "rebasing") {
     const marker = await gitPathOf(ctx, "rebase-merge/arbareto-plan");
     if (!("value" in marker)) return marker;
+    if (action !== "abort") rebaseDir = dirname(marker.value);
     const own = markerPlan(await readBounded(marker.value, REBASE_STATE_LINE_BYTES));
     // An unreadable marker gives no ownership fact, so Continue and Skip refuse. Abort needs no plan.
     if (!("value" in own) && action !== "abort") return own;
@@ -820,7 +830,7 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     }
     const replaced = await replacedFiles(ctx, null, later);
     if (!("value" in replaced)) return replaced;
-    return bound({ ...none, ...todo, ...plan, index: index.value, ...replaced.value });
+    return bound({ ...none, ...todo, ...plan, ...(await boundStop(rebaseDir, false)), index: index.value, ...replaced.value });
   }
   const hidden = state === "rebasing" ? await hiddenChanges(ctx) : { value: [] };
   if (!("value" in hidden)) return hidden;
@@ -834,7 +844,7 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
   if (!("value" in replaced)) return replaced;
   const lost = [...new Set([...discards.value.paths, ...hidden.value])].sort();
   const guard = { ...read.value, ...(lost.length === 0 ? {} : { discards: lost }), ...replaced.value };
-  return bound({ ...none, ...todo, ...plan, ...guard, ...(skipped === null ? {} : { skippedCommit: skipped.value }) });
+  return bound({ ...none, ...todo, ...plan, ...(await boundStop(rebaseDir, read.value.index.unmerged > 0)), ...guard, ...(skipped === null ? {} : { skippedCommit: skipped.value }) });
 }
 
 // Data-model §2 `modeConfig`: `decidePull` reads `pull.ff`, `branch.<name>.rebase`, and `pull.rebase`. Git's merge reads `merge.ff`.

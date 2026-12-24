@@ -100,6 +100,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [ ] T016 [P] [US1] Failing timing test: record append at most 0.1 ms at the 95th percentile over 10,000 appends, and heap growth at most 2 MiB for 1,000 typical records (plan.md "Budgets").
   - Open 2026-12-15: the timing test does not exist. `tests/git/command-log.test.ts` has no append timing case and no heap case.
   - Status 2026-12-20: US1 shipped in 0.1.8 without this test. FR-009 and SC-003 are not verified in 0.1.8 (research.md R11). Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/git/command-log-time.test.ts` exists and runs in the serial step. Two controls turn it red: a 0.2 ms wait in `begin()`, and a 4,096-character copy in each record. Open: the measurement on a quiet PC. The PC had other load, so the times of this day do not count.
 
 ### Implementation
 

@@ -649,7 +649,7 @@ function TagPopover({ o, field, fieldRef, finalFocus, onChange, onConfirm, onCan
           value={o.name}
           onChange={(event) => onChange({ ...o, name: event.target.value, error: null })}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && reason === undefined) {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing && reason === undefined) {
               event.preventDefault();
               onConfirm();
             }

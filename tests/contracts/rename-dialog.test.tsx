@@ -131,8 +131,11 @@ describe("Rename / move dialog (board 15)", () => {
     await settle();
     expect(m.canceled).toEqual([]);
     expect(dialog()).not.toBeNull();
+    // The field shows the path that runs, so an edit also waits.
+    expect(field().readOnly).toBe(true);
     await act(async () => resolve("src/main.ts exists already."));
     await settle();
+    expect(field().readOnly).toBe(false);
     await press(field(), "Escape");
     expect(m.canceled.length).toBeGreaterThan(0);
     expect(dialog()).toBeNull();

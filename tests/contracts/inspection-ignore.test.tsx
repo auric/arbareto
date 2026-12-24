@@ -329,6 +329,31 @@ describe("save, close, and keys (FR-042, FR-044, FR-046, plan D15)", () => {
     expect(editor()).toBeNull();
   });
 
+  test("Close and Discard during the save review write nothing", async () => {
+    const { double } = await opened();
+    await click(button("Save", editor()!));
+    const review = double.pending("reviewWorkbench");
+    await click(button("Close", editor()!));
+    await click(button("Discard", dialog()!));
+    expect(editor() === null).toBe(true);
+    await answer(review, saveReviewed);
+    expect(double.count("runWorkbench")).toBe(0);
+  });
+
+  test("Discard that keeps the editor open during the save review writes nothing, and Save is available again", async () => {
+    const { double } = await opened();
+    await click(button("Save", editor()!));
+    const review = double.pending("reviewWorkbench");
+    await openMenubar("Repository");
+    await click(menuItem("Open folder…"));
+    await click(button("Discard", dialog()!));
+    await answer(double.pending("chooseRepository"), { requestId: fixtureId(0x8e4), state: "canceled" });
+    await answer(review, saveReviewed);
+    expect(double.count("runWorkbench")).toBe(0);
+    expect(field().value).toBe("node_modules/");
+    expect(button("Save", editor()!).getAttribute("aria-disabled") ?? "false").toBe("false");
+  });
+
   test("a save review that ends after another repository opened writes nothing and shows nothing there", async () => {
     const { double } = await opened();
     await click(button("Save", editor()!));

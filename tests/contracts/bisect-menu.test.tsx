@@ -8,6 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { describedBy, statusBar } from "./commit-fake";
 import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, popover, radio, refused, reviewed, reviews, rightClick, stashRowWorld } from "./commit-menu-fake";
+import { fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, menuItem, mountWorkbench, press, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
@@ -352,6 +353,25 @@ describe("marks (spec FR-011)", () => {
   });
 });
 
+describe("a repository switch during a bisect review", () => {
+  test("a switch to another repository and back drops the review", async () => {
+    const world = bisectWorld("active", state());
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    world.answers.reviewWorkbench = undefined;
+    await click(menuItem(MARK_GOOD));
+    const review = double.pending("reviewWorkbench")!;
+    const first = double.calls.find((c) => c.operation === "readWorkspace")!.args[0] as { repositoryId: string };
+    for (const repositoryId of [fixtureId(77), first.repositoryId]) {
+      await click([...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === "Repository")!);
+      await click(menuItem("Open folder…"));
+      await answer(double.pending("chooseRepository"), succeeded({ repositoryId, generation: 1, worktreeKey: "b".repeat(64) }));
+    }
+    await answer(review, reviewOf(review.args));
+    expect(runs(double)).toBe(0);
+  });
+});
+
 describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
   test("Stop bisect… opens a modal dialog with the two choices, Return to the start preselected, and Cancel focused", async () => {
     const double = await mountWorkbench(workbench, bisectWorld("active", state()));
@@ -386,6 +406,23 @@ describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
       expect(statusBar()).toContain("Stopping bisect in ");
     });
   }
+
+  test("another choice during the review runs nothing, and the next Stop bisect runs that choice", async () => {
+    const world = bisectWorld("active", state());
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    world.answers.reviewWorkbench = undefined;
+    await click(button("Stop bisect", dialog()!));
+    const review = double.pending("reviewWorkbench")!;
+    world.answers.reviewWorkbench = reviewOf;
+    await click(radio("Stay at the current commit", dialog()!));
+    await answer(review, reviewOf(review.args));
+    expect(runs(double)).toBe(0);
+    await click(button("Stop bisect", dialog()!));
+    expect(reviews(double).at(-1)).toEqual({ action: "bisect-stop", stay: true });
+    expect(runs(double)).toBe(1);
+  });
 
   test("Escape closes the Stop dialog and runs nothing", async () => {
     const double = await mountWorkbench(workbench, bisectWorld("active", state()));

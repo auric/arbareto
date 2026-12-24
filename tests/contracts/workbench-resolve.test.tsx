@@ -286,6 +286,32 @@ describe("Choose ours and Choose theirs (FR-091, FR-092)", () => {
     expect(m.statuses.at(-1)).toBe(`Git wrote the feature/login version to ${PATH}. The file stays conflicted until you select Mark resolved.`);
   });
 
+  const OTHER = { ...conflicted(), entryId: fixtureId(31), path: "src/other.ts", pathBytes: Buffer.from("src/other.ts").toString("base64") } as ChangeEntry;
+  for (const [label, reply] of [["Choose theirs (feature/login)", chosen("theirs")], ["Open in merge tool", tooled()]] as const)
+    test(`${label}: another selection during the review asks nothing and starts nothing`, async () => {
+      const m = await mount();
+      await answerReviews(m.double, chosen("ours"), chosen("theirs"), tooled());
+      await click(button(label));
+      const call = m.double.pending("reviewWorkbench")!;
+      await m.rerender({ entry: OTHER });
+      await answer(call as never, reply);
+      expect(document.querySelector('[role="dialog"]') === null).toBe(true);
+      expect(m.double.of("runWorkbench")).toHaveLength(0);
+    });
+
+  test("an open confirmation and its outcome keep the path of their token when the selection changes", async () => {
+    const m = await mount();
+    await answerReviews(m.double, chosen("ours"), chosen("theirs"), tooled());
+    await click(button("Choose theirs (feature/login)"));
+    await answer(m.double.pending("reviewWorkbench") as never, chosen("theirs"));
+    await m.rerender({ entry: OTHER });
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(text(dialog)).toContain(`Replace ${PATH} with the feature/login version.`);
+    await click(button("Choose theirs", dialog));
+    await answer(m.double.pending("runWorkbench") as never, ran("choose-side", false));
+    expect(m.statuses.at(-1)).toContain(PATH);
+  });
+
   test("a stale binding at the click refuses the action and asks for a refresh", async () => {
     const m = await mount();
     await answerReviews(m.double, chosen("ours"), chosen("theirs"), tooled());

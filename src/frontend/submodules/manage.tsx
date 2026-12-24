@@ -117,14 +117,20 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
     onDock();
     setAdd({ repositoryId, opener, phase: { kind: "idle" }, refusal: null });
   }
+  /** A close during the review drops that review. Another review keeps its number. */
+  function closeAdd() {
+    if (add?.phase.kind === "checking") seq.current++;
+    setAdd(null);
+  }
   async function submitAdd(request: AddRequest) {
     if (busy.current) return;
     // Another repository or worktree can open its own panel during the run.
     const setOwn = (next: (a: NonNullable<typeof add>) => typeof add) => setAdd((a) => (a === null || a.repositoryId !== repositoryId ? a : next(a)));
     setLines([]);
-    setOwn((a) => ({ ...a, phase: { kind: "checking" }, refusal: null }));
+    const checking: AddPhase = { kind: "checking" };
+    setOwn((a) => ({ ...a, phase: checking, refusal: null }));
     const response = await review({ action: "submodule-add", url: request.url, path: request.path, branch: request.branch });
-    if (response === null) return setOwn((a) => ({ ...a, phase: { kind: "idle" } }));
+    if (response === null) return setOwn((a) => (a.phase === checking ? { ...a, phase: { kind: "idle" } } : a));
     const reviewed = reviewedOf(response);
     if (reviewed === null || typeof reviewed.plan.storedRepository !== "string") {
       const reason = isObject(response.result) && typeof response.result.reason === "string" ? (response.result.reason as SubmoduleManageReason) : null;
@@ -214,7 +220,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
 
   const addPanel =
     add === null || add.repositoryId !== repositoryId ? null : (
-      <AddSubmodulePanel phase={add.phase} refusal={add.refusal} blockedReason={blockedReason} running={running && add.phase.kind === "idle"} opener={add.opener} onSubmit={(r) => void submitAdd(r)} onStop={onCancel} onClose={() => setAdd(null)} />
+      <AddSubmodulePanel phase={add.phase} refusal={add.refusal} blockedReason={blockedReason} running={running && add.phase.kind === "idle"} opener={add.opener} onSubmit={(r) => void submitAdd(r)} onStop={onCancel} onClose={closeAdd} />
     );
   const overlays =
     overlay === null ? null : overlay.kind === "leftovers" ? (
@@ -231,7 +237,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
     overlays,
     lines: lines.map((line) => (line.leftovers === undefined ? line : { ...line, action: { label: S.leftoversMenu, reason: running ? RUNNING_REASON : blockedReason, onRun: () => void startLeftovers(line.leftovers!) } })),
     startAdd,
-    closeAdd: () => setAdd(null),
+    closeAdd,
     startRemove: (row: ManageRow) => void startRemove(row),
     startInit: (row: ManageRow) => void startInit(row),
     startSync: (path: string | null, row: ManageRow | null = null) => void startSync(path, row),

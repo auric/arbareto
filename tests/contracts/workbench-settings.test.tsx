@@ -1054,6 +1054,12 @@ describe("app settings (FR-066, FR-068, O-7)", () => {
     expect(text(content())).toContain("Default clone folder");
   });
 
+  test("Escape during an IME composition keeps the view open", async () => {
+    const r = await render();
+    await press(section("pageList").querySelector('input[aria-label="Find a setting"]')!, "Escape", { isComposing: true });
+    expect(r.closed()).toBe(0);
+  });
+
   test("Close and Escape return without a write when no change waits", async () => {
     const r = await render();
     await click(button("Close settings"));

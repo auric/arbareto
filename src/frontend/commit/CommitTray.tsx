@@ -942,6 +942,8 @@ function AuthorField({
         className="h-(--h-button) rounded-sm border border-control-border bg-surface px-2"
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
+          // During an IME composition every key goes to the IME.
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter") {
             event.preventDefault();
             onApply();

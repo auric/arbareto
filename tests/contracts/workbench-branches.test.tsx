@@ -1445,6 +1445,29 @@ describe("017 branch panels (T029, T033)", () => {
     expect(text(panel)).toContain("No branch is merged into origin/main.");
   });
 
+  // T052, plan D9. Control: drop `askTrust` from the panel props in BranchActions.tsx.
+  test("the open review of the Merged branches panel that needs trust asks with the branch action, then reviews once more after the approval", async () => {
+    let approved = false;
+    const world = branchWorld((p) => (approved ? answers(p) : { requestId: fixtureId(0x7c2), state: "failed", code: "TRUST_REQUIRED", result: { trustGate: "repository" } }));
+    const none = { names: [], more: 0 };
+    const report = () => ({ generation: 1, state: approved ? "approved" : "untrusted", persistence: "stored", ...(approved ? { trustId: fixtureId(0x601) } : {}), approvalRequired: { reads: false, commit: false, sync: false, workbench: true, mergetool: false }, entries: [], hooks: [], programs: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none } });
+    world.answers.readTrust = () => succeeded(report());
+    world.answers.approveTrust = () => {
+      approved = true;
+      return succeeded({ trustId: fixtureId(0x601), persistence: "stored", saveFailed: false });
+    };
+    const double = await mountWorkbench(workbench, world);
+    await contextMenu(await sidebarRow("origin/main"));
+    await click(openMenuItems().find((i) => itemLabel(i) === "Delete branches merged into origin/main…")!);
+    // The ask chain spans several bridge answers. The assertions after the bounded wait decide.
+    for (let i = 0; i < 100 && double.calls.filter((c) => c.operation === "reviewWorkbench" && c.done).length < 2; i++) await settle();
+    await settle();
+    expect(double.calls.filter((c) => c.operation === "approveTrust").map((c) => c.args)).toEqual([[{ repositoryId: fixtureId(1) }, { action: "branch" }]]);
+    const payload = { action: "delete-merged-branches", target: "refs/remotes/origin/main" };
+    expect(reviews(double)).toEqual([payload, payload]);
+    expect(text(section("merged-panel")!)).toContain("No branch is merged into origin/main.");
+  });
+
   // Feature 001 contract §9: REPOSITORY_CHANGED sends one new request with the current generation.
   test("an open review that gets REPOSITORY_CHANGED during a workspace read sends one new review with the generation of that read", async () => {
     let refused = 0;

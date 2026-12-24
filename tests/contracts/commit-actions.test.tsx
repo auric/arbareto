@@ -126,6 +126,17 @@ describe("Create tag (FR-030 to FR-034, plan D3)", () => {
     expect(unavailable(t.create())).toBe(false);
   });
 
+  test("during an IME composition in Tag name, Enter creates nothing and Escape keeps the popover open", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    const t = await openTag(double);
+    await type(t.name, "v1.0");
+    const before = double.calls.length;
+    await pressKey(t.name, "Enter", { isComposing: true });
+    await pressKey(t.name, "Escape", { isComposing: true });
+    expect(double.calls.length).toBe(before);
+    expect(t.name.isConnected).toBe(true);
+  });
+
   test("the signing facts of the open review: Annotated tag shows the signing line, Lightweight tag shows tag-signing and blocks Create tag; a kind switch starts no review", async () => {
     const double = await mountWorkbench(workbench, menuWorld());
     const t = await openTag(double, { light: true, annotated: true });

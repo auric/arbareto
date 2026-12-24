@@ -246,6 +246,16 @@ describe("recent list", () => {
     expect(document.activeElement).toBe(trigger(view.host));
   });
 
+  test("during an IME composition, Escape keeps the list open and Enter opens nothing", async () => {
+    const view = await openWith();
+    await key(filter()!, "Escape", { isComposing: true });
+    await settle();
+    expect(filter()).not.toBeNull();
+    await key(filter()!, "Enter", { isComposing: true });
+    expect(view.folders).toEqual([]);
+    expect(filter()).not.toBeNull();
+  });
+
   test("Tab closes the list", async () => {
     const view = await openWith();
     await key(filter()!, "Tab");

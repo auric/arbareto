@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8. The open parts are in 0.1.9 (tasks.md) (status updated 2026-12-24)
 
 **Input**: User decision (2026-12-10): add an opt-in background fetch, as Git Extensions offers. It is off by default. It never asks for a password, a passphrase, or a host key in the background. A failed background fetch shows a quiet status line only. This amends 003 FR-041. Feature 018 moved auto-fetch out of its scope (018 spec Clarifications Q1 and research R9, branch `018-tools-integration`, commit f3163d0f) because of three hard parts: trust, sign-in windows, and serialization. This feature solves each part.
 

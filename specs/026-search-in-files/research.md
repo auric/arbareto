@@ -137,5 +137,11 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 - So the R9 gap "the 001 session log path for `stderrText`" is closed. tasks.md T041 stays open for the regenerated schemas.
 - Git tracing (user decision 2026-12-20): the `search` environment policy keeps the user's `GIT_TRACE` and trace2 settings. With `GIT_TRACE=<file>` or `trace2.eventTarget` set, Git writes the grep argv with the search text to that file. The user accepts this. Arbareto keeps the user's trace settings (spec.md FR-028 note). No task.
 - T047 fix text (user decision 2026-12-20): the command log shows the search text as "(search text)". A search line reads `git grep … -e (search text)` (plan.md D7).
+- T023 control runs (2026-12-22, on 43911f83, local scratch controls-results-2.md). Each control is red:
+  - No `-I`, no `--no-color`, or no `--no-recurse-submodules`: `grep-args.test.ts`, "each scope and mode gives...".
+  - Name split at `:`: `grep-parser.test.ts`, "paths with ':', LF, a leading '-'".
+  - No `\E` refusal: `search-view.test.tsx`, "a backslash followed by E in fixed mode".
+  - No trust gate: `grep-args.test.ts`, "untrusted core.fsmonitor".
+  - No `changed` compare: `working-file.test.ts`, "same, changed, beyond, a shortened line".
 - 026 counts: must-fix 0, should-fix 0, nit 0, suspicions 1 (Git tracing, accepted by the user).
 - Report in local scratch review-0118/followup-D.md.

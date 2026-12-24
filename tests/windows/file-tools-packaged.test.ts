@@ -18,7 +18,7 @@ import { processCreationTime, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
 import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { waitEnded, type Member } from "./merge-tool-fixture";
 import { close, closeWindow, ControlType, find, findWindow, invoke, MAX_CALL_MS, MAX_WAIT_MS, readValue, replaceText, setValue, showContextMenu, type Element } from "./uia";
 
@@ -402,7 +402,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${T068}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);

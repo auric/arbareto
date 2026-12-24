@@ -420,7 +420,8 @@ export function findWindow(processId: number, name: string, timeoutMs: number): 
 }
 
 // The title and the texts of each top-level window, each cut to 200 characters. A failed read gives its error, so the timeout keeps its other facts.
-function windowFacts(processId: number): string {
+/** The title and the first texts of each window of the process, for a log line. */
+export function windowFacts(processId: number): string {
   try {
     return JSON.stringify(
       mapWindows(processId, (window) => {

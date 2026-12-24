@@ -11,7 +11,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { entry, menuItem, menuItems, statusBar } from "./commit-fake";
 import { stubLayout } from "./history-fake";
-import { answer, click, createWorld, mountWorkbench, settle, succeeded, text, unmountAll } from "./sync-fake";
+import { answer, click, createWorld, mountWorkbench, settle, succeeded, text, unmountAll, warmWorkbench } from "./sync-fake";
 
 // Feature 018 T028 and T030. Spec FR-010 to FR-016. Plan D5, "Visible texts", boards B2, B3, and B5.
 
@@ -24,6 +24,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre data-slot="patch-double">{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));

@@ -450,12 +450,14 @@ export async function observeChange(ctx: ObserveContext, p: ChangePayload): Prom
       .filter((e) => e.value === target && !inLocalFile(s, e))
       .map((e) => e.scope);
   }
+  // transport.c `transport_get`: `remote.<name>.vcs` names the helper for every URL of the remote. remote.c `handle_config`: the last value counts.
+  const vcs = entriesOf(s, target).findLast((e) => variableOf(e) === "vcs")?.value;
   const bound: ChangeBound = { names: s.names, config: configToken(s, target), refs: refsToken(s, target) };
   const plan = {
     kind: c.kind,
     remote: target,
     ...(c.kind === "rename" ? { name: c.name } : {}),
-    ...("url" in c ? { url: shownUrl(c.url) } : {}),
+    ...("url" in c ? { url: vcs ? { ...shownUrl(c.url), text: "", helper: redactUrlUserInfo(vcs) } : shownUrl(c.url) } : {}),
     trackingCount: c.kind === "add" ? 0 : trackingOf(s, target).length,
     ...facts,
   };

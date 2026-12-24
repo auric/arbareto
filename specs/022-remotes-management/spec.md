@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8; open verification tasks in tasks.md (status updated 2026-12-24)
 
 **Input**: User description (2026-12-10, Git Extensions parity): a Remotes manager. List the remotes with their fetch and push URLs. Add a remote, rename it, and remove it. Change the URL and the push URL. Set the default push remote (`remote.pushDefault`). Prune stale remote-tracking branches of one remote, with a preview. Show URLs without credentials. Treat add and URL changes as trust-sensitive. Extend features 003, 004, and 011.
 
@@ -131,7 +131,7 @@ A developer in a fork workflow fetches from `upstream` and pushes to `origin`. T
 
 1. **Given** no default push remote. **When** I select "Use as default push remote" on `origin`. **Then** Git writes `remote.pushDefault=origin` into the repository configuration.
 2. **Given** a default push remote. **When** I select "Stop using as default push remote". **Then** Git removes the key from the repository configuration.
-3. **Given** `remote.pushDefault` with several values in the repository configuration. **When** I open Remotes. **Then** the action is unavailable and lists the values with the reason.
+3. **Given** `remote.pushDefault` with several values in the repository configuration. **When** I open Remotes. **Then** the action is unavailable and lists the values with the reason. Proposed amendment (2026-12-24, waits for the user's approval, tasks.md T048): the page shows the reason only. It does not list the values (FR-023).
 
 ---
 
@@ -172,7 +172,7 @@ A developer sees many remote-tracking branches whose remote branches were delete
 
 Include the Remotes page with the list, Add remote, Change URL, Set and Clear push URL, Rename, Remove, the default push remote, and Prune of one remote. Include "Manage remotes…" and the remote row actions in the References sidebar. Include the display of the 003 PuTTY key file on each row.
 
-Exclude Fetch and Fetch all remotes (003). Exclude auto-fetch (018). Exclude set and unset upstream of a branch (017). Exclude tag push and tag prune (017). Exclude remote branch delete (011). Exclude edits of fetch refspecs, `remote.<name>.tagOpt`, `remote.<name>.mirror`, `remote.<name>.prune`, `remote.<name>.proxy`, `remote.<name>.vcs`, `remote.<name>.uploadpack`, and `remote.<name>.receivepack`. Exclude `git remote set-head`, `set-branches`, `update`, and `show`. Exclude multi-URL editing (`set-url --add` and `--delete`). Exclude credential storage and the Git command log (018).
+Exclude Fetch and Fetch all remotes (003). Exclude auto-fetch (027). Exclude set and unset upstream of a branch (017). Exclude tag push and tag prune (017). Exclude remote branch delete (011). Exclude edits of fetch refspecs, `remote.<name>.tagOpt`, `remote.<name>.mirror`, `remote.<name>.prune`, `remote.<name>.proxy`, `remote.<name>.vcs`, `remote.<name>.uploadpack`, and `remote.<name>.receivepack`. Exclude `git remote set-head`, `set-branches`, `update`, and `show`. Exclude multi-URL editing (`set-url --add` and `--delete`). Exclude credential storage and the Git command log (018).
 
 ### Changes to earlier feature requirements
 
@@ -254,7 +254,7 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 - **SC-005**: A Prune whose candidate moved after the check deletes no reference, in 100% of the runs.
 - **SC-006**: Add and Change URL make no network connection. A test with an unreachable URL and no network access passes.
 - **SC-007**: Every action and both confirmations work from the keyboard alone. The packaged UIA run verifies first focus on Cancel for Remove and Prune.
-- **SC-008**: Packaged reference host, warm: the Remotes page shows 20 remotes and 10,000 remote-tracking branches within 200 ms. Add, Change URL, and the default push remote finish within 300 ms. Cold runs have twice the warm budget. Rename and the Prune check are recorded only, because they depend on reference count and network. Budgets approved by the user 2026-12-11. Decision 2026-12-11 (main session, constitution VII): each SC-008 workload also measures input latency, UI stalls, CPU, and process-tree memory. Input latency and UI stalls MUST meet the 001 SC-005 targets. CPU and process-tree memory MUST meet the 001 CPU and memory rows. A cold run gets at most 2 times the warm budget. plan.md "Budgets" lists each value. Decision 2026-12-11 (main session): the idle-memory budget B8 uses fixture M, so its limit is 500 MiB. The Remotes page reads Git configuration only.
+- **SC-008**: Packaged reference host, warm: the Remotes page shows 20 remotes and 10,000 remote-tracking branches within 200 ms. Add, Change URL, and the default push remote finish within 300 ms. Cold runs have twice the warm budget. Rename and the Prune check are recorded only, because they depend on reference count and network. Budgets approved by the user 2026-12-11. Decision 2026-12-11 (main session, constitution VII): each SC-008 workload also measures input latency, UI stalls, CPU, and process-tree memory. Input latency and UI stalls MUST meet the 001 SC-005 targets. CPU and process-tree memory MUST meet the 001 CPU and memory rows. A cold run gets at most 2 times the warm budget. plan.md "Budgets" lists each value. Decision 2026-12-11 (main session): the idle-memory budget B8 uses fixture M, so its limit is 500 MiB. The Remotes page reads Git configuration only. Clarified 2026-12-24 (orchestrator decision): each counted run MUST meet its limit. "Cold" means the first run after a new app start, as in 024 plan.md "Budgets".
 
 ## Assumptions
 

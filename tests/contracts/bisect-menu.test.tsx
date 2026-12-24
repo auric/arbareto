@@ -249,6 +249,32 @@ describe("start confirmation (spec FR-010, plan.md D8)", () => {
     expect(document.activeElement).toBe(historyList());
     expect(runs(double)).toBe(0);
   });
+
+  // Plan.md D4: a start that stops between its two steps leaves a session without a mark. The service gives `failed-with-effects` with the state `waiting-both`.
+  // Control: remove the `outputTail !== ""` check in `bisectDone`; the Cancel case must fail.
+  for (const [label, outputTail, line] of [
+    ["a mark step that fails shows the output line", "error: cannot lock ref\n", "Git stopped. See the output."],
+    ["a Cancel between the steps has no output, so the line names the effects and no output", "", "Start bisect did not complete and left effects: FAILED_WITH_EFFECTS"],
+  ] as const) {
+    test(`a start that leaves a session without a mark shows the bar with Stop: ${label}`, async () => {
+      const world = bisectWorld("none", null);
+      const double = await mountWorkbench(workbench, world);
+      const bar = () => document.querySelector<HTMLElement>('section[aria-label="Bisect"]');
+      await rightClick(option(B));
+      await click(menuItem(START_BAD));
+      await click(button("Start bisect", popover()!));
+      expect(bar()).toBeNull();
+      const waiting = state({ state: "waiting-both", bad: null, good: [], rangeCount: null });
+      world.answers.readWorkspace = () => succeeded({ ...snapshot(world), bisect: "active" });
+      world.answers.readBisect = () => succeeded(waiting);
+      await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "bisect-start", head: world.head, refs: [], bisect: waiting, outputTail } });
+      expect(statusBar()).toContain(line);
+      if (outputTail === "") expect(statusBar()).not.toContain("See the output");
+      else expect(text(document.body)).toContain("error: cannot lock ref");
+      expect(text(bar()!)).toContain("Bisect: mark a bad commit and a good commit.");
+      expect(button("Stop bisect…", bar()!).getAttribute("aria-disabled")).not.toBe("true");
+    });
+  }
 });
 
 describe("marks (spec FR-011)", () => {

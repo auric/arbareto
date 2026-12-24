@@ -26,9 +26,9 @@ import { clampPanes, headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMU
 import { connectPage, freePort, holdIpc, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
 import { copyMr, ensureMr } from "./commit-menu-fixture";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, shellOwnerSkip, START_WAIT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, selectGit, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
-import { close, ControlType, expand, find, findWithin, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
+import { close, ControlType, expand, find, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "../git/file-actions-fixtures.ts", "../git/history-diff-fixtures.ts", "./commit-menu-fixture.ts", "../../src/frontend/layout/profiles.ts"]) printOrigin(helper, import.meta.dir);
 
@@ -275,7 +275,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await use(findWithin(app.pid, "Select Git", ControlType.Button, START_WAIT_MS), invoke);
+    await selectGit(app.pid);
     await uia(app.pid, "Use this Git", undefined, invoke);
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.

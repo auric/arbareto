@@ -101,7 +101,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 - `src/frontend/state/navigation.ts`: a pure reducer for data-model §3, with unit tests.
 - `history-view.ts` `select` gains a `source` value: `step` for Up, Down, Page Up, Page Down, and Home; `back` and `forward` for list moves; `store` for the selections that the store makes (open, Refresh keep or fallback, mode-switch move, kept selection of a switch); `user` for every other selection. Only `step` and `user` call `navigation.select`.
-- Back and Forward call `revealOid` in full mode and `selectOid` in filter mode. A target that is not in the list gives the D3 notice and keeps the selection.
+- Back and Forward call `revealOid` in full mode and `selectOid` in filter mode. A target that is not in the list gives the D3 notice and keeps the selection. Changed (2026-12-24): Back and Forward call `goToOid` (T060). It loads the commit or gives the D3 notice.
 - Keys and buttons: D11.
 
 ### D5 Filter fields, service (FR-031 to FR-036)
@@ -168,7 +168,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - History heading: Back and Forward icon buttons, the Go to commit icon button, the 002 filter box, the Filter options button, the chip row (scope, first parent, 014 path, author, committer, date), and the find indicator. Approved 2026-12-11 (late batch): the chips go on their own second heading row, which wraps. Chip dates use the ISO form (2026-11-01).
 - Filter options popover: four fields, Apply, Clear. Inline refusal text under the field that caused it. Accepted default, approved 2026-12-14: the popover closes when the search of Apply finishes. A refused, failed, or stopped search keeps it open.
 - WSL refusal (2026-12-16): a `WSL_UNSUPPORTED` refusal shows in the note below all fields. Each field points to that note with `aria-describedby`.
-- Menu icons (004 rule: each menu item has a 16 px icon from `@hugeicons/core-free-icons`), approved 2026-12-14: `ListFilterIcon` on "Show only this branch's history" and on the 002 current-branch item, `ListPlusIcon` on "Add to shown history", `ListMinusIcon` on "Remove from shown history". "Show only this tag's history" also takes `ListFilterIcon` (orchestrator default, not yet approved).
+- Menu icons (004 rule: each menu item has a 16 px icon from `@hugeicons/core-free-icons`), approved 2026-12-14: `ListFilterIcon` on "Show only this branch's history" and on the 002 current-branch item, `ListPlusIcon` on "Add to shown history", `ListMinusIcon` on "Remove from shown history". "Show only this tag's history" also takes `ListFilterIcon` (orchestrator default; waits for the user's approval, tasks.md T062).
 - History label menus: accepted default, approved 2026-12-14. A History branch label keeps the 019 items, because 004 FR-014 makes it the sidebar menu (spec FR-051).
 - Go to popover states: idle, resolving (spinner and Cancel), refused (text under the field), closed after a selection. Approved 2026-12-11 (late batch): the popover closes at `found`; the existing 002 load row with Cancel shows a long load.
 - Notice band (FR-014, FR-024): text and the action buttons that apply. Approved 2026-12-11 (late batch): the notice shows in the History notes area and clears on the next selection.

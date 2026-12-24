@@ -38,11 +38,11 @@ Add a Commit options menu button and an Earlier messages button to the commit wo
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28".
+Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28". Version 4.2.1 is in force since 2026-12-14. This check is not repeated yet.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
-| I. Preserve user data | Picker and template never replace a non-empty draft or amend text without a confirmation with Cancel focused (data-model §5). No Git config write. Fixup and squash add a commit and rewrite nothing. Commit and push never pushes a rewritten amend (FR-031). "Operations MUST NOT bypass Git hooks": no argument array holds `--no-verify` or `-n`, and a contract test proves it (T013). | Not verified (v0.1.8): Commit and push never sends `push: true`, so the FR-031 refusal never runs (T036; follow-up review 2026-12-20, local scratch review-0118/followup-A.md, M1). |
+| I. Preserve user data | Picker and template never replace a non-empty draft or amend text without a confirmation with Cancel focused (data-model §5). No Git config write. Fixup and squash add a commit and rewrite nothing. Commit and push never pushes a rewritten amend (FR-031). "Operations MUST NOT bypass Git hooks": no argument array holds `--no-verify` or `-n`, and a contract test proves it (T013). | Pass on the trunk for 0.1.9 (amended 2026-12-24): Commit and push sends `push: true` (T036). In 0.1.8 the FR-031 refusal never ran. |
 | II. TypeScript/Bun | All logic in the service and the renderer. Rust gains four allow-list entries. | Pass |
 | III. Validated boundaries | `CommitOptions` and `validAuthor` are shared zod schemas. The service validates again. Every read is bounded. The review binds the options and the fixup target; the run checks the target again. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own `commit --signoff`, `--author`, `--fixup`, `--squash`, and `rebase --autosquash` on a copy, in a disposable repository. | Pass |

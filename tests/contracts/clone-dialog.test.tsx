@@ -401,6 +401,12 @@ describe("clone panel destination (FR-054)", () => {
     expect(document.getElementById(destinationField().getAttribute("aria-describedby")!)?.textContent).toBe("Enter the destination folder.");
   });
 
+  test("Escape during an IME composition keeps the panel open", async () => {
+    const r = await renderClone();
+    await press(urlField(), "Escape", { isComposing: true });
+    expect(r.closed()).toBe(0);
+  });
+
   test("Escape closes the panel", async () => {
     const r = await renderClone();
     await press(urlField(), "Escape");

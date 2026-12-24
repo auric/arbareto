@@ -57,6 +57,21 @@ describe("T029 probe: research.md R6, the History view and the current snapshotI
   });
 });
 
+describe("a waiting action and another view (002 FR-008)", () => {
+  test("F3 on a kept row starts no tool after the user opens the Commit view", async () => {
+    const m = await mounted();
+    await key(document.body, "F5");
+    await key(row("a.txt"), "F3");
+    expect(m.sent("openDifftool")).toHaveLength(0);
+    const calls = m.sent("readCommitChanges").length;
+    await clickWith(document.querySelector<HTMLElement>('header button[aria-label^="Commit:"]')!);
+    expect(row("a.txt").closest("[hidden]")).not.toBeNull();
+    await m.serve();
+    expect(m.sent("readCommitChanges").length).toBeGreaterThan(calls);
+    expect(m.sent("openDifftool")).toHaveLength(0);
+  });
+});
+
 describe("the four keys in the History file list (spec FR-022, FR-061, FR-066, FR-022a)", () => {
   for (const [name, k, init, action] of [
     ["R", "r", {}, "history-revert-files"],

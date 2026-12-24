@@ -11,6 +11,7 @@ import { printOrigin } from "../origin";
 import { createSession, type SessionOptions } from "../../src/git-service/session";
 import type { BunRunner } from "../git/bun-runner";
 import { FIXTURE_ROOT, fixtureDir, ownedGit } from "../git/fixture-root";
+import { trackSession } from "../git/case-facts";
 import { sha256 } from "../git/git-oracle";
 import type { GitHost } from "../git/remote-fixtures";
 import { inDistro, uncPath, wslExec, type WslHost, type WslResult } from "./wsl-host";
@@ -391,6 +392,7 @@ const RESPONSE_WAIT_MS = 120_000;
 export function startSession(runner: BunRunner, options: Pick<SessionOptions, "readRawIndex" | "historyProbeRuns" | "updateLanes"> & { markers?: object[] } = {}) {
   const { markers = [], ...sessionOptions } = options;
   const responses: PublicResponse[] = [];
+  trackSession({ runner, responses });
   const progress: PublicProgress[] = [];
   // The `performance.now()` of each progress frame at the writer, by its index in `progress`.
   const progressTimes: number[] = [];

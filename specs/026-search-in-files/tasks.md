@@ -53,12 +53,14 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 **Agent**: orchestrator-dispatched implementer (T001 to T003); frontend-implementer with the `arbareto-ux` skill, no code (T004); the main session presents the budgets and the user fixes them (T005).
 
 - [x] T001 Write `specs/026-search-in-files/spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/operations.md`, `quickstart.md`, `checklists/requirements.md`, and this file. Depends on nothing. Done 2026-12-10.
-- [ ] T002 After 014 task T004 lands (it appends "Ctrl+Shift+F stays reserved" to 013), append "Superseded in part by 026 (2026-12-10): …" at the end of each line of spec.md "Supersedes", after any other note: 002 Scope Boundaries (content filters) and FR-040; 004 FR-118; 005 FR-053, FR-054, and FR-056; 010 FR-011; 012 FR-022 and FR-045; 013 Scope Boundaries, FR-050, plan D11 `commitFileList` reserved keys, and tasks T050; 014 Scope Boundaries, FR-024, and FR-026; `docs/project-brief.md` "File archaeology" row. Find each line by its FR, section, or task ID first. Each cite is a rule line, never a heading. Depends on T001.
+- [x] T002 After 014 task T004 lands (it appends "Ctrl+Shift+F stays reserved" to 013), append "Superseded in part by 026 (2026-12-10): …" at the end of each line of spec.md "Supersedes", after any other note: 002 Scope Boundaries (content filters) and FR-040; 004 FR-118; 005 FR-053, FR-054, and FR-056; 010 FR-011; 012 FR-022 and FR-045; 013 Scope Boundaries, FR-050, plan D11 `commitFileList` reserved keys, and tasks T050; 014 Scope Boundaries, FR-024, and FR-026; `docs/project-brief.md` "File archaeology" row. Find each line by its FR, section, or task ID first. Each cite is a rule line, never a heading. Depends on T001.
   - Open 2026-12-11: no test covers this task. It waits for 014 task T004.
   - Status (2026-12-20): partly done. The "Superseded in part by 026" notes exist in the 013 and 014 spec, plan, and tasks files. The 002, 004, 005, 010, and 012 specs and `docs/project-brief.md` have none, though 0.1.8 changed them. The record batch of 2026-12-20 edits only 022 to 027. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T003 Run `/speckit-analyze` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001, T002. Agent: separate session.
+  - Done 2026-12-24: the notes are now also in 002, 004, 005, 010, 012, and `docs/project-brief.md`. 010 plan.md D1 "Availability" has its note too.
+- [x] T003 Run `/speckit-analyze` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001, T002. Agent: separate session.
   - Open 2026-12-11: no record of a `/speckit-analyze` run is cited. T002 is open.
   - Status (2026-12-20): the post-0.1.8 analyze ran (local scratch analyze-0118/026-search-in-files.md): 2 CRITICAL, 1 HIGH, 13 MEDIUM, 4 LOW. The record batch of 2026-12-20 closes the RECORD findings. C1 moves to 0.1.9 (user decision 2026-12-20). H2 is the status of T041. The task stays open for T002. Target: 0.1.9.
+  - Done 2026-12-24: the analysis of 0.1.9 (local scratch analyze-0.1.9-d.md) gives no CRITICAL and no HIGH finding for 026. T002 is done. T022 and T041 own the older C1 and H2.
 - [x] T004 Build the mockup through the `arbareto-ux` skill, in the batched review canvas of features 016 to 026: the boards of plan.md D8 (empty, running, results with the File tree line mark, working-tree result with the "Working file" pane and the changed-line notice, no match, canceled, limited, stderr notice, Git failed, text refusal, regex unavailable, constrained profile, row menu with reasons). Use the texts of plan.md D7 and clearly marked sample data. Record the user's answers in spec.md Clarifications and plan.md D7. Depends on T001. Blocks T025 to T034.
   - Open 2026-12-11: needs the mockup and the user review.
   - Decided 2026-12-11: the user approved the product questions and defaults of spec.md Clarifications and "Defaults chosen" as stated (C1 to C6, R4). The mockup review and the D7 texts stay open.
@@ -142,6 +144,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 - [ ] T023 Control mutations (plan.md D9 item 8), one at a time, each with a red run and a restore: drop `-I`, drop `--no-color`, drop `--no-recurse-submodules`, split the name at `:`, remove the `\E` refusal, skip the trust gate, and skip the `changed` compare. Record each red test name in research.md. Depends on T020, T022.
   - Open 2026-12-11: controls c1 to c7 red in queue run r1 on committed tree 4538571e. research.md does not yet hold the red test names.
   - Status (2026-12-20): research.md still does not hold the red test names of controls c1 to c7. The record batch of 2026-12-20 did not copy them. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-24: research.md R10 holds the seven red test names (runs of 2026-12-22). This task waits only for T022.
 
 ---
 
@@ -238,6 +241,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 - [ ] T039 Write `tests/windows/file-search-perf.test.ts` with the T005 budgets B1 to B7: cold and warm, next to Git's own `git grep` time, CPU and memory by the 002 rule. Depends on T038.
   - Open 2026-12-11: needs packaged runs and the T005 budgets. Update 2026-12-11 (late batch): T005 is done. Packaged runs and T038 still block.
   - Status (2026-12-20): no run. 0.1.8 shipped 026 without the B1 to B7 measurement (SC-005, FR-027). Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-24: `tests/windows/file-search-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
 
 ---
 

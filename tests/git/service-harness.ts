@@ -48,6 +48,7 @@ import type { RevertCheckpoint } from "../../src/git-service/workbench-review";
 import { printOrigin } from "../origin";
 import { createBunRunner, createTrustStore, type BunRunner, type CallMatch, type TrustStore } from "./bun-runner";
 import { FIXTURE_GLOBAL_CONFIG, FIXTURE_HOME, FIXTURE_ROOT, fixtureDir, fixtureEnv, serviceEnv } from "./fixture-root";
+import { trackSession } from "./case-facts";
 import { fixtureGitPath, GIT } from "./git-binary";
 import { UpdateCheckResult } from "../../src/contracts/update-check";
 import { gitOpenssl } from "./http-401";
@@ -737,6 +738,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
   const environment = options.environment ?? serviceEnv();
   const runner = createBunRunner({ git: options.git, directory: fixtureDir(options.name), environment, trustStore, ...(options.wslGlobalConfig === undefined ? {} : { wslGlobalConfig: options.wslGlobalConfig }) });
   const responses: ServiceResponse[] = [];
+  trackSession({ runner, responses });
   const progress: unknown[] = [];
   const progressAt: number[] = [];
   const refused: Frame[] = [];

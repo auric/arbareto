@@ -21,7 +21,7 @@ import { buildCredentialRemote, buildMany, gitOut, gitRun, HTTP_PASSWORD, HTTP_U
 import { printOrigin } from "../origin";
 import { startHttpRemote, type HttpRemote } from "../support/http-remote";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcCall } from "./cdp";
-import { appEnv, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
+import { appEnv, PROBE_TIMEOUT_MS, processRecords, selectGit, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
 import { PERF_CACHE_ROOT } from "./perf-fixtures";
 import { bootId, credentialConfig, guarded, invokeWhenEnabled, js, liveGate, printOriginAfter, summarize, uia, UIA_E_ELEMENTNOTAVAILABLE, useOwnedApps } from "./sync-harness";
 import { ControlType, descendantNames, expand, find, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, readValue, setValue, UiaError, type Element } from "./uia";
@@ -299,7 +299,7 @@ describe.skipIf(process.platform !== "win32")("T077 packaged SC-003 and SC-004 r
   // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
   async function session(root: string, label: string, repoRoot: string, repo: string, configure?: (env: AppEnv) => void): Promise<Session> {
     const s = await start(root, label, configure);
-    await uia(s.app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(s.app.pid);
     await uia(s.app.pid, "Use this Git", undefined, invoke);
     await uia(s.app.pid, OPEN_FOLDER, undefined, invoke);
     await pickFolder(s.app.pid, repoRoot, repo);

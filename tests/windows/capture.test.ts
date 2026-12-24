@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { FIXTURE_ROOT, fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { appEnv, findInstalledApp, HOOK_LIMIT_MS, startInstalledApp, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, selectGit, startInstalledApp, waitExit, type OwnedProcess } from "./installed-app";
 import { boundingRect, find, inputDesktopSkip, invoke, MAX_WAIT_MS, waitFocus, type Element } from "./uia";
 import { qpc, qpcFrequency } from "./inject";
 import {
@@ -292,7 +292,7 @@ describe.skipIf(process.platform !== "win32")("T242 capture.ts live", () => {
         const launched = (owned = startInstalledApp(app!, appEnv(fixtureDir("app"), false)));
         let dup: Duplication | null = null;
         try {
-          await using(find(launched.pid, "Select Git", MAX_WAIT_MS), invoke);
+          await selectGit(launched.pid);
           await using(find(launched.pid, "Use this Git", MAX_WAIT_MS), invoke);
           await using(find(launched.pid, "Open folder… (Ctrl+O)", MAX_WAIT_MS), invoke);
           // The Folder box name of the Windows folder picker. T180 confirms it.

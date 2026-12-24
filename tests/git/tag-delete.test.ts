@@ -207,6 +207,76 @@ caseTest(TASK, "plan.md D2: Cancel before update-ref starts deletes nothing", SH
   });
 }, TIMEOUT_MS);
 
+caseTest(TASK, "FR-003 to FR-005: a nested tag and a tag named like a branch delete by their full tag ref and equal Git's own update-ref -d on a copy; the inner tag and the branch stay", SHELL, async () => {
+  const nested = () => {
+    const f = build();
+    git(f, ["tag", "-a", "-m", "nested", "vNested", "refs/tags/vA"]);
+    git(f, ["tag", "merged", f.oids.unreachable!]);
+    return f;
+  };
+  const f = nested();
+  const o = nested();
+  await withSync("t011-nested", async (service) => {
+    const r = await open(service, f.repo);
+    for (const [name, type] of [["vNested", "tag"], ["merged", "commit"]] as const) {
+      const ref = `refs/tags/${name}`;
+      const tip = oid(f, ref);
+      const rv = await reviewed(service, r, ref);
+      // gitrevisions(7) `^{}`: the chain of the nested tag ends at the commit. `vA` holds that commit too.
+      expect(rv.plan).toEqual({ tag: { ref, oid: tip, type, commit: f.oids.unreachable!, subject: "unreachable" }, onlyHere: 0, commits: [] });
+      const from = service.runner.calls.length;
+      const response = await service.response<TagRun>(sendRun(service, r, rv.workbenchToken));
+      expect({ name, ...outcome(response), refs: response.result!.refs }).toEqual({ name, ...SUCCEEDED, refs: [{ ref }] });
+      expect(steps(service, from)).toEqual([["--no-lazy-fetch", "update-ref", "--no-deref", "-d", ref, tip]]);
+      git(o, ["update-ref", "--no-deref", "-d", ref, tip]);
+      expect({ name, state: stateOf(f) }).toEqual({ name, state: stateOf(o) });
+    }
+  });
+  expect(git(f, ["cat-file", "-t", "refs/tags/vA"])).toBe("tag\n");
+  expect(oid(f, "refs/heads/merged")).toBe(f.oids.second!);
+}, TIMEOUT_MS);
+
+caseTest(TASK, "FR-071: a review runs at 60 s and gives APPROVAL_EXPIRED after 60 s; the expired run starts no step and the tag stays", SHELL, async () => {
+  const f = build();
+  let clock = 0;
+  await withSync("t011-expiry", async (service) => {
+    const r = await open(service, f.repo);
+    const old = await reviewed(service, r, "refs/tags/v1");
+    const before = stateOf(f);
+    const from = service.runner.calls.length;
+    clock = 60_001;
+    expect(outcome(await service.response(sendRun(service, r, old.workbenchToken)))).toEqual({ state: "rejected", code: "APPROVAL_EXPIRED" });
+    expect(steps(service, from)).toEqual([]);
+    expect(stateOf(f)).toEqual(before);
+    const fresh = await reviewed(service, r, "refs/tags/v1");
+    clock += 60_000;
+    expect(outcome(await service.response(sendRun(service, r, fresh.workbenchToken)))).toEqual(SUCCEEDED);
+  }, { approvalClock: () => clock });
+}, TIMEOUT_MS);
+
+// Spec FR-073 allows 64 KiB. The 001 contract §5 "Commit failure output tail" bound is lower: the last 16 KiB.
+caseTest(TASK, "FR-073: a hook that refuses the delete with more than 64 KiB of output gives the last whole lines within 16 KiB; the tag stays", SHELL, async () => {
+  const f = build();
+  const output = join(f.root, "hook-output.txt");
+  const lines = Array.from({ length: 400 }, (_, i) => `L${String(i).padStart(3, "0")} ${"x".repeat(200)}`);
+  writeFileSync(output, `${lines.join("\n")}\n`);
+  expect(readFileSync(output).length).toBeGreaterThan(65_536);
+  const hooks = git(f, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]).trim();
+  // githooks(5) reference-transaction: a nonzero exit in the state `prepared` aborts the transaction.
+  writeFileSync(join(hooks, "reference-transaction"), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\ncat '${output.replaceAll("\\", "/")}' >&2\nexit 1\n`, { mode: 0o755 });
+  const before = stateOf(f);
+  await withSync("t011-tail", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, "refs/tags/v1");
+    const response = await service.response<TagRun>(sendRun(service, r, rv.workbenchToken));
+    expect(outcome(response)).toEqual({ state: "failed", code: "GIT_FAILED" });
+    const tail = response.result!.outputTail!;
+    const shown = tail.split("\n").filter((l) => /^L\d/.test(l));
+    expect({ bytes: Buffer.byteLength(tail) <= 16_384, last: shown.at(-1), whole: shown.every((l) => lines.includes(l)), many: shown.length > 50 }).toEqual({ bytes: true, last: lines.at(-1), whole: true, many: true });
+  });
+  expect(stateOf(f)).toEqual(before);
+}, TIMEOUT_MS);
+
 // Spec FR-006 and research.md R2: `update-ref` runs the `reference-transaction` hook (githooks(5)), so the delete waits for the `workbench` approval.
 caseTest(TASK, "FR-006: the reference-transaction hook of a tag delete runs only after workbench approval and gets the delete line; before it the review refuses with TRUST_REQUIRED, runs no step, and the hook log stays empty", SHELL, async () => {
   const f = build();

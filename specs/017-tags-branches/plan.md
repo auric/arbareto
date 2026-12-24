@@ -53,7 +53,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md` version 
 | III. Validated boundaries | Typed payloads with zod schemas and the ref-name rules before any Git process. Lists have bounds: `MERGED_BATCH_ROWS`, `PICK_COMMITS`, `SYNC_LEASE_COMMITS`. | Pass |
 | IV. Real Git verification | Every story test compares refs, remote refs, and configuration bytes with Git's own command on a copy (D11). | Pass |
 | V. Untrusted repositories | Hooks run only after approval of the `workbench` or `sync` class (D9). Remote reason text shows as plain text and never decides. | Pass |
-| VI. Platform evidence | Packaged tests for menus, dialogs, focus, multi-select keys, forced colors, text scale, and budgets. The multi-select keys act on a non-editable focus, so the IME record of VI applies (D11). WSL tests on `Ubuntu-26.04`. | Not verified (v0.1.8): T043, T045 open parts |
+| VI. Platform evidence | Packaged tests for menus, dialogs, focus, multi-select keys, forced colors, text scale, and budgets. The multi-select keys act on a non-editable focus, so the IME record of VI applies (D11). WSL tests on `Ubuntu-26.04`. | Not verified (v0.1.8): T045 open parts. T043 is done (amended 2026-12-24) |
 | VII. Accessible and measured | Danger style for delete items. Budgets set before measurement (D10). Mockups first (D13). | Not verified (v0.1.8): T044, T046 (budgets not measured), T045 (contrast, text sizes) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/017-tags-branches`. Earlier specs change only through dated notes in WP9 (D14). | Pass |
@@ -205,7 +205,7 @@ Proposed on 2026-12-10, before any measured run. User decision 2026-12-11: appro
 | SC-008e | Multi-select key to paint | 001 large fixture | 40 keys | p95 ≤ 100 ms |
 | SC-008f | Tag push and remote delete, local bare remote | M-T | 10 + 1 | median ≤ 1.5 s |
 
-Fixture M-T: 1,000 local branches (600 merged into `main`), 200 tags (100 annotated), and a local bare remote over a file path.
+Fixture M-T: 1,000 local branches (600 merged into `main`), 200 tags (100 annotated), and a local bare remote over a file path. Amended 2026-12-24: the fixture is in `tests/windows/tags-fixture.ts` (T044).
 
 ### D11 Tests
 

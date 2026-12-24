@@ -1112,6 +1112,9 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return state.selectedIn === viewId ? viewId : null;
   }
 
+  /** The view did not open, it ended, or it did not find the selected commit. The list shows the text. No listing arrives before another request. */
+  const viewFailed = () => state.openFailure !== null || state.stale !== null || state.place?.state === "failed";
+
   /** Selects a commit of the shown list by OID, as a details link or a reference does. It gives the contract Δ3 target, or null without a result or after a later selection action. */
   async function selectOid(oid: string, source: SelectSource = "user", mine = takeTurn()): Promise<"found" | "none" | "unknown" | null> {
     const found = await readAt({ oid }, filterMode() ? "filter" : "full", "none");
@@ -1421,6 +1424,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     find,
     cancelFind,
     readView,
+    viewFailed,
     readDetails,
     markStale,
     close,
@@ -1644,6 +1648,9 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
     return shown === null ? null : { changesId: shown.changesId, files: shown.files };
   }
 
+  /** The shown listing ended with its view, so its `changesId` is void. The new listing is pending. */
+  const listingEnded = () => state.changes !== null && (state.changes.state === "loading" || ended(state.changes.viewId));
+
   /** Spec FR-007: a file of the listing shows its diff. Null clears the selection (004 FR-101). */
   async function selectFile(fileId: number | null, again = false, previous?: LoadedFile) {
     const c = shownListing();
@@ -1659,8 +1666,7 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
       return set({ file: { changesId, fileId, state: "submodule" } });
     }
     set({ file: { changesId, fileId, state: "loading", ...(previous === undefined ? {} : { previous }) } });
-    // The shown listing ended with its view. The new listing selects this path and reads it.
-    const listingEnded = () => state.changes !== null && (state.changes.state === "loading" || ended(state.changes.viewId));
+    // The new listing selects this path and reads it.
     if (listingEnded()) {
       fileRead.drop();
       return listAgain();
@@ -1716,6 +1722,8 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
       return () => void listeners.delete(listener);
     },
     readChanges,
+    listingEnded,
+    listAgain,
     readCompare,
     /** Plan.md D9 CMP_READING: Cancel stops the running comparison read. Its `canceled` response gives CMP_CANCELED. */
     cancelCompare: () => changesRead.stop(),

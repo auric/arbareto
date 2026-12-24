@@ -218,7 +218,7 @@ export function SettingsView({ bridge, target, wslDistro, channel, spelling, rep
       aria-labelledby={heading}
       className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(event) => {
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
         if (scopedAction(event.nativeEvent, "settingsView") === "save") {
           event.preventDefault();
           if (scope === "local" || scope === "global") void git.save(scope);

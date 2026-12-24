@@ -138,6 +138,8 @@ Items and groups: the labels, order, and groups of D11 "Menu". Create branch her
 
 Availability: the client reads the latest `readWorkspace` head and operation state, and `mutationReason` (`Workbench.tsx:1773`). The service review checks every rule again.
 
+Superseded in part by 026 (2026-12-10): "Find in files…" stays available in every state, as Copy commit ID does. Each 026 operation only reads.
+
 | Condition | Unavailable items | Reason (D11 key or source) |
 |---|---|---|
 | A mutation runs | all but Copy | `RUNNING_REASON` (`running-tooltip.tsx:10`), quiet |
@@ -226,6 +228,8 @@ Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`
 
 Payloads `{ action: "cherry-pick" | "revert-commit", commit: ObjectId, mainline: integer 1..64 | null }`. 64 is `HISTORY_PARENTS_PER_COMMIT` (`limits.ts:32`).
 
+Note (2026-12-10, user decision): the cherry-pick step can carry `-x` (017 FR-055). A cherry-pick can take several commits (017 FR-050 to FR-054).
+
 - Renderer: a row with two or more parents sends `mainline: 1`, so parent 1 is preselected. Another row sends `null`. The popover shows the parents of the review result, not of the row (research R5 U4). A `mainline-needed` or `not-merge` refusal shows the parents or the D11 text, and the user selects again.
 - Reads, in order, after the dispatcher:
   1. An unborn HEAD gives `unborn`. A detached HEAD gives `detached` (reviewer default, 004 FR-028 precedent). Git allows both.
@@ -249,6 +253,8 @@ Payloads `{ action: "cherry-pick" | "revert-commit", commit: ObjectId, mainline:
 ### D6 Finish a stopped cherry-pick or revert
 
 This section extends 003 FR-030 and 004 FR-102. Today these states show `FINISH_OUTSIDE` (`NoticeBand.tsx:24-25`). An action that the app starts must end in the app.
+
+Note (2026-12-10, user decision): with a `.git/sequencer` folder, a cherry-pick gives Abort, Skip, and Continue (017 FR-060 to FR-062). A revert sequence keeps the `sequence` refusal.
 
 - Notices band: add `cherry-picking` and `reverting` to `ACTIONS_IN_APP` (`NoticeBand.tsx:25`). Show `ConflictRow` for them (`Workbench.tsx:2401`).
 - `ConflictRow` (`ConflictActions.tsx:23`, `:62-169`): widen `Kind`. Labels `ABORT_PICK` and `ABORT_REVERT`. Continue stays as today. The row keeps the 004 FR-102 rule. Resolve conflicts shows while files are unmerged. Continue shows after the last Mark resolved. Abort shows always. Skip stays hidden (`:71` hides it unless rebasing).

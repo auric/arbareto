@@ -13,9 +13,9 @@ import { fixtureDir, fixtureEnv, FIXTURE_ROOT } from "../git/fixture-root";
 import { faGit, write } from "../git/file-actions-fixtures";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, MOD, showReferences, type Cdp, type KeyEvent } from "./cdp";
-import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess } from "./installed-app";
-import { ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
+import { connectPage, freePort, MOD, showReferences, watchIpc, type Cdp, type KeyEvent } from "./cdp";
+import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, selectGit, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess } from "./installed-app";
+import { ControlType, find, findWithin, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, windowFacts, type Element } from "./uia";
 
 for (const helper of ["../../src/contracts/dictionaries.json", "../../src/frontend/spelling/texts.ts", "./cdp.ts", "./uia.ts", "./installed-app.ts"]) printOrigin(helper, import.meta.dir);
 
@@ -186,7 +186,11 @@ export async function waitFor<V>(what: string, ms: number, probe: () => V | null
 // ---- UIA steps ----
 
 export async function uia<V>(pid: number, name: string, type: number | undefined, body: (element: Element) => V, ms = MAX_WAIT_MS): Promise<V> {
-  const found = await find(pid, name, ms, type);
+  return use(find(pid, name, ms, type), body);
+}
+
+async function use<V>(element: Promise<Element>, body: (element: Element) => V): Promise<V> {
+  const found = await element;
   try {
     return body(found);
   } finally {
@@ -234,8 +238,16 @@ export async function startWith(installed: InstalledApp, env: AppEnv, label: str
 // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241). Then the Windows folder picker opens `repo`.
 export async function openRepository(s: Session, repo: string): Promise<void> {
   if (repo === "" || !isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${js(repo)}`);
-  await uia(s.app.pid, "Select Git", ControlType.Button, invoke);
-  await uia(s.app.pid, "Use this Git", undefined, invoke);
+  const ipc = await watchIpc(s.c);
+  await selectGit(s.app.pid);
+  try {
+    // The shell probes each Git before it shows this dialog, for at most 30 s each. No dialog means a reply without one, or a picker, so the log shows both.
+    await use(findWithin(s.app.pid, "Use this Git", undefined, ACTION_WAIT_MS), invoke);
+  } catch (error) {
+    const replies = await Promise.all(ipc.finished("choose_git").map((call) => ipc.body<unknown>(call).catch(String)));
+    console.log(`OBSERVATION chooseGit: replies ${js(replies)}, calls without a reply ${ipc.pending("choose_git").length}, windows ${windowFacts(s.app.pid)}`);
+    throw error;
+  }
   await uia(s.app.pid, OPEN_FOLDER, undefined, invoke);
   await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
   await uia(s.app.pid, "Select Folder", ControlType.Button, invoke);

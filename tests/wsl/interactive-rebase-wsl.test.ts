@@ -17,7 +17,7 @@ import { gitRun, type GitHost } from "../git/remote-fixtures";
 import type { Service } from "../git/service-harness";
 import { reviewed, reviewSync, sendSync, until } from "../git/sync-harness";
 import { sh } from "./fixtures";
-import { AFTER_CLOSE_MS, hostOf, open, RESPONSE_MS, useWorkbenchWsl, W, withWsl } from "./workbench-wsl-harness";
+import { AFTER_CLOSE_MS, hostOf, open, RESPONSE_MS, useWorkbenchWsl, W, WITH_EFFECTS, withWsl } from "./workbench-wsl-harness";
 import { listScopes, pgrep, uncPath, type WslHost } from "./wsl-host";
 
 for (const module of ["interactive-rebase", "rebase-state", "sync-integrate", "wsl-files"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -163,8 +163,9 @@ W("T043: an Edit stop, a conflict at a Reword, and Continue give the stop facts,
     expect((await facts(s, w, r)).rebase).toEqual(edit);
     expect(plans(s, w)).toMatchObject({ windows: [expect.any(String)], distro: windowsPlans(s) });
 
-    const conflict = (await act(s, w, r, "continue")).result!;
-    expect(conflict).toMatchObject({ outcome: "stopped", stopCommits: { before: a, after: two }, rebase: { kind: "conflict", stopped: { oid: two }, ...base } });
+    const conflict = await act(s, w, r, "continue");
+    expect(outcome(conflict)).toEqual(WITH_EFFECTS);
+    expect(conflict.result).toMatchObject({ outcome: "stopped", stopCommits: { before: a, after: two }, rebase: { kind: "conflict", stopped: { oid: two }, ...base } });
     g.write(`${r.app}/f.txt`, "two\n");
     gitRun(g, r.app, ["add", "--", "f.txt"]);
     const done = await act(s, w, r, "continue");
@@ -190,9 +191,9 @@ for (const mine of [false, true])
       sh(w, 'rm -- "$1"', [`${r.app}/.git/block`]);
       if (mine) gitRun(g, r.app, ["commit", "-q", "--allow-empty", "-m", "mine"]);
       const lost = mine ? { messagesMaybeMissing: [a] } : {};
-      const next = (await act(s, w, r, "continue")).result!;
+      const next = await act(s, w, r, "continue");
       const edit = { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, kept: true, own: true, planPresent: true, branch: "refs/heads/main", ...lost };
-      expect({ stopCommits: next.stopCommits, rebase: next.rebase }).toEqual({ stopCommits: { before: a, after: b, advanced: true }, rebase: edit });
+      expect({ ...outcome(next), stopCommits: next.result?.stopCommits, rebase: next.result?.rebase }).toEqual({ ...WITH_EFFECTS, stopCommits: { before: a, after: b, advanced: true }, rebase: edit });
       expect((await facts(s, w, r)).rebase).toEqual(edit);
       const last = await act(s, w, r, "skip");
       expect({ ...outcome(last), result: last.result }).toEqual({ ...SUCCEEDED, result: { action: "skip", outcome: "done", oldTip: c, newTip: tip(g, r.app), ...lost } } as never);

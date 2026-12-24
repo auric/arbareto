@@ -9,7 +9,7 @@ import { CANCELED_PUSH_TEXT } from "../../src/git-service/sync";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
-import { buildBase, copyOf, isPush, logHook, NETWORK_LIMITS, outcome, phasesOf, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
+import { buildBase, copyOf, hidesPushCredentials, isPush, logHook, NETWORK_LIMITS, outcome, phasesOf, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
 import { gitOut, gitRun, refMap, revParse } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
 import { callsFrom, refusalOf, register, remoteCalls, reviewed, reviewSync, sendSync, sync, TIMEOUT_MS, until, withSync, type SyncResult } from "./sync-harness";
@@ -229,4 +229,65 @@ describeGit("one-tag push (017 T016)", () => {
     const tip = revParse(a.h, a.repo, ref);
     expect(a.h.read(log)!.toString("utf8")).toBe(`${tip}^{object} ${tip} ${ref} ${"0".repeat(tip.length)}\nrun\n`);
   }, TIMEOUT_MS);
+
+  // git-push(1): `remote.<name>.push` gives the refspecs of a push without a refspec. So the explicit refspec must decide alone.
+  caseTest(TASK, "FR-011: with remote.origin.push for branches and tags, Push sends only refs/tags/v1 to refs/tags/v1; equal to Git's own push on a copy", SHELL, async () => {
+    const a = own();
+    const b = own();
+    for (const c of [a, b]) {
+      gitRun(c.h, c.repo, ["branch", "extra", "main"]);
+      for (const refspec of ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/mapped/*"]) gitRun(c.h, c.repo, ["config", "--add", "remote.origin.push", refspec]);
+    }
+    const ref = "refs/tags/v1";
+    const before = stateOf(a);
+    await withSync("t016-remote-push", async (service) => {
+      const r = await register(service, a.repo);
+      expect(outcome(await sync(service, r, (await reviewed(service, r, payloadOf("v1", "origin"))).syncReviewToken))).toEqual(SUCCEEDED);
+    });
+    gitRun(b.h, b.repo, ["push", "-q", "--no-follow-tags", "--", "origin", `${ref}:${ref}`]);
+    expect(stateOf(a).remote).toEqual(stateOf(b).remote);
+    expect(stateOf(a)).toEqual({ ...before, remote: { ...before.remote, [ref]: before.refs[ref] } });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-013: a remote helper URL and remote.origin.vcs refuse the approved review with remote-helper before any network use", SHELL, async () => {
+    const cases: [string, (c: Copy) => string[]][] = [
+      ["foo:: URL", (c) => ["remote.origin.url", `foo::${c.origin}`]],
+      ["remote.origin.vcs", () => ["remote.origin.vcs", "arbareto-none"]],
+    ];
+    for (const [name, entry] of cases) {
+      const a = own();
+      gitRun(a.h, a.repo, ["config", ...entry(a)]);
+      const before = stateOf(a);
+      await withSync("t016-helper", async (service) => {
+        const r = await register(service, a.repo);
+        expect((await service.approveTrust(r.repositoryId)).state).toBe("succeeded");
+        const from = service.runner.calls.length;
+        expect({ name, ...refusalOf(await reviewSync(service, r, payloadOf("v1", "origin"))) }).toEqual({ name, state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "remote-helper" } });
+        expect(remoteCalls(service, from)).toEqual([]);
+      });
+      expect(stateOf(a)).toEqual(before);
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-017: while another tag push runs, a second tag push gives BUSY and starts no push; the first push ends", SHELL, async () => {
+    const a = own();
+    await withSync("t016-busy", async (service) => {
+      const r = await register(service, a.repo);
+      const first = await reviewed(service, r, payloadOf("vA", "origin"));
+      const second = await reviewed(service, r, payloadOf("v1", "origin"));
+      const release = service.runner.holdStart(isPush);
+      const requestId = sendSync(service, r, first.syncReviewToken);
+      try {
+        await until(() => service.runner.calls.some(isPush), "held push");
+        expect(outcome(await sync(service, r, second.syncReviewToken))).toEqual({ state: "rejected", code: "BUSY" });
+      } finally {
+        release();
+      }
+      expect(outcome(await service.response(requestId))).toEqual(SUCCEEDED);
+      expect(callsFrom(service).filter(isPush)).toHaveLength(1);
+    });
+    expect(Object.keys(stateOf(a).remote).filter((k) => k.startsWith("refs/tags/"))).toEqual(["refs/tags/vA"]);
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-076: a push URL with a user and a password never shows in the plan, the result, the progress, the log, or a command record", SHELL, () => hidesPushCredentials(own(), "t016-credentials", payloadOf("vA", "origin")), TIMEOUT_MS);
 });

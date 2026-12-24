@@ -12,7 +12,7 @@ import { release } from "node:os";
 import { join } from "node:path";
 import { processCreationTime, terminateRecorded } from "../git/win32";
 import { PROBE_VARIABLE, running, TOOL_NAME, toolCommand, waitEnded, waitReady, writeGuiCopy, type Member } from "./merge-tool-fixture";
-import { close, find, focus, foregroundPid, foregroundSkip, inputDesktopSkip, invoke, MAX_WAIT_MS, showContextMenu, UiaError, waitFocus, type Element } from "./uia";
+import { close, find, findWithin, focus, foregroundPid, foregroundSkip, inputDesktopSkip, invoke, MAX_WAIT_MS, showContextMenu, UiaError, waitFocus, type Element } from "./uia";
 
 const { ptr: P, u32, i32, u64 } = FFIType;
 const open = () => ({
@@ -399,7 +399,7 @@ const { GIT } = await import("../git/git-binary");
 const { fixtureDir, fixtureEnv, useFixtureRoot } = await import("../git/fixture-root");
 const { buildWorkbench, repoOf, wb } = await import("../git/workbench-fixtures");
 const { obs, observationLine } = await import("../git/fact-runner");
-const { appEnv, explorerReveal, explorerWindows, findInstalledApp, localRow, processRecords, startInstalledApp, WAIT_MS, waitExit } = await import("./installed-app");
+const { appEnv, explorerReveal, explorerWindows, findInstalledApp, localRow, processRecords, START_WAIT_MS, startInstalledApp, WAIT_MS, waitExit } = await import("./installed-app");
 
 for (const helper of ["./uia.ts", "./installed-app.ts", "./merge-tool-fixture.ts", "../git/win32.ts", "../git/workbench-fixtures.ts"]) printOrigin(helper, import.meta.dir);
 
@@ -702,7 +702,7 @@ describe.skipIf(process.platform !== "win32")("T005 native facts N1 to N6", () =
         const owned = startInstalledApp(app!, appEnv(fixtureDir("native-app"), false));
         try {
           // As in uia.test.ts: the focus brings the app to the foreground, so its task dialog opens active.
-          const noForeground = await use(find(owned.pid, "Select Git", MAX_WAIT_MS), async (button) => {
+          const noForeground = await use(findWithin(owned.pid, "Select Git", undefined, START_WAIT_MS), async (button) => {
             focus(button);
             try {
               await waitFocus(owned.pid, "Select Git", MAX_WAIT_MS);

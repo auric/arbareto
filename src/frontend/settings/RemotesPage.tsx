@@ -17,6 +17,7 @@ import { IconButton } from "../components/icon-button";
 import { RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
 import { AlertConfirm } from "../changes/RevertConfirm";
+import { EXPIRED } from "../history/commit-texts";
 import { isObject, isPlainName } from "../lib/utils";
 import { itemReasons, readOnlyReason, readOnlyText, type RemoteStart } from "./remote-texts";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -101,7 +102,7 @@ const T = {
   removeBody: (n: number) => `Git deletes the remote and its ${count(n)} remote-tracking branches with their reflogs.`,
   upstreams: (list: string[]) => `These branches lose their upstream: ${list.join(", ")}.`,
   removePushDefault: "This remote is the default push remote. Git removes that setting.",
-  removeGlobal: "The global Git configuration still names this remote as the default push remote. Arbareto does not change it.",
+  stillPushDefault: (scope: string) => `The ${scope} Git configuration still names this remote as the default push remote. Arbareto does not change it.`,
   removeButton: "Remove remote",
   checking: (remote: string) => `Checking ${remote}…`,
   pruneEmpty: (remote: string) => `No remote-tracking branches to prune for ${remote}.`,
@@ -143,14 +144,15 @@ export type RemotesPageProps = {
 
 type Read = { state: "loading" } | { state: "ready"; view: View } | { state: "failed"; output: string | null };
 type FormKind = "add" | "set-url" | "set-push-url" | "rename";
-type Form = { kind: FormKind; remote: Row | null; name: string; url: string; refusal: string | null; output: string | null };
+/** `reviewed`: the review gave notes, so the change waits for a second press. An edit clears it. */
+type Form = { kind: FormKind; remote: Row | null; name: string; url: string; refusal: string | null; output: string | null; reviewed: { token: string; notes: string[] } | null };
 /** `remote` places the line under that row. Null, or a remote that left the list: the line shows below the list. */
 type Notice = { remote: string | null; text: string; command?: string; output?: string };
 
 /** The notice with its command. A remote name that a shell can read as more than text gets no command. */
 const withCommand = (remote: string, text: string, command: string): Notice => (isPlainName(remote) ? { remote, text: `${text} ${T.useCommand}`, command } : { remote, text });
 type Prune = { state: "checking"; remote: string; operationId: string | null } | { state: "confirm"; remote: string; planId: string; candidates: string[] } | { state: "applying"; remote: string };
-type Removal = { row: Row; token: string; trackingCount: number; upstreamOf: string[]; pushDefault: boolean; otherPushDefault: string[] };
+type Removal = { row: Row; token: string; trackingCount: number; upstreamOf: string[]; pushDefault: boolean; stillPushDefault: string[] };
 
 const resultOf = (response: BridgeResponse): Record<string, unknown> => (isObject(response.result) ? response.result : {});
 const reasonOf = (response: BridgeResponse) => {
@@ -171,6 +173,19 @@ const tokenOf = (response: BridgeResponse): string | null => {
   const token = resultOf(response).workbenchToken;
   return response.state === "succeeded" && typeof token === "string" ? token : null;
 };
+
+const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+/** Spec FR-016: one sentence for each scope outside the repository configuration that names the remote. Only these scopes have a text. */
+const stillPushDefault = (plan: Record<string, unknown>) => (["system", "global", "worktree"] as const).filter((scope) => strings(plan.otherPushDefault).includes(scope)).map(T.stillPushDefault);
+/** The lines that a form shows before its change runs: the remote helper program (spec FR-008) and the default push remote of a Rename (FR-016). Null: the plan has an unknown form. */
+function notesOf(response: BridgeResponse, kind: FormKind): string[] | null {
+  const plan = resultOf(response).plan;
+  if (!isObject(plan)) return null;
+  if (kind === "rename") return stillPushDefault(plan);
+  if (!isObject(plan.url)) return null;
+  const { helper } = plan.url;
+  return helper === null ? [] : typeof helper === "string" ? [T.helper(helper)] : null;
+}
 
 /** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. For a rename, M can be the renamed remote (service `overlaps`).
  * Else the other name that the service refused as one path on a case-insensitive file system (service `pathConflict`). */
@@ -208,7 +223,13 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   const ids = { heading: useId(), list: useId(), tool: useId() };
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
-  const [form, setForm] = useState<Form | null>(null);
+  const [form, showForm] = useState<Form | null>(null);
+  // The newest form, also before its render. A review answer compares it with the form that it reviewed.
+  const newestForm = useRef<Form | null>(null);
+  const setForm = (next: Form | null) => {
+    newestForm.current = next;
+    showForm(next);
+  };
   const [notice, setNotice] = useState<Notice | null>(null);
   const [prune, setPrune] = useState<Prune | null>(null);
   const [removal, setRemoval] = useState<Removal | null>(null);
@@ -332,11 +353,12 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     if (kind === "rename" && r?.renameBlocked === "custom-fetch-refspec") return setNotice(withCommand(r.name, T.renameBlocked, T.renameCommand(r.name)));
     const urls = kind === "set-push-url" ? (r?.pushUrls ?? []) : (r?.fetchUrls ?? []);
     const shown = urls.length === 1 && !urls[0]!.hasUserInfo && urls[0]!.helper === null ? urls[0]!.text : "";
-    setForm({ kind, remote: r, name: "", url: kind === "set-url" || kind === "set-push-url" ? shown : "", refusal: null, output: null });
+    setForm({ kind, remote: r, name: "", url: kind === "set-url" || kind === "set-push-url" ? shown : "", refusal: null, output: null, reviewed: null });
   }
 
-  const submit = (f: Form) =>
-    guarded(async () => {
+  async function send(f: Form): Promise<void> {
+    let token = f.reviewed?.token ?? null;
+    if (token === null) {
       // The contract needs a name and a URL of 1 byte or more, so the empty fields refuse before any request.
       if ((f.kind === "add" || f.kind === "rename") && f.name === "") return setForm({ ...f, refusal: T.badName });
       if (f.kind !== "rename" && f.url === "") return setForm({ ...f, refusal: T.enterUrl });
@@ -347,17 +369,31 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
           ? { action: "remote-change" as const, change: { kind: "add" as const, name: f.name, url: f.url } }
           : change(current!, f.kind === "rename" ? { kind: "rename", name: f.name } : { kind: f.kind, url: f.url });
       const reviewed = await review(payload);
-      const token = tokenOf(reviewed);
+      // An edit, a close, or another repository during the review ends this change.
+      if (newestForm.current !== f || shownFor.current !== repositoryId) return;
+      token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
         return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.kind === "rename" ? undefined : f.url, f.kind === "rename" ? f.remote!.name : null), output: null });
       }
-      setForm(null);
-      const subject = f.kind === "add" ? f.name : f.remote!.name;
-      const response = await run(token, T.changeName, subject, T.changing(subject), (r) => (f.kind === "rename" && r.state === "canceled" ? T.renameCanceled : undefined));
-      if (response.state === "succeeded" && (f.kind === "add" || f.kind === "rename")) setSelected(f.name);
-      setNotice(runNotice(response, subject));
-    });
+      const notes = notesOf(reviewed, f.kind);
+      if (notes === null) return setForm({ ...f, refusal: fallbackText(reviewed, ""), output: null });
+      if (notes.length > 0) return setForm({ ...f, refusal: null, output: null, reviewed: { token, notes } });
+    }
+    setForm(null);
+    const subject = f.kind === "add" ? f.name : f.remote!.name;
+    // The service forgets an old expired token, so a late press can also get UNKNOWN_TARGET.
+    const expired = (r: BridgeResponse) => f.reviewed !== null && (r.code === "APPROVAL_EXPIRED" || r.code === "UNKNOWN_TARGET");
+    const response = await run(token, T.changeName, subject, T.changing(subject), (r) => (expired(r) ? EXPIRED(FORM_BUTTON[f.kind]) : f.kind === "rename" && r.state === "canceled" ? T.renameCanceled : undefined));
+    if (expired(response) && newestForm.current === null && shownFor.current === repositoryId) {
+      const again = { ...f, reviewed: null };
+      setForm(again);
+      return send(again);
+    }
+    if (response.state === "succeeded" && (f.kind === "add" || f.kind === "rename")) setSelected(f.name);
+    setNotice(runNotice(response, subject));
+  }
+  const submit = (f: Form) => guarded(() => send(f));
 
   const direct = (r: Row, c: Parameters<typeof change>[1]) =>
     guarded(async () => {
@@ -375,14 +411,14 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     guarded(async () => {
       setNotice(null);
       const reviewed = await review(change(r, { kind: "remove" }));
+      if (shownFor.current !== repositoryId) return;
       const token = tokenOf(reviewed);
       const plan = resultOf(reviewed).plan;
       if (token === null || !isObject(plan)) {
         if (reasonOf(reviewed) === "stale-remote") load();
         return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name) });
       }
-      const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
-      setRemoval({ row: r, token, trackingCount: typeof plan.trackingCount === "number" ? plan.trackingCount : r.trackingCount, upstreamOf: strings(plan.upstreamOf), pushDefault: plan.pushDefault === true, otherPushDefault: strings(plan.otherPushDefault) });
+      setRemoval({ row: r, token, trackingCount: typeof plan.trackingCount === "number" ? plan.trackingCount : r.trackingCount, upstreamOf: strings(plan.upstreamOf), pushDefault: plan.pushDefault === true, stillPushDefault: stillPushDefault(plan) });
     });
 
   const confirmRemove = (o: Removal) => {
@@ -679,7 +715,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
           body={T.removeBody(removal.trackingCount)}
           paths={null}
           more={null}
-          notices={[...(removal.pushDefault ? [T.removePushDefault] : []), ...(removal.otherPushDefault.includes("global") ? [T.removeGlobal] : [])]}
+          notices={[...(removal.pushDefault ? [T.removePushDefault] : []), ...removal.stillPushDefault]}
           noUndo={false}
           button={T.removeButton}
           cancel={T.cancel}
@@ -788,14 +824,16 @@ function RemoteRow({ id, row, selected, busy, keyFile, onKeyFile, onSelect, onMe
   );
 }
 
+const FORM_BUTTON: Record<FormKind, string> = { add: T.addButton, "set-url": T.changeUrlButton, "set-push-url": T.setPushUrlButton, rename: T.renameButton };
+
 /** One inline form per page (plan.md "UI states"). Enter submits the form; the confirmations of Remove and Prune are modal. */
 function RemoteForm({ form, onChange, onSubmit, onCancel }: { form: Form; onChange(form: Form): void; onSubmit(form: Form): void; onCancel(): void }) {
   const refusalId = useId();
+  const notesId = useId();
   const named = form.kind === "add" || form.kind === "rename";
   const urled = form.kind !== "rename";
   const signIn = form.kind === "set-url" ? form.remote?.fetchUrls.some((u) => u.hasUserInfo) : form.kind === "set-push-url" ? form.remote?.pushUrls.some((u) => u.hasUserInfo) : false;
-  const button = { add: T.addButton, "set-url": T.changeUrlButton, "set-push-url": T.setPushUrlButton, rename: T.renameButton }[form.kind];
-  const describedBy = form.refusal === null ? undefined : refusalId;
+  const describedBy = form.refusal !== null ? refusalId : form.reviewed !== null ? notesId : undefined;
   const field = (label: string, value: string, set: (value: string) => void, autoFocus: boolean) => (
     <label className="flex flex-col gap-1">
       {label}
@@ -823,27 +861,41 @@ function RemoteForm({ form, onChange, onSubmit, onCancel }: { form: Form; onChan
         onSubmit(form);
       }}
       onKeyDown={(event) => {
+        // A held Enter key is one press.
+        if (event.key === "Enter" && event.repeat) return event.preventDefault();
         if (event.key !== "Escape") return;
+        // This Escape ends the composition. The Settings view must not take it as Close.
+        if (event.nativeEvent.isComposing) return event.stopPropagation();
         event.preventDefault();
         event.stopPropagation();
         onCancel();
       }}
     >
       {signIn ? <p>{T.signIn}</p> : null}
-      {named ? field(form.kind === "add" ? T.name : T.newName, form.name, (name) => onChange({ ...form, name, refusal: null }), true) : null}
-      {urled ? field(form.kind === "set-push-url" ? T.pushUrl : T.url, form.url, (url) => onChange({ ...form, url, refusal: null }), !named) : null}
+      {named ? field(form.kind === "add" ? T.name : T.newName, form.name, (name) => onChange({ ...form, name, refusal: null, reviewed: null }), true) : null}
+      {urled ? field(form.kind === "set-push-url" ? T.pushUrl : T.url, form.url, (url) => onChange({ ...form, url, refusal: null, reviewed: null }), !named) : null}
       {form.refusal === null ? null : (
         <p id={refusalId} role="alert">
           {form.refusal}
         </p>
       )}
       {form.kind === "add" ? <p className="text-muted-text">{T.addNote}</p> : form.kind === "rename" ? <p className="text-muted-text">{T.renameNote}</p> : null}
+      {form.reviewed === null ? null : (
+        <div id={notesId} role="alert">
+          {form.reviewed.notes.map((note) => (
+            <p key={note} className="[overflow-wrap:anywhere]">
+              {note}
+            </p>
+          ))}
+        </div>
+      )}
       <div className="flex gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           {T.cancel}
         </Button>
-        <Button type="submit" size="sm">
-          {button}
+        {/* `detail` counts the clicks of one gesture: a double-click on the first press is no second press. */}
+        <Button type="submit" size="sm" aria-describedby={describedBy} onClick={(event) => void (form.reviewed !== null && event.detail > 1 && event.preventDefault())}>
+          {FORM_BUTTON[form.kind]}
         </Button>
       </div>
     </form>

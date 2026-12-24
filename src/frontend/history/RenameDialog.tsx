@@ -11,13 +11,15 @@ import { FILE_TOOL_TEXT as T } from "./file-tools-text";
 export type RenameDialogProps = {
   /** The repository-relative path of the file. */
   from: string;
+  /** The send waits for a new listing, and no review runs. Cancel and Esc then close the dialog. */
+  waiting?: boolean;
   /** Runs the review. The answer is the refusal text, or null when the review succeeded. */
   onRename(to: string): Promise<string | null>;
   onCancel(): void;
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
 };
 
-export function RenameDialog({ from, onRename, onCancel, finalFocus }: RenameDialogProps) {
+export function RenameDialog({ from, waiting = false, onRename, onCancel, finalFocus }: RenameDialogProps) {
   const [to, setTo] = useState(from);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,7 +36,7 @@ export function RenameDialog({ from, onRename, onCancel, finalFocus }: RenameDia
   };
   return (
     // The review answer starts the run. Cancel, Esc, and an edit wait for the answer, so a cancel never moves a file.
-    <Dialog open onOpenChange={(next) => void (next || busy || onCancel())}>
+    <Dialog open onOpenChange={(next) => void (next || (busy && !waiting) || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={field} finalFocus={finalFocus} className="flex flex-col gap-2 sm:max-w-lg">
         <DialogTitle>{T.renameTitle}</DialogTitle>
         <label htmlFor={fieldId}>{T.newPath}</label>
@@ -65,7 +67,7 @@ export function RenameDialog({ from, onRename, onCancel, finalFocus }: RenameDia
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" disabled={busy} focusableWhenDisabled onClick={onCancel}>
+          <Button variant="outline" disabled={busy && !waiting} focusableWhenDisabled onClick={onCancel}>
             {T.cancel}
           </Button>
           <Button disabled={to === "" || busy} focusableWhenDisabled onClick={() => void submit()}>

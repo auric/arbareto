@@ -85,6 +85,7 @@
     "tests/contracts/pull-request-vectors.test.ts",
     "tests/git/pull-request.test.ts",
     "tests/contracts/history-multiselect.test.tsx",
+    "tests/contracts/history-kept-rows.test.tsx",
     "tests/contracts/pick-several.test.tsx",
     "tests/contracts/about-dialog.test.tsx",
     "tests/contracts/action-menu-submenu.test.tsx",

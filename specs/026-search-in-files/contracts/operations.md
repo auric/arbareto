@@ -34,9 +34,11 @@ This file lists only deltas. The shapes are in [data-model.md](../data-model.md)
 - `searchFiles` with the payload `{probeOnly: true}` runs only steps 1 and 2 of Δ1 and returns data-model §5. The view sends it when it opens.
 - Result: data-model §5. A mismatch gives `fail` for that part. Exit 128 or 129 gives `fail` too.
 - Changed 2026-12-24 (T024): any other exit code, and an end without an exit code, gives `GIT_FAILED`. The service then keeps no answer, so the next search probes again.
+- Changed 2026-12-24 (security review): a `GIT_FAILED` of the regex run alone gives `regex: "fail"` instead. The service does not keep this answer. The fixed search stays available.
 - WSL (changed 2026-12-24, T024): three `run` frames, one for each run, with `script: "grepProbe"`, policy `search`, and the fixed stream as `input`. The arguments are `[dir, ...argv]`. `dir` is `/tmp/arbareto-probe-<uuid>`, with a new lowercase uuid for each frame. `argv` is the argv array of the run and names `dir` as its Git directory.
 - The script creates `dir` with `mkdir` and no `-p`, imports the stream, runs `argv`, and gives its exit code and output. An `EXIT` trap removes the folder. A failed setup step exits with 125.
 - The shell refuses other argument forms with `INVALID_REQUEST` and starts nothing, as for `matchingProbe` (002 Δ6).
+- Added 2026-12-24 (security review): the shell also refuses `clone` and `worktree add` as the Git command of a `grepProbe` or `matchingProbe` run.
 
 ## Δ4 `readTree` and the content view
 

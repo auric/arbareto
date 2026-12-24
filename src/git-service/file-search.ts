@@ -110,12 +110,17 @@ export function createFileSearch({ runner, trust }: { runner: GitRunner; trust: 
 
   async function probeRuns(t: InspectionTarget, dirOf: () => string): Promise<Answer | Outcome> {
     const answer: Answer = { fixed: "pass", regex: "pass" };
+    let keep = true;
     for (const p of GREP_PROBE_RUNS) {
       const result = await probeRun(t, dirOf(), p);
-      if (typeof result === "object") return result;
-      if (result === "fail") answer[p.mode] = "fail";
+      if (typeof result === "object") {
+        // The fixed search does not use `-P`. A failed regex run proves nothing, so the next request probes again.
+        if (p.mode !== "regex" || result.result !== "failed" || result.code !== "GIT_FAILED") return result;
+        keep = false;
+      }
+      if (result !== "pass") answer[p.mode] = "fail";
     }
-    answers.set(t.workspace.gitInstallationId, answer);
+    if (keep) answers.set(t.workspace.gitInstallationId, answer);
     return answer;
   }
 

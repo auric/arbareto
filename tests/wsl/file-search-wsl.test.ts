@@ -40,10 +40,22 @@ const FILES: Entries = {
   '"odd:b\\nc.txt"': file("find odd name\n"),
   '"b\\377.t"': file("find odd bytes\n"),
   "sub\\b": file("find backslash\n"),
+  "marks.txt": file('cost $HOME ${HOME} "quoted" 100% %h $$ end\n'),
   "run.sh": ["100755", "#!/bin/sh\necho find\n"],
   lnk: ["120000", "find"],
   "ldir": ["120000", "dir"],
 };
+// `systemd-run` expands `$` without `--expand-environment=no`. Each text matches only the literal line of "marks.txt".
+const MARKS: readonly [text: string, mode: "fixed" | "regex"][] = [
+  ["$HOME", "fixed"],
+  ["${HOME}", "fixed"],
+  ['"quoted"', "fixed"],
+  ["100% %h", "fixed"],
+  ["%h $$ end", "fixed"],
+  ["[${HOME}]{7}", "regex"],
+  ['"q.+ed" 100%\\s', "regex"],
+  ["\\$\\$ end$", "regex"],
+];
 const ODD = "odd:b\nc.txt";
 
 let builds = 0;
@@ -139,6 +151,7 @@ describe("searchFiles in a WSL repository (SC-008)", () => {
       expect(rows(await agrees(s, v, r, oid, "STRASSE")).map((x) => x[1])).toEqual([13]);
       await agrees(s, v, r, oid, "log(in|out)\\(", { mode: "regex" });
       await agrees(s, v, r, oid, "вИпр.вл", { mode: "regex" });
+      for (const scope of [oid, null]) for (const [text, mode] of MARKS) expect({ text, names: names(await agrees(s, v, r, scope, text, { mode })) }).toEqual({ text, names: ["marks.txt"] });
     }),
   );
 

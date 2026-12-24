@@ -148,4 +148,12 @@ describe("WSL grep probe script (contract Δ3)", () => {
     expect(calls.length).toBe(1);
     expect(await files.probeOnly(target())).toMatchObject({ result: "succeeded", value: { fixed: "pass", regex: "pass" } });
   });
+
+  // Contract Δ3: the fixed search does not use `-P`, so a crash of the regex run leaves it available.
+  test("a killed regex run gives regex fail for this request only, and the next request probes again", async () => {
+    const { calls, files } = stub((i) => (i === 2 ? { stdout: Buffer.alloc(0), exitCode: 139 } : {}));
+    expect(await files.probeOnly(target())).toMatchObject({ result: "succeeded", value: { fixed: "pass", regex: "fail" } });
+    expect(await files.probeOnly(target())).toMatchObject({ result: "succeeded", value: { fixed: "pass", regex: "pass" } });
+    expect(calls.length).toBe(2 * GREP_PROBE_RUNS.length);
+  });
 });

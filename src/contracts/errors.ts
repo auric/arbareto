@@ -58,7 +58,7 @@ export const ERROR_CODES_BY_CATEGORY = {
   fonts: ["FONT_NAME_CHARACTER", "FONT_NAME_LENGTH", "FONT_NAME_SPACE"],
   // Feature 020 contract Δ8. The contract gives these codes no 001 category.
   commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED"],
-  // Feature 019 and 026 contracts/operations.md: a WSL repository refuses an operation that has no WSL probe script yet.
+  // Feature 019 contracts/operations.md: no operation gives this code since 2026-12-24. The 0.1.8 contract has it, so it stays.
   wslRoute: ["WSL_UNSUPPORTED"],
 } as const;
 

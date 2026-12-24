@@ -42,7 +42,7 @@ use crate::file_facts::{Read as FactRead, is_component, is_wsl_path};
 use crate::file_replace::IGNORE_TARGET_BYTES;
 use crate::jobs::Supervisor;
 use crate::process_requests::{
-    BOOTSTRAP_DEADLINE_MS, Code, Destination, encode_base64, is_identifier,
+    BOOTSTRAP_DEADLINE_MS, Code, Destination, encode_base64, is_identifier, runs_bound_command,
 };
 use crate::rebase_plan;
 use crate::schema::process_reply::{
@@ -651,7 +651,9 @@ pub fn matching_probe_command(
         || !is_hex(tip)
         || runs.is_empty()
         || runs.len() % count != 0
-        || !runs.chunks(count).all(|run| run[0] == "--no-lazy-fetch")
+        || !runs
+            .chunks(count)
+            .all(|run| run[0] == "--no-lazy-fetch" && !runs_bound_command(run))
     {
         return Err(INVALID);
     }
@@ -691,6 +693,7 @@ pub fn grep_probe_command(
     if !owned_probe_folder(folder)
         || first != "--no-lazy-fetch"
         || git_dir.strip_prefix("--git-dir=") != Some(folder)
+        || runs_bound_command(&arguments[1..])
     {
         return Err(INVALID);
     }
@@ -4171,6 +4174,34 @@ mod tests {
                 "a second run without --no-lazy-fetch first",
                 edit(5, "--grep=b"),
             ),
+            (
+                "clone",
+                strings(&[
+                    PROBE_DIR,
+                    PROBE_TIP,
+                    "4",
+                    "--no-lazy-fetch",
+                    "clone",
+                    "/a",
+                    "/b",
+                ]),
+            ),
+            (
+                "worktree add in the second run",
+                strings(&[
+                    PROBE_DIR,
+                    PROBE_TIP,
+                    "4",
+                    "--no-lazy-fetch",
+                    "rev-list",
+                    "--stdin",
+                    "--all",
+                    "--no-lazy-fetch",
+                    "worktree",
+                    "add",
+                    "/b",
+                ]),
+            ),
         ];
         for (name, arguments) in cases {
             assert_eq!(
@@ -4259,6 +4290,21 @@ mod tests {
             ),
             ("no --no-lazy-fetch first", edit(1, "--no-optional-locks")),
             ("another --git-dir", edit(2, "--git-dir=/home/u/r/.git")),
+            (
+                "clone",
+                strings(&[PROBE_DIR, "--no-lazy-fetch", &git_dir, "clone", "/a", "/b"]),
+            ),
+            (
+                "worktree add",
+                strings(&[
+                    PROBE_DIR,
+                    "--no-lazy-fetch",
+                    &git_dir,
+                    "worktree",
+                    "add",
+                    "/b",
+                ]),
+            ),
         ];
         for (name, arguments) in cases {
             assert_eq!(run(&arguments).err(), Some(INVALID), "{name}");

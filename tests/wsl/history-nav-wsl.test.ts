@@ -27,6 +27,10 @@ useWorkbenchWsl();
 
 const START_MS = 60_000;
 
+// `systemd-run` expands `$` without `--expand-environment=no`. Each text matches only the literal name or message of "marks".
+const MARKS = '$HOME ${HOME} "quoted" 100% %h $$ end';
+const MARK_CASES: readonly Fields[] = ["$HOME", "${HOME}", '"quoted" 100%', "%h $$ end"].flatMap((t) => [{ author: t }, { committer: t }, { text: t }]);
+
 interface Viewed {
   repositoryId: string;
   viewId: string;
@@ -74,7 +78,7 @@ W("T015: each Go to case equals the distro rev-parse steps", async (w) => {
 
 W("T016: each author, committer, and date search equals the distro rev-list; the header and date probes run as matchingProbe scripts and leave no folder", async (w) => {
   const h = hostOf(w);
-  const r = importNav(h, "fields", DATED_COMMITS, true);
+  const r = importNav(h, "fields", [...DATED_COMMITS, { mark: 40, ref: "refs/heads/marks", label: "marks", time: 1_700_002_000, from: 1, author: `${MARKS} <m@example.org>`, committer: `${MARKS} <m@example.org>`, message: MARKS }], true);
   const starts = tips(h, r.dir);
   const label = (o: string) => r.label.get(o) ?? o;
   const oracle = ({ text, paths, ...fields }: Fields) => {
@@ -83,11 +87,12 @@ W("T016: each author, committer, and date search equals the distro rev-list; the
   };
   await withWsl(w, "t044-fields", async (s) => {
     const v = await viewOf(s, w, r.dir, { scope: "all" });
-    for (const f of FIELD_CASES) {
+    for (const f of [...FIELD_CASES, ...MARK_CASES]) {
       const got = await request<{ searchId?: string; matches?: number }>(s, "searchHistory", { viewId: v.viewId, ...f }, { repositoryId: v.repositoryId });
       expect({ f, state: got.state, code: got.code, matches: got.result?.matches }).toEqual({ f, state: "succeeded", code: undefined, matches: oracle(f).length });
       const rows = await pages(s, v.repositoryId, { viewId: v.viewId, mode: "filter", searchId: got.operationId }, got.result!.matches!);
       expect({ f, rows: rows.map((x) => label(x.oid)) }).toEqual({ f, rows: oracle(f).map(label) });
+      if (MARK_CASES.includes(f)) expect({ f, rows: rows.map((x) => label(x.oid)) }).toEqual({ f, rows: ["marks"] });
     }
     const probes = s.runner.calls.filter((c) => c.script === "matchingProbe");
     // Arguments: the folder, the tip, the item count of one run, then the items of each run.

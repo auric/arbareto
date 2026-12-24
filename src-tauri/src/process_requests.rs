@@ -3229,7 +3229,7 @@ impl ProcessRequests {
         if !policy_fits {
             return Err(INVALID);
         }
-        // `matching_probe_command`, `submodule_work_command`, and `grep_probe_command` check the script arguments.
+        // `matching_probe_command`, `submodule_work_command`, and `grep_probe_command` check the script arguments, with `runs_bound_command` for each Git run.
         if matches!(
             kind,
             Kind::Registered | Kind::GlobalConfig | Kind::WorktreeAdd | Kind::IgnorePreview
@@ -5910,7 +5910,7 @@ const VALUE_OPTIONS: [&str; 8] = [
 
 /// Feature 004 contract Δ6: `worktree add` and `clone` write a folder that only their bound contexts name.
 /// Git 2.55 `git.c` `handle_options` stops at the first item without `-` and at the help and version options.
-fn runs_bound_command(arguments: &[String]) -> bool {
+pub(crate) fn runs_bound_command(arguments: &[String]) -> bool {
     let mut rest = arguments;
     while let [first, tail @ ..] = rest {
         if !first.starts_with('-') || matches!(first.as_str(), "--help" | "-h" | "--version" | "-v")

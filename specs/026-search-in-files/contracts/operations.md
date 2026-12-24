@@ -23,6 +23,8 @@ This file lists only deltas. The shapes are in [data-model.md](../data-model.md)
 - Kind: read. It reads the bytes of one working file under the 014 content bounds (data-model §6). It makes no binary decision: Git already searched the file as text with `-I`. A NUL byte shows as the replacement character.
 - It resolves the path inside the work tree through the 001 path rules. A path that leaves the work tree, or a link, gives the 014 link state and reads no target file.
 - WSL repositories read through the 001 `fileFacts` request with `digest: true` and `content: true` (005 Δ6), not through a UNC whole-file read. Changed 2026-12-24 (T022): the request also sets `large: true`. The shell then sends the bytes and the digest of a file up to 4 MiB. The facts and the bytes come from one no-follow walk.
+- Changed 2026-12-24 (T040): the names of a `large` request follow the POSIX component rule of 001 §6, not the Windows rule. So a WSL match in `a:b.txt`, `sub\b`, or `aux.c` opens. `..`, `.`, `/`, and NUL in a name stay refused.
+- Added 2026-12-24 (T040): a path with a `.git` component, in any ASCII letter case, gives `INVALID_REQUEST`. This rule applies on every platform.
 - It runs no Git process.
 - The read bytes must equal the no-follow file facts: the same size, and the same SHA-256 digest up to 1 MiB (`TRUST_DIGEST_FILE_BYTES`). A difference gives `WORKTREE_CHANGING` with the reason `size` or `digest`.
 

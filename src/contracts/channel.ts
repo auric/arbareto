@@ -39,7 +39,7 @@ import {
   WORKTREE_RECORDS,
 } from "./limits";
 import { PUTTY_PROGRAMS, PUTTY_UNAVAILABLE_REASONS } from "./errors";
-import { NATIVE } from "./native-path";
+import { NATIVE, PATH_RULES } from "./native-path";
 import { ChannelPath, ConfigScope, Count, Direction, DistroName, FileDirection, Fingerprint, Identifier, MutationKind, Text } from "./operations";
 import { folderRefused, programMissing, startFailed, Win32Code } from "./tools";
 
@@ -279,12 +279,14 @@ const identity = { type: z.literal("identity"), ...call, operationId: Identifier
 
 // Contract §6 "File facts": one root and its name components. No entry holds an absolute path.
 // Feature 013 data-model §6: the Save as layout check uses this schema too.
-export const Component = z
+const AnyComponent = z
   .string()
   .min(1)
   .max(FILE_FACT_COMPONENT_UNITS)
-  .refine((name) => name.length <= FILE_FACT_COMPONENT_UNITS && name.isWellFormed() && NATIVE.isComponent(name));
-const FileFactEntry = z.strictObject({ root: z.enum(["worktreeRoot", "gitDirectory", "commonDirectory"]), path: z.array(Component).min(1) });
+  .refine((name) => name.length <= FILE_FACT_COMPONENT_UNITS && name.isWellFormed());
+export const Component = AnyComponent.refine((name) => NATIVE.isComponent(name));
+const entryOf = (component: typeof AnyComponent) => z.strictObject({ root: z.enum(["worktreeRoot", "gitDirectory", "commonDirectory"]), path: z.array(component).min(1) });
+const FileFactEntry = entryOf(Component);
 // Feature 005 contract Δ6: `content` asks for the bytes of one ignore file. The shell refuses it outside WSL.
 // Feature 008 contract Δ6: `detail` adds the replace facts of a file. `stream` digests without the 1 MiB bound. A revert review asks for it without a marker.
 const fileFacts = {
@@ -292,9 +294,10 @@ const fileFacts = {
   ...call,
   operationId: Identifier,
   digest: z.boolean(),
-  files: z.array(FileFactEntry).min(1).max(FILE_FACT_ENTRIES),
+  // The request rule below checks the names, because `large` selects the rule.
+  files: z.array(entryOf(AnyComponent)).min(1).max(FILE_FACT_ENTRIES),
   content: z.boolean().optional(),
-  // Feature 026 contract Δ2: `large` raises the 1 MiB bound of `content` to BLAME_FILE_BYTES.
+  // Feature 026 contract Δ2: `large` raises the 1 MiB bound of `content` to BLAME_FILE_BYTES. It takes each Linux name, because the shell refuses `content` outside WSL.
   large: z.boolean().optional(),
   detail: z.boolean().optional(),
   stream: z.boolean().optional(),
@@ -561,6 +564,8 @@ export const ProcessRequest = z.xor([
           (r.index === undefined || r.digest === false) &&
           (r.content !== true || (r.digest === true && Array.isArray(r.files) && r.files.length === 1)) &&
           (r.large !== true || r.content === true) &&
+          Array.isArray(r.files) &&
+          r.files.every((file) => Array.isArray(file?.path) && file.path.every((name) => typeof name === "string" && (r.large === true ? PATH_RULES.posix : NATIVE).isComponent(name))) &&
           (r.stream !== true || (r.digest === true && r.content !== true)),
       ),
   ),

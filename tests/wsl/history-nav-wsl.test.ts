@@ -56,8 +56,8 @@ async function pages(s: Service, repositoryId: string, payload: object, count: n
   return out;
 }
 
-// Git's own `rev-list <args>` over `starts`.
-const revList = (h: GitHost, dir: string, args: string[], starts: string[]) => lines(must(h, dir, [...args, "--stdin"], Buffer.from(starts.map((o) => `${o}\n`).join(""))));
+// Git's own `rev-list <args>` over `starts`. `-i` folds Cyrillic letters only in a UTF-8 locale, as in the mode `search` of the wrapper.
+const revList = (h: GitHost, dir: string, args: string[], starts: string[]) => lines(must(h, dir, [...args, "--stdin"], Buffer.from(starts.map((o) => `${o}\n`).join("")), { LC_ALL: "C.UTF-8" }));
 const tips = (h: GitHost, dir: string) => lines(must(h, dir, ["for-each-ref", "--format=%(objectname)", "refs/heads"]));
 
 W("T015: each Go to case equals the distro rev-parse steps", async (w) => {

@@ -762,6 +762,24 @@ describe("native runner file facts", () => {
     await expect(plain).rejects.toMatchObject({ code: "PROCESS_OWNERSHIP_FAILED" });
   });
 
+  // Feature 026 contract Δ2: a `large` request reads a WSL work tree, so its names follow the POSIX rule.
+  test("a large request takes the names that only Linux holds, and refuses each path form", async () => {
+    const content = { ...request(true), content: true };
+    const files = (...path: string[]) => [{ root: "worktreeRoot" as const, path }];
+    const channel = createChannelDouble();
+    for (const path of [["odd:b\nc.txt"], ["sub\\b"], ["dir", "aux.c"], ["end. "]]) {
+      const sent = channel.sent.length;
+      void channel.runner.fileFacts({ ...content, large: true, files: files(...path) }, SIGNAL).catch(() => {});
+      expect({ path, sent: channel.sent.length - sent }).toEqual({ path, sent: 1 });
+      await expect(channel.runner.fileFacts({ ...content, files: files(...path) }, SIGNAL)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    }
+    const before = channel.sent.length;
+    for (const path of [[".."], ["."], [""], ["a", "..", "b"], ["/etc/passwd"], ["a/b"], ["a\0b"], ["\ud800"], ["x".repeat(256)]]) {
+      await expect(channel.runner.fileFacts({ ...content, large: true, files: files(...path) }, SIGNAL)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    }
+    expect(channel.sent.length).toBe(before);
+  });
+
   test("a refused reply gives its code, and an invalid request sends nothing", async () => {
     const channel = createChannelDouble();
     const refused = channel.runner.fileFacts(request(false), SIGNAL);

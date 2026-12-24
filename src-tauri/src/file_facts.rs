@@ -121,7 +121,18 @@ pub(crate) fn parse(request: &FileFacts) -> Result<Request<'_>, Code> {
     Ok(Request {
         operation_id: &request.operation_id,
         digest: request.digest,
-        files: request.files.iter().map(entry).collect::<Result<_, _>>()?,
+        files: request
+            .files
+            .iter()
+            .map(|file| {
+                // Feature 026 contract Δ2: `large` needs `content`, which the shell refuses outside WSL. So its names follow the POSIX rule.
+                if request.large == Some(true) {
+                    entry(file, is_linux_component)
+                } else {
+                    entry(file, is_component)
+                }
+            })
+            .collect::<Result<_, _>>()?,
         index: request
             .index
             .as_ref()
@@ -346,7 +357,7 @@ pub(crate) fn wsl_files_request<'a>(
         // Feature 013 plan.md D13: one Linux name. The mode reads no file bytes, so the first token is the unused compared bound.
         G::Tool { name, .. } => {
             let name = name.to_string();
-            if name.is_empty() || name.contains(['/', '\0']) || name == "." || name == ".." {
+            if !is_linux_component(&name) {
                 return Err(INVALID);
             }
             files("tool", FileBound::Compared, vec![], vec![name])
@@ -395,19 +406,27 @@ fn plan_field(plan_id: &str) -> Result<Vec<String>, Code> {
 }
 
 /// The index of the `walk` root and the name components of one entry.
-fn entry(entry: &FileFactsFilesItem) -> Result<(usize, Vec<String>), Code> {
+fn entry(entry: &FileFactsFilesItem, fits: fn(&str) -> bool) -> Result<(usize, Vec<String>), Code> {
     let root = match entry.root {
         FileFactsFilesItemRoot::WorktreeRoot => 0,
         FileFactsFilesItemRoot::GitDirectory => 1,
         FileFactsFilesItemRoot::CommonDirectory => 2,
     };
-    if entry.path.is_empty() || !entry.path.iter().all(|name| is_component(name)) {
+    if entry.path.is_empty() || !entry.path.iter().all(|name| fits(name)) {
         return Err(INVALID);
     }
     Ok((
         root,
         entry.path.iter().map(|name| name.to_string()).collect(),
     ))
+}
+
+/// The POSIX rule of `isComponent` in `src/contracts/native-path.ts`, within 1 to 255 UTF-16 units.
+fn is_linux_component(name: &str) -> bool {
+    (1..=COMPONENT_UNITS).contains(&name.encode_utf16().count())
+        && !name.contains(['/', '\0'])
+        && name != "."
+        && name != ".."
 }
 
 /// The Windows rule of `isComponent` in `src/contracts/native-path.ts`, within 1 to 255 UTF-16 units.

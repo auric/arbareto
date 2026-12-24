@@ -304,6 +304,27 @@ export function cpuRecord(rootPid: number): (what: string) => void {
   };
 }
 
+// ---- One measured step for the files that give their own task label (016 T032, 019 T042) ----
+
+// The median of the counted runs. Without a budget, the record names no target.
+export function recordFor(task: string, what: string, runs: number[], budget?: number): number {
+  if (runs.length === 0) throw new Error(`${what}: no counted run`);
+  const m = median(runs);
+  console.log(`OBSERVATION ${task}: ${what}: ${runs.length} counted runs ${js(runs.map(r1))} ms, median ${r1(m)} ms${budget === undefined ? ", no fixed target" : `, budget ${r1(budget)} ms`}`);
+  return m;
+}
+// The CPU record of `body`, its peak memory with each Git process apart, and the peak above `base`.
+export async function measured<T>(task: string, s: Session, sampler: Sampler, label: string, base: number, body: () => Promise<T>): Promise<{ value: T; grown: number }> {
+  const cpu = cpuRecord(s.app.pid);
+  const from = Date.now();
+  const value = await body();
+  const to = Date.now();
+  cpu(`${task} ${label}`);
+  const p = await peak(sampler, from, to);
+  console.log(`OBSERVATION ${task}: memory ${label}: peak Arbareto ${mib(p.bytes)} MiB, minus the base ${mib(p.bytes - base)} MiB; Git apart, peak ${mib(p.git)} MiB; split MiB: ${p.split}`);
+  return { value, grown: p.bytes - base };
+}
+
 // ---- Git's own time ----
 
 // The wall time of one Git process with `fixtureEnv`, from spawn to exit, and its stdout.

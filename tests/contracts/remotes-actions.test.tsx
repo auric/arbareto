@@ -225,7 +225,142 @@ describe("URL forms (FR-007, FR-009 to FR-011)", () => {
   });
 });
 
+const form = () => page().querySelector<HTMLElement>('[data-slot="remote-form"]');
+const token = (n: number) => ({ workbenchToken: fixtureId(n), start: true });
+const withToken = (n: number, p: Record<string, unknown>) => succeeded({ action: "remote-change", plan: p, workbenchToken: fixtureId(n) });
+
+// Control mutation: `notesOf` returns no helper line. These cases must fail.
+describe("a remote helper URL shows its program before the change runs (FR-008, plan.md D4)", () => {
+  const HELPER = "Git runs the program git-remote-sample for this remote.";
+  const URL_TEXT = "sample::https://git.example.invalid/r";
+  const helperPlan = (kind: string, remoteName: string) => plan(kind, remoteName, { url: { text: "", hasUserInfo: false, helper: "sample" } });
+  const KINDS = [
+    { kind: "add", open: "Add remote", label: "URL", submit: "Add", subject: "backup" },
+    { kind: "set-url", open: "Change URL…", label: "URL", submit: "Change URL", subject: "origin" },
+    { kind: "set-push-url", open: "Set push URL…", label: "Push URL", submit: "Set push URL", subject: "origin" },
+  ];
+  type Kind = (typeof KINDS)[number];
+  /** Opens the form, sends the first press, and answers its review with a helper. */
+  async function stopped(k: Kind) {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool(k.open));
+    if (k.kind === "add") await type(field("Name"), k.subject);
+    await type(field(k.label), URL_TEXT);
+    await act(async () => field(k.label).focus());
+    await click(button(k.submit, form()!));
+    await answer(double.pending("reviewWorkbench"), withToken(0x81, helperPlan(k.kind, k.subject)));
+    return { double, mounted };
+  }
+
+  test.each(KINDS)("$kind stops at the review, announces the program, keeps the focus, and runs the reviewed token at the second press", async (k) => {
+    const { double } = await stopped(k);
+    expect(double.of("runWorkbench")).toEqual([]);
+    const alert = form()!.querySelector('[role="alert"]')!;
+    expect(text(alert)).toBe(HELPER);
+    expect(button(k.submit, form()!).getAttribute("aria-describedby")).toBe(alert.id);
+    expect(field(k.label).getAttribute("aria-describedby")).toBe(alert.id);
+    expect(field(k.label).getAttribute("aria-invalid")).toBeNull();
+    expect(document.activeElement === field(k.label)).toBe(true);
+    await click(button(k.submit, form()!));
+    expect(double.of("reviewWorkbench").length).toBe(1);
+    expect(payloadOf(double, "runWorkbench")).toEqual(token(0x81));
+  });
+
+  test("a held Enter key and the second click of a double-click are no second press", async () => {
+    const { double } = await stopped(KINDS[1]!);
+    const held = (target: HTMLElement, repeat: boolean) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, repeat });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const submit = button("Change URL", form()!);
+    expect([held(field("URL"), true), held(submit, true), held(field("URL"), false), held(submit, false)]).toEqual([true, true, false, false]);
+    await act(async () => void submit.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 })));
+    await settle();
+    expect(double.of("runWorkbench")).toEqual([]);
+    await act(async () => void submit.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })));
+    await settle();
+    expect(double.of("runWorkbench").length).toBe(1);
+  });
+
+  test("an edit of the URL or the name, and a close, start a new review", async () => {
+    const { double } = await stopped(KINDS[0]!);
+    for (const [label, value] of [["URL", `${URL_TEXT}2`], ["Name", "backup2"]] as const) {
+      const before = double.of("reviewWorkbench").length;
+      await type(field(label), value);
+      expect(text(form()!)).not.toContain(HELPER);
+      await click(button("Add", form()!));
+      expect(double.of("reviewWorkbench").length).toBe(before + 1);
+      await answer(double.pending("reviewWorkbench"), withToken(0x82, helperPlan("add", "backup")));
+      expect(text(form()!)).toContain(HELPER);
+    }
+    await click(button("Cancel", form()!));
+    await click(tool("Add remote"));
+    expect(text(form()!)).not.toContain(HELPER);
+    await type(field("Name"), "backup");
+    await type(field("URL"), URL_TEXT);
+    await click(button("Add", form()!));
+    expect(double.of("reviewWorkbench").length).toBe(4);
+    expect(double.of("runWorkbench")).toEqual([]);
+  });
+
+  test("an edit during the review drops its token, and a close during the review keeps the form closed", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    const first = await submitAdd(double, "backup", URL_TEXT);
+    await type(field("URL"), "other::x");
+    await answer(first, withToken(0x81, helperPlan("add", "backup")));
+    expect(field("URL").value).toBe("other::x");
+    expect(text(form()!)).not.toContain(HELPER);
+    await click(button("Add", form()!));
+    await click(button("Cancel", form()!));
+    await answer(double.pending("reviewWorkbench"), withToken(0x82, helperPlan("add", "backup")));
+    expect(form()).toBeNull();
+    expect(double.of("runWorkbench")).toEqual([]);
+  });
+
+  test.each(["APPROVAL_EXPIRED", "UNKNOWN_TARGET"])("a second press that ends with %s starts a new review and stops again", async (code) => {
+    const { double, mounted } = await stopped(KINDS[1]!);
+    await click(button("Change URL", form()!));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "rejected", code });
+    expect(mounted.operations.at(-1)!.outcome).toBe("The review expired. Arbareto changed nothing. Select Change URL again.");
+    expect(double.of("reviewWorkbench").length).toBe(2);
+    expect(field("URL").value).toBe(URL_TEXT);
+    await answer(double.pending("reviewWorkbench"), withToken(0x82, helperPlan("set-url", "origin")));
+    expect(text(form()!.querySelector('[role="alert"]')!)).toBe(HELPER);
+    expect(double.of("runWorkbench").length).toBe(1);
+    await click(button("Change URL", form()!));
+    expect(payloadOf(double, "runWorkbench")).toEqual(token(0x82));
+  });
+
+  test("a URL without a helper runs with one press", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await answer(await submitAdd(double, "backup", "https://git.example.invalid/b.git"), withToken(0x81, plan("add", "backup", { url: { text: "https://git.example.invalid/b.git", hasUserInfo: false, helper: null } })));
+    expect(payloadOf(double, "runWorkbench")).toEqual(token(0x81));
+  });
+});
+
+const STILL = (scope: string) => `The ${scope} Git configuration still names this remote as the default push remote. Arbareto does not change it.`;
+const SCOPES = [[["global"]], [["system"]], [["worktree"]], [["worktree", "global", "global"]]] as [string[]][];
+
 describe("Rename (FR-014, FR-017)", () => {
+  // Spec FR-016. Control mutation: `notesOf` returns no line for `rename`.
+  test.each(SCOPES)("a default push remote in %j shows before the Rename runs, and the second press runs it", async (scopes) => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "company");
+    await click(button("Rename", form()!));
+    await answer(double.pending("reviewWorkbench"), withToken(0x83, plan("rename", "origin", { name: "company", otherPushDefault: scopes })));
+    expect(double.of("runWorkbench")).toEqual([]);
+    const lines = [...form()!.querySelectorAll('[role="alert"] p')].map((p) => text(p));
+    expect(lines.toSorted()).toEqual([...new Set(scopes)].map(STILL).toSorted());
+    await click(button("Rename", form()!));
+    expect(payloadOf(double, "runWorkbench")).toEqual(token(0x83));
+  });
+
   test("the form shows New name, Rename, Cancel, and the note; a cancelled Rename gives the approved status text", async () => {
     const double = createRemotesDouble(THREE());
     const mounted = await mountPage(RemotesPage, double);
@@ -335,6 +470,14 @@ describe("Remove confirmation (FR-015, FR-016)", () => {
       expect(all).toContain(line);
     expect(text(document.activeElement!)).toBe("Cancel");
     expect(buttons("Remove remote", d).length).toBe(1);
+  });
+
+  test.each(SCOPES)("the modal names each scope of %j that still names the remote", async (scopes) => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Remove…"));
+    await answer(double.pending("reviewWorkbench"), reviewed(plan("remove", "origin", { otherPushDefault: scopes })));
+    for (const scope of ["global", "system", "worktree"]) expect(text(dialog()!).split(STILL(scope)).length - 1).toBe(scopes.includes(scope) ? 1 : 0);
   });
 
   test("Enter on the dialog does not confirm, and Cancel closes it without a run", async () => {

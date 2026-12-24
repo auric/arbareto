@@ -10,8 +10,8 @@ import { HistoryTopology } from "../../src/git-service/history-topology";
 import { printOrigin } from "../origin";
 import { FIXTURE_ROOT, useFixtureRoot } from "./fixture-root";
 import { startPoints } from "./history-fixtures";
-import { FIRST_PARENT_COMMITS, type NavCommit } from "./history-nav-facts";
-import { filterAll, loadAll, navRepo, openNav, repoBytes, revList, searchNav, withService } from "./history-nav-harness";
+import type { NavCommit } from "./history-nav-facts";
+import { filterAll, loadAll, MERGE_COMMITS, navRepo, openNav, repoBytes, revList, searchNav, withService } from "./history-nav-harness";
 import { filterOracle, fold, git, gitPath, gitText, hiddenStashParents, type OracleRow } from "./history-view-harness";
 
 printOrigin("../../src/git-service/history-topology.ts", import.meta.dir);
@@ -19,14 +19,6 @@ printOrigin("../../src/git-service/history-view.ts", import.meta.dir);
 
 useFixtureRoot();
 const TIMEOUT_MS = 300_000;
-
-// Two merges on main, a side branch that is also a start point, and a merge whose second parent is newer than the merge.
-const COMMITS: readonly NavCommit[] = [
-  ...FIRST_PARENT_COMMITS,
-  { mark: 6, ref: "refs/heads/topic", label: "T1", time: 2_600, from: 2, message: "topic fix" },
-  { mark: 7, label: "M2", time: 5_000, from: 4, merge: [6], message: "merge topic" },
-  { mark: 8, label: "C", time: 6_000, from: 7, message: "fix on main" },
-];
 
 // Plan.md D13 oracle: `rev-list --first-parent --date-order --parents` over `starts`. `first` keeps only the first parent.
 function fpOracle(repo: string, starts: readonly string[], first: boolean): OracleRow[] {
@@ -79,7 +71,7 @@ describe("the first-parent view equals the oracle (SC-005)", () => {
     test(
       `scope ${scope}: rows, edges, and full parents`,
       async () => {
-        const r = navRepo(`fp-${scope}`, COMMITS);
+        const r = navRepo(`fp-${scope}`, MERGE_COMMITS);
         const before = repoBytes(r.repo);
         const head = gitText(r.repo, ["rev-parse", "HEAD"]).trim();
         const starts = scope === "all" ? startPoints(gitPath(), FIXTURE_ROOT, r.repo) : scope === "current" ? [head] : [r.oid("F2")];
@@ -104,7 +96,7 @@ describe("the first-parent view equals the oracle (SC-005)", () => {
   test(
     "details keep every parent; a search runs with --first-parent and joins along first parents",
     async () => {
-      const r = navRepo("fp-search", COMMITS);
+      const r = navRepo("fp-search", MERGE_COMMITS);
       const starts = startPoints(gitPath(), FIXTURE_ROOT, r.repo);
       await withService("fp-search", async (service) => {
         const { repositoryId, generation } = await service.register(r.repo);
@@ -132,7 +124,7 @@ describe("stash and merge-only histories", () => {
   test(
     "the 015 stash fixture shows no index or untracked commit",
     async () => {
-      const r = navRepo("fp-stash", COMMITS);
+      const r = navRepo("fp-stash", MERGE_COMMITS);
       git(r.repo, ["config", "user.name", "A"]);
       git(r.repo, ["config", "user.email", "a@x"]);
       writeFileSync(`${r.repo}/tracked.txt`, "x\n");

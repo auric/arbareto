@@ -5,7 +5,8 @@
 // T044: 20 yields in one instance and 20 across two app copies. Each yield must start the user fetch within 5 s and give no BUSY.
 // After each yield the ref listing of the renderer must equal Git's own listing (SC-004).
 // T045: renderer long tasks, line latency, gate reads, yield median, and service memory of the schedule. A missed budget stays a failure.
-// The network facts budget (50 ms) has no exact observation point in the packaged app, so the case records an upper bound and asserts nothing for it.
+// The service keeps the time of the last network facts request in its command log (T062), so the case asserts the 50 ms budget.
+// Control: wait 60 ms in `seams.networkFacts` (src/git-service/background-fetch.ts `backgroundSeams`); the network facts assertion turns red.
 // The remote is the loopback HTTP server of tests/support/http-remote.ts. Its pause switch holds the background fetch, so a yield always finds it running.
 // Production has no clock seam: each attempt comes one interval (5 minutes) after the last fetch end. The two yield cases take about 2 hours each.
 
@@ -19,7 +20,7 @@ import { fixtureGitPath, GIT } from "../git/git-binary";
 import { HTTP_PASSWORD, HTTP_USER, nativeEnv } from "../git/remote-fixtures";
 import { printOrigin } from "../origin";
 import { startHttpRemote, type HttpRemote } from "../support/http-remote";
-import { ACTION_WAIT_MS, appendGlobal, appGate, ATTEMPT_MS, backgroundFetchArgv, backgroundOn, commandLog, END_MS, inTree, isEnd, js, lineChanges, longTasks, recordArgv, START_MS, subcommandOf, tapped, useApps, waitEvent, type CommandRecord, type Session, type StartOptions } from "./autofetch-app";
+import { ACTION_WAIT_MS, appendGlobal, appGate, ATTEMPT_MS, backgroundFetchArgv, backgroundOn, END_MS, inTree, isEnd, js, lineChanges, longTasks, readLog, recordArgv, START_MS, subcommandOf, tapped, useApps, waitEvent, type CommandRecord, type Session, type StartOptions } from "./autofetch-app";
 import { PROBE_TIMEOUT_MS, processRecords, type ProcessRecord } from "./installed-app";
 import { seen, startPoller } from "./process-poller";
 
@@ -35,6 +36,7 @@ const YIELD_HARD_MS = 5_000;
 const YIELD_MEDIAN_MS = 500;
 const LINE_MS = 100;
 const GATE_MS = 300;
+const FACTS_MS = 50;
 const LONG_TASK_MS = 50;
 const SCHEDULE_BYTES = 64 * 1024;
 const YIELD_MS = ATTEMPT_MS + 3 * ACTION_WAIT_MS;
@@ -200,19 +202,23 @@ describe("SC-003, SC-004, SC-006: yields and budgets", () => {
           const lines = await lineChanges(s.c);
           const shown = lines.find((l) => l.t >= end.t && l.line?.outcome === "fetched");
           if (shown === undefined) throw new Error(`plain ${k}: the line did not show the fetched outcome: ${js(lines.slice(-5))}`);
-          const { fetch, gate: first, previous } = attemptRecords(await commandLog(s.c));
+          const log = await readLog(s.c);
+          const { fetch, gate: first, previous } = attemptRecords(log.records);
           const fetchEnd = fetch.startedAt + fetch.durationMs!;
           // The page performance clock drifts from the system clock. Each span uses one clock only.
           const lineMs = end.wall - fetchEnd + (shown.t - end.t);
           const rereadMs = Date.parse(end.payload.at) - fetchEnd;
           const gateMs = first === null ? null : fetch.startedAt - first.startedAt;
-          // Recorded only, never asserted: the packaged service has no seam that marks the network facts call. This bound also holds the delay from the logged fetch end to the schedule's own end.
-          const factsMs = first === null || previous === null ? null : first.startedAt - (previous.startedAt + previous.durationMs! + BACKGROUND_MINUTES_MIN * 60_000);
+          // The request of this attempt starts after the last fetch and ends before the first gate read, so an older time cannot pass.
+          const facts = log.networkFacts;
+          expect(facts !== undefined && previous !== null && first !== null && facts.startedAt > previous.startedAt && facts.startedAt <= first.startedAt).toBe(true);
+          const factsMs = facts!.durationMs;
           const long = (await longTasks(s.c)).filter((t) => t.start >= running.t && t.start <= shown.t);
-          console.log(`OBSERVATION ${BUDGET} plain ${k}: line ${Math.round(lineMs)} ms, re-read ${rereadMs} ms, gate reads ${gateMs} ms, network facts upper bound ${factsMs} ms, long tasks ${js(long)}`);
+          console.log(`OBSERVATION ${BUDGET} plain ${k}: line ${Math.round(lineMs)} ms, re-read ${rereadMs} ms, gate reads ${gateMs} ms, network facts ${factsMs} ms, long tasks ${js(long)}`);
           expect(lineMs).toBeLessThanOrEqual(LINE_MS);
           expect(gateMs).not.toBeNull();
           expect(gateMs!).toBeLessThanOrEqual(GATE_MS);
+          expect(factsMs).toBeLessThanOrEqual(FACTS_MS);
           expect(long.filter((t) => t.duration > LONG_TASK_MS)).toEqual([]);
         }
         await apps.end(s);

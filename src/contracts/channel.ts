@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   BACKGROUND_MINUTES_MAX,
   BACKGROUND_MINUTES_MIN,
+  BLAME_FILE_BYTES,
   BOOTSTRAP_DEADLINE_CAP_MS,
   COMMIT_MESSAGE_BYTES,
   COMPARED_RAW_VERSION_BYTES,
@@ -293,6 +294,8 @@ const fileFacts = {
   digest: z.boolean(),
   files: z.array(FileFactEntry).min(1).max(FILE_FACT_ENTRIES),
   content: z.boolean().optional(),
+  // Feature 026 contract Δ2: `large` raises the 1 MiB bound of `content` to BLAME_FILE_BYTES.
+  large: z.boolean().optional(),
   detail: z.boolean().optional(),
   stream: z.boolean().optional(),
 };
@@ -525,10 +528,10 @@ export const ProcessRequest = z.xor([
     z.strictObject({ ...run, ...GIT_PROBE }).refine(registeredCap(false)).meta({ title: "RunGitProbe" }),
     z.strictObject({ ...run, ...DISCOVERY }).refine(registeredCap(false)).meta({ title: "RunDiscovery" }),
     // Feature 002 contract Δ6: only a registered run takes `script`. Feature 008 contract Δ3: only a registered run takes the size rule.
-    // Feature 005 contract Δ6 (T115): `script` adds `submoduleWork`.
+    // Feature 005 contract Δ6 (T115): `script` adds `submoduleWork`. Feature 026 contract Δ3: it adds `grepProbe`.
     // Feature 023 plan.md D13: the policy `rebase` and `planId` come only together. The shell checks the rule again, because typify drops it.
     z
-      .strictObject({ ...run, ...REGISTERED, script: z.enum(["matchingProbe", "submoduleWork"]).optional(), planId: Identifier.optional() })
+      .strictObject({ ...run, ...REGISTERED, script: z.enum(["matchingProbe", "submoduleWork", "grepProbe"]).optional(), planId: Identifier.optional() })
       .refine(registeredCap(true))
       .refine((r) => (r.environmentPolicy === "rebase") === (r.planId !== undefined))
       .meta({ title: "RunRegistered" }),
@@ -557,6 +560,7 @@ export const ProcessRequest = z.xor([
         (r) =>
           (r.index === undefined || r.digest === false) &&
           (r.content !== true || (r.digest === true && Array.isArray(r.files) && r.files.length === 1)) &&
+          (r.large !== true || r.content === true) &&
           (r.stream !== true || (r.digest === true && r.content !== true)),
       ),
   ),
@@ -775,7 +779,8 @@ export const FileFact = z.union([
       executable: z.boolean().optional(),
       ownerExecute: z.boolean().optional(),
       // Feature 005 contract Δ6: the reply to a WSL `content` request adds the base64 bytes of a file up to 1 MiB, beside its digest.
-      bytes: IgnoreBytes.optional(),
+      // Feature 026 contract Δ2: a `large` request takes up to BLAME_FILE_BYTES. The runner checks the bound of the other requests.
+      bytes: Base64.refine((data) => decodedBytes(data) <= BLAME_FILE_BYTES).optional(),
       // Feature 008 contract Δ6: a `detail` request adds `links`, and the Windows or the WSL facts.
       // `attributes` holds the `FileBasicInformation` attribute bits. `owner`, `group`, and `dacl` are SDDL. `creationTime` is a stamp as `lastWrite`.
       links: z.int().min(1).optional(),

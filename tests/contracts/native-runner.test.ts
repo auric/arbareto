@@ -12,15 +12,17 @@ import {
   STATUS_LISTING_BYTES,
   SUBMODULE_UPDATE_CEILING_MS,
   SUBMODULE_WORK_PAGE,
+  TRUST_DIGEST_FILE_BYTES,
   TRUST_INPUT_BYTES,
   UNACKNOWLEDGED_INPUT_CHUNKS,
   UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION,
   WINDOWS_COMMAND_LINE_UNITS,
 } from "../../src/contracts/limits";
+import { GREP_PROBE_COMMIT, GREP_PROBE_STREAM } from "../../src/contracts/grep-probe";
 import { MATCHING_PROBE_GREPS, MATCHING_PROBE_STREAM, MATCHING_PROBE_TIP, MATCHING_PROBE_WSL_FOLDER } from "../../src/contracts/matching-probe";
 import { isWindows } from "../../src/contracts/native-path";
 import wslProcess from "../../src/contracts/wsl-process.json";
-import { probeScriptArgs, submoduleConfigListArgs, submoduleStatusArgs, submoduleToplevelArgs } from "../../src/git-service/commands";
+import { grepProbeArgs, probeScriptArgs, submoduleConfigListArgs, submoduleStatusArgs, submoduleToplevelArgs } from "../../src/git-service/commands";
 import { createCollector, createDiagnosticCounter, PROCESS_LIMITS, RunnerRefusal, type GitCall, type IdentityReply, type ProcessContext, type TrustRecord, type TrustRequest } from "../../src/git-service/git-runner";
 import { createNativeRunner } from "../../src/git-service/native-runner";
 
@@ -747,6 +749,19 @@ describe("native runner file facts", () => {
     await expect(result).rejects.toMatchObject({ code: "PROCESS_OWNERSHIP_FAILED" });
   });
 
+  // Feature 026 contract Δ2: only a `large` request takes more than 1 MiB of file bytes.
+  test("a content reply above 1 MiB passes only for a large request", async () => {
+    const content = { ...request(true), files: [{ root: "worktreeRoot" as const, path: ["a"] }], content: true };
+    const facts: FileFact[] = [{ kind: "file", size: TRUST_DIGEST_FILE_BYTES + 1, lastWrite: "1", digest: "a".repeat(64), bytes: chunk(TRUST_DIGEST_FILE_BYTES + 1) }];
+    const channel = createChannelDouble();
+    const large = channel.runner.fileFacts({ ...content, large: true }, SIGNAL);
+    expect(channel.reply("process", { type: "fileFacts", callId: channel.last("fileFacts").callId, facts })).toBe(true);
+    expect(await large).toEqual(facts);
+    const plain = channel.runner.fileFacts(content, SIGNAL);
+    expect(channel.reply("process", { type: "fileFacts", callId: channel.last("fileFacts").callId, facts })).toBe(false);
+    await expect(plain).rejects.toMatchObject({ code: "PROCESS_OWNERSHIP_FAILED" });
+  });
+
   test("a refused reply gives its code, and an invalid request sends nothing", async () => {
     const channel = createChannelDouble();
     const refused = channel.runner.fileFacts(request(false), SIGNAL);
@@ -1147,7 +1162,36 @@ describe("native runner matching probe script", () => {
     }
     void channel.runner.run(script({ arguments: length("1", 1) }));
     expect(channel.bodies("run").length).toBe(1);
+    // Feature 019 contract Δ2: a header probe call has one or more runs of one length.
+    void channel.runner.run(script({ arguments: length("2", 1) }));
+    void channel.runner.run(script({ arguments: [...length("2", 2), "--no-lazy-fetch", "--stdin"] }));
+    expect(channel.bodies("run").length).toBe(3);
   });
+});
+
+// Feature 026 contract Δ3: the `script` value `grepProbe`. `checkCall` makes the shell checks of `grep_probe_command`.
+test("a grepProbe call sends a run frame that fits ProcessRequest, and each broken call sends nothing", async () => {
+  const channel = createChannelDouble();
+  const dir = `${MATCHING_PROBE_WSL_FOLDER}${id()}`;
+  const args = [dir, ...grepProbeArgs(dir, GREP_PROBE_COMMIT, "fixed", ["є"])];
+  const grep = (fields: Partial<GitCall> = {}): GitCall => call({ script: "grepProbe", arguments: args, input: GREP_PROBE_STREAM, environmentPolicy: "search", ...fields });
+  const refused: [string, GitCall][] = [
+    ["policy read", grep({ environmentPolicy: "read" })],
+    ["another folder", grep({ arguments: args.with(0, `/tmp/arbareto-other-${id()}`) })],
+    ["another --git-dir", grep({ arguments: args.with(2, `--git-dir=${MATCHING_PROBE_WSL_FOLDER}${id()}`) })],
+    ["no --no-lazy-fetch", grep({ arguments: args.with(1, "--no-optional-locks") })],
+    ["no Git arguments", grep({ arguments: [dir] })],
+  ];
+  for (const [name, c] of refused) {
+    const result = channel.runner.run(c);
+    result.catch(() => {});
+    expect({ name, sent: channel.sent.length }).toEqual({ name, sent: 0 });
+    await expect(result).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  }
+  void channel.runner.run(grep());
+  const frame = channel.last("run");
+  expect(frame).toMatchObject({ script: "grepProbe", contextKind: "registeredOperation", arguments: args, input: GREP_PROBE_STREAM.toBase64(), environmentPolicy: "search" });
+  expect(ProcessRequest.safeParse(frame).success).toBe(true);
 });
 
 // Feature 005 contract Δ3 `readSubmoduleWork` "WSL route", Δ6, Δ11: the `script` value `submoduleWork`. `checkCall` makes the shell checks of `submodule_work_command`.

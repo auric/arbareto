@@ -104,6 +104,21 @@ describe("bytes against the file facts (contract Δ2)", () => {
       { result: "failed", code: "WORKTREE_CHANGING", value: { reason: "size" } },
       { result: "succeeded", code: undefined, value: { pathBytes: "", state: "text", content: bytes.toString("base64"), lines: 1, lineState: "same" } },
     ]);
+    // A WSL read takes the bytes of the same walk, up to the 4 MiB bound. A file that grew above the bound after its size gives no bytes.
+    const big = Buffer.alloc(BLAME_FILE_BYTES, "a\n");
+    const requests: unknown[] = [];
+    const wsl = (fact: object, line = "a") =>
+      readWorkingFile(
+        { operationId: "op-t021-wsl", signal: new AbortController().signal, workspace: { worktreeRoot: "x", gitInstallationId: "g", repositoryId: "r", wsl: {} } as unknown as Workspace, runner: { fileFacts: async (r: object) => (requests.push(r), [fact]) } as unknown as GitRunner },
+        ["a.txt"],
+        { pathBytes: bytes.subarray(0, 0), line: 1, expectedLineBytes: Buffer.from(line), shortened: false },
+      );
+    const short = Buffer.alloc(2 * 1_048_576, `${"b".repeat(1023)}\n`);
+    expect(await wsl({ ...file, size: short.length, digest: sha(short), bytes: short.toString("base64") }, "b".repeat(1023))).toMatchObject({ result: "succeeded", value: { state: "text", lines: 2048, lineState: "same" } });
+    expect(await wsl({ ...file, size: big.length, digest: sha(big), bytes: big.toString("base64") })).toMatchObject({ result: "succeeded", value: { state: "tooManyLines" } });
+    expect(await wsl({ ...file, size: 5, bound: "file-bytes" })).toEqual({ result: "failed", code: "WORKTREE_CHANGING", value: { reason: "size" } });
+    expect(await wsl({ ...file, size: BLAME_FILE_BYTES + 1, bound: "file-bytes" })).toMatchObject({ value: { state: "tooLarge" } });
+    expect(requests[0]).toMatchObject({ digest: true, content: true, large: true, files: [{ root: "worktreeRoot", path: ["a.txt"] }] });
     for (const o of outcomes.slice(0, 2)) expect(ReadWorkingFileResult.safeParse((o as { value: unknown }).value).success).toBe(true);
   }, TIMEOUT_MS);
 });

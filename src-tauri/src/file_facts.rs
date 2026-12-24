@@ -95,11 +95,13 @@ pub(crate) struct Request<'a> {
 }
 
 /// Feature 008 contract Δ6: the `detail` and `stream` fields of a `fileFacts` request. Feature 005 contract Δ6: `content`, WSL only.
+/// Feature 026 contract Δ2: `large` raises the `content` bound to 4 MiB.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Read {
     pub(crate) detail: bool,
     pub(crate) stream: bool,
     pub(crate) content: bool,
+    pub(crate) large: bool,
 }
 
 /// The fields of a `fileFacts` frame. It reads no file.
@@ -110,6 +112,7 @@ pub(crate) fn parse(request: &FileFacts) -> Result<Request<'_>, Code> {
         || (request.index.is_some() && request.digest)
         // Feature 005 contract Δ6: `content` takes `digest: true` and exactly one entry.
         || (request.content == Some(true) && !(request.digest && request.files.len() == 1))
+        || (request.large == Some(true) && request.content != Some(true))
         // Feature 008 contract Δ6: `stream` takes `digest: true` and no `content`.
         || (request.stream == Some(true) && !(request.digest && request.content != Some(true)))
     {
@@ -127,6 +130,7 @@ pub(crate) fn parse(request: &FileFacts) -> Result<Request<'_>, Code> {
             detail: request.detail == Some(true),
             stream: request.stream == Some(true),
             content: request.content == Some(true),
+            large: request.large == Some(true),
         },
     })
 }
@@ -1665,6 +1669,7 @@ pub(crate) mod tests {
             detail: true,
             stream: false,
             content: false,
+            large: false,
         };
         let facts = |files: &[(usize, &[&str])]| {
             let files: Vec<(usize, Vec<String>)> = files
@@ -1718,6 +1723,7 @@ pub(crate) mod tests {
                 detail,
                 stream: false,
                 content: false,
+                large: false,
             };
             let files = vec![(GIT, path.iter().map(|name| name.to_string()).collect())];
             let fact = json!(super::walk_read(roots, true, read, &files, &RUN, &|_| {})[0]);
@@ -1819,6 +1825,7 @@ pub(crate) mod tests {
             detail: true,
             stream: false,
             content: false,
+            large: false,
         };
         let files = vec![(GIT, names(&["hooks", "pre-commit"]))];
         let fact = || json!(super::walk_read(roots, true, read, &files, &RUN, &|_| {})[0]);
@@ -1847,6 +1854,7 @@ pub(crate) mod tests {
             detail: true,
             stream: false,
             content: false,
+            large: false,
         };
         let exact = |name: &str| {
             let fact = json!(
@@ -1877,6 +1885,7 @@ pub(crate) mod tests {
             detail: false,
             stream: true,
             content: false,
+            large: false,
         };
         let sizes = std::cell::RefCell::new(Vec::new());
         let files = vec![

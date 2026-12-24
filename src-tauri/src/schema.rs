@@ -2162,9 +2162,10 @@ mod tests {
         // Feature 018 T011 adds 3 vectors of the terminal and the tool settings (contract Δ2, Δ3).
         // Feature 003 T102 adds 2 `native-first-envelope` vectors for `chooseCloneParent` (contract Δ3).
         // Feature 018 T031 adds 2 `native-first-envelope` vectors for `setFonts` (contract Δ3).
+        // Feature 026 T022 and T024 add 1 `run` vector of the `script` value `grepProbe` and 2 `fileFacts` vectors of the field `large` (contract Δ2, Δ3).
         assert_eq!(
             checked,
-            if cfg!(windows) { 338 } else { 333 },
+            if cfg!(windows) { 341 } else { 336 },
             "shell-read vectors"
         );
     }

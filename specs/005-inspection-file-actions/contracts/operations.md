@@ -280,7 +280,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
   - It also refuses: no target, more than 16 targets (`SUBMODULE_WORK_PAGE`), and a target that does not start with `/`.
   - Otherwise a `submoduleWork` run follows every `run` rule: Job, deadline, cancel, output bounds, and the `exit` reply.
 - `reveal` reply adds `absent` for a walk that finds no entry. The service maps it to `UNKNOWN_TARGET` with reason `absent`.
-- `fileFacts` gains `content: boolean`, WSL only, with `digest: true`, exactly one entry, and no `index`. The `file` fact then adds `bytes` (base64) for a file up to 1 MiB. A Windows request with `content` gives `INVALID_REQUEST`.
+- `fileFacts` gains `content: boolean`, WSL only, with `digest: true`, exactly one entry, and no `index`. The `file` fact then adds `bytes` (base64) for a file up to 1 MiB. A Windows request with `content` gives `INVALID_REQUEST`. Changed 2026-12-24 (026 T022): the optional field `large: true` raises the byte bound to 4 MiB. It needs `content`.
 - `openSubmodule` native step: as `openWorktree` (004 Δ6), with the joined path. `registered_root` (`service.rs:760-768`) adds `openSubmodule`, so a `succeeded` result stores a recent entry, and the settings keep it as the last repository (`service.rs:1007`).
 - The request `fileAppend` goes (004 Δ6).
 - Close prompt names: "Delete files", "Save .gitignore", "Save info/exclude". "Add to .gitignore" and "Add to info/exclude" go.

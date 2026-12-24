@@ -9,7 +9,7 @@ import { GIT_PROCESS_DEADLINE_MS, HISTORY_PARENTS_PER_COMMIT } from "../contract
 import { MATCHING_PROBE_STREAM, MATCHING_PROBE_TIP, MATCHING_PROBE_WSL_FOLDER } from "../contracts/matching-probe";
 import { NATIVE } from "../contracts/native-path";
 import type { NavProbeRun } from "../contracts/nav-probes";
-import { isObjectId, probeFieldArgs, probeImportArgs, probeInitArgs, probeScriptArgs, probeSearchArgs, type ObjectFormat } from "./commands";
+import { historySearchArgs, isObjectId, probeFieldArgs, probeFieldScriptArgs, probeImportArgs, probeInitArgs, probeScriptArgs, probeSearchArgs, type ObjectFormat } from "./commands";
 import { RunnerRefusal, type Collector, type GitRunner } from "./git-runner";
 import { small, type Stop } from "./history";
 import { HistoryLayout, type Cell } from "./history-layout";
@@ -291,9 +291,9 @@ const sameSet = (found: ReadonlySet<string>, expected: readonly string[]) => fou
 
 /**
  * Contract Δ3 "Matching probe" WSL output: for each run, OID lines and then `end <exit code>`.
- * Only exactly two `end 0` lines with nothing after the last give an answer. An `end` line with another exit code gives GIT_FAILED.
+ * Only exactly one `end 0` line per run with nothing after the last gives an answer. An `end` line with another exit code gives GIT_FAILED.
  */
-function probeOutput(stdout: ReturnType<typeof small>, runs: readonly ProbeRun[]): "pass" | "mismatch" | Stop {
+function probeOutput(stdout: ReturnType<typeof small>, runs: readonly (readonly string[])[]): "pass" | "mismatch" | Stop {
   const lines = latin1(stdout.take()).split("\n");
   if (stdout.limited || lines.pop() !== "") return { failed: "MALFORMED_GIT_OUTPUT" };
   let done = 0;
@@ -303,7 +303,7 @@ function probeOutput(stdout: ReturnType<typeof small>, runs: readonly ProbeRun[]
     if (done === runs.length) return { failed: "MALFORMED_GIT_OUTPUT" };
     if (isObjectId(line, "sha1")) found.add(line);
     else if (line === "end 0") {
-      same = sameSet(found, runs[done]!.matches) && same;
+      same = sameSet(found, runs[done]!) && same;
       done++;
       found = new Set();
     } else if (/^end [1-9][0-9]*$/.test(line)) return { failed: "GIT_FAILED" };
@@ -311,6 +311,14 @@ function probeOutput(stdout: ReturnType<typeof small>, runs: readonly ProbeRun[]
   }
   if (done !== runs.length) return { failed: "MALFORMED_GIT_OUTPUT" };
   return same ? "pass" : "mismatch";
+}
+
+// One run of the `matchingProbe` script. `matches` holds the OIDs of each run.
+async function probeWsl(run: ProbeStep, stream: Uint8Array, args: (dir: string) => string[], matches: readonly (readonly string[])[]): Promise<"pass" | "mismatch" | Stop> {
+  const stdout = small();
+  const exit = await run(args(`${MATCHING_PROBE_WSL_FOLDER}${crypto.randomUUID()}`), stream, stdout, "matchingProbe");
+  if (exit !== 0) return typeof exit === "object" && exit !== null ? exit : { failed: "GIT_FAILED" };
+  return probeOutput(stdout, matches);
 }
 
 /**
@@ -321,13 +329,7 @@ function probeOutput(stdout: ReturnType<typeof small>, runs: readonly ProbeRun[]
  */
 export async function probeMatching(runner: GitRunner, t: ReadTarget, runs: readonly ProbeRun[], removeFailed: () => void): Promise<"pass" | "mismatch" | Stop> {
   const run = probeStep(runner, t);
-  if (t.workspace.wsl !== undefined) {
-    const stdout = small();
-    const args = probeScriptArgs(`${MATCHING_PROBE_WSL_FOLDER}${crypto.randomUUID()}`, MATCHING_PROBE_TIP, runs.map((probe) => probe.grep));
-    const exit = await run(args, MATCHING_PROBE_STREAM, stdout, "matchingProbe");
-    if (exit !== 0) return typeof exit === "object" && exit !== null ? exit : { failed: "GIT_FAILED" };
-    return probeOutput(stdout, runs);
-  }
+  if (t.workspace.wsl !== undefined) return probeWsl(run, MATCHING_PROBE_STREAM, (dir) => probeScriptArgs(dir, MATCHING_PROBE_TIP, runs.map((probe) => probe.grep)), runs.map((probe) => probe.matches));
   return probeNative(run, MATCHING_PROBE_STREAM, MATCHING_PROBE_TIP, runs.map((probe) => ({ args: (dir: string) => probeSearchArgs(dir, probe.grep), matches: probe.matches })), removeFailed);
 }
 
@@ -400,13 +402,20 @@ async function probeNative(
   }
 }
 
-/** Feature 019 plan.md D6 and D7: the header probe or the date probe on the service host. The WSL shell has no script for them yet. */
+/** Feature 019 plan.md D6 and D7: the header probe or the date probe. In WSL, one `matchingProbe` script call takes the runs of one item count (contract Δ2, Δ4). */
 export async function probeFields(
   runner: GitRunner,
   t: ReadTarget,
   probe: { stream: Uint8Array; tip: string; runs: readonly (NavProbeRun & { oids: readonly string[] })[] },
   removeFailed: () => void,
 ): Promise<"pass" | "mismatch" | Stop> {
+  if (t.workspace.wsl !== undefined) {
+    for (const group of Map.groupBy(probe.runs, (r) => historySearchArgs(r.text ?? null, null, r).length).values()) {
+      const result = await probeWsl(probeStep(runner, t), probe.stream, (dir) => probeFieldScriptArgs(dir, probe.tip, group), group.map((r) => r.oids));
+      if (result !== "pass") return result;
+    }
+    return "pass";
+  }
   const runs = probe.runs.map((r) => ({ args: (dir: string) => probeFieldArgs(dir, r.text ?? null, r), matches: r.oids }));
   return probeNative(probeStep(runner, t), probe.stream, probe.tip, runs, removeFailed);
 }

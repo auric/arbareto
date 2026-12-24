@@ -3174,7 +3174,9 @@ impl ProcessRequests {
         }
         let script_fits = match script {
             None => true,
-            Some(frame::RunRegisteredScript::MatchingProbe) => policy == EnvironmentPolicy::Search,
+            Some(
+                frame::RunRegisteredScript::MatchingProbe | frame::RunRegisteredScript::GrepProbe,
+            ) => policy == EnvironmentPolicy::Search,
             Some(frame::RunRegisteredScript::SubmoduleWork) => policy == EnvironmentPolicy::Read,
         };
         if !script_fits {
@@ -3227,7 +3229,7 @@ impl ProcessRequests {
         if !policy_fits {
             return Err(INVALID);
         }
-        // `matching_probe_command` and `submodule_work_command` check the script arguments.
+        // `matching_probe_command`, `submodule_work_command`, and `grep_probe_command` check the script arguments.
         if matches!(
             kind,
             Kind::Registered | Kind::GlobalConfig | Kind::WorktreeAdd | Kind::IgnorePreview
@@ -4647,6 +4649,9 @@ impl ProcessRequests {
             }
             Some(frame::RunRegisteredScript::SubmoduleWork) => {
                 return wsl::submodule_work_command(installation, &unit, arguments, base, stdin);
+            }
+            Some(frame::RunRegisteredScript::GrepProbe) => {
+                return wsl::grep_probe_command(installation, &unit, arguments, base, stdin);
             }
             None => {}
         }
@@ -11115,6 +11120,45 @@ pub(crate) mod tests {
         );
     }
 
+    /// Feature 026 contract Δ3 "Grep probe": a `grepProbe` run reaches the host as the probe command in mode `search` only.
+    #[test]
+    fn a_wsl_grep_probe_run_reaches_the_host_and_a_broken_one_starts_nothing() {
+        let wsl = wsl_harness(true);
+        let (git, repository) = wsl_repository(&wsl);
+        let operation = uuid();
+        let folder = "/tmp/arbareto-probe-0f0f0f0f-0000-4000-8000-0000000000aa";
+        let git_dir = format!("--git-dir={folder}");
+        let arguments = [folder, "--no-lazy-fetch", &git_dir, "grep"];
+        let body = |call: &str| {
+            json!({
+                "type": "run", "callId": call, "operationId": operation, "contextKind": "registeredOperation",
+                "gitInstallationId": git, "repositoryId": repository, "script": "grepProbe",
+                "arguments": arguments, "input": encode(b"blob\n"), "environmentPolicy": "search",
+                "limits": { "deadlineMs": 30_000 },
+            })
+        };
+        let before = wsl.host.commands().len();
+        let call = uuid();
+        wsl.harness.send(body(&call));
+        assert_eq!(
+            wsl.harness.reply(&call),
+            refused(&call, "PROCESS_OWNERSHIP_FAILED"),
+            "the script host starts nothing"
+        );
+        let launched = wsl.host.commands()[before..].to_vec();
+        assert_eq!(launched.len(), 1);
+        assert!(launched[0].arguments.contains(&wsl::texts().grep_probe));
+        let cases: Vec<(&str, Edit)> = vec![
+            ("policy read", set("environmentPolicy", json!("read"))),
+            (
+                "no folder",
+                set("arguments", json!(arguments[1..].to_vec())),
+            ),
+        ];
+        expect_refusals(&wsl.harness, body, cases, "INVALID_REQUEST");
+        assert_eq!(wsl.host.commands().len(), before + 1);
+    }
+
     /// Feature 005 contract Δ3 `readSubmoduleWork` "WSL route", Δ6: a `submoduleWork` run reaches the host as the work command in mode `read`.
     #[test]
     fn a_wsl_submodule_work_run_reaches_the_host_as_the_work_command_and_a_broken_one_starts_nothing()
@@ -17090,6 +17134,7 @@ pub(crate) mod tests {
             detail: true,
             stream: true,
             content: false,
+            large: false,
         };
         let facts = file_facts::walk_read(
             [root, root, root],

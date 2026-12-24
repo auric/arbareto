@@ -2242,6 +2242,7 @@ mod tests {
                     detail: true,
                     stream: true,
                     content: false,
+                    large: false,
                 },
                 &[(0, names(path))],
                 &RUN,

@@ -239,7 +239,7 @@ export function CloneDialog({ bridge, separator, onOpened, onClose, guard = (sta
       aria-labelledby={ids.heading}
       className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
         if (run === null) onClose();
       }}

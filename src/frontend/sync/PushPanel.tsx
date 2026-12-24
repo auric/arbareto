@@ -53,7 +53,7 @@ export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
       aria-labelledby={ids.heading}
       className="flex h-full min-h-0 flex-col"
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
         onCancel();
       }}

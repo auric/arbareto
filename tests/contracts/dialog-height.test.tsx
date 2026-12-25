@@ -21,15 +21,24 @@ const ROW = "[&>:last-child:has(>button)]:";
 /** These dialogs are no confirmations: they own a scroll region, or they hold one short text. */
 const NO_BUTTON_ROW = ["about/AboutDialog.tsx", "about/ShortcutsDialog.tsx", "app/Workbench.tsx"];
 
-/** The first line of the last child of each `DialogContent`, from the indentation of the formatted source. A source that this cannot read gives no row, so the test is red. */
-function lastChildren(source: string): string[] {
+/**
+ * The faults of each `DialogContent`, from the indentation of the formatted source. The last element must be the button row,
+ * nothing may stand between it and `</DialogContent>`, and each of its children must be a `Button`. A source that this cannot read is a fault.
+ */
+function rowFaults(source: string): string[] {
   const lines = source.split(/\r?\n/);
   return lines.flatMap((line, at) => {
     const indent = /^( *)<DialogContent\b/.exec(line)?.[1];
     if (indent === undefined) return [];
     const end = lines.indexOf(`${indent}</DialogContent>`, at);
-    const children = lines.slice(at + 1, end).filter((l) => l.startsWith(`${indent}  <`) && !l.startsWith(`${indent}  </`));
-    return [end < 0 ? "" : (children.at(-1)?.trim() ?? "")];
+    if (end < 0) return ["no end"];
+    if (lines[end - 1] !== `${indent}  </div>`) return [`after the row: ${lines[end - 1]!.trim()}`];
+    const row = lines.findLastIndex((l, i) => i < end && l.startsWith(`${indent}  <div`));
+    if (!/^<div className="flex (flex-wrap )?justify-end gap-2[ "].*>$/.test(lines[row]!.trim())) return [`no row: ${lines[row]!.trim()}`];
+    const children = lines.slice(row + 1, end - 1).filter((l) => l.startsWith(`${indent}    `) && l[indent.length + 4] !== " ");
+    // A conditional child is `{… (`, one `Button`, and `)}`.
+    const wrong = children.filter((l) => !/^(<Button\b|<\/Button>|>$|\)\}$)/.test(l.trim()) && !(/^\{.* \($/.test(l.trim()) && lines[lines.indexOf(l, row) + 1]!.trim().startsWith("<Button")));
+    return children.length === 0 ? ["empty row"] : wrong.length > 0 ? [`in the row: ${wrong[0]!.trim()}`] : [""];
   });
 }
 
@@ -40,7 +49,7 @@ describe("dialog height", () => {
     await act(async () => root.render(<DeleteConfirm plan={{ mode: "permanent", tracked: 0, wsl: false, folder: btoa("many"), files: { count: 45, paths } } as never} onConfirm={() => {}} onCancel={() => {}} />));
     const popup = document.querySelector('[data-slot="dialog-content"]')!;
     const classes = [...popup.classList];
-    for (const name of ["max-h-[calc(100%-2rem)]", "overflow-y-auto", "*:shrink-0", `${ROW}sticky`, `${ROW}bottom-0`, `${ROW}bg-popover`]) expect(classes).toContain(name);
+    for (const name of ["max-h-[calc(100%-2rem)]", "overflow-y-auto", "scroll-pb-[calc(2*var(--h-button)+2rem)]", "*:shrink-0", `${ROW}sticky`, `${ROW}bottom-0`, `${ROW}bg-popover`]) expect(classes).toContain(name);
     const row = popup.lastElementChild!;
     expect([...row.children].map((child) => [child.tagName, child.textContent])).toEqual([
       ["BUTTON", "Cancel"],
@@ -50,13 +59,13 @@ describe("dialog height", () => {
   });
 
   test("the button row is the last child of every confirmation dialog", async () => {
-    const rows: { file: string; last: string }[] = [];
+    const rows: { file: string; fault: string }[] = [];
     for await (const path of new Glob("**/*.tsx").scan(FRONTEND)) {
       const file = path.replaceAll("\\", "/");
       if (file === "components/ui/dialog.tsx" || NO_BUTTON_ROW.includes(file)) continue;
-      for (const last of lastChildren(await Bun.file(join(FRONTEND, path)).text())) rows.push({ file, last });
+      for (const fault of rowFaults(await Bun.file(join(FRONTEND, path)).text())) rows.push({ file, fault });
     }
-    expect(rows.filter(({ last }) => !/^<div className="flex (flex-wrap )?justify-end gap-2[ "]/.test(last))).toEqual([]);
+    expect(rows.filter(({ fault }) => fault !== "")).toEqual([]);
     expect(rows.length).toBeGreaterThanOrEqual(16);
   });
 });

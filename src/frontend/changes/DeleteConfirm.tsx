@@ -99,7 +99,7 @@ export function DeleteRefusal({ text, onClose, finalFocus }: { text: string; onC
       <DialogContent showCloseButton={false} initialFocus={close} finalFocus={finalFocus ?? true} className="flex flex-col gap-0 p-0 sm:max-w-lg">
         <div className="flex items-start gap-2 px-4 pt-4 pb-3">
           <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="mt-0.5 size-(--icon-size) shrink-0 text-warning" />
-          <DialogTitle className="text-sm leading-[calc(20px+var(--grow))] font-semibold">{text}</DialogTitle>
+          <DialogTitle className="min-w-0 text-sm leading-[calc(20px+var(--grow))] font-semibold">{text}</DialogTitle>
         </div>
         <div className="flex justify-end gap-2 border-t border-divider px-3 py-2">
           <Button ref={close} variant="outline" onClick={onClose}>

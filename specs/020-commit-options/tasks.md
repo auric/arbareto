@@ -128,6 +128,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 - [x] T026 [P] [US3] Write failing Git tests in `tests/git/commit-author.test.ts`: author bytes equal the value, committer unchanged; amend with and without an override (FR-012); a refused form starts no Git process; a request whose options differ from the review gives `STALE_REVIEW`; `AUTHOR_DIFFERS` when an approved hook amends the author and leaves one reflog record; two records give `unknown` (001 contract §8; amended 2026-12-22). Control mutation: pass the value without `<email>`. Depends on T015.
   - Open (2026-12-11): the `AUTHOR_DIFFERS` case uses a test seam (the check reads the parent commit), not an approved hook that amends the author. The other cases pass in run r2, and control c6 turned red.
   - Status 2026-12-20: US3 shipped in 0.1.8 with the test seam. The approved-hook case is still missing. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-25: New case: a commit author whose email alone differs gives `AUTHOR_DIFFERS`. Control: a compare of the name only turns it red.
 - [x] T027 [US3] Implement the author option in `src/git-service/commit.ts` and `commit-review.ts`. T026 turns green. Depends on T026, T024.
   - Open (2026-12-11): T026 is open.
   - Status 2026-12-20: shipped in 0.1.8 (merge b422a725). Open: the T026 hook case. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -164,6 +165,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Status 2026-12-20: US5 shipped in 0.1.8 with the named-pipe case skipped on Windows. Run it in WSL with T039. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-24: the named-pipe case passes on `Ubuntu-26.04` in `tests/wsl/commit-options-wsl.test.ts`. It gives `TEMPLATE_NOT_FILE` and does not block. That case proves the distro read. The pipe case of `tests/git/commit-template.test.ts` still skips on Windows, which has no `mkfifo`. The other cases of that file pass on Windows.
   - Update 2026-12-24 (security review): a relative value of the `global`, `system`, or `command` scope waits for Start from template (FR-028). The new Windows case uses a link to a file outside the repository. The WSL case has the same rows. A second row proves by access time that the shell reads no file after a configuration change.
+  - Done 2026-12-25: New cases: a template file that grows above the bound before or after the read gives `TEMPLATE_TOO_LARGE`. Control: no size check after the read turns both red.
 - [x] T033 [US5] Implement `readCommitTemplate` (plan.md D7) in `src/git-service/commit-options.ts` on the 005 bounded read and the WSL fact. T032 turns green. Depends on T032.
   - Open (2026-12-11): T032 is open.
   - Status 2026-12-20: shipped in 0.1.8 (merge b422a725). Open: the T032 named-pipe case. The post-release review suspicion T047 also touches this read. Target: 0.1.9 (orchestrator default 2026-12-20).

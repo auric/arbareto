@@ -5,7 +5,7 @@
 // Control mutations: resolve a relative path against the process folder. Load a relative value of the global scope without `load`.
 
 import { describe, expect } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
@@ -145,6 +145,33 @@ describe("readCommitTemplate (FR-022 to FR-028)", () => {
         expect({ tag, state: t.state, reason: t.reason, text: t.text, path: t.path }).toEqual({ tag, state: want.state!, reason: want.reason, text: want.text, path: resolve(file) });
       }
     }), TIMEOUT_MS);
+
+  // The first `stat` comes before the read, and the second one after it. Control mutation: drop the check after the read.
+  for (const [tag, at] of [["before the read", 1], ["after the read", 2]] as const) {
+    let stats = 0;
+    const templateOpener = async (path: string) => {
+      const handle = await open(path, "r");
+      const stat = handle.stat.bind(handle);
+      const grow = () => appendFileSync(path, "x".repeat(COMMIT_MESSAGE_BYTES));
+      handle.stat = (async () => {
+        if (++stats !== at) return stat();
+        if (at === 2) grow();
+        const facts = await stat();
+        if (at === 1) grow();
+        return facts;
+      }) as typeof handle.stat;
+      return handle;
+    };
+    caseTest(TASK, `a file that grows above 64 KiB ${tag} gives TEMPLATE_TOO_LARGE`, SHELL, () =>
+      withService({ name: `t032-grow-${at}`, templateOpener }, async (service) => {
+        const file = join(fixtureDir(`t032-grow-${at}-data`), "t.txt");
+        writeFileSync(file, TEXT);
+        const repo = buildRepo(`t032-grow-${at}`);
+        git(repo, ["config", "commit.template", file.replaceAll("\\", "/")]);
+        const t = await template(service, repo, true);
+        expect({ state: t.state, reason: t.reason, text: t.text, stats: stats >= 1 }).toEqual({ state: "refused", reason: "TEMPLATE_TOO_LARGE", text: undefined, stats: true });
+      }), TIMEOUT_MS);
+  }
 
   caseTest(TASK, "a \\\\?\\<drive>: path loads as a file; a \\\\.\\ device path gives TEMPLATE_NOT_FILE and opens nothing", SHELL, () =>
     withService({ name: "t032-namespace", ...counting }, async (service) => {

@@ -243,6 +243,31 @@ describe("T021 View menu and rows (FR-004, FR-007, plan.md D3)", () => {
     expect(rowOf(4)!.textContent).toContain("git log a\\u{01}b c\\u{85}d");
   });
 
+  // Without the doubled run, the last backslash escapes the closing quote, and the next argument joins this one.
+  // Control mutation: drop the last `replace` of `argument`.
+  test("a backslash run at the end of a quoted argument doubles, in the row and in the copied text; an unquoted argument stays", async () => {
+    records = [record(1, ["add", "C:\\a b\\", "x y\\\\", "C:\\c\\", "next"])];
+    const line = 'git add "C:\\a b\\\\" "x y\\\\\\\\" C:\\c\\ next';
+    await mount();
+    await openPanel();
+    expect(rowOf(1)!.textContent).toContain(line);
+    await click(button("Copy all", panel()!));
+    expect(copied.at(-1)!.split("\t")[2]).toBe(line);
+  });
+
+  // Control mutation: keep every shown row in `merge`.
+  test("a row that left the ring leaves the list and the copied text at the next read", async () => {
+    records = [record(1, ["one"]), record(2, ["two"]), record(3, ["three"])];
+    const { time } = await mount();
+    await openPanel();
+    expect(rows().map((r) => r.dataset.sequence)).toEqual(["3", "2", "1"]);
+    records = [record(3, ["three"]), record(4, ["four"])];
+    await time.fire(1_000);
+    expect(rows().map((r) => r.dataset.sequence)).toEqual(["4", "3"]);
+    await click(button("Copy all", panel()!));
+    expect(copied.at(-1)!.split("\n").map((l) => l.split("\t")[2])).toEqual(["git four", "git three"]);
+  });
+
   test("cut arguments show the hidden character and argument counts", async () => {
     records = [record(1, ["add", "x".repeat(1_024)], { hiddenCharacters: [0, 37], hiddenArguments: 5 })];
     await mount();

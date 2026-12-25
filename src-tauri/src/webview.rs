@@ -4,18 +4,20 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_AUDIO,
-    COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE,
+    COREWEBVIEW2_BROWSING_DATA_KINDS, COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL,
+    COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND,
+    COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_AUDIO, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE,
     COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_SELECTED_TEXT,
     COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_VIDEO, COREWEBVIEW2_PROCESS_FAILED_KIND,
     CompareBrowserVersions, GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2,
-    ICoreWebView2_11, ICoreWebView2AcceleratorKeyPressedEventArgs,
+    ICoreWebView2_11, ICoreWebView2_13, ICoreWebView2AcceleratorKeyPressedEventArgs,
     ICoreWebView2AcceleratorKeyPressedEventArgs2, ICoreWebView2ContextMenuRequestedEventArgs,
-    ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2Settings3,
+    ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2Profile2,
+    ICoreWebView2Settings3, ICoreWebView2Settings4,
 };
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, ContextMenuRequestedEventHandler, ProcessFailedEventHandler,
-    take_pwstr,
+    AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler,
+    ContextMenuRequestedEventHandler, ProcessFailedEventHandler, take_pwstr,
 };
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR};
@@ -185,6 +187,38 @@ pub fn attach(
             .Settings()?
             .cast::<ICoreWebView2Settings3>()?
             .SetAreBrowserAcceleratorKeysEnabled(false)
+    }
+}
+
+/// The stored form text and passwords. No other kind: `SETTINGS` and the site kinds hold user data.
+const TYPED_TEXT: COREWEBVIEW2_BROWSING_DATA_KINDS = COREWEBVIEW2_BROWSING_DATA_KINDS(
+    COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0
+        | COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0,
+);
+
+/// Stops the storage of typed text in the profile, and starts the removal of the text that an earlier version stored.
+/// WebView2 stores the text of a field with `autocomplete="off"` too. Both settings take effect immediately (`ICoreWebView2Settings4`).
+/// Every admitted runtime provides the interfaces, so an error is an admission defect.
+pub fn forget_typed_text(controller: &ICoreWebView2Controller) -> windows::core::Result<()> {
+    // SAFETY: the caller runs on the UI thread of the webview, and `controller` is live.
+    unsafe {
+        let webview = controller.CoreWebView2()?;
+        let settings = webview.Settings()?.cast::<ICoreWebView2Settings4>()?;
+        settings.SetIsGeneralAutofillEnabled(false)?;
+        settings.SetIsPasswordAutosaveEnabled(false)?;
+        webview
+            .cast::<ICoreWebView2_13>()?
+            .Profile()?
+            .cast::<ICoreWebView2Profile2>()?
+            .ClearBrowsingData(
+                TYPED_TEXT,
+                &ClearBrowsingDataCompletedHandler::create(Box::new(|result| {
+                    if let Err(error) = result {
+                        eprintln!("WebView2 stored form text: {error}");
+                    }
+                    Ok(())
+                })),
+            )
     }
 }
 
@@ -418,6 +452,14 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    // Values from Microsoft Learn "CoreWebView2BrowsingDataKinds".
+    #[test]
+    fn only_the_form_text_and_the_passwords_are_cleared() {
+        const GENERAL_AUTOFILL: i32 = 1024;
+        const PASSWORD_AUTOSAVE: i32 = 2048;
+        assert_eq!(TYPED_TEXT.0, GENERAL_AUTOFILL | PASSWORD_AUTOSAVE);
     }
 
     /// Host test: the loader reads and frees the version text of the installed runtime.

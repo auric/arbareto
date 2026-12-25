@@ -19,13 +19,13 @@ import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import { buildLargeRepo, H200K } from "../git/history-fixtures";
 import type { GitHost } from "../git/remote-fixtures";
-import { processCreationTime, terminateRecorded, type JobAccounting } from "../git/win32";
+import { type JobAccounting, processCreationTime, processEntries, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
 import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslExec, wslHost, type WslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, IPC_ORIGIN, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { buildPerfRepo, PERF_M } from "./perf-fixtures";
 import { appCopy } from "./stash-app";
 import { b7Start, type IpcRecord } from "./stash-perf-start";
@@ -537,7 +537,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
@@ -588,7 +588,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     const top = wsl ? null : gitText(underRoot(folder), ["rev-parse", "--show-toplevel"]).trim();
     const shown = (v: string | null) => (top === null ? v !== null && v.startsWith(`${basename(folder)}, `) : v === `${basename(top)}, ${top}`);
     // One app instance at a time (OS process records).
-    const left = processRecords().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
+    const left = processEntries().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
     if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
     const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);
     const port = freePort();

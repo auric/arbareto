@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { FIXED_IDENTITY, fixtureDir, removeTree, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { terminateRecorded } from "../git/win32";
+import { processEntries, terminateRecorded } from "../git/win32";
 import {
   appEnv,
   descendants,
@@ -185,6 +185,13 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
   test("the real process records hold this process and its parent link", () => {
     const own = processRecords().find((r) => r.pid === process.pid);
     expect(own?.parent).toBe(process.ppid);
+  });
+
+  test("the process entries equal the CIM record of this process, without PowerShell", () => {
+    const own = processRecords().find((r) => r.pid === process.pid)!;
+    const entry = processEntries().find((r) => r.pid === process.pid)!;
+    // CIM keeps microseconds only.
+    expect({ ...entry, created: ((BigInt(entry.created!) / 10n) * 10n).toString() }).toEqual({ pid: own.pid, parent: own.parent, name: own.name, created: own.created! });
   });
 
   test(

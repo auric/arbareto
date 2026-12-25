@@ -19,9 +19,10 @@ import { arch, release } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, type Cdp } from "./cdp";
-import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { KINDS, median, perfMemory, type Kind, type Sample } from "./perf-memory";
 import { copyPerfFixture, ensurePerfFixture, PERF_M } from "./perf-fixtures";
 import { close, ControlType, find, findWindow, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, setWindowVisualState, windowVisualState, WindowVisualState, type Element } from "./uia";
@@ -103,7 +104,7 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
     : !isAbsolute(outDir) ? `ARBARETO_MEMORY_OUT_DIR is not absolute: ${outDir}`
     : appData !== null && under(appData.toLowerCase(), outDir.toLowerCase()) ? `ARBARETO_MEMORY_OUT_DIR is inside ${appData}`
     : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip
     : outBad !== null ? outBad

@@ -12,9 +12,10 @@ import { writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { FIXED_IDENTITY, fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, keyEvents, MOD, type Cdp } from "./cdp";
-import { appEnv, COMMIT_VIEW, findInstalledApp, HOOK_LIMIT_MS, processRecords, readAppFolder, selectGit, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, findInstalledApp, HOOK_LIMIT_MS, readAppFolder, selectGit, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
 import { close, ControlType, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
@@ -109,7 +110,7 @@ describe.skipIf(process.platform !== "win32")("020 T040 packaged commit options"
 
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);

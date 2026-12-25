@@ -141,7 +141,7 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       // The commit row shows the service argv as one command line (plan.md D3).
       await until<boolean>(c, "the commit row", `!!(${row(commit!.sequence)})`, (v) => v, ACTION_WAIT_MS);
       const commitCells = await c.evaluate<string[]>(cells(row(commit!.sequence)));
-      expect(commitCells.slice(1)).toEqual([commit!.repository ?? "", COMMIT_LINE, "0", "Exited", `${commit!.durationMs} ms`]);
+      expect(commitCells.slice(1)).toEqual([commit!.repository ?? "", COMMIT_LINE, "0", "Exited", `${commit!.durationMs!.toLocaleString("en-US")} ms`]);
 
       // One Tab stop: Tab from Close lands on the only option with tabindex 0. ArrowDown moves it; Tab leaves the list; Shift+Tab comes back to it.
       expect((await c.evaluate<number[]>(TAB_STOPS)).length).toBe(1);

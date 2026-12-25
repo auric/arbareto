@@ -170,15 +170,19 @@ describe("025 T040 submodule management, access", () => {
     "Remove leftovers after a failed add: the dialog names both folders with Cancel focused; Escape deletes nothing; Remove leftovers moves each file to the Recycle Bin and keeps the index entry",
     async () => {
       const w = build("leftovers");
-      const s = await start("leftovers", w.repo);
       // The lock stops Git after its clone and its `git add` of the folder. So the folder, the stored repository, and the index entry stay.
+      // The lock exists before the app starts, so no file change falls between the open panel and Add.
       writeFileSync(join(w.repo, ".gitmodules.lock"), "");
+      const s = await start("leftovers", w.repo);
       await openPanel(s);
       await typeInto(s.c, field("URL"), w.url);
       await typeInto(s.c, field("Path"), "new");
+      const add = button(PANEL, "Add (Ctrl+Enter)");
+      await until<{ ready: boolean }>(s.c, "Add available", "({ ready: !!(" + add + ") && (" + add + ").getAttribute('aria-disabled') !== 'true', reason: (" + REASON + ")?.textContent ?? null })", (v) => v.ready, ACTION_WAIT_MS);
       await press(s.c, "Enter", MOD.Ctrl);
       const leftovers = button(GROUP, "Remove leftovers…");
-      await until<boolean>(s.c, "Remove leftovers available", "!!(" + leftovers + ") && (" + leftovers + ").getAttribute('aria-disabled') !== 'true'", (v) => v, 2 * ACTION_WAIT_MS);
+      const offered = "({ ready: !!(" + leftovers + ") && (" + leftovers + ").getAttribute('aria-disabled') !== 'true', panel: (" + PANEL + ")?.textContent ?? null, group: (" + GROUP + ")?.textContent ?? null })";
+      await until<{ ready: boolean }>(s.c, "Remove leftovers available", offered, (v) => v.ready, 2 * ACTION_WAIT_MS);
       const folders = [join(w.repo, "new"), join(w.repo, ".git", "modules", "new")];
       const files = (dir: string) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory()).length;
       const counts = folders.map(files);

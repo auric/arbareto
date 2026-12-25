@@ -13,8 +13,9 @@ import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import { release } from "node:os";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
+import { processEntries } from "../git/win32";
 import { assertTextScale, connectPage, freePort, type Cdp } from "./cdp";
-import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { MAX_WAIT_MS } from "./uia";
 
 for (const helper of ["./cdp.ts", "./installed-app.ts"]) printOrigin(helper, import.meta.dir);
@@ -80,7 +81,7 @@ describe.skipIf(process.platform !== "win32")("T422 packaged text scale", () => 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason = installed === null ? (discovery as { skip: string }).skip : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} installed app: ${reason}`);
 

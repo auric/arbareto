@@ -16,7 +16,7 @@ import { closeSync, cpSync, mkdirSync, openSync, readdirSync, readFileSync, rmSy
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { processCreationTime, terminateRecorded } from "../git/win32";
+import { processCreationTime, processEntries, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
 import { FILE_TOOL_TEXT, saving } from "../../src/frontend/history/file-tools-text";
 import { blobFilterProofArgs } from "../../src/git-service/commands";
@@ -370,7 +370,7 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
 
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null
       ? (discovery as { skip: string }).skip
@@ -445,7 +445,7 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
   // The diff tool `arb` is the stub in the owned global configuration. A global value is no repository program, so no trust prompt runs for it.
   async function session(label: string, w: World): Promise<Session> {
     if (!isAbsolute(w.repo) || relative(FIXTURE_ROOT, w.repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${js(w.repo)}`);
-    const left = processRecords().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
+    const left = processEntries().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
     if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
     const top = g(w.repo, ["rev-parse", "--show-toplevel"]).trim();
     const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);

@@ -5,10 +5,11 @@
 // Spec FR-031 to FR-036, SC-003, SC-004, SC-009, SC-012. The oracle is Git's own `rev-list` with the contract Δ2 argv over the view start points.
 
 import { describe, expect, test } from "bun:test";
-import { DATE_PROBE_COMMITS, DATE_PROBE_RUNS, DATE_PROBE_STREAM, HEADER_PROBE_COMMITS, HEADER_PROBE_RUNS, HEADER_PROBE_STREAM } from "../../src/contracts/nav-probes";
+import { DATE_PROBE_COMMITS, DATE_PROBE_RUNS, DATE_PROBE_STREAM, DATE_PROBE_TIP, HEADER_PROBE_COMMITS, HEADER_PROBE_RUNS, HEADER_PROBE_STREAM, HEADER_PROBE_TIP, probeMatches } from "../../src/contracts/nav-probes";
 import { FILTER_TEXT_BYTES, HISTORY_VIEW_COMMITS } from "../../src/contracts/limits";
 import { historySearchArgs } from "../../src/git-service/commands";
 import { probeGit } from "../../src/git-service/git-installation";
+import type { GitCall } from "../../src/git-service/git-runner";
 import { createHistoryViews } from "../../src/git-service/history-view";
 import { createSessionLog } from "../../src/git-service/log";
 import { createOperationRegistry } from "../../src/git-service/operations";
@@ -18,8 +19,8 @@ import { createTrust } from "../../src/git-service/trust";
 import { printOrigin } from "../origin";
 import { fixtureDir, serviceEnv, useFixtureRoot } from "./fixture-root";
 import { pathStream, ORDER_BREAK } from "./history-path-facts";
-import { HEADER_COMMITS, type NavCommit } from "./history-nav-facts";
-import { buildRepo, filterAll, loadAll, navRepo, openNav, repoBytes, revList, searchNav, withService } from "./history-nav-harness";
+import { HEADER_COMMITS } from "./history-nav-facts";
+import { buildRepo, DATED_COMMITS, FIELD_CASES, type Fields, filterAll, loadAll, navRepo, openNav, repoBytes, revList, searchNav, withService } from "./history-nav-harness";
 import { filterRows, git, gitPath, gitText, isProbe, waitFor } from "./history-view-harness";
 import type { Service } from "./service-harness";
 
@@ -32,16 +33,6 @@ const READ = ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs"];
 // 002 spec SC-010: a canceled search stops within one second, and no process of it remains five seconds later.
 const CANCEL_MS = 1_000;
 const END_MS = 5_000;
-
-// The headers fixture plus dated commits: "skew" is older than its parent and its child (research.md R4).
-const COMMITS: readonly NavCommit[] = [
-  ...HEADER_COMMITS,
-  { mark: 20, ref: "refs/heads/dated", label: "d-a", time: 1_700_000_900, from: 1 },
-  { mark: 21, ref: "refs/heads/dated", label: "d-skew", time: 1_600_000_000, from: 20 },
-  { mark: 22, ref: "refs/heads/dated", label: "d-c", time: 1_700_001_000, from: 21 },
-];
-
-type Fields = { text?: string; author?: string; committer?: string; since?: number; until?: number; paths?: string[] };
 
 // The matches in view order: Git's match set over the view rows, in the order of the full `rev-list --date-order`.
 function oracle(repo: string, f: Fields): string[] {
@@ -95,34 +86,12 @@ describe("the field searches equal the rev-list oracle (SC-003, SC-004)", () => 
   test(
     "author, committer, dates, each pair, all with text, and the clock skew case",
     async () => {
-      const r = navRepo("fields", COMMITS);
+      const r = navRepo("fields", DATED_COMMITS);
       const before = repoBytes(r.repo);
-      const cases: Fields[] = [
-        { author: "євген" },
-        { author: "ЄВГЕН" },
-        { author: "Євген" },
-        { author: "E2@EXAMPLE.ORG" },
-        { author: "a.*b [x]" },
-        { author: "1700000500" },
-        { author: "ß" },
-        { author: "ẞ" },
-        { committer: "ґанна" },
-        { committer: "ЄІЇҐẞ" },
-        { since: 1_700_000_300 },
-        { until: 1_700_000_500 },
-        { since: 1_700_000_300, until: 1_700_000_500 },
-        // Plain `--since` stops at "d-skew" and hides "d-a"; `--since-as-filter` visits every commit.
-        { since: 1_700_000_800 },
-        { author: "євген", committer: "ґанна" },
-        { author: "євген", since: 1_700_000_250 },
-        { committer: "ґанна", until: 1_700_000_300 },
-        { text: "fix", author: "євген" },
-        { text: "o", author: "є", committer: "fixture", since: 1_700_000_000, until: 1_700_001_000 },
-      ];
       await withService("fields", async (service) => {
         const { repositoryId, generation } = await service.register(r.repo);
         const opened = await openNav(service, repositoryId, generation, { scope: "all" });
-        for (const f of cases) {
+        for (const f of FIELD_CASES) {
           const want = oracle(r.repo, f);
           expect({ f, got: (await searchCase(service, repositoryId, opened.result!.viewId, f)).map(r.label) }).toEqual({ f, got: want.map(r.label) });
         }
@@ -232,9 +201,10 @@ describe("probes (plan.md D6, D7, contract Δ4)", () => {
     TIMEOUT_MS,
   );
 
-  // The view holds the registered workspace, so the case sets the WSL route after a native open. No distro starts.
+  // Contract Δ2 and Δ4 "WSL". The view holds the registered workspace, so the case sets the WSL route after a native open. No distro starts.
+  // A stub gives the output of each script call. tests/wsl/history-nav-wsl.test.ts runs the script in a distro.
   test(
-    "a WSL route gives WSL_UNSUPPORTED for an author, committer, or date search and runs no header or date probe",
+    "a WSL route runs the header and date probes as matchingProbe script calls, keeps a pass, and refuses a mismatch and a failed step",
     async () => {
       const r = navRepo("probe-wsl", HEADER_COMMITS);
       await withService("probe-wsl", async (service) => {
@@ -249,8 +219,26 @@ describe("probes (plan.md D6, D7, contract Δ4)", () => {
         const reader = createWorkspaceReader({ runner: service.runner, trust });
         const responses = new Map<string, { state: string; code?: string; result?: unknown }>();
         const registry = createOperationRegistry((response) => void (response.requestId !== null && responses.set(response.requestId, response as never)), () => {}, createSessionLog(), service.runner);
+        // The stub gives the contract output of each run that the arguments name, less the first OID when `drop` is set.
+        const scripts: GitCall[] = [];
+        let drop = false;
+        let exitCode = 0;
+        const probeRunsOf = (stream: Uint8Array) =>
+          Buffer.from(stream).equals(Buffer.from(HEADER_PROBE_STREAM)) ? { commits: HEADER_PROBE_COMMITS, runs: HEADER_PROBE_RUNS } : { commits: DATE_PROBE_COMMITS, runs: DATE_PROBE_RUNS };
+        const stubbed = async (call: GitCall) => {
+          if (call.script === undefined) return service.runner.run(call);
+          scripts.push(call);
+          const [, , length, ...items] = call.arguments;
+          const { commits, runs } = probeRunsOf(call.input!);
+          for (let at = 0; at < items.length; at += Number(length)) {
+            const argv = items.slice(at, at + Number(length)).join("\0");
+            const run = runs.find((p) => historySearchArgs(p.text ?? null, null, p).join("\0") === argv)!;
+            call.stdout.push(Buffer.from(`${probeMatches(commits, run).slice(drop ? 1 : 0).map((oid) => `${oid}\n`).join("")}end 0\n`));
+          }
+          return { exitCode, activeDescendants: 0 };
+        };
         const views = createHistoryViews({
-          runner: service.runner,
+          runner: Object.assign(Object.create(service.runner), { run: stubbed }),
           trust,
           listingTuple: reader.listingTuple,
           markUnavailable: () => {},
@@ -258,9 +246,16 @@ describe("probes (plan.md D6, D7, contract Δ4)", () => {
           viewCommits: HISTORY_VIEW_COMMITS,
           reject: (requestId, code) => void responses.set(requestId, { state: "rejected", code }),
         });
-        const opened = await views.open({ operationId: crypto.randomUUID(), signal, installation: probed.installation, workspace, generation: workspace.generation }, { scope: "all" });
-        expect(opened.result).toBe("succeeded");
-        const { viewId } = opened.value as { viewId: string };
+        // The open reads the native repository, so the WSL route comes after it.
+        let viewId = "";
+        const open = async () => {
+          delete (workspace as { wsl?: unknown }).wsl;
+          const opened = await views.open({ operationId: crypto.randomUUID(), signal, installation: probed.installation, workspace, generation: workspace.generation }, { scope: "all" });
+          expect(opened.result).toBe("succeeded");
+          viewId = (opened.value as { viewId: string }).viewId;
+        };
+        const wslRoute = () => void ((workspace as { wsl?: unknown }).wsl = { distro: "Ubuntu-26.04", path: "/usr/bin/git" });
+        await open();
         const send = async (payload: Record<string, unknown>) => {
           const requestId = crypto.randomUUID();
           views.search({ requestId, repositoryId: workspace.repositoryId, payload: { viewId, ...payload } } as never);
@@ -269,14 +264,29 @@ describe("probes (plan.md D6, D7, contract Δ4)", () => {
         };
         // The 002 matching probe runs before the header probe. A native text search keeps its answer for the Git installation.
         expect((await send({ text: "fix" })).state).toBe("succeeded");
-        (workspace as { wsl?: unknown }).wsl = { distro: "Ubuntu-26.04", path: "/usr/bin/git" };
-        const probeRuns = () => service.runner.calls.filter((c) => isProbe(c) && c.arguments.includes("rev-list")).length;
-        const before = probeRuns();
+        wslRoute();
+        // A failed step stales its view and gives no answer to keep, so the next view probes again.
+        exitCode = 1;
+        expect(await send({ author: "a" })).toMatchObject({ state: "failed", code: "GIT_FAILED" });
+        exitCode = 0;
+        await open();
+        wslRoute();
+        scripts.length = 0;
         for (const payload of [{ author: "a" }, { committer: "c" }, { since: 5 }, { until: 5 }, { author: "a", since: 5 }]) {
-          const response = await send(payload);
-          expect({ payload, state: response.state, code: response.code, result: response.result }).toEqual({ payload, state: "failed", code: "WSL_UNSUPPORTED", result: {} });
+          expect({ payload, ...(await send(payload)) }).toMatchObject({ payload, state: "succeeded" });
         }
-        expect(probeRuns()).toBe(before);
+        const runs = (call: GitCall) => (call.arguments.length - 3) / Number(call.arguments[2]);
+        // The header runs have two item counts. The date runs have one.
+        expect(scripts.map((c) => ({ script: c.script, policy: c.environmentPolicy, tip: c.arguments[1], runs: runs(c) }))).toEqual([
+          { script: "matchingProbe", policy: "search", tip: HEADER_PROBE_TIP, runs: 5 },
+          { script: "matchingProbe", policy: "search", tip: HEADER_PROBE_TIP, runs: 2 },
+          { script: "matchingProbe", policy: "search", tip: DATE_PROBE_TIP, runs: 2 },
+        ]);
+        // A second view probes the dates again. A list without the first commit of each run is a mismatch.
+        drop = true;
+        await open();
+        wslRoute();
+        expect(await send({ until: 5 })).toMatchObject({ state: "failed", code: "DATE_FILTER_UNSUPPORTED" });
       });
     },
     TIMEOUT_MS,

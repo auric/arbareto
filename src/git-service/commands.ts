@@ -18,6 +18,12 @@ const READ_OPTIONS = [NO_LAZY_FETCH, "--no-optional-locks", "--literal-pathspecs
 
 const read = (...args: string[]): string[] => [...READ_OPTIONS, ...args];
 
+// A read of this module or of `workbench-commands.ts`, run in another worktree. Both start with READ_OPTIONS.
+export function inWorktree(path: string, args: readonly string[]): string[] {
+  if (path === "" || path.includes("\0")) throw new TypeError("argument refused");
+  return [...READ_OPTIONS, "-C", path, ...args.slice(READ_OPTIONS.length)];
+}
+
 // Data-model §2 `objectFormat`: the values of `rev-parse --show-object-format`.
 export type ObjectFormat = "sha1" | "sha256";
 
@@ -364,10 +370,19 @@ export function probeFieldArgs(dir: string, text: string | null, fields: SearchF
 }
 
 // Contract Δ3 "Matching probe" in WSL: the `matchingProbe` script arguments `[dir, tip, n, ...run1, ...run2]`. Each run holds `n` items.
+function scriptArgs(dir: string, tip: string, runs: string[][]): string[] {
+  const count = runs[0]?.length;
+  if (count === undefined || runs.some((run) => run.length !== count)) throw new TypeError("probe runs refused");
+  return [pathItem(dir), treeItem(tip, "sha1"), String(count), ...runs.flat()];
+}
+
 export function probeScriptArgs(dir: string, tip: string, greps: readonly (readonly string[])[]): string[] {
-  const runs = greps.map(searchArgs);
-  if (runs.length !== 2 || runs[0]!.length !== runs[1]!.length) throw new TypeError("probe runs refused");
-  return [pathItem(dir), treeItem(tip, "sha1"), String(runs[0]!.length), ...runs.flat()];
+  return scriptArgs(dir, tip, greps.map(searchArgs));
+}
+
+// Feature 019 contract Δ2 and Δ4 "WSL": the same script with one field array per run.
+export function probeFieldScriptArgs(dir: string, tip: string, runs: readonly (SearchFields & { text?: string })[]): string[] {
+  return scriptArgs(dir, tip, runs.map((run) => historySearchArgs(run.text ?? null, null, run)));
 }
 
 // Feature 005 contract Δ3 `readSubmoduleWork` "WSL route": the `submoduleWork` script arguments `[dir, phase, bound, ...targets]`.

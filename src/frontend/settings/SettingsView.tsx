@@ -26,6 +26,7 @@ import { BACKGROUND_PAGE, BackgroundFetchPage, type BackgroundFetchBridge } from
 import { TOOLS_PAGE } from "../tools/open-tools";
 import { ToolsPage, type ToolsBridge } from "./ToolsPage";
 import { UPDATES_PAGE, UpdatesPage, type UpdatesBridge } from "./UpdatesPage";
+import type { AskTrust } from "../trust/ask";
 import { RemotesPage, type RemotesBridge, type RemotesPageProps } from "./RemotesPage";
 import type { RemoteStart } from "./remote-texts";
 
@@ -54,6 +55,8 @@ export type SettingsViewProps = {
   operationRunning: boolean;
   onOperation(op: StatusOperation): void;
   onEnded(response: BridgeResponse): void;
+  /** The trust question of the Workbench, for the page "Remotes" (022 research.md R6). */
+  askTrust: AskTrust;
   /** Each response that carries new app settings. */
   onSettings?(response: BridgeResponse): void;
   /** The page to open on, such as "Editor and tools" (spec FR-093). Without it, the view opens on its D15 first page. */
@@ -75,7 +78,7 @@ export type SettingsViewProps = {
 type Read = { state: "loading" } | { state: "loaded"; value: SyncSettings } | { state: "failed"; text: string };
 
 /** The Settings view, a full view inside the main window (FR-068). It holds the Git configuration pages and the app pages. */
-export function SettingsView({ bridge, target, wslDistro, channel, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onPage, onClose }: SettingsViewProps) {
+export function SettingsView({ bridge, target, wslDistro, channel, spelling, repository, operationRunning, onOperation, onEnded, askTrust, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onPage, onClose }: SettingsViewProps) {
   const heading = useId();
   const [page, setPage] = useState(initialPage ?? (target === null ? "SSH" : "User"));
   const [scope, setScope] = useState<Scope>("local");
@@ -185,6 +188,7 @@ export function SettingsView({ bridge, target, wslDistro, channel, spelling, rep
           operationRunning={operationRunning}
           onOperation={onOperation}
           onEnded={onEnded}
+          askTrust={askTrust}
           onKeyFile={() => setPage("SSH")}
           start={remoteStart}
           onStarted={onRemoteStarted}

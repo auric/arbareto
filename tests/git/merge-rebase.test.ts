@@ -515,9 +515,8 @@ describeGit("merge and rebase (T023)", () => {
     expect(stateOf(h, app.repo)).toEqual(stateOf(h, git.repo));
   }, TIMEOUT_MS);
 
-  // Contract gap: branch.c `branch_checked_out` also names a branch that another worktree rebases (`rebase-merge/head-name`).
-  // No Git read gives that state, so the list still names the branch, and Git's own rebase leaves it.
-  caseTest(TASK, "contract gap: a branch that another worktree rebases stays in the moved-branch list, and Git's own rebase leaves that branch", SHELL, async () => {
+  // Branch.c `branch_checked_out` also names a branch that another worktree rebases (`rebase-merge/head-name`).
+  caseTest(TASK, "the moved-branch list leaves out a branch that another worktree rebases and equals the refs that Git's own rebase moves", SHELL, async () => {
     const h = hostFor("t023-update-refs-rebasing");
     const [app, git] = pair("rebase-update-refs", "update-refs-rebasing", (f) => {
       const r = repoOf(f);
@@ -535,7 +534,7 @@ describeGit("merge and rebase (T023)", () => {
     await withSync("t023-update-refs-rebasing", async (service) => {
       const r = await register(service, app.repo);
       const review = await tokenOf<RebasePlan>(service, r, REBASE("refs/heads/up"));
-      expect(review.plan.movedBranches).toEqual({ refs: [...moved, "refs/heads/rebasing"].sort(), more: 0 });
+      expect(review.plan.movedBranches).toEqual({ refs: moved, more: 0 });
       expect(outcome(await runWb(service, r, review.workbenchToken))).toEqual(SUCCEEDED);
     });
     expect(stateOf(h, app.repo)).toEqual(stateOf(h, git.repo));

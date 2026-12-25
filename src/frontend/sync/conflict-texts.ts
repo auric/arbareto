@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import type { BridgeResponse } from "../bridge";
-import { SEQUENCE_STOPPED, stoppedText, TEXTS } from "../integrate/texts";
+import { NOT_STARTED, SEQUENCE_STOPPED, stoppedText, TEXTS } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import type { StatusOperation } from "../status/OperationStatus";
 import type { ConflictPlan } from "./ConflictActions";
@@ -14,6 +14,11 @@ export const QUIT = {
   tooltip: "Commits already made stay. Git does not apply the remaining commits.",
   texts: ["End cherry-pick or revert", "Ending cherry-pick or revert", "End cherry-pick or revert details"] as [string, string, string],
   done: "The operation ended. Commits already made stay.",
+};
+/** A rebase that stopped before its start, after Autostash stored the edits (`rebase.autostash`). */
+export const EARLY = {
+  note: "Abort rebase puts your changes into the stash list.",
+  done: `${NOT_STARTED} Your changes are in the stash list.`,
 };
 export const DISCARDS = "Git discards your changes in these files:";
 export const MORE = (n: number) => `and ${n.toLocaleString("en-US")} more`;
@@ -33,7 +38,7 @@ const ABORT_ENDS = new Map<unknown, string>([
 
 /** The status text of a finished Skip, Abort, Continue, or end of a sequence. Empty: the general sync texts apply. */
 export function conflictOutcome(action: string, plan: ConflictPlan, response: BridgeResponse): Pick<StatusOperation, "outcome" | "opens"> {
-  if (plan.quit === true) return response.state === "succeeded" ? { outcome: QUIT.done } : {};
+  if (plan.quit === true) return response.state === "succeeded" ? { outcome: plan.operationState === "rebasing" ? EARLY.done : QUIT.done } : {};
   const result = isObject(response.result) ? response.result : {};
   const integration = isObject(result.integration) ? result.integration : null;
   if (plan.operationState === undefined || integration === null) return {};

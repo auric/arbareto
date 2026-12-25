@@ -24,7 +24,8 @@ afterAll(() => restoreLayout());
 afterEach(unmountAll);
 
 const ITEMS = ["Pull (use Git's configuration)", "Pull with merge", "Pull with rebase", "Fetch", "Fetch all remotes", "Set default action"];
-const PAYLOADS = [{ action: "pull" }, { action: "pull", mode: "merge" }, { action: "pull", mode: "rebase" }, { action: "fetch" }, { action: "fetch-all" }];
+const PULL = { action: "pull", expectBranch: "refs/heads/main" };
+const PAYLOADS = [PULL, { ...PULL, mode: "merge" }, { ...PULL, mode: "rebase" }, { action: "fetch" }, { action: "fetch-all" }];
 const ACTIONS = ["pull", "pull-merge", "pull-rebase", "fetch", "fetch-all"] as const;
 const MAIN = { pull: "Pull", "pull-merge": "Pull with merge", "pull-rebase": "Pull with rebase", fetch: "Fetch", "fetch-all": "Fetch all remotes" } as const;
 const mainPart = () => document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!;

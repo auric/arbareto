@@ -9,14 +9,14 @@ import { nameRefusal, newName, refExists } from "./branch-ops";
 import { batchCommandArgs, EMPTY_TREE, isObjectId, isOneLevelRefName, isRefName } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop } from "./git-runner";
 import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
-import { asks, ignoredPlan, inTheWayCheck, keepCheck, type Ignored } from "./in-the-way";
+import { asks, hiddenRefusal, ignoredPlan, inTheWayCheck, keepCheck, type Ignored } from "./in-the-way";
 import { latin1 } from "./read-steps";
 import { heldElsewhere, readWorktrees, unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { reapplyMoves, stashList } from "./stash";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
-import { copyRefs, indexState, readOut, readWave, refKey } from "./sync-review";
+import { copyRefs, hiddenChanges, indexState, readOut, readWave, refKey } from "./sync-review";
 import { changedPathsArgs, containsArgs, detachArgs, refPeelArgs, resetCandidatesArgs, stashApplyArgs, stashDropArgs, stashHeadsArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
 import { oidList, parseStashHeads, statusCounts, trackingRemotes } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
@@ -34,6 +34,8 @@ interface SwitchBound {
   target: string;
   tracked: { digest: string; count: number; stashable: number };
   stash: string | null;
+  // The paths of `hiddenChanges` that `git stash push` overwrites.
+  hidden: string[];
   unreachable: string | null;
   // The answer for the checkout alone. `moves`: the reapply can write a path that no change names.
   ignoredReplaced: Ignored;
@@ -229,7 +231,7 @@ registerWorkbenchAction("switch", {
     if ("ref" in t) {
       const worktrees = await readWorktrees(ctx);
       if (!("value" in worktrees)) return worktrees;
-      const held = heldElsewhere(worktrees.value.records, t.ref, head);
+      const held = heldElsewhere(worktrees.value.records, t.ref, head, "switch");
       if (held !== null) return held;
     }
     if ("track" in t) {
@@ -251,6 +253,9 @@ registerWorkbenchAction("switch", {
     }
     const stash = await stashValue(ctx);
     if (!("value" in stash)) return stash;
+    // Without a stashable record, `git stash push` changes no file.
+    const hidden = p.choice !== "keep" && status.value.stashable > 0 ? await hiddenChanges(ctx) : { value: [] };
+    if (!("value" in hidden)) return hidden;
     // Plan.md D3 note of 2026-11-06: `stash push` first rolls the working tree back to HEAD, then the checkout writes the target.
     const checks = await readWave([
       target.value.kept ?? inTheWayCheck(ctx, [changedPathsArgs(from, target.value.oid, of), resetCandidatesArgs(from, of)], true),
@@ -260,9 +265,10 @@ registerWorkbenchAction("switch", {
     const [way, moves] = checks;
     if (!("value" in way)) return way;
     if (!("value" in moves)) return moves;
-    const bound: SwitchBound = { target: target.value.oid, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, unreachable, ignoredReplaced: way.value, moves: moves.value };
+    if (p.choice === "stash" && hidden.value.length > 0) return hiddenRefusal(hidden.value);
+    const bound: SwitchBound = { target: target.value.oid, tracked: { digest: status.value.digest, count: status.value.count, stashable: status.value.stashable }, stash: stash.value, hidden: hidden.value, unreachable, ignoredReplaced: way.value, moves: moves.value };
     const shown = "ref" in t ? { local: t.ref } : "track" in t ? { track: t.track } : { detach: t.detach };
-    return { bound, plan: { target: shown, trackedChanges: status.value.count, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...ignoredPlan(moves.value ? { ...way.value, unchecked: true } : way.value) } };
+    return { bound, plan: { target: shown, trackedChanges: status.value.count + hidden.value.length, trackedDigest: status.value.digest, unreachable, heldBy: null, choice: p.choice, inTheWay: null, ...ignoredPlan(moves.value ? { ...way.value, unchecked: true } : way.value) } };
   },
 
   started: () => "switch",

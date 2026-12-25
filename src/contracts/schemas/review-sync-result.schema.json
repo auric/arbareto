@@ -511,6 +511,13 @@
           "maxLength": 32767,
           "pattern": "^[^\\u0000]*$"
         },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "rebase",
+            "bisect"
+          ]
+        },
         "remote": {
           "type": "string",
           "minLength": 1,

@@ -104,7 +104,7 @@ async function render(options: Options = {}) {
   const root = createRoot(host);
   await act(async () =>
     root.render(
-      <SettingsView bridge={double.bridge} target={null} wslDistro={null} spelling={store} repository={null} operationRunning={false} onOperation={() => {}} onEnded={() => {}} page="Spelling" onClose={() => void (closed += 1)} />,
+      <SettingsView bridge={double.bridge} target={null} wslDistro={null} spelling={store} repository={null} operationRunning={false} onOperation={() => {}} onEnded={() => {}} askTrust={async () => false} page="Spelling" onClose={() => void (closed += 1)} />,
     ),
   );
   roots.push(async () => {
@@ -276,7 +276,7 @@ describe("rows (data-model §4, FR-009, FR-015)", () => {
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
     await act(async () =>
-      root.render(<SettingsView bridge={double.bridge} target={null} wslDistro={null} spelling={createSpellingStore(wordListDouble().list)} repository={null} operationRunning={false} onOperation={() => {}} onEnded={() => {}} page="Spelling" onClose={() => {}} />),
+      root.render(<SettingsView bridge={double.bridge} target={null} wslDistro={null} spelling={createSpellingStore(wordListDouble().list)} repository={null} operationRunning={false} onOperation={() => {}} onEnded={() => {}} askTrust={async () => false} page="Spelling" onClose={() => {}} />),
     );
     roots.push(async () => {
       await act(async () => root.unmount());

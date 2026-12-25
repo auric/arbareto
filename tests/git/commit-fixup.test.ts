@@ -29,6 +29,10 @@ const alive = (pid: number) => {
   }
 };
 
+// The commit deadline also ends the run, and the response is then the same. Only its exit names a deadline.
+const commitEnds = (service: Service) => commitRuns(service).map((c) => ({ exitCode: c.exit?.exitCode, deadline: c.exit?.deadline }));
+const CANCEL_END = [{ exitCode: null, deadline: undefined }];
+
 async function contained(service: Service, repositoryId: string, at: string) {
   const ws = await readOk(service, repositoryId);
   return read<{ contained: boolean }>(service, "readFixupTarget", repositoryId, ws.generation, { oid: at });
@@ -162,6 +166,7 @@ describe("fixup and squash commits (FR-013 to FR-016)", () => {
       gate.release();
       const response = await service.response(requestId);
       expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
+      expect(commitEnds(service)).toEqual(CANCEL_END);
       expect(oid(repo, "HEAD")).toBe(before);
     }), TIMEOUT_MS);
 
@@ -190,6 +195,7 @@ describe("fixup and squash commits (FR-013 to FR-016)", () => {
         // The gate is still closed, so only the Cancel can end the hook.
         const pid = Number(readFileSync(pidFile, "utf8").trim());
         await until(() => !alive(pid), "hook end");
+        expect(commitEnds(service)).toEqual(CANCEL_END);
       } finally {
         gate.release();
       }

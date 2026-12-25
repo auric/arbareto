@@ -101,6 +101,7 @@ export function stoppedText(operationState: unknown): string | null {
 
 /** A stop of a cherry-pick of several commits without a conflicted file. No result field tells an empty commit from another stop, and Continue refuses an empty commit. */
 export const SEQUENCE_STOPPED = "The cherry-pick stopped. Read the Git output, then select an action in the Notices band. If the commit makes no change, select Skip commit.";
+export const NOT_STARTED = "Git stopped before the rebase started. The branch did not move.";
 
 /** The UNTRACKED_IN_WAY text. "step" names a cherry-pick, a revert, Skip, and Abort (feature 017 contract Δ3 and Δ4). "switch" also refuses a submodule (feature 004 plan.md D15). Null for another response. */
 export function inTheWayText(response: BridgeResponse, action: "step" | "switch" = "step"): string | null {

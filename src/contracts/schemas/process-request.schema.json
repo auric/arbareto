@@ -403,7 +403,8 @@
               "type": "string",
               "enum": [
                 "matchingProbe",
-                "submoduleWork"
+                "submoduleWork",
+                "grepProbe"
               ]
             },
             "planId": {
@@ -2660,6 +2661,9 @@
           }
         },
         "content": {
+          "type": "boolean"
+        },
+        "large": {
           "type": "boolean"
         },
         "detail": {

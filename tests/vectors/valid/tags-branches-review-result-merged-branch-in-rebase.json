@@ -1,0 +1,5 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"delete-merged-branches\",\"plan\":{\"target\":\"refs/heads/main\",\"targetOid\":\"0123456789abcdef0123456789abcdef01234567\",\"rows\":[{\"ref\":\"refs/heads/held\",\"oid\":\"0123456789abcdef0123456789abcdef01234567\",\"available\":false,\"reason\":\"other-worktree\",\"worktree\":\"C:/wt\",\"operation\":\"rebase\",\"checked\":false,\"defaultOf\":null}]}}"
+}

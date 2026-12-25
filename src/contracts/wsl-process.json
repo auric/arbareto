@@ -144,7 +144,7 @@
   "matchingProbe": [
     "git=$1 dir=$2 tip=$3 count=$4",
     "shift 4",
-    "[ \"$#\" -eq $((2 * count)) ] || exit 125",
+    "[ \"$count\" -ge 1 ] && [ \"$#\" -ge \"$count\" ] && [ $(($# % count)) -eq 0 ] || exit 125",
     "mkdir -- \"$dir\" || exit 1",
     "trap 'rm -rf -- \"$dir\"' EXIT",
     "\"$git\" --no-lazy-fetch init --bare -q --template= --object-format=sha1 \"$dir\" || exit 1",
@@ -161,9 +161,19 @@
     "  printf '%s\\n' \"$tip\" | \"$git\" --git-dir=\"$dir\" \"$@\"",
     "  printf 'end %s\\n' \"$?\"",
     "}",
-    "run \"$count\" \"$@\"",
-    "shift \"$count\"",
-    "run \"$count\" \"$@\""
+    "while [ \"$#\" -gt 0 ]; do",
+    "  run \"$count\" \"$@\"",
+    "  shift \"$count\"",
+    "done"
+  ],
+  "grepProbe": [
+    "git=$1 dir=$2",
+    "shift 2",
+    "mkdir -- \"$dir\" || exit 125",
+    "trap 'rm -rf -- \"$dir\"' EXIT",
+    "\"$git\" --no-lazy-fetch init --bare -q --template= --object-format=sha1 \"$dir\" >/dev/null 2>&1 || exit 125",
+    "\"$git\" --no-lazy-fetch --git-dir=\"$dir\" fast-import --quiet >/dev/null 2>&1 || exit 125",
+    "\"$git\" \"$@\" </dev/null"
   ],
   "submoduleWork": [
     "git=$1 dir=$2 phase=$3 bound=$4",
@@ -293,7 +303,7 @@
     "my ($read, @roots) = @ARGV;",
     "my ($digest, $detail, $stream) = map { $read & $_ ? 1 : 0 } 1, 2, 4;",
     "my ($sha, $shared) = splice(@roots, 3);",
-    "my ($fileBound, $totalBound, $total) = (1048576, 8388608, 0);",
+    "my ($fileBound, $totalBound, $total) = ($read & 8 ? 4194304 : 1048576, 8388608, 0);",
     "$SIG{PIPE} = 'IGNORE' if $stream;",
     "sub fact {",
     "  my ($root, @path) = @_;",

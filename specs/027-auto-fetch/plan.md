@@ -36,7 +36,7 @@ Add an opt-in background fetch of the active repository. A service schedule runs
 | IV. Real Git State Verification | Pass with tasks | Real disposable repositories and local remotes. Reference listings compared with Git after each yield (SC-004). |
 | V. Untrusted Repositories and Credential Protection | Pass | Trust decides through the unchanged 003 review (R2). No trust prompt in the background. Helper values are redacted in lines. |
 | VI. Platform-Specific Evidence | Not verified (v0.1.8) | Packaged probes P2, P3, P5, P6 and the SC-001 to SC-003 runs. No new editable field except the minutes field, which keeps the full IME evidence rule (T041). Note (2026-12-20): waived or moved: the T041 IME evidence (user decision 2026-12-16). Open: the T051 probes P7 and P8 (not run), the T007 and T008 records, and the T043 PuTTY skip. Target: 0.1.9 (orchestrator default 2026-12-20). |
-| VII. Accessible and Measured Interface | Not verified (v0.1.8) | Status line in a polite status region, no focus move. Budgets below. Note (2026-12-20): moved: the T046 contrast, forced colors, and densities (user decision 2026-12-16). Unmeasured: the network facts budget (user decision 2026-12-17, T062). Open with no waiver: the T046 keyboard and accessible names, skipped in 0.1.8 (Target 0.1.9, first items). Target: 0.1.9 (orchestrator default 2026-12-20). |
+| VII. Accessible and Measured Interface | Not verified (v0.1.8) | Status line in a polite status region, no focus move. Budgets below. Note (2026-12-20): moved: the T046 contrast, forced colors, and densities (user decision 2026-12-16). Unmeasured: the network facts budget (user decision 2026-12-17, T062; note 2026-12-24: the observation point is built, the packaged run is open). Open with no waiver: the T046 keyboard and accessible names, skipped in 0.1.8 (Target 0.1.9, first items). Target: 0.1.9 (orchestrator default 2026-12-20). |
 | VIII. Locked Dependencies | Pass | One feature added to an existing crate, recorded in R8. |
 | IX. One Upstream Planning Process | Pass | Spec Kit artifacts only. Earlier spec notes through T003. |
 
@@ -145,7 +145,7 @@ Set before testing (constitution VII). Approved by the user 2026-12-11. Packaged
 | Service memory for the schedule | ≤ 64 KiB per window |
 | Network facts request, shell | ≤ 50 ms |
 
-Release 0.1.8 (user decision 2026-12-17): the network facts request budget is unmeasured. The packaged test records only an upper bound of 211 to 222 ms and asserts nothing. T062 adds the observation point in 0.1.9.
+Release 0.1.8 (user decision 2026-12-17): the network facts request budget is unmeasured. The packaged test records only an upper bound of 211 to 222 ms and asserts nothing. T062 adds the observation point in 0.1.9. Note 2026-12-24: T062 is built. `readCommandLog` gives the time of the request, and the packaged test asserts the budget. That test did not run yet.
 
 T045 measure (commit 9678c961): the status line span starts at the Git fetch end in the command log. Each part of the span uses one clock, because the page performance clock drifts from the system clock. The re-read time from the fetch end to the result event is recorded, not asserted.
 

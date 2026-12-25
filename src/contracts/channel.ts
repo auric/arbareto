@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   BACKGROUND_MINUTES_MAX,
   BACKGROUND_MINUTES_MIN,
+  BLAME_FILE_BYTES,
   BOOTSTRAP_DEADLINE_CAP_MS,
   COMMIT_MESSAGE_BYTES,
   COMPARED_RAW_VERSION_BYTES,
@@ -38,7 +39,7 @@ import {
   WORKTREE_RECORDS,
 } from "./limits";
 import { PUTTY_PROGRAMS, PUTTY_UNAVAILABLE_REASONS } from "./errors";
-import { NATIVE } from "./native-path";
+import { NATIVE, PATH_RULES } from "./native-path";
 import { ChannelPath, ConfigScope, Count, Direction, DistroName, FileDirection, Fingerprint, Identifier, MutationKind, Text } from "./operations";
 import { folderRefused, programMissing, startFailed, Win32Code } from "./tools";
 
@@ -278,12 +279,14 @@ const identity = { type: z.literal("identity"), ...call, operationId: Identifier
 
 // Contract §6 "File facts": one root and its name components. No entry holds an absolute path.
 // Feature 013 data-model §6: the Save as layout check uses this schema too.
-export const Component = z
+const AnyComponent = z
   .string()
   .min(1)
   .max(FILE_FACT_COMPONENT_UNITS)
-  .refine((name) => name.length <= FILE_FACT_COMPONENT_UNITS && name.isWellFormed() && NATIVE.isComponent(name));
-const FileFactEntry = z.strictObject({ root: z.enum(["worktreeRoot", "gitDirectory", "commonDirectory"]), path: z.array(Component).min(1) });
+  .refine((name) => name.length <= FILE_FACT_COMPONENT_UNITS && name.isWellFormed());
+export const Component = AnyComponent.refine((name) => NATIVE.isComponent(name));
+const entryOf = (component: typeof AnyComponent) => z.strictObject({ root: z.enum(["worktreeRoot", "gitDirectory", "commonDirectory"]), path: z.array(component).min(1) });
+const FileFactEntry = entryOf(Component);
 // Feature 005 contract Δ6: `content` asks for the bytes of one ignore file. The shell refuses it outside WSL.
 // Feature 008 contract Δ6: `detail` adds the replace facts of a file. `stream` digests without the 1 MiB bound. A revert review asks for it without a marker.
 const fileFacts = {
@@ -291,8 +294,11 @@ const fileFacts = {
   ...call,
   operationId: Identifier,
   digest: z.boolean(),
-  files: z.array(FileFactEntry).min(1).max(FILE_FACT_ENTRIES),
+  // The request rule below checks the names, because `large` selects the rule.
+  files: z.array(entryOf(AnyComponent)).min(1).max(FILE_FACT_ENTRIES),
   content: z.boolean().optional(),
+  // Feature 026 contract Δ2: `large` raises the 1 MiB bound of `content` to BLAME_FILE_BYTES. It takes each Linux name, because the shell refuses `content` outside WSL.
+  large: z.boolean().optional(),
   detail: z.boolean().optional(),
   stream: z.boolean().optional(),
 };
@@ -525,10 +531,10 @@ export const ProcessRequest = z.xor([
     z.strictObject({ ...run, ...GIT_PROBE }).refine(registeredCap(false)).meta({ title: "RunGitProbe" }),
     z.strictObject({ ...run, ...DISCOVERY }).refine(registeredCap(false)).meta({ title: "RunDiscovery" }),
     // Feature 002 contract Δ6: only a registered run takes `script`. Feature 008 contract Δ3: only a registered run takes the size rule.
-    // Feature 005 contract Δ6 (T115): `script` adds `submoduleWork`.
+    // Feature 005 contract Δ6 (T115): `script` adds `submoduleWork`. Feature 026 contract Δ3: it adds `grepProbe`.
     // Feature 023 plan.md D13: the policy `rebase` and `planId` come only together. The shell checks the rule again, because typify drops it.
     z
-      .strictObject({ ...run, ...REGISTERED, script: z.enum(["matchingProbe", "submoduleWork"]).optional(), planId: Identifier.optional() })
+      .strictObject({ ...run, ...REGISTERED, script: z.enum(["matchingProbe", "submoduleWork", "grepProbe"]).optional(), planId: Identifier.optional() })
       .refine(registeredCap(true))
       .refine((r) => (r.environmentPolicy === "rebase") === (r.planId !== undefined))
       .meta({ title: "RunRegistered" }),
@@ -557,6 +563,9 @@ export const ProcessRequest = z.xor([
         (r) =>
           (r.index === undefined || r.digest === false) &&
           (r.content !== true || (r.digest === true && Array.isArray(r.files) && r.files.length === 1)) &&
+          (r.large !== true || r.content === true) &&
+          Array.isArray(r.files) &&
+          r.files.every((file) => Array.isArray(file?.path) && file.path.every((name) => typeof name === "string" && (r.large === true ? PATH_RULES.posix : NATIVE).isComponent(name))) &&
           (r.stream !== true || (r.digest === true && r.content !== true)),
       ),
   ),
@@ -775,7 +784,8 @@ export const FileFact = z.union([
       executable: z.boolean().optional(),
       ownerExecute: z.boolean().optional(),
       // Feature 005 contract Δ6: the reply to a WSL `content` request adds the base64 bytes of a file up to 1 MiB, beside its digest.
-      bytes: IgnoreBytes.optional(),
+      // Feature 026 contract Δ2: a `large` request takes up to BLAME_FILE_BYTES. The runner checks the bound of the other requests.
+      bytes: Base64.refine((data) => decodedBytes(data) <= BLAME_FILE_BYTES).optional(),
       // Feature 008 contract Δ6: a `detail` request adds `links`, and the Windows or the WSL facts.
       // `attributes` holds the `FileBasicInformation` attribute bits. `owner`, `group`, and `dacl` are SDDL. `creationTime` is a stamp as `lastWrite`.
       links: z.int().min(1).optional(),

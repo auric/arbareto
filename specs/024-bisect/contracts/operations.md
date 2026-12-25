@@ -35,8 +35,9 @@ These deltas extend the 001 contract, the 002 history contract, the 004 workbenc
 
 - Trust class `workbench` for all four (Δ7). No action joins `IN_PROGRESS_ALLOWED`.
 - The run observes the bound again. A difference gives `STALE_REVIEW` `bisect-changed`.
-- Tasks.md T095: the bisect bar sends `bisect-mark` with the optional full object ID `expectHead`. Another HEAD gives `STALE_REVIEW` `bisect-changed` first.
+- Tasks.md T095: the bisect bar sends `bisect-mark` with the optional full object ID `expectHead`. Another HEAD gives `STALE_REVIEW` `bisect-changed` first. The Stop dialog sends `bisect-stop` with the optional `expect`: the HEAD and the bad commit of the shown bisect. Another value gives the same refusal.
 - After the last step, the run reads the workspace and `readBisect` again. The outcome holds both reads. The exit codes only select whether the output tail shows (spec FR-002).
+- `bisect-mark`, `bisect-next`, and `bisect-stop` plans carry the optional `unreachable` (0.1.9, data-model §4).
 - Cancel stops the step. The outcome reports the fresh reads and never a rollback.
 - `bisect-next` has no intended fact (research G6). A HEAD change gives `COMPLETED_WITH_EFFECTS`.
 - `bisect-start` runs its second step only when a fresh `readBisect` after the first step gives `waiting-both`.

@@ -616,12 +616,21 @@ describe("history view arrays (feature 002 contract Δ3)", () => {
     expect(commands.probeScriptArgs(dir, tip, MATCHING_PROBE_GREPS)).toEqual([dir, tip, "16", ...SEARCH(...MATCHING_PROBE_GREPS[0]), ...SEARCH(...MATCHING_PROBE_GREPS[1])]);
   });
 
+  // Feature 019 contract Δ2 and Δ4 "WSL": the header and date probes take the same script form.
+  test("the WSL header and date probes pass the folder, the tip, the run length, and each exact field array", () => {
+    const dir = "/tmp/arbareto-probe-0f0f0f0f-0000-4000-8000-0000000000aa";
+    const tip = "0123456789abcdef0123456789abcdef01234567";
+    const [since, until] = [commands.historySearchArgs(null, null, { since: 5 }), commands.historySearchArgs(null, null, { until: 5 })];
+    expect(commands.probeFieldScriptArgs(dir, tip, [{ since: 5 }, { until: 5 }])).toEqual([dir, tip, String(since.length), ...since, ...until]);
+    expect(commands.probeFieldScriptArgs(dir, tip, [{ text: "fix", author: "є" }])).toEqual([dir, tip, "12", ...commands.historySearchArgs("fix", null, { author: "є" })]);
+    expect(() => commands.probeFieldScriptArgs(dir, tip, [{ author: "є" }, { text: "fix", author: "є" }])).toThrow(TypeError);
+  });
+
   test.each([
     [[["є"], ["Є", "І"]]],
     [[["є", "і"], ["Є"]]],
-    [[["є"]]],
-    [[["є"], ["Є"], ["і"]]],
-  ])("the WSL matching probe refuses the runs %j, whose search arrays differ in length or count", (greps) => {
+    [[]],
+  ])("the WSL matching probe refuses the runs %j, whose search arrays differ in length or are none", (greps) => {
     expect(() => commands.probeScriptArgs("/tmp/arbareto-probe-0f0f0f0f-0000-4000-8000-0000000000aa", "0123456789abcdef0123456789abcdef01234567", greps)).toThrow(TypeError);
   });
 

@@ -844,7 +844,8 @@ describeGit("reset current branch to here (T007)", () => {
     ["config", "rev-parse"],
     ["rev-parse", "symbolic-ref"],
     ["cat-file", "ls-files", "remote", "status"],
-    ["for-each-ref", "rev-list", "rev-list"],
+    // `ls-files` lists the assume-unchanged files. It takes the place of the ended `status`.
+    ["for-each-ref", "ls-files", "rev-list", "rev-list"],
     ["for-each-ref"],
     ["rev-list"],
     // The in-the-way check runs alone and last. After it comes only the observation of the frame.
@@ -887,7 +888,7 @@ describeGit("reset current branch to here (T007)", () => {
   }
 
   // Control: await `trackingRefOf` before the counts, or await `indexMatches` or `trackedChanges` after the result reads; the case must fail.
-  caseTest("T026", "SC-010d: one Hard run takes 28 Git processes in 12 serial waves, and the in-the-way check is the last review read", SHELL, async () => {
+  caseTest("T026", "SC-010d: one Hard run takes 29 Git processes in 12 serial waves, and the in-the-way check is the last review read", SHELL, async () => {
     const h = hostFor("t026-waves");
     const f = tracked(h, "waves");
     h.write(`${f.repo}/build.log`, "log local\n");

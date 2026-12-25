@@ -5,7 +5,7 @@
 // The log is no 001 session log. It never holds standard input, output, or environment values (spec FR-003).
 
 import type { ProcessContext } from "../contracts/channel";
-import { COMMAND_ARGUMENT_UNITS, COMMAND_ARGUMENTS_UNITS, COMMAND_LOG_RECORDS, COMMAND_LOG_RESULT_BYTES, type CommandEnd, type CommandRecord } from "../contracts/command-log";
+import { COMMAND_ARGUMENT_UNITS, COMMAND_ARGUMENTS_UNITS, COMMAND_LOG_RECORDS, COMMAND_LOG_RESULT_BYTES, type CommandEnd, type CommandRecord, type ReadCommandLogResult } from "../contracts/command-log";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { checkCall, checkWslProbe, exitKind, type GitCall, type GitExit, type GitRunner, type WslProbeRun } from "./git-runner";
 import { hideProxies, proxyValues } from "./proxy-output";
@@ -56,6 +56,7 @@ function cutArguments({ arguments: args, environmentPolicy: policy, context }: S
 export function createCommandLog(now: () => number = Date.now, clock: () => number = () => performance.now()) {
   const records: CommandRecord[] = [];
   let last = 0;
+  let networkFacts: ReadCommandLogResult["networkFacts"];
   return {
     begin(call: Started, source: ReturnType<CommandSource>): { record: CommandRecord; started: number } {
       const record: CommandRecord = {
@@ -79,11 +80,21 @@ export function createCommandLog(now: () => number = Date.now, clock: () => numb
       handle.record.exitCode = exitCode;
       handle.record.durationMs = Math.max(0, Math.round(clock() - handle.started));
     },
+    // Feature 027 T062: `networkFacts` starts no process, so it gives no record. Only its time stays here.
+    async timeNetworkFacts<T>(request: () => Promise<T>): Promise<T> {
+      const startedAt = now();
+      const started = clock();
+      try {
+        return await request();
+      } finally {
+        networkFacts = { startedAt, durationMs: Math.max(0, Math.round(clock() - started)) };
+      }
+    },
     // Contract Δ1 `readCommandLog`: newest first, the newest records that fit in COMMAND_LOG_RESULT_BYTES.
-    read(after: number): { records: CommandRecord[]; cut: boolean; firstSequence: number; lastSequence: number } {
+    read(after: number): ReadCommandLogResult {
       const out: CommandRecord[] = [];
       for (let i = records.length - 1; i >= 0 && records[i]!.sequence > after; i--) out.push({ ...records[i]! });
-      const facts = { firstSequence: records[0]?.sequence ?? last + 1, lastSequence: last };
+      const facts = { firstSequence: records[0]?.sequence ?? last + 1, lastSequence: last, ...(networkFacts === undefined ? {} : { networkFacts }) };
       // Each record adds its bytes and one comma. `"cut":true` encodes 1 byte shorter than `"cut":false`.
       let size = encodedBytes({ records: [], cut: true, ...facts });
       let kept = 0;
@@ -100,6 +111,7 @@ export function createCommandLog(now: () => number = Date.now, clock: () => numb
     // Contract Δ1 `clearCommandLog`: the sequence counter stays.
     clear(): void {
       records.length = 0;
+      networkFacts = undefined;
     },
   };
 }

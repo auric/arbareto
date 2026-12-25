@@ -741,6 +741,30 @@ caseTest("T025", "a helper token reaches neither the event, its status line, the
   }
 }, 480_000);
 
+// ---- T062: the time of the network facts request (plan.md "Budgets") ----
+
+caseTest("T062", "readCommandLog gives the start and the time of the last network facts request, and none of its facts; a clear removes them", ["shell-double"], async () => {
+  const seen = { from: 0, to: 0, spent: 0 };
+  const networkFacts = async () => {
+    [seen.from, seen.spent] = [Date.now(), performance.now()];
+    await Bun.sleep(80);
+    [seen.to, seen.spent] = [Date.now(), performance.now() - seen.spent];
+    return FACTS;
+  };
+  await gateCase("t062-facts-time", { networkFacts }, async ({ service }) => {
+    const read = async () => (await service.request<{ networkFacts?: { startedAt: number; durationMs: number } }>("readCommandLog", { after: 0 })).result!.networkFacts;
+    const time = (await read())!;
+    expect(Object.keys(time).sort()).toEqual(["durationMs", "startedAt"]);
+    // The packaged case compares this time with the 50 ms budget, so a slow request must show.
+    expect(time.durationMs).toBeGreaterThan(50);
+    expect(time.durationMs).toBeGreaterThanOrEqual(Math.round(seen.spent));
+    expect(time.startedAt).toBeLessThanOrEqual(seen.from);
+    expect(time.startedAt + time.durationMs).toBeGreaterThanOrEqual(seen.to - 1);
+    expect((await service.request("clearCommandLog", {})).state).toBe("succeeded");
+    expect(await read()).toBeUndefined();
+  });
+}, 120_000);
+
 // ---- T052: command log (FR-027, plan.md D4) ----
 
 caseTest("T052", "FR-027: each background Git process gives a command record with policy `background` and no credential", ["shell-double"], async () => {

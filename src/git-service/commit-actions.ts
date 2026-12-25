@@ -20,7 +20,7 @@ import { detachCommit, detachCommits, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
 import { parseAheadBehind } from "./sync-parsers";
-import { copyRefs, indexMatches, indexState, readOut, refKey, trackedChanges, writtenTree } from "./sync-review";
+import { copyRefs, hiddenChanges, indexMatches, indexState, readOut, refKey, trackedChanges, writtenTree } from "./sync-review";
 import { lastBool, type ConfigEntry } from "./trust";
 import { changedPathsArgs, cherryPickArgs, commitEncodingArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, independentArgs, mergeCountsArgs, parentsArgs, pickGraphArgs, pickLabelArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, severalParentsArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
@@ -58,9 +58,10 @@ type ResetPlan = {
   trackedChanges: number;
   ignoredReplaced: number;
 };
-// Data-model §2 `reset`: the plan fields, the paths of the ignored files, and the tracked status digest.
+// Data-model §2 `reset`: the plan fields, the paths of the ignored files, the paths of `hiddenChanges`, and the tracked status digest.
 interface ResetBound {
   plan: ResetPlan;
+  hidden: string[];
   ignored: Ignored;
   tracked: string;
 }
@@ -87,15 +88,19 @@ registerWorkbenchAction<"reset", ResetBound>("reset", {
       const [i, c] = await start;
       return "value" in i && "value" in c ? read(c.value) : null;
     };
-    const [[index, target], counts, reflogOnly, tracking, kept, status] = await Promise.all([
+    const force = upstream.then((u) => ("value" in u && u.value !== null ? counted((c) => revCount(ctx, forceNoteCountArgs(c, u.value!, of))) : null));
+    const tracked = trackedStatus(ctx);
+    // Only Hard writes the working files. This read takes the place of the status read.
+    const [[index, target], counts, reflogOnly, tracking, kept, hidden, status] = await Promise.all([
       start,
       counted((c) => resetCounts(ctx, c)),
       counted((c) => revCount(ctx, reflogOnlyCountArgs(c, branch.target.slice(HEADS.length), of))),
       upstream,
-      upstream.then((u) => ("value" in u && u.value !== null ? counted((c) => revCount(ctx, forceNoteCountArgs(c, u.value!, of))) : null)),
-      trackedStatus(ctx),
+      force,
+      p.mode === "hard" ? tracked.then(() => hiddenChanges(ctx)) : { value: [] },
+      tracked,
     ]);
-    if (!("value" in index) || !("value" in target) || counts === null || !("value" in counts) || reflogOnly === null || !("value" in reflogOnly) || !("value" in tracking) || (kept !== null && !("value" in kept)) || !("value" in status)) return fault([index, target, counts, reflogOnly, tracking, kept, status])!;
+    if (!("value" in index) || !("value" in target) || counts === null || !("value" in counts) || reflogOnly === null || !("value" in reflogOnly) || !("value" in tracking) || (kept !== null && !("value" in kept)) || !("value" in hidden) || !("value" in status)) return fault([index, target, counts, reflogOnly, tracking, kept, hidden, status])!;
     const t = target.value;
     const { leave, gain } = counts.value;
     const forceNote = kept !== null && kept.value < leave ? { trackingRef: tracking.value! } : null;
@@ -107,8 +112,9 @@ registerWorkbenchAction<"reset", ResetBound>("reset", {
       if (!("value" in way)) return way;
       ignored = way.value;
     }
-    const plan: ResetPlan = { target: t, mode: p.mode, branch: branch.target, from: branch.oid, leave, gain, reflogOnly: reflogOnly.value, forceNote, trackedChanges: status.value.count, ignoredReplaced: ignored.ignored };
-    return { bound: { plan, ignored, tracked: status.value.digest }, plan };
+    // shortcut: a file with a staged change and a hidden edit counts twice, give the paths of `trackedStatus` when a user meets this.
+    const plan: ResetPlan = { target: t, mode: p.mode, branch: branch.target, from: branch.oid, leave, gain, reflogOnly: reflogOnly.value, forceNote, trackedChanges: status.value.count + hidden.value.length, ignoredReplaced: ignored.ignored };
+    return { bound: { plan, ignored, hidden: hidden.value, tracked: status.value.digest }, plan };
   },
   started: () => "reset",
   async run(r, p, { plan, tracked }) {

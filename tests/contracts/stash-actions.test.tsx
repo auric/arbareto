@@ -372,6 +372,13 @@ describe("StashPanel (review findings 6 and 7)", () => {
     expect([list.className.includes("max-h-[160px]"), list.className.includes("overflow-y-auto"), text(label ?? document.createElement("p")), list.children.length]).toEqual([true, true, "These untracked files are in the place of tracked files:", 2]);
   });
 
+  test("a stash that would lose a hidden edit names the file", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "index-flag", files: [{ path: btoa("local.txt"), reason: "index-flag" }], more: 0 } });
+    expect(text()).toContain("The stash would not keep your changes in local.txt, because Git marks this file assume-unchanged. Clear that mark first.");
+  });
+
   test("finding 7: an option change clears a refused-run message", async () => {
     const p = panel();
     await render(<p.Harness />);

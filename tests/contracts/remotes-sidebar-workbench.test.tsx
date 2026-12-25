@@ -290,3 +290,110 @@ describe("shared remotes read, Settings page switch, and tree keys (D14, D16)", 
     expect(document.activeElement?.getAttribute("aria-label") ?? "").toStartWith("mirror, folder, 0");
   });
 });
+
+// Spec 022 edge case "The 004 trust rules apply" and research.md R6, through the real Workbench and SettingsView.
+// Control mutation: drop the `askTrust` prop from RemotesPage in SettingsView.tsx.
+describe("the trust question over Settings Remotes (004 FR-069)", () => {
+  const TRUST_REFUSED = { requestId: fixtureId(0x1701), state: "rejected", code: "TRUST_REQUIRED", result: { trustGate: "repository" } };
+  const APPROVED = succeeded({ trustId: fixtureId(0x1702), persistence: "stored", saveFailed: false });
+  const NOT_NOW = { requestId: fixtureId(0x1703), state: "canceled" };
+  const CHECKED = succeeded({ action: "prune-check", plan: { remotes: ["upstream"] }, syncReviewToken: fixtureId(0x55) });
+  const READY = succeeded({ action: "prune-check", prune: { state: "ready", planId: fixtureId(0x56), count: 1, candidates: [{ shortName: "upstream/old" }] } });
+  const alertText = () => text(document.querySelector('[role="alertdialog"]') ?? document.createElement("i"));
+  type Double = Awaited<ReturnType<typeof mountWorkbench>>;
+  type Kind = "Prune" | "Rename" | "Remove";
+  const KINDS = [
+    ["Prune", "reviewSync", "fetch"],
+    ["Rename", "reviewWorkbench", "branch"],
+    ["Remove", "reviewWorkbench", "branch"],
+  ] as const;
+
+  async function openPage() {
+    const world = remotesWorld({ answers: { listRemotes: () => succeeded(view([ORIGIN, UPSTREAM])) } });
+    const double = await mountWorkbench(workbench, world);
+    await groupItem();
+    await until(() => page()?.querySelector('[role="option"]') != null);
+    await click(fake.option("upstream"));
+    return { world, double };
+  }
+  /** Presses the button that starts the review and returns it. Rename first gets its typed name. */
+  async function start(kind: Kind) {
+    if (kind === "Rename" && page()!.querySelector("form") === null) {
+      await click(button("Rename…", fake.toolbar()!));
+      await fake.type(fake.field("New name"), "company");
+    }
+    const pressed = kind === "Rename" ? button("Rename", page()!) : button(`${kind}…`, fake.toolbar()!);
+    await act(async () => pressed.focus());
+    await click(pressed);
+    return pressed;
+  }
+  const nothingRan = (double: Double) => expect([double.count("runWorkbench"), double.count("sync")]).toEqual([0, 0]);
+
+  test.each(KINDS)("%s: Trust starts a fresh review with the new generation, and the action goes on", async (kind, operation, action) => {
+    const { world, double } = await openPage();
+    const pressed = await start(kind);
+    await answer(double.pending(operation), TRUST_REFUSED);
+    expect(double.pending("approveTrust")?.args).toEqual([{ repositoryId: fake.TARGET.repositoryId }, { action }]);
+    expect(document.activeElement).toBe(pressed);
+    expect(double.count(operation)).toBe(1);
+    world.answers.readWorkspace = () => succeeded({ ...snapshot(world), generation: 2 }, { repositoryGeneration: 2 });
+    await answer(double.pending("approveTrust"), APPROVED);
+    await until(() => double.count(operation) === 2);
+    const [first, second] = double.calls.filter((c) => c.operation === operation);
+    expect(second!.args.slice(0, 2)).toEqual([{ ...fake.TARGET, repositoryGeneration: 2 }, first!.args[1]]);
+    expect(document.activeElement).toBe(pressed);
+    nothingRan(double);
+    if (kind === "Rename") {
+      expect(fake.field("New name").value).toBe("company");
+      await answer(second, fake.reviewed(fake.plan("rename", "upstream", { name: "company" })));
+      expect(double.count("runWorkbench")).toBe(1);
+    } else if (kind === "Remove") {
+      await answer(second, fake.reviewed(fake.plan("remove", "upstream")));
+      expect(alertText()).toContain("Remove remote upstream?");
+      nothingRan(double);
+    } else {
+      await answer(second, CHECKED);
+      await answer(double.pending("sync"), READY);
+      expect(alertText()).toContain("Prune 1 remote-tracking branches of upstream?");
+      expect(double.count("runWorkbench")).toBe(0);
+      // The apply step has its own trust class.
+      await click(button("Prune branches"));
+      await answer(double.pending("reviewWorkbench"), TRUST_REFUSED);
+      expect(double.pending("approveTrust")?.args[1]).toEqual({ action: "branch" });
+      await answer(double.pending("approveTrust"), APPROVED);
+      await until(() => double.count("reviewWorkbench") === 2);
+      expect(double.count("runWorkbench")).toBe(0);
+      await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-prune", plan: { remote: "upstream", count: 1 }, workbenchToken: fixtureId(0x57) }));
+      expect(double.count("runWorkbench")).toBe(1);
+    }
+    expect(double.count("approveTrust")).toBe(kind === "Prune" ? 2 : 1);
+  });
+
+  test.each(KINDS)("%s: Cancel runs nothing, keeps the page and its focus, and no later press asks", async (kind, operation) => {
+    const { double } = await openPage();
+    const pressed = await start(kind);
+    await answer(double.pending(operation), TRUST_REFUSED);
+    await answer(double.pending("approveTrust"), NOT_NOW);
+    expect(double.count(operation)).toBe(1);
+    expect(document.activeElement).toBe(pressed);
+    if (kind === "Rename") expect(fake.field("New name").value).toBe("company");
+    await start(kind);
+    await answer(double.pending(operation), TRUST_REFUSED);
+    expect(double.count("approveTrust")).toBe(1);
+    expect(double.count(operation)).toBe(2);
+    nothingRan(double);
+  });
+
+  // Control mutation: drop the `open` check of `reviewWithTrust`.
+  test.each(KINDS.flatMap(([kind, operation]) => [[kind, operation, "closed Settings"], [kind, operation, "repository that went"]] as const))("%s (%s): a %s drops the question", async (kind, operation, step) => {
+    const { double } = await openPage();
+    await start(kind);
+    const review = double.pending(operation);
+    if (step === "closed Settings") await click(button("Close settings"));
+    else await double.rerender({ session: 1 });
+    expect(page()?.querySelector('[role="option"]') ?? null).toBeNull();
+    await answer(review, TRUST_REFUSED);
+    expect(double.count("approveTrust")).toBe(0);
+    nothingRan(double);
+  });
+});

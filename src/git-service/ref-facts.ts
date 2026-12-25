@@ -4,12 +4,17 @@
 // Feature 011 plan.md D15 "Side-effect-free fact module": the ref, worktree, and local branch reads of the workbench and the remote branch delete.
 // This module registers nothing at load time, so `sync-review.ts` can import it without the load order of `branch-ops.ts`.
 
+import { readdir, stat } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import type { ErrorCode, WorkbenchUnavailableReason } from "../contracts/errors";
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REFLOG_SCAN_ENTRIES, TRUST_INPUT_BYTES, WORKTREE_LISTING_BYTES, WORKTREE_RECORDS } from "../contracts/limits";
-import { batchCommandArgs } from "./commands";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REFLOG_SCAN_ENTRIES, SYNC_REBASE_TODO_BYTES, TRUST_INPUT_BYTES, WORKTREE_LISTING_BYTES, WORKTREE_RECORDS } from "../contracts/limits";
+import { wslIdentityPath } from "../contracts/wsl-route";
+import { batchCommandArgs, isObjectId } from "./commands";
 import { createCollector } from "./git-runner";
 import { objectStream } from "./history-view";
 import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
+import { isMissing, latin1 } from "./read-steps";
+import { readBounded } from "./rebase-state";
 import type { Head } from "./snapshot";
 import { parseRevListCount } from "./sync-parsers";
 import { listRefs, readOut, readWave, refKey } from "./sync-review";
@@ -42,6 +47,94 @@ export async function revCount(ctx: ObserveContext, args: string[]): Promise<Fac
   return n === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: n };
 }
 
+// A branch that a rebase or a bisect of one worktree uses while HEAD is detached. `key` null: a state file is unreadable, so that worktree can use any branch.
+interface Hold {
+  key: string | null;
+  worktree: string;
+  operation: "rebase" | "bisect";
+  // `rebase-merge/update-refs` names it: Git refuses only its delete.
+  updateRef: boolean;
+  current: boolean;
+  detached: boolean;
+}
+
+// The holds of each listed record, from the read of that list.
+const HOLDS = new WeakMap<WorktreeRecord, readonly Hold[]>();
+
+const present = (path: string): Promise<boolean | null> => stat(path).then(() => true, (error: unknown) => (isMissing(error) ? false : null));
+
+// Git v2.55.0 and v2.56.0 branch.c `prepare_checked_out_branches`, wt-status.c `wt_status_check_rebase`, `wt_status_check_bisect`, and `get_branch`,
+// and sequencer.c `sequencer_get_update_refs_state`. `admin` is the administration folder of one worktree.
+async function stateHolds(admin: string, objectFormat: "sha1" | "sha256"): Promise<Pick<Hold, "key" | "operation" | "updateRef">[]> {
+  const named = async (name: string, operation: Hold["operation"]) => {
+    const bytes = await readBounded(join(admin, name), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+    if (bytes === "unreadable") return [{ key: null, operation, updateRef: false }];
+    const text = bytes === null ? "" : latin1(bytes).replace(/\n+$/, "");
+    const branch = text.startsWith(HEADS) ? short(text) : text;
+    // `detached HEAD` and the object ID of a start on a commit name no branch, so their keys match no ref that Git lists for them.
+    return branch === "" ? [] : [{ key: `${HEADS}${branch}`, operation, updateRef: false }];
+  };
+  const rebase = async () => {
+    for (const dir of ["rebase-apply", "rebase-merge"]) {
+      const at = await present(join(admin, dir));
+      if (at === false) continue;
+      // `git am` uses the same folder and holds no branch.
+      const am = at !== null && dir === "rebase-apply" ? await present(join(admin, dir, "applying")) : false;
+      if (at === null || am === null) return [{ key: null, operation: "rebase" as const, updateRef: false }];
+      return am ? [] : named(`${dir}/head-name`, "rebase");
+    }
+    return [];
+  };
+  const bisect = async () => {
+    const log = await present(join(admin, "BISECT_LOG"));
+    return log === null ? [{ key: null, operation: "bisect" as const, updateRef: false }] : log ? named("BISECT_START", "bisect") : [];
+  };
+  // Three lines for each ref: the name, the object ID before, and the object ID after. Git ignores a broken file, and the rebase can still write its refs.
+  const updates = async () => {
+    const bytes = await readBounded(join(admin, "rebase-merge", "update-refs"), SYNC_REBASE_TODO_BYTES);
+    if (bytes === null) return [];
+    const lines = bytes === "unreadable" ? null : latin1(bytes).split("\n");
+    const whole = lines !== null && lines.pop() === "" && lines.length % 3 === 0 && lines.every((line, i) => (i % 3 === 0 ? line.startsWith("refs/") : isObjectId(line, objectFormat)));
+    return whole ? lines.filter((_, i) => i % 3 === 0).map((key) => ({ key, operation: "rebase" as const, updateRef: true })) : [{ key: null, operation: "rebase" as const, updateRef: true }];
+  };
+  return (await Promise.all([rebase(), bisect(), updates()])).flat();
+}
+
+// worktree.c `get_worktrees_internal`: the common folder, then each `worktrees/<id>` of it with a `gitdir` file. Git reads them also when the folder of the worktree is gone.
+async function readHolds({ workspace: w }: ObserveContext, records: readonly WorktreeRecord[]): Promise<void> {
+  const main = records[0];
+  if (main === undefined) return;
+  // Contract §11: Linux Git prints Linux paths, and the workspace roots are their UNC identity forms.
+  const place = (path: string) => (w.wsl === undefined ? path : (wslIdentityPath(w.wsl.distro, path) ?? path));
+  const add = async (admin: string, record: WorktreeRecord | undefined, worktree: string) => {
+    const facts = { worktree, current: resolve(admin) === resolve(w.gitDirectory), detached: record?.detached ?? true };
+    const holds = (await stateHolds(admin, w.objectFormat)).map((h) => ({ ...h, ...facts }));
+    const at = record ?? main;
+    HOLDS.set(at, [...(HOLDS.get(at) ?? []), ...holds]);
+  };
+  const root = join(w.commonDirectory, "worktrees");
+  let ids: string[] = [];
+  try {
+    ids = await readdir(root);
+  } catch (error) {
+    if (!isMissing(error)) HOLDS.set(main, [{ key: null, worktree: main.path, operation: "rebase", updateRef: true, current: false, detached: true }]);
+  }
+  await Promise.all([
+    // branch.c skips a bare main worktree.
+    ...(main.bare ? [] : [add(w.commonDirectory, main, main.path)]),
+    ...ids.map(async (id) => {
+      const admin = join(root, id);
+      const link = await readBounded(join(admin, "gitdir"), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+      if (link === null || (link instanceof Uint8Array && link.length === 0)) return;
+      const text = link === "unreadable" ? admin : Buffer.from(link).toString("utf8").trimEnd().replace(/\/\.git$/, "");
+      const path = resolve((w.wsl === undefined ? isAbsolute(text) : text.startsWith("/")) ? place(text) : join(admin, text));
+      // An unmatched folder keeps its holds, and the main record then names them.
+      const record = records.find((r) => !r.main && resolve(place(r.path)) === path);
+      await add(admin, record, record?.path ?? text);
+    }),
+  ]);
+}
+
 // Contract Δ3 `readWorktrees` with its Δ5 bounds. `digest` binds the listing bytes.
 export async function readWorktrees(ctx: ObserveContext): Promise<Fact<{ records: WorktreeRecord[]; digest: string }>> {
   const read = await readOut(ctx, worktreeListArgs(), WORKTREE_LISTING_BYTES);
@@ -50,6 +143,7 @@ export async function readWorktrees(ctx: ObserveContext): Promise<Fact<{ records
   const records = parseWorktrees(read.value, ctx.workspace.objectFormat);
   if (records === null) return { code: "MALFORMED_GIT_OUTPUT" };
   if (records.length > WORKTREE_RECORDS) return { code: "OUTPUT_LIMIT", reason: "WORKTREE_RECORDS" };
+  await readHolds(ctx, records);
   return { value: { records, digest: new Bun.CryptoHasher("sha256").update(read.value).digest("hex") } };
 }
 
@@ -59,11 +153,28 @@ export function unresolvedRefusal(records: readonly WorktreeRecord[]): Refused |
   return unknown === undefined ? null : unavailable("head-unresolved", { worktree: unknown.path });
 }
 
+// What Git refuses for a branch that a rebase or a bisect uses. `delete`: branch.c `branch_checked_out`. `checkout`: worktree.c `is_shared_symref`, with a detached HEAD only
+// and without the update-refs list. `switch`: as `checkout`, but branch.c `die_if_checked_out` leaves the current worktree out.
+export type HoldUse = "delete" | "checkout" | "switch";
+const holdsOf = (records: readonly WorktreeRecord[], use: HoldUse) => records.flatMap((r) => HOLDS.get(r) ?? []).filter((h) => use === "delete" || (h.key !== null && h.detached && !h.updateRef && (use === "checkout" || !h.current)));
+
+// The keys of the branches that a rebase or a bisect of any worktree uses, for branch.c `branch_checked_out`.
+export const operationKeys = (records: readonly WorktreeRecord[]): string[] => holdsOf(records, "delete").flatMap((h) => (h.key === null ? [] : [h.key]));
+
+// The refusal for a `ref` that a rebase or a bisect uses, or null. The app deletes with `update-ref`, which checks no worktree, so an unreadable state refuses a delete.
+export function operationRefusal(records: readonly WorktreeRecord[], ref: string, use: HoldUse): Refused | null {
+  const holds = holdsOf(records, use);
+  const hold = holds.find((h) => h.key === refKey(ref));
+  if (hold !== undefined) return unavailable("other-worktree", { worktree: hold.worktree, operation: hold.operation });
+  const unknown = holds.find((h) => h.key === null);
+  return unknown === undefined ? null : unavailable("head-unresolved", { worktree: unknown.worktree });
+}
+
 // The refusal for a `ref` that another worktree holds, or null. A worktree record holds one branch, so the current record holds only the HEAD branch.
-export function heldElsewhere(records: readonly WorktreeRecord[], ref: string, head: Head): Refused | null {
+export function heldElsewhere(records: readonly WorktreeRecord[], ref: string, head: Head, use: HoldUse = "delete"): Refused | null {
   if (head.state !== "detached" && head.target === ref) return null;
   const held = records.find((r) => r.branchKey === refKey(ref));
-  return held !== undefined ? unavailable("other-worktree", { worktree: held.path }) : unresolvedRefusal(records);
+  return held !== undefined ? unavailable("other-worktree", { worktree: held.path }) : (unresolvedRefusal(records) ?? operationRefusal(records, ref, use));
 }
 
 // Data-model §4 `reflogKeeps`: the entries of the HEAD reflog. builtin/reflog.c `cmd_reflog_exists`: exit 0 when the reflog exists, 1 when it does not.

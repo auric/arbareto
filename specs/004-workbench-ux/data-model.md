@@ -29,7 +29,7 @@ Each section names its source. Field names are contract names. "001 data-model Â
   - `choose-side`, `mergetool`: the path, its index stages with modes and OIDs, the working file identity and SHA-256, the operation state;
   - `ignore`: the target file state (`absent`, or size and SHA-256), the line;
   - `worktree-add`: the path facts, the branch or OID; for `track`, the remote ref, the new name, and the start commit of the remote ref;
-  - `worktree-remove`: the worktree record, its status digest, the force flag, the branch delete facts;
+  - `worktree-remove`: the worktree record, its status digest, the force flag, the branch delete facts, the object IDs that only facts of that worktree name, `ownCommits`, `operation`, `bisect`. The plan holds `ownCommits` (count), `operation` (the operation state), and `bisect` (`active` or `unknown`). Each is absent when it names nothing;
   - `worktree-prune`: the prunable records;
   - `config-save`: each changed key with its scope, earlier entries, and new value or unset.
 - Amend review (contract Î”3 `reviewCommit` with `amend`): the 001 commit review token also binds the parents of the HEAD commit, `upstream` (`{name, present}` or null), and `rewritesUpstream`. The commit preflight reads them again. A different upstream name gives `STALE_REVIEW`, also when the new upstream holds HEAD (constitution I).
@@ -38,7 +38,8 @@ Each section names its source. Field names are contract names. "001 data-model Â
 
 ## 3. Switch plan and result
 
-- Plan: `target` (`{local: ref}`, `{track: {ref, name}}`, or `{detach: oid}`), `trackedChanges` (count), `unreachable` (the detached commit OID or null), `heldBy`, `choice`, `inTheWay` (up to 100 paths, with `more` count), `ignoredReplaced` (the count of ignored files that Git replaces; absent when 0), and `laterUnchecked` (`true` when Git can replace files that the count does not hold; else absent). The `create-branch` and `merge` plans hold the last two fields also.
+- Plan: `target` (`{local: ref}`, `{track: {ref, name}}`, or `{detach: oid}`), `trackedChanges` (count), `trackedDigest` (SHA-256 of the tracked status records, so other files with the same count differ), `unreachable` (the detached commit OID or null), `heldBy`, `choice`, `inTheWay` (up to 100 paths, with `more` count), `ignoredReplaced` (the count of ignored files that Git replaces; absent when 0), and `laterUnchecked` (`true` when Git can replace files that the count does not hold; else absent). The `create-branch` and `merge` plans hold the last two fields also.
+  - Assume-unchanged files (0.1.9): `git status` hides their edits, and `git stash push` overwrites them without a stash. With another change to stash, `trackedChanges` of `discard` counts them. `stash` refuses with `index-flag`, `files`, and `more`.
 - Result: the 001 outcome state plus:
   - `head`: the observed HEAD target and OID;
   - `stash`: `null`, or `{oid, state}` with `state` one of `dropped`, `kept-conflicts`, `kept-failed-apply`, `kept-failed-checkout`, `kept-not-found`, `kept-stash-changed`;
@@ -63,7 +64,7 @@ Each section names its source. Field names are contract names. "001 data-model Â
 - Squash: with `result: squash`, `noFastForward` and `noCommit` are false and `message` is null, else `INVALID_REQUEST`. Git refuses `--squash --no-ff`, a squash never commits, and Git ignores `-m` (plan D5, research R21 F30). The UI shows Don't commit as unavailable with "Squash never commits".
 - Validation: `merge` refuses a detached HEAD, an unborn branch, the current branch as source, and an operation in progress (spec FR-028).
 - Don't commit without No fast-forward, when a fast-forward is possible and the effective `merge.ff` is not false, gives `INVALID_REQUEST`, because the panel locks No fast-forward (plan D5). A missing source ref gives `UNKNOWN_TARGET`.
-- Outcome: a stop with conflicts gives `failed-with-effects`. A rebase whose autostash Git cannot reapply exits 0 with unmerged entries and a new `refs/stash` entry, so it gives `completed-with-effects` and names that stash commit.
+- Outcome: a stop with conflicts gives `failed-with-effects`. A rebase whose autostash Git cannot reapply exits 0 with unmerged entries and a new `refs/stash` entry, so it gives `completed-with-effects` and names that stash commit. A Cancel during the `pre-rebase` hook leaves the edits only in `rebase-merge/autostash`. `stash` then names that commit (0.1.9).
 
 ## 6. File selection and line selection
 

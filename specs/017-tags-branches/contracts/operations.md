@@ -58,7 +58,7 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 - Amended (2026-12-22, 017 T035 to T038): The `sync` result of `continue` and `skip` holds `stopCommits: { before, after, advanced? }` while a pick, a revert, or a rebase is still in progress. The IDs come from `CHERRY_PICK_HEAD`, `REVERT_HEAD`, or `REBASE_HEAD`, read before and after the step. `advanced: true` means that Git left the stopped step: the IDs differ, or the todo file changed. So a second todo line of the same commit gives equal IDs with `advanced`. Without it, Git stays at the same step. Null means that Git names no commit, as at a `break` stop.
 - Amended (2026-12-22, 017 T035 to T038): The `sync` result of an `abort` that did not succeed holds `abortEnd` when `integration` is `stopped` or `refused`. `head-moved`: HEAD moved outside Arbareto, so Git kept it. `operation-left`: the operation is still in progress. `no-operation-left`: Git exited nonzero and no operation is in progress. An `unknown` state gives neither field.
 - Amended (2026-12-22, 017 T035 to T038): An `abort` that ends in `stopped` carries `outputTail` in `integration`. A stop with 0 unmerged paths carries it too (FR-073).
-- `abort` and `continue` accept `cherry-picking` with the sequencer marker. `reverting` with the marker keeps `sequence`. `sequencer-active` accepts only `abort` with `quit: true`. Every other action keeps `no-operation` (research.md Q-US6-1).
+- `abort` and `continue` accept `cherry-picking` with the sequencer marker. `reverting` with the marker keeps `sequence`. `sequencer-active` accepts only `abort` with `quit: true`. Amended (0.1.9): `rebasing` with `rebase-merge/autostash` and without `rebase-merge/head-name` also accepts only `abort` with `quit: true`. It runs `[L, "rebase", "--quit"]`, which stores the autostash as a stash entry. That plan carries `operationState: "rebasing"`. Every other action keeps `no-operation` (research.md Q-US6-1).
 
 - Note 2026-12-11 (main session, T041): the `abort`, `continue`, and `skip` plans of `cherry-picking` with the `sequencer` marker carry `sequence: true`. The `readWorkspace` snapshot carries `sequence: true` for the same state. Other states carry no `sequence`.
 
@@ -77,7 +77,7 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 - `STALE_REVIEW` reason: `tag-changed` (`delete-tag`).
 - `SYNC_UNAVAILABLE` reasons: `no-remote-choice` (the chosen remote is not in the `git remote` listing), `tag-fetch-refspec` (research.md G-1: a fetch refspec maps the remote tag to a local ref, spec FR-023).
 - `PUSH_REJECTED` reasons: `remote-tag-differs`, `remote-tag-absent` (the follow-up read of Δ2).
-- `MergedRow` reasons: `other-worktree`, `head-unresolved`, `config-in-include` (004 rules), `invalid-name` (the ref or its remote name is no valid UTF-8).
+- `MergedRow` reasons: `other-worktree`, `head-unresolved`, `config-in-include` (004 rules), `invalid-name` (the ref or its remote name is no valid UTF-8). 0.1.9 adds the optional `operation: "rebase" | "bisect"` for `other-worktree` (004 "Rebase and bisect").
 - `DeleteMergedBranchesRun.failed` reasons: `moved`, `step-failed`. A section step that fails after its ref delete lists the ref in `deleted` and in `failed`.
 
 ## Δ7 Contract gaps

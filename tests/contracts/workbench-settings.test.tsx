@@ -102,6 +102,7 @@ async function render(options: Options = {}) {
         operationRunning={false}
         onOperation={(op) => void operations.push(op)}
         onEnded={(response) => void ended.push(response)}
+        askTrust={async () => false}
         page={options.page}
         onClose={() => void (closed += 1)}
       />,

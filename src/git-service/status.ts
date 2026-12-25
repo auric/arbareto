@@ -24,6 +24,7 @@ import { wslIdentityPath } from "../contracts/wsl-route";
 import {
   batchCommandArgs,
   headOidArgs,
+  inWorktree,
   headTargetArgs,
   hintCaseArgs,
   hintIgnoreArgs,
@@ -285,6 +286,8 @@ type MarkerName = (typeof MARKER_NAMES)[number];
 // Feature 024 data-model §1: the size of an existing file, `false` for a missing file, or null for a failed stat.
 export type BisectFile = { size: number } | false | null;
 // `paths` is null when Git resolved no path.
+type MarkerFacts = { present: Record<OperationMarker, boolean | null>; bisect: BisectFiles; steps: Step[]; paths: Record<OperationMarker, string> | null };
+const pathsOf = (lines: readonly string[]) => Object.fromEntries(MARKER_NAMES.map((name, i) => [name, lines[i]!])) as Record<MarkerName, string>;
 export type BisectFiles = { files: Record<BisectMarker, BisectFile>; paths: Record<BisectMarker, string> | null };
 
 // Feature 024 spec FR-001 and research.md R2: `wt-status.c` tests that `BISECT_LOG` exists, and `builtin/bisect.c` tests that `BISECT_START` is not empty.
@@ -499,7 +502,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
   function markerPaths(t: ProcessTarget, st: WorkspaceState, steps: Step[]): Promise<Record<MarkerName, string> | null> {
     st.markers ??= (async (): Promise<Record<MarkerName, string> | null> => {
       const lines = await gitPaths(t, markerPathArgs(), MARKER_NAMES.length, steps);
-      return lines === null ? null : (Object.fromEntries(MARKER_NAMES.map((name, i) => [name, lines[i]!])) as Record<MarkerName, string>);
+      return lines === null ? null : pathsOf(lines);
     })().catch(() => null);
     const pending = st.markers;
     void pending.then((paths) => {
@@ -511,11 +514,15 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
   }
 
   // OS file facts of the Git-resolved marker paths. Null: the fact is unknown.
-  async function markerFacts(t: ProcessTarget, st: WorkspaceState): Promise<{ present: Record<OperationMarker, boolean | null>; bisect: BisectFiles; steps: Step[]; paths: Record<OperationMarker, string> | null }> {
+  async function markerFacts(t: ProcessTarget, st: WorkspaceState): Promise<MarkerFacts> {
     const steps: Step[] = [];
     const shared = st.markers !== null;
     // A failed shared step ran in the Job of another operation, so this operation runs its own step once.
-    const paths = (await markerPaths(t, st, steps)) ?? (shared ? await markerPaths(t, st, steps) : null);
+    return factsAt(t, (await markerPaths(t, st, steps)) ?? (shared ? await markerPaths(t, st, steps) : null), steps);
+  }
+
+  // `worktree`: `paths` name the markers of that worktree, not of the opened one.
+  async function factsAt(t: ProcessTarget, paths: Record<MarkerName, string> | null, steps: Step[], worktree?: string): Promise<MarkerFacts> {
     const present = Object.fromEntries(OPERATION_MARKERS.map((name) => [name, null])) as Record<OperationMarker, boolean | null>;
     const files = Object.fromEntries(BISECT_MARKERS.map((name) => [name, null])) as Record<BisectMarker, BisectFile>;
     if (paths === null) return { present, bisect: { files, paths: null }, steps, paths };
@@ -540,7 +547,8 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     await Promise.all([
       ...OPERATION_MARKERS.map(async (name) => {
         if (!inRefStore.includes(name)) return void (present[name] = await exists(paths[name]));
-        const step = await run(t, pseudorefExistsArgs(name as "CHERRY_PICK_HEAD" | "REVERT_HEAD"), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
+        const args = pseudorefExistsArgs(name as "CHERRY_PICK_HEAD" | "REVERT_HEAD");
+        const step = await run(t, worktree === undefined ? args : inWorktree(worktree, args), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
         steps.push(step);
         present[name] = "refused" in step ? null : step.exit.exitCode === 0 ? true : step.exit.exitCode === 2 ? false : null;
       }),
@@ -562,14 +570,15 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
     return typeof facts === "string" || "refused" in facts ? facts : stateOf(facts, unmerged);
   }
 
-  async function markerEnds(t: ProcessTarget): Promise<{ present: Record<OperationMarker, boolean | null>; bisect: BisectFiles } | { refused: ErrorCode } | "canceled" | "deadline"> {
-    const { present, bisect, steps } = await markerFacts(t, stateOfWorkspace(t.workspace.repositoryId));
+  const markerEnds = async (t: ProcessTarget) => endsOf(t, await markerFacts(t, stateOfWorkspace(t.workspace.repositoryId)));
+
+  function endsOf(t: ProcessTarget, { present, bisect, steps, paths }: MarkerFacts): Omit<MarkerFacts, "steps"> | { refused: ErrorCode } | "canceled" | "deadline" {
     if (t.signal.aborted) return "canceled";
     for (const step of steps) if ("refused" in step) return { refused: step.refused };
     const exits = steps.map((step) => (step as { exit: GitExit }).exit);
     if (exits.some((exit) => exit.deadline !== undefined)) return "deadline";
     if (exits.some((exit) => exit.diagnosticLimit)) return { refused: "OUTPUT_LIMIT" };
-    return { present, bisect };
+    return { present, bisect, paths };
   }
 
   // Contract §7 "Missing objects": `cat-file --batch-check` on the object IDs that the read needed. Git prints `<object> missing` for an absent object.
@@ -1251,6 +1260,13 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
 
     // Feature 010 plan.md D6: the marker facts of `operationState`, for the `sequence` refusal. A null fact is unknown.
     markers: (t: ProcessTarget) => markerState(t),
+
+    // Feature 004 spec FR-054: the marker facts of another worktree. The kept paths of `markerPaths` name the opened worktree only.
+    worktreeMarkers: async (t: ProcessTarget, worktree: string) => {
+      const steps: Step[] = [];
+      const lines = await gitPaths(t, inWorktree(worktree, markerPathArgs()), MARKER_NAMES.length, steps);
+      return endsOf(t, await factsAt(t, lines === null ? null : pathsOf(lines), steps, worktree));
+    },
 
     // Feature 024 contract Δ2 step 0: the bisect file facts and their Git-resolved paths.
     bisectFiles: async (t: ProcessTarget): Promise<BisectFiles | { refused: ErrorCode } | "canceled" | "deadline"> => {

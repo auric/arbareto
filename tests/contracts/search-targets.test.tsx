@@ -21,7 +21,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: PatchDouble }));
 registerDom();
 
-const { mountHistory, key, clickWith, menu, menuItems, statusBar, settle, succeeded, b64, snapshot, HEAD, PARENT } = await import("./history-revert-fake");
+const { mountHistory, key, clickWith, marked, row, menu, menuItems, statusBar, settle, succeeded, b64, snapshot, HEAD, PARENT } = await import("./history-revert-fake");
 const { fixtureId } = await import("./bridge-contract");
 const { ReadBlameResult, ReadTreeFileResult, ReadTreeResult, ReadWorkingFileResult, SearchFilesResult } = await import("../../src/contracts/envelope");
 type Mounted = Awaited<ReturnType<typeof mountHistory>>;
@@ -273,6 +273,41 @@ describe("026 commit match targets (spec FR-020 to FR-022, FR-024; plan.md D5)",
     // history-revert-fake PATCH: hunk 0 holds new lines 1 to 5, hunk 1 holds new lines 11 to 13.
     expect(document.querySelector<HTMLElement>('[data-slot="patch-double"]')?.dataset.anchor).toBe("11");
     expect(document.activeElement).toBe(matchRow(0));
+  });
+
+  // Control: drop `onUsed` in `CommitChanges`, and this case turns red.
+  test("D, then another file, then Blame and Back: the chosen file stays", async () => {
+    const m = await searched([B_MATCH]);
+    await select(0);
+    await key(matchRow(0), "d");
+    await m.serve();
+    expect(marked()).toEqual(["b.txt"]);
+    await clickWith(row("a.txt"));
+    await m.serve();
+    await key(row("a.txt"), "b");
+    await m.answer(m.pending("readBlame"), succeeded(blamed("src/a.txt")));
+    expect(document.querySelector('[data-slot="blame-view"]')).not.toBeNull();
+    await key(document.activeElement!, "Escape");
+    await m.serve();
+    expect(document.querySelector('[data-slot="blame-view"]')).toBeNull();
+    expect(marked()).toEqual(["a.txt"]);
+  });
+
+  // Control: drop the `setDiffTarget` of `onSelectRow`, and this case turns red.
+  test("D, then another commit before the listing arrives: the return to the commit shows its first file", async () => {
+    const m = await searched([B_MATCH]);
+    await select(0);
+    const commit = (oid: string) => clickWith(document.querySelector<HTMLElement>(`section[aria-label="History"] [role="option"][data-row-id="${oid}"]`)!);
+    await commit(PARENT);
+    await serveFiltered(m);
+    await key(matchRow(0), "d");
+    await serveFiltered(m);
+    expect((m.pending("readCommitChanges")!.args[1] as { oid: string }).oid).toBe(HEAD);
+    await commit(PARENT);
+    await m.serve();
+    await commit(HEAD);
+    await m.serve();
+    expect(marked()).toEqual(["c.txt"]);
   });
 
   test("D on a file that the commit does not change states the reason, and the row menu shows Show diff unavailable with it", async () => {

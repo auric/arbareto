@@ -108,7 +108,10 @@ async function groupRow(name: string): Promise<HTMLElement> {
   return found[0]!;
 }
 async function rowMenu(name: string) {
-  await contextMenu(await groupRow(name));
+  const row = await groupRow(name);
+  // The press of a right-click moves the focus to the list, and happy-dom sends no press.
+  await act(async () => row.closest<HTMLElement>('[role="listbox"]')!.focus());
+  await contextMenu(row);
 }
 
 describe("worktree button and list (FR-049)", () => {
@@ -578,6 +581,126 @@ describe("Remove (FR-054 to FR-056)", () => {
     expect(text(d)).toContain(`No reflog keeps commit ${oid(4).slice(0, 12)} after the delete.`);
     await click(button("Remove worktree", d));
     expect(text(document.body)).toContain("Removed the worktree C:/wt/repo-hotfix and deleted fix/crash.");
+  });
+
+  const STALE = "The repository changed before the action started. Arbareto changed nothing. Try again.";
+  const PRECIOUS = { ref: "refs/heads/precious", oid: oid(7), onlyHere: 1, reflogKeeps: false };
+
+  test("a worktree that a terminal switched to another branch refuses Remove, never offers its branch, and reads the list again", async () => {
+    const moved = wt("C:/wt/repo-hotfix", { branch: "refs/heads/precious", head: oid(7) });
+    const world = worktreeWorld(ALL, (p) => reviewed("worktree-remove", removePlan({ branch: "refs/heads/precious", head: oid(7), deleteBranch: p.deleteBranch === true ? PRECIOUS : null })));
+    const double = await mountWorkbench(workbench, world);
+    await rowMenu("repo-hotfix");
+    world.answers.readWorktrees = () => succeeded({ entries: [MAIN, SIGNUP, moved] });
+    const before = double.count("readWorktrees");
+    await click(menuItem("Remove worktree…")!);
+    expect(dialog()).toBeNull();
+    expect(text(document.querySelector("footer")!)).toContain(STALE);
+    expect(document.activeElement).toBe((await groupRow("repo-hotfix")).closest('[role="listbox"]'));
+    expect(double.count("readWorktrees")).toBe(before + 1);
+    expect(double.count("runWorkbench")).toBe(0);
+    // The fresh row names the branch, so the next dialog and its delete name the same one.
+    expect((await groupRow("repo-hotfix")).getAttribute("aria-label")).toContain("precious");
+    await rowMenu("repo-hotfix");
+    await click(menuItem("Remove worktree…")!);
+    await check(checkbox("Also delete the branch", dialog()!)!);
+    expect(text(dialog()!)).toContain("precious has 1 commit that no other branch has. Deleting the branch loses them.");
+    await click(button("Remove worktree", dialog()!));
+    expect(text(document.body)).toContain("Removed the worktree C:/wt/repo-hotfix and deleted precious.");
+  });
+
+  test("a switch between the open dialog and the branch check box refuses, and no commit count of the other branch shows", async () => {
+    let branch = "refs/heads/fix/crash";
+    const double = await mountWorkbench(workbench, worktreeWorld(ALL, (p) => reviewed("worktree-remove", removePlan({ branch, deleteBranch: p.deleteBranch === true ? PRECIOUS : null }))));
+    await rowMenu("repo-hotfix");
+    await click(menuItem("Remove worktree…")!);
+    expect(isOff(button("Remove worktree", dialog()!))).toBe(false);
+    branch = "refs/heads/precious";
+    await check(checkbox("Also delete the branch", dialog()!)!);
+    expect(dialog()).toBeNull();
+    expect(text(document.querySelector("footer")!)).toContain(STALE);
+    expect(document.activeElement).toBe((await groupRow("repo-hotfix")).closest('[role="listbox"]'));
+    expect(double.count("runWorkbench")).toBe(0);
+  });
+
+  test("a detached worktree that moved to another commit refuses Remove", async () => {
+    const detached = wt("C:/wt/repo-detached", { head: oid(6), detached: true });
+    const double = await mountWorkbench(workbench, worktreeWorld([MAIN, SIGNUP, detached], () => reviewed("worktree-remove", removePlan({ worktree: "C:/wt/repo-detached", branch: null, head: oid(7) }))));
+    await rowMenu("repo-detached");
+    await click(menuItem("Remove worktree…")!);
+    expect(dialog()).toBeNull();
+    expect(text(document.querySelector("footer")!)).toContain(STALE);
+    expect(double.count("runWorkbench")).toBe(0);
+  });
+
+  const DETACHED = wt("C:/wt/repo-detached", { head: oid(6), detached: true });
+  const ownPlan = (fields: Plan = {}) => removePlan({ worktree: "C:/wt/repo-detached", branch: null, head: oid(6), ...fields });
+
+  test("the commits that only this worktree holds and its operation show, and Remove waits for the check box", async () => {
+    const plan = ownPlan({ ownCommits: 2, operation: "rebasing" });
+    const double = await mountWorkbench(workbench, worktreeWorld([MAIN, SIGNUP, DETACHED], (p) => (p.force === true ? reviewed("worktree-remove", plan) : refused("WORKBENCH_UNAVAILABLE", { reason: "dirty-tree", plan }))));
+    await rowMenu("repo-detached");
+    await click(menuItem("Remove worktree…")!);
+    const d = dialog()!;
+    expect(text(d)).toContain("A rebase is in progress.");
+    expect(text(d.querySelector('[data-slot="remove-notice"]')!)).toBe("Only this worktree holds 2 commits.Removing the worktree loses them.");
+    expect(d.querySelector('[role="alert"]')).toBeNull();
+    expect(text(d)).toContain("The folder is deleted.");
+    expect(text(d)).not.toContain("The commits stay in the repository.");
+    expect(isOff(button("Remove worktree and commits", d))).toBe(true);
+    await click(button("Remove worktree and commits", d));
+    expect(double.count("runWorkbench")).toBe(0);
+    await check(checkbox("Delete these commits too", d)!);
+    await click(button("Remove worktree and commits", dialog()!));
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
+  test("a bisect without own commits shows, and Remove needs no check box", async () => {
+    await mountWorkbench(workbench, worktreeWorld([MAIN, SIGNUP, DETACHED], () => reviewed("worktree-remove", ownPlan({ bisect: "active" }))));
+    await rowMenu("repo-detached");
+    await click(menuItem("Remove worktree…")!);
+    expect(text(dialog()!)).toContain("A bisect is in progress.");
+    expect(text(dialog()!)).toContain("The commits stay in the repository.");
+    expect(dialog()!.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(isOff(button("Remove worktree", dialog()!))).toBe(false);
+  });
+
+  test("a check box for changes gives no approval for commits that a later review finds", async () => {
+    const double = await mountWorkbench(
+      workbench,
+      worktreeWorld([MAIN, SIGNUP, DETACHED], (p) => (p.force === true ? reviewed("worktree-remove", ownPlan({ ownCommits: 1 })) : refused("WORKBENCH_UNAVAILABLE", { reason: "dirty-tree", plan: ownPlan({ tracked: 1 }) }))),
+    );
+    await rowMenu("repo-detached");
+    await click(menuItem("Remove worktree…")!);
+    await check(checkbox("Delete my uncommitted changes too", dialog()!)!);
+    const d = dialog()!;
+    expect(text(d)).toContain("Only this worktree holds 1 commit.Removing the worktree loses it.");
+    expect(checkbox("Delete this commit too", d)!.checked).toBe(false);
+    await click(button("Remove worktree and commits", d));
+    expect(double.count("runWorkbench")).toBe(0);
+    await check(checkbox("Delete this commit too", d)!);
+    await click(button("Remove worktree and commits", dialog()!));
+    expect(double.count("runWorkbench")).toBe(1);
+  });
+
+  // `git switch` in another worktree changes no ref, so `refsDigest` stays the same.
+  test("F5 and a focus return read the worktrees again with the same refs", async () => {
+    const world = worktreeWorld();
+    // Feature 015 plan.md budget B7: the read of a Refresh waits for the `readStashes` reply.
+    world.answers.readStashes = () => succeeded({ entries: [], complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } });
+    const double = await mountWorkbench(workbench, world);
+    for (const [branch, act_] of [
+      ["precious", () => press(document.body, "F5")],
+      ["release", () => act(async () => void window.dispatchEvent(new Event("focus")))],
+    ] as const) {
+      world.answers.readWorktrees = () => succeeded({ entries: [MAIN, SIGNUP, wt("C:/wt/repo-hotfix", { branch: `refs/heads/${branch}` })] });
+      const before = double.count("readWorktrees");
+      await act_();
+      for (let i = 0; i < 20 && double.count("readWorktrees") === before; i++) await settle();
+      await settle();
+      expect(double.count("readWorktrees")).toBe(before + 1);
+      expect((await groupRow("repo-hotfix")).getAttribute("aria-label")).toContain(branch);
+    }
   });
 
   test("a detached worktree offers no branch delete", async () => {

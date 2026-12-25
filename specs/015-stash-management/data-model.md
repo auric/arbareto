@@ -122,6 +122,7 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | `WORKBENCH_UNAVAILABLE` | `unborn` | HEAD has no commit (push). |
 | | `nothing-to-stash` | Scope count is 0 (plan D4 step 4). The refusal carries the push plan (§6, O-20). |
 | | `nothing-staged` | Staged only, with a scope count above 0 and no record whose X is not `.`. A staged gitlink counts (plan D4 step 4, research R4e P8). |
+| | `index-flag` | Without Staged only: an assume-unchanged file has an edit. `reset --hard` of Git's push overwrites it, and the entry does not hold it. `files` and `more` name the files (0.1.9). |
 | | `message-size` | The step exceeds `WINDOWS_COMMAND_LINE_UNITS`. Also at the run, for a carried message (0.1.8). |
 | | `not-stash-like` | Fewer than 2 parents (Apply, Pop, Create branch, and Drop; U-7 option (a), 2026-12-04). |
 | | `stash-duplicate` | The OID shows more than once. |

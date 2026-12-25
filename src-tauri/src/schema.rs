@@ -568,6 +568,7 @@ impl From<process_reply::RefusedCode> for mutation_reply::RefusedCode {
             P::InvalidRequest => Self::InvalidRequest,
             P::UnknownTarget => Self::UnknownTarget,
             P::GitChanged => Self::GitChanged,
+            P::RepositoryUnavailable => Self::RepositoryUnavailable,
             P::ProcessOwnershipFailed => Self::ProcessOwnershipFailed,
         }
     }
@@ -580,6 +581,7 @@ impl From<process_reply::RefusedCode> for trust_reply::RefusedCode {
             P::InvalidRequest => Self::InvalidRequest,
             P::UnknownTarget => Self::UnknownTarget,
             P::GitChanged => Self::GitChanged,
+            P::RepositoryUnavailable => Self::RepositoryUnavailable,
             P::ProcessOwnershipFailed => Self::ProcessOwnershipFailed,
         }
     }

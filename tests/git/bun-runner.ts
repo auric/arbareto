@@ -241,6 +241,7 @@ const WSL_PROBE_FACTS = ["pathenv", "osid", "version", "gitfs", "gitfile", "scop
 const WSL_FLOOR = [2n, 55n, 0n];
 // Contract §11 "Process launch": the wrapper writes this byte to stdout inside a started scope, before the program starts.
 const STARTED = 0x53;
+const UNBOUND = 0x55;
 // Mirrors `src-tauri/src/wsl.rs` `started`: the stdout of a wrapped process after its start byte. Null: the scope did not start.
 const started = (bytes: Uint8Array): Uint8Array | null => (bytes[0] === STARTED ? bytes.subarray(1) : null);
 // gaps.md W3 and W4: the fixed programs of the identity and `fileFacts` probes.
@@ -648,6 +649,8 @@ export function createBunRunner(options: BunRunnerOptions) {
   const contexts = new Map<string, Context>();
   const gits = new Map<string, string>();
   const repositories = new Map<string, { worktreeRoot: string; gitDirectory: string; commonDirectory: string; gitInstallationId: string }>();
+  // Contract §6 "Repository binding": the identity of each registered Git directory, read at `register`.
+  const gitIdentities = new Map<string, IdentityReply>();
   const issued = new Set<string>();
   const inactive = new Set<string>();
   const running = new Map<string, Set<Subprocess>>();
@@ -1192,6 +1195,28 @@ export function createBunRunner(options: BunRunnerOptions) {
     throw unknownTarget();
   }
 
+  const unbound = () => new RunnerRefusal("REPOSITORY_UNAVAILABLE", "repository binding");
+
+  // Mirrors `git_holder` of `src-tauri/src/bootstrap.rs`: the folder whose `.git` gives Git the registered Git directory for the cwd `root`.
+  function gitHolder(root: string, expected: IdentityReply): string {
+    let holder = root;
+    let dot = join(holder, ".git");
+    for (; !existsSync(dot); dot = join(holder, ".git")) {
+      const above = dirname(holder);
+      if (above === holder) throw unbound();
+      holder = above;
+    }
+    let found = dot;
+    if (statSync(dot).isFile()) {
+      const target = /^gitdir: ([^]*?)[\r\n]*$/.exec(readFileSync(dot, "utf8"))?.[1];
+      if (!target) throw unbound();
+      found = isAbsolute(target) ? target : join(holder, target);
+    }
+    const now = readIdentity(found);
+    if ("code" in now || "code" in expected || !sameIdentity(now, expected)) throw unbound();
+    return holder;
+  }
+
   // Contract §6 "Context rules": the first `operationId` of a `bootstrapId` owns it.
   // Mirrors `own` of `src-tauri/src/process_requests.rs`: a clone context and its peer have one owner.
   function own(id: string, operationId: string): void {
@@ -1308,12 +1333,12 @@ export function createBunRunner(options: BunRunnerOptions) {
 
   const wslHead = (distro: string) => ["--distribution", distro, "--cd", "/", "--exec", "/bin/sh", "-c"];
 
-  function wslWrapped(inst: WslInstallation, operationId: string, mode: WslMode, index: string, program: string, args: readonly string[]): string[] {
+  function wslWrapped(inst: WslInstallation, operationId: string, mode: WslMode, index: string, program: string, args: readonly string[], bind: readonly string[] = []): string[] {
     const n = (wslUnits.get(operationId)?.n ?? 0) + 1;
     wslUnits.set(operationId, { inst, n });
     OWN_SCOPE_OPERATIONS.add(operationId);
     const unit = `arbareto-${operationId}-${n}.scope`;
-    return [...wslHead(inst.distro), WSL_TEXTS.wrapper, "sh", unit, mode, index, inst.systemdRun, inst.systemctl, inst.setsid, inst.noexpand ? "1" : "", program, ...args];
+    return [...wslHead(inst.distro), WSL_TEXTS.wrapper, "sh", ...bind, unit, mode, index, inst.systemdRun, inst.systemctl, inst.setsid, inst.noexpand ? "1" : "", program, ...args];
   }
 
   // Starts the anchor of a WSL mutation or submodule update before its first Git process, in the operation's process set.
@@ -1845,16 +1870,15 @@ export function createBunRunner(options: BunRunnerOptions) {
     samples.set(call, sample);
     call.signal.addEventListener("abort", kill, { once: true });
     // Mirrors `src-tauri/src/process_requests.rs` `read_stream`: the first stdout chunk of a wrapped run loses its start byte.
-    let first: boolean | undefined;
+    let first: number | undefined;
     const streams = [
       drain(
         pipes[0],
         (chunk) => {
           let data = chunk;
           if (wrapped && first === undefined) {
-            const rest = started(chunk);
-            first = rest !== null;
-            data = rest ?? chunk;
+            first = chunk[0];
+            if (first === STARTED || first === UNBOUND) data = chunk.subarray(1);
           }
           if (data.length === 0) return;
           touch();
@@ -1890,7 +1914,7 @@ export function createBunRunner(options: BunRunnerOptions) {
     scan(call.operationId);
     // Mirrors `src-tauri/src/process_requests.rs` `watch`: a wrapped process that ended by itself without the start byte did not start in its scope.
     const exitCode = killed || stopped ? null : proc.exitCode;
-    if (wrapped && first !== true && exitCode !== null && expired === undefined) throw new RunnerRefusal("PROCESS_OWNERSHIP_FAILED", "no start byte");
+    if (wrapped && first !== STARTED && exitCode !== null && expired === undefined) throw first === UNBOUND ? unbound() : new RunnerRefusal("PROCESS_OWNERSHIP_FAILED", "no start byte");
     return {
       exitCode,
       // Contract §6: a closed Job gives no count.
@@ -1951,6 +1975,10 @@ export function createBunRunner(options: BunRunnerOptions) {
       }
       if (commandLineUnits(target.program, call.arguments) > WINDOWS_COMMAND_LINE_UNITS) throw new RunnerRefusal("INVALID_REQUEST", "command line");
       if (call.context.contextKind === "repositoryDiscovery") revalidate(call.context.bootstrapId);
+      if ("repositoryId" in call.context) {
+        const holder = gitHolder(target.cwd, gitIdentities.get(call.context.repositoryId)!);
+        if (dirname(holder) !== holder) env.GIT_CEILING_DIRECTORIES = dirname(holder);
+      }
       // Feature 004 contract Δ6: the admitted `worktree add` run consumes its binding.
       if (call.context.contextKind === "worktreeAdd") contexts.delete(call.context.bootstrapId);
       return execute(call, [target.program, ...call.arguments], target.cwd, env, recorded);
@@ -1966,13 +1994,15 @@ export function createBunRunner(options: BunRunnerOptions) {
     if (!dir || index === undefined) throw new RunnerRefusal("INVALID_REQUEST", "WSL path");
     // Feature 005 `src-tauri/src/wsl.rs:535` `shadow_command`: mode `read`, `--git-dir=.git` after `-C`, and the wrapper index `<dir>/.git/<index>`.
     const shadowIndex = call.context.contextKind === "ignorePreview" ? `${dir}/.git/${call.context.shadowIndex === "exclude" ? "exclude.index" : "index"}` : null;
+    const identity = "repositoryId" in call.context ? gitIdentities.get(call.context.repositoryId) : undefined;
+    const bind = identity !== undefined && "inode" in identity ? ["bind", WSL_STAT, dir, `${identity.inode} ef53:${identity.fileSystemId}`] : [];
     const args = call.script
       ? wslWrapped(inst, call.operationId, SCRIPT_MODES[call.script], "", "/bin/sh", ["-c", WSL_TEXTS[call.script], "sh", inst.git, ...call.arguments])
       : shadowIndex !== null
         ? wslWrapped(inst, call.operationId, "read", shadowIndex, inst.git, ["--no-lazy-fetch", "-C", dir, "--git-dir=.git", ...call.arguments.slice(1)])
         : call.planId !== undefined
-          ? wslWrapped(inst, call.operationId, "rebase", "", call.planId, [inst.git, "--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)])
-          : wslWrapped(inst, call.operationId, call.environmentPolicy, index, inst.git, ["--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)]);
+          ? wslWrapped(inst, call.operationId, "rebase", "", call.planId, [inst.git, "--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)], bind)
+          : wslWrapped(inst, call.operationId, call.environmentPolicy, index, inst.git, ["--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)], bind);
     if (commandLineUnits(WSL_EXE, args) > WINDOWS_COMMAND_LINE_UNITS) throw new RunnerRefusal("INVALID_REQUEST", "command line");
     if (call.context.contextKind === "worktreeAdd") contexts.delete(call.context.bootstrapId);
     const anchor = call.environmentPolicy === "mutation" || call.environmentPolicy === "network" ? wslAnchor(call.operationId, inst) : null;
@@ -2135,12 +2165,17 @@ export function createBunRunner(options: BunRunnerOptions) {
         const wsl = wslGits.get(gitInstallationId);
         const prefix = `\\\\wsl.localhost\\${facts?.distro}\\`;
         if (!facts || !wsl || wsl.guid !== facts.guid || ![worktreeRoot, gitDirectory, commonDirectory].every((p) => p.startsWith(prefix))) throw new RunnerRefusal("INVALID_REQUEST", "WSL register");
-        const [now] = wslIdentities(request.operationId, wsl, [bound.path]);
-        if (!sameIdentity(now, facts.identity)) {
+        const [now, git] = wslIdentities(request.operationId, wsl, [bound.path, gitDirectory]);
+        if (!sameIdentity(now, facts.identity) || "code" in git!) {
           contexts.delete(request.bootstrapId);
           wslBound.delete(request.bootstrapId);
           throw unknownTarget();
         }
+        gitIdentities.set(request.repositoryId, git!);
+      } else {
+        const git = readIdentity(gitDirectory);
+        if ("code" in git) throw unbound();
+        gitIdentities.set(request.repositoryId, git);
       }
       contexts.delete(request.bootstrapId);
       wslBound.delete(request.bootstrapId);
@@ -2166,6 +2201,7 @@ export function createBunRunner(options: BunRunnerOptions) {
       frames.push({ type: "release", ...target });
       if ("repositoryId" in target) {
         repositories.delete(target.repositoryId);
+        gitIdentities.delete(target.repositoryId);
         // Feature 004 contract Δ6: the release of a repository ends its `worktreeAdd` contexts.
         for (const [id, context] of contexts) if (context.kind === "worktreeAdd" && context.repositoryId === target.repositoryId) contexts.delete(id);
       } else {

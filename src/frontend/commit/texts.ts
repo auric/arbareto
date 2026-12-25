@@ -45,6 +45,7 @@ export const targetBranchChanged = (kind: "fixup" | "squash") => `The current br
 
 export const targetEnded = (kind: "fixup" | "squash") => `Arbareto removed the ${kind} target, because the commit can exist. Check History before you commit again.`;
 export const AMEND_UNCONFIRMED = "Amend last commit needs your confirmation. Select Commit again.";
+export const REPOSITORY_UNAVAILABLE_TEXT = "Arbareto cannot read the repository.";
 const REFUSED: Partial<Record<string, string>> = {
   UNKNOWN_TARGET: TEXTS.stale,
   BUSY: "Git is busy or too slow. Try again.",
@@ -54,7 +55,7 @@ const REFUSED: Partial<Record<string, string>> = {
   TRUST_CHANGED: "Review trust first.",
   GIT_UNAVAILABLE: "Check Git in Settings.",
   GIT_UNSUPPORTED: "Check Git in Settings.",
-  REPOSITORY_UNAVAILABLE: "Arbareto cannot read the repository.",
+  REPOSITORY_UNAVAILABLE: REPOSITORY_UNAVAILABLE_TEXT,
   OUTPUT_LIMIT: "The staged list is too large.",
   GIT_FAILED: "Git could not check the commit.",
   MALFORMED_GIT_OUTPUT: "Git could not check the commit.",

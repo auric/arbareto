@@ -177,6 +177,18 @@ pub struct Command {
 }
 
 impl Command {
+    /// Binds a wrapper command to a registered repository: the wrapper checks the Git directory above `directory`, then sets the ceiling.
+    /// Git starts only when that directory has the identity `git_directory`. Otherwise the first stdout byte is `UNBOUND`.
+    pub fn bind(mut self, directory: &str, git_directory: &WslIdentity) -> Command {
+        let id = format!(
+            "{} ef53:{}",
+            git_directory.inode, git_directory.file_system_id
+        );
+        self.arguments
+            .splice(HEAD..HEAD, strings(&["bind", STAT, directory, &id]));
+        self
+    }
+
     /// `wsl: true` gives `CREATE_NO_WINDOW` (contract §6 "Console and input").
     pub fn spawn_request<'a>(&'a self, current_dir: &'a Path) -> SpawnRequest<'a> {
         SpawnRequest {
@@ -197,6 +209,9 @@ impl Command {
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|s| s.to_string()).collect()
 }
+
+/// The arguments of `shell_command` before `rest`.
+const HEAD: usize = 9;
 
 /// `wsl.exe --distribution <distro> --cd / --exec /bin/sh -c <text> sh <rest>`.
 fn shell_command(
@@ -496,6 +511,9 @@ pub fn probe_command(distro: &str, linux_path: &str, base: &[(OsString, OsString
 
 /// The wrapper writes this byte to stdout inside the started scope, before the program starts (contract §11 "Process launch").
 pub const STARTED: u8 = b'S';
+
+/// The wrapper writes this byte instead when the `.git` of a bound run does not name the registered Git directory. Git did not start.
+pub const UNBOUND: u8 = b'U';
 
 /// The stdout of a wrapper process after its start byte. `None`: the scope did not start, so the program did not run.
 pub fn started(stdout: &[u8]) -> Option<&[u8]> {
@@ -4595,6 +4613,37 @@ mod tests {
         assert_eq!(plain.err(), Some(INVALID), "a rebase without a plan");
     }
 
+    /// Contract §6 "Repository binding": the binding comes before the unit name, and it holds the identity text of the wrapper compare.
+    #[test]
+    fn a_bound_command_names_its_directory_and_the_registered_git_directory() {
+        let arguments = strings(&["--no-lazy-fetch", "status"]);
+        let command = git_command(
+            &installation(),
+            Mode::Read,
+            "arbareto-op-1.scope",
+            None,
+            "/r",
+            &arguments,
+            &base(),
+            Stdin::Closed,
+        )
+        .expect("command");
+        let identity = WslIdentity {
+            guid: GUID.to_string(),
+            file_system_id: "fedc9aa3bd65bc57".to_string(),
+            inode: "42".to_string(),
+        };
+        let plain = command.arguments.clone();
+        let bound = command.bind("/r", &identity).arguments;
+        assert_eq!(bound[..9], plain[..9]);
+        assert_eq!(
+            bound[9..13],
+            ["bind", "/usr/bin/stat", "/r", "42 ef53:fedc9aa3bd65bc57"]
+        );
+        assert_eq!(bound[13..], plain[9..]);
+        assert_eq!(bound[13], "arbareto-op-1.scope");
+    }
+
     #[test]
     fn the_wrapper_sets_no_prompt_and_runs_setsid_wait_inside_the_scope_in_every_mode() {
         let wrapper = json_text("wrapper");
@@ -4609,8 +4658,11 @@ mod tests {
             .position(|l| *l == "export GIT_TERMINAL_PROMPT=0")
             .expect("GIT_TERMINAL_PROMPT=0");
         assert!(prompt < case, "outside the mode branches");
+        // The optional binding comes first, and then the seven fixed arguments.
+        assert_eq!(lines[0], "if [ \"$1\" = bind ]; then");
+        let bound = lines.iter().position(|l| *l == "fi").expect("fi");
         assert_eq!(
-            lines[..2],
+            lines[bound + 1..bound + 3],
             [
                 "unit=$1 mode=$2 index=$3 run=$4 ctl=$5 setsid=$6 noexp=$7",
                 "shift 7"

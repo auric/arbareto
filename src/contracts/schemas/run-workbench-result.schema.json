@@ -1772,6 +1772,7 @@
             "INVALID_REQUEST",
             "UNKNOWN_TARGET",
             "GIT_CHANGED",
+            "REPOSITORY_UNAVAILABLE",
             "PROCESS_OWNERSHIP_FAILED"
           ]
         },

@@ -10,6 +10,7 @@ import type { BridgeResponse } from "../bridge";
 import { Button } from "../components/ui/button";
 import { HELP_LINE } from "../changes/ChangesPane";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
+import { REPOSITORY_UNAVAILABLE_TEXT } from "../commit/texts";
 import { blockingText, WarningIcon } from "./NoticeBand";
 import { RecentList, type RecentListProps } from "./RepositorySwitcher";
 
@@ -222,6 +223,7 @@ export function ErrorState({ code, result, onRefresh }: { code: ErrorCode; resul
         <ErrorIcon />
         <Code>{code}</Code>
       </p>
+      {code === "REPOSITORY_UNAVAILABLE" ? <p>{REPOSITORY_UNAVAILABLE_TEXT}</p> : null}
       {lockPath === undefined ? null : (
         <div className="flex flex-wrap items-center gap-2">
           <Code>{lockPath}</Code>

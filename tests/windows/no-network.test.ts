@@ -19,6 +19,7 @@ import { basename, join } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedPath, useFixtureRoot } from "../git/fixture-root";
 import { fixtureGitPath, GIT } from "../git/git-binary";
 import { buildCredentialRemote, credentialHelper, gitOut, gitRun, HTTP_PASSWORD, HTTP_USER, nativeEnv, nativeHost, type GitHost } from "../git/remote-fixtures";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { startGitDaemon } from "../support/git-daemon";
 import { startHttpRemote, within } from "../support/http-remote";
@@ -26,7 +27,7 @@ import { makeKeyPair, sshCommand, sshTools, startSshServer, type SshTools } from
 import { UPDATE_CHECK_DEADLINE_MS, type UpdateStatus } from "../../src/contracts/update-check";
 import { appRequest } from "./autofetch-app";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
-import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, selectGit, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, selectGit, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
 import { withProbe } from "./probe-window";
 import { close, ControlType, find, findWindow, focus, foregroundPid, foregroundSkip, inputDesktopSkip, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
@@ -152,7 +153,7 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const TOOLS: SshTools | null = GIT === null ? null : sshTools(GIT);
   const reason =
     installed === null

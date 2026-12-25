@@ -16,10 +16,11 @@ import { fixtureDir, fixtureGit, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { makeKeyPair, sshTools } from "../support/ssh-server";
-import { ACTION_WAIT_MS, appGate, commandLog, END_MS, js, START_MS, STEP_MS, until, useApps, type Session } from "./autofetch-app";
-import { MOD, type Cdp } from "./cdp";
+import { ACTION_WAIT_MS, appGate, commandLog, END_MS, js, START_MS, STEP_MS, uia, until, useApps, type Session } from "./autofetch-app";
+import { keyEvents, MOD, type Cdp } from "./cdp";
 import { PROBE_TIMEOUT_MS, processRecords, SETTLED, type ProcessRecord } from "./installed-app";
 import { chooseItem, contrast, DENSITIES, density, emulate, focusOn, focusShows, keyboardWalk, openSettings, press, SCHEMES, settle, themeSkip, typeInto, unnamed, type Scheme } from "./packaged-access";
+import { ControlType, invoke } from "./uia";
 
 for (const helper of ["./autofetch-app.ts", "./packaged-access.ts"]) printOrigin(helper, import.meta.dir);
 
@@ -307,9 +308,9 @@ describe("feature 022 Remotes page, access and output", () => {
   kase(
     "T039, quickstart steps 1, 3, 5, and 8: a helper remote names its program; Git refuses a bad name; Clear push URL equals the state before Set push URL; a branch that moves after the Prune check stops the prune",
     async () => {
-      const origin = join(FIXTURE_ROOT, "t039-origin.git");
+      const origin = fixtureDir("t039-origin.git");
       const repo = repoWith("t039", { origin, hg: "hg::https://example.invalid/r" });
-      g(FIXTURE_ROOT, ["init", "-q", "--bare", "-b", "main", origin]);
+      g(origin, ["init", "-q", "--bare", "-b", "main"]);
       const c1 = g(repo, ["rev-parse", "HEAD"]).trim();
       fixtureGit(GIT!, repo, ["commit", "-q", "--allow-empty", "-m", "two"]);
       g(repo, ["push", "-q", "origin", "refs/heads/main:refs/heads/main", "refs/heads/main:refs/heads/b2"]);
@@ -351,8 +352,12 @@ describe("feature 022 Remotes page, access and output", () => {
       expect(remoteConfig(repo)).toBe(before);
 
       await act(s, "origin", T.prune);
+      // Spec 022 Edge Cases: the 004 trust rules apply before the check starts. The helper URL of hg needs the approval.
+      await uia(s.app.pid, "Do you trust this repository?", undefined, () => {});
+      await uia(s.app.pid, "Trust", ControlType.Button, invoke);
       const prune = button(DIALOG, "Prune branches");
-      await until<boolean>(s.c, "the Prune question with Cancel focused", "!!(" + prune + ") && document.activeElement === (" + button(DIALOG, "Cancel") + ")", (v) => v, ACTION_WAIT_MS);
+      const question = "({ shown: !!(" + prune + ") && document.activeElement === (" + button(DIALOG, "Cancel") + "), dialog: (" + DIALOG + ")?.textContent ?? null, focus: document.activeElement?.textContent.slice(0, 60), notice: " + NOTICE + " })";
+      await until<{ shown: boolean }>(s.c, "the Prune question with Cancel focused", question, (v) => v.shown, ACTION_WAIT_MS);
       g(repo, ["update-ref", "refs/remotes/origin/b2", c1]);
       await press(s.c, "Tab");
       await until<boolean>(s.c, "the focus on Prune branches", "document.activeElement === (" + prune + ")", (v) => v);
@@ -378,7 +383,8 @@ describe("feature 022 Remotes page, access and output", () => {
         await s.c.evaluate("(" + field(label) + ").select(); window.__t030.length = 0; true");
         const before = { config: remoteConfig(repo), reviews: reviews() };
         await s.c.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
-        await press(s.c, "Enter");
+        // An input method consumes this Enter: the page gets the key down, and no character event.
+        for (const params of keyEvents("Enter")) await s.c.send("Input.dispatchKeyEvent", params);
         await settle(s.c);
         const events = await s.c.evaluate<{ type: string; key: string | null; isComposing: boolean | null }[]>("window.__t030");
         console.log("OBSERVATION " + TASK + " T030 " + label + ": " + js(events));

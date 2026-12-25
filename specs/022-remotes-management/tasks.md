@@ -192,6 +192,7 @@ description: "Task list for the Remotes Management feature"
   - Gate (2026-12-16/17): the smoke file passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. The other open parts stay open.
   - Status (2026-12-20): the named control did not run. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the cases are in `tests/windows/remotes-access-packaged.test.ts` (86de56b5). No case ran against an app yet. Open: the run, the named control on an app copy, and the real Windows contrast theme (user).
+  - Status 2026-12-25: the accessibility case is green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, the named control, and the real contrast theme.
 - [ ] T027 [WP6, scout, Local: package] Packaged redaction run: after list, Add refusal, Change URL, and a failed Prune check against `https://user:secret@example.invalid/r.git`, search the WebView2 accessible tree, the service log, and the diagnostics bundle for `secret`. Expect no hit. Control mutation: log the raw argument array. FR-003, SC-002.
   - Open (2026-12-11): needs a packaged run.
   - Status (2026-12-20): no run. 0.1.8 shipped without the packaged SC-002 redaction evidence. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -209,13 +210,15 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
   - Status 2026-12-24: the cases are in `tests/windows/remotes-access-packaged.test.ts` (86de56b5). No case ran against an app yet. Open: the run.
+  - Status 2026-12-25: the IME case is green after a test fix (3f1d4430) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
 
 ## Phase 9: WSL (WP7)
 
-- [ ] T031 [WP7, scout, Local: WSL] Repeat the research.md R2 to R4 probes on Ubuntu-26.04 with Git 2.55 and record the results in research.md. Run `tests/wsl/remotes-wsl.test.ts` for list, change, rename, remove, and prune through the distro's Git. Control mutation: run the Windows Git for one step. FR-002 to FR-022.
+- [x] T031 [WP7, scout, Local: WSL] Repeat the research.md R2 to R4 probes on Ubuntu-26.04 with Git 2.55 and record the results in research.md. Run `tests/wsl/remotes-wsl.test.ts` for list, change, rename, remove, and prune through the distro's Git. Control mutation: run the Windows Git for one step. FR-002 to FR-022.
   - Open (2026-12-11): needs a WSL run.
   - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/remotes.ts` and `remotes-prune.ts` do not refuse a WSL repository. So the list, the changes, Rename, Remove, and Prune run on WSL repositories untested in 0.1.8. README.md "Known issues" records it (user decision 2026-12-20). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/wsl/remotes-wsl.test.ts` exists and holds the R2 to R4 probes. Open: the WSL run, control mutation 1 in the distro, and the records in research.md.
+  - Done 2026-12-25: `remotes-wsl.test.ts` gives 8 pass, 0 fail on `Ubuntu-26.04` with Git 2.55.0 (code of 196615d6). One R4 observation differs: the dry run wrote `refs/remotes/o2/HEAD`. All others match. research.md R2 and R4 hold the record. Control: the Windows Git for one step turns the Add and Change URL case red.
 - [ ] T032 [WP7, scout, Local: WSL, Local: package] Packaged WSL run: the page hides the key file, and every Git process runs in the distro. FR-024.
   - Open (2026-12-11): needs a packaged WSL run.
   - Status (2026-12-20): no run. The Remotes page runs on WSL repositories untested in 0.1.8 (see T031). Target: 0.1.9 (user decision 2026-12-20).
@@ -245,6 +248,7 @@ description: "Task list for the Remotes Management feature"
 - [ ] T039 [WP8, scout, Local: package] Run quickstart.md on the packaged build and record the result.
   - Open (2026-12-11): needs a packaged run.
   - Status 2026-12-24: the quickstart case is in `tests/windows/remotes-access-packaged.test.ts` (527f46ee). It is red in the Windows Sandbox, app copy of 1d5cdbef. Open: the cause, a green run, and the record.
+  - Status 2026-12-25: the quickstart case is red in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. It needs the code of a later build. Open: the run on the final copy.
 - [ ] T040 [WP8, implementer] Doc pass: amend 003 Scope Boundaries, FR-008, FR-035, FR-041, and 004 FR-058 with dated notes that point to this feature.
   - Open (2026-12-11): needs T033.
   - Status (2026-12-20): 0.1.8 shipped remote management, and 003 spec.md Scope Boundaries still excludes it. This batch edits only 022 to 027, so the doc pass stays open. Target: 0.1.9 (orchestrator default 2026-12-20).

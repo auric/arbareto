@@ -164,7 +164,7 @@ A developer sees many remote-tracking branches whose remote branches were delete
 - The check of Prune fails, stalls, or is cancelled. 003 FR-003 and FR-004 apply. Nothing is deleted. Note (user decision 2026-12-11, late batch): the Prune dialog shows its own failure and cancel texts, not the 003 texts (plan.md "Texts approved with the wording pack"). The 003 stall and cancel behavior still applies.
 - A WSL repository. Every action runs through the distro's Git. The PuTTY key file is not shown, as 003 FR-032 states.
 - The remote is the upstream of the current branch. Remove names the current branch in the confirmation.
-- A remote helper or transport program can run during the Prune check. The 004 trust rules apply before the check starts.
+- A remote helper or transport program can run during the Prune check. The 004 trust rules apply before the check starts. Amended (2026-12-25, 658e9c35): Prune, Rename, and Remove in Settings > Remotes open the trust question, as in the sidebar.
 
 ## Requirements *(mandatory)*
 

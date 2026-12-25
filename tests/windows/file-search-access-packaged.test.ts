@@ -39,6 +39,7 @@ const SELECTED = "((" + TREE + ")?.querySelector('[role=treeitem][aria-selected=
 const IN_TREE = "(" + TREE + ")?.contains(document.activeElement)";
 const CHANGED = "document.querySelector('[data-slot=\"changed-files\"] [role=\"treeitem\"][tabindex=\"0\"]')";
 const DIFF = "document.querySelector('[data-slot=\"history-diff\"] [data-slot=\"diff-body\"]')";
+const CHANGES_TAB = "[...document.querySelectorAll('[data-section=commitDetails] [role=tab]')].find((e) => e.textContent.trim() === 'Changes')";
 const TREE_TAB = "[...document.querySelectorAll('[role=tablist][aria-label=\"Files of the commit\"] [role=tab]')].find((e) => e.textContent === 'File tree')";
 const TREE_ROW = "document.querySelector('[data-slot=\"file-tree\"] [role=\"treeitem\"][tabindex=\"0\"]')";
 const TREE_CONTENT = "document.querySelector('[data-slot=\"tree-content\"]')";
@@ -85,7 +86,8 @@ describe("026 T035 Find in files, access", () => {
       await selectCommit(s.c, w.c1);
       const scopes: [string, string, (() => Promise<unknown>)?][] = [
         ["the History list", LIST],
-        ["Changed files", CHANGED],
+        // Only the constrained profile has these tabs (005 FR-005). Its Commit tab hides the next four scopes.
+        ["Changed files", CHANGED, () => s.c.evaluate("(" + CHANGES_TAB + ")?.click(); true")],
         ["the History diff body", DIFF],
         ["the File tree", TREE_ROW, () => s.c.evaluate("(" + TREE_TAB + ").click(); true")],
         ["the File tree content", TREE_CONTENT, () => s.c.evaluate("(" + TREE_ROW + ").click(); true")],
@@ -101,7 +103,7 @@ describe("026 T035 Find in files, access", () => {
         // Tab leaves the field. Escape outside the field returns to the History list.
         await press(s.c, "Tab", MOD.Shift);
         await press(s.c, "Escape");
-        await until<boolean>(s.c, "the History list after " + what, "!" + SHOWN + " && !!(" + LIST + ")", (v) => v, ACTION_WAIT_MS);
+        await until<boolean>(s.c, "the focused History list after " + what, "!" + SHOWN + " && " + has(LIST), (v) => v, ACTION_WAIT_MS);
       }
 
       await open(s, w.c1);

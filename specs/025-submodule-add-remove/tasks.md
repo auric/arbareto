@@ -256,10 +256,11 @@
   - Status (2026-12-22): open. Remove leftovers is built, but it has no run in a distro. The inode case in `tests/wsl/inspection-wsl.test.ts` (025 contract Δ6) also has no run.
   - Status (2026-12-24): open. `tests/wsl/submodule-manage-wsl.test.ts` has one case, Remove leftovers in the distro, and it passes. The inode case in `tests/wsl/inspection-wsl.test.ts` passes. Missing: the success facts of Add, Remove, Sync, and Initialize; one refusal for each action; the POSIX path rule.
   - Done 2026-12-24: bc1c46e8 (merge 3b05e055) adds the missing cases. The file gives 6 pass in `Ubuntu-26.04` with Git 2.55.0. The review plan carries `wsl: true`, and `submodule-add-panel.test.tsx` checks the WSL line of the dialog.
-- [ ] T039 [US5] Run T038 alone (no other WSL or full run at the same time). Record the distro and Git versions. Control mutation: skip the `local-changes` check in the WSL path; the WSL Remove refusal case turns red. Depends on T038.
+- [x] T039 [US5] Run T038 alone (no other WSL or full run at the same time). Record the distro and Git versions. Control mutation: skip the `local-changes` check in the WSL path; the WSL Remove refusal case turns red. Depends on T038.
   - Open 2026-12-11: needs a WSL run.
   - Status (2026-12-20): no run (see T038). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: T038 ran alone in `Ubuntu-26.04` with Git 2.55.0 on bc1c46e8: 6 pass, 0 fail. Open: the named control in the distro.
+  - Done 2026-12-25: T038 ran alone on `Ubuntu-26.04` with Git 2.55.0. The named control (no `local-changes` check) turns the Remove case red in the distro. The controls for Add, Synchronize, Initialize, and FR-012 are red too. Each file came back by SHA-256.
 
 ---
 
@@ -275,6 +276,7 @@
   - Status (2026-12-20): Remove leftovers is not in 0.1.8 (FR-019, plan.md D7). Its packaged case moves with T017 and T020. Target: 0.1.9.
   - Status (2026-12-22): open. Remove leftovers is built (T017, T020 to T022), but it has no packaged case and no run with the real Recycle Bin.
   - Status 2026-12-24: four access cases exist (527f46ee), Remove leftovers with the real Recycle Bin included. All four are green in the Windows Sandbox, app copy of 1d5cdbef. In a later run there, with changed test helpers, the leftovers case is red. Open: the cause, and a stable green run.
+  - Status 2026-12-25: the submodule files are green (7 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
 - [ ] T041 Write `tests/windows/submodule-manage-perf.test.ts`: SC-004 (Remove confirmation for a 10,000-file submodule within 500 ms) and SC-005 (first key within 100 ms after open), and no UI stall above 50 ms. Record cold and warm timings, CPU, and the complete process-tree memory during the Remove observe and the Add run (constitution VII). Depends on T040.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Status (2026-12-20): no run. 0.1.8 shipped 025 without the SC-004 and SC-005 measurements. Target: 0.1.9 (user decision 2026-12-20).
@@ -282,6 +284,7 @@
 - [ ] T042 Run `bun test ./tests/windows/submodule-manage-packaged.test.ts` and `./tests/windows/submodule-manage-perf.test.ts` with `ARBARETO_APP_DIR` on an app-folder copy and `ARBARETO_PROFILE_ROOT` on a scratch folder. Check that the dry-run `ORIGIN` names the copy. Record build, OS version, architecture, and results in plan.md "Budgets". A missed budget stays a failure. Control mutation: move the first focus of the Remove modal to the confirm button in the app copy; the packaged focus case turns red. Depends on T040, T041.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Status (2026-12-20): no run. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-25: the submodule files are green (7 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, T041, and the control.
 
 ---
 

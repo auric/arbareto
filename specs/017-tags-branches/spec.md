@@ -252,7 +252,7 @@ Scope note 2026-12-20: not verified in 0.1.8. Amended 2026-12-24: `tests/wsl/tag
 
 #### Push one tag
 
-- **FR-010**: "Push tag…" MUST open a confirmation popover anchored to the tag row or label, with Cancel and Push. It names the tag, its object ID, its commit, and the remote choice. Push MUST send only `refs/tags/<name>` to `refs/tags/<name>`.
+- **FR-010**: "Push tag…" MUST open a confirmation popover anchored to the tag row or label, with Cancel and Push. It names the tag, its object ID, its commit, and the remote choice. Push MUST send only `refs/tags/<name>` to `refs/tags/<name>`. Amended (2026-12-25, 2f7ea016): When the tag moves before the push, the popover MUST show the tag that Push sends.
 - **FR-011**: The step MUST pass no follow-tags, no force, and no lease. Git's configuration MUST NOT add another ref.
 - **FR-012**: The remote choice MUST list the configured remotes from Git's configuration read. The preselected remote MUST be the remote of the current branch's upstream. Without one, a single remote MUST be preselected. Otherwise no remote is preselected, and Push MUST stay unavailable until the user picks one.
 - **FR-013**: The review MUST apply the 011 refusals for the chosen remote: several push URLs, a mirror remote, and a remote helper. The review MUST NOT use the network.

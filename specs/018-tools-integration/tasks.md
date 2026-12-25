@@ -264,6 +264,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 - [ ] T052 [US2] Packaged terminal cases: each of the four choices starts its program for a disposable repository. The CIM `Win32_Process` record shows the image path, the command line, and the parent. A missing program gives `PROGRAM_MISSING` within 1 s. End each process by PID (SC-004). Depends on T030.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: `tests/windows/tools-packaged.test.ts` holds the cases (22f79e0d). PowerShell and Git Bash are green in the Windows Sandbox, app copy of 1d5cdbef. The missing-program case is red. Open: that case, Windows Terminal, and PowerShell 7. The Sandbox does not have the last two programs.
+  - Status 2026-12-25: the PowerShell, Git Bash, and missing-program cases are green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, Windows Terminal, and PowerShell 7.
 - [ ] T053 [US2] Packaged Open in Explorer case: a new Explorer window for the folder, closed by PID or window handle after the check. Depends on T030.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the case is in `tests/windows/tools-packaged.test.ts` (22f79e0d). It skips in the Windows Sandbox, because the desktop shell belongs to another user. Open: an attended run.
@@ -272,6 +273,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Moved to 0.1.9 (user decision 2026-12-16): the IME evidence for the font name field. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The font cases stay open.
   - Correction 2026-12-20: no 0.1.8 waiver is needed for the font name field. US3 is 0.1.9, so the field does not ship in 0.1.8. The waiver under T055 covers the shipped panel. Target: 0.1.9.
   - Status 2026-12-24: the cases are in `tests/windows/tools-packaged.test.ts` (22f79e0d). The font case is red in the Windows Sandbox, app copy of 1d5cdbef. The cause has no record here. Open: the cause, a green run, and the control.
+  - Status 2026-12-25: the font case is green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the control.
 - [ ] T055 [US1] Packaged command log case: panel with 1,000 records, first paint budget, status refresh at the 001 SC-005 targets with the panel open, Save as… to a scratch path, and no new file in the profile folder (SC-002, SC-003). Depends on T022.
   - Open 2026-12-11: needs a packaged run.
   - Note 2026-12-11 (save size): add a packaged Save as… of a 2 to 8 MiB text. Compare the saved file bytes with the sent UTF-8 bytes, and measure the time from Save to the done text. Depends on the T020 request bound.
@@ -279,6 +281,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Update 2026-12-16: the smoke part `tests/windows/command-log-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The 018 remainders of this kind moved to 0.1.9 (user decision 2026-12-16): contrast, forced colors, both densities, and both themes (T057), and the IME evidence (T054). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The open parts of this task stay open.
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. The open parts stay open.
   - Status 2026-12-20: the 1,000-record panel, the first paint budget, the status refresh, and Save as… did not run before the 0.1.8 release. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-25: the command log case is green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
 - [ ] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the T051 test is green in the Windows Sandbox on an app copy. This task waits for T050.
@@ -287,6 +290,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Moved to 0.1.9 (user decision 2026-12-16): contrast, forced colors, both densities, and both themes. Keyboard and names stay open.
   - Status 2026-12-20: the moved checks follow the user decision 2026-12-16, commit 8a773c2d (forced colors, themes, densities, contrast for 016 to 027). Keyboard and names did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the access case of `tests/windows/tools-packaged.test.ts` (22f79e0d) is green in the Windows Sandbox, app copy of 1d5cdbef. This task waits for T030, T044, and T050.
+  - Status 2026-12-25: the access case is green again in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
 - [ ] T058 Packaged budget run for every row of plan.md "Budgets". Record misses as failures. Depends on T052 to T056.
   - Open 2026-12-11: needs a packaged run.
   - Decided 2026-12-11: the user approved the plan.md "Budgets" values as stated. The packaged run is still needed.

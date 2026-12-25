@@ -14,10 +14,11 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { repositoryDigest } from "../git/history-fixtures";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, showReferences, type Cdp, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, readUninstallEntry, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, readUninstallEntry, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, type Element } from "./uia";
 
@@ -177,7 +178,7 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options a
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null
       ? (discovery as { skip: string }).skip
@@ -298,7 +299,7 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options a
     await until<string | null>(s.c, `the selected ${short(oid)}`, selectedRow, (v) => v === oid);
   }
   // The constrained profile shows the diff in the Changes tab (CommitDetails.tsx).
-  async function toDiff(s: Session, oid: string): Promise<void> {
+  async function toDiff(s: Session, oid: string, lines = 3): Promise<void> {
     await toCommit(s, oid);
     if ((await s.c.evaluate<string | null>(`document.querySelector('[data-profile]')?.dataset.profile ?? null`)) === "constrained") {
       const tab = (name: string) => `[...document.querySelectorAll('[data-section=commitDetails] [role=tab]')].find((e) => e.textContent.trim() === ${js(name)})`;
@@ -307,7 +308,7 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options a
       await until<boolean>(s.c, "the focus on the Changes tab", `document.activeElement === (${tab("Changes")})`, (v) => v);
       await press(s.c, "Enter");
     }
-    await until<string | null>(s.c, "the context count", COUNT_TEXT, (v) => v === count(3), ACTION_WAIT_MS);
+    await until<string | null>(s.c, "the context count", COUNT_TEXT, (v) => v === count(lines), ACTION_WAIT_MS);
   }
   // Runs toolbar item `i` of `bar` by pointer, or by the roving focus and Enter.
   type By = "pointer" | "keyboard";
@@ -470,8 +471,7 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options a
 
         // The view options are one profile preference, so History shows the same view.
         await uia(s.app.pid, HISTORY_VIEW, ControlType.Button, invoke);
-        await toCommit(s, w.c1);
-        await until<string | null>(s.c, "4 context lines in History", COUNT_TEXT, (v) => v === count(4), ACTION_WAIT_MS);
+        await toDiff(s, w.c1, 4);
         await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
         for (const [key, lead] of [["s", "Cherry-pick hunk is unavailable."], ["r", "Revert hunk is unavailable."]] as const) {
           await focusOn(s.c, diffBody("historyDiff"), "the History diff body");
@@ -675,10 +675,7 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options a
       expect(oracle(w.repo, w.c1, ["-U3"]).hunks).toBe(25);
       const s = await session("keep-line", w);
       try {
-        await focusOn(s.c, historyList, "the History list");
-        await press(s.c, "Home");
-        for (let i = 0; i < 4 && (await s.c.evaluate<string | null>(selectedRow)) !== w.c1; i++) await press(s.c, "ArrowDown");
-        await until<string | null>(s.c, "the selected c1", selectedRow, (v) => v === w.c1);
+        await toDiff(s, w.c1);
         await until<string | null>(s.c, "25 hunks", HUNK_TEXT, (v) => v === hunks(25), ACTION_WAIT_MS);
         const next = `[...document.querySelectorAll('[data-section=historyDiff] [data-slot=diff-header] button')].find((b) => b.getAttribute('aria-label') === 'Next hunk')`;
         await until<boolean>(s.c, "the Next hunk button", `!!(${next})`, (v) => v);

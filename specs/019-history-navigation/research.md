@@ -89,6 +89,11 @@ Each section names the authoritative Git signal of one operation, with the exact
 ## Observations
 
 - 2026-12-10, Git 2.56.0.windows.2, Windows 11 Pro 10.0.26300: the probes of R1 to R4 (local scratch). The WSL observations come from T011.
+- 2026-12-25, T011, Git 2.55.0 (`Ubuntu-26.04`), `history-nav-facts.test.ts` without a UTF-8 locale: 57 observations, 40 match, 17 do not.
+  - The go-to, first-parent, mailmap, and date observations all match.
+  - The 17 differences are in the groups c, e, f, and i. These groups search for non-ASCII names. Git without a UTF-8 locale does not fold them.
+  - One name was checked with both locales: `--author=євген` gives 0 commits by default, and 4 with `LC_ALL=C.UTF-8`. The service runs each WSL search with that locale. The other differences have no such check.
+- 2026-12-25, T045: `history-nav-wsl.test.ts` ran alone in `Ubuntu-26.04` with Git 2.55.0: 8 pass, 0 fail.
 
 - T010 Windows lines (Git 2.56.0.windows.2, win32), copied from the 2026-12-10 run:
   - `OBSERVATION T010: a_full_ID expected={"exit":0,"out":"M8","oneLine":true} observed={"exit":0,"out":"M8","oneLine":true} match=true`
@@ -147,7 +152,7 @@ Each section names the authoritative Git signal of one operation, with the exact
 - Findings from these lines:
   - `a_HEAD~2` and `a_HEAD@{1}`: the fixture expectations were wrong. `HEAD~2` of M8 is c7 along first parents. The stash push wrote a HEAD reflog entry. The fixture now expects c7 and runs the stash push first.
   - `a_:/<subject>`: `rev-parse --verify -q --end-of-options ":/side subject^{commit}"` exits non-zero. Git reads the whole rest of the text after `:/` as the pattern, so the `^{commit}` suffix becomes part of the pattern. The plan.md D2 argv cannot resolve a `:/` text, and spec.md edge case `:/fix` fails. Closed: plan.md D2 now uses two steps.
-- 2026-12-20, SC-008, SC-010, and SC-011 not verified in 0.1.8: 019 shipped in 0.1.8 (merge 40b949f8), but no 019 perf file and no 019 WSL file exist. B1 to B5 and the SC-010 targets were never measured, and the T011 WSL fact gate did not run. No waiver exists for 019; the 0.1.8 release record lists perf waivers only for 001, 008, 010, and 012 to 015. T011, T042, T043, T044, and T045 have Target 0.1.9 (user decision 2026-12-20).
+- 2026-12-20, SC-008, SC-010, and SC-011 not verified in 0.1.8: 019 shipped in 0.1.8 (merge 40b949f8), but no 019 perf file and no 019 WSL file exist. B1 to B5 and the SC-010 targets were never measured, and the T011 WSL fact gate did not run. No waiver exists for 019; the 0.1.8 release record lists perf waivers only for 001, 008, 010, and 012 to 015. T011, T042, T043, T044, and T045 have Target 0.1.9 (user decision 2026-12-20). Update 2026-12-25: the WSL files exist and ran (T011, T044).
 - 2026-12-20, post-release review (orchestrator default 2026-12-20). Report in local scratch review-0118/016-019-020.md; the late WSL commits also in local scratch review-0118/026-late.md.
   - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 019 files (merge 40b949f8; WSL texts 0834f05e, b63a9ae5, merge 1c128b06). Static review, no runs.
   - Verdict: ship. Counts for 019: must-fix 0, should-fix 1 (S1, T053), nit 1 (N2, T054), suspicions 1 (`^HEAD`, T055). The late commits 0834f05e and b63a9ae5 (`WSL_UNSUPPORTED` for Filter options) have no finding.

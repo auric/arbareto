@@ -38,6 +38,9 @@ const open = () =>
     ResumeThread: { args: [P], returns: u32 },
     CompareStringOrdinal: { args: [P, i32, P, i32, i32], returns: i32 },
     LocalFree: { args: [P], returns: P },
+    CreateToolhelp32Snapshot: { args: [u32, u32], returns: P },
+    Process32FirstW: { args: [P, P], returns: i32 },
+    Process32NextW: { args: [P, P], returns: i32 },
   }).symbols;
 let symbols: ReturnType<typeof open> | undefined;
 
@@ -278,6 +281,36 @@ function creationTime(handle: Pointer): bigint | null {
   return kernel32().WaitForSingleObject(handle, 0) === WAIT_TIMEOUT ? times[0] : null;
 }
 
+export interface ProcessEntry {
+  pid: number;
+  parent: number;
+  name: string;
+  // A FILETIME in decimal. Null when the process ended or refuses the query.
+  created: string | null;
+}
+
+const TH32CS_SNAPPROCESS = 0x2;
+// tlhelp32.h `PROCESSENTRY32W` on x64: 568 bytes, the process ID at 8, the parent ID at 32, and the name at 44.
+const PROCESSENTRY32W_BYTES = 568;
+
+export function processEntries(): ProcessEntry[] {
+  const snapshot = kernel32().CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (!valid(snapshot)) throw new Error("CreateToolhelp32Snapshot failed");
+  const entry = Buffer.alloc(PROCESSENTRY32W_BYTES);
+  entry.writeUInt32LE(PROCESSENTRY32W_BYTES, 0);
+  const found: ProcessEntry[] = [];
+  try {
+    for (let more = kernel32().Process32FirstW(snapshot, ptr(entry)); more !== 0; more = kernel32().Process32NextW(snapshot, ptr(entry))) {
+      const pid = entry.readUInt32LE(8);
+      found.push({ pid, parent: entry.readUInt32LE(32), name: entry.toString("utf16le", 44, 564).split("\0")[0]!, created: processCreationTime(pid)?.toString() ?? null });
+    }
+  } finally {
+    kernel32().CloseHandle(snapshot);
+  }
+  if (found.length === 0) throw new Error("Process32FirstW gave no process");
+  return found;
+}
+
 export function processCreationTime(pid: number): bigint | null {
   const handle = openProcess(pid, 0);
   if (!handle) return null;
@@ -388,6 +421,16 @@ export function ownTree(pid: number, killOnClose = false): ProcessTree {
       capacity = new DataView(info.buffer).getUint32(0, true);
     }
   };
+  // A listed PID can name a process that already left, or a newer process. `IsProcessInJob` checks the handle.
+  const members = (pids: number[]): { pid: number; handle: Pointer }[] =>
+    pids.flatMap((pid) => {
+      const handle = openProcess(pid, 0);
+      if (handle === null) return [];
+      const member = new Int32Array(1);
+      if (kernel32().IsProcessInJob(handle, job, ptr(member)) && member[0] !== 0) return [{ pid, handle }];
+      kernel32().CloseHandle(handle);
+      return [];
+    });
   const query = (infoClass: number, bytes: number) => {
     const info = new Uint8Array(bytes);
     if (!kernel32().QueryInformationJobObject(job, infoClass, ptr(info), bytes, null)) throw new Error(`QueryInformationJobObject ${infoClass} failed: ${kernel32().GetLastError()}`);
@@ -420,32 +463,28 @@ export function ownTree(pid: number, killOnClose = false): ProcessTree {
       for (const until = performance.now() + TERMINATE_WAIT_MS; active() > 0 && performance.now() < until; ) Bun.sleepSync(JOB_POLL_MS);
     },
     endAndWait(timeoutMs) {
-      if (!kernel32().TerminateJobObject(job, 1)) throw new Error(`TerminateJobObject failed: ${kernel32().GetLastError()}`);
       const until = performance.now() + timeoutMs;
-      for (let pids = listed(); pids.length > 0; pids = listed()) {
-        const left = until - performance.now();
-        if (left <= 0) return pids;
-        // A listed PID can name a process that already left, or a newer process. `IsProcessInJob` checks the handle.
-        const handles: Pointer[] = [];
-        try {
-          for (const pid of pids.slice(0, MAXIMUM_WAIT_OBJECTS)) {
-            const handle = openProcess(pid, 0);
-            if (handle === null) continue;
-            const member = new Int32Array(1);
-            if (kernel32().IsProcessInJob(handle, job, ptr(member)) && member[0] !== 0) handles.push(handle);
-            else kernel32().CloseHandle(handle);
+      // A process can leave the Job list before its process object is signaled, so the handles come before the end.
+      const held = members(listed());
+      try {
+        if (!kernel32().TerminateJobObject(job, 1)) throw new Error(`TerminateJobObject failed: ${kernel32().GetLastError()}`);
+        for (;;) {
+          for (const { handle } of held) {
+            const result = kernel32().WaitForSingleObject(handle, Math.max(0, Math.ceil(until - performance.now())));
+            if (result === WAIT_FAILED) throw new Error(`WaitForSingleObject failed: ${kernel32().GetLastError()}`);
+            if (result === WAIT_TIMEOUT) return held.filter((m) => kernel32().WaitForSingleObject(m.handle, 0) === WAIT_TIMEOUT).map((m) => m.pid);
           }
-          if (handles.length === 0) {
-            Bun.sleepSync(JOB_POLL_MS);
-            continue;
-          }
-          const result = kernel32().WaitForMultipleObjects(handles.length, ptr(new BigUint64Array(handles.map(BigInt))), 1, Math.ceil(left));
-          if (result === WAIT_FAILED) throw new Error(`WaitForMultipleObjects failed: ${kernel32().GetLastError()}`);
-        } finally {
-          for (const handle of handles) kernel32().CloseHandle(handle);
+          // A process that started after the first list.
+          const pids = listed();
+          if (pids.length === 0) return [];
+          if (performance.now() >= until) return pids;
+          const more = members(pids);
+          held.push(...more);
+          if (more.length === 0) Bun.sleepSync(JOB_POLL_MS);
         }
+      } finally {
+        for (const { handle } of held) kernel32().CloseHandle(handle);
       }
-      return [];
     },
     close() {
       kernel32().CloseHandle(job);
@@ -937,6 +976,7 @@ if (import.meta.main) {
   const [records, holdMs, ready] = process.argv.slice(2);
   recordProcess(records);
   writeFileSync(ready, "");
-  await Bun.sleep(Number(holdMs));
+  // Other files load this module with `require`, which refuses a module with a top-level await.
+  Bun.sleepSync(Number(holdMs));
   process.stderr.write("late\n");
 }

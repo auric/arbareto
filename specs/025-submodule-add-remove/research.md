@@ -123,6 +123,7 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Should-fix 2 (T052): a nested row offers Synchronize URL… and Remove submodule… with no reason up front, against FR-002. Nit 4 of the report (the Cancel focus return of the Add step in `docked-panel.tsx`) belongs to 004 (004 T186).
 - Checked with no defect: the list rule after a refresh, the busy ref around `run`, the Add panel labels, `aria-invalid`, and the percent `role="status"`.
 - Report in local scratch review-0118/followup-B.md.
+- 2026-12-25, formal review of the 025 code on 9019e8c3 (T045), the mutation lock, `reconcile`, and Remove leftovers included. Verdict: pass, nothing blocks the release.
 
 ## R12. Probe observations of T004 to T006 (T007)
 

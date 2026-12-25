@@ -283,10 +283,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Status 2026-12-24: `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24) and holds `groups.test.ts`. One run of `bun run typecheck` and `bun run export:schemas --check` closes this task.
   - Status 2026-12-24: `typecheck` and `groups.test.ts` are green on the merged branches of this day. One run of `typecheck` and `export:schemas --check` on the trunk closes this task.
   - Done 2026-12-24: `typecheck`, `export:schemas --check`, and the groups test are green on the code of ccb7fefa (merge a269d78d).
-- [ ] T050 Dispatch `reviewer` for the batch, with explicit safety scrutiny of the delete and push actions (constitution Delivery Gates).
+- [x] T050 Dispatch `reviewer` for the batch, with explicit safety scrutiny of the delete and push actions (constitution Delivery Gates).
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 with safety scrutiny of the delete and push actions ran (research.md "Post-release records"; report in local scratch review-0118/017-022.md). Its reviewed-file list does not name these shipped 017 files: `src/frontend/tags/TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, `src/frontend/branches/UpstreamPanel.tsx`, the shell entries of 2d116045 and af2dd3bc (`schema.rs`, `close.rs`, `dialogs.rs`), and the test bodies. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read `TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, and `UpstreamPanel.tsx` in full, the `close.rs` and `schema.rs` diff of 2d116045, and the `dialogs.rs` diff of af2dd3bc (research.md "Post-release records"). Still not read for a tick: the test bodies. T050 stays open. Target: 0.1.9.
+  - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, with safety scrutiny of delete and push (research.md "Post-release records"). Its one 017 fault, `HEAD` in another letter case, is in work on the branch w89-head-case.
 - [ ] T051 Run /speckit-converge.
   - Open 2026-12-11: needs the other tasks.
 - [x] T053 Give `delete-tag` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).

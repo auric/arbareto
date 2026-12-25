@@ -129,3 +129,4 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 - Should-fix 1 confirms suspicion S2 (T095): a Good or Bad click can mark the HEAD of the last `readBisect`, not the checked-out commit. The `bisect-mark` review never compares the commit with HEAD. N3 (T096) classifies a label kind by prefix, which breaks the no-heuristics rule.
 - Checked with no defect: the be6378bd icon table is keyed by kind, an unknown kind shows its name, bisect chips get no menu, and forced colors keep the dashed skip border.
 - Reports in local scratch review-0118/followup-A.md and review-0118/followup-B.md.
+- 2026-12-25, formal review of the 024 code on 9019e8c3 (T093), the unread parts included. Verdict: pass, nothing blocks the release.

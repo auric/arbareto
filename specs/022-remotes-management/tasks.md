@@ -201,6 +201,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs a packaged run.
   - Status (2026-12-20): no run. 0.1.8 shipped without the packaged SC-002 redaction evidence. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the case is in `tests/windows/remotes-access-packaged.test.ts` (86de56b5). No case ran against an app yet. The app writes no service log file and no diagnostics bundle. So the case searches the accessible tree, the page, the replies, the command log, and the profile files. Open: the run and a control on an app copy.
+  - Status 2026-12-25: the rehearsal found an app fault, also in 0.1.8. The WebView2 profile kept a typed URL with its password. 2c82fe9e turns this storage off and clears the old text at each start. Open: this run and `typed-text-packaged.test.ts` on the final app copy. The second file needs `ARBARETO_TEST_OLD_APP_DIR`, a copied app folder of 0.1.8.
 - [ ] T028 [WP6, scout, Local: package] Packaged Prune check under "PuTTY (plink)" with the 003 plink harness: the plink environment applies, and Pageant starts with the remote key file. A missing plink gives the 003 FR-037 refusal. FR-018, FR-024.
   - Open (2026-12-11): needs a packaged run.
   - Status (2026-12-20): no run. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -229,13 +230,15 @@ description: "Task list for the Remotes Management feature"
 
 ## Phase 10: Review and doc pass (WP8)
 
-- [ ] T033 [WP8, reviewer] Independent review of the full diff with explicit safety scrutiny for Remove and Prune, redaction, and no heuristics. Record findings in plan.md.
+- [x] T033 [WP8, reviewer] Independent review of the full diff with explicit safety scrutiny for Remove and Prune, redaction, and no heuristics. Record findings in plan.md.
   - Open (2026-12-11): needs a review.
   - Status (2026-12-20): the post-release review 2026-12-20 read the 022 code of v0.1.7..v0.1.8 (research.md R9 holds the record). The report has no "not checked" list, but its file list omits these files of the 022 commits: `src/frontend/refs/ReferencesSidebar.tsx`, `src/frontend/settings/remote-texts.ts`, `src/frontend/state/workbench.ts`, `requests.ts`, `bridge.ts`, `Workbench.tsx`, `SettingsView.tsx`, `SettingsDialog.tsx`, `OperationStatus.tsx`, `src/git-service/sync-review.ts`, `worktrees.ts`, `git-runner.ts`, `native-runner.ts`, the 022 parts of `src/contracts/limits.ts`, `errors.ts`, and `operations.ts`, and the shell files `close.rs`, `ipc.rs`, `lib.rs`, `schema.rs`, and `service.rs`. The early nit 11 (row tracking count) was not checked against the spec text. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md) read the whole v0.1.7..v0.1.8 diff of `ReferencesSidebar.tsx`, `remote-texts.ts`, `SettingsView.tsx`, and `SettingsDialog.tsx`. It read the 022 hunks of `Workbench.tsx`, `state/workbench.ts`, `requests.ts`, `GitSettingsPage.tsx`, and `bridge.ts`. It read the 022 commit diffs of `close.rs`, `lib.rs`, `build.rs`, `capabilities/main.json`, `ipc.rs`, `schema.rs`, `service.rs`, `channel.ts`, `git-runner.ts`, `native-runner.ts`, and `worktrees.ts` (research.md R10). Still not read: the generated schema JSON files, and the d8fa0bdc hunks in `envelope.ts`, `errors.ts`, `limits.ts`, `operations.ts`, `sync-review.ts`, `OperationStatus.tsx`, and `trust/ask.ts`. The early nit 11 (row tracking count) is still not checked against the spec text. The task stays open. Target: 0.1.9.
+  - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, with safety scrutiny of Remove and Prune. research.md R10 holds the record. ea32a0f6 fixes the renamed remote, and 05da502b adds the missing tests.
 - [ ] T034 [WP8, implementer] Fix the T033 findings with their own failing tests first.
   - Open (2026-12-11): needs T033.
   - Note (2026-12-20): the 2026-12-20 review findings are the open tasks T044 to T048. Target: 0.1.9.
+  - Status 2026-12-25: the renamed remote is fixed (ea32a0f6), and 05da502b adds the missing tests. Open: Remove also deletes `branch.<name>.pushRemote`, and the confirmation does not say so. The new text needs a user approval. Coordinator decision: after 0.1.9.
 - [x] T035 [WP8, scout] Run typecheck, schema check, and the groups test after the last merge from `main`.
   - Open (2026-12-11): the batch test queue ran no typecheck, schema check, or groups test.
   - Status (2026-12-20): the 0.1.8 release gate ran on the release tree that holds 022 (007 research.md "v0.1.8 pre-tag verification": G2 `test:all`, T3 R3 groups 1 pass). That record names no typecheck and no schema check for this feature. The tick needs a recorded run of all three. Target: 0.1.9.
@@ -253,10 +256,11 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs a packaged run.
   - Status 2026-12-24: the quickstart case is in `tests/windows/remotes-access-packaged.test.ts` (527f46ee). It is red in the Windows Sandbox, app copy of 1d5cdbef. Open: the cause, a green run, and the record.
   - Status 2026-12-25: the quickstart case is red in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. It needs the code of a later build. Open: the run on the final copy.
-- [ ] T040 [WP8, implementer] Doc pass: amend 003 Scope Boundaries, FR-008, FR-035, FR-041, and 004 FR-058 with dated notes that point to this feature.
+- [x] T040 [WP8, implementer] Doc pass: amend 003 Scope Boundaries, FR-008, FR-035, FR-041, and 004 FR-058 with dated notes that point to this feature.
   - Open (2026-12-11): needs T033.
   - Status (2026-12-20): 0.1.8 shipped remote management, and 003 spec.md Scope Boundaries still excludes it. This batch edits only 022 to 027, so the doc pass stays open. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the notes are written. Also amended: 001 FR-003 (spec.md "Changes to earlier feature requirements"). This task waits only for T033.
+  - Done 2026-12-25: T033 is done, and the notes are written.
 - [ ] T041 [WP8, orchestrator] Run `/speckit-converge`.
   - Open (2026-12-11): needs the converge run.
 - [x] T042 [WP3, implementer] FR-009. Give `remote-prune` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).

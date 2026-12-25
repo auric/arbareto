@@ -791,7 +791,7 @@ describe("WSL registration with Git 2.55.0 (T207)", () => {
       const inner = `${outer}/libs/inner`;
       const sh = (text: string) => inDistro(host.distro, ["/bin/sh", "-ec", text, "sh", host.probe.paths.git!, outer, inner]);
       sh('"$1" init -q -b main "$3"; "$1" -C "$3" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m inner');
-      const { runner, s } = setup(host);
+      const { s } = setup(host);
       const opened = await s.response(s.chooseRepository(uncPath(host, inner)));
       const { repositoryId } = opened.result as { repositoryId: string };
       const read = async () => {
@@ -808,7 +808,12 @@ describe("WSL registration with Git 2.55.0 (T207)", () => {
       expect(await read()).toBe("succeeded");
       sh('printf "gitdir: %s\\r\\n" "$(cd "$2/../kept" && pwd)" >"$3/.git"');
       expect(await read()).toBe("succeeded");
-      expect(runner.calls.length).toBeGreaterThan(0);
+      // A damaged Git directory keeps its identity, so Git starts. Only the ceiling keeps Git out of the outer repository.
+      // Control mutation: the wrapper without its `GIT_CEILING_DIRECTORIES` export.
+      sh('mv "$2/../kept/HEAD" "$2/../kept/HEAD-gone"');
+      expect(await read()).toBe("REPOSITORY_UNAVAILABLE");
+      sh('mv "$2/../kept/HEAD-gone" "$2/../kept/HEAD"');
+      expect(await read()).toBe("succeeded");
       expectNoScope(host);
     },
     CASE_TIMEOUT_MS,

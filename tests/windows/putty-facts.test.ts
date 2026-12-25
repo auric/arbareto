@@ -8,15 +8,16 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { dlopen, FFIType } from "bun:ffi";
-import { createHash, createHmac, generateKeyPairSync } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { release } from "node:os";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { within } from "../support/http-remote";
+import { makeRsaClientKey, type ClientKey } from "../support/ppk";
 import { makeKeyPair, sshTools, startSshServer, type SshServer, type SshTools } from "../support/ssh-server";
 import { GIT } from "../git/git-binary";
-import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
+import { useFixtureRoot } from "../git/fixture-root";
 import { buildCredentialRemote, nativeEnv, nativeHost } from "../git/remote-fixtures";
 
 printOrigin("../support/ssh-server.ts", import.meta.dir);
@@ -55,60 +56,6 @@ function factTest(name: string, needs: { putty?: boolean; sandbox?: boolean; ssh
   if (missing === null) return void test(name, fn, CASE_MS);
   console.log(`SKIP ${TASK} ${name}: missing capability ${missing} (unverified)`);
   test.skip(name, fn, CASE_MS);
-}
-
-// ---- RSA client key as PPK version 2 without encryption ----
-// PuTTY manual 0.85 Appendix C: C.2 layout, C.3.1 RSA private fields, C.5.1 version 2 MAC.
-// Version 2 is used because `ssh2` parses it and checks its MAC, so the host verifies the writer.
-
-function sshString(data: Buffer): Buffer {
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(data.length);
-  return Buffer.concat([length, data]);
-}
-
-// RFC 4251 section 5 mpint of a positive JWK value.
-function mpint(base64url: string | undefined): Buffer {
-  let bytes = Buffer.from(base64url ?? "", "base64url");
-  let start = 0;
-  while (start < bytes.length - 1 && bytes[start] === 0) start++;
-  bytes = bytes.subarray(start);
-  return sshString((bytes[0]! & 0x80) !== 0 ? Buffer.concat([Buffer.from([0]), bytes]) : bytes);
-}
-
-const base64Lines = (data: Buffer) => data.toString("base64").match(/.{1,64}/g)!;
-
-interface ClientKey {
-  ppk: string;
-  publicKey: string;
-  publicBlob: Buffer;
-}
-
-function makeRsaClientKey(dir: string, comment: string): ClientKey {
-  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const jwk = privateKey.export({ format: "jwk" });
-  const algorithm = "ssh-rsa";
-  const publicBlob = Buffer.concat([sshString(Buffer.from(algorithm)), mpint(jwk.e), mpint(jwk.n)]);
-  // RFC 7518 section 6.3.2.7: `qi` is q^-1 mod p, the C.3.1 field.
-  const privateBlob = Buffer.concat([mpint(jwk.d), mpint(jwk.p), mpint(jwk.q), mpint(jwk.qi)]);
-  const macKey = createHash("sha1").update("putty-private-key-file-mac-key").digest();
-  const mac = createHmac("sha1", macKey)
-    .update(Buffer.concat([algorithm, "none", comment].map((s) => sshString(Buffer.from(s)))))
-    .update(sshString(publicBlob))
-    .update(sshString(privateBlob))
-    .digest("hex");
-  const pub = base64Lines(publicBlob);
-  const priv = base64Lines(privateBlob);
-  const text = [
-    `PuTTY-User-Key-File-2: ${algorithm}`, "Encryption: none", `Comment: ${comment}`,
-    `Public-Lines: ${pub.length}`, ...pub, `Private-Lines: ${priv.length}`, ...priv, `Private-MAC: ${mac}`, "",
-  ].join("\n");
-  mkdirSync(dir, { recursive: true });
-  const ppk = join(dir, "client.ppk");
-  writeFileSync(ppk, text);
-  const publicKey = join(dir, "client.pub");
-  writeFileSync(publicKey, `${algorithm} ${publicBlob.toString("base64")} ${comment}\n`);
-  return { ppk, publicKey, publicBlob };
 }
 
 // ---- OS facts through FFI ----
@@ -192,19 +139,6 @@ async function run(argv: string[], cwd: string, env: Record<string, string>, std
 const posixQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 describe("PuTTY facts (T012)", () => {
-  factTest("the PPK writer gives a file that ssh2 parses with a valid MAC and the same public key", {}, () => {
-    const { utils } = require("ssh2") as { utils: { parseKey(data: Buffer): { type: string; getPublicSSH(): Buffer; sign(data: Buffer): Buffer; verify(data: Buffer, signature: Buffer): boolean } | Error } };
-    const key = makeRsaClientKey(fixtureDir("ppk-self-check"), "arbareto-test");
-    const parsed = utils.parseKey(readFileSync(key.ppk));
-    if (parsed instanceof Error) throw parsed;
-    expect(parsed.type).toBe("ssh-rsa");
-    expect(parsed.getPublicSSH().equals(key.publicBlob)).toBe(true);
-    const data = Buffer.from("arbareto");
-    expect(parsed.verify(data, parsed.sign(data))).toBe(true);
-    const broken = readFileSync(key.ppk, "utf8").replace(/Private-MAC: ([0-9a-f])/, (_, c: string) => `Private-MAC: ${c === "0" ? "1" : "0"}`);
-    expect(utils.parseKey(Buffer.from(broken)) instanceof Error).toBe(true);
-  });
-
   factTest("O-6: the file version resource of pageant.exe is 0.75 or later", { putty: true }, () => {
     const version = fileVersion(pageant());
     observe("O-6 pageant file version", version);

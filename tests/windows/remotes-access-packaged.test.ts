@@ -10,12 +10,12 @@
 // Controls on a changed app build: T028 run the check without the `pageant` step; T030 send the review from `onChange`.
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureDir, fixtureGit, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { makeKeyPair, sshTools } from "../support/ssh-server";
+import { makeRsaClientKey } from "../support/ppk";
 import { ACTION_WAIT_MS, appGate, commandLog, END_MS, js, START_MS, STEP_MS, uia, until, useApps, type Session } from "./autofetch-app";
 import { keyEvents, MOD, type Cdp } from "./cdp";
 import { PROBE_TIMEOUT_MS, processRecords, SETTLED, type ProcessRecord } from "./installed-app";
@@ -113,12 +113,10 @@ async function replyHits(s: Session): Promise<string[]> {
 
 const PUTTY_DIR = process.env.ARBARETO_TEST_PUTTY_DIR ?? "";
 const HAS_PUTTY = PUTTY_DIR !== "" && ["plink.exe", "pageant.exe", "puttygen.exe"].every((p) => existsSync(join(PUTTY_DIR, p)));
-const tools = gate.reason === null && HAS_PUTTY ? sshTools(GIT!) : null;
 const puttyReason =
   gate.reason ??
   (process.env.ARBARETO_TEST_SANDBOX !== "1" ? "missing capability sandbox: the case starts PuTTY programs (set ARBARETO_TEST_SANDBOX=1 in Windows Sandbox)"
   : !HAS_PUTTY ? "missing capability putty: set ARBARETO_TEST_PUTTY_DIR to a folder with plink.exe, pageant.exe, and puttygen.exe"
-  : tools === null ? "missing capability ssh-tools: no ssh-keygen next to Git"
   : null);
 if (gate.reason === null && puttyReason !== null) console.log("SKIP " + TASK + " T028 real PuTTY: " + puttyReason + " (unverified)");
 
@@ -269,12 +267,7 @@ describe("feature 022 Remotes page, access and output", () => {
   (puttyReason === null ? test : test.skip)(
     "T028: Pageant starts with the key file of the remote, and Git runs plink -batch for the Prune check",
     async () => {
-      const dir = fixtureDir("t028-keys");
-      const passphrase = join(dir, "passphrase");
-      writeFileSync(passphrase, "t028-passphrase\n");
-      const ppk = join(dir, "client.ppk");
-      const gen = Bun.spawnSync([join(PUTTY_DIR, "puttygen.exe"), makeKeyPair(tools!, join(dir, "client")).privateKey, "-O", "private", "-o", ppk, "--new-passphrase", passphrase], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
-      if (gen.exitCode !== 0) throw new Error("puttygen exited " + gen.exitCode + ": " + gen.stderr.toString());
+      const { ppk } = makeRsaClientKey(fixtureDir("t028-keys"), "t028", "t028-passphrase");
       // The server accepts the connection and sends no SSH banner, so plink stays alive until Cancel.
       const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
       let pageant: ProcessRecord | null = null;

@@ -90,6 +90,7 @@
   "parallel": [
     "tests/contracts/pull-request-menu.test.tsx",
     "tests/contracts/pull-request-vectors.test.ts",
+    "tests/git/ppk.test.ts",
     "tests/git/program-keys.test.ts",
     "tests/git/pull-request.test.ts",
     "tests/contracts/history-multiselect.test.tsx",

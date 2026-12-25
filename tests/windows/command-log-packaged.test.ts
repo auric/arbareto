@@ -2,24 +2,28 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 018 T055 smoke part: the Git command log panel by keyboard in the packaged app-folder copy (`ARBARETO_APP_DIR`). Spec FR-004 to FR-006; plan.md D4, "Texts" "Command log". `Local: package`.
-// This file does not cover the 1,000-record paint budget, Save as…, or the T2 cut line. The DOM tests in tests/contracts/command-log-panel.test.tsx cover the cut line.
+// This file does not cover the T2 cut line. The DOM tests in tests/contracts/command-log-panel.test.tsx cover the cut line.
 // The cases drive the page through the WebView2 CDP endpoint and UI Automation patterns. They send no OS input and never move the pointer.
 // The oracle of each record is `readCommandLog`. The commit argv comes from src/git-service/commands.ts `commitArgs` with no options.
 // 018 plan.md gives no focus target after Close. 004 plan.md "Docked panel": Escape or Cancel restores the earlier focus. 001 plan.md "Keyboard and focus" Menu bar row: the focus returns to the control that had it before the menu bar. So Escape and Close return the focus to the History list.
 // The clipboard belongs to the user. Ctrl+C goes to a CDP spy on `navigator.clipboard.writeText`, so the OS clipboard does not change.
+// The 1,000-record case runs on a copy of the perf fixture M. Its control: `SaveTextFile` gets `allText()` without its first row, and the saved file differs from the shown rows.
 // Control: Clear does not send `clearCommandLog` (CommandLogPanel.tsx `clear` resolves `succeeded` without the bridge call). The panel still empties, and the `readCommandLog` step after Clear turns red.
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { COMMAND_LOG_RECORDS, SAVE_TEXT_FILE_NAME } from "../../src/contracts/command-log";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
-import { appGate, commandLog, js, START_MS, uia, until, useApps, ACTION_WAIT_MS, END_MS } from "./autofetch-app";
+import { appGate, commandLog, js, longTasks, START_MS, uia, until, useApps, ACTION_WAIT_MS, END_MS } from "./autofetch-app";
 import { keyEvents, MOD, type Cdp } from "./cdp";
 import { COMMIT_VIEW, HISTORY_VIEW, SETTLED } from "./installed-app";
-import { ControlType, invoke } from "./uia";
+import { caseTimeout, filterField, PAGE, press as pressLocal, probing, r1, RUNS, STEP_LIMIT_MS, timed } from "./path-tree-perf";
+import { copyPerfFixture, ensurePerfFixture, PERF_M } from "./perf-fixtures";
+import { ControlType, invoke, readValue, replaceText } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./autofetch-app.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/frontend/tools/CommandLogPanel.tsx", "../../src/frontend/components/docked-panel.tsx", "../../src/git-service/command-log.ts", "../../src/git-service/commands.ts"]) printOrigin(source, import.meta.dir);
@@ -28,6 +32,17 @@ const TASK = "018-T055";
 const KEY_WAIT_MS = 10_000;
 const CASE_MS = START_MS + 600_000;
 const WALK = 12;
+// The 1,000-record case. Windows Sandbox gives no valid times, so a run there prints them and checks no budget (`ARBARETO_TEST_SANDBOX=1`).
+const IN_SANDBOX = process.env.ARBARETO_TEST_SANDBOX === "1";
+// 018 plan.md "Budgets" names a limit and no statistic. The accepted reading of 022 T029 applies: each counted run meets the limit, and the cold run takes at most 2 times the limit.
+const PAINT_MS = 100;
+const COLD = 2;
+// 001 SC-005: no single interface task runs for more than 500 ms.
+const TASK_MAX_MS = 500;
+const REFRESHES = 20;
+const FILL_MS = 20 * 60_000;
+// The control ID of the File name field in the Windows Save as dialog.
+const FILE_NAME_CONTROL = 1001;
 
 // ---- App texts (plan.md "Texts" "Command log") ----
 
@@ -35,6 +50,7 @@ const MENU_ITEM = "Git command log";
 const TITLE = "Git command log";
 const CLEAR = "Clear";
 const CLOSE = "Close";
+const SAVE_AS = "Save as…";
 
 // commands.ts `commitArgs()`: the message comes on stdin.
 const COMMIT_ARGV = ["--no-lazy-fetch", "commit", "--quiet", "--file=-"];
@@ -67,6 +83,8 @@ const cells = (expression: string) => `[...((${expression})?.children ?? [])].ma
 const ACTIVE_SEQUENCE = `(() => { const a = document.activeElement; return a?.getAttribute('role') === 'option' && (${LIST})?.contains(a) ? Number(a.dataset.sequence) : null; })()`;
 const SHOWN_SEQUENCES = `[...((${LIST})?.querySelectorAll('[role=option]') ?? [])].map((o) => Number(o.dataset.sequence))`;
 const TAB_STOPS = `[...((${LIST})?.querySelectorAll('[role=option]') ?? [])].filter((o) => o.tabIndex === 0).map((o) => Number(o.dataset.sequence))`;
+const ALL_ROWS = `(${LIST})?.querySelectorAll('[role=option]').length === ${COMMAND_LOG_RECORDS}`;
+const ROWS_TEXT = `[...(${LIST}).querySelectorAll('[role=option]')].map((o) => [...o.children].map((e) => e.textContent).join('\\t')).join('\\n')`;
 const HISTORY_LIST = `document.querySelector('[data-history-list]')`;
 const ON_HISTORY_LIST = `!!document.activeElement?.hasAttribute('data-history-list')`;
 const FIELD = `document.querySelector('textarea[aria-label="Commit message"]')`;
@@ -80,6 +98,13 @@ async function focusOn(c: Cdp, expression: string, what: string): Promise<void> 
   await until<boolean>(c, `${what} has focus`, `document.activeElement === (${expression})`, (v) => v, KEY_WAIT_MS);
 }
 
+// The profile files outside `webview2` (src-tauri/src/profile.rs `Folders::under`). WebView2 adds its own files there at any time.
+const profileFiles = (root: string) =>
+  readdirSync(root, { withFileTypes: true })
+    .filter((e) => e.name !== "webview2")
+    .flatMap((e) => [e.name, ...(e.isDirectory() ? readdirSync(join(root, e.name), { recursive: true, encoding: "utf8" }).map((f) => join(e.name, f)) : [])])
+    .sort();
+
 describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log smoke", () => {
   // Bun 1.5.0 runs `afterAll` hooks in declaration order. `useApps` must come before the fixture root removal.
   const apps = useApps(TASK);
@@ -88,6 +113,22 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
   const reason = gate.reason ?? (GIT === null ? "Git executable absent" : null);
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
   const g = (cwd: string, args: string[]) => ownedGit(GIT!, FIXTURE_ROOT, cwd, args).toString("utf8");
+  // The opener: the History list, one Tab stop with `aria-activedescendant`. F10 moves the focus to the menu bar, and the menu bar keeps the control before it.
+  const toMenuItem = async (c: Cdp): Promise<void> => {
+    await focusOn(c, HISTORY_LIST, "the History list");
+    await press(c, "F10");
+    await until<boolean>(c, "the focus on the menu bar", MENUBAR_ITEM, (v) => v);
+    for (let i = 0; i < WALK && (await c.evaluate<string>(ACTIVE_TEXT)) !== "View"; i++) await press(c, "ArrowRight");
+    await until<string>(c, "the focus on View", ACTIVE_TEXT, (v) => v === "View");
+    await press(c, "ArrowDown");
+    for (let i = 0; i < WALK && (await c.evaluate<string>(ACTIVE_TEXT)) !== MENU_ITEM; i++) await press(c, "ArrowDown");
+    await until<string>(c, `the focus on ${MENU_ITEM}`, ACTIVE_TEXT, (v) => v === MENU_ITEM);
+  };
+  const openPanel = async (c: Cdp): Promise<void> => {
+    await toMenuItem(c);
+    await press(c, "Enter");
+    await until<boolean>(c, "the open panel", `!!(${LIST})`, (v) => v, ACTION_WAIT_MS);
+  };
 
   test.skipIf(reason !== null)(
     "View > Git command log by keyboard shows the commit argv; one Tab stop with roving focus; Ctrl+C copies the shown row; Escape and Close return the focus; Clear drops every older record",
@@ -121,23 +162,9 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       expect(commit).not.toBeNull();
       expect({ end: commit!.end, exitCode: commit!.exitCode }).toEqual({ end: "exited", exitCode: 0 });
 
-      // The opener: the History list, one Tab stop with `aria-activedescendant`. F10 moves the focus to the menu bar, and the menu bar keeps the control before it.
       await uia(s.app.pid, HISTORY_VIEW, ControlType.Button, invoke);
       await until<boolean>(c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
-      const openPanel = async (): Promise<void> => {
-        await focusOn(c, HISTORY_LIST, "the History list");
-        await press(c, "F10");
-        await until<boolean>(c, "the focus on the menu bar", MENUBAR_ITEM, (v) => v);
-        for (let i = 0; i < WALK && (await c.evaluate<string>(ACTIVE_TEXT)) !== "View"; i++) await press(c, "ArrowRight");
-        await until<string>(c, "the focus on View", ACTIVE_TEXT, (v) => v === "View");
-        await press(c, "ArrowDown");
-        for (let i = 0; i < WALK && (await c.evaluate<string>(ACTIVE_TEXT)) !== MENU_ITEM; i++) await press(c, "ArrowDown");
-        await until<string>(c, `the focus on ${MENU_ITEM}`, ACTIVE_TEXT, (v) => v === MENU_ITEM);
-        await press(c, "Enter");
-        await until<boolean>(c, "the open panel", `!!(${LIST})`, (v) => v, ACTION_WAIT_MS);
-      };
-
-      await openPanel();
+      await openPanel(c);
       // The commit row shows the service argv as one command line (plan.md D3).
       await until<boolean>(c, "the commit row", `!!(${row(commit!.sequence)})`, (v) => v, ACTION_WAIT_MS);
       const commitCells = await c.evaluate<string[]>(cells(row(commit!.sequence)));
@@ -177,7 +204,7 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       await until<boolean>(c, "the focus on the History list after Close", ON_HISTORY_LIST, (v) => v);
 
       // Clear: no row and no `readCommandLog` record at or below the last sequence before Clear. Background reads can add newer records.
-      await openPanel();
+      await openPanel(c);
       await until<boolean>(c, "the rows", `(${SHOWN_SEQUENCES}).length > 0`, (v) => v, ACTION_WAIT_MS);
       const lastBeforeClear = Math.max(...(await commandLog(c)).map((r) => r.sequence));
       await focusOn(c, panelButton(CLEAR), CLEAR);
@@ -196,5 +223,95 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       expect(sha256(readFileSync(s.env.set.GIT_CONFIG_GLOBAL))).toBe(globalBefore);
     },
     CASE_MS + END_MS,
+  );
+
+  test.skipIf(reason !== null)(
+    `SC-002 and SC-003 with ${COMMAND_LOG_RECORDS} records: the first paint takes at most ${PAINT_MS} ms, and a status refresh with the panel open meets the 001 SC-005 targets; Save as… writes the shown rows; the profile folder gets no new file`,
+    async () => {
+      const repo = copyPerfFixture(GIT!, ensurePerfFixture(GIT!, PERF_M), "command-log-m");
+      const s = await apps.start(gate.installed!, "command-log-records", repo);
+      const c = s.c;
+      expect(await c.evaluate<boolean>(PAGE)).toBe(true);
+      const refresh = async (): Promise<void> => {
+        const reads = s.ipc.finished("read_workspace").length;
+        await press(c, "F5");
+        await s.ipc.wait("read_workspace", reads + 1, STEP_LIMIT_MS);
+        await until<boolean>(c, "a complete status read", SETTLED, (v) => v, STEP_LIMIT_MS);
+      };
+
+      // Real records only: each Refresh runs its Git reads. A first sequence above 1 means that the ring is full.
+      const started = performance.now();
+      let log = await commandLog(c);
+      for (let count = 1; log.length < COMMAND_LOG_RECORDS || log[0]!.sequence === 1; count++) {
+        if (performance.now() - started > FILL_MS) throw new Error(`the ring holds ${log.length} records after ${count - 1} refreshes and ${FILL_MS} ms`);
+        await refresh();
+        log = await commandLog(c);
+      }
+      expect({ records: log.length, first: log[0]!.sequence, last: log.at(-1)!.sequence }).toEqual({ records: COMMAND_LOG_RECORDS, first: log[0]!.sequence, last: log[0]!.sequence + COMMAND_LOG_RECORDS - 1 });
+      console.log(`RECORD ${TASK}: ${log.at(-1)!.sequence} Git calls in ${Math.round(performance.now() - started)} ms`);
+      const profile = s.env.set.ARBARETO_PROFILE_ROOT;
+      const filesBefore = profileFiles(profile);
+
+      const failures: string[] = [];
+      const paints: number[] = [];
+      for (let run = 0; run <= RUNS; run++) {
+        await toMenuItem(c);
+        const [paint] = await timed(c, `panel open run ${run}`, [ALL_ROWS], () => press(c, "Enter"));
+        paints.push(paint!);
+        if (run === RUNS) break;
+        await focusOn(c, panelButton(CLOSE), CLOSE);
+        await press(c, "Enter");
+        await until<boolean>(c, "the closed panel", `!(${PANEL})`, (v) => v);
+        await until<boolean>(c, "the focus on the History list after Close", ON_HISTORY_LIST, (v) => v);
+      }
+      const [cold, ...warm] = paints as [number, ...number[]];
+      console.log(`RECORD ${TASK}: first paint of ${COMMAND_LOG_RECORDS} records: cold ${r1(cold)} ms, warm ${js(warm.map(r1))} ms; budget ${PAINT_MS} ms`);
+      if (Math.max(...warm) > PAINT_MS || cold > COLD * PAINT_MS) failures.push(`first paint: cold ${r1(cold)} ms, slowest warm run ${r1(Math.max(...warm))} ms`);
+
+      // The first filter text costs one style and layout pass per session (path-tree-perf.ts `session`). It must not fall into the probe.
+      await focusOn(c, filterField, "the History filter");
+      await pressLocal(c, "x");
+      await until<string>(c, "the x in the History filter", `${filterField}.value`, (v) => v === "x");
+      await press(c, "Escape");
+      await until<string>(c, "the empty History filter", `${filterField}.value`, (v) => v === "");
+      const from = await c.evaluate<number>("performance.now()");
+      const sequence = Math.max(...(await commandLog(c)).map((r) => r.sequence));
+      const inputs = await probing(c, `status refresh with the panel open, ${REFRESHES} refreshes`, async () => {}, async () => {
+        for (let i = 0; i < REFRESHES; i++) await refresh();
+      });
+      const longest = Math.max(0, ...(await longTasks(c)).filter((t) => t.start >= from).map((t) => t.duration));
+      console.log(`RECORD ${TASK}: status refresh with the panel open: inputs ${inputs.pass ? "inside" : "outside"} the 001 SC-005 targets, longest main-thread task ${r1(longest)} ms; limit ${TASK_MAX_MS} ms`);
+      if (!inputs.pass) failures.push("status refresh: the inputs miss the 001 SC-005 targets");
+      if (longest > TASK_MAX_MS) failures.push(`status refresh: a main-thread task of ${r1(longest)} ms`);
+      // The panel stayed open and followed the refreshes.
+      await until<boolean>(c, "the records of the refreshes in the open panel", `(${SHOWN_SEQUENCES})[0] > ${sequence} && ${ALL_ROWS}`, (v) => v, ACTION_WAIT_MS);
+
+      const target = join(realpathSync.native(fixtureDir("command-log-saved")), "saved-log.txt");
+      // The panel reads new records every second, so the oracle is the page at the click event.
+      await c.evaluate(`(addEventListener('click', () => { window.__savedRows = ${ROWS_TEXT}; }, { capture: true, once: true }), true)`);
+      await focusOn(c, panelButton(SAVE_AS), SAVE_AS);
+      await press(c, "Enter");
+      // The dialog writes the suggested name first. It shows the name without the extension when Windows hides file extensions.
+      const suggested = [SAVE_TEXT_FILE_NAME, SAVE_TEXT_FILE_NAME.replace(/\.txt$/, "")];
+      for (const end = performance.now() + ACTION_WAIT_MS; !(await uia(s.app.pid, "File name:", ControlType.Edit, (field) => suggested.includes(readValue(field)))); await Bun.sleep(50))
+        if (performance.now() >= end) throw new Error(`the Save as dialog does not suggest ${SAVE_TEXT_FILE_NAME}`);
+      await uia(s.app.pid, "File name:", ControlType.Edit, (field) => {
+        replaceText(field, FILE_NAME_CONTROL, target);
+        expect(readValue(field)).toBe(target);
+      });
+      await uia(s.app.pid, "Save", ControlType.Button, invoke);
+      await until<string | null>(c, "the saved text", `(${PANEL})?.querySelector('[role=status]')?.textContent ?? null`, (v) => v === `Saved the Git command log to ${target}.`, ACTION_WAIT_MS);
+      const shown = await c.evaluate<string>("window.__savedRows");
+      const saved = readFileSync(target);
+      console.log(`RECORD ${TASK}: Save as wrote ${saved.length} bytes`);
+      // A command cell can hold a line feed only as a visible escape (plan.md D3), so one line is one record.
+      expect({ lines: shown.split("\n").length, sha256: sha256(saved) }).toEqual({ lines: COMMAND_LOG_RECORDS, sha256: sha256(Buffer.from(shown, "utf8")) });
+
+      await apps.end(s);
+      expect(profileFiles(profile)).toEqual(filesBefore);
+      if (IN_SANDBOX) console.log(`RECORD ${TASK}: Windows Sandbox: the budgets are not checked; missed ${js(failures)}`);
+      else expect(failures).toEqual([]);
+    },
+    caseTimeout(60),
   );
 });

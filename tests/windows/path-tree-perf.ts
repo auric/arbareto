@@ -95,7 +95,7 @@ export async function focusOn(c: Cdp, expression: string, what: string): Promise
 
 // ---- Page timing (history-revert-perf.test.ts `PAGE` and `timed`) ----
 
-const PAGE = `(() => {
+export const PAGE = `(() => {
   if (window.__t040 !== undefined) return true;
   ${eventTimingPage("__t040")}
   window.__t040Keys = [];

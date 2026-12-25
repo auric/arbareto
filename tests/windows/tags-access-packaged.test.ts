@@ -4,7 +4,8 @@
 // Feature 017 T045 in the packaged app-folder copy (`ARBARETO_APP_DIR`), the parts that tags-branches-packaged.test.ts does not hold:
 // the tag menu of a sidebar row and of a History label by right click, Shift+F10, and the Menu key; Del on the History label; the dialog focus.
 // Names, visible focus, and contrast in dark, light, and forced colors and in both densities. The IME record of the multi-select keys (constitution VI).
-// `Local: package`. The cases send CDP input and UI Automation patterns, and no OS input. Text sizes 150% and 225% need the attended session.
+// `Local: package`. The cases send CDP input and UI Automation patterns, and no OS input.
+// The text size cases run only when Windows has that text size (Settings > Accessibility > Text size).
 // Control on a changed app build: HistoryList.tsx `onKeyDown` drops the Delete branch of the active tag label. The first case must fail at the delete dialog.
 
 import { describe, expect, test } from "bun:test";
@@ -14,9 +15,9 @@ import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { ACTION_WAIT_MS, appGate, END_MS, js, START_MS, STEP_MS, until, useApps, type Session } from "./autofetch-app";
-import { MOD, showReferences } from "./cdp";
-import { SETTLED } from "./installed-app";
-import { chooseItem, contrast, DENSITIES, density, emulate, focusOn, focusShows, keyboardWalk, menuItem, menuWays, noComposition, openMenu, press, SCHEMES, selectCommit, unnamed } from "./packaged-access";
+import { assertTextScale, INSIDE_WINDOW, MOD, showReferences } from "./cdp";
+import { SETTLED, windowsTextSize } from "./installed-app";
+import { chooseItem, contrast, DENSITIES, density, emulate, focusOn, focusShows, keyboardWalk, menuItem, menuWays, noComposition, openMenu, press, rightClick, SCHEMES, selectCommit, settle, unnamed } from "./packaged-access";
 
 for (const helper of ["./autofetch-app.ts", "./packaged-access.ts", "../../src/frontend/history/HistoryList.tsx", "../../src/frontend/tags/TagMenu.tsx"]) printOrigin(helper, import.meta.dir);
 
@@ -36,6 +37,7 @@ const button = (text: string) => "[...((" + DIALOG + ")?.querySelectorAll('butto
 const REFS = "[...document.querySelectorAll('[role=tree]')].find((t) => document.getElementById(t.getAttribute('aria-labelledby') ?? '')?.textContent.trim() === 'References')";
 const treeRow = (match: string) => "[...((" + REFS + ")?.querySelectorAll('[role=treeitem]') ?? [])].find((e) => (e.getAttribute('aria-label') ?? '')" + match + ")";
 const TAG_ROW = treeRow(" === 'v1, tag'");
+const BRANCH_ROW = treeRow(".startsWith('feature, local branch')");
 const PICKED = "[...document.querySelectorAll('[data-history-list] [role=option][aria-selected=true]')].map((e) => e.dataset.rowId)";
 const STATUS = "[...(document.querySelector('[data-slot=status-region] footer')?.querySelectorAll('[role=status]') ?? [])].map((e) => e.textContent.trim())";
 
@@ -161,4 +163,78 @@ describe("017 T045 tag labels and tag rows, access", () => {
     },
     START_MS + 200 * STEP_MS + END_MS,
   );
+
+  // Opens the menu `name` by each way. Down reaches every item, and each focused item lies inside the window. The menu can scroll.
+  async function menuInside(s: Session, name: string, labels: readonly string[], at: string, back: string, ready: () => Promise<void>): Promise<void> {
+    for (const way of ["Shift+F10", "Menu key", "right click"]) {
+      await ready();
+      await s.c.evaluate("(" + at + ").scrollIntoView({ block: 'nearest' }); true");
+      if (way === "right click") await rightClick(s.c, at);
+      else if (way === "Menu key") await press(s.c, "ContextMenu");
+      else await press(s.c, "F10", MOD.Shift);
+      const menu = openMenu(name);
+      await until<boolean>(s.c, name + " by " + way + " with the focus", "(" + menu + ")?.contains(document.activeElement) === true", (v) => v, ACTION_WAIT_MS);
+      await settle(s.c);
+      const shown = await s.c.evaluate<{ inside: boolean; items: string[] }>("(() => { " + INSIDE_WINDOW + " const m = " + menu + "; return { inside: inside(m.getBoundingClientRect()), items: [...m.querySelectorAll('[role^=menuitem] [data-slot=menu-label]')].map((e) => e.textContent) }; })()");
+      expect(shown.items).toEqual(expect.arrayContaining([...labels]));
+      // A right click focuses the menu and no item. A key focuses the first item, and the first Down stays on it.
+      const reached: { label: string | null; inside: boolean }[] = [];
+      for (let i = 0; i <= shown.items.length; i++) {
+        await settle(s.c);
+        reached.push(await s.c.evaluate("(() => { " + INSIDE_WINDOW + " const e = document.activeElement.closest('[role^=menuitem]'); return { label: e?.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: e !== null && inside(e.getBoundingClientRect()) }; })()"));
+        await press(s.c, "ArrowDown");
+      }
+      console.log("GEOMETRY " + TASK + ": " + name + " by " + way + " " + js({ shown, reached }));
+      expect({ way, menu: shown.inside, missing: shown.items.filter((l) => !reached.some((r) => r.label === l && r.inside)), outside: reached.filter((r) => r.label !== null && !r.inside) }).toEqual({ way, menu: true, missing: [], outside: [] });
+      await press(s.c, "Escape");
+      await until<boolean>(s.c, "the closed menu with the focus back after " + way, "document.querySelector('[role=menu]') === null && document.activeElement === (" + back + ")", (v) => v);
+    }
+  }
+  // Del on `at` opens the delete dialog at its title with Cancel focused. Both buttons are visible, and Escape gives the focus back.
+  async function dialogInside(s: Session, back: string, ready: () => Promise<void>): Promise<void> {
+    await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
+    await ready();
+    await press(s.c, "Delete");
+    await until<boolean>(s.c, "the delete dialog with Cancel focused", "!!(" + DIALOG + ") && document.activeElement === (" + button("Cancel") + ")", (v) => v, ACTION_WAIT_MS);
+    await settle(s.c);
+    const geometry = "(() => { " + INSIDE_WINDOW + " const d = " + DIALOG + "; return { dialog: inside(d.getBoundingClientRect()), scrollTop: d.scrollTop, wide: d.scrollWidth > d.clientWidth, title: inside(document.getElementById(d.getAttribute('aria-labelledby')).getBoundingClientRect()), buttons: [...d.querySelectorAll('button')].map((b) => ({ text: b.textContent.trim(), inside: inside(b.getBoundingClientRect()) })) }; })()";
+    expect(await s.c.evaluate<unknown>(geometry)).toEqual({ dialog: true, scrollTop: 0, wide: false, title: true, buttons: ["Cancel", "Delete tag"].map((text) => ({ text, inside: true })) });
+    expect(await focusShows(s.c)).toBe(true);
+    await press(s.c, "Tab");
+    await until<boolean>(s.c, "the focus on Delete tag", "document.activeElement === (" + button("Delete tag") + ")", (v) => v);
+    await press(s.c, "Escape");
+    await until<boolean>(s.c, "the closed dialog with the focus back", "!(" + DIALOG + ") && document.activeElement === (" + back + ")", (v) => v, ACTION_WAIT_MS);
+  }
+
+  const size = gate.reason === null ? windowsTextSize() : null;
+  for (const target of [150, 225]) {
+    const reason = gate.reason ?? (size === target ? null : "missing capability text-scale-" + target + ": the current text size is " + size + "% (set Settings > Accessibility > Text size to " + target + "% and run again)");
+    if (gate.reason === null && reason !== null) console.log("SKIP " + TASK + " text size " + target + "%: " + reason + " (unverified)");
+    (reason === null ? test : test.skip)(
+      "at text size " + target + "%: the menus of the tag label, the tag row, and the branch row open by right click, Shift+F10, and the Menu key, and every item is reachable inside the window; Del opens the whole delete dialog",
+      async () => {
+        const w = build("scale-" + target);
+        g(w.repo, ["branch", "feature"]);
+        const s = await apps.start(gate.installed!, "scale-" + target, w.repo);
+        await assertTextScale(s.c, TASK + " " + target + "%", target);
+        await selectCommit(s.c, w.c2);
+        await menuInside(s, MENU, ITEMS, CHIP, LIST, () => toLabel(s));
+        await dialogInside(s, LIST, () => toLabel(s));
+
+        await showReferences(s.c, ACTION_WAIT_MS);
+        // A row that is not current opens a menu only after `readBranches`.
+        await until<string | null>(s.c, "the feature row with its menu", "(" + BRANCH_ROW + ")?.getAttribute('aria-haspopup') ?? null", (v) => v === "menu", ACTION_WAIT_MS);
+        await menuInside(s, "Actions for feature", ["Set upstream…"], BRANCH_ROW, BRANCH_ROW, () => focusOn(s.c, BRANCH_ROW, "the feature row"));
+        const group = treeRow(".startsWith('Tags, ')");
+        await focusOn(s.c, group, "the Tags group");
+        if ((await s.c.evaluate<string | null>("(" + group + ").getAttribute('aria-expanded')")) !== "true") await press(s.c, "ArrowRight");
+        const toRow = () => focusOn(s.c, TAG_ROW, "the v1 row");
+        await menuInside(s, MENU, ITEMS, TAG_ROW, TAG_ROW, toRow);
+        await dialogInside(s, TAG_ROW, toRow);
+        expect(g(w.repo, ["tag", "--list"])).toBe("v1");
+        await apps.end(s);
+      },
+      START_MS + 200 * STEP_MS + END_MS,
+    );
+  }
 });

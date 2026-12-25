@@ -13,6 +13,7 @@ import {
   commitWith,
   describedBy,
   draftText,
+  earlier,
   KEY,
   loadTray,
   memoryStore,
@@ -21,6 +22,7 @@ import {
   openMenu,
   settle,
   optionItem,
+  OTHER_KEY,
   template,
   text,
   typeInto,
@@ -277,6 +279,31 @@ describe("Start from template (FR-022, FR-025, FR-028, data-model §5)", () => {
     await click(optionItem(ITEM));
     await click(button("Replace", alertDialog()!));
     expect(draftText(t)).toBe(TEXT);
+  });
+});
+
+describe("a question belongs to the worktree in which it opened", () => {
+  test("a worktree change closes the Replace question, and no draft changes", async () => {
+    const store = memoryStore();
+    const t = await mountTray({ store, draft: "Words of A", answers: LOCAL });
+    await t.drafts.change(OTHER_KEY, "Words of B");
+    await openMenu(t);
+    await click(optionItem(ITEM));
+    expect(alertDialog()).not.toBeNull();
+    await t.set({ worktreeKey: OTHER_KEY });
+    expect(alertDialog()).toBeNull();
+    expect([draftText(t), draftText(t, OTHER_KEY)]).toEqual(["Words of A", "Words of B"]);
+    expect([KEY, OTHER_KEY].map((key) => store.records.get(key)?.message)).toEqual(["Words of A", "Words of B"]);
+    expect(text(t.host)).not.toContain(note("local"));
+  });
+
+  test("a worktree change closes the Earlier messages list", async () => {
+    const t = await mountTray();
+    await click(button("Earlier messages", t.host));
+    await t.reply("readEarlierMessages", earlier({ entries: [{ oid: oid(0x11), text: "Message of A" }], scanned: 1 }));
+    expect(document.querySelectorAll('[role="option"]').length).toBe(1);
+    await t.set({ worktreeKey: OTHER_KEY });
+    expect(document.querySelectorAll('[role="option"]').length).toBe(0);
   });
 });
 

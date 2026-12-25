@@ -282,14 +282,22 @@ export function CommitTray(props: CommitTrayProps) {
   const mounted = useRef(true);
   /** Answers the open rewrite confirmation. */
   const confirming = useRef<((confirmed: boolean) => void) | null>(null);
+  /** Answers the open replace confirmation. */
+  const replacing = useRef<((confirmed: boolean) => void) | null>(null);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => void (mounted.current = false);
   }, []);
   /** True while this tray shows the worktree of the calling render. */
   const here = () => mounted.current && live.current.worktreeKey === worktreeKey;
-  // The confirmation belongs to one worktree, so an unmount or a worktree switch answers it with Cancel.
-  useLayoutEffect(() => () => confirming.current?.(false), [worktreeKey]);
+  // Each confirmation belongs to one worktree, so an unmount or a worktree switch answers it with Cancel.
+  useLayoutEffect(
+    () => () => {
+      confirming.current?.(false);
+      replacing.current?.(false);
+    },
+    [worktreeKey],
+  );
   const setNotice = (text: ReactNode) => {
     const shows = here();
     if (shows) setOwnNotice({ key: worktreeKey, text });
@@ -383,16 +391,16 @@ export function CommitTray(props: CommitTrayProps) {
       write();
       return null;
     }
-    return new Promise<boolean>((resolve) =>
-      setReplace({
-        resolve: (confirmed) => {
-          refocus.current = true;
-          setReplace(null);
-          if (confirmed) write();
-          resolve(confirmed);
-        },
-      }),
-    );
+    return new Promise<boolean>((resolve) => {
+      replacing.current = (confirmed) => {
+        replacing.current = null;
+        refocus.current = true;
+        setReplace(null);
+        if (confirmed) write();
+        resolve(confirmed);
+      };
+      setReplace({ resolve: replacing.current });
+    });
   }
   // Plan.md D8 "Focus": the editor takes the focus after the confirmation unmounts.
   const refocus = useRef(false);
@@ -767,7 +775,9 @@ export function CommitTray(props: CommitTrayProps) {
               <AmendBox checked={amending !== null} reason={amendBlock} quiet={head?.state !== "unborn" && (props.operationState === "merging" || props.operationState === "rebasing")} onChange={(checked) => void toggleAmend(checked)} />
             </div>
           )}
+          {/* The list belongs to one worktree, so a worktree switch closes it. */}
           <EarlierMessages
+            key={worktreeKey}
             reason={earlierReason}
             read={() => bridge.readEarlierMessages(live.current.target ?? target!)}
             onPick={(value) => {

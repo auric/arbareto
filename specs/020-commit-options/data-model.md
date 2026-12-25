@@ -57,6 +57,7 @@ State changes:
 | any | yes | confirmation when the amend text is not equal; Replace writes the amend text, the draft stays |
 
 Automatic template insert (FR-025) uses only the first row and never asks.
+Amended (2026-12-25): the confirmation and the Earlier messages list belong to the worktree in which they opened. A worktree switch closes them and changes no draft.
 
 ## 6. Commit review binding (service)
 

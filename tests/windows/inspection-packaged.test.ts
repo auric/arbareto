@@ -1173,6 +1173,8 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await press(s.c, "Delete", MOD.Shift);
         const dialog = dialogWith("Delete 25 files permanently?");
         await until<boolean>(s.c, "the Delete confirmation", `!!(${dialog}) && (${dialog}).getAnimations().length === 0`, (v) => v, ACTION_WAIT_MS);
+        await until<string>(s.c, "the focus on Cancel", `document.activeElement.textContent.trim()`, (v) => v === "Cancel");
+        await settle(s.c);
         const state = await s.c.evaluate<{ buttons: { text: string; inside: boolean; hit: boolean }[]; list: number; focus: string; scrolled: number }>(`(() => {
           ${INSIDE_WINDOW}
           const d = ${dialog};
@@ -1217,7 +1219,6 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       writeFileSync(join(worktree, "new.txt"), "new\n");
       const s = await session("dialog-tab", f.repo);
       try {
-        await showReferences(s.c, MAX_WAIT_MS);
         const group = `document.querySelector('[data-slot=worktrees-group]')`;
         const heading = `${group}?.querySelector('button[aria-expanded]')`;
         await focusOn(s.c, heading, "the Worktrees heading");

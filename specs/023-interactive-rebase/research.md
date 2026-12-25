@@ -201,4 +201,4 @@ Run 2026-12-10 in local scratch folders. Windows: Git for Windows 2.56.0.windows
 - 2026-12-25, formal review on 9019e8c3 (T053, T060), the unread parts of T060 included. Verdict: pass, nothing blocks the release.
   - Finding 1: `rev-list A..B` without `--` fails when the repository root has 177 characters or more.
   - Finding 2: plan.md does not hold the text "Resize message pane".
-  - Both fixes are in work on the branch w89-head-case.
+  - Both fixes are merged (0357a6de, merge 59863f0b).

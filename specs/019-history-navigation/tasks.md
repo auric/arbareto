@@ -98,6 +98,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Open 2026-12-13: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:fast`, `bun run build`, `cargo check`, and the `refs` 10,001 control have no recorded run on 7cef656e.
   - Status 2026-12-20: no task record names these runs before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the `refs` 10,001 control is red with 2 cases, and the contract file is green (15 pass). Open: one run of `export:schemas --check`, `test:fast`, `build`, and `cargo check`.
+  - Status 2026-12-25: `test:contracts` on 7c265d4d: 11,558 pass, 0 fail. `typecheck`, `export:schemas --check`, and `build` are green there too. Missing: `test:fast` and `cargo check`.
 
 ---
 
@@ -152,6 +153,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Open 2026-12-11: the queue did not run the full `test:contracts` or the 014 and 015 history files. Controls c1 to c9 turned red.
   - Status 2026-12-20: no task record names the full runs before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the control of this task is red (Done notes of 2026-12-22). `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). Open: the record of the other named commands.
+  - Status 2026-12-25: `test:contracts` on 7c265d4d: 11,558 pass, 0 fail. `typecheck` is green on 7c265d4d. Missing: the `test:git` run of the named files.
 
 ---
 
@@ -174,6 +176,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Open 2026-12-13: the WP3 code is built (7a1f5b7c, 7cef656e). `bun run typecheck`, `bun run test:fast`, and the step replace control have no recorded run.
   - Status 2026-12-20: no record before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the control of this task is red (Done notes of 2026-12-22). `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). Open: the record of the other named commands.
+  - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast`.
 
 ---
 
@@ -209,6 +212,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Open 2026-12-13: `bun run typecheck`, `bun run test:fast`, `bun run build`, and the Alt+Left `preventDefault` control have no recorded run on 7cef656e.
   - Status 2026-12-20: no record before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the control of this task is red (Done notes of 2026-12-22). `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). Open: the record of the other named commands.
+  - Status 2026-12-25: `typecheck` and `build` are green on 7c265d4d. Missing: `test:fast`.
 
 ---
 

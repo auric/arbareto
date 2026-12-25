@@ -191,6 +191,7 @@
   - Open 2026-12-11: controls c3 (control a) and c4 (control b) red in queue run r4. T023, T024, and T025 have gaps.
   - Status (2026-12-20): 0.1.8 ships the Remove handler. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Amended 2026-12-24: T023, T024, and T025 are ticked.
   - Done 2026-12-24: T023 to T026 are ticked. Controls a and b are red (queue run r4).
+  - Amended 2026-12-25 (4acf655c, 069785f2, 354ad6db, merges c5b4483b and d8e1f449): an open window of the removed submodule refuses each operation (contract Δ8). The proof is at 001 T083.
 
 ### Frontend (after the T003 gate)
 

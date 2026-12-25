@@ -102,6 +102,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`), `test:fast`, and `bun run build`. The queue did not run them.
   - Status 2026-12-20: the shell part is built (33c509d2) and shipped in 0.1.8. Open: a recorded run of the listed commands and the control mutation (`context` maximum 20,001). Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). `cargo test --locked` is green on 463e877d (922 pass, 0 fail, 2026-12-24). Open: one run of `typecheck`, `export:schemas --check`, `test:fast`, `build`, and `cargo check`.
+  - Status 2026-12-25: `test:contracts` on 7c265d4d: 11,558 pass, 0 fail. `typecheck`, `export:schemas --check`, and `build` are green there too. `cargo test --lib` gives 930 pass, 0 fail. Missing: `test:fast`, `cargo check`, and the full `cargo test` command.
 
 ---
 
@@ -136,6 +137,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: the queue did not run `test:fast` or the full `test:git` suites. Controls c1, c4 to c6, c3, and c2 (plan.md D8 controls 1, 2, 4, and 5) turned red.
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). Open: one run of `typecheck`, `test:fast`, and the full `test:git`.
   - Status 2026-12-24: the serial Git group is green on 1564ed8a (47 files, 867 pass, 0 fail, 22 skip). The parallel group is green on d8d823dd. One run of both groups on one commit is still missing.
+  - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast` and the full `test:git`.
 
 ---
 
@@ -156,6 +158,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: WP3 is not built.
   - Status 2026-12-20: the line above is stale. WP3 is built (6f5871c3) and shipped in 0.1.8. Open: a recorded run of the commands and controls 3, 6, and 8 to 12. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: control 10 is red ("every FR-035 row" in `compare-changes.test.ts`), so all controls are red. `diff-view.test.ts` now tells `-b` from `-w` (262164e5). Open: one run of `typecheck`, `test:fast`, and the full `test:git`.
+  - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast` and the full `test:git`.
 
 ---
 
@@ -176,6 +179,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: WP4 is not built.
   - Status 2026-12-20: the line above is stale. WP4 is built (1ef7657d, e0bb7500) and shipped in 0.1.8. Open: a recorded run with control mutation 7. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). Open: one run of `typecheck` and `test:fast`.
+  - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast`.
 
 ---
 
@@ -196,6 +200,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: WP5 is not built.
   - Status 2026-12-20: the line above is stale. WP5 is built (ec19b709) and shipped in 0.1.8. Open: a recorded run with the stash-row control. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). Open: one run of `typecheck`, `test:fast`, and `build`.
+  - Status 2026-12-25: `typecheck` and `build` are green on 7c265d4d. Missing: `test:fast`.
 
 ---
 

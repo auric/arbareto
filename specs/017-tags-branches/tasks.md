@@ -85,6 +85,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
 - [x] T012 [US1] Implement the `delete-tag` review and run of plan D2 in src/git-service/tag-ops.ts and the step in src/git-service/workbench-commands.ts.
   - Open 2026-12-11: the T011 gaps stay open.
   - Done 2026-12-24: T011 is ticked.
+  - Amended 2026-12-25 (63286611, merge c8a1584d): `delete-tag` refuses a shared ref file with `letter-case`. Contracts on 7c265d4d: 11,558 pass, 0 fail. Tests: `held-branches.test.ts` and `tag-delete.test.ts`. Their run on the final commit is part of the open Git group.
 - [x] T013 [US1] Control mutation: drop the object ID from the step. Confirm that T011 turns red. Restore.
   - Evidence 2026-12-11: control c1 drops the object ID from the `update-ref -d` step. The T011 test "a tag that moved after the review is never deleted" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [x] T014 [US1] Implement src/frontend/tags/TagDeleteConfirm.tsx: modal alert, Cancel first focus, no default button, texts G5 to G10. Depends on T002, T010.
@@ -158,6 +159,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
 - [x] T027 [US4] Implement plan D5 in src/git-service/merged-branches.ts. Reuse `deleteSteps`, `readWorktrees`, and `heldElsewhere` from src/git-service/branch-ops.ts.
   - Open 2026-12-11: the T026 gaps stay open.
   - Done 2026-12-24: T026 is ticked.
+  - Amended 2026-12-25 (0357a6de, 79b12318, merge 59863f0b): `HEAD` in another letter case still holds its branch (FR-031). Delete and rename refuse a shared ref file with `letter-case`. Contracts on 7c265d4d: 11,558 pass, 0 fail. Tests: `held-branches.test.ts` and `tag-delete.test.ts`. Their run on the final commit is part of the open Git group.
 - [x] T028 [US4] Control mutation: drop the target check before the first delete. Confirm that T026 turns red. Restore.
   - Evidence 2026-12-11: control c4 removes the bound target object ID. The T026 test "a target that is not HEAD and moved forward one commit after the review gives STALE_REVIEW" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [x] T029 [US4] Implement src/frontend/branches/MergedBranchesPanel.tsx and the G20 menu item in src/frontend/branches/BranchActions.tsx, with texts G31 to G36 and G33a to G33c. Depends on T002.
@@ -287,7 +289,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 with safety scrutiny of the delete and push actions ran (research.md "Post-release records"; report in local scratch review-0118/017-022.md). Its reviewed-file list does not name these shipped 017 files: `src/frontend/tags/TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, `src/frontend/branches/UpstreamPanel.tsx`, the shell entries of 2d116045 and af2dd3bc (`schema.rs`, `close.rs`, `dialogs.rs`), and the test bodies. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read `TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, and `UpstreamPanel.tsx` in full, the `close.rs` and `schema.rs` diff of 2d116045, and the `dialogs.rs` diff of af2dd3bc (research.md "Post-release records"). Still not read for a tick: the test bodies. T050 stays open. Target: 0.1.9.
-  - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, with safety scrutiny of delete and push (research.md "Post-release records"). Its one 017 fault, `HEAD` in another letter case, is in work on the branch w89-head-case.
+  - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, with safety scrutiny of delete and push (research.md "Post-release records"). Its one 017 fault, `HEAD` in another letter case, is in work on the branch w89-head-case. Update 2026-12-25: it is fixed and merged (0357a6de, merge 59863f0b).
 - [ ] T051 Run /speckit-converge.
   - Open 2026-12-11: needs the other tasks.
 - [x] T053 Give `delete-tag` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).

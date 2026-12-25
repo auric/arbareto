@@ -234,7 +234,7 @@ User decision 2026-12-11 (late batch): the user approved the local scratch mocku
 | T-refused-operation | Finish or abort the current operation first. (`OPERATION_IN_PROGRESS`) (waits for the approval of the user, 2026-12-22) |
 | T-refused-trust | Review trust first. (`TRUST_REQUIRED`, `TRUST_CHANGED`) (waits for the approval of the user, 2026-12-22) |
 | T-refused-git | Check Git in Settings. (`GIT_UNAVAILABLE`, `GIT_UNSUPPORTED`) (waits for the approval of the user, 2026-12-22) |
-| T-refused-repository | Arbareto cannot read the repository. (`REPOSITORY_UNAVAILABLE`) (waits for the approval of the user, 2026-12-22) |
+| T-refused-repository | Arbareto cannot read the repository. (`REPOSITORY_UNAVAILABLE`; since 2026-12-25 also in the repository error view, below the code) (waits for the approval of the user, 2026-12-22) |
 | T-refused-limit | The staged list is too large. (`OUTPUT_LIMIT`) (waits for the approval of the user, 2026-12-22) |
 | T-refused-failed | Git could not check the commit. (`GIT_FAILED`, `MALFORMED_GIT_OUTPUT`, `PROCESS_OWNERSHIP_FAILED`) (waits for the approval of the user, 2026-12-22) |
 | T-refused-encoding | Arbareto supports only commit messages in UTF-8. (`COMMIT_ENCODING_UNSUPPORTED`) (waits for the approval of the user, 2026-12-22) |

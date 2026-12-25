@@ -5,13 +5,14 @@
 // The method is the one of autofetch-settings-packaged.test.ts (027 T046). The steps send CDP input and no OS input.
 
 import { expect } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureDir } from "../git/fixture-root";
-import { ACTION_WAIT_MS, js, uia, until, type Session } from "./autofetch-app";
+import { ACTION_WAIT_MS, js, uia, until, type Session, type useApps } from "./autofetch-app";
 import { keyEvents, MOD, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { contrastThemeOn, ControlType, expand, invoke } from "./uia";
+import { descendants, processRecords, waitExit } from "./installed-app";
+import { closeWindow, contrastThemeOn, ControlType, expand, findWindow, invoke, MAX_WAIT_MS } from "./uia";
 
 export async function press(c: Cdp, name: string, modifiers = 0): Promise<void> {
   for (const params of keyEvents(name, modifiers, { typed: true })) await c.send("Input.dispatchKeyEvent", params);
@@ -227,4 +228,39 @@ export async function duringComposition(task: string, c: Cdp, what: string, fiel
   const events = await c.evaluate<InputRecord[]>("window.__ime.splice(0)");
   console.log("OBSERVATION " + task + " IME " + what + " " + key + ": " + js(events));
   expect({ what, started: events.some((e) => e.type === "compositionstart"), composing: events.find((e) => e.type === "keydown" && e.key === key)?.isComposing }).toEqual({ what, started: true, composing: true });
+}
+
+// ---- The profile files after a normal close ----
+
+// WebView2 writes the stored text after the submit, so a run waits before it reads the files.
+export const STORE_MS = 10_000;
+const POLL_MS = 200;
+// Windows can hold a file for a short time after the exit of its last process.
+export async function readEnded(path: string): Promise<Buffer> {
+  for (const end = performance.now() + ACTION_WAIT_MS; ; await Bun.sleep(POLL_MS)) {
+    try {
+      return readFileSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EBUSY" || performance.now() >= end) throw error;
+    }
+  }
+}
+// Closes the window as a user does, and waits until no process of the app runs. Then no process holds or writes a profile file.
+export async function closeApp(apps: ReturnType<typeof useApps>, s: Session): Promise<void> {
+  const own = descendants(s.app.pid);
+  const window = await findWindow(s.app.pid, await s.c.evaluate<string>("document.title"), MAX_WAIT_MS);
+  try {
+    closeWindow(window);
+  } finally {
+    window.release();
+  }
+  expect(await waitExit(s.app, ACTION_WAIT_MS)).toBe(0);
+  const live = () => {
+    const now = processRecords();
+    return own.filter((o) => now.some((n) => n.pid === o.pid && n.created === o.created)).map((o) => o.pid + " " + o.name);
+  };
+  for (const end = performance.now() + ACTION_WAIT_MS; live().length > 0; await Bun.sleep(POLL_MS)) {
+    if (performance.now() >= end) throw new Error("processes of the closed app still run: " + live().join(", "));
+  }
+  await apps.end(s);
 }

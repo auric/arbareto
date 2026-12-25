@@ -21,7 +21,7 @@ import { printOrigin } from "../origin";
 import { appGate, appRequest, commandLog, js, longTasks, START_MS, uia, until, useApps, ACTION_WAIT_MS, END_MS, type Session } from "./autofetch-app";
 import { keyEvents, MOD, type Cdp } from "./cdp";
 import { COMMIT_VIEW, HISTORY_VIEW, SETTLED } from "./installed-app";
-import { typeInto } from "./packaged-access";
+import { closeApp, readEnded, STORE_MS, typeInto } from "./packaged-access";
 import { caseTimeout, filterField, MIB, PAGE, press as pressLocal, probing, r1, RUNS, STEP_LIMIT_MS, timed } from "./path-tree-perf";
 import { copyPerfFixture, ensurePerfFixture, PERF_M } from "./perf-fixtures";
 import { ControlType, expand, invoke, readValue, replaceText } from "./uia";
@@ -346,6 +346,7 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       const c = s.c;
       const resultOf = async (command: string) => (await s.ipc.body<{ result: Record<string, string> }>(s.ipc.finished(command).at(-1)!)).result;
       const { repositoryId } = await resultOf("choose_repository");
+      await s.ipc.wait("open_history", 1, ACTION_WAIT_MS);
       const { viewId } = await resultOf("open_history");
 
       // Real records with long arguments: each path search of the History view runs `git rev-list … -- <paths>`. No such path exists, so Git finds nothing.
@@ -365,6 +366,7 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       await focusOn(c, `${CLONE}?.querySelector('input[name=url]')`, "the Remote URL field");
       await typeInto(c, `${CLONE}.querySelector('input[name=destination]')`, join(root, "clone"));
       await typeInto(c, `${CLONE}.querySelector('input[name=url]')`, `http://user:${PASSWORD}@127.0.0.1:1/r.git`);
+      await until<string | null>(c, "the available Clone button", `${CLONE}.querySelector('button[type=submit]')?.getAttribute('aria-disabled') ?? null`, (v) => v !== "true", ACTION_WAIT_MS);
       await press(c, "Enter");
       await until<boolean>(c, "the failed clone", `!!${CLONE}?.querySelector('[role=alert]')`, (v) => v, ACTION_WAIT_MS);
       await focusOn(c, `${CLONE}.querySelector('button[aria-label="Close clone panel"]')`, "Close clone panel");
@@ -384,14 +386,20 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       console.log(`RECORD ${TASK}: Save as wrote ${saved.length} bytes, at most ${Math.round(ms)} ms from Save to the done text`);
       expect({ inRange: saved.length >= 2 * MIB && saved.length <= SAVE_TEXT_FILE_BYTES, sha256: sha256(saved) }).toEqual({ inRange: true, sha256: sha256(Buffer.from(shown, "utf8")) });
 
-      await apps.end(s);
+      await Bun.sleep(STORE_MS);
+      await closeApp(apps, s);
       const texts = { records, copied: copied!, saved: saved.toString("utf8") };
       expect(Object.entries(texts).filter(([, text]) => !text.includes(REDACTED)).map(([name]) => name)).toEqual([]);
       expect(Object.entries({ ...texts, panel }).filter(([, text]) => text.includes(PASSWORD)).map(([name]) => name)).toEqual([]);
       const profile = s.env.set.ARBARETO_PROFILE_ROOT;
       const files = readdirSync(profile, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
       expect(files.length).toBeGreaterThan(0);
-      expect(files.filter((f) => [Buffer.from(PASSWORD), Buffer.from(PASSWORD, "utf16le")].some((needle) => readFileSync(f).includes(needle)))).toEqual([]);
+      const hits: string[] = [];
+      for (const f of files) {
+        const content = await readEnded(f);
+        if (content.includes(PASSWORD) || content.includes(Buffer.from(PASSWORD, "utf16le"))) hits.push(f);
+      }
+      expect(hits).toEqual([]);
     },
     caseTimeout(40),
   );

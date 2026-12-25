@@ -4099,6 +4099,7 @@ Known limits (2026-12-25), with no question and no code:
 - A `core.excludesFile`, `core.attributesFile`, or `include.path` value of the repository can be a UNC path. Git reads it when the repository opens, so Windows contacts that host before any question.
 - A mapped drive letter also names a host, and no Git output shows that.
 - A `.lfsconfig` file can hold an LFS URL, and the configuration listing does not show it.
+- Update of a submodule without a `remote.<name>` key can read a legacy remote file in the Git folder of the submodule. The review then says that the submodule has no remote. A clone does not bring such a file.
 
 ### Keys that add a line to the todo list of a rebase
 

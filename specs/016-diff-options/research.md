@@ -216,3 +216,9 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
   - T007 P2 confirmed: the same word rows, first bytes, hunk counts, and `~` counts in the four read forms and with `-w`.
   - T007 P2 CRLF confirmed: the CR stays in the segment text.
   - T007 P5 confirmed: the attribute `wordRegex` applies without the explicit regex, and the explicit regex replaces it.
+- 2026-12-25, T008, probes of unmerged entries and of the `core.fsmonitor` run count with the forms of contract Δ3, on Git 2.56.0.windows.2 and Git 2.55.0 (`Ubuntu-26.04`). Both versions give equal results.
+  - OBSERVATION T008 unmerged, three stages (both sides changed): step 1 gives `M` with the zero working ID, step 2 gives `4 0`, and step 3 gives one section. No step prints an unmerged record.
+  - OBSERVATION T008 unmerged, changed in `HEAD` and deleted on the other side: step 1 gives `M` with the zero ID. Steps 2 and 3 print nothing, and porcelain lists no row.
+  - OBSERVATION T008 unmerged, deleted in `HEAD` and changed on the other side: step 1 gives `A` with mode 000000 and two zero IDs, step 2 gives `1 0`, and step 3 gives one section. So an unmerged path is not always `M`.
+  - OBSERVATION T008 unmerged: every step exits 0, and the index SHA-256 stays equal.
+  - OBSERVATION T008 `core.fsmonitor` command: the hook runs once for each `diff-index` process of steps 1, 2, and 3, also with 3 paths, and also when the index holds the fsmonitor extension. The hook gets version 2, and the index SHA-256 stays equal.

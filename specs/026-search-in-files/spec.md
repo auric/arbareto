@@ -265,7 +265,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **Match**: path bytes, line number, column, kept line bytes, a shortened flag.
 - **File group**: path bytes, its matches in Git's order.
 - **Search result**: groups, match count, file count, state (complete, limited, canceled, failed), stderr text when present.
-- **Grep probe result**: fixed cases pass or fail, regex case pass or fail, per Git installation per session.
+- **Grep probe result**: fixed cases pass or fail, regex case pass, fail, or unknown, per Git installation per session.
 
 ## Success Criteria *(mandatory)*
 

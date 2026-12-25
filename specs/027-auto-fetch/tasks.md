@@ -291,9 +291,10 @@ description: "Task list for the Auto-fetch feature"
 - [x] T048 Update README "Development" only if a new verified command exists. Update the user-visible changelog entry for the next version.
   - Open 2026-12-11: the changelog entry waits for the release.
   - Done (0.1.8, 2026-12-20): `CHANGELOG.md` section [0.1.8] has the four Background fetch entries, and README.md "Features" has the Background fetch bullet. No new Development command exists. Evidence: local scratch analyze-0118b/027-auto-fetch.md, M1; checked at trunk 241d07d7.
-- [ ] T049 Run `/speckit-converge` and fix the gaps it finds.
+- [x] T049 Run `/speckit-converge` and fix the gaps it finds.
   - Open 2026-12-11: `/speckit-converge` did not run.
   - Note 2026-12-15: `/speckit-converge` ran on the trunk records and appended T060 (Phase 11). The task stays open until T060 and the other gaps close.
+  - Done 2026-12-25: the converge ran on the code of 27632ea7. It found no missing code. T060 is done, and the missing network path rule is in FR-013 and plan.md D3.
 - [x] T050 Independent review by `reviewer` of the whole diff: correctness, security (no prompt, no credential in logs), heuristics, and over-engineering. Record findings in this feature's artifacts.
   - Open 2026-12-11: needs the `reviewer` run.
   - Status (2026-12-20): the post-release review 2026-12-20 read the 027 code of v0.1.7..v0.1.8 (research.md R10). It did not read these 027 parts: the `fetch_yield.rs` and `settings.rs` mutex code beyond the earlier review-l33, and the WSL wrapper script text. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20). The findings are T064 to T066.

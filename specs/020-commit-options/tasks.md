@@ -96,6 +96,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Open (2026-12-11): no test covers the broken field count (`UNKNOWN_FORM`). The other cases pass in run r2, and control c4 turned red.
   - Doc fix (2026-12-11, applied to the task text 2026-12-20): read `MALFORMED_GIT_OUTPUT` for `UNKNOWN_FORM` in this task. contracts/operations.md Δ5 and research.md R5 name `MALFORMED_GIT_OUTPUT`. `src/contracts/errors.ts` has no `UNKNOWN_FORM` code.
   - Status 2026-12-20: the `MALFORMED_GIT_OUTPUT` case is still missing. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-25: the `MALFORMED_GIT_OUTPUT` case is in `tests/git/commit-earlier-messages.test.ts`. T021 records its green run (7e3fbc15).
 - [x] T021 [US1] Implement `readEarlierMessages` (plan.md D6) in `src/git-service/commit-options.ts`. T020 turns green. Depends on T020.
   - Open (2026-12-11): T020 is open. The `MALFORMED_GIT_OUTPUT` case has no test.
   - Doc fix (2026-12-11, applied 2026-12-20): read `MALFORMED_GIT_OUTPUT` for `UNKNOWN_FORM` in this task (contracts/operations.md Δ5).
@@ -251,6 +252,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 - [ ] T043 Run `/speckit-converge` and `bun run test:all` once on the branch head. Depends on T039, T042.
   - Open (2026-12-11): needs the converge run and a `test:all` run.
   - Status 2026-12-24: `/speckit-converge` and one `bun run test:all` on the branch head close this task, after T039 and T042.
+  - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T039, T042, and `test:all`.
 - [x] T045 Independent review of the 020 batch (added 2026-12-20 under orchestrator default 2026-12-20; constitution Delivery Gates). A post-release review of v0.1.7..v0.1.8 ran (research.md "Post-release records"; report in local scratch review-0118/016-019-020.md). It did not read these 020 parts: `commit-review.ts` and `reconcile.ts` beyond the `optionCheck` call, `CommitTray.tsx` render part after line 560, `contracts/operations.md` beyond the cited grep lines (item (d) of the early should-fix 3), the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. Dispatch `reviewer` for these parts with `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines`. Record the findings in research.md. Target: 0.1.9.
   - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md) read the `commit-review.ts` and `reconcile.ts` diffs and the whole `CommitTray.tsx` diff (research.md "Post-release records"). Still not read for a tick: `contracts/operations.md` (item (d) of the early should-fix 3), the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. T045 stays open. Target: 0.1.9.
   - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes (research.md "Post-release records"). Its template and draft faults are fixed in ea32a0f6 and c4db4593. 05da502b adds the missing tests (T026, T032).

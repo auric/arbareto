@@ -9,7 +9,7 @@
 | `repository` | string or null | The worktree path that the user opened (registration display path). Null: the call names no registered repository. |
 | `wslDistro` | string or null | The distro of a WSL repository. |
 | `script` | `matchingProbe`, `submoduleWork`, or null | Set for a fixed WSL script call. |
-| `arguments` | string[] | Redacted, then cut to 1,024 characters each, at most 4,096 characters in total. |
+| `arguments` | string[] | Redacted, then cut to 1,024 characters each, at most 4,096 characters in total. Search text and repository proxy values are hidden first (FR-003, 2026-12-25). |
 | `hiddenArguments` | integer | The count of arguments after the total cut. |
 | `hiddenCharacters` | integer[] | Per kept argument, the count of cut characters (0 when not cut). |
 | `policy` | environment policy name | From `GitCall.environmentPolicy`. |

@@ -87,7 +87,7 @@ Orchestrator default 2026-12-14: the shell sends `windowShown` only when the ope
 ### D3 Gate rules (FR-008, FR-012 to FR-015)
 
 1. One `config list -z --show-scope --show-origin --includes` read. Helper rule R3. The remote list of R7 (Default remote, or the 003 fetch-all list).
-2. Per remote: `ls-remote --get-url -- <remote>`, URL class R4, SSH rule R5, `core.gitProxy` rule.
+2. Per remote: `ls-remote --get-url -- <remote>`, URL class R4, SSH rule R5, `core.gitProxy` rule. Amended 2026-12-25: also the network path rule (`connection`, FR-013).
 3. Per remote, just before its run: `reviewSync` action `fetch` with that remote. `TRUST_REQUIRED` or `TRUST_CHANGED` gives `trust`. Another code gives `review`.
 All reads use the read policy and the 30 s read deadline of 001. A failed read gives `review`.
 
@@ -214,7 +214,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Skip `ssh-program`: "Background fetch skipped {remote}. A custom SSH program can ask for input."
 - Skip `putty`: "Background fetch skipped {remote}. PuTTY can ask for a key passphrase."
 - Skip `git-proxy`: "Background fetch skipped {remote}. A Git proxy program can ask for input."
-- Skip `connection` (2026-12-25): "Background fetch skipped {remote}. Its URL is a network path. Check it, then select Fetch."
+- Skip `connection` (2026-12-25): "Background fetch skipped {remote}. Its URL is a network path. Check it, then select Fetch." (waits for user approval)
 - Pause `offline`: "Background fetch paused. Windows reports no internet connection."
 - Pause `cost-unknown`: "Background fetch paused. Windows reports no network cost."
 - Pause `metered`: "Background fetch paused. The network connection is metered."

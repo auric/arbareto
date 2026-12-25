@@ -258,8 +258,10 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-20: not run. Target: 0.1.9 (user decision 2026-12-20).
 - [ ] T037 Run `/speckit-converge` for 016 with `SPECIFY_FEATURE_DIRECTORY=specs/016-diff-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T035, T036.
   - Open 2026-12-11: needs T035 and T036.
+  - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T035 and T036.
 - [ ] T038 Run `/speckit-analyze` for 016 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T037.
   - Open 2026-12-11: needs T037.
+  - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T037.
 
 ### Post-release review findings (added 2026-12-20, Target: 0.1.9)
 
@@ -315,6 +317,7 @@ Source: the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md
 | SC-007 | T003, T030, T032 |
 | SC-008 | T024, T031 |
 | SC-009 | T033, T036 |
+| plan.md D4 scroll rule | T043 |
 | Post-release review 2026-12-20 | T039, T040 |
 
 ## Implementation strategy

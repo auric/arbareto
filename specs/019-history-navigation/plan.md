@@ -109,7 +109,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - `historySearchArgs(text, paths = null)` gains the trailing parameters `fields = {}` and `firstParent = false` and builds the contract Δ2 item order. The existing argv tests keep their 002 and 014 shapes for text-only and path-only payloads.
 - The author and committer checks reuse the 002 text check function, with the field name.
 - Merge rule: unchanged choice by `paths`.
-- Decision 2026-12-11: the renderer store sends no 014 `paths`. The path filter depends on the 014 merge and stays out of 019 scope.
+- Decision 2026-12-11: the renderer store sends no 014 `paths`. The path filter depends on the 014 merge and stays out of 019 scope. Superseded 2026-12-25: 014 is merged. The store sends the 014 paths with each search (spec FR-032).
 
 ### D6 Matching probe, header cases (FR-031, research.md R3)
 

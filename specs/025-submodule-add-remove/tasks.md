@@ -5,7 +5,7 @@
 
 **Tests**: Required. Constitution IV and the project rules ask for tests first, in real disposable repositories, with one control mutation per verification.
 
-**Scope note (2026-12-20)**: 0.1.8 ships Add, Remove, Synchronize, and Initialize. FR-019 "Remove leftovers…" is not in 0.1.8. It moves to 0.1.9 with T010, T011, T017, and T020 (orchestrator default 2026-12-20). Amended (2026-12-22): it is built (T010, T011, T017, T020 to T022). The packaged run (T040) and the WSL run (T038) stay open.
+**Scope note (2026-12-20)**: 0.1.8 ships Add, Remove, Synchronize, and Initialize. FR-019 "Remove leftovers…" is not in 0.1.8. It moves to 0.1.9 with T010, T011, T017, and T020 (orchestrator default 2026-12-20). Amended (2026-12-22): it is built (T010, T011, T017, T020 to T022). The packaged run (T040) stays open.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -117,6 +117,7 @@
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Controls c8 (the T019 control), c11, and c19 turned red.
   - Status (2026-12-20): 0.1.8 ships Add. The G2 `test:all` at 2c5d2eae ran this file (007 research.md "v0.1.8 pre-tag verification"). Open: the 001 FR-053 notice case and the `path-link` case. The order of the Git reads and the folder check has no decision; T046 carries it as an open item. Target: 0.1.9.
   - Done 2026-12-22: the `path-link` case, the nested rows of a real Add and Update (`tests/git/submodule-add.test.ts`), and the notice case (`tests/contracts/inspection-submodule.test.tsx`). Control red: the count without the uninitialized filter. T046 carries the read order.
+  - Status 2026-12-25: the read order needs no decision. The Git reads before the folder check change nothing (spec.md FR-014).
 - [x] T016 [P] [US1] Write failing tests in `tests/git/submodule-add-interrupt.test.ts`: Cancel during the clone; a time limit; a non-zero exit (unreachable URL). Each result lists exactly the parts that a fresh read finds and claims no rollback. External change between observe and run (a file appears in the folder, `.gitmodules` changes) refuses `STALE_SELECTION` with no Git process. Register the file in `tests/groups.json`.
   - Open 2026-12-11: "no Git process" and "claims no rollback" have no assertion. `tests/git/submodule-add-interrupt.test.ts:91-93` checks only `stepsOf`, not the call count. :52-53 check only `added` and `parts`.
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Control c27 (stall remedy, a case the task does not name) turned red.
@@ -305,10 +306,11 @@
   - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read the `SubmodulesGroup.tsx` diff (row-menu gating), and `src/frontend/submodules/texts.ts`, `AddSubmodulePanel.tsx`, and `manage.tsx` in full (research.md R11). Still not read: the workbench mutation lock (FR-003 busy) and `reconcile`. Remove leftovers is not built. The task stays open. Target: 0.1.9.
   - Status (2026-12-22): a safety review of Remove leftovers found that it could delete a finished submodule. Commit 40f00396 fixes the findings. The second review of that commit has no record here yet.
   - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, with scrutiny of Remove and Remove leftovers. research.md R11 holds the record.
-- [ ] T046 Run `/speckit-analyze` and `/speckit-converge` with `SPECIFY_FEATURE_DIRECTORY=specs/025-submodule-add-remove` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix CRITICAL and HIGH findings.
+- [x] T046 Run `/speckit-analyze` and `/speckit-converge` with `SPECIFY_FEATURE_DIRECTORY=specs/025-submodule-add-remove` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix CRITICAL and HIGH findings.
   - Open 2026-12-11: no record of a `/speckit-analyze` run exists. Gap: no case covers the Remove `folder-not-empty` refusal (FR-025). `/speckit-converge` did not run.
   - Status (2026-12-20): the post-0.1.8 analyze ran (local scratch analyze-0118/025-submodule-add-remove.md): 3 CRITICAL, 3 HIGH, 8 MEDIUM, 5 LOW. The record batch of 2026-12-20 closes the RECORD findings. C1 and C2 move to 0.1.9 (user decision 2026-12-20). H1 (FR-019) moves to 0.1.9 with T010, T011, T017, and T020. H2 is the 0.1.9 disposition on T023 to T025. H4 is the status of T045. Open items: the order of the Git reads and the folder check (T015), and the wording "no Git step" or "no Git process" (T018). The converge did not run. Target: 0.1.9.
   - Status 2026-12-24: the wording item is closed: "no Git process" means "no Git step changes something" (spec.md FR-005).
+  - Done 2026-12-25: both runs are done on the code of 27632ea7. No finding is CRITICAL. The HIGH findings are corrected in spec.md and plan.md. T041 and T042 own the older C1. T038 and T039 close the older C2. The read order is closed (spec.md FR-014). `submodule-remove.test.ts` holds the `folder-not-empty` case.
 - [x] T049 [US1] FR-006. Check whether the Submodules group lists again after an update run and after a trust approval in `src/frontend/submodules/SubmodulesGroup.tsx`. Both keep the old read trigger. Moved to 0.1.9 (release lead 2026-12-15).
   - Done 2026-12-22: a real Update of only a nested submodule keeps the snapshot ID, so the end of its read lists the rows. A trust approval gave a new snapshot ID in a Git probe, also with an unchanged configuration, so its trigger stays. Controls red: the list removed, and the Refresh guard removed.
 
@@ -365,7 +367,7 @@ T023, T024, T025, T026 (separate test files) in parallel → T027 → T028 → T
 | FR-004 | T004 to T007, T016, T024, T030 |
 | FR-005, FR-027 | T016, T025, T030, T034 |
 | FR-010 to FR-018 | T015, T016, T018, T019, T021, T022, T051, T053 |
-| FR-019 | T010, T011, T017, T020, T021, T022, T038, T040 (not in 0.1.8; built 2026-12-22, T038 and T040 open) |
+| FR-019 | T010, T011, T017, T020, T021, T022, T038, T040 (not in 0.1.8; built 2026-12-22, T040 open) |
 | FR-020 to FR-026 | T023, T026, T027, T028, T029, T050 |
 | FR-030 to FR-033 | T023, T024, T027, T029, T050 |
 | FR-040 to FR-044 | T030 to T033 |

@@ -11,11 +11,12 @@
 | `pushUrls` | same as `fetchUrls` | `remote.<name>.pushurl` entries | Empty array means "same as fetch". |
 | `trackingCount` | number | `for-each-ref refs/remotes/` | References that match the destination of a fetch refspec of this remote and of no other remote (research.md R1, builtin/remote.c `rm`). Excludes a symbolic `HEAD`. |
 | `tracking` | `{ prefix } \| { refused }` | `remote.<name>.fetch` entries | Note (main session, 2026-12-11): `prefix` is `refs/remotes/<name>/` when every fetch destination is `refs/remotes/<name>/*` and no destination of another remote can name a ref below it (refspec.c `match_name_with_pattern`). A ref below `prefix` belongs to this remote only, and the rest of its name is the branch name. Else `refused` is `custom-destination` or `shared-destination`, and the renderer maps no ref to the remote (FR-025). Note (main session, 2026-12-13): plan.md D15 shows each ref that maps to no row as one row with its full name. A `refused` row gets no sidebar node. |
-| `pushDefault` | `{ scope } \| null` | `remote.pushDefault` entries | Last value per Git's "last one wins" rule; each scope listed. |
-| `keyFile` | string \| null \| "n/a" | 003 `remoteKeyFiles` | "n/a" for a WSL repository. |
-| `editable` | `true \| { reason }` | spec FR-004, FR-014 | Reasons: `remote-outside-repository-config`, `legacy-remote`. |
+| `pushDefault` | `{ scope, effective }[]` | `remote.pushDefault` entries | Each entry that names this remote. `effective` marks Git's last value ("last one wins"). |
+| `editable` | `true \| { reason, source? }` | spec FR-004, FR-014 | Reasons: `remote-outside-repository-config`, `legacy-remote`. Only the first has `source`: `global`, `system`, `worktree`, `include`, or `other`. |
 | `renameBlocked` | `null \| "custom-fetch-refspec"` | spec FR-014 | Rename only. |
 | `token` | string | SHA-256 | See 3. |
+
+The row holds no key file. The page reads it from the app settings (003 `remoteKeyFiles`, FR-024). Corrected 2026-12-25.
 
 ## 2. RemotesView
 
@@ -42,7 +43,7 @@ States: `checking` → `empty` | `ready` | `refused(code)` | `failed` | `cancell
 
 ## 5. Refusal codes
 
-`stale-remote`, `remote-missing`, `remote-exists`, `remote-name-overlap`, `remote-name-case`, `remote-refs-exist`, `invalid-remote-name`, `invalid-url`, `credentials-in-url`, `multiple-values`, `custom-fetch-refspec`, `remote-outside-repository-config`, `legacy-remote`, `prune-outside-remote-tracking`, `prune-too-many`, `prune-stale`, `OPERATION_IN_PROGRESS`, busy (001), `git-failed`.
+`stale-remote`, `remote-missing`, `remote-exists`, `remote-name-overlap`, `remote-name-case`, `remote-refs-exist`, `invalid-remote-name`, `invalid-url`, `credentials-in-url`, `multiple-values`, `custom-fetch-refspec`, `remote-outside-repository-config`, `legacy-remote`, `prune-outside-remote-tracking`, `prune-too-many`, `prune-stale`, `limit` (more than 256 remotes), `OPERATION_IN_PROGRESS`, busy (001), `git-failed`.
 
 ## 6. Key file entry (003, unchanged shape)
 

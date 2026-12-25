@@ -44,7 +44,7 @@ Four facts drive the design:
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md` version 4.1.0, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28". Version 4.2.1 is in force since 2026-12-14. This check is not repeated yet.
+Checked against principles I to IX of `.specify/memory/constitution.md` version 4.1.0, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28". Version 4.2.1 is in force since 2026-12-14. Repeated 2026-12-25: 4.2.0 adds one bullet to principle V, and 4.2.1 changes only its wording. The bullet keeps the hooks of a local push target outside the trust gate. FR-015 meets it. The check finds no violation. The open "Not verified" rows stay.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
@@ -54,7 +54,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md` version 
 | IV. Real Git verification | Every story test compares refs, remote refs, and configuration bytes with Git's own command on a copy (D11). | Pass |
 | V. Untrusted repositories | Hooks run only after approval of the `workbench` or `sync` class (D9). Remote reason text shows as plain text and never decides. | Pass |
 | VI. Platform evidence | Packaged tests for menus, dialogs, focus, multi-select keys, forced colors, text scale, and budgets. The multi-select keys act on a non-editable focus, so the IME record of VI applies (D11). WSL tests on `Ubuntu-26.04`. | Not verified (v0.1.8): T045 open parts. T043 is done (amended 2026-12-24) |
-| VII. Accessible and measured | Danger style for delete items. Budgets set before measurement (D10). Mockups first (D13). | Not verified (v0.1.8): T044, T046 (budgets not measured), T045 (contrast, text sizes) |
+| VII. Accessible and measured | Danger style for delete items. Budgets set before measurement (D10). Mockups first (D13). | Not verified (v0.1.8): T046 (budgets not measured), T045 (contrast, text sizes) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/017-tags-branches`. Earlier specs change only through dated notes in WP9 (D14). | Pass |
 

@@ -42,7 +42,7 @@ No item is NEEDS CLARIFICATION. The open Git facts are probes P1 to P11 (researc
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28", before research and again after Phase 1. Version 4.2.1 is in force since 2026-12-14. This check is not repeated yet.
+Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28", before research and again after Phase 1. Version 4.2.1 is in force since 2026-12-14. Repeated 2026-12-25: 4.2.0 adds one bullet to principle V, and 4.2.1 changes only its wording. The bullet keeps the hooks of a local push target outside the trust gate. This feature has no push. The check finds no violation. The open "Not verified" rows stay.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
@@ -111,7 +111,7 @@ tests/              contracts/rebase-*.test.ts(x), git/interactive-rebase-*.test
 - `reviewWorkbench` gains the action `interactive-rebase` {base, digest, rows: {oid, action}[], messages: {oid, text}[], rebaseMerges, confirmPublished}. `action` is one of `pick`, `reword`, `edit`, `squash`, `fixup`, `fixup-c`, `drop`. `text` is a `CommitMessage` (`COMMIT_MESSAGE_BYTES`, `limits.ts:18`) without NUL.
 - `WORKBENCH_ACTIONS` (`channel.ts:979`) and `WORKBENCH_STARTED_ACTIONS` gain `interactive-rebase`. The phase `interactive-rebase` has no counter.
 - `reviewSync` and `sync` keep `continue`, `skip`, and `abort`. New `SYNC_UNAVAILABLE` reasons: `rebase-plan-missing`, `unstaged-changes`.
-- `readWorkspace` gains `rebase` (only while the state is `rebasing`): {kind: `conflict` or `edit` or `stopped`, stopped: {oid, title} or null, step: {n, m} or null, own: boolean, planPresent: boolean, kept?: boolean, branch?: a full `refs/heads/` name, messagesMaybeMissing?: commit IDs}. `branch` comes from `head-name`. It is absent for a detached start and for a name that is not valid.
+- `readWorkspace` gains `rebase` (only while the state is `rebasing`): {kind: `conflict` or `edit` or `stopped`, stopped: {oid, title} or null, step: {n, m} or null, own: boolean, planPresent: boolean, kept?: boolean, branch?: a full `refs/heads/` name, autostash?: a commit ID (0.1.9), messagesMaybeMissing?: commit IDs}. `branch` comes from `head-name`. It is absent for a detached start and for a name that is not valid.
 - Run results: {outcome: `done`, oldTip, newTip}, {outcome: `unchanged`, tip}, {outcome: `stopped`, rebase, tail}, {outcome: `not-started`, tail}, or `STALE_REVIEW` reason `range-changed` (D8). `done`, `unchanged`, and the `rebase` object can hold `messagesMaybeMissing` (data-model.md §7 and §8, added 2026-12-22).
 - New bounds in `limits.ts`: `INTERACTIVE_REBASE_COMMITS` = 1,000; `REBASE_RANGE_BYTES` = 4 MiB (the encoded range result); `REBASE_STATE_LINE_BYTES` = 1 KiB (`head-name`, `onto`, `orig-head`, `amend`, `msgnum`, `end`, marker); `done` and the backup use `SYNC_REBASE_TODO_BYTES` (`limits.ts:146`); `REBASE_PLAN_BYTES` = 8 MiB (all plan files).
 

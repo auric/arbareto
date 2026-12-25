@@ -292,6 +292,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, with safety scrutiny of delete and push (research.md "Post-release records"). Its one 017 fault, `HEAD` in another letter case, is in work on the branch w89-head-case. Update 2026-12-25: it is fixed and merged (0357a6de, merge 59863f0b).
 - [ ] T051 Run /speckit-converge.
   - Open 2026-12-11: needs the other tasks.
+  - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T045, T046, and T059.
 - [x] T053 Give `delete-tag` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).
   - Done 2026-12-22: a run after another commit gives `STALE_REVIEW` without `tag-changed`, and only a moved tag gives `tag-changed`. Control: `tag-changed` for each stale `delete-tag` review turns the T053 case of `tag-delete.test.ts` red. The unchanged Git files are green on c653c7b0 (six files, 105 pass, 0 fail, 1 skip of T032). Each file came back by SHA-256.
 - [x] T054 Add a text for a second REPOSITORY_CHANGED after the one resend of a review. Today the code form shows, for example in the Upstream panel. 017 has no text for it. Moved to 0.1.9 (release lead 2026-12-15).
@@ -326,6 +327,41 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
 - Tests first per story: T011, T016, T017, T022, T026, T030, T034, T035 together (different files).
 - Service per story: T027, T031, T036 in parallel worktrees after their tests.
 - Note 2026-12-20: T034 to T036 are built (4d0157c0). The open US6 work is 0.1.9.
+
+## Requirement coverage
+
+| Requirement | Tasks |
+|---|---|
+| FR-001, FR-002 | T010 |
+| FR-003 to FR-006 | T011 to T015, T053 |
+| FR-010 to FR-015, FR-017 | T016, T018 to T021, T056 |
+| FR-016, SC-003 | T017 |
+| FR-020 to FR-025 | T022 to T025, T055 |
+| FR-030 to FR-037 | T026 to T029, T052 |
+| FR-038 | T009, T052 |
+| FR-039 | T026, T027, T029 |
+| FR-040 to FR-045 | T030 to T033, T057, T058 |
+| FR-046 | T003, T004, T031 |
+| FR-050 | T039, T042 |
+| FR-051, FR-057 | T040, T042 |
+| FR-052 to FR-054 | T005 to T007, T034, T036, T038, T042 |
+| FR-055, FR-056 | T034, T036, T040 |
+| FR-060, FR-061 | T035, T037, T038, T041 |
+| FR-062 | T035, T037, T038, T047 |
+| FR-070 | T006, T007, T011, T016, T022, T026, T030, T034 |
+| FR-071 | T007 to T009, T011 |
+| FR-072 | T003, T004, T011, T016, T034, T043 |
+| FR-073 | T011 |
+| FR-074 | T002, T045, T054, T059 |
+| FR-075 | T043 |
+| FR-076 | T016, T022 |
+| SC-001 | T011, T016, T022 |
+| SC-002 | T011, T022, T026, T030 |
+| SC-004 | T026 |
+| SC-005 | T030 |
+| SC-006 | T034, T035, T038 |
+| SC-007 | T045 |
+| SC-008a to SC-008f | T044, T046 |
 
 ## Implementation strategy
 

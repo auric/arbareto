@@ -282,8 +282,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Open 2026-12-11: needs a WSL run.
 - [ ] T044 Run `/speckit-converge` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T042, T043.
   - Open 2026-12-11: waits for T042 and T043.
+  - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T042 and T043.
 - [ ] T045 Run `/speckit-analyze` for 026 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T044.
   - Open 2026-12-11: waits for T044.
+  - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T044.
 
 ---
 

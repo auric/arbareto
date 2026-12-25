@@ -20,6 +20,7 @@ mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }
 // `Workbench.tsx` loads Base UI. Base UI must first evaluate with a DOM (tests/dom.ts).
 registerDom();
 const { createRoot } = await import("react-dom/client");
+const { NO_POLL } = await import("./sync-fake");
 const { ChangesPaneMount, ComparisonViewMount, HistoryViewMount, Workbench } = await import("../../src/frontend/app/Workbench");
 
 // plan.md "Notice band" and "Long text".
@@ -252,7 +253,7 @@ describe("recovery row lifetime in the workbench", () => {
     const root = createRoot(host);
     await act(async () =>
       root.render(
-        <Workbench bridge={bridge as never} environment={null} restored={Promise.resolve(succeeded(registration())) as never} ChangesPane={ChangesPaneMount} ComparisonView={ComparisonViewMount} HistoryView={HistoryViewMount} />,
+        <Workbench bridge={bridge as never} clock={NO_POLL} environment={null} restored={Promise.resolve(succeeded(registration())) as never} ChangesPane={ChangesPaneMount} ComparisonView={ComparisonViewMount} HistoryView={HistoryViewMount} />,
       ),
     );
     unmounts.push(async () => {
@@ -307,6 +308,28 @@ describe("recovery row lifetime in the workbench", () => {
     await settle();
     await view.resolveRead(false, snapshot());
     expect(shown()).toBe(false);
+  });
+
+  test("a late Refresh answer of the earlier repository keeps the recovery row of the open repository", async () => {
+    const view = await mount();
+    await view.resolveRead(false, snapshot());
+    await view.click("Refresh");
+    const late = view.calls.filter((c) => c.operation === "readWorkspace").at(-1)!;
+    await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "o", code: "KeyO", keyCode: 79, ctrlKey: true, bubbles: true, cancelable: true })));
+    await settle();
+    const choose = view.calls.filter((c) => c.operation === "chooseRepository").at(-1)!;
+    await act(async () => choose.resolve(succeeded({ ...registration(), worktreeKey: "b".repeat(64) })));
+    await settle();
+    await view.resolveRead(false, snapshot());
+    await view.click("Refresh");
+    const own = view.calls.filter((c) => c.operation === "readWorkspace").at(-1)!;
+    expect(own).not.toBe(late);
+    await act(async () => own.resolve(succeeded(snapshot({ recovery: { outcome: "none" } }))));
+    await settle();
+    expect(shown()).toBe(true);
+    await act(async () => late.resolve(succeeded(snapshot())));
+    await settle();
+    expect(shown()).toBe(true);
   });
 });
 

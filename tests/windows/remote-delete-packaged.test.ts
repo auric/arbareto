@@ -100,7 +100,6 @@ const menuItem = (label: string) => `[...((${MENU})?.querySelectorAll('[role=men
 const GROUP_LABELS = `[...((${MENU})?.querySelectorAll('[data-slot=dropdown-menu-group]') ?? [])].map((g) => [...g.querySelectorAll('[role=menuitem]')].map((i) => i.querySelector('[data-slot=menu-label]')?.textContent ?? null))`;
 const statusTexts = `[...(document.querySelector('[data-slot=status-region] footer')?.querySelectorAll('[role=status]') ?? [])].map((e) => e.textContent.trim())`;
 const list = `document.querySelector('[data-history-list]')`;
-const headRow = `(document.querySelector('[data-history-list] [role=option] .badge')?.closest('[role=option]')?.dataset.rowId ?? null)`;
 // The References tree: its `aria-labelledby` heading reads "References" (ReferencesSidebar.tsx).
 const REFS = `[...document.querySelectorAll('[role=tree]')].find((t) => document.getElementById(t.getAttribute('aria-labelledby') ?? '')?.textContent.trim() === 'References')`;
 const treeRow = (test: string) => `[...((${REFS})?.querySelectorAll('[role=treeitem]') ?? [])].find((e) => { const n = e.getAttribute('aria-label') ?? ''; return ${test}; })`;
@@ -315,7 +314,8 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
       throw error;
     }
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="history"]')?.hidden !== false`)) await uia(app.pid, HISTORY_VIEW, ControlType.Button, invoke);
-    await until<boolean>(c, "the History rows", `document.querySelector('[data-view="history"]')?.hidden === false && ${headRow} === ${js(rev(w.repo, "HEAD"))}`, (v) => v, ACTION_WAIT_MS);
+    // With large text the list draws only its first rows. The tip of `feature` is the newest commit.
+    await until<boolean>(c, "the History rows", `document.querySelector('[data-view="history"]')?.hidden === false && document.querySelector('[data-history-list] [data-row-id="${rev(w.repo, "feature")}"]') !== null`, (v) => v, ACTION_WAIT_MS);
     const s = { app, c, ipc, w };
     await showRemotes(s);
     // The rows render from `readRefs`. Their actions need the `readBranches` entries (Workbench.tsx `onBranchAction`).

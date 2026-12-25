@@ -105,8 +105,11 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 ## R7 Keys
 
 - Ctrl+Shift+F is free in `src/frontend/keyboard/shortcuts.ts` (only Ctrl+F `focusFilter` and Ctrl+Shift+B use F and B there). **experiment** (repository search)
-- WebView2 delivery of Ctrl+Shift+F to the page is **unverified**. Task T035 records it through CDP, as 013 T066 did for its keys.
+- WebView2 delivers Ctrl+Shift+F to the page. Task T035 recorded it through CDP on 2026-12-25.
 - The key acts only on a non-editable focus. Constitution 4.1.0 VI sets its IME evidence: a CDP record (tasks T035, T037). The text field is editable, so Enter there keeps the full IME rule (task T036).
+- 2026-12-25, T035, app copy `ca00c2d8…` of 0795ae82, Windows Sandbox build 26100.10251: Ctrl+Shift+F arrives from each D7a scope. B, D, F3, and Shift+F3 arrive in the results list. No composition starts, and `isComposing` and `repeat` are false.
+  - Engine source: 012 research.md R7. Chromium `ui/base/ime/win/tsf_bridge.cc` disables the TSF context for `TEXT_INPUT_TYPE_NONE`.
+  - OBSERVATION T037: IME record meets VI
 
 ## R8 Contract gaps
 

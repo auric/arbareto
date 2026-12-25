@@ -103,6 +103,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-20: the shell part is built (33c509d2) and shipped in 0.1.8. Open: a recorded run of the listed commands and the control mutation (`context` maximum 20,001). Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). `cargo test --locked` is green on 463e877d (922 pass, 0 fail, 2026-12-24). Open: one run of `typecheck`, `export:schemas --check`, `test:fast`, `build`, and `cargo check`.
   - Status 2026-12-25: `test:contracts` on 7c265d4d: 11,558 pass, 0 fail. `typecheck`, `export:schemas --check`, and `build` are green there too. `cargo test --lib` gives 930 pass, 0 fail. Missing: `test:fast`, `cargo check`, and the full `cargo test` command.
+  - Status 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. Open: `cargo check` and the full `cargo test` command. No Rust file changed after 7c265d4d.
 
 ---
 
@@ -138,6 +139,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). Open: one run of `typecheck`, `test:fast`, and the full `test:git`.
   - Status 2026-12-24: the serial Git group is green on 1564ed8a (47 files, 867 pass, 0 fail, 22 skip). The parallel group is green on d8d823dd. One run of both groups on one commit is still missing.
   - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast` and the full `test:git`.
+  - Status 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. Open: the full `test:git` on one commit. The full run with `ARBARETO_WSL_DISTRO` gives it.
 
 ---
 
@@ -159,6 +161,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-20: the line above is stale. WP3 is built (6f5871c3) and shipped in 0.1.8. Open: a recorded run of the commands and controls 3, 6, and 8 to 12. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: control 10 is red ("every FR-035 row" in `compare-changes.test.ts`), so all controls are red. `diff-view.test.ts` now tells `-b` from `-w` (262164e5). Open: one run of `typecheck`, `test:fast`, and the full `test:git`.
   - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast` and the full `test:git`.
+  - Status 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. Open: the full `test:git` on one commit. The full run with `ARBARETO_WSL_DISTRO` gives it.
 
 ---
 
@@ -175,11 +178,12 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: WP4 is not built. (closed 2026-12-20: built in 1ef7657d, shipped in 0.1.8; see the Gate note.)
   - Gate (2026-12-17/18): on freeze #3 (6660f454), the toolbar row above the diff cost History diff lines at 720 DIPs wide (012 tasks.md T090). Commit e0bb7500 puts the toolbar in the diff header (plan.md D4, user decision 2026-12-17) and adds cases to `tests/contracts/diff-toolbar-dom.test.tsx`. On the test app, the 012 T088 floors and `diff-options-packaged.test.ts` pass. Gate status: freeze #3 (6660f454) gate found the toolbar row line loss; freeze #4 (31bb570b) gate G1 (app copy e9c7500d…, 2026-12-18) gave `diff-options-packaged.test.ts` 1 pass, 0 fail.
   - Done 2026-12-22: the T024 cases are green, and the T024 control is red.
-- [ ] T026 WP4 verification: `bun run typecheck`, `bun run test:fast`. Control mutation 7 of plan.md D8 turns its DOM case red; restore and rerun green. Depends on T025.
+- [x] T026 WP4 verification: `bun run typecheck`, `bun run test:fast`. Control mutation 7 of plan.md D8 turns its DOM case red; restore and rerun green. Depends on T025.
   - Open 2026-12-11: WP4 is not built.
   - Status 2026-12-20: the line above is stale. WP4 is built (1ef7657d, e0bb7500) and shipped in 0.1.8. Open: a recorded run with control mutation 7. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). Open: one run of `typecheck` and `test:fast`.
   - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast`.
+  - Done 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. `typecheck` is green on 7c265d4d. The control was red (Done notes of 2026-12-22).
 
 ---
 
@@ -196,11 +200,12 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: WP5 is not built.
   - Status 2026-12-20: the line above is stale. Commit ec19b709 built WP5, merged in 70ab2f0e, and 0.1.8 ships it (CHANGELOG.md 0.1.8). Not ticked: its test task T027 is open. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: the T027 cases are green, and the T027 controls are red.
-- [ ] T029 WP5 verification: `bun run typecheck`, `bun run test:fast`, `bun run build`. Control mutation: show the group on stash rows; its DOM case turns red; restore and rerun green. Depends on T028.
+- [x] T029 WP5 verification: `bun run typecheck`, `bun run test:fast`, `bun run build`. Control mutation: show the group on stash rows; its DOM case turns red; restore and rerun green. Depends on T028.
   - Open 2026-12-11: WP5 is not built.
   - Status 2026-12-20: the line above is stale. WP5 is built (ec19b709) and shipped in 0.1.8. Open: a recorded run with the stash-row control. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). Open: one run of `typecheck`, `test:fast`, and `build`.
   - Status 2026-12-25: `typecheck` and `build` are green on 7c265d4d. Missing: `test:fast`.
+  - Done 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. `typecheck` and `build` are green on 7c265d4d. The control was red (Done notes of 2026-12-22).
 
 ---
 
@@ -208,13 +213,14 @@ description: "Task list for the Diff View Options and Comparisons feature"
 
 **Agent**: implementer writes; scout runs. `Local: Windows`, `Local: package`. Depends on T029.
 
-- [ ] T030 Budget gate: check that research.md R7 holds the T003 approval and that spec.md SC-007 and plan.md "Budgets" hold the fixed values. When any is missing, stop and report. Depends on T003 and T029.
+- [x] T030 Budget gate: check that research.md R7 holds the T003 approval and that spec.md SC-007 and plan.md "Budgets" hold the fixed values. When any is missing, stop and report. Depends on T003 and T029.
   - (closed) Open 2026-12-11: needs T003 and a packaged build.
   - Decided 2026-12-11: research.md R7 holds the budget approval (B1 to B7). (closed) The B5 fixture name is not fixed yet.
   - Decided 2026-12-11 (late batch): B5 stat-dirty is ≤ 2.5 s for 2,000 stat-dirty files (research.md R7). The clean B5 fixture name stays open (T003).
   - Updated 2026-12-11: T003 fixed the clean B5 fixture: `PERF_L` of `tests/windows/perf-fixtures.ts`.
   - Status 2026-12-24: the gate passes. All budget values are fixed. T031 and T032 need no other decision. This task waits only for T029.
-- [ ] T031 [P] [US1] [US2] [US3] [US4] [US5] Write `tests/windows/diff-options-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: each option by pointer and keyboard; S, U, and R in a non-default view arrive and show the reason with no change (index digest); the commit menu group by right click, Shift+F10, and the Menu key; the branch item; the comparison pane for each kind; text sizes 150% and 225%; 4.5:1 text contrast through `tests/windows/contrast.ts` and the CDP `forced-colors` emulation (SC-008); record "Windows contrast theme: unverified" in research.md R7 unless the user runs one. Check the installed app's uninstall entry and `arbareto.exe` SHA-256 before and after. Depends on T030.
+  - Done 2026-12-25: T029 is done. The status of 2026-12-24 holds the gate result.
+- [x] T031 [P] [US1] [US2] [US3] [US4] [US5] Write `tests/windows/diff-options-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: each option by pointer and keyboard; S, U, and R in a non-default view arrive and show the reason with no change (index digest); the commit menu group by right click, Shift+F10, and the Menu key; the branch item; the comparison pane for each kind; text sizes 150% and 225%; 4.5:1 text contrast through `tests/windows/contrast.ts` and the CDP `forced-colors` emulation (SC-008); record "Windows contrast theme: unverified" in research.md R7 unless the user runs one. Check the installed app's uninstall entry and `arbareto.exe` SHA-256 before and after. Depends on T030.
   - Open 2026-12-11: needs a packaged build (`tests/windows`).
   - Evidence 2026-12-15 (commit 8cd8150c, app copy built from 4220ea08): the smoke part `tests/windows/diff-options-packaged.test.ts` gives 1 pass. Its control build (`DiffToolbar.tsx` `step` drops `+ by`) fails at the mutated step. Open: the other parts of this task (pointer, S/U/R, the commit menu keys, the branch item, the comparison pane, text sizes, contrast, forced colors, the uninstall entry and SHA-256 check).
   - Update 2026-12-16: the smoke part `tests/windows/diff-options-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. Text sizes 150% and 225%, contrast, and forced colors moved to 0.1.9 (user decision 2026-12-16). The Windows contrast theme record needs the user. The other open parts stay open.
@@ -222,6 +228,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-20: moved in part to 0.1.9: the 150 % and 225 % text sizes, contrast, forced colors, and the Windows contrast theme record (user decision 2026-12-16, commit 8a773c2d). The other open parts (pointer, S/U/R, the commit menu keys, the branch item, the comparison pane, the uninstall entry and SHA-256 check) did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: `tests/windows/diff-options-packaged.test.ts` now has 8 cases (262164e5). The new cases never ran against an app. Open: the run, also at 150% and 225% text, and the real contrast theme (user).
   - Status 2026-12-25: the functional cases are green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. The cases D4 and D5 first failed through a test fault (ff810d47). Open: the rerun on the final copy, and the user checks.
+  - Done 2026-12-25: `diff-options-packaged.test.ts` is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 7 pass, 0 fail. The cases at 150% and 225% text are green in their own runs (1 pass each). The Compare case is also green with the tests of c50c1e81. The Sandbox had no installed app, so the uninstall entry was absent before and after. research.md R7 records the Windows contrast theme as unverified.
 - [ ] T032 [P] Write `tests/windows/diff-options-perf.test.ts` with the T003 budgets B1 to B7, cold and warm (B7 next to Git Extensions 7.2.1 under the 001 SC-015 conditions); for B1 to B5, CPU and complete process-tree memory by the 002 rule; for B6, input latency and UI stalls. Record the results in research.md R7. Depends on T030.
   - Open 2026-12-11: needs a packaged build and the T003 budgets.
   - Decided 2026-12-11: the user approved budgets B1 to B7 as stated. The packaged build is still needed.
@@ -235,11 +242,12 @@ description: "Task list for the Diff View Options and Comparisons feature"
 
 **Agent**: implementer. `Local: WSL`, alone on the host. Depends on T029.
 
-- [ ] T033 [US6] Write `tests/wsl/diff-options-wsl.test.ts` in `Ubuntu-26.04` (SC-009): the fixtures of T014, T015, T016, and T021 with the oracles inside the distro; the working-tree listing through the wrapper `read` mode with `GIT_INDEX_FILE` unset (changed 2026-12-11, C2: no private index); the index SHA-256 and modification time unchanged. Add the file to `tests/groups.json` `serial` with the reason "016 diff reads and comparisons in the distro". Depends on T029.
+- [x] T033 [US6] Write `tests/wsl/diff-options-wsl.test.ts` in `Ubuntu-26.04` (SC-009): the fixtures of T014, T015, T016, and T021 with the oracles inside the distro; the working-tree listing through the wrapper `read` mode with `GIT_INDEX_FILE` unset (changed 2026-12-11, C2: no private index); the index SHA-256 and modification time unchanged. Add the file to `tests/groups.json` `serial` with the reason "016 diff reads and comparisons in the distro". Depends on T029.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: not run; 0.1.8 makes no WSL claim for 016 (spec.md FR-040, SC-009 scope notes). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/wsl/diff-options-wsl.test.ts` has 13 cases and is in `tests/groups.json` (262164e5). It never ran in WSL. A Windows copy of 12 cases is green. The case for links, LF names, a FIFO, and an unreadable file ran nowhere. Open: the WSL run.
   - Status 2026-12-25: the file is green on `Ubuntu-26.04` with Git 2.55.0: 13 pass, 0 fail (code of d9246d2f). This task waits only for T029.
+  - Done 2026-12-25: T029 is done. The WSL file gave 13 pass, 0 fail (status above).
 
 ---
 
@@ -253,6 +261,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
 - [ ] T035 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, run `bun run test:windows` for the T031 and T032 files and the 001, 004, 005, 008, and 012 packaged tests. Each run prints `ORIGIN` with the SHA-256. Record the results in research.md R7. `Local: package`. Depends on T034. Agent: scout.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-20: the 0.1.8 gate G1 ran only the T031 smoke part (T031 notes). The T032 file does not exist. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-25: the T031 file is green on the app copy of 0795ae82. Open: T032 on a quiet PC, and the 001, 004, 005, 008, and 012 packaged files as whole files.
 - [ ] T036 WSL run: `bun run test:all` serial group with T033 and the 005 WSL suites, alone on the host. Record the results in research.md R7. `Local: WSL`. Depends on T034. Agent: scout.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: not run. Target: 0.1.9 (user decision 2026-12-20).
@@ -284,9 +293,10 @@ Source: the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md
   - Plan.md "VIEW_BLOCK_R note": the code shows "Revert 1 line is unavailable.". The table has "Revert line is unavailable.".
   - Plan.md D4 scroll rule (T043): build the rule, or change D4. Note 2026-12-24: the rule is built (0cb6af2e), so this point needs no answer.
   - Status 2026-12-24: one more point waits. Word diff in History and Compare now shows the hunk count and the hunk buttons (plan.md D4).
-- [ ] T043 [US1] Plan.md D4 scroll rule. After an option change, the first changed line of the selected hunk stays in view. If the hunk no longer exists, the diff shows its top. A code search of 2026-12-24 found no code and no test for this rule. Check the result in the packaged app first. Then build the rule, or amend D4 after a user decision (T042). Target: 0.1.9.
+- [x] T043 [US1] Plan.md D4 scroll rule. After an option change, the first changed line of the selected hunk stays in view. If the hunk no longer exists, the diff shows its top. A code search of 2026-12-24 found no code and no test for this rule. Check the result in the packaged app first. Then build the rule, or amend D4 after a user decision (T042). Target: 0.1.9.
   - Status 2026-12-24: the rule is built (0cb6af2e, ac20c602, 55e0e35d; merge 5e8f206b). `diff-line-keep.test.tsx` gives 37 pass, and its controls are red. A check with the real diff component in Edge keeps the line in place. Open: the packaged case in `diff-options-packaged.test.ts`. It never ran against an app.
   - Status 2026-12-25: the packaged case is green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
+  - Done 2026-12-25: the D4 case of `diff-options-packaged.test.ts` is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 1 pass, 0 fail.
 
 ---
 

@@ -104,6 +104,10 @@ Each section names the authoritative Git signal of one operation, with the exact
   - (g) `rev-list --use-mailmap exits non-zero = true`; `rev-list --no-use-mailmap exits non-zero = true`; `mailmap name does not match = []`; `raw name matches = ["old"]`
   - (h) `since-as-filter @T gives T and T+1 = ["t","t+1"]`; `until @T gives T-1, T, and older = ["t","t-1","t5"]`; `both bounds at T give T = ["t"]`; `until @5 parses as seconds = ["t5"]`; `since-as-filter tests the committer date, not the author date = []`; `plain since hides a commit behind the skew = ["c"]`; `since-as-filter shows it = ["a","c"]`; `full date order = ["c","m","skew","a","base"]`; `since-as-filter breaks the full order = ["c","a","m","base"]`
 - 2026-12-25, T045: `history-nav-wsl.test.ts` ran alone in `Ubuntu-26.04` with Git 2.55.0: 8 pass, 0 fail.
+- 2026-12-25, T039, app copy `ca00c2d8…` of 0795ae82, Windows Sandbox build 26100.10251: `history-nav-packaged.test.ts` gave 6 pass, 1 fail. The fail was a test fault of the branch menu step. Its repeat is green (1 pass).
+- 2026-12-25, T041, the same app copy, WebView2 159.0.4402.72: `Input.imeSetComposition` in the History list starts no composition. The keys f, i, and x arrive with `isComposing` false.
+  - Engine source: 012 research.md R7. Chromium `ui/base/ime/win/tsf_bridge.cc` disables the TSF context for `TEXT_INPUT_TYPE_NONE`.
+- 2026-12-25, T040, the same app copy, with CDP input. The five keys and mouse buttons 3 and 4 reach the page. The keys are Alt+Left, Alt+Right, Alt+Up, Alt+Down, and Ctrl+Shift+G. No page navigation starts. CDP input enters after the WebView2 host, so real OS input stays unverified.
 
 - T010 Windows lines (Git 2.56.0.windows.2, win32), copied from the 2026-12-10 run:
   - `OBSERVATION T010: a_full_ID expected={"exit":0,"out":"M8","oneLine":true} observed={"exit":0,"out":"M8","oneLine":true} match=true`

@@ -223,3 +223,5 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
   - OBSERVATION T008 unmerged: every step exits 0, and the index SHA-256 stays equal.
   - OBSERVATION T008 `core.fsmonitor` command: the hook runs once for each `diff-index` process of steps 1, 2, and 3, also with 3 paths, and also when the index holds the fsmonitor extension. The hook gets version 2, and the index SHA-256 stays equal.
 - 2026-12-25, formal review of the 016 code on 9019e8c3 (T034). It read the parts that the two reviews of 2026-12-20 did not. Verdict: pass, nothing blocks the release.
+- 2026-12-25, T031, app copy `ca00c2d8…` of 0795ae82, Windows Sandbox build 26100.10251: 7 pass, 0 fail. The runs at 150% and 225% text gave 1 pass each.
+  - Windows contrast theme: unverified. The forced-colors case is the CDP emulation.

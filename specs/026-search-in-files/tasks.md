@@ -231,7 +231,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 
 **Agent**: implementer writes; scout runs. `Local: Windows`, `Local: package`. Depends on T034 and the 012 app-folder override.
 
-- [ ] T035 [P] [US1] [US3] [US4] Write `tests/windows/file-search-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: Ctrl+Shift+F delivery to the page (`keydown`, `ctrlKey`, `shiftKey`, `repeat` false) on each focus scope of plan.md D7a; the IME record of constitution VI for Ctrl+Shift+F on each D7a scope, and for B, D, F3, and Shift+F3 on the results list (`Input.imeSetComposition` starts no composition, keys arrive with `isComposing` false, the engine source cited); the menu items by right click, Shift+F10, and the Menu key; the search, Cancel, and targets on a fixture.
+- [x] T035 [P] [US1] [US3] [US4] Write `tests/windows/file-search-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: Ctrl+Shift+F delivery to the page (`keydown`, `ctrlKey`, `shiftKey`, `repeat` false) on each focus scope of plan.md D7a; the IME record of constitution VI for Ctrl+Shift+F on each D7a scope, and for B, D, F3, and Shift+F3 on the results list (`Input.imeSetComposition` starts no composition, keys arrive with `isComposing` false, the engine source cited); the menu items by right click, Shift+F10, and the Menu key; the search, Cancel, and targets on a fixture.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Evidence 2026-12-15: the smoke part `tests/windows/file-search-packaged.test.ts` (commit 8cd8150c) gives 2 pass on the app copy built from be6378bd. On the app copy from 4220ea08 the B and D case failed: the results list opened nothing (fixed by T031, T032). Open: the IME records, the menu by right click, Shift+F10, and the Menu key, each D7a scope, and a packaged control run.
   - Update 2026-12-16: the smoke part `tests/windows/file-search-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The IME records of this task and of T036 moved to 0.1.9 (user decision 2026-12-16). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The menu keys, each D7a scope, and the packaged control run stay open.
@@ -239,15 +239,18 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Status (2026-12-20): open parts: the menu keys, each D7a scope, and the packaged control run. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: `tests/windows/file-search-access-packaged.test.ts` holds the IME records, the menu keys, and each D7a scope (527f46ee). It has one green run and later one red run (Windows Sandbox, app copy of 1d5cdbef). Both used test corrections that are not merged. Open: a stable green run and the packaged control.
   - Status 2026-12-25: the search file and the access file are green (4 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the packaged control.
+  - Done 2026-12-25: the search file (2 pass) and the access file (2 pass) are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). research.md R7 holds the IME record. The control that swaps F3 and Shift+F3 turned its case red (2026-12-25).
 - [ ] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
   - Status 2026-12-24: the packaged case for Enter and Escape exists (527f46ee). It is green in the Windows Sandbox, app copy of 1d5cdbef, with test corrections that are not merged. Open: the merge of these corrections, and T035.
   - Status 2026-12-25: the search file and the access file are green (4 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and T035.
-- [ ] T037 Check the T035 record against constitution VI. Record "OBSERVATION T037: IME record meets VI" in research.md R7, or name the missing part and stop. Depends on T035.
+  - Status 2026-12-25: the packaged Enter and Escape case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251), and T035 is done. Open: only the record of the two controls that remove each guard.
+- [x] T037 Check the T035 record against constitution VI. Record "OBSERVATION T037: IME record meets VI" in research.md R7, or name the missing part and stop. Depends on T035.
   - Open 2026-12-11: needs the T035 record.
   - Status (2026-12-20): the T035 IME record moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9.
   - Status 2026-12-24: the T035 record has no stable run yet. This task waits for T035.
+  - Done 2026-12-25: research.md R7 holds the line "OBSERVATION T037: IME record meets VI".
 - [x] T038 Budget gate: check that research.md holds the T005 approval and that plan.md "Budgets" and spec.md SC-005 hold the fixed values. When any is missing, stop and report; no measurement runs.
   - Open 2026-12-11: needs the T005 budget decision. Update 2026-12-11 (late batch): T005 is done; research.md "Approvals", plan.md "Budgets", and spec.md SC-005 hold the approval. The gate check itself has not run.
   - Status (2026-12-20): the gate check did not run. Target: 0.1.9 (user decision 2026-12-20).
@@ -278,6 +281,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes. research.md R10 holds the record. ad8b65a8 fixes its four faults.
 - [ ] T042 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, and run `bun run test:windows` for the T035 and T039 files and the 005, 013, and 014 packaged tests. Each run prints `ORIGIN` with the SHA-256. Depends on T041.
   - Open 2026-12-11: needs packaged runs.
+  - Status 2026-12-25: the T035 files are green on the app copy of 0795ae82. Open: the T039 file on a quiet PC, and the 005, 013, and 014 packaged files as whole files.
 - [ ] T043 WSL run: the T040 file and the 002, 005, and 014 WSL suites, alone on the host. Record the results in research.md. Depends on T041. Agent: scout.
   - Open 2026-12-11: needs a WSL run.
 - [ ] T044 Run `/speckit-converge` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T042, T043.

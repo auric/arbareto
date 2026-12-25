@@ -267,6 +267,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Status 2026-12-24: the T010 label menu has no packaged case yet. Add it with the open parts.
   - Status 2026-12-24: the label menu has two packaged cases (527f46ee, merge b5b62670). The menu case is green in the Windows Sandbox, app copy of 1d5cdbef. The access case is green there only with test corrections that are not merged. Open: the merge of these corrections, a green run, and 150% and 225% text.
   - Status 2026-12-25: the menu file (8 pass) and the access file (2 pass) are green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and 150% and 225% text.
+  - Status 2026-12-25: the menu file (8 pass) and the access file (2 pass) are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). Open: only the tag and branch surfaces at 150% and 225% text. No packaged case covers them.
 - [ ] T046 Write tests/windows/tags-branches-perf.test.ts for SC-008a to SC-008f. Run alone on a packaged build. Run no measurement before the user approves the budgets (PQ-5, T002). Record results in specs/017-tags-branches/research.md.
   - Open 2026-12-11: needs a packaged build.
   - Decided 2026-12-11: the user approved the budgets SC-008a to SC-008f as stated (PQ-5). The packaged build is still needed.

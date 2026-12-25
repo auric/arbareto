@@ -270,7 +270,6 @@ describe("feature 022 Remotes page, access and output", () => {
       const { ppk } = makeRsaClientKey(fixtureDir("t028-keys"), "t028", "t028-passphrase");
       // The server accepts the connection and sends no SSH banner, so plink stays alive until Cancel.
       const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-      let pageant: ProcessRecord | null = null;
       try {
         const repo = repoWith("t028-putty", { origin: "ssh://git@127.0.0.1:" + server.port + "/r.git" });
         const plink = { sshClient: "plink", plinkPath: join(PUTTY_DIR, "plink.exe") };
@@ -281,18 +280,18 @@ describe("feature 022 Remotes page, access and output", () => {
         await openRemotes(s);
         expect(await s.c.evaluate<string>("(" + row("origin") + ").textContent")).toContain(ppk);
         await act(s, "origin", T.prune);
-        pageant = await processUntil("Pageant", (r) => r.name.toLowerCase() === "pageant.exe" && (r.commandLine ?? "").includes(ppk), ACTION_WAIT_MS);
+        const isPageant = (r: ProcessRecord) => r.name.toLowerCase() === "pageant.exe" && (r.commandLine ?? "").includes(ppk);
+        const pageant = await processUntil("Pageant", isPageant, ACTION_WAIT_MS);
         const run = await processUntil("plink", (r) => r.name.toLowerCase() === "plink.exe" && (r.commandLine ?? "").includes(String(server.port)), ACTION_WAIT_MS);
         console.log("OBSERVATION " + TASK + " T028: pageant " + js(pageant.commandLine) + "; plink " + js(run.commandLine));
         expect(run.commandLine).toContain(" -batch ");
         await s.c.evaluate("(" + button(PAGE, "Cancel") + ").click(); true");
         await until<string[]>(s.c, "the canceled check", NOTICE, (v) => v.includes(T.pruneCanceled), ACTION_WAIT_MS);
+        // Pageant is outside each Job of the app, but inside the Job of `spawnOwned`. So `end`, or the `afterEach` of `useApps`, ends it with the app.
         await apps.end(s);
+        expect(processRecords().filter(isPageant)).toEqual([]);
       } finally {
         server.stop(true);
-        // Pageant lives outside the Job of the app (plan.md D9 of feature 003). So the test ends it by its PID.
-        pageant ??= processRecords().find((r) => r.name.toLowerCase() === "pageant.exe" && (r.commandLine ?? "").includes(ppk)) ?? null;
-        if (pageant !== null) process.kill(pageant.pid);
       }
     },
     2 * (START_MS + END_MS) + 12 * STEP_MS + 2 * PROBE_TIMEOUT_MS,

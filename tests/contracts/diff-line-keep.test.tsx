@@ -599,3 +599,48 @@ test("Compare: Next hunk brings the selected hunk into view without a hunk actio
   await act(async () => root.unmount());
   host.remove();
 });
+
+// Feature 026 spec FR-024. Control: pass no `line` to `PatchView`, and this case turns red.
+test("a 026 match line: the diff goes to the line, an option change keeps it, and a hunk step goes to the hunk", async () => {
+  const { CommitDiff } = await import("../../src/frontend/history/CommitChanges");
+  const { DiffViewContext } = await import("../../src/frontend/changes/DiffToolbar");
+  const { DEFAULT_PREFERENCES } = await import("../../src/frontend/state/preferences");
+  const { createRoot } = await import("react-dom/client");
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const s = { scope: () => host } as unknown as Surface;
+  // One hunk holds the entire file.
+  const entire = { whitespace: "all", context: 10_000, words: false };
+  const contexts = new Map([10_000, 40].map((context) => [context, { value: { ...DEFAULT_PREFERENCES.diffView, context }, set: () => {} }]));
+  const show = async (view: NonNullable<View>, line: number | null, state = "loaded") => {
+    const file = { changesId: "c", fileId: 0, state, result: { fileId: 0, facts: {}, binary: false, completeness: { state: "complete" }, ...answerOf(view, "a.txt") } };
+    const target = line === null ? null : { oid: "c", pathBytes: b64("a.txt"), line };
+    await act(async () =>
+      root.render(
+        <DiffViewContext value={contexts.get(view.context)!}>
+          <CommitDiff entry={{ fileId: 0, pathBytes: b64("a.txt"), status: "modified", kind: "file" } as never} file={file as never} change={null} submodules={undefined} line={target} />
+        </DiffViewContext>,
+      ),
+    );
+    await wait();
+  };
+  await show(entire, null);
+  // `topOf` reads `+line 281` as the new line 281, also for a context row.
+  await show(entire, 281);
+  expect(topOf(s, "+line 281")).toBe(0);
+  await show({ ...entire, context: 40 }, null, "loading");
+  await show({ ...entire, context: 40 }, null);
+  expect(topOf(s, "+line 281")).toBe(0);
+  await click(button("Next hunk", host));
+  await wait();
+  expect(box(s).scrollTop).toBe(0);
+  await show(entire, null, "loading");
+  await show(entire, 350);
+  const at = box(s).scrollTop;
+  expect(at).toBeGreaterThan(0);
+  // No hunk holds this line, so the diff does not move.
+  await show(entire, 900);
+  expect(box(s).scrollTop).toBe(at);
+  await act(async () => root.unmount());
+  host.remove();
+});

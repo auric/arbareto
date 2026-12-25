@@ -28,7 +28,7 @@ export interface SearchRequest {
   includeUntracked: boolean;
 }
 type Outcome = { result: "succeeded" | "failed"; code?: ErrorCode; value?: unknown } | { result: "canceled" } | { result: "deadline" };
-type Answer = { fixed: "pass" | "fail"; regex: "pass" | "fail" };
+type Answer = { fixed: "pass" | "fail"; regex: "pass" | "fail" | "unknown" };
 type Run = { exit: GitExit; stderr: ReturnType<typeof createCollector> } | Outcome;
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
@@ -117,8 +117,8 @@ export function createFileSearch({ runner, trust }: { runner: GitRunner; trust: 
         // The fixed search does not use `-P`. A failed regex run proves nothing, so the next request probes again.
         if (p.mode !== "regex" || result.result !== "failed" || result.code !== "GIT_FAILED") return result;
         keep = false;
-      }
-      if (result !== "pass") answer[p.mode] = "fail";
+        answer.regex = "unknown";
+      } else if (result === "fail") answer[p.mode] = "fail";
     }
     if (keep) answers.set(t.workspace.gitInstallationId, answer);
     return answer;
@@ -162,6 +162,7 @@ export function createFileSearch({ runner, trust }: { runner: GitRunner; trust: 
     if ("result" in answer) return answer;
     if (answer.fixed === "fail") return failed("SEARCH_UNSUPPORTED", { reason: "matching" });
     if (request.mode === "regex" && answer.regex === "fail") return failed("SEARCH_UNSUPPORTED", { reason: "regex" });
+    if (request.mode === "regex" && answer.regex === "unknown") return failed("GIT_FAILED");
     const scope = request.scope;
     if (scope.kind === "workingTree") {
       // Research R2: the working-tree search can run `core.fsmonitor`. The 001 `reads` gate decides before Git starts.

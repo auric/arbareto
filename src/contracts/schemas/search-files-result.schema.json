@@ -227,7 +227,8 @@
           "type": "string",
           "enum": [
             "pass",
-            "fail"
+            "fail",
+            "unknown"
           ]
         }
       },

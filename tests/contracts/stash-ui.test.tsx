@@ -666,6 +666,32 @@ describe("details lifetime (spec FR-009; T087 M1, M2)", () => {
     expect(details()).toBeNull();
   });
 
+  // Control: drop `setStashShown(null)` in `detailsOf`, and this case turns red.
+  test("a 026 match of the selected commit closes the details", async () => {
+    const double = await mount();
+    await click(historyRows().find((r) => r.dataset.rowId === A)!);
+    const list = historyListBox();
+    await act(async () => list.focus());
+    await press(list, "F", { key: "F", ctrlKey: true, shiftKey: true });
+    await answer(double.pending("searchFiles")!, succeeded({ installationId: crypto.randomUUID(), fixed: "pass", regex: "pass" }));
+    const field = document.querySelector<HTMLInputElement>('[data-slot="search-view"] input[aria-label="Text to find"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "x");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press(field, "Enter");
+    const call = double.pending("searchFiles")!;
+    const { scope } = call.args[1] as { scope: { kind: string } };
+    expect(scope.kind).toBe("commit");
+    const groups = [{ pathBytes: b64("a.ts"), pathText: "a.ts", matches: [{ line: 1, column: 1, lineBytes: b64("x"), shortened: false }] }];
+    await answer(call, succeeded({ searchId: crypto.randomUUID(), scope, groups, matchCount: 1, fileCount: 1, state: { kind: "complete" }, stderrText: null }));
+    await click(stashRow("stash@{0}"));
+    expect(details()).not.toBeNull();
+    await press(field, "F3");
+    await settle();
+    expect(details()).toBeNull();
+  });
+
   test("a click on the selected History row closes the details", async () => {
     await mount();
     await click(historyRows()[1]!);

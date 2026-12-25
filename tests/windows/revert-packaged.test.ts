@@ -800,7 +800,16 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
             `(() => { ${INSIDE_WINDOW} const m = ${MENU}; return { menu: inside(m.getBoundingClientRect()), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`,
           );
           console.log(`GEOMETRY ${TASK}: ${size}% menu ${js(menu)}`);
-          expect({ menu: menu.menu, outside: menu.items.filter((i) => !i.inside).map((i) => i.label), revert: menu.items.some((i) => i.label === REVERT_FILE_ITEM) }).toEqual({ menu: true, outside: [], revert: true });
+          expect({ menu: menu.menu, revert: menu.items.some((i) => i.label === REVERT_FILE_ITEM) }).toEqual({ menu: true, revert: true });
+          // The menu scrolls when the window is lower than its items. The first Down stays on the first item (Base UI highlights it).
+          const reached: { label: string | null; inside: boolean }[] = [];
+          for (let i = 0; i <= menu.items.length; i++) {
+            await settle(s.c);
+            reached.push(await s.c.evaluate<{ label: string | null; inside: boolean }>(`(() => { ${INSIDE_WINDOW} const e = document.activeElement.closest('[role=menuitem]'); return { label: e?.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: e !== null && inside(e.getBoundingClientRect()) }; })()`));
+            await press(s.c, "ArrowDown");
+          }
+          console.log(`GEOMETRY ${TASK}: ${size}% focused items ${js(reached)}`);
+          expect(menu.items.map(({ label }) => ({ label, inside: reached.some((r) => r.label === label) && reached.every((r) => r.label !== label || r.inside) }))).toEqual(menu.items.map(({ label }) => ({ label, inside: true })));
           await press(s.c, "Escape");
         } finally {
           await end(s);

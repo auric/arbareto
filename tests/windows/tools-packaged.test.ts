@@ -12,10 +12,11 @@ import { dirname, join } from "node:path";
 import type { Terminal } from "../../src/contracts/tools";
 import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { ACTION_WAIT_MS, appGate, END_MS, js, longTasks, START_MS, STEP_MS, uia, until, useApps, type Session } from "./autofetch-app";
 import type { Cdp } from "./cdp";
-import { COMMIT_VIEW, descendants, explorerReveal, explorerWindows, PROBE_TIMEOUT_MS, shellOwnerSkip } from "./installed-app";
+import { COMMIT_VIEW, descendants, explorerReveal, explorerWindows, PROBE_TIMEOUT_MS, processRecords, shellOwnerSkip } from "./installed-app";
 import { contrast, DENSITIES, density, duringComposition, emulate, focusOn, keyboardWalk, openSettings, press, SCHEMES, selectCommit, settle, typeInto, unnamed } from "./packaged-access";
 import { PAGE, r1, RUNS, STEP_LIMIT_MS, timed } from "./path-tree-perf";
 import { ControlType, expand, invoke } from "./uia";
@@ -115,6 +116,16 @@ exit 3`;
   started.catch(() => undefined);
   return { started, stop: () => proc.kill() };
 }
+// A running Windows Terminal takes the new tab into its own process, and no documented command closes one tab of it.
+const terminalRuns = () => processEntries().some((p) => p.name.toLowerCase() === "windowsterminal.exe");
+// `wt.exe` starts `WindowsTerminal.exe` with its own arguments and ends, so CIM can show no path and no command line for `wt.exe`.
+async function terminalOf(wt: Started): Promise<{ pid: number; commandLine: string | null }> {
+  for (const end = performance.now() + ACTION_WAIT_MS; ; await Bun.sleep(100)) {
+    const own = processRecords().find((r) => r.parent === wt.pid && r.name.toLowerCase() === "windowsterminal.exe");
+    if (own) return own;
+    if (performance.now() >= end) throw new Error(`no WindowsTerminal.exe with the parent ${wt.pid} within ${ACTION_WAIT_MS} ms`);
+  }
+}
 const fold = (path: string | null) => (path === null ? null : path.toLowerCase());
 
 // ---- T054 ----
@@ -141,15 +152,28 @@ describe("018 tools in the packaged app", () => {
   useFixtureRoot();
 
   for (const [choice, program, found] of PROGRAMS) {
-    const absent = gate.reason === null && found === null ? "missing capability " + program : null;
+    const absent =
+      gate.reason !== null ? null : found === null ? "missing capability " + program : choice === "windowsTerminal" && terminalRuns() ? "a WindowsTerminal.exe already runs and would take the new tab" : null;
     if (absent !== null) console.log(`SKIP ${TASK} ${choice}: ${absent} (unverified)`);
     (absent === null ? kase : test.skip)(
       `T052, SC-004: Open terminal with the choice ${choice} starts ${program} as a child of the app`,
       async () => {
         const w = build(choice);
-        const s = await apps.start(gate.installed!, choice, w.repo, { settings: { terminal: choice } });
+        const s = await apps.start(gate.installed!, choice, w.repo, {
+          settings: { terminal: choice },
+          prepare: ({ env }) => {
+            if (choice !== "gitBash") return;
+            // Select Git finds Git through PATH. 018 research.md R2: the app looks two levels above that file, so `ucrt64\bin\git.exe` of a Git Bash PATH names the wrong root.
+            const path = Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "Path";
+            env[path] = join(dirname(found!), "cmd") + ";" + (env[path] ?? "");
+          },
+        });
         const starts: number[] = [];
         for (let run = 0; run <= WARM; run++) {
+          if (choice === "windowsTerminal") {
+            for (const end = performance.now() + ACTION_WAIT_MS; terminalRuns(); await Bun.sleep(100))
+              if (performance.now() >= end) throw new Error("a WindowsTerminal.exe that this case did not start runs, so the case opens no tab");
+          }
           await openMenu(s);
           const watch = await watchChild(s.app.pid, program);
           try {
@@ -157,7 +181,9 @@ describe("018 tools in the packaged app", () => {
             const started = await watch.started;
             starts.push(started.created - clicked);
             console.log(`OBSERVATION ${TASK} ${choice}: ${js(started)}`);
-            const tree = [started.pid, ...descendants(started.pid).map((r) => r.pid)];
+            const terminal = choice === "windowsTerminal" ? await terminalOf(started) : null;
+            const top = terminal?.pid ?? started.pid;
+            const tree = [top, ...descendants(top).map((r) => r.pid)];
             for (const pid of tree) {
               try {
                 process.kill(pid);
@@ -168,9 +194,9 @@ describe("018 tools in the packaged app", () => {
             }
             // An App Execution Alias starts a packaged file, so its image path is not the path of the alias.
             if (choice === "windowsPowerShell" || choice === "gitBash") expect(fold(started.path)).toBe(fold(found));
-            else expect(started.path).not.toBeNull();
+            else if (terminal === null) expect(started.path).not.toBeNull();
             if (choice === "gitBash") expect(started.line).toContain("--cd=" + realpathSync.native(w.repo));
-            if (choice === "windowsTerminal") expect(started.line).toMatch(/ -d \.$/);
+            if (terminal !== null) expect(terminal.commandLine).toMatch(/ -d \.\s*$/);
           } finally {
             watch.stop();
           }

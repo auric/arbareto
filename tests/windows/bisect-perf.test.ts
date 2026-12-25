@@ -40,6 +40,8 @@ describe.skipIf(process.platform !== "win32")("T071 packaged bisect budgets", ()
     async () => {
       const repo = copyPerfFixture(GIT!, ensurePerfFixture(GIT!, PERF_M), "t071-m");
       const g = (args: string[]) => ownedGit(GIT!, FIXTURE_ROOT, repo, args, { timeoutMs: 300_000 }).toString("utf8").trim();
+      // Fixture M holds staged and unstaged changes. `git bisect start` refuses them.
+      g(["reset", "-q", "--hard"]);
       const tip = g(["rev-parse", "HEAD"]);
       const root = g(["rev-list", "--max-parents=0", "--max-count=1", "HEAD"]);
       g(["bisect", "start", tip, root]);

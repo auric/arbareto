@@ -99,6 +99,8 @@ const HISTORY_LIST = `document.querySelector('[data-history-list]')`;
 const ON_HISTORY_LIST = `!!document.activeElement?.hasAttribute('data-history-list')`;
 const FIELD = `document.querySelector('textarea[aria-label="Commit message"]')`;
 const ACTIVE_TEXT = `(document.activeElement?.textContent ?? '').trim()`;
+// The focused item of an open menu, or null, and the item under the mouse pointer. A pointer on an item can move the focus.
+const MENU_FOCUS = `(() => { const text = (e) => e?.textContent.trim() ?? null; const a = document.activeElement; return { item: a?.closest('[role=menu]') ? text(a.closest('[role^=menuitem]')) : null, hovered: text([...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((e) => e.matches(':hover'))) }; })()`;
 const MENUBAR_ITEM = `!!document.activeElement?.closest('[role=menubar]')`;
 const SPY = `(() => { window.__copied = []; Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: (t) => { window.__copied.push(t); return Promise.resolve(); } }); return true; })()`;
 
@@ -131,8 +133,15 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
     for (let i = 0; i < WALK && (await c.evaluate<string>(ACTIVE_TEXT)) !== "View"; i++) await press(c, "ArrowRight");
     await until<string>(c, "the focus on View", ACTIVE_TEXT, (v) => v === "View");
     await press(c, "ArrowDown");
-    for (let i = 0; i < WALK && (await c.evaluate<string>(ACTIVE_TEXT)) !== MENU_ITEM; i++) await press(c, "ArrowDown");
-    await until<string>(c, `the focus on ${MENU_ITEM}`, ACTIVE_TEXT, (v) => v === MENU_ITEM);
+    // Base UI can move the focus in a later animation frame, so each key waits for the move of the key before it.
+    type Focus = { item: string | null; hovered: string | null };
+    let at = await until<Focus>(c, "the focus on an item of View", MENU_FOCUS, (v) => v.item !== null);
+    for (let i = 0; i < WALK && at.item !== MENU_ITEM; i++) {
+      const before = at.item;
+      await press(c, "ArrowDown");
+      at = await until<Focus>(c, `the move of the focus from ${before}`, MENU_FOCUS, (v) => v.item !== null && v.item !== before);
+    }
+    expect(at.item).toBe(MENU_ITEM);
   };
   const openPanel = async (c: Cdp): Promise<void> => {
     await toMenuItem(c);

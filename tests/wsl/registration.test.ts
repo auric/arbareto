@@ -808,11 +808,12 @@ describe("WSL registration with Git 2.55.0 (T207)", () => {
       expect(await read()).toBe("succeeded");
       sh('printf "gitdir: %s\\r\\n" "$(cd "$2/../kept" && pwd)" >"$3/.git"');
       expect(await read()).toBe("succeeded");
-      // A damaged Git directory keeps its identity, so Git starts. Only the ceiling keeps Git out of the outer repository.
-      // Control mutation: the wrapper without its `GIT_CEILING_DIRECTORIES` export.
-      sh('mv "$2/../kept/HEAD" "$2/../kept/HEAD-gone"');
+      // A damaged Git directory keeps its identity, so Git starts. Git skips a damaged `.git` folder, and only the ceiling keeps it out of the outer repository.
+      // The step needs a folder: Git itself refuses a `.git` file whose target is damaged.
+      // Control mutation: the wrapper without its `GIT_CEILING_DIRECTORIES` export. This read then succeeds on the outer repository.
+      sh('rm "$3/.git"; mv "$2/../kept" "$3/.git"; mv "$3/.git/HEAD" "$3/.git/HEAD-gone"');
       expect(await read()).toBe("REPOSITORY_UNAVAILABLE");
-      sh('mv "$2/../kept/HEAD-gone" "$2/../kept/HEAD"');
+      sh('mv "$3/.git/HEAD-gone" "$3/.git/HEAD"');
       expect(await read()).toBe("succeeded");
       expectNoScope(host);
     },
